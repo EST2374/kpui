@@ -21,14 +21,30 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
+ * What a [BrowserWindow] draws its frames with, best first: a browser that lacks one draws with
+ * the next.
+ */
+enum class BrowserRenderer {
+    /** The browser's WebGPU ([WebGpuRenderer]). */
+    WebGpu,
+
+    /** WebGL 2 ([WebGlRenderer]): the same batches and shaders, for browsers without WebGPU. */
+    WebGl,
+
+    /** The pipelines' reference on the CPU ([CpuRenderer]) into a 2D canvas: everywhere, and far slower. */
+    Cpu,
+}
+
+/**
  * A kpui window in a web page: a `<canvas>` driving a platform-independent [Window], as
  * `SdlWindow` does on the native desktop. Open one with [open].
  *
  * The canvas keeps the size the page gives it (CSS); the window lays out in CSS pixels, which
  * are kpui's logical pixels, and draws at the device's resolution (`devicePixelRatio`). Frames
  * come from `requestAnimationFrame` when something asked for one, and are drawn with the
- * browser's WebGPU ([WebGpuRenderer]); in a browser without it, on the CPU with the pipelines'
- * reference ([CpuRenderer]) into a 2D canvas, which is far slower.
+ * browser's WebGPU ([WebGpuRenderer]); in a browser without it with WebGL 2 ([WebGlRenderer]),
+ * and where there is neither, on the CPU with the pipelines' reference ([CpuRenderer]) into a
+ * 2D canvas, which is far slower. [renderer] says which.
  *
  * Input: the mouse as on the desktop; touches as on Android (a tap clicks, a drag scrolls what
  * is under the finger, and flings); the wheel; keys under kpui's names. Text comes through a
@@ -41,6 +57,7 @@ class BrowserWindow private constructor(
     fonts: WebFonts,
     private val background: Color,
     private val gpu: WebGpuContext?,
+    private val gl: WebGlContext?,
     root: View,
 ) : WindowHost {
     override val textSystem = WebTextSystem(fonts)
@@ -48,16 +65,32 @@ class BrowserWindow private constructor(
     /** The platform-independent window; it receives this window's input. */
     val window: Window
 
-    /** Whether frames are drawn with WebGPU, not on the CPU. */
-    val drawsWithGpu: Boolean get() = gpu != null
+    /** What frames are drawn with. */
+    val renderer: BrowserRenderer = when {
+        gpu != null -> BrowserRenderer.WebGpu
+        gl != null -> BrowserRenderer.WebGl
+        else -> BrowserRenderer.Cpu
+    }
+
+    /** Whether frames are drawn by the GPU, with WebGPU or WebGL, not on the CPU. */
+    val drawsWithGpu: Boolean get() = renderer != BrowserRenderer.Cpu
 
     private val atlas = GlyphAtlas(WebGlyphRasterizer(fonts), paths = WebPathRasterizer())
     private val images = ImageStore { it.platformImage as? ByteArray }
     private val batcher = SceneBatcher(atlas, images)
     private val frame = GpuFrame()
     private val format = if (gpu != null) jsPreferredFormat() else ""
-    private val renderer = gpu?.let { WebGpuRenderer(it, atlas, images, format) }
-    private val surface: JsAny = if (gpu != null) jsConfigureCanvas(canvas, gpu.device, format) else jsContext2d(canvas)
+    private val gpuRenderer = gpu?.let { WebGpuRenderer(it, atlas, images, format) }
+
+    /** Null while the browser has taken the WebGL context away; made anew when it is back. */
+    private var glRenderer = gl?.let { WebGlRenderer(it, atlas, images) }
+
+    /** The canvas's WebGPU or 2D context; with WebGL, [gl] has it. */
+    private val surface: JsAny? = when {
+        gpu != null -> jsConfigureCanvas(canvas, gpu.device, format)
+        gl != null -> null
+        else -> jsContext2d(canvas)
+    }
     private val cpu by lazy { CpuRenderer(atlas, images) }
     private var pixels = IntArray(0)
 
@@ -93,6 +126,10 @@ class BrowserWindow private constructor(
             onResize = ::requestFrame,
             onTheme = { dark -> SystemAppearance.isDark = dark },
         )
+        // A browser takes a WebGL context away when a page has too many, the GPU's driver
+        // restarts or a phone needs the memory, and with it every texture and program. The
+        // frame after it is back builds them again.
+        if (gl != null) jsGlWatch(canvas, onLost = { glRenderer = null }, onRestored = ::requestFrame)
         requestFrame()
     }
 
@@ -101,8 +138,10 @@ class BrowserWindow private constructor(
         if (closed) return
         closed = true
         jsDetach(canvas, textarea)
+        jsGlUnwatch(canvas)
         window.dispose()
-        renderer?.close()
+        gpuRenderer?.close()
+        glRenderer?.close()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -112,7 +151,7 @@ class BrowserWindow private constructor(
     override fun requestFrame() {
         if (frameScheduled || closed) return
         frameScheduled = true
-        jsAnimationFrame(::draw)
+        jsAnimationFrame(::drawFrame)
     }
 
     override fun requestFrameAfter(delayMillis: Long) {
@@ -146,7 +185,8 @@ class BrowserWindow private constructor(
     // Drawing
     // -----------------------------------------------------------------------------------------
 
-    private fun draw() {
+    /** Draws a frame now. A page gets its frames from `requestAnimationFrame`; tests ask for one. */
+    internal fun drawFrame() {
         frameScheduled = false
         if (closed) return
         flingStep()
@@ -159,8 +199,15 @@ class BrowserWindow private constructor(
         val scene = window.draw(pixelWidth / scale, pixelHeight / scale, scale)
         placeTextarea()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
-        if (renderer != null) {
-            renderer.render(frame, jsCurrentView(surface), clear)
+        if (gpuRenderer != null) {
+            gpuRenderer.render(frame, jsCurrentView(surface!!), clear)
+            return
+        }
+        if (gl != null) {
+            // Nothing to draw into while the context is lost; the window's state moved on above.
+            if (gl.isLost) return
+            val renderer = glRenderer ?: WebGlRenderer(gl, atlas, images).also { glRenderer = it }
+            renderer.render(frame, null, clear)
             return
         }
         if (pixels.size != pixelWidth * pixelHeight) pixels = IntArray(pixelWidth * pixelHeight)
@@ -171,7 +218,7 @@ class BrowserWindow private constructor(
             val p = pixels[i]
             pixels[i] = (p and 0xFF00FF00.toInt()) or ((p shr 16) and 0xFF) or ((p and 0xFF) shl 16)
         }
-        jsPutPixels(surface, clampedBytes(pixels), pixelWidth, pixelHeight)
+        jsPutPixels(surface!!, clampedBytes(pixels), pixelWidth, pixelHeight)
     }
 
     /** Puts the textarea at the focused field's caret, where input methods show their candidates. */
@@ -397,19 +444,31 @@ class BrowserWindow private constructor(
         /**
          * Opens a window in the `<canvas>` with the id [canvasId], showing the view [root]
          * creates, with text in [fonts]. [background] is what shows behind a transparent root.
-         * Draws with WebGPU where the browser has it, else on the CPU.
+         *
+         * Draws with WebGPU where the browser has it, else with WebGL 2, else on the CPU.
+         * [renderer] is where that order starts, to leave out what comes before it; without one,
+         * `?webgl` or `?cpu` in the page's address says so.
          */
         @OptIn(ExperimentalKpuiApi::class)
         suspend fun open(
             canvasId: String,
             fonts: WebFonts,
             background: Color = Color.White,
+            renderer: BrowserRenderer? = null,
             root: () -> View,
         ): BrowserWindow {
             val canvas = jsElement(canvasId) ?: error("No <canvas id=\"$canvasId\"> in the page")
             if (WebImageDecoder.decode == null) WebImageDecoder.decode = ::decodeImage
-            val gpu = if (jsForceCpu()) null else WebGpuContext.create()
-            return BrowserWindow(canvas, fonts, background, gpu, root())
+            val first = renderer ?: when {
+                jsAsked("cpu") -> BrowserRenderer.Cpu
+                jsAsked("webgl") -> BrowserRenderer.WebGl
+                else -> BrowserRenderer.WebGpu
+            }
+            val gpu = if (first == BrowserRenderer.WebGpu) WebGpuContext.create() else null
+            // A canvas has one kind of context for good: its WebGL one is asked for only once
+            // WebGPU is out, and the 2D one only when that answered null.
+            val gl = if (gpu == null && first != BrowserRenderer.Cpu) WebGlContext.of(canvas) else null
+            return BrowserWindow(canvas, fonts, background, gpu, gl, root())
         }
 
         /** Logical pixels scrolled per wheel notch, as on the JVM. */
@@ -495,8 +554,8 @@ private fun decodeImage(bytes: ByteArray): Image {
 
 private fun jsElement(id: String): JsAny? = js("document.getElementById(id)")
 
-/** `?cpu` in the page's address draws on the CPU, to compare. */
-private fun jsForceCpu(): Boolean = js("new URLSearchParams(location.search).has('cpu')")
+/** Whether the page's address has `?name`: `?cpu` draws on the CPU and `?webgl` with WebGL, to compare. */
+private fun jsAsked(name: String): Boolean = js("new URLSearchParams(location.search).has(name)")
 
 private fun jsConfigureCanvas(canvas: JsAny, device: JsAny, format: String): JsAny = js(
     """(() => {

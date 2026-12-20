@@ -1,7 +1,7 @@
 # Working on kpui-web
 
 The browser (roadmap M10): fonts, HarfBuzz shaping, glyphs hinted and drawn in Kotlin, the canvas
-host and the WebGPU renderer. The root `AGENTS.md` applies; these are the facts of this module.
+host, the WebGPU renderer and the WebGL 2 one for browsers without WebGPU. The root `AGENTS.md` applies; these are the facts of this module.
 
 Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-gallery/`).
 
@@ -16,6 +16,15 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   `kotlin.wasm.unsafe.wasmMemory`), never a `js()` call per element. WebGPU's usage flags differ
   between buffers and textures (`BUFFER_*`, `TEXTURE_*`); wrap a new GPU path in `checked { }`
   in a test, since WebGPU only logs its validation errors.
+- The shaders exist twice: `Shaders.WGSL` (kpui-gpu) for WebGPU and `GlslShaders.kt` for
+  WebGL 2, function for function. Change both together; `RenderersTest` holds each against
+  `CpuRenderer` within 2 of 255. GLSL reserves `half`, `input`, `sample` and `filter`, and
+  `#version` must be a shader's first line. WebGL reports what it rejects only when asked
+  (`WebGlContext.error()`, checked in the tests), reads instances from float textures that
+  must stay unfiltered (`NEAREST`), and counts rows from the bottom (`pixel()` in the shaders,
+  `jsGlRead` for read-backs). A canvas has one kind of context for good: never ask one for
+  `webgl2` to probe. A context can be lost at any time; what a renderer keeps on the GPU must
+  be rebuildable from the atlas and the image store.
 - `-Pkpui.webBrowser=firefox` runs the tests in the Firefox that `FIREFOX_BIN` names (Nightly
   has WebGPU on Linux); CI runs Chrome only, so check Firefox by hand after a change to the host
   or the renderer. Firefox throws where Chrome forgives (`setPointerCapture` for a pointer that

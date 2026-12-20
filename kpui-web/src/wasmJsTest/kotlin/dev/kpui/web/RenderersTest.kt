@@ -1,0 +1,274 @@
+package dev.kpui.web
+
+import dev.kpui.BoxShadow
+import dev.kpui.Corners
+import dev.kpui.Edges
+import dev.kpui.Icons
+import dev.kpui.Image
+import dev.kpui.Path
+import dev.kpui.Rect
+import dev.kpui.Scene
+import dev.kpui.TextStyle
+import dev.kpui.gpu.CpuRenderer
+import dev.kpui.gpu.GlyphAtlas
+import dev.kpui.gpu.GpuFrame
+import dev.kpui.gpu.ImageStore
+import dev.kpui.gpu.SceneBatcher
+import dev.kpui.linearGradient
+import dev.kpui.rgb
+import dev.kpui.rgba
+import kotlinx.coroutines.test.runTest
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+
+/**
+ * The browser's two GPU renderers against the CPU run of the same shaders, as `WgpuRendererTest`
+ * holds the JVM's: what WebGL 2 draws from the GLSL shaders, and what WebGPU draws from the WGSL
+ * ones, must be what [CpuRenderer] computes, within 2 per colour channel. The scenes are those
+ * of `WgpuRendererTest`: every kind of instance, plain, clipped by a rounded box and in a layer.
+ * The pictures are in `kpui-web/build/web-gallery` (`renderers-*`).
+ */
+class RenderersTest {
+    private class Difference(val worst: Int, val over: Int)
+
+    private fun compare(a: IntArray, b: IntArray): Difference {
+        var worst = 0
+        var over = 0
+        for (i in a.indices) {
+            var d = 0
+            for (shift in 0 until 32 step 8) {
+                d = maxOf(d, abs(((a[i] ushr shift) and 0xFF) - ((b[i] ushr shift) and 0xFF)))
+            }
+            worst = maxOf(worst, d)
+            if (d > 2) over++
+        }
+        return Difference(worst, over)
+    }
+
+    /** What a test draws with: the fonts, one atlas and both GPUs, for the scenes of one test. */
+    private class Renderers(val fonts: WebFonts, val gl: WebGlContext, val gpu: WebGpuContext) {
+        val text = WebTextSystem(fonts)
+        val atlas = GlyphAtlas(WebGlyphRasterizer(fonts), paths = WebPathRasterizer())
+        val images = ImageStore { it.platformImage as? ByteArray }
+        val batcher = SceneBatcher(atlas, images)
+        val cpu = CpuRenderer(atlas, images)
+        val webGl = WebGlRenderer(gl, atlas, images)
+
+        fun close() {
+            webGl.close()
+            gl.close()
+            gpu.close()
+        }
+    }
+
+    private suspend fun renderers() = Renderers(
+        machineFonts(),
+        assertNotNull(WebGlContext.create(), "no WebGL 2"),
+        assertNotNull(WebGpuContext.create(), "no WebGPU adapter (Chrome needs --enable-unsafe-webgpu)"),
+    )
+
+    /**
+     * [scene] drawn by the CPU, by WebGL and by WebGPU. [edgePixels] may differ by more than 2:
+     * triangles are not anti-aliased, and a pixel whose centre lies on the edge of one is in for
+     * one rasteriser and out for the next. SwiftShader, which a headless Chrome draws both with,
+     * decides a handful of them apart from [CpuRenderer], the same ones with WebGL and WebGPU.
+     */
+    private suspend fun check(with: Renderers, name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0) {
+        val white = floatArrayOf(1f, 1f, 1f, 1f)
+        val frame = GpuFrame()
+        with.batcher.batch(scene, scale, width, height, frame)
+        val cpu = IntArray(width * height) { 0xFFFFFFFF.toInt() }
+        with.cpu.render(frame, cpu)
+        keepPicture("renderers-$name-cpu", width, height, cpu)
+
+        val glTarget = WebGlTarget(with.gl, width, height)
+        val webGl = try {
+            with.webGl.render(frame, glTarget, white)
+            assertEquals(0, with.gl.error(), "$name: WebGL error")
+            glTarget.read()
+        } finally {
+            glTarget.close()
+        }
+        keepPicture("renderers-$name-webgl", width, height, webGl)
+
+        // A renderer uploads what its atlas counts as changed and then calls it uploaded, so two
+        // cannot share one: WebGPU's gets an atlas, and so a frame, of its own.
+        val gpuAtlas = GlyphAtlas(WebGlyphRasterizer(with.fonts), paths = WebPathRasterizer())
+        val gpuFrame = GpuFrame()
+        SceneBatcher(gpuAtlas, with.images).batch(scene, scale, width, height, gpuFrame)
+        val gpuTarget = OffscreenTarget(with.gpu, width, height)
+        val gpuRenderer = WebGpuRenderer(with.gpu, gpuAtlas, with.images)
+        val webGpu = try {
+            with.gpu.checked { gpuRenderer.render(gpuFrame, gpuTarget, white) }
+            gpuTarget.read()
+        } finally {
+            gpuRenderer.close()
+            gpuTarget.close()
+        }
+        keepPicture("renderers-$name-webgpu", width, height, webGpu)
+
+        for ((renderer, pixels) in listOf("WebGL" to webGl, "WebGPU" to webGpu)) {
+            val difference = compare(cpu, pixels)
+            println("WEB RENDERERS $name, $renderer: worst ${difference.worst}, ${difference.over} pixels over 2")
+            assertTrue(
+                difference.worst <= 2 || difference.over <= edgePixels,
+                "$name: $renderer differs from the CPU by up to ${difference.worst} in ${difference.over} pixels",
+            )
+        }
+    }
+
+    @Test
+    fun primitives() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            val text = with.text
+            val scene = Scene().apply {
+                quad(Rect(10f, 10f, 80f, 40f), Corners.all(8f), rgb(0xD63B30))
+                val borders = Edges(1f, 3f, 5f, 2f)
+                quad(Rect(100f, 10f, 80f, 40f), Corners(12f, 0f, 12f, 0f), rgb(0xF0F1F3), borders, rgb(0x1B1D21))
+                quad(Rect(190f, 10f, 120f, 40f), Corners.all(4f), linearGradient(30f, rgb(0x7C3AED), rgba(0xDB277740)))
+                shadow(Rect(20f, 80f, 60f, 60f), Corners.all(8f), BoxShadow(rgba(0, 0, 0, 0.4f), 0f, 4f, 12f, 0f))
+                quad(Rect(20f, 80f, 60f, 60f), Corners.all(8f), rgb(0xFFFFFF))
+                pushClip(Rect(100f, 80f, 120f, 70f), Corners.all(16f))
+                quad(Rect(90f, 70f, 200f, 200f), Corners.Zero, rgb(0x0F9D6E))
+                text(text.layout("clipped text 😀", TextStyle(fontSize = 14f, color = rgb(0xFFFFFF))), 110f, 100f)
+                popClip()
+                pushLayer(0.5f)
+                quad(Rect(230f, 80f, 80f, 32f), Corners.all(6f), rgb(0x2F6FEB))
+                text(text.layout("Layer", TextStyle(fontSize = 14f, color = rgb(0xFFFFFF))), 250f, 88f)
+                // A layer in a layer: the inner one is drawn into the outer one's texture.
+                pushLayer(0.5f)
+                quad(Rect(250f, 120f, 50f, 30f), Corners.all(15f), rgb(0xD63B30))
+                popLayer()
+                popLayer()
+            }
+            for (scale in listOf(1f, 1.5f, 2f)) {
+                check(with, "primitives-$scale", scene, (320 * scale).toInt(), (160 * scale).toInt(), scale)
+            }
+
+            // An underline at a scale of 1: 0.7 pixels, between two rows of pixels.
+            val lines = Scene().apply {
+                for (i in 0 until 8) quad(Rect(4f, 4f + i * 4.13f, 60f, 0.7f), Corners.Zero, rgb(0x1B1D21))
+                quad(Rect(70.4f, 4f, 0.6f, 30f), Corners.Zero, rgb(0x1B1D21))
+            }
+            check(with, "lines", lines, 80, 40, 1f)
+        } finally {
+            with.close()
+        }
+    }
+
+    /** More instances than a row of the instance texture holds: WebGL's `at` must find the next rows. */
+    @Test
+    fun manyInstances() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            val scene = Scene().apply {
+                // 600 quads are 7,800 texels, almost eight rows; the colours tell them apart.
+                for (i in 0 until 600) {
+                    val color = rgb(((i * 37 % 256) shl 16) or ((i * 91 % 256) shl 8) or (i * 53 % 256))
+                    quad(Rect(4f + (i % 30) * 10f, 4f + (i / 30) * 7f, 8.5f, 5.5f), Corners.all(2f), color)
+                }
+            }
+            check(with, "many", scene, 308, 148, 1f)
+        } finally {
+            with.close()
+        }
+    }
+
+    @Test
+    fun pathsAndImages() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            val photo = checkerboard(48, 32)
+            val scene = Scene().apply {
+                vector(Path.svg(Icons.Check), 10f, 10f, 0.75f, 0.75f, null, rgb(0x2F6FEB), 2.5f)
+                vector(Path.svg(Icons.Close), 40.3f, 10.6f, 0.75f, 0.75f, null, rgb(0x1B1D21), 2f)
+                val star = Path().moveTo(12f, 0f).lineTo(15f, 9f).lineTo(24f, 9f).lineTo(17f, 14f)
+                    .lineTo(20f, 23f).lineTo(12f, 17f).lineTo(4f, 23f).lineTo(7f, 14f).lineTo(0f, 9f).close()
+                vector(star, 80f, 6f, 1.5f, 1.5f, rgb(0xE0672B), rgb(0x1B1D21), 1f)
+                picture(photo, Rect(130f, 10f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.Zero)
+                picture(photo, Rect(190.5f, 6.25f, 120f, 80f), Rect(0f, 0f, 48f, 32f), Corners.all(12f))
+                picture(photo, Rect(10f, 60f, 60f, 60f), Rect(8f, 8f, 16f, 16f), Corners.all(30f))
+                pushClip(Rect(80f, 70f, 90f, 60f), Corners.all(10f))
+                picture(photo, Rect(70f, 60f, 110f, 80f), Rect(0f, 0f, 48f, 32f), Corners.Zero)
+                popClip()
+                pushLayer(0.5f)
+                picture(photo, Rect(190f, 100f, 48f, 32f), Rect(0f, 0f, 48f, 32f), Corners.all(4f))
+                vector(star, 250f, 100f, 1f, 1f, rgb(0x0F9D6E), null, 0f)
+                popLayer()
+            }
+            for (scale in listOf(1f, 1.5f, 2f)) {
+                check(with, "paths-images-$scale", scene, (320 * scale).toInt(), (150 * scale).toInt(), scale)
+            }
+        } finally {
+            with.close()
+        }
+    }
+
+    /** A fan sharing edges, colours blended across, a rounded clip and a layer. */
+    @Test
+    fun triangles() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            val fan = FloatArray(6 * 8)
+            val colours = IntArray(3 * 8)
+            for (t in 0 until 8) {
+                val a0 = (t * 45.0) * PI / 180.0
+                val a1 = ((t + 1) * 45.0) * PI / 180.0
+                fan[6 * t] = 0f; fan[6 * t + 1] = 0f
+                fan[6 * t + 2] = (40.0 * cos(a0)).toFloat(); fan[6 * t + 3] = (40.0 * sin(a0)).toFloat()
+                fan[6 * t + 4] = (40.0 * cos(a1)).toFloat(); fan[6 * t + 5] = (40.0 * sin(a1)).toFloat()
+                colours[3 * t] = rgb(0xFFFFFF).argb
+                colours[3 * t + 1] = rgb(if (t % 2 == 0) 0xD63B30 else 0x2F6FEB).argb
+                colours[3 * t + 2] = rgb(if (t % 2 == 0) 0x2F6FEB else 0xD63B30).argb
+            }
+            val pair = floatArrayOf(0f, 0f, 60.3f, 0.4f, 0.2f, 40.7f, 60.3f, 0.4f, 60.1f, 40.9f, 0.2f, 40.7f)
+            val faded = intArrayOf(
+                rgba(0x0F9D6EFF).argb, rgba(0x0F9D6E80).argb, rgba(0x0F9D6E20).argb,
+                rgba(0x0F9D6E80).argb, rgba(0x1B1D21FF).argb, rgba(0x0F9D6E20).argb,
+            )
+            val scene = Scene().apply {
+                triangles(fan, colours, 8, 55.5f, 50.25f)
+                pushClip(Rect(110f, 10f, 70f, 70f), Corners.all(18f))
+                triangles(fan, colours, 8, 145f, 45f)
+                popClip()
+                triangles(pair, faded, 2, 195.3f, 15.6f)
+                pushLayer(0.5f)
+                triangles(pair, faded, 2, 240f, 40f)
+                triangles(fan, colours, 4, 270f, 60f)
+                popLayer()
+            }
+            for (scale in listOf(1f, 1.5f, 2f)) {
+                val width = (320 * scale).toInt()
+                val height = (110 * scale).toInt()
+                check(with, "triangles-$scale", scene, width, height, scale, edgePixels = width * height / 4000)
+            }
+        } finally {
+            with.close()
+        }
+    }
+
+    /** A checkerboard of eight pixels, its right quarter half transparent: RGBA, premultiplied. */
+    private fun checkerboard(width: Int, height: Int): Image {
+        val bytes = ByteArray(width * height * 4)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val alpha = if (x >= width * 3 / 4) 0x80 else 0xFF
+                val color = if ((x / 8 + y / 8) % 2 == 0) 0x2F6FEB else 0xE0672B
+                val at = (y * width + x) * 4
+                bytes[at] = (((color shr 16) and 0xFF) * alpha / 255).toByte()
+                bytes[at + 1] = (((color shr 8) and 0xFF) * alpha / 255).toByte()
+                bytes[at + 2] = ((color and 0xFF) * alpha / 255).toByte()
+                bytes[at + 3] = alpha.toByte()
+            }
+        }
+        return Image(width, height, bytes)
+    }
+}

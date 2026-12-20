@@ -102,7 +102,8 @@ internal fun writeTexture(
     }
 }
 
-private fun copyInto(at: Pointer, bytes: ByteArray, offset: Int, size: Int) {
+/** Copies [size] bytes of [bytes] from [offset] into linear memory at [at]. */
+internal fun copyInto(at: Pointer, bytes: ByteArray, offset: Int, size: Int) {
     var p = at
     var i = offset
     val words = size / 4

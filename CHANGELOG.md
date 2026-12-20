@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-web`: a browser without WebGPU draws with WebGL 2 instead of on the CPU.
+  `WebGlRenderer` draws the GPU renderer's frames from the same shaders written in GLSL, with
+  the instances in textures; `BrowserWindow` picks WebGPU, WebGL 2 or the CPU, in that order,
+  says which (`renderer`, a `BrowserRenderer`) and takes `open(renderer = ...)` or `?webgl` and
+  `?cpu` in the page's address to start further down. A lost WebGL context is built again
+  when the browser gives it back. `drawsWithGpu` is true for WebGL too.
 - `kpui-components`: `snackbar(message, action, onAction)`, a short message at the bottom of its
   box with at most one action ("Moved to trash · Undo"), in the palette's colours turned round;
   it shows while it is in the tree, so the model decides how long it stays. `floating = false`
@@ -32,6 +38,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The camera example also reads passkey sign-ins (`FIDO:/`, handed to the system as the phone's
   own camera does), two-step code keys (`otpauth://`, for an authenticator app), text messages,
   contact cards (vCard, MECARD) and calendar events from QR codes.
+- The example apps ask before they delete: photos and videos (to the trash, for good, emptying
+  the trash), files, notes, alarms, the calculator's history and weather places each get a
+  dialog with Cancel first (`confirmDialog` in the apps' `Confirm.kt`).
 - `kpui-components`: `iconButton(icon, label)`, a round button with an icon and no text, as
   tall as a button and sized with `size` and `p` (the icon fills it inside its padding);
   `selected` draws the icon in the accent colour, `filled` fills it instead of outlining it.

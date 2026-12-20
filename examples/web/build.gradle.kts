@@ -3,7 +3,7 @@ plugins {
 }
 
 // The gallery as a web page (roadmap M10, part 3): kpui-web's BrowserWindow on a canvas, drawn
-// with the browser's WebGPU. Serve it with ./gradlew :examples:web:wasmJsBrowserDevelopmentRun,
+// with the browser's WebGPU, or with WebGL 2 where it has none. Serve it with ./gradlew :examples:web:wasmJsBrowserDevelopmentRun,
 // or build it into build/dist/wasmJs/productionExecutable with
 // ./gradlew :examples:web:wasmJsBrowserDistribution.
 kotlin {
