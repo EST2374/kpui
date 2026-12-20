@@ -1,7 +1,10 @@
 package dev.kpui.examples.apps.clock
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.phone.drop
 import java.util.TimeZone
@@ -44,6 +47,9 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Clock")
 
+    // What a delete asks before it happens (Confirm.kt).
+    private var asking: Confirmation? by state(null)
+
     // The editor's dial: the minutes rather than the hours.
     private var pickingMinutes by state(false)
 
@@ -52,6 +58,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
+        confirmDialog(asking) { asking = null }
         val ringing = model.ringing
         if (ringing != null) {
             ringingScreen(model, ringing)
@@ -204,7 +211,10 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
                 switch(alarm.vibrate, style = { id("edit-vibrate") }) { on -> model.changeDraft { it.copy(vibrate = on) } }
             }
             if (!model.draftIsNew) {
-                button("Delete alarm", ButtonVariant.Ghost) { id("edit-delete"); onClick { pickingMinutes = false; model.deleteDraft() } }
+                button("Delete alarm", ButtonVariant.Ghost) { id("edit-delete"); onClick {
+                    pickingMinutes = false
+                    asking = Confirmation("Delete this alarm?", "It will not ring again.") { model.deleteDraft() }
+                } }
             }
         }
     }

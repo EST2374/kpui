@@ -1,7 +1,10 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.phone.drop
 import kotlinx.coroutines.delay
@@ -128,6 +131,9 @@ class WeatherView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Weather")
 
+    // What a delete asks before it happens (Confirm.kt).
+    private var asking: Confirmation? by state(null)
+
     // The units the user picked; render reads them, so a change draws the page again.
     private val units: WeatherUnits get() = model.units
 
@@ -156,6 +162,7 @@ class WeatherView(
                 WeatherScreen.Places -> placesScreen()
             }
         }
+        confirmDialog(asking) { asking = null }
     }
 
     private fun Div.home() {
@@ -487,7 +494,9 @@ class WeatherView(
                 text(units.degrees(forecast.now.temperature)) { size(26.px); weight(FontWeight.Light); w(56.px); textEnd(); flexNone() }
             }
             if (!place.here) {
-                button("remove-${place.id}", AppIcons.Close, "Remove ${place.name}") { model.remove(place) }
+                button("remove-${place.id}", AppIcons.Close, "Remove ${place.name}") {
+                    asking = Confirmation("Remove ${place.name}?", "Its weather is no longer shown.", "Remove") { model.remove(place) }
+                }
             } else {
                 div { w(44.px); flexNone() }
             }

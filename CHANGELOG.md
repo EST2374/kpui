@@ -14,6 +14,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   since U4. Each screen now draws into a column of its own inside the box that slides, so a
   screen's own styles (`relative()`) no longer undo the slide; style rules `navhost` and
   `navhost.screen`.
+- The example apps ask before they delete: photos and videos (to the trash, for good, emptying
+  the trash), files, notes, alarms, the calculator's history and weather places each get a
+  dialog with Cancel first (`confirmDialog` in the apps' `Confirm.kt`).
 - The camera example reads QR codes in the preview (links, phone numbers, e-mail, places,
   Wi-Fi, text) and offers to open or copy what they hold; the volume keys take a photo.
 - The camera example records videos (with sound, a light, the self-timer and the volume

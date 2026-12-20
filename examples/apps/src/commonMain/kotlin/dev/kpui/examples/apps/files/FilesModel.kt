@@ -376,7 +376,7 @@ class FilesModel(
         if (selected.isNotEmpty()) selected = emptySet()
     }
 
-    private fun selectedItems(): List<FileItem> {
+    fun selectedItems(): List<FileItem> {
         val known = listings.values.flatten() + index.orEmpty()
         return selected.mapNotNull { path -> known.firstOrNull { it.path == path } }
     }

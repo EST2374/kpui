@@ -1,7 +1,10 @@
 package dev.kpui.examples.apps.calculator
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 
 /** The calculator's accent: kpui's calm green. */
@@ -105,12 +108,16 @@ class CalculatorView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Calculator", look = { textColor(theme.palette.textMuted) })
 
+    // What a delete asks before it happens (Confirm.kt).
+    private var asking: Confirmation? by state(null)
+
     // Which unit menu of the converter is open; they hang from their pills.
     private var fromMenuOpen by state(false)
     private var toMenuOpen by state(false)
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
+        confirmDialog(asking) { asking = null }
         val size = windowSize()
         val landscape = size.width > size.height
         // A keyboard types digits, Enter, Backspace and Escape. Not through onTextInput: on
@@ -535,7 +542,7 @@ class CalculatorView(
             div {
                 id("clear-history"); row(); itemsCenter(); h(44.px); px(20.px); cursorPointer()
                 rounded(16.px, 4.px, 16.px, 16.px); bg(palette.surface); active { opacity(0.7f) }
-                onClick { model.clearHistory() }
+                onClick { asking = Confirmation("Clear the history?", "Every calculation in it is deleted.", "Clear") { model.clearHistory() } }
                 text("Clear history") { size(14.px); weight(FontWeight.Medium) }
             }
         }

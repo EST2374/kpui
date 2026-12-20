@@ -1,7 +1,10 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.notes.markdown.*
 
@@ -50,6 +53,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Notes")
 
+    // What a delete asks before it happens (Confirm.kt).
+    private var asking: Confirmation? by state(null)
+
     // The open note's editor is a view of its own: typing renders it and not the list.
     private var editor: NoteEditorView? = null
 
@@ -69,6 +75,7 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
                 is NotesScreen.Present -> child(presentation)
             }
         }
+        confirmDialog(asking) { asking = null }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -259,7 +266,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
                     val days = model.daysLeft(note)
                     text(if (days == 1) "1 day left" else "$days days left") { flex1(); size(12.px); color(palette.textMuted) }
                     smallButton("restore-${note.name}", "Restore", palette.accent) { model.restore(note) }
-                    smallButton("delete-${note.name}", "Delete", palette.danger) { model.deleteForever(note) }
+                    smallButton("delete-${note.name}", "Delete", palette.danger) {
+                        asking = Confirmation("Delete this note for good?", "${title.ifEmpty { "The note" }} cannot be brought back.") { model.deleteForever(note) }
+                    }
                 }
             }
         }
@@ -296,6 +305,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
 class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View() {
     private var menuOpen by state(false)
 
+    // What a delete asks before it happens (Confirm.kt).
+    private var asking: Confirmation? by state(null)
+
     // Which toggle lists the reading view has folded; a change renders the note again.
     private val toggles = MdToggles { notify() }
 
@@ -305,6 +317,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         // A note's colour tints its page, to read and to write; a plain one keeps the window's.
         val color = model.colorOf(draft.name)
         if (color != NoteColor.None) bg(tinted(theme, color))
+        confirmDialog(asking) { asking = null }
         div {
             row(); itemsCenter(); h(64.px); px(8.px); gap(2.px); flexNone()
             iconButton("note-back", AppIcons.Back, "Back") { model.close() }
@@ -345,7 +358,10 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                         item("Untick all") { draft.uncheckAll() }
                         item("Remove ticked items") { draft.removeChecked() }
                     }
-                    item("Move to trash") { model.moveToTrash(draft.name) }
+                    item("Move to trash") {
+                        menuOpen = false
+                        asking = Confirmation("Move this note to the trash?", "Notes in the trash are deleted for good after ${NotesModel.TRASH_DAYS} days.", "Move to trash") { model.moveToTrash(draft.name) }
+                    }
                 }
             }
         }
