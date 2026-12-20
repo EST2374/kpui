@@ -54,14 +54,52 @@ internal class FakeShaper : TextShaper {
                 val rtl = isRtl(text[from])
                 var to = from + 1
                 while (to < font.end && isRtl(text[to]) == rtl) to++
-                runs.add(run(text, from, to, font.font, size, rtl))
+                runs.add(run(text, from, to, font.font, size, if (rtl) 1 else 0))
                 from = to
             }
         }
         return runs
     }
 
-    private fun run(text: String, from: Int, to: Int, font: FontId, size: Float, rtl: Boolean): GlyphRun {
+    /**
+     * In a paragraph that runs right to left, lower-case letters and digits read left to right
+     * at level 2, and what is neither (a space, a full stop) goes with its neighbours where
+     * both read left to right, and with the paragraph otherwise.
+     */
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float, rtl: Boolean): List<GlyphRun> {
+        if (!rtl) return shape(text, start, end, fonts, size)
+        shaped++
+        fun strong(char: Char) = if (isRtl(char)) 1 else if (char.isLetterOrDigit()) 2 else 0
+        val levels = IntArray(end - start) { strong(text[start + it]) }
+        var i = 0
+        while (i < levels.size) {
+            if (levels[i] != 0) {
+                i++
+                continue
+            }
+            var after = i
+            while (after < levels.size && levels[after] == 0) after++
+            val before = if (i > 0) levels[i - 1] else 1
+            val next = if (after < levels.size) levels[after] else 1
+            for (k in i until after) levels[k] = if (before == 2 && next == 2) 2 else 1
+            i = after
+        }
+        val runs = ArrayList<GlyphRun>()
+        var from = start
+        for (font in fonts) {
+            while (from < font.end) {
+                val level = levels[from - start]
+                var to = from + 1
+                while (to < font.end && levels[to - start] == level) to++
+                runs.add(run(text, from, to, font.font, size, level))
+                from = to
+            }
+        }
+        return runs
+    }
+
+    private fun run(text: String, from: Int, to: Int, font: FontId, size: Float, level: Int): GlyphRun {
+        val rtl = level and 1 == 1
         val clusters = ArrayList<Int>()
         var i = from
         while (i < to) {
@@ -71,7 +109,7 @@ internal class FakeShaper : TextShaper {
         if (rtl) clusters.reverse()
         val advance = size / 2f
         return GlyphRun(
-            text, from, to, font, size, if (rtl) 1 else 0,
+            text, from, to, font, size, level,
             glyphs = IntArray(clusters.size) { text[clusters[it]].code },
             positions = FloatArray(2 * clusters.size) { if (it % 2 == 0) (it / 2) * advance else 0f },
             clusters = clusters.toIntArray(),

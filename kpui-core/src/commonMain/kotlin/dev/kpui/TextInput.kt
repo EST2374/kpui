@@ -11,6 +11,9 @@ private class EditState {
     /** Which side of a change of direction the cursor is drawn on, see [Caret.upstream]. */
     var upstream = false
     var scroll = 0f
+
+    /** What a single line read from the right leaves free at its left: where it starts unscrolled. */
+    var room = 0f
     var blinkStart = 0L
     var initialised = false
 
@@ -1068,7 +1071,7 @@ class TextInput internal constructor(
         val cx = window ?: return Caret(0)
         val layout = layoutOf(cx)
         // Measured from where the element is now: a cached view can have moved since it painted.
-        val x = event.position.x - event.bounds.x - contentInset
+        val x = event.position.x - event.bounds.x - contentInset - edit.room
         val y = event.position.y - event.bounds.y - contentInsetY
         val caret = layout.caretAt(x + edit.scroll, if (isMultiLine) y else 0f)
         if (caret.offset !in 0..value.length) return Caret(caret.offset.coerceIn(0, value.length))
@@ -1375,7 +1378,11 @@ class TextInput internal constructor(
             if (caret - edit.scroll > bounds.width - 1f) edit.scroll = caret - bounds.width + 1f
             if (caret - edit.scroll < 0f) edit.scroll = caret
             edit.scroll = edit.scroll.coerceIn(0f, max(0f, layout.width - bounds.width + 1f))
-            val textX = cx.snap(bounds.x - edit.scroll)
+            // A line read from the right starts at the field's right edge, with room for the
+            // caret before its first character; one too long for the field scrolls as any other.
+            val startsRight = (layout as? ShapedTextLayout)?.lines?.get(0)?.isRtl == true
+            edit.room = if (startsRight) max(0f, bounds.width - 1f - layout.width) else 0f
+            val textX = cx.snap(bounds.x + edit.room - edit.scroll)
             edit.textLeft = textX
             edit.lineTop = bounds.y
             edit.lineBottom = bounds.bottom
@@ -1449,6 +1456,7 @@ class TextInput internal constructor(
             val caretTop = layout.lineTop(line)
             val caretHeight = layout.lineHeight(line)
             edit.scroll = 0f
+            edit.room = 0f
             val textX = cx.snap(bounds.x)
             val textY = cx.snap(bounds.y)
             edit.textLeft = textX

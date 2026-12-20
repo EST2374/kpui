@@ -187,6 +187,14 @@ in what it sets. A span with <code>onClick { }</code> is a link: it takes clicks
 characters, on every line it is on, the pointer shows a hand over it, Tab stops at it and Enter
 clicks it. How it looks is still up to the span; <code>id(…)</code> names it, so that a test
 clicks it with <code>window.click("guide")</code>.</p>
+<p>A paragraph starts at the left, and words in Hebrew or Arabic run from right to left inside
+it. <code>textDirection(TextDirection.Rtl)</code> turns the whole paragraph round: it starts at
+the right edge, <code>textStart()</code> means the right side and <code>textEnd()</code> the
+left, a line that is cut off has its ellipsis at the left, and a one-line text field keeps its
+text at the right. With <code>TextDirection.Auto</code> each paragraph goes by its first letter,
+which suits text that people typed. The direction is inherited like the other text styles, so
+one call at the root of a view sets it for all text inside; boxes are not mirrored by it, a
+row still fills from the left.</p>
 
 <h2 id="states">Hover, active, focus</h2>
 <p><code>hover { }</code>, <code>active { }</code>, <code>focus { }</code> and

@@ -14,6 +14,7 @@ import org.jetbrains.skia.Surface
 import org.jetbrains.skia.paragraph.Alignment
 import org.jetbrains.skia.paragraph.DecorationLineStyle
 import org.jetbrains.skia.paragraph.DecorationStyle
+import org.jetbrains.skia.paragraph.Direction
 import org.jetbrains.skia.paragraph.FontCollection
 import org.jetbrains.skia.paragraph.Paragraph
 import org.jetbrains.skia.paragraph.ParagraphBuilder
@@ -422,6 +423,182 @@ class SkiaTextTest {
             window.renderFrame()
             val out = java.io.File("build/text").apply { mkdirs() }
             window.screenshot(java.io.File(out, "styled.png"))
+        } finally {
+            window.dispose()
+        }
+    }
+
+    /** A Skia paragraph of [text] that runs right to left, [maxWidth] wide. */
+    private fun referenceRtl(text: String, style: TextStyle, maxWidth: Float, ellipsis: Boolean = false): Paragraph {
+        val paragraphStyle = ParagraphStyle().apply {
+            direction = Direction.RTL
+            alignment = when (style.align) {
+                TextAlign.Start -> Alignment.START
+                TextAlign.Center -> Alignment.CENTER
+                TextAlign.End -> Alignment.END
+            }
+            if (ellipsis) {
+                maxLinesCount = 1
+                this.ellipsis = "…"
+            }
+            textStyle = skiaStyle(style)
+        }
+        val paragraph = ParagraphBuilder(paragraphStyle, fonts).pushStyle(skiaStyle(style)).addText(text).build()
+        paragraph.layout(maxWidth)
+        return paragraph
+    }
+
+    private val rtlTexts = listOf(
+        "שלום עולם",
+        "זה משפט ארוך יותר בעברית, שנשבר לכמה שורות כשאין לו מספיק מקום.",
+        "مرحبا بالعالم، هذا نص عربي طويل يلتف على أكثر من سطر واحد.",
+        "Hello world.",
+        "English first, then עברית and back to English (really).",
+        "שלום world, זה test של mixed text: 1,234.56 ועוד.",
+        "המחיר 40 % פחות, רק 1,234 היום!",
+        "שורה אחת\nושורה שנייה ארוכה יותר שנשברת\nthird line",
+    )
+
+    /**
+     * Compares [new] with the paragraph [old] of the same text: lines, where they start, how
+     * wide they are and where their ink begins, the height and the pixels. False where the
+     * comparison says nothing (a word broken in two, a line without the base font).
+     */
+    private fun sameAsAParagraph(old: Paragraph, new: ShapedTextLayout, style: TextStyle, width: Float, what: String): Boolean {
+        if (breaksAWord(new, width)) return false
+        assertEquals(old.lineNumber, new.lineCount, "lines of $what")
+        val oldLines = old.lineMetrics
+        assertEquals(oldLines.map { it.startIndex }, new.lines.map { it.start }, "line starts of $what")
+        for (i in oldLines.indices) {
+            assertClose(oldLines[i].width.toFloat(), new.lines[i].visibleWidth, "width of line $i of $what")
+            assertClose(oldLines[i].left.toFloat(), new.lines[i].visibleLeft, "left of line $i of $what", within = 0.05f)
+        }
+        // A paragraph counts the font of a line break too: a line of Hebrew alone before
+        // one is a pixel taller there, whichever way the paragraph runs, and all below it
+        // lower. Not what this is about.
+        val font = SkiaFonts.font(style.fontFamily, style.fontWeight, style.italic)
+        if (new.lines.any { line -> line.runs.none { it.font == font } }) return false
+        assertEquals(old.height, new.height, "height of $what")
+        for (scale in listOf(1f, 1.5f)) {
+            val (worst, ink) = compare(old, new, scale)
+            assertTrue(ink > 0, "$what drew nothing")
+            assertTrue(worst <= tolerance, "$what at scale $scale: a pixel differs by $worst")
+        }
+        return true
+    }
+
+    @Test
+    fun aParagraphFromTheRightTakesTheRoomAndLeavesThePixelsOfASkiaParagraph() {
+        // A machine without Hebrew and Arabic fonts draws boxes; there is nothing to check on it.
+        val base = SkiaFonts.font(null, FontWeight.Normal, false)
+        if (SkiaFonts.fallback(base, 'ש'.code) == null || SkiaFonts.fallback(base, 'م'.code) == null) return
+        val looks = listOf(
+            TextStyle(direction = TextDirection.Rtl),
+            TextStyle(fontSize = 18f, fontWeight = FontWeight.SemiBold, direction = TextDirection.Rtl),
+            TextStyle(fontSize = 13f, align = TextAlign.Center, direction = TextDirection.Rtl),
+            TextStyle(fontSize = 14f, align = TextAlign.End, direction = TextDirection.Rtl),
+        )
+        var compared = 0
+        for (style in looks) for (text in rtlTexts) for (width in listOf(317.5f, 200f, 120f)) {
+            val what = "'$text' at ${style.fontSize} px, aligned ${style.align}, in $width"
+            if (sameAsAParagraph(referenceRtl(text, style, width), shaped(text, style, width), style, width, what)) compared++
+        }
+        assertTrue(compared > looks.size * rtlTexts.size * 3 * 8 / 10, "only $compared paragraphs were compared")
+    }
+
+    @Test
+    fun wordsFromTheRightInAParagraphFromTheLeftLeaveThePixelsOfASkiaParagraph() {
+        // Rule L1 holds in these too: the spaces a line of Hebrew ends in hang off its right end.
+        val base = SkiaFonts.font(null, FontWeight.Normal, false)
+        if (SkiaFonts.fallback(base, 'ש'.code) == null || SkiaFonts.fallback(base, 'م'.code) == null) return
+        val looks = listOf(TextStyle(), TextStyle(fontSize = 13f, align = TextAlign.Center), TextStyle(fontSize = 18f, align = TextAlign.End))
+        var compared = 0
+        for (style in looks) for (text in rtlTexts) for (width in listOf(317.5f, 200f, 120f)) {
+            val what = "'$text' from the left at ${style.fontSize} px, aligned ${style.align}, in $width"
+            val old = reference(text, style, width, Int.MAX_VALUE, false)
+            if (sameAsAParagraph(old, shaped(text, style, width), style, width, what)) compared++
+        }
+        assertTrue(compared > looks.size * rtlTexts.size * 3 * 7 / 10, "only $compared paragraphs were compared")
+    }
+
+    @Test
+    fun aParagraphThatFollowsItsFirstLetterIsTheParagraphOfThatDirection() {
+        val base = SkiaFonts.font(null, FontWeight.Normal, false)
+        if (SkiaFonts.fallback(base, 'ש'.code) == null || SkiaFonts.fallback(base, 'م'.code) == null) return
+        val style = TextStyle(direction = TextDirection.Auto)
+        var fromTheRight = 0
+        for (text in rtlTexts) for (width in listOf(317.5f, 200f)) {
+            // A Skia paragraph has one direction; a text of several paragraphs has one each here.
+            if ('\n' in text) continue
+            val new = shaped(text, style, width)
+            val rtl = new.lines[0].isRtl
+            assertEquals(text.first { it.isLetter() } >= '\u0590', rtl, "which way '$text' runs")
+            val old = if (rtl) referenceRtl(text, style, width) else reference(text, style, width, Int.MAX_VALUE, false)
+            sameAsAParagraph(old, new, style, width, "'$text' by its first letter in $width")
+            if (rtl) fromTheRight++
+        }
+        assertTrue(fromTheRight >= 6, "only $fromTheRight paragraphs ran from the right")
+    }
+
+    @Test
+    fun aParagraphFromTheRightIsCutOffAtItsLeftEnd() {
+        val base = SkiaFonts.font(null, FontWeight.Normal, false)
+        if (SkiaFonts.fallback(base, 'ש'.code) == null || SkiaFonts.fallback(base, 'م'.code) == null) return
+        val style = TextStyle(direction = TextDirection.Rtl)
+        for (text in rtlTexts) for (width in listOf(200f, 120f)) {
+            if ('\n' in text) continue
+            val new = system.layout(text, style, width, 1, true) as ShapedTextLayout
+            val line = new.lines[0]
+            if (line.end == text.length) continue
+            val what = "'$text' in $width"
+            // The dots are the leftmost thing on the line, and the line ends at the right edge.
+            val dots = line.runs.indexOfFirst { it.text !== new.text }
+            assertEquals(0, dots, "where the ellipsis is among the runs of $what")
+            assertClose(line.visibleLeft, line.runX[0], "left end of $what")
+            assertClose(width, line.visibleLeft + line.visibleWidth, "right end of $what")
+            assertTrue(line.visibleWidth <= width + 0.01f, "$what fits")
+        }
+    }
+
+    @Test
+    fun paragraphsFromTheRightAsAPicture() {
+        val line = rgb(0xD0D5DD)
+        val window = HeadlessWindow(340, 420, 2f) {
+            object : View() {
+                var name by state("שלום עולם")
+                var note by state("הערה ארוכה יותר, with a few English words, שנשברת לשתי שורות.\nושורה שנייה.")
+                override fun render(): Element = div {
+                    size(340.px, 420.px); bg(Color.White); p(12.px); flex(); col(); gap(10.px); textSize(14.px); textColor(rgb(0x20242C))
+                    div {
+                        col(); gap(8.px); p(8.px); border(1.px, line); textDirection(TextDirection.Rtl)
+                        text("זה משפט ארוך יותר בעברית, with English words in it, שנשבר לכמה שורות (really).")
+                        text("مرحبا بالعالم، هذا نص عربي طويل يلتف على أكثر من سطر واحد.")
+                        text("המחיר 40 % פחות, רק 1,234 היום ולא יותר מזה בשום מקרה!") { ellipsis() }
+                        text("סוף הפסקה משמאל") { textEnd(); underline() }
+                    }
+                    div {
+                        col(); gap(8.px); p(8.px); border(1.px, line); textDirection(TextDirection.Auto)
+                        text("Each paragraph by its first letter:\nשלום, this one starts at the right.\nAnd this one at the left again.")
+                    }
+                    div {
+                        p(6.px); border(1.px, line)
+                        textInput(name, { name = it }) { id("name"); textDirection(TextDirection.Rtl) }
+                    }
+                    div {
+                        p(6.px); border(1.px, line); textDirection(TextDirection.Rtl)
+                        textArea(note, { note = it }) { id("note") }
+                    }
+                }
+            }
+        }
+        try {
+            // The caret in the area, after "הערה" on its first line, and that word selected.
+            window.click("note")
+            window.window.keyDown(Keys.Home, Modifiers(control = true))
+            repeat(4) { window.window.keyDown(Keys.Left, Modifiers(shift = true)) }
+            window.renderFrame()
+            val out = java.io.File("build/text").apply { mkdirs() }
+            window.screenshot(java.io.File(out, "direction.png"))
         } finally {
             window.dispose()
         }

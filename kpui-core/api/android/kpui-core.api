@@ -2197,8 +2197,8 @@ public abstract interface class dev/kpui/StateSaver {
 
 public final class dev/kpui/Style {
 	public fun <init> ()V
-	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ldev/kpui/Display;
 	public final fun component10 ()Ldev/kpui/Length;
 	public final fun component11 ()Ldev/kpui/Length;
@@ -2249,12 +2249,13 @@ public final class dev/kpui/Style {
 	public final fun component52 ()Ldev/kpui/TextShadow;
 	public final fun component53 ()F
 	public final fun component54 ()F
+	public final fun component55 ()Ldev/kpui/TextDirection;
 	public final fun component6 ()Ldev/kpui/Length;
 	public final fun component7 ()Ldev/kpui/Length;
 	public final fun component8 ()Ldev/kpui/Length;
 	public final fun component9 ()Ldev/kpui/Length;
-	public final fun copy-d3FnEVs (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FF)Ldev/kpui/Style;
-	public static synthetic fun copy-d3FnEVs$default (Ldev/kpui/Style;Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFIILjava/lang/Object;)Ldev/kpui/Style;
+	public final fun copy-bLK1E_g (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;)Ldev/kpui/Style;
+	public static synthetic fun copy-bLK1E_g$default (Ldev/kpui/Style;Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;IILjava/lang/Object;)Ldev/kpui/Style;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlignItems ()Ldev/kpui/Align;
 	public final fun getAlignSelf ()Ldev/kpui/Align;
@@ -2303,6 +2304,7 @@ public final class dev/kpui/Style {
 	public final fun getStrikethrough ()Ljava/lang/Boolean;
 	public final fun getTextAlign ()Ldev/kpui/TextAlign;
 	public final fun getTextColor-pBnECoE ()Ldev/kpui/Color;
+	public final fun getTextDirection ()Ldev/kpui/TextDirection;
 	public final fun getTextShadow ()Ldev/kpui/TextShadow;
 	public final fun getTop ()Ldev/kpui/Length;
 	public final fun getTranslateX ()F
@@ -2358,6 +2360,7 @@ public final class dev/kpui/Style {
 	public final fun setStrikethrough (Ljava/lang/Boolean;)V
 	public final fun setTextAlign (Ldev/kpui/TextAlign;)V
 	public final fun setTextColor-QcI4YJc (Ldev/kpui/Color;)V
+	public final fun setTextDirection (Ldev/kpui/TextDirection;)V
 	public final fun setTextShadow (Ldev/kpui/TextShadow;)V
 	public final fun setTop (Ldev/kpui/Length;)V
 	public final fun setTranslateX (F)V
@@ -2523,6 +2526,7 @@ public final class dev/kpui/StyledKt {
 	public static final fun sizeFull (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun textCenter (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun textColor-GKXrQ6I (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun textDirection (Ldev/kpui/Styled;Ldev/kpui/TextDirection;)Ldev/kpui/Styled;
 	public static final fun textEnd (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun textShadow (Ldev/kpui/Styled;Ldev/kpui/TextShadow;)Ldev/kpui/Styled;
 	public static final fun textShadow-zvE3h1o (Ldev/kpui/Styled;IFFF)Ldev/kpui/Styled;
@@ -2688,6 +2692,15 @@ public final class dev/kpui/TextAlign : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/TextAlign;
 }
 
+public final class dev/kpui/TextDirection : java/lang/Enum {
+	public static final field Auto Ldev/kpui/TextDirection;
+	public static final field Ltr Ldev/kpui/TextDirection;
+	public static final field Rtl Ldev/kpui/TextDirection;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/TextDirection;
+	public static fun values ()[Ldev/kpui/TextDirection;
+}
+
 public final class dev/kpui/TextInput : dev/kpui/Div {
 	public fun <init> (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)V
 	public final fun actionLabels ([Lkotlin/Pair;)Ldev/kpui/TextInput;
@@ -2786,6 +2799,7 @@ public final class dev/kpui/TextLine {
 	public final fun getStart ()I
 	public final fun getTop ()F
 	public final fun getWidth ()F
+	public final fun isRtl ()Z
 }
 
 public final class dev/kpui/TextShadow {
@@ -2814,6 +2828,11 @@ public final class dev/kpui/TextShadow$Companion {
 public abstract interface class dev/kpui/TextShaper {
 	public abstract fun lineBreaks (Ljava/lang/String;II)[I
 	public abstract fun shape (Ljava/lang/String;IILjava/util/List;F)Ljava/util/List;
+	public fun shape (Ljava/lang/String;IILjava/util/List;FZ)Ljava/util/List;
+}
+
+public final class dev/kpui/TextShaper$DefaultImpls {
+	public static fun shape (Ldev/kpui/TextShaper;Ljava/lang/String;IILjava/util/List;FZ)Ljava/util/List;
 }
 
 public final class dev/kpui/TextSpan : dev/kpui/Styled {
@@ -2826,10 +2845,11 @@ public final class dev/kpui/TextSpan : dev/kpui/Styled {
 
 public final class dev/kpui/TextStyle {
 	public fun <init> ()V
-	public synthetic fun <init> (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-YtzwoA8 ()I
 	public final fun component10 ()Ldev/kpui/TextShadow;
+	public final fun component11 ()Ldev/kpui/TextDirection;
 	public final fun component2 ()F
 	public final fun component3-ocGq6bw ()I
 	public final fun component4 ()Ljava/lang/String;
@@ -2838,11 +2858,12 @@ public final class dev/kpui/TextStyle {
 	public final fun component7 ()Ldev/kpui/TextAlign;
 	public final fun component8 ()Z
 	public final fun component9 ()Z
-	public final fun copy-S2Zh7xY (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;)Ldev/kpui/TextStyle;
-	public static synthetic fun copy-S2Zh7xY$default (Ldev/kpui/TextStyle;IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;ILjava/lang/Object;)Ldev/kpui/TextStyle;
+	public final fun copy-dm8yto0 (IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;)Ldev/kpui/TextStyle;
+	public static synthetic fun copy-dm8yto0$default (Ldev/kpui/TextStyle;IFILjava/lang/String;ZLjava/lang/Float;Ldev/kpui/TextAlign;ZZLdev/kpui/TextShadow;Ldev/kpui/TextDirection;ILjava/lang/Object;)Ldev/kpui/TextStyle;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlign ()Ldev/kpui/TextAlign;
 	public final fun getColor-YtzwoA8 ()I
+	public final fun getDirection ()Ldev/kpui/TextDirection;
 	public final fun getFontFamily ()Ljava/lang/String;
 	public final fun getFontSize ()F
 	public final fun getFontWeight-ocGq6bw ()I
@@ -3242,6 +3263,7 @@ public final class dev/kpui/android/AndroidTextShaper : dev/kpui/TextShaper {
 	public fun <init> ()V
 	public fun lineBreaks (Ljava/lang/String;II)[I
 	public fun shape (Ljava/lang/String;IILjava/util/List;F)Ljava/util/List;
+	public fun shape (Ljava/lang/String;IILjava/util/List;FZ)Ljava/util/List;
 }
 
 public final class dev/kpui/android/AndroidTextSystem : dev/kpui/TextSystem {

@@ -609,6 +609,24 @@ accessibility tree hears the text without its looks. Checked on the JVM with Ski
 browser's tests; `AndroidTextShaper` now shapes font by font and was only compiled, and
 Kotlin/Native was not compiled here.
 
+**Paragraphs that run right to left (2026-12-20).** A paragraph always started at the left,
+whatever it held. `TextStyle.direction` (`textDirection(TextDirection.Rtl)` on any element,
+inherited) is the paragraph's own direction: `Rtl` starts lines at the right edge, takes
+`textStart()` as the right side, hangs a wrapped line's spaces over the left edge, cuts a line
+off at its left end and puts the full stop of a Hebrew sentence where it belongs; `Auto` goes
+by the first letter of each paragraph. `TextShaper.shape` got a variant with `rtl`, which the
+four shapers pass on to their bidi (ICU, `java.text.Bidi`, bidi-js); lines, carets, selections
+and the ellipsis are common code. The spaces a line ends in now take the paragraph's direction
+(Unicode's L1) in paragraphs from the left as well, where a line that ended in a Hebrew word
+had them on the wrong side of it. `SkiaTextTest` holds lines, widths, positions and pixels
+against Skia paragraphs of both directions. A one-line text field keeps such a text at its
+right edge. Not done: boxes are not mirrored (a row fills from the left, `ps`/`pe`-like
+paddings do not exist); `textAlign` has no "left" and "right" that ignore the direction; the
+text system before Android 12 and a `TextSystem` of one's own ignore the direction. Checked on
+the JVM with Skia and in the browser's tests; `AndroidTextShaper` was only compiled, and
+`HarfBuzzShaper` (Kotlin/Native) could not be compiled here. This settles the first of the
+open points below.
+
 Still open, besides the unchecked parts: a paragraph always starts left to right (no
 `TextStyle.direction`); line breaks and shaping assume no particular
 language; and the first frame could allocate less if common simple text took a shorter way

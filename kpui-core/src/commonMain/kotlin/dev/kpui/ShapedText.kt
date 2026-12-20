@@ -53,7 +53,15 @@ class TextLine internal constructor(
      * does not; `null` for a line without such runs, which is most lines.
      */
     internal val paints: Array<RunPaint?>? = null,
-)
+    /**
+     * Whether the paragraph this line is of runs right to left ([TextDirection]): the line
+     * starts at its right end then, and the spaces a wrapped line ends with hang over the left.
+     */
+    val isRtl: Boolean = false,
+) {
+    /** Where what is seen of the line begins on the left: after the spaces that end a line read from the right. */
+    internal val visibleLeft: Float get() = if (isRtl) left + width - visibleWidth else left
+}
 
 /** How a run of a line is drawn where a [StyleRun] says so. */
 internal class RunPaint(
@@ -158,7 +166,7 @@ class ShapedTextLayout internal constructor(
                     return line.runX[i] + run.caret(offset)
                 }
             }
-            if (offset == line.start) return leftEdge(line)
+            if (offset == line.start) return startEdge(line)
         }
         return caretX(line, offset)
     }
@@ -177,8 +185,14 @@ class ShapedTextLayout internal constructor(
         if (first < 0) return line.left
         // Before all characters of the line, or after them: the end of a paragraph, which is at
         // the right end of the line in a paragraph that runs left to right, whichever run ends it.
-        return if (offset < runs[first].start) leftEdge(line) else rightEdge(line)
+        return if (offset < runs[first].start) startEdge(line) else endEdge(line)
     }
+
+    /** The edge of [line] its paragraph starts from: the left one, or the right one where it runs right to left. */
+    private fun startEdge(line: TextLine): Float = if (line.isRtl) rightEdge(line) else leftEdge(line)
+
+    /** The edge of [line] its paragraph runs towards. */
+    private fun endEdge(line: TextLine): Float = if (line.isRtl) leftEdge(line) else rightEdge(line)
 
     /** Where the glyphs of [line] that stand for this text begin on the left. */
     private fun leftEdge(line: TextLine): Float {
@@ -203,15 +217,18 @@ class ShapedTextLayout internal constructor(
         val lineIndex = lineAtY(y)
         val line = lines[lineIndex]
         val runs = line.runs
-        if (x >= rightEdge(line)) {
-            // Where a word was broken, the line's end is also the next line's start: upstream
-            // keeps the caret on this line.
+        val pastRight = x >= rightEdge(line)
+        if (if (line.isRtl) !pastRight && x <= leftEdge(line) else pastRight) {
+            // Past the end the paragraph runs towards. Where a word was broken, the line's end
+            // is also the next line's start: upstream keeps the caret on this line.
             val shared = lineIndex + 1 < lines.size && lines[lineIndex + 1].start == line.caretEnd
             return Caret(line.caretEnd, upstream = shared)
         }
-        if (x <= leftEdge(line)) {
+        if (pastRight || x <= leftEdge(line)) {
+            // Before where it starts: the first place on that side.
             val stops = stops(line)
-            return Caret(stops.offsets[0], stops.upstream[0])
+            val at = if (line.isRtl) stops.count - 1 else 0
+            return Caret(stops.offsets[at], stops.upstream[at])
         }
         var index = 0
         while (index + 1 < runs.size && x >= line.runX[index + 1]) index++
@@ -248,14 +265,20 @@ class ShapedTextLayout internal constructor(
         var next = at + step
         while (next in 0 until stops.count && abs(stops.xs[next] - stops.xs[at]) < JOIN) next += step
         if (next in 0 until stops.count) return Caret(stops.offsets[next], stops.upstream[next])
-        // Past the end of the line: on to the next one, or back to the one before.
-        if (rightward && index + 1 < lines.size) {
-            val following = stops(lines[index + 1])
-            return Caret(following.offsets[0], following.upstream[0])
+        // Past the end of the line: on to the next one, or back to the one before. A line read
+        // from the right goes on at its left end, and the next one starts at its right.
+        val onward = rightward != lines[index].isRtl
+        if (onward && index + 1 < lines.size) {
+            val following = lines[index + 1]
+            val places = stops(following)
+            val at = if (following.isRtl) places.count - 1 else 0
+            return Caret(places.offsets[at], places.upstream[at])
         }
-        if (!rightward && index > 0) {
-            val before = stops(lines[index - 1])
-            return Caret(before.offsets[before.count - 1], before.upstream[before.count - 1])
+        if (!onward && index > 0) {
+            val before = lines[index - 1]
+            val places = stops(before)
+            val at = if (before.isRtl) 0 else places.count - 1
+            return Caret(places.offsets[at], places.upstream[at])
         }
         return caret
     }
@@ -407,13 +430,13 @@ class ShapedTextLayout internal constructor(
             if (width <= 0f || !(underline || strikethrough)) continue
             val thickness = metrics.lineThickness
             val top = y + line.exactBaseline - thickness / 2f
-            if (underline) scene.fill(x + line.left, top + metrics.underlineOffset, width, thickness, fill)
+            if (underline) scene.fill(x + line.visibleLeft, top + metrics.underlineOffset, width, thickness, fill)
             if (strikethrough) {
                 val strike = metrics.strikeoutThickness
                 // Where the leading counts twice, Skia's paragraphs draw it half the leading
                 // higher; measured against them with Liberation Sans (see `leading`).
                 val middle = y + line.exactBaseline - metrics.strikeoutOffset - line.leading / 2f
-                scene.fill(x + line.left, middle - strike / 2f, width, strike, fill)
+                scene.fill(x + line.visibleLeft, middle - strike / 2f, width, strike, fill)
             }
         }
     }
@@ -427,6 +450,8 @@ class ShapedTextLayout internal constructor(
     private fun paintStretches(scene: Scene, line: TextLine, x: Float, y: Float, what: Int) {
         val runs = line.runs
         val paints = line.paints ?: return
+        // What counts of the line: the spaces that hang over are beyond one of these.
+        val start = line.left
         val end = line.left + line.width
         var i = 0
         while (i < runs.size) {
@@ -442,8 +467,8 @@ class ShapedTextLayout internal constructor(
                 if (stretchFill(next, what) != fill) break
                 last++
             }
-            val left = line.runX[i]
-            val right = min(line.runX[last] + runs[last].advance, max(end, left))
+            val right = if (line.isRtl) line.runX[last] + runs[last].advance else min(line.runX[last] + runs[last].advance, max(end, line.runX[i]))
+            val left = if (line.isRtl) max(line.runX[i], min(start, right)) else line.runX[i]
             i = last + 1
             if (right <= left) continue
             when (what) {
@@ -516,6 +541,8 @@ internal class ShapedParagraph(
     val end: Int,
     val runs: List<GlyphRun>,
     private val shaper: TextShaper,
+    /** Whether the paragraph runs right to left ([TextDirection]). */
+    val rtl: Boolean = false,
 ) {
     // Where a line can end at all, and how wide the text is up to there: the offset at which
     // each cluster starts, in the order of the text, and the sum of the widths of those before
@@ -691,6 +718,37 @@ internal class ShapedParagraph(
     }
 }
 
+/**
+ * Whether the first letter from [start] up to [end] is of a script written right to left, which
+ * is how a paragraph with [TextDirection.Auto] finds its direction (rules P2 and P3 of the
+ * Unicode bidirectional algorithm, without the isolates): digits, punctuation, spaces and
+ * emoji say nothing, and a paragraph without a letter runs left to right.
+ */
+internal fun startsRightToLeft(text: String, start: Int, end: Int): Boolean {
+    var i = start
+    while (i < end) {
+        val char = text[i]
+        val code = char.code
+        when {
+            // The marks that exist to say it without a letter.
+            code == 0x200F || code == 0x061C -> return true
+            code == 0x200E -> return false
+            char.isHighSurrogate() && i + 1 < end && text[i + 1].isLowSurrogate() -> {
+                val point = 0x10000 + ((code - 0xD800) shl 10) + (text[i + 1].code - 0xDC00)
+                // The old scripts of the Near East, and Adlam and the Arabic mathematical letters.
+                if (point in 0x10800..0x10FFF || point in 0x1E800..0x1EFFF) return true
+                // Pictures and symbols have no direction; the other planes hold letters.
+                if (point !in 0x1F000..0x1FBFF && point < 0xE0000) return false
+                i++
+            }
+            // Hebrew, Arabic, Syriac, Thaana, N'Ko and their neighbours, and the presentation forms.
+            char.isLetter() -> return code in 0x0590..0x08FF || code in 0xFB1D..0xFDFF || code in 0xFE70..0xFEFC
+        }
+        i++
+    }
+    return false
+}
+
 /** Whether a line can end after [char] with it hanging over: a space, but not a non-breaking one. */
 private fun isBreakingSpace(char: Char): Boolean =
     char == ' ' || char == '\t' || char == '　' || char == ' ' || char == ' ' ||
@@ -709,7 +767,15 @@ private fun isBreakingSpace(char: Char): Boolean =
 class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextShaper) : TextSystem {
     // [faces] are the fonts of a text whose stretches differ ([StyleRun]): the end of each
     // stretch and its font's number, in turns.
-    private data class Key(val text: String, val font: FontId, val size: Float, val faces: List<Int>? = null)
+    // [direction] is kept apart from the fonts, since the same letters make other runs in a
+    // paragraph that runs the other way.
+    private data class Key(
+        val text: String,
+        val font: FontId,
+        val size: Float,
+        val faces: List<Int>? = null,
+        val direction: TextDirection = TextDirection.Ltr,
+    )
 
     // Two generations: when the newer one is full, the older one is dropped. What is still in
     // use moves over as it is asked for.
@@ -739,7 +805,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     ): TextLayout {
         val font = fonts.font(style.fontFamily, style.fontWeight, style.italic)
         val metrics = fonts.metrics(font, style.fontSize)
-        val shaped = shape(text, font, style.fontSize, if (styles == null) null else faces(styles, font))
+        val shaped = shape(text, font, style.fontSize, if (styles == null) null else faces(styles, font), style.direction)
         // One for every style that draws its stretch differently, made when a line first needs it.
         val paints = if (styles == null) null else arrayOfNulls<RunPaint>(styles.size)
         val bounded = maxWidth.isFinite()
@@ -756,7 +822,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
                 var dots: GlyphRun? = null
                 if (isLast && ellipsis && bounded && (to < paragraph.end || index + 1 < paragraphs.size)) {
                     // Text is left over: as much as fits next to the ellipsis, wherever that ends.
-                    val run = ellipsis(font, style.fontSize)
+                    val run = ellipsis(font, style.fontSize, paragraph.rtl)
                     to = paragraph.trimmed(from, paragraph.fitClusters(from, maxWidth - run.advance))
                     dots = run
                 }
@@ -790,11 +856,27 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         styles: List<StyleRun>?,
         paints: Array<RunPaint?>?,
     ): TextLine {
+        val rtl = paragraph.rtl
+        val visibleEnd = paragraph.trimmed(from, to)
         val pieces = ArrayList<GlyphRun>(paragraph.runs.size + 1)
         for (run in paragraph.runs) {
             if (run.end <= from || run.start >= to) continue
-            val piece = run.slice(from, to)
+            var piece = run.slice(from, to)
+            var spaces: GlyphRun? = null
+            // The spaces a line ends with belong to the paragraph, not to the words before
+            // them (rule L1 of the bidirectional algorithm): after a word that reads the other
+            // way they still go to the end the paragraph runs towards. The shaper could not
+            // know where lines would end.
+            if (piece.end > visibleEnd && piece.isRtl != rtl) {
+                spaces = (if (piece.start >= visibleEnd) piece else piece.slice(visibleEnd, piece.end)).atLevel(if (rtl) 1 else 0)
+                if (piece.start >= visibleEnd) {
+                    pieces.add(spaces)
+                    continue
+                }
+                piece = piece.slice(piece.start, visibleEnd)
+            }
             if (styles == null) pieces.add(piece) else splitAtStyles(piece, styles, pieces)
+            if (spaces != null) pieces.add(spaces)
         }
         if (dots != null) pieces.add(dots)
         val runs = pieces.toTypedArray()
@@ -826,14 +908,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             descent = max(descent, descent(own, style))
         }
 
-        val visibleEnd = paragraph.trimmed(from, to)
         val visible = paragraph.widthBefore(visibleEnd) - paragraph.widthBefore(from) + (dots?.advance ?: 0f)
-        val left = if (!maxWidth.isFinite()) 0f else when (style.align) {
-            TextAlign.Start -> 0f
-            TextAlign.Center -> (maxWidth - visible) / 2f
-            TextAlign.End -> maxWidth - visible
-        }
-        if (left != 0f) for (i in runX.indices) runX[i] += left
         // A line broken for its width takes its trailing spaces along, where no caret goes.
         val wrapped = dots != null || to < paragraph.end
         // Where the line was broken, the spaces before the break hang over its end. Where the
@@ -844,6 +919,32 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             wrapped || visibleEnd == to -> visible
             else -> max(visible, min(paragraph.widthBefore(to) - paragraph.widthBefore(from), maxWidth))
         }
+        // Where what is seen of the line begins. A paragraph starts at the left, or at the
+        // right if it runs right to left; there the spaces that end the line are on its left,
+        // those that count ([width]) and those that hang over.
+        val atRight = style.align == if (rtl) TextAlign.Start else TextAlign.End
+        val visibleLeft = when {
+            !maxWidth.isFinite() -> if (rtl) width - visible else 0f
+            style.align == TextAlign.Center -> (maxWidth - visible) / 2f
+            atRight -> maxWidth - visible
+            else -> 0f
+        }
+        val left = if (rtl) visibleLeft - (width - visible) else visibleLeft
+        // In a line from the right the spaces it ends with are at its left, and what is seen
+        // starts behind them.
+        val first = when {
+            !rtl -> visibleLeft
+            // Against the right edge or the middle: as far from it as the runs are wide.
+            maxWidth.isFinite() && (atRight || style.align == TextAlign.Center) -> visibleLeft + visible - x
+            // From the left edge: behind the spaces by their own widths, so that what is seen
+            // starts at the edge exactly. The line's width less what is seen is the difference
+            // of two sums over the paragraph and a little off, and a little decides which way
+            // a glyph on the edge of a quarter of a pixel is rounded.
+            maxWidth.isFinite() -> -hanging(runs, visibleEnd, paragraph.text)
+            // Without a width every space counts, and the line starts with them.
+            else -> 0f
+        }
+        if (first != 0f) for (i in runX.indices) runX[i] += first
         val height = floor(ascent + descent + leading + 0.5f)
         return TextLine(
             start = from,
@@ -862,7 +963,26 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             visibleWidth = visible,
             leading = leading,
             paints = runPaints,
+            isRtl = rtl,
         )
+    }
+
+    /** How wide the spaces are that end a line from the right, from [visibleEnd] on: the glyphs at its left end. */
+    private fun hanging(runs: Array<GlyphRun>, visibleEnd: Int, text: String): Float {
+        var width = 0f
+        for (run in runs) {
+            // The ellipsis is seen, and so is every run that ends before the spaces.
+            if (run.text !== text || run.end <= visibleEnd) continue
+            if (run.start >= visibleEnd) {
+                width += run.advance
+                continue
+            }
+            // A run that goes on into the spaces has them as its first glyphs.
+            var seen = 0
+            while (seen < run.glyphs.size && run.clusters[seen] >= visibleEnd) seen++
+            width += run.x(seen)
+        }
+        return width
     }
 
     /** The index of the one of [styles] that the character at [offset] is in. */
@@ -985,15 +1105,20 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         }
     }
 
-    private fun ellipsis(font: FontId, size: Float): GlyphRun = ellipses.getOrPut(Key(ELLIPSIS, font, size)) {
-        shaper.shape(ELLIPSIS, 0, ELLIPSIS.length, fontRuns(ELLIPSIS, 0, ELLIPSIS.length, font), size).firstOrNull()
-            ?: GlyphRun(ELLIPSIS, 0, ELLIPSIS.length, font, size, 0, IntArray(0), FloatArray(0), IntArray(0), 0f)
+    /** The ellipsis, which ends a line on the side its paragraph runs towards: at the level of the paragraph. */
+    private fun ellipsis(font: FontId, size: Float, rtl: Boolean): GlyphRun {
+        val direction = if (rtl) TextDirection.Rtl else TextDirection.Ltr
+        return ellipses.getOrPut(Key(ELLIPSIS, font, size, null, direction)) {
+            val run = shaper.shape(ELLIPSIS, 0, ELLIPSIS.length, fontRuns(ELLIPSIS, 0, ELLIPSIS.length, font), size).firstOrNull()
+                ?: GlyphRun(ELLIPSIS, 0, ELLIPSIS.length, font, size, 0, IntArray(0), FloatArray(0), IntArray(0), 0f)
+            run.atLevel(if (rtl) 1 else 0)
+        }
     }
 
-    private fun shape(text: String, font: FontId, size: Float, faces: List<Int>?): ShapedText {
-        val key = Key(text, font, size, faces)
+    private fun shape(text: String, font: FontId, size: Float, faces: List<Int>?, direction: TextDirection): ShapedText {
+        val key = Key(text, font, size, faces, direction)
         recent[key]?.let { return it }
-        val shaped = older[key] ?: ShapedText(text, paragraphs(text, font, size, faces))
+        val shaped = older[key] ?: ShapedText(text, paragraphs(text, font, size, faces, direction))
         if (recent.size >= GENERATION) {
             val dropped = older
             older = recent
@@ -1004,7 +1129,13 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         return shaped
     }
 
-    private fun paragraphs(text: String, font: FontId, size: Float, faces: List<Int>?): Array<ShapedParagraph> {
+    private fun paragraphs(
+        text: String,
+        font: FontId,
+        size: Float,
+        faces: List<Int>?,
+        direction: TextDirection,
+    ): Array<ShapedParagraph> {
         val result = ArrayList<ShapedParagraph>(1)
         var start = 0
         while (true) {
@@ -1012,12 +1143,23 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             val next = if (newline < 0) text.length else newline
             // A carriage return before the line feed belongs to the break, not to the line.
             val end = if (newline > start && text[newline - 1] == '\r') newline - 1 else next
-            val runs = when {
-                end <= start -> emptyList()
-                faces == null -> shaper.shape(text, start, end, fontRuns(text, start, end, font), size)
-                else -> shaper.shape(text, start, end, fontRuns(text, start, end, font, faces), size)
+            val rtl = when (direction) {
+                TextDirection.Ltr -> false
+                TextDirection.Rtl -> true
+                TextDirection.Auto -> startsRightToLeft(text, start, end)
             }
-            result.add(ShapedParagraph(text, start, end, runs, shaper))
+            val fontRuns = when {
+                end <= start -> null
+                faces == null -> fontRuns(text, start, end, font)
+                else -> fontRuns(text, start, end, font, faces)
+            }
+            val runs = when {
+                fontRuns == null -> emptyList()
+                // A shaper from before paragraphs had a direction has only the first of the two.
+                rtl -> shaper.shape(text, start, end, fontRuns, size, rtl = true)
+                else -> shaper.shape(text, start, end, fontRuns, size)
+            }
+            result.add(ShapedParagraph(text, start, end, runs, shaper, rtl))
             if (newline < 0) break
             start = newline + 1
         }

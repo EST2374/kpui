@@ -480,6 +480,20 @@ whole-pixel line heights, the baseline on a whole pixel, spaces at the end of a 
 hanging over, a word that fits on no line broken where the line is full. `SkiaTextTest` holds
 the two against each other, in measurements and in pixels.
 
+A paragraph has a direction of its own (`TextStyle.direction`, inherited as `textDirection`):
+left to right unless said otherwise, right to left, or `Auto`, which is the direction of the
+paragraph's first letter that has one (`startsRightToLeft`, Unicode's rules P2 and P3, for each
+paragraph of a text by itself). A shaper is told only that the paragraph starts at the right
+(`TextShaper.shape(..., rtl)`) and answers with other levels; everything else is common code
+again. A line of such a paragraph is as wide as before but begins at its right end: start is
+the right side and end the left, the spaces a wrapped line ends in hang over the left edge, an
+ellipsis is the leftmost thing on a line that was cut off, and Home is at the right. The
+spaces a line ends in take the paragraph's direction whatever word they follow (Unicode's rule
+L1), which a shaper cannot know, since it shapes paragraphs and not lines; so `line()` turns
+that piece round (`GlyphRun.atLevel`), in paragraphs from the left too. What is kept
+(`ShapedText`) is keyed by the direction as well. A `TextLine` says which way it runs
+(`isRtl`); a single-line `TextInput` reads it to hold a short text at its right edge.
+
 On Android the two layers are `AndroidFonts` and `AndroidTextShaper`, on top of
 `TextRunShaper` and `Canvas.drawGlyphs`, which exist from Android 12 (API 31). Android differs
 from the desktop in two ways, and both stay inside the platform code:

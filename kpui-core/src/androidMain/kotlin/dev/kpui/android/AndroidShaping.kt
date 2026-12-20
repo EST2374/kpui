@@ -117,17 +117,22 @@ class AndroidTextShaper : TextShaper {
     private val paint = TextPaint(TEXT_PAINT_FLAGS)
     private val breaker by lazy(LazyThreadSafetyMode.NONE) { BreakIterator.getLineInstance() }
 
-    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> {
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> =
+        shape(text, start, end, fonts, size, rtl = false)
+
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float, rtl: Boolean): List<GlyphRun> {
         if (end <= start || fonts.isEmpty()) return emptyList()
         val length = end - start
         val chars = CharArray(length)
         text.toCharArray(chars, 0, start, end)
         val runs = ArrayList<GlyphRun>(1)
-        if (!Bidi.requiresBidi(chars, 0, length)) {
+        // In a paragraph that runs right to left even plain Latin has levels to find: its
+        // words are at level 2 and the full stop after them is not.
+        if (!rtl && !Bidi.requiresBidi(chars, 0, length)) {
             shapeStretches(text, start, chars, 0, length, 0, fonts, size, runs)
             return runs
         }
-        val bidi = Bidi(chars, 0, null, 0, length, Bidi.DIRECTION_LEFT_TO_RIGHT)
+        val bidi = Bidi(chars, 0, null, 0, length, if (rtl) Bidi.DIRECTION_RIGHT_TO_LEFT else Bidi.DIRECTION_LEFT_TO_RIGHT)
         for (i in 0 until bidi.runCount) {
             shapeStretches(text, start, chars, bidi.getRunStart(i), bidi.getRunLimit(i), bidi.getRunLevel(i), fonts, size, runs)
         }
