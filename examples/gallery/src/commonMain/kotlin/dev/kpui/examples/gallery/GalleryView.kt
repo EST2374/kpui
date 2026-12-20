@@ -510,7 +510,7 @@ class GalleryView : View() {
     private fun ParentElement.threeDSection() = div {
         col(); gap(12.px)
         heading("3D", level = 2)
-        caption("Meshes in a canvas, lit and sorted back to front; the slider turns the house.")
+        caption("Meshes in a canvas, lit, sorted back to front and casting shadows; the slider turns the house.")
         val degrees = turn
         val air = theme.palette.surface
         canvas({ h(180.px) }) {
@@ -522,14 +522,12 @@ class GalleryView : View() {
             )
             scene3d(camera, lighting) {
                 ground(Village.lawn)
-                softShadow(0f, 0f, 1.3f, radiusZ = 1.1f)
-                softShadow(1.9f, -0.6f, 0.5f)
-                mesh(Village.house, housePlace.reset().rotateY(degrees))
+                mesh(Village.house, housePlace.reset().rotateY(degrees), castsShadow = true)
                 // On the wall: sorted by their middles, the wall's large triangles could come out
                 // in front of them, so they go in a layer above. Flat, they vanish with the wall
                 // when it turns away.
                 mesh(Village.doorAndWindows, housePlace, layer = 1)
-                mesh(Village.tree, housePlace.reset().translate(1.9f, 0f, -0.6f))
+                mesh(Village.tree, housePlace.reset().translate(1.9f, 0f, -0.6f), castsShadow = true)
             }
         }
         div {

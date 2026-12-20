@@ -880,6 +880,20 @@ final class dev.kpui/Caret { // dev.kpui/Caret|null[0]
     final fun toString(): kotlin/String // dev.kpui/Caret.toString|toString(){}[0]
 }
 
+final class dev.kpui/CastShadows { // dev.kpui/CastShadows|null[0]
+    constructor <init>(dev.kpui/Color = ..., kotlin/Float = ...) // dev.kpui/CastShadows.<init>|<init>(dev.kpui.Color;kotlin.Float){}[0]
+
+    final val color // dev.kpui/CastShadows.color|{}color[0]
+        final fun <get-color>(): dev.kpui/Color // dev.kpui/CastShadows.color.<get-color>|<get-color>(){}[0]
+    final val groundY // dev.kpui/CastShadows.groundY|{}groundY[0]
+        final fun <get-groundY>(): kotlin/Float // dev.kpui/CastShadows.groundY.<get-groundY>|<get-groundY>(){}[0]
+
+    final object Companion { // dev.kpui/CastShadows.Companion|null[0]
+        final const val MAX_LENGTH // dev.kpui/CastShadows.Companion.MAX_LENGTH|{}MAX_LENGTH[0]
+            final fun <get-MAX_LENGTH>(): kotlin/Float // dev.kpui/CastShadows.Companion.MAX_LENGTH.<get-MAX_LENGTH>|<get-MAX_LENGTH>(){}[0]
+    }
+}
+
 final class dev.kpui/CompositionEvent : dev.kpui/InputEvent { // dev.kpui/CompositionEvent|null[0]
     constructor <init>(kotlin/String, kotlin/Int, kotlin/Boolean) // dev.kpui/CompositionEvent.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Boolean){}[0]
 
@@ -1321,7 +1335,7 @@ final class dev.kpui/LayoutNode { // dev.kpui/LayoutNode|null[0]
 }
 
 final class dev.kpui/Lighting { // dev.kpui/Lighting|null[0]
-    constructor <init>(dev.kpui/Point3D = ..., dev.kpui/Color = ..., dev.kpui/Color = ..., kotlin.collections/List<dev.kpui/PointLight> = ..., dev.kpui/Fog? = ...) // dev.kpui/Lighting.<init>|<init>(dev.kpui.Point3D;dev.kpui.Color;dev.kpui.Color;kotlin.collections.List<dev.kpui.PointLight>;dev.kpui.Fog?){}[0]
+    constructor <init>(dev.kpui/Point3D = ..., dev.kpui/Color = ..., dev.kpui/Color = ..., kotlin.collections/List<dev.kpui/PointLight> = ..., dev.kpui/Fog? = ..., dev.kpui/CastShadows = ...) // dev.kpui/Lighting.<init>|<init>(dev.kpui.Point3D;dev.kpui.Color;dev.kpui.Color;kotlin.collections.List<dev.kpui.PointLight>;dev.kpui.Fog?;dev.kpui.CastShadows){}[0]
 
     final val ambient // dev.kpui/Lighting.ambient|{}ambient[0]
         final fun <get-ambient>(): dev.kpui/Color // dev.kpui/Lighting.ambient.<get-ambient>|<get-ambient>(){}[0]
@@ -1333,6 +1347,8 @@ final class dev.kpui/Lighting { // dev.kpui/Lighting|null[0]
         final fun <get-fog>(): dev.kpui/Fog? // dev.kpui/Lighting.fog.<get-fog>|<get-fog>(){}[0]
     final val points // dev.kpui/Lighting.points|{}points[0]
         final fun <get-points>(): kotlin.collections/List<dev.kpui/PointLight> // dev.kpui/Lighting.points.<get-points>|<get-points>(){}[0]
+    final val shadows // dev.kpui/Lighting.shadows|{}shadows[0]
+        final fun <get-shadows>(): dev.kpui/CastShadows // dev.kpui/Lighting.shadows.<get-shadows>|<get-shadows>(){}[0]
 
     final object Companion { // dev.kpui/Lighting.Companion|null[0]
         final val Default // dev.kpui/Lighting.Companion.Default|{}Default[0]
@@ -2088,7 +2104,7 @@ final class dev.kpui/Scene3DScope { // dev.kpui/Scene3DScope|null[0]
         final fun <get-width>(): kotlin/Float // dev.kpui/Scene3DScope.width.<get-width>|<get-width>(){}[0]
 
     final fun ground(dev.kpui/Mesh, dev.kpui/Transform3D? = ..., kotlin/Boolean = ...) // dev.kpui/Scene3DScope.ground|ground(dev.kpui.Mesh;dev.kpui.Transform3D?;kotlin.Boolean){}[0]
-    final fun mesh(dev.kpui/Mesh, dev.kpui/Transform3D? = ..., kotlin/Boolean = ..., kotlin/Int = ...) // dev.kpui/Scene3DScope.mesh|mesh(dev.kpui.Mesh;dev.kpui.Transform3D?;kotlin.Boolean;kotlin.Int){}[0]
+    final fun mesh(dev.kpui/Mesh, dev.kpui/Transform3D? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // dev.kpui/Scene3DScope.mesh|mesh(dev.kpui.Mesh;dev.kpui.Transform3D?;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
     final fun project(dev.kpui/Point3D): dev.kpui/Point? // dev.kpui/Scene3DScope.project|project(dev.kpui.Point3D){}[0]
     final fun softShadow(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Color = ...) // dev.kpui/Scene3DScope.softShadow|softShadow(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
 

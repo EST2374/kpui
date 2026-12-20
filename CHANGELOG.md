@@ -181,6 +181,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   now implements), drawn by Skia and Android with `drawVertices` and by the GPU renderer with
   a triangle pipeline (`GpuFrame.DRAW_TRIANGLES`, `TriangleInstance`, `Shaders.TRIANGLE_*`).
   A `scene3d` benchmark turns 5000 lit triangles; the gallery has a 3D section.
+- `kpui-core`: shadows cast in 3D (roadmap K16). `mesh(m, transform, castsShadow = true)` lays
+  the mesh's outline flat on the ground along the sun, opaque inside a layer with the opacity
+  of `Lighting.shadows` (`CastShadows(color, groundY)`), so that overlapping shadows are no
+  darker; they grow and fade as the sun sinks, vanish below the horizon and fade with the fog.
+  Layers of `mesh` now go from -64 to 63. The gallery's house and tree cast theirs, and the
+  `scene3d` benchmark measures the ring with its shadows.
 - The calculator shows its scientific keys upright on request, one group at a time (Trig,
   Powers, Log, More), with "2nd" for the inverse angle functions, "hyp", `log₂`, `nCr`, `nPr`,
   `mod` and "Rand", and has a programmer's mode: 64-bit whole numbers in hexadecimal,

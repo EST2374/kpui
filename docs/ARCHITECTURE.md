@@ -1142,6 +1142,21 @@ without seams: Skia and Android with `drawVertices`, the GPU renderer with a pip
 own (below). A depth buffer for large or intersecting meshes would come to the GPU renderer
 only.
 
+A mesh that casts a shadow (`mesh(m, t, castsShadow = true)`, its look in
+`Lighting.shadows`) goes through the same steps a second time, but each of its points first
+slides along the sunlight onto the ground plane, and the result is coloured with the shadows'
+colour, not lit. Laid flat, the faces turned to the sun face up and the others down, so the
+camera's back-face test keeps one set, which for a closed mesh without dents covers its
+outline once. Where outlines still overlap (a dented mesh, two shadows that meet) the overlap
+must not be darker, so the shadows are drawn opaque inside a layer that has the shadows'
+opacity: the scene gets three triangle operations, the ground (and lower layers), the
+shadows between `pushLayer` and `popLayer`, and the rest. The sort makes room for them with
+a level between the ground's and the soft shadows', layers being odd levels. Fog fades a
+shadow's colour towards the fog's, so that through the layer it fades with the ground under
+it. In the `scene3d` benchmark the ring's shadows cost the paint 0.1 ms more on the desktop;
+the layer costs Skia's raster replay more than that. The edges are sharp: blurring them
+needs a blurred layer, which no renderer has yet.
+
 ## The GPU renderer (roadmap M5)
 
 Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a graphics API: none
