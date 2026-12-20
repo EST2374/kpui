@@ -98,6 +98,8 @@ The phone's everyday apps follow in [APPS-ROADMAP.md](APPS-ROADMAP.md): a galler
 SMS, then the phone app, each with the Android roles it needs and acceptance on a Galaxy S24.
 Besides I1, I4 and M7's Android part, it adds K8 (loading images) to K13 (a window over the lock
 screen), and K15 (a view in an input method's window) for its own keyboard (W10).
+Its settings app (W9) gets [SETTINGS-ROADMAP.md](SETTINGS-ROADMAP.md): which of the phone's
+settings kpui can change itself, with which permission, instead of opening Samsung's.
 
 For later (noted 2026-12-08), first part in (2026-12-18, the maintainer's wish from the S24):
 a universal feedback button that every kpui app (the launcher,
