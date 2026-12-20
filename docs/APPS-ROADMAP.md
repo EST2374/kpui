@@ -1369,8 +1369,22 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   test folder: the access page and Android's settings, the categories of the real storage,
   a long press, delete, restore, opening a text file in another app. Samsung's My Files was
   not opened, since it shows the owner's files. Left: categories from `MediaStore` instead
-  of a walk, SD cards and USB drives, the Storage Access Framework for single folders,
-  compressing and extracting, details of a file, and a grid view.
+  of a walk, SD cards and USB drives, and the Storage Access Framework for single folders.
+  **Zip files** (2026-12-19): "Compress" in the selection's ⋮ menu packs the selected files
+  and folders of one folder into a zip beside them (named after the one item, or after the
+  folder), "Extract" on a zip unpacks it into a new folder of its name beside it, both off the
+  UI thread with `java.util.zip`. An entry whose name climbs out of that folder ("zip slip")
+  refuses the whole zip, a file that is no zip says so, and either leaves nothing half
+  written behind. Other archives (RAR, 7z, tar) still open in another app. A case in
+  `FilesTest`, on real files.
+  **Details and a grid** (2026-12-19): "Details" in the selection's ⋮ menu (one item) shows
+  the name, the kind with its type ("Document (PDF)"), the size to the byte, where it is and
+  when it changed; a folder counts its files and their size all the way down
+  (`FileSource.measure`, off the UI thread, stopped when the details close). "Show as grid"
+  in the ⋮ menu turns every list into rows of three pictures with the name under each, kept
+  between runs; taps, long presses and the selection work as on the rows, and the list still
+  lays out only the rows on the screen. Two cases in `FilesTest`, screenshots `files-grid`
+  and `files-details-dark`. Not yet checked on a phone.
   An own order over the folders (a library by origin and kind, collections, an inbox for new
   files, a clutter finder), since apps store their files wherever they like: a concept in
   [FILES-CONCEPT.md](FILES-CONCEPT.md), not started.
@@ -1398,8 +1412,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   place. Every forecast is kept as Open-Meteo sent it, so the app opens at once offline, says
   how old the forecast is, and fetches it again after half an hour. `runWeather` on the
   desktop (`--sample` for made-up weather), six cases in `WeatherTest`, four screenshots.
-  Left: °F and other units, warnings, rain radar, and a forecast for the next hour by the
-  minute.
+  **Units** (2026-12-19): under the places, the temperature in °C or °F, the wind in km/h,
+  m/s, mph or knots, rain and snow in mm or inches, kept in the settings and used by the
+  widgets too (`WeatherUnits`); the forecasts stay kept in metric, so a change shows at once,
+  also offline. A case in `WeatherTest`, screenshots `weather-fahrenheit` and `weather-units`.
+  Left: warnings, rain radar, and a forecast for the next hour by the minute.
   The home page now sits on an animated scene in the manner of Samsung's weather (the
   maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
   clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the
@@ -1464,6 +1481,29 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   phone takes its photos silently. Where the law wants every photo heard
   (`MediaActionSound.mustPlayShutterSound()`, Japan and Korea) the sound stays on and the
   speaker says so. Two cases in `CameraTest`.
+- Videos and more of what phones' cameras have (the maintainer's wish "Kamera: weitere
+  moderne Features", 2026-12-18). PHOTO and VIDEO under the preview, or a swipe across it;
+  a swipe up or down turns to the other camera, as on Samsung's. Videos are recorded with
+  `MediaRecorder` from a persistent input surface that the session has from the start (16:9,
+  at most 1920 × 1080, H.264 at 17 Mbit/s, AAC sound), so that the recording starts without
+  making the session again; the microphone is asked for the first time videos are chosen, and
+  without it they are silent. The red shutter starts and ends a video (the volume keys and the
+  self-timer too), the time runs over the preview, the flash button is a light while filming,
+  and a video goes to `DCIM/Camera` with the start's and end's sounds; the app going away
+  keeps it. A tap's focus ring has a slider beside it for the exposure (dragged up brighter,
+  within the camera's `CONTROL_AE_COMPENSATION_RANGE`); once the ring has gone, a badge shows
+  the exposure and gives the camera's own back. With the grid on, a level shows how far the
+  phone is turned from upright or landscape (`OrientationEventListener`), yellow within a
+  degree. The round picture beside the shutter is the gallery's newest photo or video from the
+  start (the camera shares kpui Photos' package, so it sees what the gallery may read) and
+  opens it in kpui Photos' viewer; with none, it opens kpui Photos (the maintainer's wish).
+  `VIDEO_CAMERA` opens in video; `VIDEO_CAPTURE` records one video into the cache, shows its
+  length to keep or retake, and hands it into the caller's `EXTRA_OUTPUT`, or into
+  `DCIM/Camera` with its address in the answer. Tests in `CameraTest`, screenshots
+  `camera-video` and `camera-exposure`. Not yet: `EXTRA_DURATION_LIMIT` and
+  `EXTRA_VIDEO_QUALITY`, a photo while filming, pausing a video, 4K and 60 frames,
+  stabilisation; the level's direction and the video's turn are guesses until checked on the
+  S24.
 
 ### W7 · PDF reader (maybe)
 

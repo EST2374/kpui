@@ -1,0 +1,228 @@
+# Updates roadmap
+
+How people who use the launcher and the apps get new versions, and what an update must keep.
+Planned 2026-12-19; nothing of it is built yet.
+
+## Where things stand
+
+- Every app is an activity of one APK, `examples/android`, with the id
+  `dev.kpui.examples.gallery` ([APPS-ROADMAP.md](APPS-ROADMAP.md), "Where the code goes").
+- `versionCode` is `1` and `versionName` `0.1.0`, and neither ever changes.
+- The release build is signed with the debug key of the machine that built it, "an example is
+  never published" (`examples/android/build.gradle.kts`). A build from another machine (the
+  cloud, CI, a second laptop) has another key, and `adb install -r` refuses it with
+  `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; the only way past that is to uninstall, which loses the
+  home screen, the settings and the roles.
+- The only way a new version reaches a phone is `adb install -r` from a developer's machine.
+  The release workflow and [RELEASING.md](RELEASING.md) publish the libraries to Maven Central
+  and nothing for Android.
+- What is already right: the launcher's layout is saved under a version line and reads its
+  older versions (H1, `LauncherLayout`); the clock arms its alarms again on
+  `MY_PACKAGE_REPLACED`; H14's first-start guide does not come back after an update.
+
+X1 ([ROADMAP.md](ROADMAP.md), track X) says where the apps should go: F-Droid, one package per
+app, a signed release per tag, and a repository of the project's own until F-Droid has accepted
+them. This roadmap is the way from the one test APK to that, and the rules an update follows
+once people other than the maintainer depend on the apps.
+
+## Rules for every update
+
+1. **Never at the cost of data.** An update installs over the installed app, never after an
+   uninstall. Android allows that only with the same signing key and a higher `versionCode`,
+   so the key and the version numbers are guarded like the data itself (R1).
+2. **The phone stays usable during the update.** The launcher's process ends while it is
+   replaced; Android starts the default home again. The messages and phone apps are not
+   replaced during a call, and a message that arrives during an install must not be lost (R5).
+3. **What Android keeps is kept.** Roles (home, SMS, dialer), permissions, bound widgets,
+   pinned shortcuts, notification channels, alarms and jobs survive an update. Each app still
+   arms its alarms and jobs again on `MY_PACKAGE_REPLACED`, as the clock does, since a new
+   version may schedule differently.
+4. **Forward only.** Android refuses a lower `versionCode` without an uninstall, so a broken
+   release is fixed by the next one, never by going back. Stored formats are migrated forward,
+   and the file before a migration is kept once as `<name>.v<old>`.
+5. **Older code never destroys newer data.** A store that finds a version line higher than it
+   knows (a debug build installed with `-d`, a restored backup) leaves the file alone, starts
+   with defaults in memory and says so, instead of overwriting.
+6. **No update check without the user (X4).** The apps make no request to learn about updates.
+   F-Droid's client, or Obtainium, does that; an update check inside a kpui app (R8) is off
+   until the user turns it on.
+7. **One signature everywhere.** The project's own repository, GitHub Releases and F-Droid's
+   main repository serve APKs with the same signature (R2, R10), so a person can switch between
+   them without uninstalling.
+
+## Status
+
+- [ ] R0 A project debug key, so that builds from every machine install over each other
+- [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: —
+- [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1
+- [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2
+- [ ] R4 From the test APK to the released apps, without losing anything · Depends on: R1, H11
+- [ ] R5 Inside the apps: migrations, "What's new", re-arming · Depends on: R1
+- [ ] R6 Upgrade checks: every release installed over the one before · Depends on: R2, R5
+- [ ] R7 A beta channel · Depends on: R3
+- [ ] R8 An update check in the launcher (maybe) · Depends on: R3, H11
+- [ ] R9 Apps and the backend: versions that stay compatible · Depends on: backend B4
+- [ ] R10 F-Droid's main repository (completes X1) · Depends on: R2, R3, X4
+
+Work order: R0 at once, it is small and stops the reinstalls between machines. R1 needs the
+maintainer's decisions (below) and comes before any public build, since application ids and
+keys cannot change later. Then R2, R3 and R5 together, R6 before the first release that someone
+other than the maintainer installs, R4 when the maintainer moves their own phone over. R7 to
+R10 follow.
+
+## Decisions for the maintainer (R1)
+
+These cannot be changed once a build is out, so they are made before the first one.
+
+- **Application ids.** Proposal: `dev.kpui.launcher`, `dev.kpui.photos`, `dev.kpui.messages`,
+  `dev.kpui.phone`, `dev.kpui.clock`, ... (the code's package, short). The alternative is
+  `io.github.est2374.kpui.<app>`, the Maven namespace, which the project provably controls.
+  `dev.kpui.examples.gallery` stays the development APK with every app inside.
+- **One version per app or one for all.** Proposal: per app (`launcher-v1.2.0`), since the
+  apps move at different speeds and F-Droid keeps versions per app. Tags of this form do not
+  match the libraries' `v*` trigger.
+- **Which apps go first.** Proposal, after the risk order of APPS-ROADMAP.md: launcher,
+  calculator, clock, photos; messages and phone once they have been the maintainer's defaults
+  for some weeks without a lost message or call.
+- **Where the release key lives.** Proposal: one key for all apps (it lets them trust each other
+  with signature permissions later), a keystore with a strong password, kept offline in two
+  places and as a CI secret. Losing it means no update ever again for everyone who installed.
+
+## Items
+
+### R0 · A project debug key
+
+- A debug keystore of the project in `examples/android/` (a debug key is public by nature), used
+  by the debug and release builds of the development APK on every machine.
+- To keep the maintainer's current install: the keystore that signed it (the laptop's
+  `~/.android/debug.keystore`) becomes that key, so the next build from the cloud or CI installs
+  over it.
+- The Android check scripts and skills stop assuming the local debug key.
+
+### R1 · Release identity
+
+- One Gradle module per released app (`apps-android/launcher`, ...) or one module with product
+  flavors, each with its own `applicationId`, manifest (only the activities and permissions of
+  that app) and icon. Shared Android code moves out of `examples/android` into a library module
+  so both the development APK and the released apps use it.
+- `versionCode` from the version: `major * 1_000_000 + minor * 1_000 + patch * 10`, the last
+  digit for betas (R7). A build check fails when it is not above the last released one.
+- The release signing config reads the keystore from environment variables in CI and from
+  `local.properties` on the maintainer's machine; nothing of it in the repository. APK signature
+  scheme v2 and v3, so that the key can be rotated later (`apksigner rotate`, a lineage) without
+  breaking updates.
+- `dependenciesInfo { includeInApk = false; includeInBundle = false }`: F-Droid rejects the
+  encrypted dependency block that AGP adds for Google Play.
+- The kpui version and the app's version reach the feedback report (`Feedback.version`).
+
+### R2 · Release builds from CI
+
+- A workflow `apps-release.yml` on tags `<app>-v*`: the app's tests, `assembleRelease`, signing,
+  `apksigner verify --print-certs` against the certificate's SHA-256 pinned in the repository.
+- Reproducible: pinned JDK, Gradle and SDK build tools, no timestamps or machine paths in the
+  APK. A second build in the same workflow must give the same unsigned APK (`apksigcopier
+  compare`); F-Droid needs that to ship the project's signature (R10).
+- A GitHub Release per tag with the APK, its SHA-256 and the changelog of that version.
+- Changelogs and store texts in the fastlane layout F-Droid reads:
+  `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt`, in English and German.
+
+### R3 · The project's own repository
+
+- `fdroid update` from `fdroidserver` in the release workflow writes a repository (index signed
+  with a repository key of its own, kept like the release key) under the site, `/fdroid/repo`,
+  which `pages.yml` already publishes.
+- A page on the site with the repository's link and QR code, and how to add it in F-Droid,
+  Droid-ify or Neo Store; Obtainium can follow the GitHub Releases instead.
+- F-Droid's client (1.19 and later) installs updates of the apps it installed without asking,
+  on Android 12 and later, once its automatic updates are on. So the apps get unattended updates
+  with no code of their own.
+- Android 14 and later remember which installer owns an app's updates; installing from another
+  source asks the user once. The page says so.
+
+### R4 · From the test APK to the released apps
+
+The maintainer's Galaxy S24 runs `dev.kpui.examples.gallery` as home, SMS and dialer app. The
+released apps have other ids, so they start empty; nothing may be lost on the way.
+
+- "Export everything" in the development APK's settings (H11): one archive of the launcher's
+  layout, every app's `SettingsStore`, notes, the kids mode and whatever else the apps keep in
+  their own files, written through `ACTION_CREATE_DOCUMENT`.
+- On their first start the released apps offer "Import from the kpui test build" with
+  `ACTION_OPEN_DOCUMENT` and take their part of the archive. Messages, calls, contacts and media
+  live in Android's own stores and need nothing (X2); blocked numbers live in the system's list.
+- Then the roles move (home, SMS, dialer) through U1's role requests, the widgets are bound
+  again in the new launcher, and the development APK stays installed under its own label for
+  development, without roles.
+- A checklist in this item of what was moved and checked on the phone, done once by the
+  maintainer before anyone else is asked to switch.
+
+### R5 · Inside the apps
+
+- Every file an app writes starts with a version line, as `LauncherLayout` does. The reader
+  knows every older version and writes only the newest; rule 4 and rule 5 above.
+- Tests: for each older version a fixture file in the test resources, written by that version
+  and never edited afterwards, which the current reader must load with nothing lost.
+- "What's new": after an update an app shows the changelog of its new version once, as a
+  dismissible line at the top of its first screen (the launcher: in its settings, never over the
+  home screen). The last version seen is saved in `SettingsStore`. A new gesture gets one step
+  of H14's guide instead.
+- One `MY_PACKAGE_REPLACED` receiver per app that arms its alarms and jobs again.
+- On the phone, once per app with a role: update during an incoming SMS and MMS (nothing lost),
+  update of the launcher while it is the home app (One UI starts it again, the layout is there),
+  update of the phone app (never during a call when R8 or F-Droid install; checked by hand).
+
+### R6 · Upgrade checks
+
+- `examples/android/scripts/upgrade_check.py`, beside `phone_check.py`: installs the previous
+  release of an app from GitHub Releases on an emulator, fills it with data through its UI, installs
+  the new build over it with `adb install -r`, and checks the data, the roles and the alarms.
+- Run before every tag; part of the release checklist in RELEASING.md, which gets a section for
+  the apps.
+
+### R7 · A beta channel
+
+- A second repository, `/fdroid/beta`, with the versions `-beta.N` (last digit of the
+  `versionCode`). Testers add both; F-Droid offers the newer one. The stable repository never
+  lists a beta.
+
+### R8 · An update check in the launcher (maybe)
+
+Only if users ask for it; the F-Droid client already does the job.
+
+- Off by default; turning it on says plainly that the launcher then installs apps itself and
+  bypasses F-Droid's checks (F-Droid's inclusion policy demands that wording, and that saying no
+  is as easy as saying yes). Not in the F-Droid build at all, a build flavour without
+  `REQUEST_INSTALL_PACKAGES`.
+- It reads the project repository's signed index for the kpui apps that are installed, shows an
+  update on the app's icon and in the launcher's settings, and installs through a
+  `PackageInstaller` session: without a prompt on Android 12 and later where the launcher
+  installed the app, and with `InstallConstraints` (Android 14 and later) so that nothing is
+  replaced while it is in front or during a call.
+
+### R9 · Apps and the backend
+
+Once notes and tasks sync (backend B4), an app and the server can be at different versions.
+
+- Each request names the app, its version and the contract version it was built against.
+- The server serves the current contract and the one before for at least six months; within a
+  contract version, changes only add.
+- An app that is too old gets a clear answer (HTTP 426 with the oldest version allowed); it keeps
+  working offline with its local data, pauses sync and shows "Update to keep syncing" with a
+  link to its repository. It never deletes local data because of it.
+- The server is updated before the apps that need its new version are released.
+
+### R10 · F-Droid's main repository
+
+- Metadata in `fdroiddata` per app with `Binaries:` pointing at the GitHub Release and
+  `AllowedAPKSigningKeys` set to the release certificate, so F-Droid builds from source,
+  compares with the project's APK and ships the project's signature (rule 7).
+- Requires X4's audit (no proprietary libraries, no tracking) and R2's reproducible builds.
+- When it is in, X1's checkbox is ticked.
+
+## Not planned
+
+- **Google Play.** Play signs apps with its own key, so a Play install could not take updates
+  from F-Droid or the project's repository, and the apps avoid Google (X4).
+- **Code loaded at run time** (plugins, hot updates): every change comes as a signed APK.
+- **Desktop and web.** The web gallery updates with the site; the desktop and native editor get
+  an item of their own when people use them outside the project.

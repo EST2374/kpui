@@ -1006,16 +1006,30 @@ private fun appShots(shot: Shot) {
     files("files-folder", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk") }
     files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
     files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
+    // The camera's folder as a grid, and the details of a folder (W4).
+    files("files-grid", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera"); if (!it.grid) it.toggleGrid() }
+    files("files-details-dark", 390, 800, ThemeMode.Dark) {
+        it.goTo("DCIM")
+        it.showDetails(dev.kpui.examples.apps.files.FileItem("DCIM/Camera", folder = true, size = 0, modified = dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON))
+    }
 
     // The weather (W5): made-up weather for two places at noon and in the evening, and the
     // list of places with a search.
-    fun weather(name: String, mode: ThemeMode, at: Long, places: Boolean = false, search: String = "") {
+    fun weather(
+        name: String,
+        mode: ThemeMode,
+        at: Long,
+        places: Boolean = false,
+        search: String = "",
+        units: dev.kpui.examples.apps.weather.WeatherUnits? = null,
+    ) {
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
         shot(name, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false) }) { window ->
             model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
             model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[4])
             model.select(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            if (units != null) model.useUnits(units)
             window.advance(0)
             if (places) {
                 model.openPlaces()
@@ -1032,6 +1046,14 @@ private fun appShots(shot: Shot) {
     weather("weather-dark", ThemeMode.Dark, noon + 8 * 3_600_000L)
     weather("weather-places", ThemeMode.Light, noon, places = true)
     weather("weather-search-dark", ThemeMode.Dark, noon, places = true, search = "Gr")
+    // Fahrenheit, miles an hour and inches (W5): the page, and the choices under the places.
+    val us = dev.kpui.examples.apps.weather.WeatherUnits(
+        dev.kpui.examples.apps.weather.TemperatureUnit.Fahrenheit,
+        dev.kpui.examples.apps.weather.WindUnit.MilesPerHour,
+        dev.kpui.examples.apps.weather.PrecipitationUnit.Inches,
+    )
+    weather("weather-fahrenheit", ThemeMode.Light, noon, units = us)
+    weather("weather-units", ThemeMode.Light, noon, places = true, units = us)
     // The day's scene behind the weather, through a day: its hours side by side in one picture
     // each, for a look at all of them.
     for ((label, hour) in listOf("0700" to -6.0, "0745" to -5.25, "0820" to -4.67, "1830" to 5.5, "1730" to 4.6, "2330" to 10.5)) {
@@ -1286,6 +1308,29 @@ private fun appShots(shot: Shot) {
         model.shutter()
     }
     camera("camera-request", request = true) { it.shutter() }
+    // A video being recorded for a minute and a quarter; the exposure set brighter beside the
+    // focus ring, and the grid's level with the phone turned a little.
+    fun cameraWindow(name: String, setUp: (dev.kpui.examples.apps.camera.CameraModel, dev.kpui.examples.apps.camera.SampleCamera, HeadlessWindow) -> Unit) {
+        val hardware = dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })
+        val model = dev.kpui.examples.apps.camera.CameraModel(hardware)
+        model.resume()
+        shot(name, 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.camera.CameraView(model) }) { window ->
+            setUp(model, hardware, window)
+            window.renderFrame()
+        }
+    }
+    cameraWindow("camera-video") { model, _, window ->
+        model.switchMode(dev.kpui.examples.apps.camera.CaptureMode.Video)
+        model.nextFlash()
+        model.shutter()
+        window.advance(75_000)
+    }
+    cameraWindow("camera-exposure") { model, hardware, _ ->
+        model.toggleGrid()
+        hardware.turn(4)
+        model.focusAt(0.4f, 0.45f)
+        model.exposeTo(1f)
+    }
     // A QR code in the picture: its chip over the preview, above the zoom.
     fun cameraCode(name: String, text: String) {
         val hardware = dev.kpui.examples.apps.camera.SampleCamera(pictures = { cameraPhoto })

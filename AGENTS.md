@@ -87,8 +87,9 @@ examples/editor/   the code editor of track E: shared/ (model and views, KMP), d
                    native/ (Kotlin/Native program);
                    on Android it is EditorActivity in examples/android
 docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
-                   PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md, RELEASING.md,
-                   WINDOWS-MACOS.md, GPUI-REFERENCE.md, api/ (module pages for Dokka), README images
+                   UPDATES-ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md,
+                   RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, api/ (module pages for Dokka),
+                   README images
 site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
 ```
 

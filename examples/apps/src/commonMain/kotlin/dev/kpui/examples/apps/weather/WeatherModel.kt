@@ -107,6 +107,16 @@ class WeatherModel(
     /** The time now, from the model's clock, for what follows it by the minute (the day's scene). */
     fun clockNow(): Long = clock()
 
+    /** The units the weather is written in, which the user picks on [WeatherScreen.Places]. */
+    var units: WeatherUnits by state(WeatherUnits.read(settings[UNITS]))
+        private set
+
+    /** Writes the weather in [units] from now on, here and on the widgets. */
+    fun useUnits(units: WeatherUnits) {
+        this.units = units
+        settings[UNITS] = units.line()
+    }
+
     /** The search on [WeatherScreen.Places]. */
     var query: String by state("")
         private set
@@ -334,6 +344,7 @@ class WeatherModel(
         private const val PLACES = "places"
         private const val HERE = "here"
         private const val SELECTED = "selected"
+        private const val UNITS = "units"
         private const val KEPT = "forecast-"
     }
 }
