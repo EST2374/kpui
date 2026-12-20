@@ -769,6 +769,17 @@ public final class dev/kpui/GlyphRun {
 	public final fun setRendererCache (Ljava/lang/Object;)V
 }
 
+public final class dev/kpui/Graphemes {
+	public static final field INSTANCE Ldev/kpui/Graphemes;
+	public final fun backspace (Ljava/lang/CharSequence;I)I
+	public final fun count (Ljava/lang/CharSequence;II)I
+	public static synthetic fun count$default (Ldev/kpui/Graphemes;Ljava/lang/CharSequence;IIILjava/lang/Object;)I
+	public final fun floor (Ljava/lang/CharSequence;I)I
+	public final fun isBoundary (Ljava/lang/CharSequence;I)Z
+	public final fun next (Ljava/lang/CharSequence;I)I
+	public final fun previous (Ljava/lang/CharSequence;I)I
+}
+
 public abstract interface class dev/kpui/GridTrack {
 }
 

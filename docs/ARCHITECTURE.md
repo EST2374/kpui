@@ -440,6 +440,16 @@ a caret can stand on a line from left to right, which in a right-to-left run is 
 through the text. A selection is still a range of the text, so on screen it can be two
 stretches (`selectionBoxes`).
 
+A caret stands only between two characters as a reader counts them: "é" written as a letter and
+a combining accent, a family of three people and two joiners, a flag of two regional letters
+are one place each, whatever the font makes of them (one glyph, or one per code point when it
+has none for the whole). `Graphemes` (Unicode's extended grapheme clusters, UAX #29, with the
+character data in a table of its own, so that every platform counts alike) says where those
+places are; `moveCaret`, clicks, the selection, Delete, word steps, a line that has to be
+broken inside a word and the ellipsis all go by it. Backspace alone is finer: it takes a whole
+emoji but only the last accent or vowel sign of a letter (`Graphemes.backspace`), as phones do.
+A password's dots stand for code points and go one at a time.
+
 Lines are made the way Skia's paragraph module makes them, which the desktop used before:
 whole-pixel line heights, the baseline on a whole pixel, spaces at the end of a wrapped line
 hanging over, a word that fits on no line broken where the line is full. `SkiaTextTest` holds
@@ -896,7 +906,7 @@ A text field also tells where its caret and selection are and where each charact
 (`SemanticsNode.text`, a `SemanticsText` taken from the field's layout, relative to its hitbox so
 that a reused view that moved stays right). For AT-SPI's Text interface AccessKit wants the
 text as runs, child nodes of the field: `AccessKitTextRuns` cuts the text into characters
-(code points, as the caret steps) and those into runs of at most 255, since AccessKit keeps word
+(code points; a caret step can pass several) and those into runs of at most 255, since AccessKit keeps word
 starts in bytes; a run's id is the field's id with the run's number in the upper 32 bits, so
 it cannot meet a semantics id. Each run carries its characters' UTF-8 lengths, positions,
 widths and word starts, left to right; the field's selection points into the runs and comes back

@@ -777,13 +777,13 @@ class TextInput internal constructor(
         when {
             offset > end -> {
                 var to = offset
-                while (to < value.length && value[to].isLetterOrDigit()) to++
-                select(start, to, touched = true)
+                while (to < value.length && isWordChar(value[to])) to++
+                select(start, if (Graphemes.isBoundary(value, to)) to else Graphemes.next(value, to), touched = true)
             }
             offset < start -> {
                 var from = offset
-                while (from > 0 && value[from - 1].isLetterOrDigit()) from--
-                select(end, from, touched = true)
+                while (from > 0 && isWordChar(value[from - 1])) from--
+                select(end, Graphemes.floor(value, from), touched = true)
             }
             else -> select(start, end, touched = true)
         }
@@ -791,7 +791,7 @@ class TextInput internal constructor(
     }
 
     private fun isSpaceAround(offset: Int): Boolean =
-        (offset == 0 || !value[offset - 1].isLetterOrDigit()) && (offset == value.length || !value[offset].isLetterOrDigit())
+        (offset == 0 || !isWordChar(value[offset - 1])) && (offset == value.length || !isWordChar(value[offset]))
 
     private fun grabHandle(which: Int, event: MouseEvent) {
         val cx = window ?: return
@@ -1071,7 +1071,15 @@ class TextInput internal constructor(
         val x = event.position.x - event.bounds.x - contentInset
         val y = event.position.y - event.bounds.y - contentInsetY
         val caret = layout.caretAt(x + edit.scroll, if (isMultiLine) y else 0f)
-        return if (caret.offset in 0..value.length) caret else Caret(caret.offset.coerceIn(0, value.length))
+        if (caret.offset !in 0..value.length) return Caret(caret.offset.coerceIn(0, value.length))
+        // A text system of the host's own may know nothing of accents and emoji: the caret
+        // still goes to an end of the character that was hit, the nearer one.
+        val shown = layout.text
+        if (shown.length != value.length || Graphemes.isBoundary(shown, caret.offset)) return caret
+        val before = Graphemes.floor(shown, caret.offset)
+        val after = Graphemes.next(shown, caret.offset)
+        val at = x + edit.scroll
+        return Caret(if (abs(layout.caretX(Caret(after)) - at) < abs(layout.caretX(Caret(before)) - at)) after else before)
     }
 
     /** Moves the cursor one character to the left or right on screen, see [TextLayout.moveCaret]. */
@@ -1092,15 +1100,22 @@ class TextInput internal constructor(
         if ((anchorX > cursorX) == rightward) move(edit.anchor, false) else move(edit.cursor, false, edit.upstream)
     }
 
-    /** Steps over a surrogate pair as one character. */
+    /**
+     * Where Backspace at [offset] deletes from: a whole emoji, but only the last mark of a
+     * letter with several ([Graphemes.backspace]). A password shows a dot for every code point
+     * and loses one at a time.
+     */
     private fun previousOffset(offset: Int): Int {
         if (offset <= 0) return 0
+        if (!isPassword) return Graphemes.backspace(value, offset)
         val step = if (offset >= 2 && value[offset - 1].isLowSurrogate() && value[offset - 2].isHighSurrogate()) 2 else 1
         return offset - step
     }
 
+    /** Where Delete at [offset] deletes up to: the whole character after it, as a reader counts them. */
     private fun nextOffset(offset: Int): Int {
         if (offset >= value.length) return value.length
+        if (!isPassword) return Graphemes.next(value, offset)
         val step = if (offset + 1 < value.length && value[offset].isHighSurrogate() && value[offset + 1].isLowSurrogate()) 2 else 1
         return offset + step
     }
@@ -1110,26 +1125,26 @@ class TextInput internal constructor(
     private fun wordStart(offset: Int): Int {
         if (isPassword) return 0
         var i = offset
-        while (i > 0 && !value[i - 1].isLetterOrDigit()) i--
-        while (i > 0 && value[i - 1].isLetterOrDigit()) i--
-        return i
+        while (i > 0 && !isWordChar(value[i - 1])) i--
+        while (i > 0 && isWordChar(value[i - 1])) i--
+        return Graphemes.floor(value, i)
     }
 
     private fun wordEnd(offset: Int): Int {
         if (isPassword) return value.length
         var i = offset
-        while (i < value.length && !value[i].isLetterOrDigit()) i++
-        while (i < value.length && value[i].isLetterOrDigit()) i++
-        return i
+        while (i < value.length && !isWordChar(value[i])) i++
+        while (i < value.length && isWordChar(value[i])) i++
+        return if (Graphemes.isBoundary(value, i)) i else Graphemes.next(value, i)
     }
 
     private fun selectWordAt(offset: Int) {
         if (isPassword) return select(0, value.length)
         var start = offset
         var end = offset
-        while (start > 0 && value[start - 1].isLetterOrDigit()) start--
-        while (end < value.length && value[end].isLetterOrDigit()) end++
-        select(start, end)
+        while (start > 0 && isWordChar(value[start - 1])) start--
+        while (end < value.length && isWordChar(value[end])) end++
+        select(Graphemes.floor(value, start), if (Graphemes.isBoundary(value, end)) end else Graphemes.next(value, end))
     }
 
     private fun move(target: Int, extend: Boolean, upstream: Boolean = false) {
@@ -1493,6 +1508,15 @@ class TextInput internal constructor(
             cx.popClip()
         }
     }
+}
+
+/** A letter, a digit or a mark on one: what a word step and a double click take together. */
+private fun isWordChar(char: Char): Boolean {
+    if (char.isLetterOrDigit()) return true
+    if (char.code < 0x300) return false
+    val category = char.category
+    return category == CharCategory.NON_SPACING_MARK || category == CharCategory.COMBINING_SPACING_MARK ||
+        category == CharCategory.ENCLOSING_MARK
 }
 
 private const val MASK = '\u2022'

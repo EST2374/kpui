@@ -199,7 +199,7 @@ class ShapedTextLayout internal constructor(
         while (index + 1 < runs.size && x >= line.runX[index + 1]) index++
         val run = runs[index]
         if (run.text !== text) return Caret(line.caretEnd)
-        val offset = run.offsetAt(x - line.runX[index]).coerceIn(line.start, line.caretEnd)
+        val offset = onBoundary(line, run.offsetAt(x - line.runX[index]).coerceIn(line.start, line.caretEnd), x)
         // A click near the end of a run puts the caret there, not at the start of the run that
         // continues the text, which may be at the other end of the line.
         return Caret(offset, upstream = offset == run.end && offset > run.start)
@@ -260,11 +260,10 @@ class ShapedTextLayout internal constructor(
             // Left to right on screen: backwards through a run that reads right to left.
             for (k in 0..run.end - run.start) {
                 val offset = if (run.isRtl) run.end - k else run.start + k
-                // No caret among the spaces a wrapped line ends with, nor inside a surrogate pair.
+                // No caret among the spaces a wrapped line ends with, nor inside what a reader
+                // counts as one character: between a letter and its accent, inside an emoji.
                 if (offset > line.caretEnd) continue
-                val inPair = offset > run.start && offset < run.end &&
-                    text[offset].isLowSurrogate() && text[offset - 1].isHighSurrogate()
-                if (inPair) continue
+                if (!Graphemes.isBoundary(text, offset)) continue
                 offsets[count] = offset
                 upstream[count] = offset == run.end && offset > run.start
                 xs[count] = line.runX[i] + run.caret(offset)
@@ -283,7 +282,19 @@ class ShapedTextLayout internal constructor(
         while (index + 1 < runs.size && x >= line.runX[index + 1]) index++
         val run = runs[index]
         if (run.text !== text) return line.caretEnd
-        return run.offsetAt(x - line.runX[index]).coerceIn(line.start, line.caretEnd)
+        return onBoundary(line, run.offsetAt(x - line.runX[index]).coerceIn(line.start, line.caretEnd), x)
+    }
+
+    /**
+     * [offset], or the nearer end on screen of the character it is inside: a font that has no
+     * glyph for a family draws its people one by one, and a click on the second of them is
+     * still a click on one character.
+     */
+    private fun onBoundary(line: TextLine, offset: Int, x: Float): Int {
+        if (Graphemes.isBoundary(text, offset)) return offset
+        val before = max(Graphemes.floor(text, offset), line.start)
+        val after = min(Graphemes.next(text, offset), line.caretEnd)
+        return if (abs(caretX(line, after) - x) < abs(caretX(line, before) - x)) after else before
     }
 
     override fun selectionBoxes(start: Int, end: Int): FloatArray {
@@ -423,7 +434,9 @@ internal class ShapedParagraph(
 ) {
     // Where a line can end at all, and how wide the text is up to there: the offset at which
     // each cluster starts, in the order of the text, and the sum of the widths of those before
-    // it. Both end with an entry for the end of the paragraph. A label that fits on its line
+    // it. A cluster that starts inside what a reader counts as one character (a font without a
+    // glyph for a flag draws its two letters) has no entry: no line ends there, and no ellipsis
+    // cuts it. Both end with an entry for the end of the paragraph. A label that fits on its line
     // is never asked for either, so they are made when a line is first measured or broken.
     private var clusterOffsets: IntArray? = null
     private var clusterWidths: FloatArray? = null
@@ -470,8 +483,10 @@ internal class ShapedParagraph(
                 while (after > 0) {
                     var first = after - 1
                     while (first > 0 && clusters[first - 1] == clusters[first]) first--
-                    at[n] = clusters[first]
-                    before[n++] = sum
+                    if (n == 0 || Graphemes.isBoundary(text, clusters[first])) {
+                        at[n] = clusters[first]
+                        before[n++] = sum
+                    }
                     sum += max(0f, run.x(after) - run.x(first))
                     after = first
                 }
@@ -480,8 +495,10 @@ internal class ShapedParagraph(
                 while (first < glyphs) {
                     var after = first + 1
                     while (after < glyphs && clusters[after] == clusters[first]) after++
-                    at[n] = clusters[first]
-                    before[n++] = sum
+                    if (n == 0 || Graphemes.isBoundary(text, clusters[first])) {
+                        at[n] = clusters[first]
+                        before[n++] = sum
+                    }
                     sum += max(0f, run.x(after) - run.x(first))
                     first = after
                 }

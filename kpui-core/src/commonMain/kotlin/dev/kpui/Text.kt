@@ -92,21 +92,11 @@ interface TextLayout {
     /**
      * Where [caret] goes when it moves one character to the right, or to the left, on screen.
      * In a word that runs right to left that is backwards through the text. This default knows
-     * no directions and steps through the text, over surrogate pairs as one character.
+     * no directions and steps through the text, over what a reader counts as one character
+     * ([Graphemes]): a letter with its accents, an emoji of several code points.
      */
-    fun moveCaret(caret: Caret, rightward: Boolean): Caret {
-        val offset = caret.offset
-        val next = if (rightward) {
-            if (offset >= text.length) return Caret(text.length)
-            val pair = offset + 1 < text.length && text[offset].isHighSurrogate() && text[offset + 1].isLowSurrogate()
-            offset + if (pair) 2 else 1
-        } else {
-            if (offset <= 0) return Caret(0)
-            val pair = offset >= 2 && text[offset - 1].isLowSurrogate() && text[offset - 2].isHighSurrogate()
-            offset - if (pair) 2 else 1
-        }
-        return Caret(next)
-    }
+    fun moveCaret(caret: Caret, rightward: Boolean): Caret =
+        Caret(if (rightward) Graphemes.next(text, caret.offset) else Graphemes.previous(text, caret.offset))
 
     /**
      * The boxes that cover the characters from [start] up to [end], to draw a selection behind:

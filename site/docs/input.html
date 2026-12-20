@@ -209,6 +209,11 @@ line on screen, Page Up and Page Down move by what shows. It is <code>minLines</
 grows with its text and scrolls once it reaches a height or maximum height you give it; lines
 wrap at its width unless you call <code>wrap(false)</code>. Composing text on Android is an
 open item of the roadmap.</p>
+<p>The caret moves by characters as a reader counts them: an emoji of several code points, a
+letter with its accents, a flag are one step, one click target and one press of Delete;
+Backspace takes a whole emoji but only the last accent of a letter. Code that keeps a caret of
+its own asks <code>Graphemes</code> for the same places (<code>next</code>,
+<code>previous</code>, <code>isBoundary</code>, <code>backspace</code>).</p>
 <p class="next">Next: <a href="testing.html">Testing</a></p>
     </main>
   </div>

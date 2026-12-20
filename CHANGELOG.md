@@ -67,6 +67,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The example apps ask before they delete: photos and videos (to the trash, for good, emptying
   the trash), files, notes, alarms, the calculator's history and weather places each get a
   dialog with Cancel first (`confirmDialog` in the apps' `Confirm.kt`).
+- `kpui-core`: carets go by characters as a reader counts them. A letter with combining
+  accents, an emoji of several code points (skin tones, families, keycaps) and a flag are one
+  step of an arrow key, one click target, one press of Delete and never cut by a line break or
+  an ellipsis, whatever glyphs the font has for them; Backspace takes a whole emoji but only
+  the last mark of a letter; word steps and double clicks take a word's accents with it. New:
+  `Graphemes` (`isBoundary`, `next`, `previous`, `floor`, `count`, `backspace`), Unicode's
+  extended grapheme clusters with the data of Unicode 17.0, for code that keeps a caret of its
+  own. `TextLayout.moveCaret`'s default steps by them too.
 - `kpui-components`: `iconButton(icon, label)`, a round button with an icon and no text, as
   tall as a button and sized with `size` and `p` (the icon fills it inside its padding);
   `selected` draws the icon in the accent colour, `filled` fills it instead of outlining it.
