@@ -1144,6 +1144,42 @@ private fun appShots(shot: Shot) {
     settings("settings-apps", ThemeMode.Light, end = true)
     settings("settings-search-dark", ThemeMode.Dark, query = "de", dark = true)
 
+    // The PDF reader (W7): a made-up handbook whose pages the desktop draws itself; a page, a
+    // search with its marks, all pages small, and a locked document.
+    fun pdf(name: String, mode: ThemeMode, width: Int = 390, locked: Boolean = false, step: (dev.kpui.examples.apps.pdf.PdfModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+        val sample = dev.kpui.examples.apps.pdf.SamplePdf(pictures = ::samplePdfPicture)
+        val source = dev.kpui.examples.apps.pdf.PdfSource {
+            if (locked) dev.kpui.examples.apps.pdf.PdfOpening.Locked else dev.kpui.examples.apps.pdf.PdfOpening.Opened(sample)
+        }
+        val model = dev.kpui.examples.apps.pdf.PdfModel(source)
+        shot(name, width, 800, mode, { dev.kpui.examples.apps.pdf.PdfView(model, dev.kpui.examples.apps.pdf.pdfThemes(it)) }) { window ->
+            model.start()
+            window.advance(0)
+            step(model, window)
+            // The pages are drawn off the UI thread: wait until none is on its way.
+            for (attempt in 0 until 200) {
+                window.renderFrame()
+                if (Kpui.images.pendingCount == 0) break
+                Thread.sleep(10)
+                window.advance(0)
+            }
+            window.renderFrame()
+        }
+    }
+    pdf("pdf", ThemeMode.Light) { model, _ -> model.show(1) }
+    pdf("pdf-search-dark", ThemeMode.Dark) { model, window ->
+        model.openSearch()
+        model.search("list")
+        window.advance(dev.kpui.examples.apps.pdf.PdfModel.SEARCH_DELAY_MILLIS + 10)
+    }
+    pdf("pdf-pages", ThemeMode.Light) { model, window ->
+        model.show(4)
+        model.openPages()
+        window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+    }
+    pdf("pdf-landscape", ThemeMode.Light, width = 800) { model, _ -> model.show(dev.kpui.examples.apps.pdf.SamplePdf.LANDSCAPE) }
+    pdf("pdf-locked-dark", ThemeMode.Dark, locked = true)
+
     // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
     // forecast (4×2), the small one (2×1) and the clock (4×2).
     // And transparent, with dark and with light type, at noon.

@@ -521,6 +521,28 @@
             </intent-filter>
         </activity>
 
+        <!-- W7: the PDF reader. Other apps open a PDF with it; its own icon offers the picker. -->
+        <activity
+            android:name=".PdfActivity"
+            android:icon="@mipmap/ic_pdf"
+            android:label="@string/pdf_name"
+            android:taskAffinity="dev.kpui.examples.pdf"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".GalleryActivity"
             android:icon="@mipmap/ic_photos"

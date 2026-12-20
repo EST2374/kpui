@@ -1549,6 +1549,26 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   with Android's `PdfRenderer` at the zoom's resolution (K9, tiles as for large photos), pages
   in a list or a pager (K11), a page jump, and text search where `PdfRenderer` (Android 15)
   gives the text. On the desktop and in the tests a fake renderer.
+- **Built, not yet checked on a phone.** `pdf/` in `examples/apps`: `PdfDocument` is what the
+  platform fills (the pages' sizes, a picture of a page as an `ImageRequest`, `search`),
+  `PdfSource` opens one with or without a password, and `SamplePdf` is the made-up handbook
+  of the desktop and the tests, whose pages `examples/desktop` draws with Skia letter by
+  letter, so that the search's marks lie on the words. The reader is a pager (K11) of pages
+  that zoom and pan (K9); a page is asked for at the size it is shown at and, from a zoom of
+  1.2 on, again at two to four times that, the sharper picture lying over the first once it
+  has come. A tap on the page number asks for a page, the grid of all pages jumps to one, and
+  the reader comes back to the page a document was left at (kept per document for the last
+  forty). The search waits a moment after the last key, goes to the first place at or after
+  the page in view, steps through the places and marks them on the pages. On Android
+  `PdfActivity` ("kpui PDF") with `PdfRenderer`: it opens from W4 and other apps
+  (`ACTION_VIEW`), picks a document itself (`ACTION_OPEN_DOCUMENT`), and searches the text
+  and opens documents with a password from Android 15 on; below that the search says what it
+  needs and a locked document says that it is locked. `runPdf` on the desktop; fourteen
+  cases in `PdfTest`, five screenshots. Left: the check on the S24 (above all whether the
+  places `PdfRenderer` finds are in the page's points from its top left, as the marks
+  assume), tiles at the zoom's resolution in place of one picture capped at ten million
+  pixels (so a page is sharp to about four times and soft beyond), links inside a
+  document, and reading by scrolling down a list of pages (FEEDBACK.md, apps 125).
 
 ### W8 · Maps (maybe)
 
