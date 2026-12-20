@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.Dates
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.contacts.Contact
+import dev.kpui.examples.apps.contacts.ContactEditorModel
 import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.PhoneNumbers
 import dev.kpui.examples.apps.contacts.ContactsModel
@@ -32,7 +33,7 @@ enum class PhoneTab { Keypad, Recents, Contacts }
  * keypad works before the app may read anything.
  */
 class PhoneModel(
-    asker: PlatformAsker,
+    private val asker: PlatformAsker,
     private val source: ContactSource = SampleContacts(),
     private val line: PhoneLine = SampleLine(),
     callLog: CallSource = SampleCalls(),
@@ -89,8 +90,53 @@ class PhoneModel(
     /** Starts a text message to [number]. */
     fun message(number: String) = line.message(number)
 
-    /** Opens the editor for [contact], or for a new contact holding [number]. */
-    fun edit(contact: Contact?, number: String = "") = source.edit(contact?.id, number)
+    /** kpui's own editor while it is open over the pages (T7), or `null`. */
+    var editor: ContactEditorModel? by state(null)
+        private set
+
+    /**
+     * Opens the editor for [contact], or for a new contact holding [number]: kpui's own where
+     * the contacts can be written, the platform's where not.
+     */
+    fun edit(contact: Contact?, number: String = "") {
+        if (!source.writes) {
+            source.edit(contact?.id, number)
+            return
+        }
+        editor?.release()
+        val deleted = {
+            // Back on the list, read again without the contact.
+            closeEditor()
+            contactId = null
+            contacts.start()
+        }
+        editor = ContactEditorModel(source, asker, contact?.id, number, deleted) { saved ->
+            closeEditor()
+            if (saved != null) {
+                // The saved contact's page, on the list it is read into again.
+                contactId = saved
+                tab = PhoneTab.Contacts
+                contacts.start()
+            }
+        }
+    }
+
+    /** Leaves kpui's editor without saving. */
+    fun closeEditor() {
+        editor?.release()
+        editor = null
+    }
+
+    /**
+     * Goes on in the platform's editor, which knows what kpui's does not: the photo, an
+     * address, a birthday. What was typed here and not saved is dropped.
+     */
+    fun editElsewhere() {
+        val open = editor ?: return
+        val number = open.numbers.firstOrNull { it.number.isNotBlank() }?.number ?: ""
+        closeEditor()
+        source.edit(open.id, if (open.id == null) number else "")
+    }
 
     init {
         observe(access) {
@@ -105,6 +151,7 @@ class PhoneModel(
     fun resume() = access.check()
 
     override fun release() {
+        editor?.release()
         access.release()
         contacts.release()
         dial.release()

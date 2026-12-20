@@ -525,6 +525,39 @@ private fun appShots(shot: Shot) {
     }
     contactPage("phone-contact", ThemeMode.Light, 2)
     contactPage("phone-contact-dark", ThemeMode.Dark, 1)
+    // kpui's own contact editor (T7): a contact with two numbers, a new one being typed with an
+    // e-mail address, and the question before a contact is deleted.
+    fun contactEditor(name: String, mode: ThemeMode, id: Long?, deleting: Boolean = false) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }).apply { tab = PhoneTab.Contacts }
+        shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            model.edit(model.contacts.contacts.firstOrNull { it.id == id })
+            window.advance(0)
+            if (id == null) {
+                window.click("editor-name")
+                window.window.textInput("Nora Lang")
+                window.click("editor-number-0")
+                window.window.textInput("0660 1234567")
+                window.click("editor-star")
+                window.click("editor-add-email")
+                window.advance(0)
+                window.window.textInput("nora@example.org")
+                window.advance(200)
+            }
+            if (deleting) {
+                window.click("editor-delete")
+                // Past the dialog's way in.
+                window.advance(400)
+            }
+        }
+    }
+    contactEditor("phone-contact-edit", ThemeMode.Light, 2)
+    contactEditor("phone-contact-new-dark", ThemeMode.Dark, null)
+    contactEditor("phone-contact-delete", ThemeMode.Light, 2, deleting = true)
     // The dial pad (T1): typing "26" suggests the names it spells and the numbers holding it.
     fun keypad(name: String, mode: ThemeMode, keys: String) {
         val model = PhoneModel(object : PlatformAsker {
