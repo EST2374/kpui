@@ -28,15 +28,20 @@ internal object LogIcons {
     const val Follow = "M12 4v13M6.5 11.5 12 17l5.5-5.5M5 20h14"
     const val Clear = "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"
     const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20"
+    const val Open = "M3.5 7.5v10a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9.5A1.5 1.5 0 0 0 19 8h-7l-2-2.5H5A1.5 1.5 0 0 0 3.5 7z"
 }
 
 /**
  * A log viewer: thousands of lines in a list that builds only the rows in view, a filter by words
  * and by level, colours per level, the newest line kept in view while the log grows, and the
- * whole of a line below the list. The kind of tool the README says kpui is for.
+ * whole of a line below the list, to be copied with its button or Ctrl+C. The Open button reads
+ * another file. The kind of tool the README says kpui is for.
  */
 class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() {
     private val list = ScrollHandle()
+
+    // The line whose Copy button says "Copied" for a moment, so that a press is seen to have worked.
+    private var copied by state(-1)
 
     /** A phone's layout; asked in `render`, so the view renders again when the window crosses a breakpoint. */
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
@@ -46,12 +51,20 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         col(); bg(palette.window); textColor(palette.text)
         topBar()
         filterBar()
+        model.notice?.let { notice ->
+            text(notice) { mx(20.px); mb(10.px); size(13.px); color(palette.danger); flexNone() }
+        }
         div {
             col(); flex1(); minH(0.px); mx(12.px); mb(12.px); drop(palette.surface, 14f)
             if (model.shown.isEmpty()) {
                 div {
                     flex1(); center()
-                    text(if (model.total == 0) "The log is empty" else "No line matches the filter") { color(palette.textMuted) }
+                    text(when {
+                        model.filtering -> "Filtering"
+                        model.reading -> "Reading"
+                        model.total == 0 -> "The log is empty"
+                        else -> "No line matches the filter"
+                    }) { color(palette.textMuted) }
                 }
             } else {
                 lines()
@@ -65,17 +78,23 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         val palette = theme.palette
         row(); itemsCenter(); h(56.px); pl(20.px); pr(8.px); gap(4.px); flexNone()
         text(model.title) { flex1(); size(22.px); weight(FontWeight.Normal); ellipsis() }
-        text(if (model.shown.size == model.total) "${model.total} lines" else "${model.shown.size} of ${model.total}") {
+        text(when {
+            // The count of the filter before would be wrong for the words now in the field.
+            model.filtering -> "Filtering ${model.total} lines"
+            model.shown.size == model.total -> "${model.total} lines"
+            else -> "${model.shown.size} of ${model.total}"
+        }) {
             size(13.px); color(palette.textMuted); pr(8.px)
         }
-        iconButton("follow", LogIcons.Follow, if (model.follow) "Stop following" else "Follow the newest line", model.follow) {
+        iconButton("open", LogIcons.Open, "Open a log file", false) { window -> model.pick(window) }
+        iconButton("follow", LogIcons.Follow, if (model.follow) "Stop following" else "Follow the newest line", model.follow) { _ ->
             model.follow = !model.follow
             if (model.follow) {
                 model.selected = -1
                 list.scrollToBottom()
             }
         }
-        iconButton("clear", LogIcons.Clear, "Clear", false) { model.clear() }
+        iconButton("clear", LogIcons.Clear, "Clear", false) { _ -> model.clear() }
     }
 
     private fun Div.filterBar() = div {
@@ -128,6 +147,13 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
             id("log-lines"); flex1(); py(6.px)
             trackScroll(list)
             stickToBottom(model.follow)
+            // Ctrl+C copies the line looked at, once a press in the list gave it the focus.
+            focusable()
+            onKeyDown { event ->
+                val at = model.selected
+                if (event.key == "c" && event.modifiers.primary && at in 0 until model.total) copy(event.window, at)
+                else event.propagate()
+            }
         }) { row ->
             val line = model.shownLine(row)
             val index = model.shown[row]
@@ -157,8 +183,18 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         }
     }
 
+    private fun copy(window: Window, index: Int) {
+        window.clipboardText = model.line(index).raw
+        copied = index
+        launch {
+            kotlinx.coroutines.delay(COPIED_MILLIS)
+            if (copied == index) copied = -1
+        }
+    }
+
     private fun Div.details(line: LogLine) = div {
         val palette = theme.palette
+        val index = model.selected
         id("line-details")
         col(); gap(6.px); mx(12.px); mb(12.px); p(14.px); flexNone(); maxH(220.px)
         drop(palette.surface, 14f)
@@ -169,6 +205,9 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
             if (line.source.isNotEmpty()) text(line.source) { size(12.px); color(palette.textMuted) }
             div { flex1() }
             text(line.time) { size(12.px); color(palette.textMuted) }
+            button(if (copied == index) "Copied" else "Copy", ButtonVariant.Ghost) {
+                id("line-copy"); h(30.px); onClick { event -> copy(event.window, index) }
+            }
         }
         div {
             overflowYScroll(); minH(0.px)
@@ -177,11 +216,11 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
     }
 
     // The components' icon button, 44 pixels with a 22 pixel icon; a filter that is on is tinted.
-    private fun Div.iconButton(key: String, path: String, label: String, active: Boolean, onTap: () -> Unit): Div =
+    private fun Div.iconButton(key: String, path: String, label: String, active: Boolean, onTap: (Window) -> Unit): Div =
         add(dev.kpui.iconButton(path, label, selected = active) {
             id(key); size(44.px); p(11.px); keepFocus()
             if (active) bg(theme.palette.accent.withAlpha(0.14f))
-            onClick { onTap() }
+            onClick { event -> onTap(event.window) }
         })
 
     private companion object {
@@ -189,5 +228,6 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
         const val TIME = 92f
         const val TIME_SHORT = 68f
         const val LEVEL = 44f
+        const val COPIED_MILLIS = 1600L
     }
 }

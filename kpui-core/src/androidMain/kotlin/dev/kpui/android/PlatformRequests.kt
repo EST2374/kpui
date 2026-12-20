@@ -2,7 +2,6 @@ package dev.kpui.android
 
 import android.app.Activity
 import android.app.role.RoleManager
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
@@ -154,11 +153,14 @@ class KpuiRequestActivity : Activity() {
                 is IntentSenderRequest -> startIntentSenderForResult(request.sender, CODE, request.fillIn, 0, 0, 0)
                 else -> answer(request.fallback)
             }
-        } catch (e: ActivityNotFoundException) {
-            answer(request.fallback)
-        } catch (e: SecurityException) {
-            answer(request.fallback)
         } catch (e: IntentSender.SendIntentException) {
+            answer(request.fallback)
+        } catch (e: RuntimeException) {
+            // No activity takes the intent (ActivityNotFoundException), the platform refuses it
+            // (SecurityException), or it does not fit through to the system: an intent with
+            // some thousand URIs, a whole library shared at once, is past what one call
+            // carries, and Android throws a RuntimeException around its
+            // TransactionTooLargeException. Left alone, it would end the app from here.
             answer(request.fallback)
         }
     }

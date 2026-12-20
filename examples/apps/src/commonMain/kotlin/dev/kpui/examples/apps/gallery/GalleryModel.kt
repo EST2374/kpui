@@ -443,6 +443,18 @@ class GalleryModel(
     fun albumOf(key: String): Album? =
         (if (key.startsWith("place:")) places else albums).firstOrNull { it.key == key }?.takeIf { it.items.isNotEmpty() }
 
+    // Whether the album open has lost its last item.
+    private val albumEmptied: Boolean get() = albumKey?.let { albumOf(it) == null } == true
+
+    // Leaves the album open when its last item went away (moved to the trash, deleted in another
+    // app, no longer a favourite): back to where it was opened from, the albums or the search.
+    // Left open, its screen would be empty, without even a way back on it.
+    private fun closeEmptiedAlbum() {
+        if (!albumEmptied) return
+        nav.pop()
+        selected = emptySet()
+    }
+
     /** Opens [album]: its media as a grid. An empty one has nothing to show and stays shut. */
     fun openAlbum(album: Album) {
         if (album.items.isEmpty()) return
@@ -705,10 +717,12 @@ class GalleryModel(
         }
     }
 
-    /** A size in bytes as the details show it: "2.4 MB", "830 KB". */
+    /** A size in bytes as the details show it: "1.2 GB" (a long video), "2.4 MB", "830 KB". */
     fun sizeOf(bytes: Long): String = when {
         bytes <= 0 -> "Unknown"
-        bytes >= 1_000_000 -> "${(bytes / 100_000) / 10.0} MB"
+        bytes >= 1_000_000_000 -> "${(bytes / 100_000_000) / 10.0} GB"
+        // From where the kilobytes would round to "1000 KB".
+        bytes >= 999_500 -> "${(bytes / 100_000).coerceAtLeast(10) / 10.0} MB"
         else -> "${(bytes + 500) / 1000} KB"
     }
 
@@ -874,6 +888,8 @@ class GalleryModel(
         for (place in next) for (item in place.items) byId[item.id] = place.name
         placeById = byId
         places = next
+        // A place follows the media a moment after them: only now is it known to be gone.
+        closeEmptiedAlbum()
     }
 
     /** Opens the editor on the photo shown. */
@@ -939,10 +955,14 @@ class GalleryModel(
                     val now = media.firstOrNull { it.id == v.id }
                     viewing = when {
                         now != null -> now
+                        // The album's last photo: it has no neighbour, and one of all the
+                        // photos is not what the viewer was stepping through.
+                        albumEmptied -> null
                         wasAt >= 0 -> shown.getOrNull(wasAt) ?: shown.lastOrNull()
                         else -> null
                     }
                 }
+                closeEmptiedAlbum()
                 loaded = true
                 // New photos have places too, once the places are looked for.
                 if (placesState == PlacesState.Reading || placesState == PlacesState.Done) findPlaces()

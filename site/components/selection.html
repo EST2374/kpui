@@ -118,6 +118,36 @@
     <tr><td><code>switch.thumb</code></td><td>the knob</td></tr>
   </tbody>
 </table>
+<h2 id="chips">Chips</h2>
+<p><code>chip(label, selected)</code> is a small rounded button for one of a few choices shown side by side: a converter's units, a set of filters, the tables of a database. A selected chip is filled with the accent colour. It only shows whether it is selected; whether one or several may be selected is up to the caller. <code>icon</code> puts an outlined icon before the label.</p>
+<pre class="code"><code class="language-kotlin">class ChipsSample : View() {
+    private var unit by state(&quot;Metres&quot;)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        for (choice in listOf(&quot;Metres&quot;, &quot;Feet&quot;, &quot;Miles&quot;)) {
+            chip(choice, selected = choice == unit) { onClick { unit = choice } }
+        }
+    }
+}</code></pre>
+<p>Style selectors: <code>chip</code>, and <code>chip.selected</code> while it is selected.</p>
+
+<h2 id="navigation-bar">Navigation bar</h2>
+<p><code>navigationBar { }</code> is the bar at the bottom of a phone's screen that switches between an app's three to five main pages. Each <code>navigationItem(label, icon, selected) { }</code> is an icon over a short label; the items share the bar's width, and the selected one is drawn in the accent colour. Which page shows is your state: the bar draws it and calls the item's block on a tap, also on the selected item, so that a second tap can go back to the page's start. The icon is SVG path data on a 24-unit grid, drawn as an outline unless <code>filled</code>. Put the bar last in the screen's column, below the page.</p>
+<pre class="code"><code class="language-kotlin">class NavigationBarSample : View() {
+    private var page by state(&quot;Alarms&quot;)
+
+    override fun render() = surface {
+        col()
+        div { col(); flex1(); center(); text(&quot;The $page page&quot;) }
+        navigationBar {
+            navigationItem(&quot;Alarms&quot;, BELL, selected = page == &quot;Alarms&quot;) { page = &quot;Alarms&quot; }
+            navigationItem(&quot;Timer&quot;, HOURGLASS, selected = page == &quot;Timer&quot;) { page = &quot;Timer&quot; }
+        }
+    }
+}</code></pre>
+<p>A screen reader hears a list of tabs. Style selectors: <code>navigationbar</code>, <code>navigationitem</code>, and <code>navigationitem.selected</code> while it is selected.</p>
+
 <p class="next">Next: <a href="sliders.html">Slider and progress</a></p>
     </main>
   </div>

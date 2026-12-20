@@ -6,14 +6,12 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.phone.drop
 import java.util.TimeZone
 import kotlin.math.PI
-import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /** The clock's accent: kpui's calm green. */
 private val clockAccent = rgb(0x2E8B57)
@@ -22,12 +20,17 @@ private val clockAccent = rgb(0x2E8B57)
 fun clockThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     light = Theme.light().withAccent(clockAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    },
+    }.withAppNavigation().withClockDial(),
     dark = Theme.dark().withAccent(clockAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
+    }.withAppNavigation().withClockDial(),
     mode = mode,
 )
+
+/** The time picker's chosen part as a drop, the apps' shape. */
+private fun Theme.withClockDial(): Theme = styled {
+    rule("timepicker.part.selected") { rounded(18.px, 4.px, 18.px, 18.px) }
+}
 
 /** The paths of the clock's own icons, on the 24-unit grid of [AppIcons]. */
 object ClockIcons {
@@ -83,8 +86,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
                 ClockTab.Timer -> timerPage()
             }
         }
-        div {
-            row(); h(60.px); flexNone(); px(8.px); py(4.px)
+        navigationBar {
             tab("tab-alarms", ClockIcons.Alarm, "Alarms", ClockTab.Alarms)
             tab("tab-world", ClockIcons.Globe, "World", ClockTab.World)
             tab("tab-stopwatch", ClockIcons.Stopwatch, "Stopwatch", ClockTab.Stopwatch)
@@ -92,16 +94,8 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
         }
     }
 
-    private fun ParentElement.tab(key: String, path: String, label: String, page: ClockTab) = div {
-        id(key); flex1(); col(); center(); gap(4.px); cursorPointer()
-        label(label)
-        onClick { model.tab = page }
-        val chosen = model.tab == page
-        if (chosen) drop(theme.palette.surface, 16f)
-        val color = if (chosen) theme.palette.text else theme.palette.textMuted
-        icon(path) { size(22.px); stroke(1.8f); color(color) }
-        text(label) { size(11.px); weight(FontWeight.Medium); color(color) }
-    }
+    private fun ParentElement.tab(key: String, path: String, label: String, page: ClockTab) =
+        navigationItem(label, path, selected = model.tab == page, style = { id(key) }) { model.tab = page }
 
     /** A page's title with an optional round button at its end. */
     private fun ParentElement.header(title: String, action: Pair<String, () -> Unit>? = null) = div {
@@ -198,8 +192,11 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
             text(at?.let { untilText(model.now, it).replaceFirst("Alarm", "Rings") } ?: "") {
                 size(14.px); color(palette.textMuted); selfCenter()
             }
-            timeHeader(alarm)
-            dial(alarm)
+            timePicker(
+                alarm.hour, alarm.minute,
+                if (pickingMinutes) TimePart.Minutes else TimePart.Hours,
+                onPartChange = { pickingMinutes = it == TimePart.Minutes },
+            ) { hour, minute -> model.changeDraft { it.copy(hour = hour, minute = minute) } }
             daysRow(alarm)
             textField(alarm.label, placeholder = "Label", style = { id("edit-label") }) { text ->
                 model.changeDraft { it.copy(label = text.replace('\n', ' ').replace('\t', ' ')) }
@@ -225,87 +222,6 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
         onClick { onTap() }
         text(label) { flex1(); size(16.px) }
         text(value) { size(15.px); color(theme.palette.accent); ellipsis() }
-    }
-
-    /** "7 : 30" in large type; a tap on the hours or the minutes turns the dial to them. */
-    private fun ParentElement.timeHeader(alarm: Alarm) = div {
-        row(); center(); gap(4.px)
-        part("edit-hour", two(alarm.hour), !pickingMinutes) { pickingMinutes = false }
-        text(":") { size(56.px); weight(FontWeight.Thin) }
-        part("edit-minute", two(alarm.minute), pickingMinutes) { pickingMinutes = true }
-    }
-
-    private fun ParentElement.part(key: String, value: String, chosen: Boolean, onTap: () -> Unit) = div {
-        id(key); px(12.px); cursorPointer()
-        if (chosen) drop(theme.palette.accent.withAlpha(0.14f), 18f)
-        onClick { onTap() }
-        text(value) { size(56.px); weight(FontWeight.Light); color(if (chosen) theme.palette.accent else theme.palette.text) }
-    }
-
-    /**
-     * The dial: hours on two rings (1 to 12 outside, 13 to 00 inside), or minutes every five.
-     * A tap or a drag chooses; letting go of an hour turns the dial to the minutes.
-     */
-    private fun ParentElement.dial(alarm: Alarm) = div {
-        val palette = theme.palette
-        val size = DIAL
-        val c = size / 2f
-        id("dial"); relative(); w(size.px); h(size.px); selfCenter(); roundedFull(); bg(palette.surface); flexNone()
-        val choose = { event: MouseEvent, done: Boolean ->
-            val x = event.localPosition.x - c
-            val y = event.localPosition.y - c
-            val angle = (atan2(x, -y) + 2 * PI) % (2 * PI)
-            if (pickingMinutes) {
-                val minute = (angle / (2 * PI) * 60).roundToInt() % 60
-                model.changeDraft { it.copy(minute = minute) }
-            } else {
-                val step = (angle / (2 * PI) * 12).roundToInt() % 12
-                val inner = sqrt(x * x + y * y) < (OUTER + INNER) / 2
-                val hour = if (inner) (if (step == 0) 0 else step + 12) else (if (step == 0) 12 else step)
-                model.changeDraft { it.copy(hour = hour) }
-                if (done) pickingMinutes = true
-            }
-        }
-        onMouseDown { choose(it, false) }
-        onMouseMove { if (it.isDragging) choose(it, false) }
-        onMouseUp { choose(it, true) }
-        // The hand, from the middle to what is chosen.
-        val (handAngle, handRadius) = if (pickingMinutes) {
-            alarm.minute / 60.0 * 2 * PI to OUTER
-        } else {
-            (alarm.hour % 12) / 12.0 * 2 * PI to if (alarm.hour == 0 || alarm.hour > 12) INNER else OUTER
-        }
-        val accent = palette.accent
-        canvas({ absolute(); left(0.px); top(0.px); w(size.px); h(size.px) }) {
-            val ex = c + handRadius * sin(handAngle).toFloat()
-            val ey = c - handRadius * cos(handAngle).toFloat()
-            // The line ends at the circle around the chosen number.
-            val reach = (handRadius - 20f) / handRadius
-            line(Point(c, c), Point(c + (ex - c) * reach, c + (ey - c) * reach), accent, 2f)
-            quad(Rect(c - 4f, c - 4f, 8f, 8f), accent, radius = 4f)
-            quad(Rect(ex - 20f, ey - 20f, 40f, 40f), accent, radius = 20f)
-        }
-        if (pickingMinutes) {
-            for (i in 0 until 12) number(i, OUTER, two(i * 5), alarm.minute == i * 5)
-        } else {
-            for (i in 0 until 12) number(i, OUTER, (if (i == 0) 12 else i).toString(), alarm.hour == (if (i == 0) 12 else i))
-            for (i in 0 until 12) number(i, INNER, if (i == 0) "00" else (i + 12).toString(), alarm.hour == (if (i == 0) 0 else i + 12), small = true)
-        }
-    }
-
-    private fun Div.number(step: Int, radius: Float, label: String, chosen: Boolean, small: Boolean = false) {
-        val c = DIAL / 2f
-        val angle = step / 12.0 * 2 * PI
-        val x = c + radius * sin(angle).toFloat()
-        val y = c - radius * cos(angle).toFloat()
-        val palette = theme.palette
-        div {
-            absolute(); left((x - 20f).px); top((y - 20f).px); w(40.px); h(40.px); row(); center()
-            text(label) {
-                size(if (small) 13.px else 16.px)
-                color(if (chosen) palette.onAccent else if (small) palette.textMuted else palette.text)
-            }
-        }
     }
 
     private fun ParentElement.daysRow(alarm: Alarm) = div {
@@ -571,9 +487,6 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
     }
 
     companion object {
-        private const val DIAL = 280f
-        private const val OUTER = 112f
-        private const val INNER = 74f
         private const val RING = 280f
 
         /** A full circle as a path. */

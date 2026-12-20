@@ -67,7 +67,9 @@ class FilesProvider : ContentProvider() {
             val ext = name.substringAfterLast('.', "").lowercase()
             return when (ext) {
                 "md" -> "text/markdown"
-                "kt" -> "text/plain"
+                "kt", "log" -> "text/plain"
+                // SQLite's registered type, so that the database client offers itself for these.
+                "db", "sqlite", "sqlite3" -> "application/vnd.sqlite3"
                 "apk" -> "application/vnd.android.package-archive"
                 else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
             }
