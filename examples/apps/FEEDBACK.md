@@ -977,6 +977,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
 119. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
     through `window.window.touchDown`/`touchMove`/`touchUp` with times made up by hand.
     *Would help:* `drag(from, to)` and `swipe(...)` on `HeadlessWindow`, by key like `click`.
+    *Done:* `HeadlessWindow.drag(fromX, fromY, toX, toY, millis, steps, holdMillis)`,
+    `drag(key, dx, dy)` and `swipe(key, dx, dy)` move the clock with the finger; the camera's
+    test uses them. Writing it showed that a fling stopped when two frames had the same time.
 120. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
     and a `View` of its own for it kept the many turns a second from rendering the camera's
     whole screen again.

@@ -3262,6 +3262,10 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun click (Ljava/lang/Object;)V
 	public final fun clickText (Ljava/lang/String;)V
 	public final fun dispose ()V
+	public final fun drag (FFFFJIJ)V
+	public final fun drag (Ljava/lang/Object;FFJJ)V
+	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;FFFFJIJILjava/lang/Object;)V
+	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/Object;FFJJILjava/lang/Object;)V
 	public final fun find (Lkotlin/jvm/functions/Function1;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/desktop/HeadlessWindow;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public final fun getAnswerRequests ()Lkotlin/jvm/functions/Function1;
@@ -3297,6 +3301,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public fun setTextInputActive (Z)V
 	public final fun shows (Ljava/lang/String;)Z
+	public final fun swipe (Ljava/lang/Object;FF)V
 	public fun takePlatformPress (Ljava/lang/Object;)V
 }
 
