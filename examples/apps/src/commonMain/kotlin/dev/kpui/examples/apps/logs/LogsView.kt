@@ -68,8 +68,8 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
 
     private fun Div.topBar() = div {
         val palette = theme.palette
-        row(); itemsCenter(); h(56.px); pl(20.px); pr(8.px); gap(4.px); flexNone()
-        text(model.title) { flex1(); size(22.px); weight(FontWeight.Normal); ellipsis() }
+        row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); gap(4.px); flexNone()
+        text(model.title) { flex1(); size(22.px); weight(FontWeight.Medium); ellipsis() }
         text(when {
             // The count of the filter before would be wrong for the words now in the field.
             model.filtering -> "Filtering ${model.total} lines"
@@ -99,7 +99,7 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
             id("filter"); row(); minW(180.px)
             if (!narrow) flex1()
             textField(model.query, placeholder = "Filter", style = {
-                flex1(); h(40.px); rounded(12.px, 4.px, 12.px, 12.px)
+                flex1(); h(40.px); drop(12f)
             }) { model.filter(it) }
         }
         // On a phone the levels are a row of their own, to be swiped through.
