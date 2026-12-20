@@ -91,8 +91,8 @@ class ChatView(
             text("Chats") { size(20.px); weight(FontWeight.Bold) }
             spacer()
             child(feedback)
-            iconButton(AppIcons.Chat, stroke = true) {}
-            iconButton(AppIcons.MoreVertical, stroke = false) {}
+            iconButton(AppIcons.Chat, "New chat", stroke = true) {}
+            iconButton(AppIcons.MoreVertical, "More", stroke = false) {}
         }
         div {
             row(); itemsCenter(); h(SEARCH_HEIGHT.px); p(0.px, 12.px); flexNone()
@@ -159,7 +159,7 @@ class ChatView(
         div {
             row(); itemsCenter(); gap(12.px); h(HEADER_HEIGHT.px); p(0.px, 16.px); flexNone()
             bg(colors.bar)
-            if (compact) iconButton(AppIcons.Back, stroke = true, key = "back") { model.closeChat() }
+            if (compact) iconButton(AppIcons.Back, "Back", stroke = true, key = "back") { model.closeChat() }
             avatar(chat.name, chat.hue, 40.px)
             div {
                 col(); flex1(); minW(0.px)
@@ -171,8 +171,8 @@ class ChatView(
                 }
                 caption(status) { ellipsis(); if (chat.typing) color(theme.palette.accent) }
             }
-            iconButton(AppIcons.Search, stroke = true) {}
-            iconButton(AppIcons.MoreVertical, stroke = false) {}
+            iconButton(AppIcons.Search, "Search", stroke = true) {}
+            iconButton(AppIcons.MoreVertical, "More", stroke = false) {}
         }
         div {
             flex1(); relative(); minW(0.px)
@@ -260,8 +260,8 @@ class ChatView(
         row(); itemsEnd(); gap(8.px); p(8.px, 12.px); flexNone()
         bg(colors.bar)
         val draft = model.draft(chat.id)
-        if (!compact) iconButton(AppIcons.Smile, stroke = true) {}
-        iconButton(AppIcons.Attach, stroke = true) {}
+        if (!compact) iconButton(AppIcons.Smile, "Emoji", stroke = true) {}
+        iconButton(AppIcons.Attach, "Attach", stroke = true) {}
         textField(draft, placeholder = "Type a message", style = {
             id("composer-${chat.id}")
             flex1(); h(40.px); rounded(20.px); px(14.px)
@@ -288,15 +288,13 @@ class ChatView(
     // -----------------------------------------------------------------------------------------
 
     /** A round button with an icon; [key] names it for tests, as it has no label to find it by. */
-    private fun ParentElement.iconButton(path: String, stroke: Boolean, key: String? = null, action: () -> Unit) = div {
-        if (key != null) id(key)
-        size(40.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
-        hover { bg(theme.palette.surfaceHover) }
-        active { bg(theme.palette.surfacePressed) }
-        onClick { action() }
-        val muted = theme.palette.textMuted
-        icon(path) { size(22.px); color(muted); if (stroke) stroke(1.8f) }
-    }
+    // The components' icon button, 40 pixels with a 22 pixel icon in the muted colour.
+    private fun ParentElement.iconButton(path: String, label: String, stroke: Boolean, key: String? = null, action: () -> Unit): Div =
+        add(dev.kpui.iconButton(path, label, filled = !stroke) {
+            if (key != null) id(key)
+            size(40.px); p(9.px); keepFocus(); textColor(theme.palette.textMuted)
+            onClick { action() }
+        })
 
     private companion object {
         const val HEADER_HEIGHT = 60

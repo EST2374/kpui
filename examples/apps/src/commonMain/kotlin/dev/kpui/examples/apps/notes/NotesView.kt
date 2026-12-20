@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.withAppSnackbars
 import dev.kpui.examples.apps.notes.markdown.*
 
 /** The notes' accent: kpui's calm green. */
@@ -14,10 +15,10 @@ private val notesAccent = rgb(0x2E8B57)
 /** The notes app's light and dark theme, starting in [mode]. */
 fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     light = Theme.light().withAccent(notesAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
+        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111))).withAppSnackbars()
     },
     dark = Theme.dark().withAccent(notesAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
+        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F))).withAppSnackbars()
     },
     mode = mode,
 )
@@ -192,36 +193,28 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
     }
 
     /** How the export went, at the bottom for a few seconds after it. */
-    private fun Div.exportBar(result: ExportResult) = div {
-        id("export-bar"); absolute(); left(16.px); right(96.px); bottom(28.px); minH(52.px); row(); itemsCenter(); px(18.px); py(8.px)
-        drop(18f); bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222))
+    private fun Div.exportBar(result: ExportResult) {
         val notes = if (result.total == 1) "note" else "notes"
         val failed = result.failed
-        div {
-            col(); flex1(); minW(0.px); gap(2.px)
-            val message = when {
-                result.total == 0 -> "No notes to export"
-                failed != null -> "Export failed after ${result.written} of ${result.total}"
-                else -> "${result.written} $notes exported"
-            }
-            text(message) { size(14.px); color(Color.White); ellipsis() }
+        val message = when {
+            result.total == 0 -> "No notes to export"
+            failed != null -> "Export failed after ${result.written} of ${result.total}"
+            else -> "${result.written} $notes exported"
+        }
+        snackbar(message, style = { id("export-bar"); right(96.px); bottom(28.px) }) {
             // Why, as the platform said it: a full disk, a folder that is gone.
             if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
         }
     }
 
     /** "Moved to trash" with an undo, at the bottom while the move can be undone. */
-    private fun Div.undoBar(note: Note) = div {
-        val palette = theme.palette
-        id("undo-bar"); absolute(); left(16.px); right(96.px); bottom(28.px); h(52.px); row(); itemsCenter(); pl(18.px); pr(6.px)
-        drop(18f); bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222))
-        text(note.title.ifEmpty { "Note" } + " moved to trash") { flex1(); size(14.px); color(Color.White); ellipsis() }
-        div {
-            id("undo"); h(40.px); px(14.px); row(); center(); cursorPointer(); drop(14f)
-            active { opacity(0.7f) }
-            onClick { model.undoTrash() }
-            text("Undo") { size(14.px); weight(FontWeight.Medium); color(rgb(0x7FD1A2)) }
-        }
+    private fun Div.undoBar(note: Note) {
+        snackbar(
+            note.title.ifEmpty { "Note" } + " moved to trash",
+            action = "Undo",
+            onAction = model::undoTrash,
+            style = { id("undo-bar"); right(96.px); bottom(28.px) },
+        )
     }
 
     // -----------------------------------------------------------------------------------------
@@ -645,16 +638,9 @@ private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     }
 }
 
-/** A round button with an outlined icon, as in the other apps' bars. */
-private fun ParentElement.iconButton(key: String, path: String, label: String, active: Boolean = false, filled: Boolean = false, onTap: () -> Unit) = div {
-    val palette = theme.palette
-    id(key); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-    label(label)
-    active { bg(palette.surfacePressed) }
-    onClick { onTap() }
-    icon(path) {
-        size(24.px)
-        if (!filled) stroke(1.8f)
-        color(if (active) palette.accent else palette.text)
-    }
-}
+/** The components' icon button at the size of the other apps' bars: 48 pixels, a 24 pixel icon. */
+private fun ParentElement.iconButton(key: String, path: String, label: String, active: Boolean = false, filled: Boolean = false, onTap: () -> Unit): Div =
+    add(dev.kpui.iconButton(path, label, selected = active, filled = filled) {
+        id(key); size(48.px); p(12.px); keepFocus()
+        onClick { onTap() }
+    })

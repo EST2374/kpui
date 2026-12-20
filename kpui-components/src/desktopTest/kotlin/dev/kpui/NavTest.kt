@@ -345,6 +345,126 @@ class NavTest {
         }
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Across the window being made again (issue #28)
+    // -----------------------------------------------------------------------------------------
+
+    private fun encode(screen: Screen): String? = when (screen) {
+        Screen.Home -> "home"
+        is Screen.Item -> "item:${screen.n}"
+    }
+
+    private fun decode(text: String): Screen? = when {
+        text == "home" -> Screen.Home
+        text.startsWith("item:") -> text.substringAfter(':').toIntOrNull()?.let { Screen.Item(it) }
+        else -> null
+    }
+
+    // A window made again, as for an activity that Android recreated: a new model and view, the
+    // saver registered as onCreate does, then the state given back before the first frame.
+    private fun openAgain(saved: String, register: (Window, Model) -> Unit): Pair<HeadlessWindow, Model> {
+        host?.dispose()
+        val model = Model()
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { NavView(model) }
+        host = window
+        register(window.window, model)
+        window.window.restoreState(SavedState.decode(saved)!!)
+        window.advance(0)
+        return window to model
+    }
+
+    @Test
+    fun theStackComesBackInAWindowMadeAgain() {
+        val (window, model) = open()
+        window.window.keepState("nav", model.nav.saver(::encode, ::decode))
+        window.click("open-1")
+        window.slide()
+        window.click("next")
+        window.slide()
+        assertEquals(listOf(Screen.Home, Screen.Item(1), Screen.Item(2)), model.nav.stack)
+        val saved = window.window.saveState().encode()
+
+        val (again, restored) = openAgain(saved) { w, m -> w.keepState("nav", m.nav.saver(::encode, ::decode)) }
+        assertEquals(listOf(Screen.Home, Screen.Item(1), Screen.Item(2)), restored.nav.stack)
+        assertTrue(again.shows("Item 2"))
+        assertEquals(0f, again.boundsOf("next").x, "in place at once, without sliding in")
+        assertTrue(again.window.handlesBack)
+        assertTrue(again.window.back())
+        again.slide()
+        assertTrue(again.shows("Item 1"))
+    }
+
+    @Test
+    fun screensThatCannotComeBackAreLeftOut() {
+        val (window, model) = open()
+        // Item 2 stands for a form that lived only in memory.
+        window.window.keepState("nav", model.nav.saver({ if (it == Screen.Item(2)) null else encode(it) }, ::decode))
+        model.nav.reset(listOf(Screen.Home, Screen.Item(1), Screen.Item(2)))
+        val saved = window.window.saveState().encode()
+        val (_, restored) = openAgain(saved) { w, m -> w.keepState("nav", m.nav.saver(::encode, ::decode)) }
+        assertEquals(listOf(Screen.Home, Screen.Item(1)), restored.nav.stack)
+
+        // Nothing that still exists: the stack stays as the model made it.
+        val (_, fresh) = openAgain(saved) { w, m -> w.keepState("nav", m.nav.saver(::encode, { null })) }
+        assertEquals(listOf<Screen>(Screen.Home), fresh.nav.stack)
+    }
+
+    @Test
+    fun aModelOpensTheRestoredScreensItself() {
+        val (window, model) = open()
+        window.window.keepState("nav", model.nav.saver(::encode, ::decode))
+        model.nav.reset(listOf(Screen.Home, Screen.Item(3)))
+        val saved = window.window.saveState().encode()
+        val opened = ArrayList<List<Screen>>()
+        // The saver may come after the state, as when the host restores before the app registers.
+        host?.dispose()
+        val again = HeadlessWindow(390, 800, clock = VirtualClock()) { NavView(Model()) }
+        host = again
+        again.window.restoreState(SavedState.decode(saved)!!)
+        val late = Model()
+        again.window.keepState("nav", late.nav.saver(::encode, ::decode, restore = { opened += it; late.nav.reset(it) }))
+        assertEquals(listOf(listOf(Screen.Home, Screen.Item(3))), opened)
+        assertEquals(Screen.Item(3), late.nav.top)
+    }
+
+    @Test
+    fun theTopScreenIsScrolledWhereItWas() {
+        val first = Model()
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { LongScreens(first.nav) }
+        host = window
+        window.window.keepState("nav", first.nav.saver(::encode, ::decode))
+        first.nav.reset(listOf(Screen.Home, Screen.Item(1)))
+        window.advance(0)
+        val top = window.boundsOf("row-10").y
+        window.window.scroll(100f, 300f, 0f, 400f)
+        window.advance(0)
+        assertEquals(top - 400f, window.boundsOf("row-10").y)
+        val saved = window.window.saveState().encode()
+        window.dispose()
+
+        val second = Model()
+        val again = HeadlessWindow(390, 800, clock = VirtualClock()) { LongScreens(second.nav) }
+        host = again
+        again.window.keepState("nav", second.nav.saver(::encode, ::decode))
+        again.window.restoreState(SavedState.decode(saved)!!)
+        again.advance(0)
+        assertEquals(Screen.Item(1), second.nav.top)
+        assertEquals(top - 400f, again.boundsOf("row-10").y)
+    }
+
+    // A long list on every screen; its rows take input so that boundsOf finds them.
+    private class LongScreens(val nav: Nav<Screen>) : View() {
+        override fun render(): Element = surface(Themes(light = Theme.light(), dark = Theme.dark())) {
+            col()
+            navHost(nav) { screen ->
+                div {
+                    id("rows"); flex1(); minH(0.px); overflowYScroll()
+                    for (i in 0 until 40) div { id("row-$i"); h(48.px); onClick { }; text("$screen $i") }
+                }
+            }
+        }
+    }
+
     // The empty onClick handlers make the boxes findable: boundsOf sees elements that take input.
     private class StyledScreens(val nav: Nav<Screen>) : View() {
         override fun render(): Element = surface(Themes(light = Theme.light(), dark = Theme.dark())) {

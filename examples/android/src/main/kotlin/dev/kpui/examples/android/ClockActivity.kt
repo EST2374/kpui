@@ -31,7 +31,9 @@ class ClockActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setKpuiContent { ClockView(model) }
+        val view = setKpuiContent { ClockView(model) }
+        // The screens come back after Android dropped the activity in the background.
+        view.keepState("screens", model.stateSaver())
         if (savedInstanceState == null) follow(intent)
     }
 

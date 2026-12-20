@@ -43,6 +43,8 @@ class WeatherActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { WeatherView(model) }
+        // The screens come back after Android dropped the activity in the background.
+        view.keepState("screens", model.stateSaver())
     }
 
     // Each time it comes to the front: the user may have allowed the location in the settings

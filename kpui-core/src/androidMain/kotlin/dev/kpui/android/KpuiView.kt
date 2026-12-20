@@ -12,6 +12,8 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.os.Bundle
+import android.os.Parcelable
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -34,6 +36,8 @@ import dev.kpui.Modifiers
 import dev.kpui.PlatformRequest
 import dev.kpui.PlatformViewBox
 import dev.kpui.Rect
+import dev.kpui.SavedState
+import dev.kpui.StateSaver
 import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
@@ -154,8 +158,58 @@ class KpuiView @JvmOverloads constructor(
             maxFlingVelocity = config.scaledMaximumFlingVelocity / density
         }
         window = created
+        for ((key, saver) in savers) created.keepState(key, saver)
+        restoredState?.let { saved ->
+            restoredState = null
+            created.restoreState(saved)
+        }
         accessibility.attach(created)
         invalidate()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Saved state: across the activity's recreation and the process ending in the background
+    // -----------------------------------------------------------------------------------------
+
+    // The savers of keepState, registered again with each window that setContent makes; and
+    // what onRestoreInstanceState brought before there was a window.
+    private val savers = LinkedHashMap<String, StateSaver>()
+    private var restoredState: SavedState? = null
+
+    /**
+     * Keeps what [saver] saves under [key] when Android drops the activity (a configuration
+     * change the activity does not handle, the process ending in the background) and gives it
+     * back to the saver in the activity made again, before its first frame: a model's stack of
+     * screens (`Nav.saver`), a choice that lives nowhere else. Register it in `onCreate`, after
+     * [setContent]; where the scroll containers and lists are is kept without one.
+     *
+     * The view saves with the views of the activity, which it does only while it has an id:
+     * [setKpuiContent] gives it one; a view placed in a layout needs its own. The state goes
+     * through the system's saved instance state, which is small (well under a megabyte for the
+     * whole activity): keep keys and ids there, not content.
+     */
+    fun keepState(key: String, saver: StateSaver) {
+        savers[key] = saver
+        window?.keepState(key, saver)
+    }
+
+    override fun onSaveInstanceState(): Parcelable {
+        val bundle = Bundle()
+        bundle.putParcelable(SUPER_STATE, super.onSaveInstanceState())
+        window?.let { bundle.putString(KPUI_STATE, it.saveState().encode()) }
+        return bundle
+    }
+
+    override fun onRestoreInstanceState(state: Parcelable?) {
+        if (state !is Bundle) {
+            super.onRestoreInstanceState(state)
+            return
+        }
+        @Suppress("DEPRECATION")
+        super.onRestoreInstanceState(state.getParcelable(SUPER_STATE))
+        val saved = state.getString(KPUI_STATE)?.let(SavedState::decode) ?: return
+        val current = window
+        if (current != null) current.restoreState(saved) else restoredState = saved
     }
 
     private fun updateAppearance(configuration: Configuration) {
@@ -774,9 +828,21 @@ private class AndroidFontScale(val factor: Float, resources: android.content.res
         }
 }
 
-/** Makes a kpui view the content of this activity and returns the hosting [KpuiView]. */
+// Keys of what KpuiView saves of itself in its saved instance state.
+private const val SUPER_STATE = "kpui.super"
+private const val KPUI_STATE = "kpui.window"
+
+// The id setKpuiContent gives its view, which the system needs to save the view's state.
+// Outside the ranges of the app's resources (0x7f...) and the system's (0x01...).
+private const val CONTENT_VIEW_ID = 0x0b9c0001
+
+/**
+ * Makes a kpui view the content of this activity and returns the hosting [KpuiView]. The view
+ * gets an id, so that it saves its state with the activity ([KpuiView.keepState]).
+ */
 fun Activity.setKpuiContent(root: () -> KpuiRootView): KpuiView {
     val view = KpuiView(this)
+    view.id = CONTENT_VIEW_ID
     view.setContent(root())
     setContentView(view)
     return view

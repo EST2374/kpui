@@ -237,17 +237,17 @@ class CalculatorView(
     private fun Div.toolRow(landscape: Boolean) = div {
         val palette = theme.palette
         row(); itemsCenter(); h(52.px); px(14.px); flexNone()
-        iconButton("history", AppIcons.Clock, active = model.historyOpen) { openHistory(!model.historyOpen) }
-        iconButton("convert", AppIcons.Convert, active = model.converter.open) { openConverter(!model.converter.open) }
-        iconButton("programmer", ProgrammerIcon, active = model.programmer.open) { openProgrammer(!model.programmer.open) }
+        iconButton("history", AppIcons.Clock, "History", active = model.historyOpen) { openHistory(!model.historyOpen) }
+        iconButton("convert", AppIcons.Convert, "Converter", active = model.converter.open) { openConverter(!model.converter.open) }
+        iconButton("programmer", ProgrammerIcon, "Programmer", active = model.programmer.open) { openProgrammer(!model.programmer.open) }
         // Upright, the scientific keys come on request, as on Samsung's calculator.
-        if (!landscape && !model.programmer.open) iconButton("scientific", ScientificIcon, active = model.scientific) { model.scientific = !model.scientific }
+        if (!landscape && !model.programmer.open) iconButton("scientific", ScientificIcon, "Scientific", active = model.scientific) { model.scientific = !model.scientific }
         if ((landscape || model.scientific) && model.degrees && !model.converter.open && !model.programmer.open) {
             text("DEG") { pl(8.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
         }
         div { flex1() }
         child(feedback)
-        iconButton("backspace", AppIcons.Backspace, active = false) { backspace() }
+        iconButton("backspace", AppIcons.Backspace, "Delete", active = false) { backspace() }
     }
 
     private fun pressDigit(key: String) = when {
@@ -405,13 +405,13 @@ class CalculatorView(
         return text.replace('.', symbols.decimal).replace('-', '−')
     }
 
-    private fun ParentElement.iconButton(key: String, path: String, active: Boolean, onTap: () -> Unit) = div {
-        val palette = theme.palette
-        id(key); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-        active { bg(palette.surfacePressed) }
-        onClick { onTap() }
-        icon(path) { size(24.px); stroke(1.8f); color(if (active) palette.accent else palette.textMuted) }
-    }
+    // The components' icon button, 48 pixels with a 24 pixel icon, muted until it is on.
+    private fun ParentElement.iconButton(key: String, path: String, label: String, active: Boolean, onTap: () -> Unit): Div =
+        add(dev.kpui.iconButton(path, label, selected = active) {
+            id(key); size(48.px); p(12.px); keepFocus()
+            if (!active) textColor(theme.palette.textMuted)
+            onClick { onTap() }
+        })
 
     /**
      * The scientific keys, six to a row. "2nd" turns the angle keys into their inverses and

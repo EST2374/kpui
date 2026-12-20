@@ -4,6 +4,7 @@ import dev.kpui.Entity
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.Dates
 import dev.kpui.Nav
+import dev.kpui.StateSaver
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.notes.markdown.*
 import kotlinx.coroutines.CancellationException
@@ -183,6 +184,10 @@ class NotesModel(
             notes = read
             trash = kept.sortedByDescending { it.modified }
             loaded = true
+            reopen?.let { name ->
+                reopen = null
+                reopenNote(name)
+            }
         }
     }
 
@@ -225,6 +230,51 @@ class NotesModel(
         this.draft?.release()
         this.draft = draft
         savedText = if (new) null else note.text
+    }
+
+    // The note that was open before Android dropped the activity, opened again once the notes
+    // are read.
+    private var reopen: String? = null
+
+    /**
+     * Keeps the screens across Android dropping the activity (`KpuiView.keepState`): the note
+     * that was open opens again once the notes are read, as it was last saved. A presentation
+     * does not come back; its note does.
+     */
+    fun stateSaver(): StateSaver = nav.saver(
+        encode = { screen ->
+            when (screen) {
+                NotesScreen.List -> "list"
+                is NotesScreen.Open -> "open:${screen.name}"
+                NotesScreen.Trash -> "trash"
+                is NotesScreen.Present -> null
+            }
+        },
+        decode = { text ->
+            when {
+                text == "list" -> NotesScreen.List
+                text.startsWith("open:") -> NotesScreen.Open(text.substringAfter(':'))
+                text == "trash" -> NotesScreen.Trash
+                else -> null
+            }
+        },
+        restore = { screens ->
+            val open = screens.last() as? NotesScreen.Open
+            if (open == null) {
+                nav.reset(screens)
+            } else {
+                nav.reset(screens.dropLast(1).ifEmpty { listOf(NotesScreen.List) })
+                if (loaded) reopenNote(open.name) else reopen = open.name
+            }
+        },
+    )
+
+    // Opens the note [name] over the screens there are, if it still exists: the editor needs
+    // its text, so the screen comes with it.
+    private fun reopenNote(name: String) {
+        val note = notes.firstOrNull { it.name == name } ?: return
+        startDraft(note, new = false, read = reading)
+        nav.push(NotesScreen.Open(note.name))
     }
 
     /** Closes the note that is open, saving it. */
