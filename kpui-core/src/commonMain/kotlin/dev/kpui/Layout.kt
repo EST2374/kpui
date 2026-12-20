@@ -49,6 +49,15 @@ class LayoutNode(
      */
     var baseline: BaselineFunction? = null
 
+    /**
+     * Whether the box runs from the right ([TextDirection.Rtl]): its children are laid out as
+     * from the left and then mirrored inside it, so a row fills from the right, `justifyStart`
+     * and `itemsStart` mean the right side, a grid's first column is the rightmost, and the
+     * left and right of its children's margins and insets swap. Its own paddings and borders
+     * are those of the mirror image too; its element paints them so.
+     */
+    var rtl = false
+
     // Answers to earlier measurements, nine numbers each: the bits of the six arguments of the
     // question (unknown ones as NaN) and of the resulting width and height, and the layout pass
     // that asked the question last.
@@ -872,7 +881,24 @@ internal class LayoutEngine {
 
         // --- 6. Absolutely positioned children, against the padding box ----------------------
         if (hasAbsolute) placeAbsolute(node, outerW, outerH)
+        if (node.rtl) mirror(node, outerW)
         return pack(outerW, outerH)
+    }
+
+    /**
+     * Mirrors the children of [node], which is [outerW] wide, as [LayoutNode.rtl] asks: what
+     * was laid out from the left now runs from the right, margins, paddings and insets with it.
+     * A box that scrolls sideways mirrors its content within all of it, so none of it lies left
+     * of where scrolling can reach.
+     */
+    private fun mirror(node: LayoutNode, outerW: Float) {
+        val width = if (node.style.overflowX == Overflow.Scroll) max(outerW, node.contentWidth) else outerW
+        val children = node.children
+        for (c in children.indices) {
+            val child = children[c]
+            if (child.style.display == Display.None) continue
+            child.x = width - child.x - child.width
+        }
     }
 
     /** Puts an item's margins on its main and cross axes; `auto` (NaN) ones count as 0 and are flagged. */
@@ -1134,6 +1160,7 @@ internal class LayoutEngine {
         node.contentWidth = max(outerW, extentX + padding.right + border.right)
         node.contentHeight = max(outerH, extentY + padding.bottom + border.bottom)
         if (hasAbsolute) placeAbsolute(node, outerW, outerH)
+        if (node.rtl) mirror(node, outerW)
         return pack(outerW, outerH)
     }
 
