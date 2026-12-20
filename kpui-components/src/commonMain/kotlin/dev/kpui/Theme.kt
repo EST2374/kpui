@@ -120,12 +120,13 @@ data class Theme(
                 border = rgb(0x3B3E46),
                 borderStrong = rgb(0x555A65),
                 accent = rgb(0x4C8DFF),
-                onAccent = rgb(0xFFFFFF),
+                // Dark text: white on these lighter fills stays under 4.5:1 (3.2:1 and 3.6:1).
+                onAccent = rgb(0x0F1218),
                 danger = rgb(0xE5584D),
-                onDanger = rgb(0xFFFFFF),
+                onDanger = rgb(0x150A0A),
                 focusRing = rgb(0x4C8DFF).withAlpha(0.45f),
                 selection = rgb(0x4C8DFF).withAlpha(0.35f),
-                track = rgb(0x3B3E46),
+                track = rgb(0x34373F),
             ),
         )
     }

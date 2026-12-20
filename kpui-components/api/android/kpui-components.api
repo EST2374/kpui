@@ -56,10 +56,10 @@ public final class dev/kpui/ComponentsKt {
 	public static final fun selectableText (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public static synthetic fun selectableText$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
 	public static synthetic fun selectableText$default (Ljava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/TextInput;
-	public static final fun slider (FLkotlin/ranges/ClosedFloatingPointRange;FZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public static final fun slider (Ldev/kpui/ParentElement;FLkotlin/ranges/ClosedFloatingPointRange;FZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public static synthetic fun slider$default (FLkotlin/ranges/ClosedFloatingPointRange;FZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
-	public static synthetic fun slider$default (Ldev/kpui/ParentElement;FLkotlin/ranges/ClosedFloatingPointRange;FZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun slider-8pEWyCA (FLkotlin/ranges/ClosedFloatingPointRange;FZFZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun slider-8pEWyCA$default (FLkotlin/ranges/ClosedFloatingPointRange;FZFZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun slider-C4oJKSg (Ldev/kpui/ParentElement;FLkotlin/ranges/ClosedFloatingPointRange;FZFZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun slider-C4oJKSg$default (Ldev/kpui/ParentElement;FLkotlin/ranges/ClosedFloatingPointRange;FZFZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public static final fun surface (Ldev/kpui/Themes;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static final fun surface (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public static synthetic fun surface$default (Ldev/kpui/Themes;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
