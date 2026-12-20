@@ -77,12 +77,12 @@ fun main(args: Array<String>) {
     shot("gallery-light", 1100, 760, ThemeMode.Light)
     shot("gallery-dark", 1100, 760, ThemeMode.Dark)
     shot("gallery-phone", 390, 800, ThemeMode.Light)
-    // The gallery as an interface in Arabic or Hebrew would lay it out: every box mirrored.
-    shot("gallery-rtl", 1100, 760, ThemeMode.Light, view = { RightToLeft(GalleryView()) })
     shot("gallery-text", 1100, 760, ThemeMode.Light) { window ->
         // The last card is below what fits: scroll the page to its end.
         window.window.scroll(550f, 400f, 0f, 2000f)
     }
+    // The gallery as an interface in Arabic or Hebrew would lay it out: every box mirrored.
+    shot("gallery-rtl", 1100, 760, ThemeMode.Light, view = { RightToLeft(GalleryView()) })
     shot("gallery-selection", 1100, 760, ThemeMode.Light) { window ->
         // Text in two directions in the name field, and six steps to the right on screen from
         // its start with Shift held: through "abc ", into the Hebrew word at its left end and two
