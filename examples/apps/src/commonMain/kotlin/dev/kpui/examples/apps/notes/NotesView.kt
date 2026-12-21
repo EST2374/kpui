@@ -83,8 +83,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
         val palette = theme.palette
         // The screen's box is absolute already, which places the button and the bar below.
         div {
-            row(); itemsCenter(); h(64.px); pl(20.px); pr(8.px); flexNone()
-            text("Notes") { size(26.px); weight(FontWeight.Normal) }
+            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
+            text("Notes") { size(24.px); weight(FontWeight.Medium) }
             div { flex1() }
             child(feedback)
             iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }

@@ -25,7 +25,10 @@ description: Check a kpui change on an Android emulator or a real phone - build 
    `./gradlew :examples:android:assembleDebug` (or `assembleRelease`, signed with the debug key,
    for measurements; a release build has no `run-as`).
 
-3. **Install without losing data:** `adb install -r <apk>`. Never `pm clear`
+3. **Install without losing data:** `adb install -r <apk>`. It has to be signed with the key of
+   the installed app: on a machine other than the maintainer's laptop, build with
+   `KPUI_DEV_KEYSTORE_BASE64` or `KPUI_DEV_KEYSTORE` set (docs/UPDATES-ROADMAP.md, R0). On
+   `INSTALL_FAILED_UPDATE_INCOMPATIBLE` stop and ask for the key; never uninstall. Never `pm clear`
    `dev.kpui.examples.gallery` and never delete its `shared_prefs`. Right after an install the
    process is gone and Home may briefly show another launcher: wait ~3 s and check
    `dumpsys activity activities | grep topResumedActivity` before tapping.

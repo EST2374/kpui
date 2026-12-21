@@ -179,7 +179,7 @@ fun ParentElement.accessGate(
                 size(64.px); roundedFull(); row(); center(); bg(palette.accent.withAlpha(0.14f))
                 icon(icon) { size(30.px); stroke(); color(palette.accent) }
             }
-            text(title) { size(20.px); weight(FontWeight.SemiBold); textCenter() }
+            text(title) { size(20.px); weight(FontWeight.Medium); textCenter() }
             text(why) { size(14.px); color(palette.textMuted); textCenter(); maxW(360.px) }
             if (model.access == Access.DeniedForGood) {
                 text("You turned this off. Allow it in the app's settings, then come back.") {

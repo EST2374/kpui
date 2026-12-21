@@ -21,7 +21,7 @@ fun clockThemes(mode: ThemeMode = ThemeMode.System): Themes =
 
 /** The time picker's chosen part as a drop, the apps' shape. */
 private fun Theme.withClockDial(): Theme = styled {
-    rule("timepicker.part.selected") { rounded(18.px, 4.px, 18.px, 18.px) }
+    rule("timepicker.part.selected") { drop(18f) }
 }
 
 /** The paths of the clock's own icons, on the 24-unit grid of [AppIcons]. */

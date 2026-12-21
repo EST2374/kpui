@@ -193,6 +193,50 @@ class EditingTest {
     }
 
     @Test
+    fun intellijsLineKeysEditTheCode() {
+        val editor = EditorView()
+        editor.show("Main.kt", "fun main() {\n    first(1)\n    second()\n}")
+        val window = open(editor)
+        val at = window.pointIn("first", 2)
+        window.click(at.x, at.y)
+        window.key("d", ctrl)
+        assertEquals("fun main() {\n    first(1)\n    first(1)\n    second()\n}", editor.text())
+        window.key("y", ctrl)
+        assertEquals("fun main() {\n    first(1)\n    second()\n}", editor.text())
+        // The caret went on to the line after the deleted one, "second()".
+        window.key(Keys.Up, Modifiers(alt = true, shift = true))
+        assertEquals("fun main() {\n    second()\n    first(1)\n}", editor.text())
+        window.key(Keys.Down, Modifiers(control = true, shift = true))
+        assertEquals("fun main() {\n    first(1)\n    second()\n}", editor.text())
+        window.key("/", ctrl)
+        assertEquals("fun main() {\n    first(1)\n//    second()\n}", editor.text())
+        window.key(Keys.Up)
+        window.key("7", Modifiers(control = true, shift = true))
+        assertEquals("fun main() {\n    first(1)\n    second()\n}", editor.text(), "Ctrl+Shift+7 on a German keyboard")
+        val again = window.pointIn("first", 2)
+        window.click(again.x, again.y)
+        // Ctrl+W from the caret in "first": the word, then the call, then the line.
+        window.key("w", ctrl)
+        assertEquals("first", editor.code.document.let { it.textOf(it.primary) })
+        window.key("w", ctrl)
+        assertEquals("first(1)", editor.code.document.let { it.textOf(it.primary) })
+        window.key("w", ctrl)
+        assertEquals("    first(1)", editor.code.document.let { it.textOf(it.primary) })
+        window.key("w", Modifiers(control = true, shift = true))
+        window.key("w", Modifiers(control = true, shift = true))
+        assertEquals("first", editor.code.document.let { it.textOf(it.primary) }, "Ctrl+Shift+W goes back")
+        window.key("u", Modifiers(control = true, shift = true))
+        assertEquals("fun main() {\n    FIRST(1)\n    second()\n}", editor.text())
+        window.key("z", ctrl)
+        window.key(Keys.Escape)
+        window.key("j", Modifiers(control = true, shift = true))
+        assertEquals("fun main() {\n    first(1) second()\n}", editor.text())
+        // Each is one step for undo.
+        window.key("z", ctrl)
+        assertEquals("fun main() {\n    first(1)\n    second()\n}", editor.text())
+    }
+
+    @Test
     fun keysMoveSelectAndAddCarets() {
         val editor = EditorView()
         editor.show("Main.kt", "    first line\n    second\n    third")
@@ -202,8 +246,8 @@ class EditingTest {
         window.key(Keys.Home)
         window.type("#")
         assertEquals("    #first line\n    second\n    third", editor.text())
-        window.key(Keys.Down, Modifiers(alt = true, shift = true))
-        window.key(Keys.Down, Modifiers(alt = true, shift = true))
+        window.key(Keys.Down, Modifiers(control = true, alt = true, shift = true))
+        window.key(Keys.Down, Modifiers(control = true, alt = true, shift = true))
         window.type("*")
         assertEquals("    #*first line\n    s*econd\n    t*hird", editor.text())
         window.key(Keys.Escape)

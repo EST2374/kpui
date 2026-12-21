@@ -290,3 +290,37 @@ and what would have helped. When a framework change resolves a point, mark it *D
     `HeadlessWindow` helper for "a scope on this window's UI thread".
 52. **Secrets.** The token is kept in the app's private preferences; K7's secrets would keep it
     in the Android keystore.
+
+## Stage E5 (closer to IntelliJ)
+
+53. **Ctrl+/ never arrived on the JVM.** AWT names a key by its code for letters, digits and
+    the named keys, and by its character otherwise; X11 turns Ctrl+/ into a control character,
+    so the desktop window dropped the key, and the editor's comment command could not be
+    reached. *Done:* the slash keys are named by their code. Keys whose character depends on
+    the layout (the slash is Shift+7 on a German keyboard) stay a trap: the editor takes
+    Ctrl+Shift+7 as well, as IntelliJ does for national layouts. *Would help:* a word in
+    `Keys` on how shortcuts with punctuation arrive on each host.
+54. **A palette entry for a command with an argument.** The line commands are one enum in the
+    code view; the keymap and the palette want an `Action` each. A `data class` holding the
+    enum works, with `name` and `label` overridden, since the keymap and the palette compare
+    actions by equality. Not wrong, but nothing says that an action may carry data; a sentence
+    in `Action`'s KDoc would have saved looking it up.
+55. **A handler sees the frame it was built in.** Go to Line's field submits with Enter, and
+    the line to go to was read in the popover's block, so Enter right after typing went to the
+    line of the frame before (a test types and presses Enter without a frame between). The
+    handler reads the state when it runs instead. Easy to get wrong in every `onSubmit`; the
+    KDoc of `onSubmit` could say that its block sees the values of its frame.
+56. **A field still cannot start selected (point 27).** Go to Line opens with the caret's
+    `line:column` in its field, which IntelliJ selects so that typing replaces it; here typing
+    adds to it, and the test selects with Ctrl+A first.
+57. **`onKeyDown` on a text field takes its keys away.** Find in Files' field had an
+    `onKeyDown` for Down, to go into the list; `TextInput` handles its keys with an
+    `onKeyDown` of its own, which the second call replaced, so Backspace and the arrows did
+    nothing in the field and typing still worked (that comes through `onTextInput`). Found
+    by a test that typed, then deleted. *Would help:* handlers that add to each other, or a
+    `TextInput` that keeps its own key handling and passes on what it does not use.
+58. **No way to give the focus to the code.** IntelliJ moves the focus to the editor when a
+    match of Find in Files is opened with Enter; here it stays in the list (point 14 again:
+    `Window.focus` takes an `ElementId`, which the IDE does not know for its code views), so
+    Ctrl+Alt+Left folds the list's row instead of going back. *Would help:* a handle that an
+    element can be given and code can focus, as `ScrollHandle` does for scrolling.
