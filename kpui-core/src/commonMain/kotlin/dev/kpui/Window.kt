@@ -52,6 +52,12 @@ interface WindowHost {
     fun setSystemGestureExclusion(areas: List<Rect>) {}
 
     /**
+     * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
+     * to `View.performHapticFeedback`; the desktop and the tests have none and ignore it.
+     */
+    fun performHaptic(kind: Haptic) {}
+
+    /**
      * Where the [PlatformView]s are, after a frame that moved, showed or hid one, in paint order
      * (see [Window.platformViews]). A host with native views places each at its box, clipped to
      * [PlatformViewBox.visible], and hides those that are not [PlatformViewBox.shown] or not
@@ -2982,6 +2988,17 @@ class Window(private val host: WindowHost, private val root: View) {
         if (hitboxes.backHandlers == 0) return -1
         for (i in hitboxes.size - 1 downTo 0) if (hitboxes.elements[i]?.backHandler != null) return i
         return -1
+    }
+
+    /**
+     * Has the platform confirm what a finger did with a short vibration of [kind] (roadmap K4):
+     * a key of a keyboard, a drop, a refusal. The window plays [Haptic.LongPress] itself when a
+     * long press is taken, and a pager plays [Haptic.Tick] when a release snaps it to another
+     * page. Where there is nothing to feel (the desktop, the tests) it does nothing; on Android
+     * it follows the user's setting for touch feedback.
+     */
+    fun performHaptic(kind: Haptic) {
+        if (!disposed) host.performHaptic(kind)
     }
 
     // -----------------------------------------------------------------------------------------

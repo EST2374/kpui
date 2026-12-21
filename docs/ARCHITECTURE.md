@@ -902,7 +902,8 @@ decides by speed as well as distance; a tap, a mouse and a finger that stopped b
 give 0. A finger that stays
 on an element with `onLongPress` fires it when the window draws after the long press time
 (the host's `requestFrameAfter`, no thread); the press is held then, so it drags and its lift
-makes no click. Two taps close in time and place give the second its `clickCount` of 2 and
+makes no click, and the window plays `Haptic.LongPress` through the host
+(`Window.performHaptic`, K4; `View.performHapticFeedback` on Android, nothing elsewhere). Two taps close in time and place give the second its `clickCount` of 2 and
 `onDoubleTap`; a second finger over an element with `onPinch` starts a pinch (`PinchEvent`,
 steps of zoom and pan) and ends the first finger's press. Android's `KpuiView` only translates
 `MotionEvent`s, their batched history included; the native SDL host does not send fingers yet.

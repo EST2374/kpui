@@ -1943,6 +1943,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 [APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13 and K15; each moves here when it starts.
 
 - [x] K2 Platform views
+- [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
 - [x] K7 Secrets and a key-value store for settings (the native desktop, the browser, Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
@@ -1951,6 +1952,20 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K10 Asking the platform and waiting for its answer
 - [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
+
+**K4 · Haptics** (for the launcher, the dial pad and the keyboard W10).
+- `Window.performHaptic(kind)`, which a host maps to `View.performHapticFeedback` and which
+  does nothing on the desktop. A long press, a drop and a page snap should be felt.
+- **Done** (2026-12-21). `Haptic` names the kinds the platform knows: `KeyPress`,
+  `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`; `WindowHost.performHaptic`
+  defaults to nothing. `KpuiView` maps them to `HapticFeedbackConstants` (`SEGMENT_TICK`,
+  `CONFIRM`, `REJECT`, `GESTURE_END` where the phone has them, an older constant where not),
+  and Android leaves them out while touch feedback is off in the settings. The window plays
+  `LongPress` when a long press is taken, `pager` plays `Tick` when a release snaps it to
+  another page; the launcher's drop and the dial pad's keys call it themselves.
+  `HeadlessWindow.haptics` records what a finger would have felt (`TouchTest`, `PagerTest`,
+  `LauncherTest`). Not done: the browser's `navigator.vibrate`, and a check on the S24 of
+  how each kind feels.
 
 **K14 · Terminal grid** (for the launcher's terminal page H13c, and the editor's terminal).
 - An element that draws a grid of monospace cells (character, foreground, background, bold,
