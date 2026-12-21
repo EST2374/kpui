@@ -341,6 +341,23 @@ class LspDocument internal constructor(
     }
 
     /**
+     * What the server offers to do from [start] to [end] (the caret, or a selection), with the
+     * problems found there; fixes first.
+     */
+    suspend fun codeActions(start: Int, end: Int = start): List<CodeAction> {
+        if (!isReady || !capabilities.codeActions) return emptyList()
+        val rope = document.rope
+        val here = diagnostics.filter {
+            val range = rope.offsetsOf(it.range)
+            start <= maxOf(range.first, range.last + 1) && end >= range.first
+        }
+        return server.client?.codeActions(uri, LspRange(position(start), position(end)), here) ?: emptyList()
+    }
+
+    /** [action] with what it does filled in, for a server that says so only once it is chosen. */
+    suspend fun resolve(action: CodeAction): CodeAction = server.client?.resolve(action) ?: action
+
+    /**
      * The server's edits that format this file, or the lines from [start] to [end] when they
      * are given; `null` when the server does not format (that much).
      */

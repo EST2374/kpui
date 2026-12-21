@@ -189,6 +189,26 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
     }
 
     /**
+     * What the server offers to do at [range] of the document at [uri], with the [diagnostics]
+     * there, which its fixes refer to; fixes first. Empty when it offers nothing.
+     */
+    suspend fun codeActions(uri: String, range: LspRange, diagnostics: List<Diagnostic>): List<CodeAction> {
+        if (!capabilities.codeActions) return emptyList()
+        val answer = rpc.request("textDocument/codeAction", mapOf(
+            "textDocument" to mapOf("uri" to uri),
+            "range" to range.toJson(),
+            "context" to mapOf("diagnostics" to diagnostics.map { it.toJson() }, "triggerKind" to 1),
+        ))
+        return CodeAction.list(answer)
+    }
+
+    /** [action] with its edit filled in by the server, when it leaves that until an action is chosen. */
+    suspend fun resolve(action: CodeAction): CodeAction {
+        if (!action.needsResolve || !capabilities.resolveCodeActions || action.json == null) return action
+        return CodeAction.from(rpc.request("codeAction/resolve", action.json)) ?: action
+    }
+
+    /**
      * The edits that format the document at [uri] in the server's style, with tabs [tabSize]
      * columns wide and spaces for them if [insertSpaces]; only the lines of [range] if it is
      * given. `null` when the server does not format (that much).
@@ -252,6 +272,15 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                 ),
                 "rename" to mapOf("prepareSupport" to true),
                 "formatting" to emptyMap<String, Any?>(),
+                "codeAction" to mapOf(
+                    "codeActionLiteralSupport" to mapOf("codeActionKind" to mapOf("valueSet" to listOf(
+                        "", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports",
+                    ))),
+                    "isPreferredSupport" to true,
+                    "disabledSupport" to true,
+                    "dataSupport" to true,
+                    "resolveSupport" to mapOf("properties" to listOf("edit")),
+                ),
                 "rangeFormatting" to emptyMap<String, Any?>(),
                 "semanticTokens" to mapOf(
                     "requests" to mapOf("full" to true),

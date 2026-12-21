@@ -378,7 +378,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.code.onJump = { from -> history.jumped(Place(path, from), Place(path)) }
                 editor.onNavigate = { navigate(it) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
-                editor.code.onRename = { applyEdit(it) }
+                editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.otherFiles = { otherTexts(editor) }
                 apply(settings, editor)
                 editor.open(path)

@@ -26,6 +26,7 @@ import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.TextEdit
+import dev.kpui.editor.model.lsp.CodeAction
 import dev.kpui.editor.model.lsp.WorkspaceEdit
 import dev.kpui.editor.model.lsp.applyEdits
 import dev.kpui.editor.model.lsp.offsetOf
@@ -216,10 +217,10 @@ class CodeView : View() {
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
 
     /**
-     * Makes the edits of a rename, which may reach into other files; returns whether it could.
-     * Without a handler only the edits of this file are made.
+     * Makes the edits of a rename or a code action, which may reach into other files; returns
+     * whether it could. Without a handler only the edits of this file are made.
      */
-    var onRename: (suspend (WorkspaceEdit) -> Boolean)? = null
+    var onWorkspaceEdit: (suspend (WorkspaceEdit) -> Boolean)? = null
 
     /**
      * Opens a declaration found in another file; returns whether it could. The IDE opens the
@@ -268,6 +269,12 @@ class CodeView : View() {
     private class Renaming(val at: Point, val offset: Int, val range: IntRange, val old: String)
 
     private var renaming: Renaming? by state(null)
+
+    // The code actions Alt+Enter listed: where, which, and the one Enter takes.
+    private class Actions(val at: Point, val items: List<CodeAction>, val selected: Int)
+
+    private var actions: Actions? by state(null)
+    private var actionsJob: Job? = null
     private var newName by state("")
     private var hoverJob: Job? = null
     private var hoverRange: IntRange? = null
@@ -424,6 +431,7 @@ class CodeView : View() {
             EditCommand.FoldAll -> doc.fold(Folding.all(doc.rope, currentHighlighter()))
             EditCommand.UnfoldAll -> doc.unfoldAll()
             EditCommand.Reformat -> reformat()
+            EditCommand.ShowActions -> showActions()
         }
         refresh(reveal = true)
     }
@@ -616,6 +624,7 @@ class CodeView : View() {
         val card = hoverCard
         val proposals = completion
         val rename = renaming
+        val actionList = actions
         val semantic = semanticTokens
         val overlaid = Tokens()
 
@@ -692,6 +701,9 @@ class CodeView : View() {
             // Focus stays in the code, which takes the list's keys itself (see onKey).
             popover(proposals != null, onClose = { closeCompletion() }, placement = Placement.BelowStart, at = proposals?.at, takesFocus = false, gap = 2f) {
                 if (proposals != null) completionBox(this, proposals, colors)
+            }
+            popover(actionList != null, onClose = { closeActions() }, placement = Placement.BelowStart, at = actionList?.at, takesFocus = false, gap = 2f) {
+                if (actionList != null) actionsBox(this, actionList, colors)
             }
             popover(rename != null, onClose = { renaming = null }, placement = Placement.BelowStart, at = rename?.at, takesFocus = true, gap = 2f) {
                 if (rename != null) renameBox(this, rename)
@@ -1414,14 +1426,119 @@ class CodeView : View() {
                 note("Nothing to rename", rename.offset)
                 return@launch
             }
-            val apply = onRename
-            if (apply != null) {
-                if (!apply(edit)) note("Could not rename everywhere", rename.offset)
-            } else {
-                edit.changes[lsp.uri]?.let { document.applyEdits(it) }
+            if (!applyWorkspaceEdit(edit, lsp)) note("Could not rename everywhere", rename.offset)
+            refresh(reveal = true)
+        }
+    }
+
+    // Makes [edit] in every file it names, through the IDE, or in this one without it.
+    private suspend fun applyWorkspaceEdit(edit: WorkspaceEdit, lsp: LspDocument): Boolean {
+        val apply = onWorkspaceEdit ?: return true.also { edit.changes[lsp.uri]?.let { document.applyEdits(it) } }
+        return apply(edit)
+    }
+
+    /** Whether the list of code actions (Alt+Enter) is open. */
+    val actionsOpen: Boolean get() = actions != null
+
+    /** The titles of the code actions the list shows, fixes first. */
+    fun actionTitles(): List<String> = actions?.items?.map { it.title } ?: emptyList()
+
+    /**
+     * Asks the server what it can do at the caret, or for the selection, and lists it, as
+     * IntelliJ's Alt+Enter does: fixes for the problems there first, then refactorings. A note
+     * says so when there is nothing.
+     */
+    fun showActions() {
+        val lsp = language
+        val sel = document.primary
+        hideHover()
+        closeCompletion()
+        if (lsp == null || readOnly) {
+            note("No actions here", sel.head)
+            return
+        }
+        actionsJob?.cancel()
+        val before = document.version
+        actionsJob = launch {
+            val found = try {
+                lsp.codeActions(sel.start, sel.end)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            // Moved or typed on meanwhile: the answer is for another place.
+            if (document.version != before || document.primary != sel) return@launch
+            if (found.isEmpty()) note("No actions here", sel.head)
+            else actions = Actions(pointAt(sel.head, below = true), found.take(MAX_ACTIONS), 0)
+        }
+    }
+
+    /** Runs the code action at [index] of the list, as Enter or a click on it does. */
+    fun chooseAction(index: Int) {
+        val list = actions ?: return
+        val action = list.items.getOrNull(index) ?: return
+        actions = null
+        val lsp = language ?: return
+        val at = document.primary.head
+        launch {
+            try {
+                val chosen = if (action.needsResolve) lsp.resolve(action) else action
+                val edit = chosen.edit
+                if (edit != null && !edit.isEmpty && !applyWorkspaceEdit(edit, lsp)) note("Could not change every file", at)
+                // A command's edits come back as the server's own `workspace/applyEdit`.
+                chosen.command?.let { lsp.executeCommand(it) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (refused: LspException) {
+                note(refused.message ?: "Could not ${action.title.lowercase()}", at)
+            } catch (failure: Exception) {
+                note("Could not ${action.title.lowercase()}", at)
             }
             refresh(reveal = true)
         }
+    }
+
+    private fun closeActions() {
+        actionsJob?.cancel()
+        actionsJob = null
+        if (actions != null) actions = null
+    }
+
+    // The list of code actions: a row each, with what kind it is.
+    private fun actionsBox(box: Div, list: Actions, colors: CodeColors) {
+        val palette = theme.palette
+        box.apply {
+            id("actions")
+            col(); p(4.px); minW(260.px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
+            fontFamily("sans-serif"); textSize(12.px)
+            role(Role.List); label("Context actions")
+            for ((i, item) in list.items.withIndex()) {
+                div {
+                    id("action-$i")
+                    row(); itemsCenter(); gap(8.px); h(24.px); px(6.px); rounded(4.px); cursorPointer(); keepFocus()
+                    role(Role.MenuItem); label(item.title)
+                    if (i == list.selected) bg(palette.selection) else hover { bg(palette.surfaceHover) }
+                    text(if (item.isFix) "!" else "\u2192") {
+                        w(14.px); shrink0(); textCenter(); semibold()
+                        color(if (item.isFix) colors.of(Severity.Warning) else colors.gutter)
+                    }
+                    text(item.title) { textColor(palette.text); maxLines(1); shrink0(); if (item.isPreferred) semibold() }
+                    spacer()
+                    kindLabel(item.kind)?.let { text(it) { textColor(palette.textMuted); textSize(11.px); shrink0(); ml(16.px) } }
+                    onClick { chooseAction(i) }
+                }
+            }
+        }
+    }
+
+    private fun kindLabel(kind: String?): String? = when {
+        kind == null -> null
+        kind == "quickfix" || kind.startsWith("quickfix.") -> "Fix"
+        kind.startsWith("refactor") -> "Refactor"
+        kind.startsWith("source") -> "File"
+        else -> null
     }
 
     /** Asks the server where the name at [offset] is used, as Alt+F7 does; see [onUsages]. */
@@ -1891,6 +2008,18 @@ class CodeView : View() {
         val page = max(1, (viewportHeight / lineHeight).toInt() - 1)
         val editable = !readOnly
         hideHover()
+        // The list of code actions, likewise; any other key closes it.
+        val listed = actions
+        if (listed != null) {
+            val n = listed.items.size
+            when {
+                event.key == Keys.Up && !word && !shift -> actions = Actions(listed.at, listed.items, (listed.selected - 1 + n) % n)
+                event.key == Keys.Down && !word && !shift -> actions = Actions(listed.at, listed.items, (listed.selected + 1) % n)
+                event.key == Keys.Enter && !word && !shift && !m.alt -> chooseAction(listed.selected)
+                else -> closeActions()
+            }
+            if (actions != null || event.key == Keys.Escape || event.key == Keys.Enter && !m.alt) return
+        }
         // While the completion list is open, it takes the keys that move in it and choose.
         val open = completion
         if (open != null) {
@@ -1948,6 +2077,10 @@ class CodeView : View() {
                 completion?.let { completion = filtered(it) }
             }
             event.key == Keys.Delete && editable -> if (word) doc.deleteWordRight() else doc.deleteForward()
+            event.key == Keys.Enter && m.alt && !word && !shift -> {
+                showActions()
+                return
+            }
             event.key == Keys.Enter && editable && !word -> doc.newline()
             event.key == Keys.Tab && editable && !word -> if (shift) doc.outdent() else doc.indent()
             m.primary && event.key == "a" && !shift -> doc.selectAll()
@@ -2316,6 +2449,9 @@ class CodeView : View() {
         const val MAX_HOVER_LINES = 40
         const val MAX_PROBLEM_LINES = 200
         const val MAX_COMPLETION_ROWS = 10
+
+        // The most code actions the list shows.
+        const val MAX_ACTIONS = 15
         const val MIN_COMPLETION_WIDTH = 280f
         const val MAX_COMPLETION_WIDTH = 600f
         val CLOSING_KEYS = setOf(Keys.Left, Keys.Right, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.Up, Keys.Down, Keys.Enter, Keys.Tab, Keys.Delete)

@@ -65,6 +65,11 @@ data class Diagnostic(
     val source: String? = null,
     val code: String? = null,
 ) {
+    // The diagnostic as the server sent it, `data` and all, for the code actions that fix it.
+    internal var json: Any? = null
+
+    internal fun toJson(): Any? = json ?: mapOf("range" to range.toJson(), "severity" to severity.ordinal + 1, "message" to message)
+
     internal companion object {
         fun from(json: Any?): Diagnostic? {
             val range = LspRange.from(json["range"]) ?: return null
@@ -76,7 +81,7 @@ data class Diagnostic(
                 else -> Severity.Error
             }
             val code = json["code"]?.let { if (it is Number) it.toLong().toString() else it.toString() }
-            return Diagnostic(range, severity, json["message"].asString() ?: "", json["source"].asString(), code)
+            return Diagnostic(range, severity, json["message"].asString() ?: "", json["source"].asString(), code).also { it.json = json }
         }
     }
 }
@@ -243,6 +248,51 @@ data class LspCommand(val title: String, val command: String, val arguments: Lis
     }
 }
 
+/**
+ * Something the server offers to do at a place, as IntelliJ's Alt+Enter lists it: a fix for a
+ * problem there ([kind] `quickfix`), a refactoring or a change to the whole file. It makes
+ * [edit], then runs [command]; a server may leave both out until it is chosen ([resolve]).
+ */
+class CodeAction(
+    val title: String,
+    val kind: String?,
+    val isPreferred: Boolean,
+    val edit: WorkspaceEdit?,
+    val command: LspCommand?,
+    // The action as the server sent it, for `codeAction/resolve`.
+    internal val json: Any?,
+) {
+    /** Whether this fixes a problem, rather than refactoring or tidying code. */
+    val isFix: Boolean get() = kind == "quickfix" || kind?.startsWith("quickfix.") == true
+
+    /** Whether the server still has to say what it does, [edit] and [command] both missing. */
+    val needsResolve: Boolean get() = edit == null && command == null
+
+    internal companion object {
+        // A CodeAction, or a bare Command (older servers); one the server disabled is left out.
+        fun from(json: Any?): CodeAction? {
+            val title = json["title"].asString() ?: return null
+            if (json["disabled"] != null) return null
+            val command = json["command"]
+            if (command is String) return CodeAction(title, null, false, null, LspCommand.from(json), json)
+            return CodeAction(
+                title,
+                json["kind"].asString(),
+                json["isPreferred"].asBoolean() ?: false,
+                WorkspaceEdit.from(json["edit"]),
+                LspCommand.from(command),
+                json,
+            )
+        }
+
+        // What `codeAction` answers, fixes first and the server's preferred ones before them.
+        fun list(json: Any?): List<CodeAction> {
+            val all = json.asList()?.mapNotNull { from(it) } ?: return emptyList()
+            return all.sortedBy { if (it.isPreferred) 0 else if (it.isFix) 1 else 2 }
+        }
+    }
+}
+
 /** What a server said it can do in its answer to `initialize`; only what the editor uses. */
 class ServerCapabilities internal constructor(json: Any?) {
     /** How the server wants changes: 0 not at all, 1 the whole text, 2 the changed ranges. */
@@ -259,6 +309,12 @@ class ServerCapabilities internal constructor(json: Any?) {
     val definition: Boolean = enabled(json["definitionProvider"])
     val references: Boolean = enabled(json["referencesProvider"])
     val rename: Boolean = enabled(json["renameProvider"])
+
+    /** Whether the server offers code actions (`textDocument/codeAction`). */
+    val codeActions: Boolean = enabled(json["codeActionProvider"])
+
+    /** Whether the server fills in a code action's edit only when it is chosen (`codeAction/resolve`). */
+    val resolveCodeActions: Boolean = json["codeActionProvider"]["resolveProvider"].asBoolean() ?: false
 
     /** Whether the server formats a whole document (`textDocument/formatting`). */
     val formatting: Boolean = enabled(json["documentFormattingProvider"])

@@ -64,6 +64,15 @@ class LanguageTest {
                     mapOf("uri" to app, "range" to FakeLanguageServer.range(1, 12, to = 17)),
                     mapOf("uri" to util, "range" to FakeLanguageServer.range(0, 4, to = 9)),
                 )
+                "textDocument/codeAction" -> listOf(
+                    mapOf("title" to "Explain the problem", "command" to "explain"),
+                    mapOf("title" to "Replace with 0", "kind" to "quickfix", "isPreferred" to true, "edit" to mapOf("changes" to mapOf(
+                        app to listOf(mapOf("range" to FakeLanguageServer.range(1, 23, to = 30), "newText" to "0")),
+                    ))),
+                    mapOf("title" to "Extract variable", "kind" to "refactor.extract", "edit" to mapOf("changes" to mapOf(
+                        app to listOf(mapOf("range" to FakeLanguageServer.range(0, 0, to = 0), "newText" to "val u = 0\n")),
+                    ))),
+                )
                 // Two spaces where the editor would put four: the server's style, not the editor's.
                 "textDocument/formatting" -> listOf(mapOf("range" to FakeLanguageServer.range(1, 0, to = 4), "newText" to "  "))
                 // "unknown" is a property, which the tokenizer cannot tell.
@@ -442,6 +451,61 @@ class LanguageTest {
     }
 
     @Test
+    fun altEnterListsWhatTheServerOffersAndMakesTheChosenOne() {
+        val ide = ide()
+        val window = open(ide)
+        publishProblems(window)
+        val code = ide.activeEditor!!.code
+        val at = window.pointIn("unknown", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown(Keys.Enter, Modifiers(alt = true))
+        settle(window, 150)
+        assertTrue(code.actionsOpen)
+        assertEquals(listOf("Replace with 0", "Explain the problem", "Extract variable"), code.actionTitles(), "the preferred fix first")
+        assertTrue(window.shows("Replace with 0"))
+        // Down and up again: Enter takes the first.
+        window.window.keyDown(Keys.Down)
+        window.window.keyDown(Keys.Up)
+        window.window.keyDown(Keys.Enter)
+        settle(window, 150)
+        assertFalse(code.actionsOpen)
+        assertEquals("fun main() {\n    println(twice(2) + 0)\n}\n", code.document.rope.toString())
+        // A bare command goes to the server, which makes its edits itself.
+        window.window.keyDown(Keys.Enter, Modifiers(alt = true))
+        settle(window, 150)
+        window.window.keyDown(Keys.Down)
+        window.window.keyDown(Keys.Enter)
+        settle(window, 150)
+        assertTrue("workspace/executeCommand" in server.methods)
+        // Escape closes the list and changes nothing.
+        window.window.keyDown(Keys.Enter, Modifiers(alt = true))
+        settle(window, 150)
+        assertTrue(code.actionsOpen)
+        window.window.keyDown(Keys.Escape)
+        settle(window)
+        assertFalse(code.actionsOpen)
+        // A click on a row makes it.
+        window.window.keyDown(Keys.Enter, Modifiers(alt = true))
+        settle(window, 150)
+        window.click("action-2")
+        settle(window, 150)
+        assertEquals("val u = 0\nfun main() {\n    println(twice(2) + 0)\n}\n", code.document.rope.toString())
+    }
+
+    @Test
+    fun altEnterWithoutAServerSaysThereIsNothing() {
+        val ide = ide(installed = false)
+        val window = open(ide)
+        val at = window.pointIn("println", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown(Keys.Enter, Modifiers(alt = true))
+        settle(window)
+        assertFalse(ide.activeEditor!!.code.actionsOpen)
+        assertEquals("fun main() {\n    println(twice(2) + unknown)\n}\n", ide.activeEditor!!.code.document.rope.toString(), "no new line either")
+        assertTrue(window.shows("No actions here"))
+    }
+
+    @Test
     fun renameChangesOpenAndClosedFiles() {
         val ide = ide()
         val window = open(ide)
@@ -632,6 +696,13 @@ class LanguageTest {
             window.window.keyDown("f6", Modifiers(shift = true))
             settle(window, 150)
             window.screenshot(File(out, "ide-rename.png"))
+            window.window.keyDown(Keys.Escape)
+            publishProblems(window)
+            val unknown = window.pointIn("unknown", 2)
+            window.window.click(unknown.x, unknown.y)
+            window.window.keyDown(Keys.Enter, Modifiers(alt = true))
+            settle(window, 150)
+            window.screenshot(File(out, "ide-code-actions.png"))
             window.dispose()
             host = null
         }
