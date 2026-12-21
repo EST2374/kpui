@@ -1783,8 +1783,14 @@ database clients)". The editor is track E; these are the other two, small, to sh
     million lines from a file: 280 MB of heap before (77 MB of them the made-up text the
     bench holds), now 18 MB; kept in memory as logcat's, about 100 MB. Looking for words in
     blocks also made the filter faster: on the same busy machine the list was right 142 ms
-    after the last letter (307 before) and 15 ms after a level (88). Open: a jump of 20 000
-    lines reads the lines it shows one at a time (p95 9.7 ms from a file against 5.1 before).
+    after the last letter (307 before) and 15 ms after a level (88). A jump of 20 000
+    lines read the lines it shows one at a time; now (2026-12-21) it reads them in one go,
+    with a few lines above them, 16 KB from the file, which brought the reading and taking
+    apart of a screen of 45 rows from about 80 to 60 µs of the thread's time. The rest of such
+    a frame, about 3 ms of the thread's time with 200 000 lines, is laying out and painting the
+    45 rows that are new, which a log in memory costs alike. So the gap of 9.7 ms against 5.1 at
+    the 95th percentile did not come from reading the file, which takes under a tenth of a
+    millisecond; the machine was busy for those runs.
 
 Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `logs-copy`,
 `database`, `database-query-dark`, `database-phone`, `database-sorted`, `database-edit-dark`,
