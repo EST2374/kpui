@@ -164,6 +164,28 @@ class WeatherTest {
     }
 
     @Test
+    @OptIn(InternalKpuiApi::class)
+    fun theScenesGroundIsDrawnIn3dAtEveryHour() {
+        // Noon in Vienna is one o'clock; these hours are each of the person's activities there.
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(0)
+        val costs = ArrayList<Long>()
+        window.window.onFrameStats = { costs.add(it.paintNanos) }
+        for (hour in listOf(-10, -6, -5, -4, 0, 4, 5, 8)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            // A few frames, the scene's paint measured once the JIT has warmed up.
+            repeat(20) { window.window.refresh(); window.renderFrame() }
+            val triangles = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { it.count }
+            assertTrue(triangles > 300, "at ${13 + hour} o'clock: $triangles triangles")
+        }
+        window.window.onFrameStats = null
+        println("WEATHER page paint with the 3D scene, median: ${costs.takeLast(100).sorted()[50] / 1000} µs")
+    }
+
+    @Test
     fun readsOpenMeteosForecastAndPlaces() {
         val forecast = OpenMeteo.read(SampleWeather.forecastText(vienna, now), fetched = now)
         assertEquals(3600, forecast.offset)
