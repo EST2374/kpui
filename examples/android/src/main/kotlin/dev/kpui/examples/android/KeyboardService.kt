@@ -1,5 +1,7 @@
 package dev.kpui.examples.android
 
+import android.content.Context
+import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.text.InputType
@@ -31,16 +33,7 @@ import dev.kpui.examples.apps.keyboard.TextTarget
  * to the field, without the key.
  */
 class KeyboardService : InputMethodService() {
-    private val model by lazy {
-        KeyboardModel(Kpui.settings("keyboard"), loadWords = { language ->
-            // Made by scripts/keyboard_words.py from AOSP LatinIME's lists (Apache 2.0).
-            val name = if (language == KeyboardLanguage.German) "de" else "en"
-            val started = SystemClock.uptimeMillis()
-            val list = assets.open("keyboard/$name.txt").use { WordList.parse(it.readBytes().decodeToString()) }
-            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$name words loaded in ${SystemClock.uptimeMillis() - started} ms")
-            list
-        })
-    }
+    private val model by lazy { keyboardModel(this) }
     private var view: KpuiView? = null
 
     override fun onCreateInputView(): AndroidView {
@@ -79,10 +72,7 @@ class KeyboardService : InputMethodService() {
         if (!own) model.selectionMoved()
     }
 
-    override fun onDestroy() {
-        model.release()
-        super.onDestroy()
-    }
+    // The model stays for the process (the settings share it), so it is not released here.
 
     /** The field as the keyboard sees it, from what the app says of it. */
     private fun fieldOf(info: EditorInfo): KeyboardField {
@@ -200,6 +190,11 @@ class KeyboardService : InputMethodService() {
             connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
         }
 
+        override fun openSettings() {
+            requestHideSelf(0)
+            startActivity(Intent(this@KeyboardService, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+
         override fun keyFeedback() {
             touchedAt = SystemClock.uptimeMillis()
             view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -213,10 +208,28 @@ class KeyboardService : InputMethodService() {
         }
     }
 
-    private companion object {
-        const val TAG = "KpuiKeyboard"
+    companion object {
+        private const val TAG = "KpuiKeyboard"
+        private var shared: KeyboardModel? = null
+
+        /**
+         * The keyboard's model, one for its process: the keys and the settings
+         * ([KeyboardSettingsActivity], in the same process) see the same height and learned
+         * words, which a second model would overwrite.
+         */
+        fun keyboardModel(context: Context): KeyboardModel = shared ?: run {
+            val assets = context.applicationContext.assets
+            KeyboardModel(Kpui.settings("keyboard"), loadWords = { language ->
+                // Made by scripts/keyboard_words.py from AOSP LatinIME's lists (Apache 2.0).
+                val name = if (language == KeyboardLanguage.German) "de" else "en"
+                val started = SystemClock.uptimeMillis()
+                val list = assets.open("keyboard/$name.txt").use { WordList.parse(it.readBytes().decodeToString()) }
+                if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$name words loaded in ${SystemClock.uptimeMillis() - started} ms")
+                list
+            }).also { shared = it }
+        }
 
         // EditorInfo's constant from API 26 on; the flag is only read, so older systems never set it.
-        const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000
+        private const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000
     }
 }

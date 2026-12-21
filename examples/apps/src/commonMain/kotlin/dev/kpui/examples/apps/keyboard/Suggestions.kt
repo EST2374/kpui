@@ -254,6 +254,14 @@ class LearnedWords(private val settings: SettingsStore) {
         settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
     }
 
+    /** Every word kept, the most typed first. */
+    fun all(): List<String> = counts.entries.sortedByDescending { it.value }.map { it.key }
+
+    /** Forgets [word]. */
+    fun forget(word: String) {
+        if (counts.remove(word) != null) settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+    }
+
     /** Forgets every learned word. */
     fun clear() {
         counts.clear()

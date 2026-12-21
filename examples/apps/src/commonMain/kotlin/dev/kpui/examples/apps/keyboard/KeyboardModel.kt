@@ -44,6 +44,9 @@ interface TextTarget {
     /** The tick of a key, as the phone's settings want it (K4's haptics). */
     fun keyFeedback() {}
 
+    /** Opens the keyboard's settings: its height and the words it learned (a long press on the globe). */
+    fun openSettings() {}
+
     /** Presses [key] as a hardware keyboard would, with Ctrl held when [control]. */
     fun press(key: EditKey, control: Boolean = false) {}
 
@@ -308,10 +311,11 @@ class KeyboardModel(
                 layer = key.layer ?: Layer.Letters
                 if (layer == Layer.Letters) updateAutoShift()
             }
-            KeyKind.Language -> {
-                val all = KeyboardLanguage.entries
-                languageName = all[(all.indexOf(language) + 1) % all.size].name
-                suggest()
+            // The globe switches as it lifts; held, it opens the keyboard's settings instead.
+            KeyKind.Language -> press.job = launch {
+                delay(LONG_PRESS_MILLIS)
+                press.typed = "settings"
+                this@KeyboardModel.target?.openSettings()
             }
             KeyKind.Space -> {
                 // Held without sliding, the space bar offers the languages; the finger slides to
@@ -421,6 +425,11 @@ class KeyboardModel(
                 target.perform(field.action)
                 updateAutoShift()
             }
+            KeyKind.Language -> if (press.typed != "settings") {
+                val all = KeyboardLanguage.entries
+                languageName = all[(all.indexOf(language) + 1) % all.size].name
+                suggest()
+            }
             else -> Unit
         }
     }
@@ -516,6 +525,29 @@ class KeyboardModel(
         val list = wordLists[language]
         if (list != null && list.frequency(word) >= 0) return
         learned.record(word, times)
+    }
+
+    /**
+     * The words the keyboard learned on this phone, the most typed first, for its settings,
+     * where each can be forgotten ([forget], [forgetAll]).
+     */
+    val learnedWords: List<String> get() = learned.all()
+
+    /** How many pairs of words the keyboard keeps for the next word. */
+    val learnedPairs: Int get() = nextWords.size
+
+    /** Forgets [word]: no longer offered, and nothing offered after it or before it. */
+    fun forget(word: String) {
+        learned.forget(word)
+        nextWords.forget(word)
+        notify()
+    }
+
+    /** Forgets every word and every pair the keyboard learned. */
+    fun forgetAll() {
+        learned.clear()
+        nextWords.clear()
+        notify()
     }
 
     /** Puts [suggestion] in place of the word being typed, with a space after it. */

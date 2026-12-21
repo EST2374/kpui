@@ -76,6 +76,10 @@ class FakeField(initial: String = "") : TextTarget {
     }
 
     override fun pressWithControl(letter: Char) { pressed += "Ctrl+$letter" }
+
+    var settingsOpened = 0
+
+    override fun openSettings() { settingsOpened++ }
 }
 
 /** W10 of APPS-ROADMAP.md: the soft keyboard, its model by itself and its keys in a window. */
@@ -544,6 +548,60 @@ class KeyboardTest {
         clock.advance(1000)
         assertEquals(1, field.caret, "held, the arrow repeats: once down, then every 60 ms after 400")
         assertEquals(listOf("Tab", "Ctrl+s", "Left", "Left", "Left", "Left", "Left"), field.pressed)
+    }
+
+    @Test
+    fun theGlobeHeldOpensTheSettingsAndTappedSwitchesTheLanguage() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        model.down(0, key("key-language"), 0f, 0)
+        clock.advance(400)
+        model.up(0)
+        assertEquals(1, field.settingsOpened)
+        assertEquals(KeyboardLanguage.German, model.language, "held, it does not switch")
+        tap("key-language")
+        assertEquals(KeyboardLanguage.English, model.language)
+        assertEquals(1, field.settingsOpened)
+    }
+
+    @Test
+    fun theSettingsChangeTheHeightAndForgetWhatWasLearned() {
+        val field = FakeField()
+        val settings = SettingsStore.inMemory()
+        val keyboard = KeyboardModel(settings)
+        keyboard.wordLists = mapOf(KeyboardLanguage.German to words)
+        keyboard.start(KeyboardField(capitals = Capitals.None), field)
+        fun typeInto(text: String) = text.forEach { c ->
+            pointerTime += 400
+            val key = keyboard.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+            keyboard.down(0, key, 0f, pointerTime); keyboard.up(0)
+            if (!c.isLetter()) keyboard.selectionMoved()
+        }
+        typeInto("kpui rocks. kpui rocks. kpui ")
+        assertEquals(listOf("rocks"), keyboard.suggestions.map { it.word })
+        var closed = false
+        val host = HeadlessWindow(390, 800, clock = clock) { KeyboardSettingsView(keyboard) { closed = true } }
+        host.renderFrame()
+        val before = host.boundsOf("keyboard-preview").height
+        keyboard.rowHeight = 60f
+        host.renderFrame()
+        assertTrue(host.boundsOf("keyboard-preview").height > before + 30f, "the preview follows the height")
+        assertEquals("60.0", settings["keyboard.rowHeight"], "kept")
+        assertTrue(host.find { it.text == "kpui" }.isNotEmpty() && host.find { it.text == "rocks" }.isNotEmpty())
+        host.click("forget-kpui")
+        host.renderFrame()
+        assertTrue(host.find { it.text == "kpui" }.isEmpty(), "forgotten")
+        assertTrue(keyboard.learnedWords.none { it == "kpui" })
+        keyboard.selectionMoved() // the caret still after "kpui "
+        assertTrue(keyboard.suggestions.isEmpty(), "nothing offered after a forgotten word: ${keyboard.suggestions}")
+        host.click("forget-all")
+        host.renderFrame()
+        host.click("confirm-delete")
+        host.renderFrame()
+        assertTrue(keyboard.learnedWords.isEmpty() && keyboard.learnedPairs == 0)
+        assertTrue(settings.lines("keyboard.learned").isEmpty() && settings.lines("keyboard.next").isEmpty(), "gone from the phone too")
+        host.click("keyboard-settings-back")
+        assertTrue(closed)
     }
 
     @Test
