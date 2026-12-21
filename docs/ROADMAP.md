@@ -1548,6 +1548,36 @@ Android), which no test here can stand in for. A password field still uses the t
 a keyboard may learn what is typed into it; an `<input type="password">` of its own would
 tell it, and bring the browser's password manager with it.
 
+**What no font of the page has (2026-12-20).** A page brings its own fonts, and on the site
+they are cut down to the characters the gallery shows. With the text mirror, people type into
+a kpui page what they like: an emoji newer than the page's emoji font, a name in another
+script, a symbol. Each was drawn as the box of the page's font. Now a character that no
+registered face has comes from the browser's own fonts (`BrowserFonts` in `kpui-web`,
+GPUI's canvas fallback in [GPUI-REFERENCE.md](GPUI-REFERENCE.md)). Decisions and findings:
+- **A grapheme cluster is a glyph.** `WebFonts.fallback` answers with a face of the browser's
+  for the style asked for (family, weight, slant), whose glyphs are the clusters met so far
+  (`Intl.Segmenter`, or the joining rules of `ShapedText` where it is missing). The shaper
+  gives each the width a 2D canvas measures; the rasterizer has the canvas draw it in black
+  and keeps the alpha as coverage, or the colours, premultiplied, where the browser drew
+  colour (an emoji). Glyph ids are shared by the browser's faces and number at most 65,535.
+- **What it gives up.** No kerning or joining between clusters (an Arabic word stands in
+  isolated letters; Devanagari conjuncts inside a cluster are joined), no hinting to the
+  desktop's pixels, and no answer to whether the browser has the character at all: a canvas
+  draws a missing one as the browser does, usually a box. A page that shows a script should
+  bring a font for it. `WebFonts.browserFallback = false` turns it off, for pages and tests
+  that want exactly their own fonts.
+- **Lines.** The browser's face reports the ascent and descent of the canvas's font box, so a
+  line with such a character is tall enough for it; underlines stay those of the page's font.
+- **Checked.** `BrowserFontsTest` gives a page Inter alone and shows an emoji, Devanagari,
+  Hebrew and Chinese next to Latin text, through the shaper, the atlas and the CPU renderer
+  (the pictures `browser-fonts.png` and, turned off, `browser-fonts-off.png`), with an emoji
+  sequence of four people, a flag and a skin tone as one glyph each and right-to-left clusters
+  in visual order. The gallery's pictures do not change: the machine's fonts have all its
+  characters.
+
+Not checked: Firefox and Safari, whose canvases measure ink a little differently (the glyph
+keeps a margin and is cut to its ink afterwards), and a phone's browser.
+
 ### M11 · Linux on ARM64 (phones and small boards)
 
 - [ ] Done · Depends on: M6 parts 1 to 5 (landed); I4 for part 3

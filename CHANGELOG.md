@@ -32,6 +32,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   moving along. A fling no longer stops at a frame drawn at the same time as the one before.
 - `aspectRatio(width / height)` on `Styled` (`Style.aspectRatio`): a box with one side known
   gets the other from the ratio, as a page, a photo or a video needs.
+- `kpui-web`: a character that no font of the page has (an emoji a person types, a name in
+  another script) is drawn in the browser's own fonts, through a 2D canvas, instead of as a
+  box. `WebFonts.browserFallback` turns it off.
 - `kpui-web`: a phone's keyboard works in a page as it does in a field of the page. The
   hidden textarea of `BrowserWindow` holds the text around the caret of the focused field, so
   the keyboard corrects, suggests and capitalises from it, deletes before the caret, replaces

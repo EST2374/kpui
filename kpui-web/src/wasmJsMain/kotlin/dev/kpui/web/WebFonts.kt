@@ -19,7 +19,9 @@ import kotlin.math.max
  * slant asked for gets the closest one, as CSS picks it, and a bold or italic made from it as
  * Skia makes one ([embolden][Face.embolden], [slant][Face.slant]). A character a face lacks comes
  * from the first registered family that has it, in the closest style; an emoji from a colour face
- * where there is one.
+ * where there is one. One that no registered face has comes from the browser's own fonts, as
+ * the browser draws it on a 2D canvas, unless [browserFallback] is turned off: the text a
+ * person types (an emoji, a name in another script) is not known when the page picks its fonts.
  */
 class WebFonts : FontSystem {
     internal class Face(
@@ -122,6 +124,22 @@ class WebFonts : FontSystem {
     private val coverage = HashMap<Long, Boolean>()
     private val metrics = HashMap<Long, FontMetrics>()
 
+    /** The browser's own fonts, for what no registered face has. */
+    internal val browser = BrowserFonts()
+
+    /**
+     * Whether a character that no registered face has is drawn in the browser's own fonts,
+     * through a 2D canvas: without kerning or joining between grapheme clusters, unhinted, and
+     * as the browser draws a character it lacks too (often a box). Off, such a character is
+     * the box of the page's own font, as on the desktop when no font of the system has it.
+     */
+    var browserFallback: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            fallbacks.clear()
+        }
+
     private data class Request(val family: String?, val weight: Int, val italic: Boolean)
 
     /** Tried in this order when a style names no family, or one that was not registered (as on the JVM). */
@@ -158,6 +176,9 @@ class WebFonts : FontSystem {
     suspend fun load(url: String, index: Int = 0): FontId = register(jsFetchBytes(url).await<JsAny>(), index)
 
     internal fun face(id: FontId): Face = faces[id.value]
+
+    /** Whether [id] is one of the browser's own fonts ([browser]), which has no [Face]. */
+    internal fun isBrowser(id: FontId): Boolean = browser.isBrowser(id)
 
     override fun font(family: String?, weight: FontWeight, italic: Boolean): FontId =
         requested.getOrPut(Request(family, weight.value, italic)) {
@@ -215,6 +236,8 @@ class WebFonts : FontSystem {
     }
 
     override fun covers(font: FontId, codePoint: Int): Boolean {
+        // What the browser lacks, it draws as it draws missing characters: a canvas cannot tell.
+        if (browser.isBrowser(font)) return true
         val face = faces[font.value]
         if (codePoint < 256) {
             val known = face.latin ?: BooleanArray(256) { face.covers(it) }.also { face.latin = it }
@@ -226,6 +249,7 @@ class WebFonts : FontSystem {
     override fun fallback(font: FontId, codePoint: Int): FontId? {
         val key = key(font, codePoint)
         if (key in fallbacks) return fallbacks[key]
+        if (browser.isBrowser(font)) return font
         val wanted = faces[font.value]
         val emoji = isEmoji(codePoint)
         var found: FontId? = null
@@ -255,6 +279,9 @@ class WebFonts : FontSystem {
                 break
             }
         }
+        if (found == null && browserFallback && browser.available) {
+            found = browser.font(wanted.family, if (wanted.embolden) 700 else wanted.weight, wanted.italic || wanted.slant)
+        }
         fallbacks[key] = found
         return found
     }
@@ -263,6 +290,7 @@ class WebFonts : FontSystem {
         codePoint >= 0x1F000 || codePoint in 0x2300..0x23FF || codePoint in 0x2600..0x27BF || codePoint in 0x2B00..0x2BFF
 
     override fun metrics(font: FontId, size: Float): FontMetrics = metrics.getOrPut(key(font, size.toRawBits())) {
+        if (browser.isBrowser(font)) return@getOrPut browser.metrics(font, size)
         val face = faces[font.value]
         // What FreeType gives Skia, read from the same tables, in font units, then scaled.
         val scale = size / face.upem
