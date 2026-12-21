@@ -1799,10 +1799,15 @@ database clients)". The editor is track E; these are the other two, small, to sh
     blocks also made the filter faster: on the same busy machine the list was right 142 ms
     after the last letter (307 before) and 15 ms after a level (88). Open: a jump of 20 000
     lines reads the lines it shows one at a time (p95 9.7 ms from a file against 5.1 before).
+  - **Keys in the grid** (2026-12-20). The arrow keys move the cell looked at, Home and End
+    along its row (with Ctrl to the first and last cell), Page Up and Page Down by the rows in
+    view less one, all by the rows as the grid shows them, sorted or not; the grid scrolls
+    both ways to keep the cell whole in view. Enter and F2 edit, Enter saves, and the keys are
+    the grid's again afterwards. Screenshot `database-keys-phone`.
 
 Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `logs-copy`,
 `database`, `database-query-dark`, `database-phone`, `database-sorted`, `database-edit-dark`,
-`database-edit-phone`.
+`database-edit-phone`, `database-keys-phone`.
 
 ## Not planned
 
