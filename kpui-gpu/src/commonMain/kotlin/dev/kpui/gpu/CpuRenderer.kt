@@ -44,7 +44,14 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                     val id = frame.texture(c)
                     for (i in 0 until frame.count(c)) image(frame, frame.first(c) + i, store, id, current)
                 }
-                GpuFrame.DRAW_TRIANGLES -> for (i in 0 until frame.count(c)) triangle(frame, frame.first(c) + i, current)
+                GpuFrame.DRAW_TRIANGLES -> for (i in 0 until frame.count(c)) triangle(frame, frame.first(c) + i, current, null)
+                GpuFrame.DRAW_DEPTH_TRIANGLES -> {
+                    // A depth buffer of their own, at the furthest before they begin.
+                    val pixels = frame.width * frame.height
+                    if (depths.size < pixels) depths = FloatArray(pixels)
+                    depths.fill(1f, 0, pixels)
+                    for (i in 0 until frame.count(c)) triangle(frame, frame.first(c) + i, current, depths)
+                }
                 GpuFrame.BEGIN_LAYER -> {
                     if (layers.size <= depth) layers.add(IntArray(frame.width * frame.height))
                     val layer = layers[depth]
@@ -76,6 +83,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
         }
     }
 
+    private var depths = FloatArray(0)
     private val layerOpacity = FloatArray(64)
     private val layerGrowth = FloatArray(3 * 64)
 
@@ -440,9 +448,11 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
      * A triangle as a GPU rasterises it without multisampling: a pixel is in when its centre
      * is inside, and a centre exactly on an edge counts for the top and left edges only, so
      * that two triangles sharing an edge draw each pixel along it once. The colours of the
-     * corners, premultiplied, are blended by where the centre lies between them.
+     * corners, premultiplied, are blended by where the centre lies between them. With a
+     * [depth] buffer, so are the corners' depths, and a pixel is drawn only where its depth is
+     * no further than the buffer's, which then takes it (WebGPU's `less-equal`).
      */
-    private fun triangle(frame: GpuFrame, index: Int, target: IntArray) {
+    private fun triangle(frame: GpuFrame, index: Int, target: IntArray, depth: FloatArray?) {
         val d = frame.triangles.data
         val at = index * TriangleInstance.SIZE
         val x0 = d[at]
@@ -454,6 +464,9 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
         var c1 = at + TriangleInstance.COLORS + 4
         var c2 = at + TriangleInstance.COLORS + 8
         val c0 = at + TriangleInstance.COLORS
+        val z0 = d[at + TriangleInstance.DEPTHS]
+        var z1 = d[at + TriangleInstance.DEPTHS + 1]
+        var z2 = d[at + TriangleInstance.DEPTHS + 2]
         var area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
         if (area == 0f) return
         if (area < 0f) {
@@ -461,6 +474,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
             val tx = x1; x1 = x2; x2 = tx
             val ty = y1; y1 = y2; y2 = ty
             val tc = c1; c1 = c2; c2 = tc
+            val tz = z1; z1 = z2; z2 = tz
             area = -area
         }
         // With y downwards and the corners clockwise on screen, a top edge runs right along a
@@ -484,6 +498,11 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
             val l0 = w0 / area
             val l1 = w1 / area
             val l2 = w2 / area
+            if (depth != null) {
+                val z = z0 * l0 + z1 * l1 + z2 * l2
+                if (z > depth[pixel]) return@forPixels
+                depth[pixel] = z
+            }
             blend(
                 target, pixel,
                 (r0 * l0 + r1 * l1 + r2 * l2) * clip,

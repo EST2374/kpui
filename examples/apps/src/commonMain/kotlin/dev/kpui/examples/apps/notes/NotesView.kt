@@ -183,21 +183,6 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
         }
     }
 
-    /** How the export went, at the bottom for a few seconds after it. */
-    private fun Div.exportBar(result: ExportResult) {
-        val notes = if (result.total == 1) "note" else "notes"
-        val failed = result.failed
-        val message = when {
-            result.total == 0 -> "No notes to export"
-            failed != null -> "Export failed after ${result.written} of ${result.total}"
-            else -> "${result.written} $notes exported"
-        }
-        snackbar(message, style = { id("export-bar"); right(96.px); bottom(28.px) }) {
-            // Why, as the platform said it: a full disk, a folder that is gone.
-            if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
-        }
-    }
-
     /** "Moved to trash" with an undo, at the bottom while the move can be undone. */
     private fun Div.undoBar(note: Note) {
         snackbar(
@@ -342,6 +327,10 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                         item("Untick all") { draft.uncheckAll() }
                         item("Remove ticked items") { draft.removeChecked() }
                     }
+                    item(if (model.exporting) "Exporting…" else "Export to a folder") {
+                        menuOpen = false
+                        model.export(draft.name)
+                    }.id("note-export")
                     item("Move to trash") {
                         menuOpen = false
                         asking = Confirmation("Move this note to the trash?", "Notes in the trash are deleted for good after ${NotesModel.TRASH_DAYS} days.", "Move to trash") { model.moveToTrash(draft.name) }
@@ -351,6 +340,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         }
         if (draft.reading) {
             readingPage()
+            model.exported?.let { exportBar(it, above = 52f) }
             return@div
         }
         div {
@@ -374,6 +364,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         }
         bottomBar()
         insertFab()
+        // Above the bar with "Checklist" and the time of the last edit.
+        model.exported?.let { exportBar(it, above = 64f) }
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
@@ -639,3 +631,18 @@ private fun ParentElement.iconButton(key: String, path: String, label: String, a
         id(key); size(48.px); p(12.px); keepFocus()
         onClick { onTap() }
     })
+
+/** How an export went, at the bottom for a few seconds after it, over the list or a note. */
+private fun Div.exportBar(result: ExportResult, above: Float = 28f) {
+    val notes = if (result.total == 1) "note" else "notes"
+    val failed = result.failed
+    val message = when {
+        result.total == 0 -> "No notes to export"
+        failed != null -> "Export failed after ${result.written} of ${result.total}"
+        else -> "${result.written} $notes exported"
+    }
+    snackbar(message, style = { id("export-bar"); right(96.px); bottom(above.px) }) {
+        // Why, as the platform said it: a full disk, a folder that is gone.
+        if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
+    }
+}

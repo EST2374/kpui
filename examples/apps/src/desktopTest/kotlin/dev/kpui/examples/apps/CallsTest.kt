@@ -22,6 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import java.io.File
 
 /** T2 of APPS-ROADMAP.md: the call log grouped by day, calling back, and the favourites. */
 class CallsTest {
@@ -232,6 +233,32 @@ class CallsTest {
         model.calls.query = ""
         window.renderFrame()
         assertTrue(window.shows("Anna Berg (2)"))
+    }
+
+    @Test
+    fun theTabsStayBehindTheKeyboardOfTheSearch() {
+        val (window, model) = open()
+        window.click("call-search")
+        try {
+            // The keyboard opens for the search: 320 pixels above the system's 34 at the bottom.
+            SystemAppearance.safeArea = Edges(24f, 0f, 354f, 0f)
+            SystemAppearance.keyboardHeight = 320f
+            window.window.textInput("anna")
+            window.renderFrame()
+            File("build/phone").mkdirs()
+            window.screenshot(File("build/phone/call-search-keyboard.png"))
+            assertTrue(window.find { it.key == "tab-recents" }.isEmpty(), "the tabs do not ride on top of the keyboard")
+            val search = window.boundsOf("call-search")
+            assertTrue(search.bottom <= 800f - 354f, "the search stays above the keyboard")
+            val rows = window.find { it.text == "Anna Berg (2)" }
+            assertTrue(rows.isNotEmpty() && rows.all { it.bounds.bottom <= 800f - 354f }, "the matches show above it")
+            assertEquals("anna", model.calls.query)
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+            SystemAppearance.keyboardHeight = 0f
+        }
+        window.renderFrame()
+        assertTrue(window.find { it.key == "tab-recents" }.isNotEmpty(), "the tabs are back once the keyboard closes")
     }
 
     @Test

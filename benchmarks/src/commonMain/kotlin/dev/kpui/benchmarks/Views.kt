@@ -1,6 +1,7 @@
 package dev.kpui.benchmarks
 
 import dev.kpui.Camera
+import dev.kpui.CastShadows
 import dev.kpui.Color
 import dev.kpui.Element
 import dev.kpui.Fog
@@ -174,6 +175,7 @@ class Scene3DView : View() {
         private val LIGHTING = Lighting(
             points = listOf(PointLight(Point3D(0f, 2f, 0f), rgb(0xFFC27A), range = 5f)),
             fog = Fog(rgb(0xDDE8F3), 8f, 16f),
+            shadows = CastShadows(softness = 0.3f),
         )
         private val FLOOR = Mesh.plane(20f, 20f, rgb(0x9CC484), segments = 10)
         private val RING = Mesh().apply {
