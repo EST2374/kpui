@@ -245,6 +245,8 @@ class Pager internal constructor(
         // The page the release decided on is the caller's to take; while the pager glides
         // there, it follows its own position, and a caller that refuses snaps it back.
         if (target != mem.followedPage) {
+            // The page clicks into place under the finger that let it go.
+            event.window.performHaptic(Haptic.Tick)
             onPageChange?.invoke(target)
             if (onPageChange != null) mem.followedPage = target
         }

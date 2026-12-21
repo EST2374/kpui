@@ -2,6 +2,8 @@ package dev.kpui.examples.apps.settings
 
 import dev.kpui.Entity
 import dev.kpui.Nav
+import dev.kpui.PermissionRequest
+import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
 import dev.kpui.StateSaver
 import dev.kpui.examples.apps.PlatformAsker
@@ -61,6 +63,9 @@ sealed interface SettingsScreen {
 
     /** What [grant] allows and how to give it. */
     data class Unlock(val grant: Grant) : SettingsScreen
+
+    /** One app of the all-apps page, by its [InstalledApp.id]. */
+    data class App(val id: String) : SettingsScreen
 }
 
 /** What a search found: the system's settings, the roles and the apps' switches that match. */
@@ -83,7 +88,7 @@ class SettingsMatches(val settings: List<PhoneSetting>, val roles: List<AppRole>
  */
 class SettingsModel(
     private val platform: PhoneSettings,
-    asker: PlatformAsker,
+    private val asker: PlatformAsker,
     private val stores: (String) -> SettingsStore = memoryStores(),
     val switches: List<AppSwitch> = AppSwitch.all,
 ) : Entity() {
@@ -108,6 +113,44 @@ class SettingsModel(
 
     /** The screens: the list, a setting's page, a grant's explanation. */
     val nav = Nav<SettingsScreen>(SettingsScreen.List)
+
+    /** The Wi-Fi networks around, as the Wi-Fi page last found them. */
+    var wifi: WifiScan by state(WifiScan.Unknown)
+        private set
+
+    /** The Bluetooth devices, paired and found. */
+    var devices: Devices by state(Devices.Unknown)
+        private set
+
+    /** Whether a search for Bluetooth devices runs. */
+    var searching: Boolean by state(false)
+        private set
+
+    /** The kpui apps' notifications, as the system has them. */
+    var notifications: NotificationsState? by state(null)
+        private set
+
+    /** Where each permission group stands; those the package does not declare are left out. */
+    var permissions: Map<PermissionGroup, PermissionState> by state(emptyMap())
+        private set
+
+    /** The groups given back in this run: Android takes them only when kpui next starts. */
+    var givenBack: Set<PermissionGroup> by state(emptySet())
+        private set
+
+    /** The apps on the phone. */
+    var apps: List<InstalledApp> by state(emptyList())
+        private set
+
+    /** What is typed into the all-apps page's search. */
+    var appQuery: String by state("")
+
+    /** The apps whose label has a word starting with each word of [appQuery]. */
+    val shownApps: List<InstalledApp> get() {
+        val typed = wordsOf(appQuery)
+        if (typed.isEmpty()) return apps
+        return apps.filter { app -> val words = wordsOf(app.label); typed.all { start -> words.any { it.startsWith(start) } } }
+    }
 
     val roles: List<AppRole> = listOf(
         AppRole(AppRole.HOME, "Home screen", "kpui Launcher", "launcher default", asker),
@@ -140,12 +183,19 @@ class SettingsModel(
         for (role in roles) role.model.check()
         values = readSwitches()
         if (stopWatching == null) stopWatching = platform.watch(::changedElsewhere)
+        // The user may have allowed something, paired a device or uninstalled an app meanwhile.
+        when (val top = nav.top) {
+            is SettingsScreen.Page -> load(top.setting)
+            is SettingsScreen.App -> load(PhoneSetting.AllApps)
+            else -> {}
+        }
     }
 
-    /** Stops listening for changes; the app went to the back. */
+    /** Stops listening for changes and searching for devices; the app went to the back. */
     fun pause() {
         stopWatching?.invoke()
         stopWatching = null
+        stopSearch()
     }
 
     // A slider dragged here, or the volume keys held, change a setting many times a second:
@@ -156,6 +206,11 @@ class SettingsModel(
         refreshing = launch {
             delay(REFRESH_DELAY_MILLIS)
             phone = platform.state()
+            // The networks, devices and kinds of notification change with what changed
+            // elsewhere (the Wi-Fi turned on, a device paired); the apps and the permissions
+            // are read when kpui comes back.
+            val top = nav.top
+            if (top is SettingsScreen.Page && top.setting in followed) load(top.setting)
         }
     }
 
@@ -164,9 +219,138 @@ class SettingsModel(
         missing = if (platform.open(setting)) null else setting
     }
 
-    /** Whether [setting] has a page of kpui's own: knobs this phone lets it change, or facts. */
+    /** Whether [setting] has a page of kpui's own: knobs this phone lets it change, facts or a list. */
     fun hasPage(setting: PhoneSetting): Boolean =
-        setting.knobs.any(platform::supports) || phone.facts(setting).isNotEmpty()
+        setting.knobs.any(platform::supports) || phone.facts(setting).isNotEmpty() || platform.hasList(setting)
+
+    /** Whether [setting]'s page has a list on this phone. */
+    fun hasList(setting: PhoneSetting): Boolean = platform.hasList(setting)
+
+    /** Reads what [setting]'s page lists again. */
+    fun load(setting: PhoneSetting) {
+        if (!platform.hasList(setting)) return
+        when (setting) {
+            PhoneSetting.Wifi -> launch { wifi = platform.wifiNetworks(scan = false) }
+            PhoneSetting.Bluetooth -> launch {
+                val now = platform.pairedDevices()
+                // What a search found stays while it is not paired yet.
+                val found = (devices as? Devices.Found)?.nearby.orEmpty()
+                devices = if (now is Devices.Found) now.copy(nearby = found.filter { thing -> now.paired.none { it.address == thing.address } }) else now
+            }
+            PhoneSetting.Notifications -> launch { notifications = platform.notifications() }
+            PhoneSetting.Permissions -> launch { permissions = readPermissions() }
+            PhoneSetting.AllApps -> launch { apps = platform.apps() }
+            else -> {}
+        }
+    }
+
+    private suspend fun readPermissions(): Map<PermissionGroup, PermissionState> {
+        val all = LinkedHashMap<PermissionGroup, PermissionState>()
+        for (group in PermissionGroup.entries) {
+            val declared = platform.declared(group)
+            if (declared.isEmpty()) continue
+            val answer = asker.ask(PermissionRequest(declared, ask = false))
+            all[group] = groupState(declared.map { answer[it] })
+        }
+        return all
+    }
+
+    /** Looks for Wi-Fi networks again. */
+    fun scanWifi() {
+        launch { wifi = platform.wifiNetworks(scan = true) }
+    }
+
+    /**
+     * Asks for [group] in the system's dialog. Where the user refused it for good, the
+     * dialog no longer shows, so the system's page for kpui opens instead.
+     */
+    fun allow(group: PermissionGroup) {
+        val declared = platform.declared(group)
+        if (declared.isEmpty()) return
+        if (permissions[group] == PermissionState.DeniedForGood) {
+            open(PhoneSetting.Permissions)
+            return
+        }
+        launch {
+            val answer = asker.ask(PermissionRequest(declared))
+            val state = groupState(declared.map { answer[it] })
+            permissions = permissions + (group to state)
+            givenBack = givenBack - group
+            when (group) {
+                PermissionGroup.Location -> wifi = platform.wifiNetworks(scan = true)
+                PermissionGroup.Nearby -> load(PhoneSetting.Bluetooth)
+                PermissionGroup.Notifications -> notifications = platform.notifications()
+                else -> {}
+            }
+            if (state == PermissionState.DeniedForGood && group == PermissionGroup.Notifications) open(PhoneSetting.Notifications)
+        }
+    }
+
+    /** Gives [group] back; Android takes it when kpui next starts. */
+    fun giveBack(group: PermissionGroup) {
+        if (platform.giveBack(platform.declared(group))) givenBack = givenBack + group
+    }
+
+    private var stopSearching: (() -> Unit)? = null
+    private var searchEnd: Job? = null
+
+    /** Searches for Bluetooth devices nearby for [SEARCH_MILLIS], adding each found to [devices]. */
+    fun search() {
+        stopSearch()
+        val stop = platform.searchDevices { thing ->
+            val now = devices as? Devices.Found ?: Devices.Found(emptyList())
+            if (now.paired.none { it.address == thing.address } && now.nearby.none { it.address == thing.address }) {
+                devices = now.copy(nearby = now.nearby + thing)
+            }
+        } ?: return
+        stopSearching = stop
+        searching = true
+        searchEnd = launch {
+            delay(SEARCH_MILLIS)
+            stopSearch()
+        }
+    }
+
+    /** Ends a search for devices. */
+    fun stopSearch() {
+        searchEnd?.cancel()
+        searchEnd = null
+        stopSearching?.invoke()
+        stopSearching = null
+        searching = false
+    }
+
+    /** Pairs with [device], which the system confirms; the page reads the devices again on return. */
+    fun pair(device: BluetoothThing) {
+        stopSearch()
+        platform.pair(device)
+    }
+
+    /** Shows the system's page for [channel]. */
+    fun openChannel(channel: Channel) {
+        missing = if (platform.openChannel(channel)) null else PhoneSetting.Notifications
+    }
+
+    /** Opens [app]'s page in kpui. */
+    fun show(app: InstalledApp) = nav.push(SettingsScreen.App(app.id))
+
+    /** The app with [id], while the list has it. */
+    fun app(id: String): InstalledApp? = apps.firstOrNull { it.id == id }
+
+    /** Starts [app]. */
+    fun launchApp(app: InstalledApp) {
+        platform.launch(app)
+    }
+
+    /** Asks the system to uninstall [app]; the list is read again when kpui comes back. */
+    fun uninstall(app: InstalledApp) {
+        platform.uninstall(app)
+    }
+
+    /** Shows the system's page about [app]. */
+    fun openApp(app: InstalledApp) {
+        platform.openApp(app)
+    }
 
     /** The knobs of [setting]'s page that this phone lets kpui change. */
     fun knobs(setting: PhoneSetting): List<Knob> = setting.knobs.filter(platform::supports)
@@ -174,7 +358,12 @@ class SettingsModel(
     /** A tap on [setting]'s row: its page in kpui where it has one, the system's otherwise. */
     fun tap(setting: PhoneSetting) {
         missing = null
-        if (hasPage(setting)) nav.push(SettingsScreen.Page(setting)) else open(setting)
+        if (hasPage(setting)) {
+            nav.push(SettingsScreen.Page(setting))
+            load(setting)
+        } else {
+            open(setting)
+        }
     }
 
     /** How [knob] can be changed now. */
@@ -200,7 +389,12 @@ class SettingsModel(
         phone = phone.with(knob, value)
         launch {
             when (val result = platform.change(knob, value)) {
-                Change.Done, Change.Asked -> {}
+                Change.Done, Change.Asked -> {
+                    // Location or Bluetooth turned on here: the page's list follows at once,
+                    // without waiting for the system to tell.
+                    val top = nav.top
+                    if (top is SettingsScreen.Page && top.setting in followed) load(top.setting)
+                }
                 Change.Opened -> phone = before
                 is Change.Needs -> {
                     phone = before
@@ -271,6 +465,7 @@ class SettingsModel(
                 SettingsScreen.List -> "list"
                 is SettingsScreen.Page -> "page:${screen.setting.name}"
                 is SettingsScreen.Unlock -> "unlock:${screen.grant.name}"
+                is SettingsScreen.App -> "app:${screen.id}"
             }
         },
         decode = { text ->
@@ -278,6 +473,7 @@ class SettingsModel(
                 text == "list" -> SettingsScreen.List
                 text.startsWith("page:") -> PhoneSetting.entries.firstOrNull { it.name == text.removePrefix("page:") }?.let { SettingsScreen.Page(it) }
                 text.startsWith("unlock:") -> Grant.entries.firstOrNull { it.name == text.removePrefix("unlock:") }?.let { SettingsScreen.Unlock(it) }
+                text.startsWith("app:") -> SettingsScreen.App(text.removePrefix("app:"))
                 else -> null
             }
         },
@@ -292,6 +488,12 @@ class SettingsModel(
     companion object {
         /** How long the settings rest before a change made elsewhere is read. */
         const val REFRESH_DELAY_MILLIS = 250L
+
+        // The lists read again on every change made elsewhere.
+        private val followed = setOf(PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications)
+
+        /** How long a search for Bluetooth devices runs: what the system's own page takes. */
+        const val SEARCH_MILLIS = 12_000L
 
         /** Stores kept in memory, one per name: for the tests and the screenshots. */
         fun memoryStores(): (String) -> SettingsStore {

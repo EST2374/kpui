@@ -254,6 +254,53 @@ class LspTest {
     }
 
     @Test
+    fun codeActionsComeWithTheirProblemsFixesFirstAndResolveWhenChosen() = runTest {
+        val (service, server) = setup().let { it.service to it.server }
+        val document = Document("val x = unknown\n")
+        val lsp = service.attach("/work/app/A.kt", document)!!
+        runCurrent()
+        server.publish("file:///work/app/A.kt",
+            mapOf("range" to FakeLanguageServer.range(0, 8, to = 15), "severity" to 1, "message" to "Unresolved reference", "data" to mapOf("id" to 7)),
+            mapOf("range" to FakeLanguageServer.range(0, 4, to = 5), "severity" to 2, "message" to "Unused variable"),
+        )
+        runCurrent()
+        var asked: Any? = null
+        server.answer = { method, params ->
+            when (method) {
+                "textDocument/codeAction" -> {
+                    asked = params
+                    listOf(
+                        mapOf("title" to "Inline variable", "kind" to "refactor.inline", "data" to 1),
+                        mapOf("title" to "Organize imports", "command" to "organize", "arguments" to listOf("A.kt")),
+                        mapOf("title" to "Create property 'unknown'", "kind" to "quickfix", "edit" to mapOf("changes" to mapOf(
+                            "file:///work/app/A.kt" to listOf(mapOf("range" to FakeLanguageServer.range(0, 0, to = 0), "newText" to "val unknown = 0\n")),
+                        ))),
+                        mapOf("title" to "Import unknown", "kind" to "quickfix", "isPreferred" to true, "edit" to mapOf("changes" to emptyMap<String, Any?>())),
+                        mapOf("title" to "Not now", "kind" to "refactor", "disabled" to mapOf("reason" to "no")),
+                    )
+                }
+                "codeAction/resolve" -> params.asObject()!! + ("edit" to mapOf("changes" to mapOf(
+                    "file:///work/app/A.kt" to listOf(mapOf("range" to FakeLanguageServer.range(0, 0, to = 15), "newText" to "unknown")),
+                )))
+                else -> null
+            }
+        }
+        val listed = async { lsp.codeActions(10) }
+        runCurrent()
+        val actions = listed.await()
+        assertEquals(listOf("Import unknown", "Create property 'unknown'", "Inline variable", "Organize imports"), actions.map { it.title })
+        assertEquals(listOf("Unresolved reference"), asked["context"]["diagnostics"].asList()!!.map { it["message"] }, "only the problems at the caret")
+        assertEquals(7L, asked["context"]["diagnostics"].asList()!![0]["data"]["id"], "with what the server put in them")
+        assertEquals(LspCommand("Organize imports", "organize", listOf("A.kt")), actions[3].command)
+        val inline = actions[2]
+        assertTrue(inline.needsResolve)
+        val resolved = async { lsp.resolve(inline) }
+        runCurrent()
+        document.applyEdits(resolved.await().edit!!.changes["file:///work/app/A.kt"]!!)
+        assertEquals("unknown\n", document.rope.toString())
+    }
+
+    @Test
     fun theClientMakesTheEditsAServerAsksFor() = runTest {
         val setup = setup()
         setup.service.attach("/work/app/A.kt", Document("x"))

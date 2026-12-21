@@ -118,6 +118,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 SettingsScreen.List -> list()
                 is SettingsScreen.Page -> page(screen.setting)
                 is SettingsScreen.Unlock -> unlock(screen.grant)
+                is SettingsScreen.App -> appPage(screen.id)
             }
         }
     }
@@ -213,6 +214,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 heading(knob.title)
                 card { choiceRows(knob, state) }
             }
+            if (model.hasList(setting)) lists(setting)
             val facts = state.facts(setting)
             if (facts.isNotEmpty()) {
                 if (knobs.isNotEmpty()) heading("About it")
@@ -289,6 +291,289 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             onClick { model.open(setting) }
             text("More in Android's settings") { flex1(); size(15.px) }
             icon(SettingsIcons.Outside) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+        }
+    }
+
+    // A line of explanation over a list, with an action where there is one.
+    private fun ParentElement.note(key: String, words: String, action: String? = null, onAction: () -> Unit = {}) {
+        val palette = theme.palette
+        div {
+            id(key); col(); gap(8.px); mx(16.px); mb(12.px); px(16.px); py(12.px); flexNone(); drop(20f); bg(palette.surface)
+            text(words) { size(14.px); color(palette.textMuted); lineHeight(1.35f) }
+            if (action != null) button(action) { id("$key-action"); onClick { onAction() } }
+        }
+    }
+
+    // A row of a list: [title] over [detail], tapped for [onTap], with [trailing] at its end.
+    private fun ParentElement.listRow(key: String, title: String, detail: String?, onTap: (() -> Unit)?, trailing: Div.() -> Unit = {}) {
+        val palette = theme.palette
+        div {
+            id(key); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px); bg(palette.surface)
+            if (onTap != null) {
+                cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { onTap() }
+            }
+            div {
+                col(); flex1(); minW(0.px)
+                text(title) { size(15.px); ellipsis() }
+                if (detail != null) text(detail) { size(12.px); color(palette.textMuted) }
+            }
+            trailing()
+        }
+    }
+
+    private fun Div.outsideIcon() = icon(SettingsIcons.Outside) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) }
+
+    /** What [setting]'s page lists: networks, devices, kinds of notification, permissions, apps. */
+    private fun Div.lists(setting: PhoneSetting) {
+        when (setting) {
+            PhoneSetting.Wifi -> wifiList()
+            PhoneSetting.Bluetooth -> deviceList()
+            PhoneSetting.Notifications -> notificationList()
+            PhoneSetting.Permissions -> permissionList()
+            PhoneSetting.AllApps -> appList()
+            else -> {}
+        }
+    }
+
+    private fun Div.wifiList() {
+        when (val wifi = model.wifi) {
+            WifiScan.Unknown -> {}
+            WifiScan.Off -> note("wifi-off", "The Wi-Fi is off. Android lets only its own panel turn it on: \"More in Android's settings\" below.")
+            WifiScan.NeedsLocation -> note(
+                "wifi-location",
+                "Android shows the networks around only to an app that may use the location.",
+                "Allow location",
+            ) { model.allow(PermissionGroup.Location) }
+            WifiScan.LocationOff -> if (model.control(Knob.LocationOn) == Control.Here) {
+                note("wifi-location-off", "Android shows the networks around only while location is on.", "Turn location on") {
+                    model.change(Knob.LocationOn, 1)
+                }
+            } else {
+                note("wifi-location-off", "Android shows the networks around only while location is on.")
+            }
+            is WifiScan.Found -> {
+                div {
+                    row(); itemsCenter(); pl(24.px); pr(16.px); pt(4.px); flexNone()
+                    text("Networks here") { flex1(); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+                    button("Scan again", ButtonVariant.Ghost) { id("wifi-scan"); onClick { model.scanWifi() } }
+                }
+                if (wifi.networks.isEmpty()) {
+                    note("wifi-none", "No networks in reach.")
+                } else {
+                    card {
+                        for (network in wifi.networks) {
+                            val detail = listOfNotNull(
+                                "Connected".takeIf { network.connected },
+                                if (network.secured) "Secured" else "Open",
+                            ).joinToString(" · ")
+                            listRow("network-${network.name}", network.name, detail, onTap = { model.open(PhoneSetting.Wifi) }) {
+                                icon(SettingsIcons.Wifi) {
+                                    size(20.px); stroke(1.8f)
+                                    color(if (network.connected) settingsAccent else theme.palette.text.withAlpha(0.35f + 0.65f * network.level / 4f))
+                                }
+                            }
+                        }
+                    }
+                    text("Joining a network opens Android's Wi-Fi panel: an app may not connect the phone itself.") {
+                        px(24.px); pt(8.px); size(12.px); color(theme.palette.textMuted)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Div.deviceList() {
+        when (val devices = model.devices) {
+            Devices.Unknown -> {}
+            Devices.NeedsPermission -> {
+                // Apart from the switch above it, as the cards are from each other.
+                if (model.knobs(PhoneSetting.Bluetooth).isNotEmpty()) div { h(16.px); flexNone() }
+                note(
+                    "devices-permission",
+                    "Android shows the Bluetooth devices only to an app allowed to see devices nearby.",
+                    "Allow nearby devices",
+                ) { model.allow(PermissionGroup.Nearby) }
+            }
+            is Devices.Found -> {
+                heading("Paired devices")
+                if (devices.paired.isEmpty()) {
+                    note("devices-none", "Nothing paired yet.")
+                } else {
+                    card {
+                        for (device in devices.paired) {
+                            listRow("device-${device.address}", device.name, kindTitle(device.kind), onTap = { model.open(PhoneSetting.Bluetooth) }) { outsideIcon() }
+                        }
+                    }
+                }
+                div {
+                    row(); itemsCenter(); pl(24.px); pr(16.px); pt(12.px); flexNone()
+                    text("Nearby") { flex1(); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted) }
+                    if (model.phone.bluetooth == true) {
+                        if (model.searching) button("Stop", ButtonVariant.Ghost) { id("devices-stop"); onClick { model.stopSearch() } }
+                        else button("Search", ButtonVariant.Ghost) { id("devices-search"); onClick { model.search() } }
+                    }
+                }
+                when {
+                    model.phone.bluetooth != true -> note("devices-off", "Turn Bluetooth on to search for devices.")
+                    devices.nearby.isEmpty() -> note("devices-nearby-none", if (model.searching) "Searching…" else "Search to find devices to pair with.")
+                    else -> card {
+                        for (device in devices.nearby) {
+                            listRow("found-${device.address}", device.name, "Tap to pair", onTap = { model.pair(device) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun kindTitle(kind: DeviceKind): String = when (kind) {
+        DeviceKind.Headphones -> "Headphones"
+        DeviceKind.Speaker -> "Speaker"
+        DeviceKind.Watch -> "Watch"
+        DeviceKind.Phone -> "Phone"
+        DeviceKind.Computer -> "Computer"
+        DeviceKind.Car -> "Car"
+        DeviceKind.Other -> "Device"
+    }
+
+    private fun Div.notificationList() {
+        val state = model.notifications ?: return
+        when (state.allowed) {
+            false -> note("notifications-off", "The kpui apps may not show notifications.", "Allow notifications") {
+                model.allow(PermissionGroup.Notifications)
+            }
+            true -> note("notifications-on", "The kpui apps may show notifications. How each kind sounds is set in Android's page for it.")
+            null -> {}
+        }
+        if (state.channels.isEmpty()) return
+        heading("Kinds")
+        card {
+            for (channel in state.channels) {
+                val detail = listOfNotNull(channel.group, channel.state.title).joinToString(" · ")
+                listRow("channel-${channel.id}", channel.name, detail, onTap = { model.openChannel(channel) }) { outsideIcon() }
+            }
+        }
+    }
+
+    private fun Div.permissionList() {
+        val palette = theme.palette
+        text("Giving one back takes effect when kpui next starts: Android allows no sooner.") {
+            px(24.px); pb(8.px); size(13.px); color(palette.textMuted)
+        }
+        card {
+            for ((group, state) in model.permissions) {
+                val back = group in model.givenBack
+                val detail = when {
+                    back -> "Given back at the next start"
+                    state == PermissionState.Granted -> "Allowed · ${group.detail}"
+                    else -> "Not allowed · ${group.detail}"
+                }
+                listRow("permission-${group.name}", group.title, detail, onTap = null) {
+                    when {
+                        back -> {}
+                        state == PermissionState.Granted ->
+                            button("Give back", ButtonVariant.Ghost) { id("give-back-${group.name}"); onClick { model.giveBack(group) } }
+                        state == PermissionState.DeniedForGood -> div {
+                            id("allow-${group.name}"); row(); itemsCenter(); gap(6.px); px(8.px); h(36.px); cursorPointer()
+                            onClick { model.allow(group) }
+                            text("Allow") { size(14.px) }
+                            outsideIcon()
+                        }
+                        else -> button("Allow", ButtonVariant.Ghost) { id("allow-${group.name}"); onClick { model.allow(group) } }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Div.appList() {
+        div {
+            px(16.px); pb(8.px); flexNone()
+            textField(model.appQuery, placeholder = "Search apps", style = {
+                includeComposition(); id("apps-search"); h(44.px); px(16.px); minW(0.px); drop(20f)
+                border(0.px, Color.Transparent)
+            }) { model.appQuery = it }
+        }
+        val shown = model.shownApps
+        if (shown.isEmpty()) {
+            if (model.apps.isNotEmpty()) note("apps-none", "No app is called like that.")
+            return
+        }
+        card {
+            for (app in shown) {
+                val palette = theme.palette
+                div {
+                    id("app-${app.id}"); row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.show(app) }
+                    appIcon(app, 36)
+                    div {
+                        col(); flex1(); minW(0.px)
+                        text(app.label) { size(15.px); ellipsis() }
+                        app.version?.let { text("Version $it") { size(12.px); color(palette.textMuted) } }
+                    }
+                    icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+                }
+            }
+        }
+    }
+
+    // An app's icon, or a tile with its initial where there is none.
+    private fun ParentElement.appIcon(app: InstalledApp, side: Int) {
+        val icon = app.icon
+        if (icon != null) {
+            img(icon) { size(side.px); flexNone() }
+        } else {
+            div {
+                size(side.px); flexNone(); row(); center(); drop(side * 0.3f); bg(grey.withAlpha(0.18f))
+                text(app.label.take(1).uppercase()) { size((side * 0.45f).px); weight(FontWeight.Medium); color(grey) }
+            }
+        }
+    }
+
+    /** One app of the all-apps page: what can be read about it, and what can be done with it. */
+    private fun Div.appPage(id: String) {
+        val palette = theme.palette
+        val app = model.app(id)
+        header(app?.label ?: "App")
+        if (app == null) {
+            note("app-gone", "This app is no longer on the phone.")
+            return
+        }
+        div {
+            id("app-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            div {
+                col(); itemsCenter(); gap(8.px); pb(16.px); flexNone()
+                appIcon(app, 64)
+            }
+            val facts = listOfNotNull(
+                app.version?.let { "Version" to it },
+                app.installed?.let { "Installed" to it },
+                app.updated?.let { "Updated" to it },
+                "Package" to app.id,
+            )
+            card {
+                for ((name, value) in facts) {
+                    div {
+                        row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
+                        text(name) { size(15.px) }
+                        text(value) { flex1(); minW(0.px); textEnd(); size(14.px); color(palette.textMuted); ellipsis() }
+                    }
+                }
+            }
+            div { h(16.px); flexNone() }
+            card {
+                listRow("app-open", "Open", null, onTap = { model.launchApp(app) })
+                if (!app.system) {
+                    listRow("app-uninstall", "Uninstall", "Android asks before it removes the app", onTap = { model.uninstall(app) })
+                }
+            }
+            div { h(16.px); flexNone() }
+            card {
+                listRow("app-outside", "More in Android's settings", "Storage, permissions, turning it off", onTap = { model.openApp(app) }) { outsideIcon() }
+            }
         }
     }
 

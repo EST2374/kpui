@@ -150,6 +150,50 @@ internal fun jsGlFramebuffer(gl: JsAny, texture: JsAny): JsAny = js(
     })()""",
 )
 
+/**
+ * A framebuffer that draws into [texture] with a depth buffer of its own, [width] × [height]:
+ * the canvas has none (it would cost every page one), so triangles with depths are drawn into
+ * this and laid onto the target after. Answers the framebuffer and the depth buffer.
+ */
+internal fun jsGlDepthFramebuffer(gl: JsAny, texture: JsAny, width: Int, height: Int): JsAny = js(
+    """(() => {
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        const depth = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+        return { framebuffer, depth };
+    })()""",
+)
+
+internal fun jsGlDeleteDepthFramebuffer(gl: JsAny, target: JsAny?) {
+    js("if (target) { gl.deleteFramebuffer(target.framebuffer); gl.deleteRenderbuffer(target.depth); }")
+}
+
+/**
+ * Draws into [target] (from [jsGlDepthFramebuffer]) from here on, cleared to transparent and
+ * to the furthest depth, with the depth test on: the nearest wins, the later of two as near.
+ */
+internal fun jsGlBeginDepth(gl: JsAny, target: JsAny, width: Int, height: Int) {
+    js(
+        """{
+            gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+            gl.viewport(0, 0, width, height);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clearDepth(1);
+            gl.depthMask(true);
+            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+            gl.enable(gl.DEPTH_TEST);
+            gl.depthFunc(gl.LEQUAL);
+        }""",
+    )
+}
+
+/** Turns the depth test of [jsGlBeginDepth] off again. */
+internal fun jsGlEndDepth(gl: JsAny) { js("gl.disable(gl.DEPTH_TEST)") }
+
 internal fun jsGlDeleteFramebuffer(gl: JsAny, framebuffer: JsAny?) { js("if (framebuffer) gl.deleteFramebuffer(framebuffer)") }
 
 private fun jsGlWriteFloats(memory: JsAny, gl: JsAny, texture: JsAny, address: Int, width: Int, rows: Int) {

@@ -11,7 +11,8 @@ import kotlin.math.max
  * ([GlslShaders]). One program per kind of instance, the atlas pages and the images as textures,
  * and a texture per open layer. WebGL 2 has no storage buffers, so the instances go to the GPU
  * as textures of four floats a texel, and each draw command of the frame becomes one instanced
- * draw call.
+ * draw call. Triangles with depths are drawn into a texture with a depth buffer of its own and
+ * laid onto the target after, as a layer is: the canvas has no depth buffer.
  *
  * [images] has the pixels of the frames' images; the [dev.kpui.gpu.SceneBatcher] must use the
  * same. A renderer belongs to its [context]: when the browser takes the context away
@@ -30,6 +31,8 @@ class WebGlRenderer(
     private val colorGlyphProgram = jsGlProgram(gl, GlslShaders.GLYPH_VERTEX, GlslShaders.COLOR_GLYPH_FRAGMENT)
     private val imageProgram = jsGlProgram(gl, GlslShaders.IMAGE_VERTEX, GlslShaders.IMAGE_FRAGMENT)
     private val triangleProgram = jsGlProgram(gl, GlslShaders.TRIANGLE_VERTEX, GlslShaders.TRIANGLE_FRAGMENT)
+    private val depthTriangleProgram =
+        jsGlProgram(gl, GlslShaders.DEPTH_TRIANGLE_VERTEX, GlslShaders.DEPTH_TRIANGLE_FRAGMENT)
     private val layerProgram = jsGlProgram(gl, GlslShaders.LAYER_VERTEX, GlslShaders.LAYER_FRAGMENT)
 
     /**
@@ -71,6 +74,13 @@ class WebGlRenderer(
 
     private class Layer(val texture: JsAny, val framebuffer: JsAny, val width: Int, val height: Int)
 
+    // Where triangles with depths are drawn first: a texture and its framebuffer with a depth
+    // buffer, as large as the last frame that had them.
+    private var depthTexture: JsAny? = null
+    private var depthTarget: JsAny? = null
+    private var depthWidth = 0
+    private var depthHeight = 0
+
     /**
      * Draws [frame] into [target], which must be as large as the frame. With a [clear] colour
      * (premultiplied RGBA, 0 to 1) the target is filled with it first; without, the frame is
@@ -100,7 +110,11 @@ class WebGlRenderer(
                 layerCount++
             }
         }
-        layerOpacities.upload(opacities, 4 * max(layerCount, 1))
+        // After the layers' opacities, one of 1 for laying triangles with depths onto the target.
+        if (4 * layerCount >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+        val opaque = layerCount
+        opacities[4 * opaque] = 1f
+        layerOpacities.upload(opacities, 4 * (layerCount + 1))
 
         val width = frame.width.toFloat()
         val height = frame.height.toFloat()
@@ -125,9 +139,15 @@ class WebGlRenderer(
                     val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
                     draw(imageProgram, pictures, texture, c)
                 }
-                // Without a depth buffer here, triangles with depths are drawn in their order,
-                // which a 3D scene sorts back to front.
-                GpuFrame.DRAW_TRIANGLES, GpuFrame.DRAW_DEPTH_TRIANGLES -> draw(triangleProgram, triangles, null, c, vertices = 3)
+                GpuFrame.DRAW_TRIANGLES -> draw(triangleProgram, triangles, null, c, vertices = 3)
+                GpuFrame.DRAW_DEPTH_TRIANGLES -> {
+                    val into = depthTarget(frame.width, frame.height)
+                    jsGlBeginDepth(gl, into, frame.width, frame.height)
+                    draw(depthTriangleProgram, triangles, null, c, vertices = 3)
+                    jsGlEndDepth(gl)
+                    target(targets[targets.size - 1], frame, null)
+                    jsGlDraw(gl, layerProgram, layerOpacities.texture!!, depthTexture, width, height, opaque, 1, 6)
+                }
                 GpuFrame.BEGIN_LAYER -> {
                     val made = layer(targets.size - 1, frame.width, frame.height)
                     targets.add(made.framebuffer)
@@ -201,6 +221,26 @@ class WebGlRenderer(
         return made
     }
 
+    /** The framebuffer with a depth buffer, made again when the frame's size changes. */
+    private fun depthTarget(width: Int, height: Int): JsAny {
+        depthTarget?.let { if (depthWidth == width && depthHeight == height) return it }
+        releaseDepth()
+        val texture = jsGlTexture(gl, width, height, GL_RGBA8)
+        val made = jsGlDepthFramebuffer(gl, texture, width, height)
+        depthTexture = texture
+        depthTarget = made
+        depthWidth = width
+        depthHeight = height
+        return made
+    }
+
+    private fun releaseDepth() {
+        jsGlDeleteDepthFramebuffer(gl, depthTarget)
+        jsGlDeleteTexture(gl, depthTexture)
+        depthTarget = null
+        depthTexture = null
+    }
+
     private fun layer(depth: Int, width: Int, height: Int): Layer {
         val existing = layers.getOrNull(depth)
         if (existing != null && existing.width == width && existing.height == height) return existing
@@ -222,8 +262,13 @@ class WebGlRenderer(
             jsGlDeleteTexture(gl, layer.texture)
         }
         for (texture in imageTextures) jsGlDeleteTexture(gl, texture)
+        releaseDepth()
         for (instances in listOf(quads, shadows, glyphs, pictures, triangles, layerOpacities)) instances.release()
-        for (program in listOf(quadProgram, shadowProgram, glyphProgram, colorGlyphProgram, imageProgram, triangleProgram, layerProgram)) {
+        val programs = listOf(
+            quadProgram, shadowProgram, glyphProgram, colorGlyphProgram, imageProgram, triangleProgram,
+            depthTriangleProgram, layerProgram,
+        )
+        for (program in programs) {
             jsGlDeleteProgram(gl, program)
         }
     }

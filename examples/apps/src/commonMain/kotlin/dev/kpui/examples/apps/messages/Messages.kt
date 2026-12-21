@@ -321,6 +321,17 @@ interface MessageStore {
     suspend fun markSpam(thread: Long, spam: Boolean) {}
 
     /**
+     * The conversations the user archived (S1), each with the time of its latest message when
+     * it was archived: the app's own mark, kept apart from the messages, which stay as they
+     * are. A conversation with a later message than its mark is back in the list, as in
+     * Google's Messages, without anyone having to take the mark away first.
+     */
+    suspend fun archived(): Map<Long, Long> = emptyMap()
+
+    /** Archives conversation [thread] as of its latest message at [at], or takes the mark away with `null`. */
+    suspend fun markArchived(thread: Long, at: Long?) {}
+
+    /**
      * Whether [send] in conversation [thread] goes as a chat message through the phone's own
      * messages app (S8): only while that app shows a notification of the conversation that
      * takes a reply.
@@ -460,6 +471,16 @@ class SampleMessages(
 
     override suspend fun markSpam(thread: Long, spam: Boolean) {
         if (spam) spamThreads += thread else spamThreads -= thread
+        changed()
+    }
+
+    /** The archived conversations, each with the time of its latest message when it was archived. */
+    val archivedThreads = LinkedHashMap<Long, Long>()
+
+    override suspend fun archived(): Map<Long, Long> = archivedThreads.toMap()
+
+    override suspend fun markArchived(thread: Long, at: Long?) {
+        if (at != null) archivedThreads[thread] = at else archivedThreads -= thread
         changed()
     }
 

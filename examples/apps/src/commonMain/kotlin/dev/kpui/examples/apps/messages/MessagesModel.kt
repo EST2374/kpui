@@ -81,6 +81,9 @@ sealed interface MessagesScreen {
     /** The conversations reported as spam, out of the list (S6). */
     data object Spam : MessagesScreen
 
+    /** The archived conversations, out of the list until a new message comes (S1). */
+    data object Archived : MessagesScreen
+
     /** What showing chat messages (RCS) takes and what it cannot do, with the way to the access (S8). */
     data object Chats : MessagesScreen
 }
@@ -841,8 +844,9 @@ class MessagesModel(
     var spam: Set<Long> by state(emptySet())
         private set
 
-    /** The conversations of the list: all but those reported as spam. */
-    val listed: List<Conversation> get() = if (spam.isEmpty()) conversations else conversations.filter { it.id !in spam }
+    /** The conversations of the list: all but those reported as spam or archived. */
+    val listed: List<Conversation>
+        get() = if (spam.isEmpty() && archived.isEmpty()) conversations else conversations.filter { it.id !in spam && !isArchived(it) }
 
     /** The conversations reported as spam, the latest first. */
     val spamConversations: List<Conversation> get() = conversations.filter { it.id in spam }
@@ -872,6 +876,46 @@ class MessagesModel(
     /** Shows the conversations reported as spam. */
     fun showSpam() {
         if (nav.top != MessagesScreen.Spam) nav.push(MessagesScreen.Spam)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Archived (S1)
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The archived conversations, each with the time of its latest message when it was
+     * archived; one with a later message is back in the list.
+     */
+    var archived: Map<Long, Long> by state(emptyMap())
+        private set
+
+    /** The archived conversations without a newer message, the latest first; none of them is spam. */
+    val archivedConversations: List<Conversation>
+        get() = if (archived.isEmpty()) emptyList() else conversations.filter { it.id !in spam && isArchived(it) }
+
+    /** Whether [conversation] is archived and nothing came since. */
+    fun isArchived(conversation: Conversation): Boolean = archived[conversation.id]?.let { conversation.at <= it } == true
+
+    /**
+     * Archives [conversation]: it leaves the list for the archived folder until a message comes
+     * or goes in it. Only the app's own mark changes, not the phone's messages. An open
+     * conversation closes, as Google's Messages closes it.
+     */
+    fun archive(conversation: Conversation) {
+        archived = archived + (conversation.id to conversation.at)
+        launch { store.markArchived(conversation.id, conversation.at) }
+        if ((nav.top as? MessagesScreen.Thread)?.id == conversation.id) nav.pop()
+    }
+
+    /** Takes [conversation] out of the archived folder, back into the list. */
+    fun unarchive(conversation: Conversation) {
+        archived = archived - conversation.id
+        launch { store.markArchived(conversation.id, null) }
+    }
+
+    /** Shows the archived conversations. */
+    fun showArchived() {
+        if (nav.top != MessagesScreen.Archived) nav.push(MessagesScreen.Archived)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1152,6 +1196,7 @@ class MessagesModel(
                 MessagesScreen.Backup -> "backup"
                 MessagesScreen.Blocked -> "blocked"
                 MessagesScreen.Spam -> "spam"
+                MessagesScreen.Archived -> "archived"
                 MessagesScreen.Chats -> "chats"
             }
         },
@@ -1163,6 +1208,7 @@ class MessagesModel(
                 text == "backup" -> MessagesScreen.Backup
                 text == "blocked" -> MessagesScreen.Blocked
                 text == "spam" -> MessagesScreen.Spam
+                text == "archived" -> MessagesScreen.Archived
                 text == "chats" -> MessagesScreen.Chats
                 else -> null
             }
@@ -1242,11 +1288,22 @@ class MessagesModel(
         launch {
             val found = store.conversations()
             spam = store.spam()
+            archived = stillArchived(store.archived(), found)
             conversations = found
             loaded = true
             // The open one gets its new title and photo, if they changed.
             opened?.let { current -> found.firstOrNull { it.id == current.id }?.let { opened = it } }
         }
+    }
+
+    // The marks of [marks] that still hold: a conversation with a message since its mark is
+    // back in the list, and the mark is taken away, so that archiving it again starts afresh.
+    private fun stillArchived(marks: Map<Long, Long>, found: List<Conversation>): Map<Long, Long> {
+        if (marks.isEmpty()) return marks
+        val stale = found.filter { c -> marks[c.id]?.let { c.at > it } == true }
+        if (stale.isEmpty()) return marks
+        launch { for (c in stale) store.markArchived(c.id, null) }
+        return marks - stale.map { it.id }.toSet()
     }
 
     private fun loadMessages(id: Long) {

@@ -288,6 +288,22 @@ internal class HitboxList {
         return areas
     }
 
+    /** The smallest rectangle around the visible parts of the elements with [Div.inputMethodArea], or `null`. */
+    fun inputMethodArea(): Rect? {
+        var left = Float.POSITIVE_INFINITY
+        var top = Float.POSITIVE_INFINITY
+        var right = Float.NEGATIVE_INFINITY
+        var bottom = Float.NEGATIVE_INFINITY
+        for (i in 0 until size) {
+            if (!elements[i]!!.isInputMethodArea) continue
+            val area = visibleBounds(i)
+            if (area.width <= 0f || area.height <= 0f) continue
+            left = min(left, area.x); top = min(top, area.y)
+            right = max(right, area.x + area.width); bottom = max(bottom, area.y + area.height)
+        }
+        return if (left > right) null else Rect(left, top, right - left, bottom - top)
+    }
+
     /** Moves every box by ([dx], [dy]) and works out again what [clip] leaves visible of it. */
     fun move(dx: Float, dy: Float, clip: Rect?) {
         val r = rects

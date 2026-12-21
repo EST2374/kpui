@@ -487,6 +487,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
     // -----------------------------------------------------------------------------------------
 
     private val spamLock = Any()
+    private val archiveLock = Any()
 
     override suspend fun spam(): Set<Long> = withContext(Dispatchers.IO) {
         settings.getStringSet(SPAM, null).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
@@ -499,6 +500,31 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                 val next = if (spam) now + thread.toString() else now - thread.toString()
                 // A copy of its own: the settings keep the set they are given and write it later.
                 settings.edit().putStringSet(SPAM, HashSet(next)).apply()
+            }
+        }
+        changed()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Archived (S1): the app's own mark, as "<thread>:<time of its latest message>"; the
+    // phone's messages are not touched
+    // -----------------------------------------------------------------------------------------
+
+    override suspend fun archived(): Map<Long, Long> = withContext(Dispatchers.IO) {
+        settings.getStringSet(ARCHIVED, null).orEmpty().mapNotNull { entry ->
+            val thread = entry.substringBefore(':').toLongOrNull()
+            val at = entry.substringAfter(':', "").toLongOrNull()
+            if (thread == null || at == null) null else thread to at
+        }.toMap()
+    }
+
+    override suspend fun markArchived(thread: Long, at: Long?) {
+        withContext(Dispatchers.IO) {
+            synchronized(archiveLock) {
+                val others = settings.getStringSet(ARCHIVED, null).orEmpty().filter { it.substringBefore(':') != thread.toString() }
+                val next = if (at != null) others + "$thread:$at" else others
+                // A copy of its own: the settings keep the set they are given and write it later.
+                settings.edit().putStringSet(ARCHIVED, HashSet(next)).apply()
             }
         }
         changed()
@@ -768,6 +794,9 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
         // The conversations reported as spam (S6), as a set of thread ids.
         const val SPAM = "spam"
+
+        // The archived conversations (S1), as a set of "<thread>:<millis>".
+        const val ARCHIVED = "archived"
         const val DELIVERED_KEPT = 400
 
         /** `PduHeaders.FROM`: the sender among an MMS's addresses. */
