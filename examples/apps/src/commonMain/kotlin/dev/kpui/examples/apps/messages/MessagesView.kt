@@ -20,6 +20,9 @@ fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
 /** From this many characters left in the last part on, the composer shows the count. */
 private const val COUNTER_FROM = 20
 
+/** How long a code's chip says "Copied" after a tap. */
+private const val COPIED_MILLIS = 1600L
+
 /** Messages of one sender this close together form a run: one time under the last of them. */
 private const val RUN_MILLIS = 2 * 60_000L
 
@@ -44,6 +47,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // the message it moved to last, so that it moves there once.
     private val messagesHandle = ListHandle()
     private var jumpedTo: String? = null
+
+    // The message whose code was copied last, whose chip says so for a moment (S1).
+    private var copiedCode by state<String?>(null)
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
@@ -1090,6 +1096,31 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 size(11.px); pt(3.px); px(6.px)
                 color(if (message.delivery == Delivery.Failed) palette.danger else palette.textMuted)
             }
+        }
+        // A one-time code someone sent: one tap copies it, as Google's Messages offers (S1).
+        if (!message.outgoing) oneTimeCode(message.text)?.let { code -> codeChip(message, code) }
+    }
+
+    /** The chip under a message with a one-time code; it says "Copied" for a moment after a tap. */
+    private fun ParentElement.codeChip(message: Message, code: String) {
+        val palette = theme.palette
+        val copied = copiedCode == message.id
+        div {
+            id("copy-code-${message.id}")
+            role(Role.Button); label(if (copied) "Code copied" else "Copy code $code")
+            row(); itemsCenter(); gap(6.px); h(32.px); pl(10.px); pr(14.px); mt(6.px); roundedFull(); flexNone(); cursorPointer()
+            border(1.px, palette.border)
+            active { bg(palette.surfacePressed) }
+            onClick { event ->
+                event.window.clipboardText = code
+                copiedCode = message.id
+                launch {
+                    kotlinx.coroutines.delay(COPIED_MILLIS)
+                    if (copiedCode == message.id) copiedCode = null
+                }
+            }
+            icon(if (copied) AppIcons.Check else AppIcons.Copy) { size(16.px); stroke(2f); color(palette.accent) }
+            text(if (copied) "Copied" else "Copy code") { size(13.px); weight(FontWeight.Medium); color(palette.accent) }
         }
     }
 

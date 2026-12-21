@@ -1313,7 +1313,7 @@ M6 added for Kotlin/Native: fonts and shaping, a host, a renderer backend and im
     not part of this milestone.
   - **Host.** `BrowserWindow` behind `WindowHost` on a `<canvas>`: frames from
     `requestAnimationFrame`, size from a `ResizeObserver` and `devicePixelRatio`, pointer
-    events (mouse and touch, as Android's taps and drag scrolling), wheel, keys mapped to
+    events (mouse, and touch through I4's common gestures as on Android), wheel, keys mapped to
     kpui's key names, CSS cursors, `prefers-color-scheme` for the system theme. Text input and
     composition go through a hidden `<textarea>` placed at the caret, which also opens the soft
     keyboard on phones. `clipboardText` is synchronous and the browser's clipboard is not:
@@ -1406,9 +1406,11 @@ puts a window on a `<canvas>`; `examples/web` is the gallery as a page
 - **Without WebGPU the page draws on the CPU** with the pipelines' reference into a 2D canvas,
   rather than only saying so: slow, but every browser shows the gallery (`?cpu` forces it).
 - **Input.** Pointer events, the mouse as on the desktop (click counts from time and distance,
-  since pointer events carry none; the back button goes back) and touches as on Android (a tap
-  clicks and moves focus on release, a drag past 8 px scrolls what is under the finger if it
-  can, a fling slows as Android's scroller does). The wheel in pixels, lines or pages. Keys get
+  since pointer events carry none; the back button goes back) and touches as on Android:
+  every finger, by its `pointerId`, goes to I4's `Window.touchDown/Move/Up`, so a tap clicks
+  and moves focus on release, a drag past the slop scrolls what is under the finger if it can
+  and flings on, a finger that stays is a long press (also what selects text, I5), two quick
+  taps are a double tap and two fingers pinch. The wheel in pixels, lines or pages. Keys get
   the desktop's names: letters as the layout types them, so shortcuts follow the letter, and
   digits by their key, so Shift+1 is "1".
 - **Text and input methods** go through a hidden `<textarea>` kept at the caret (inside the
@@ -1906,6 +1908,10 @@ them.
   text field and opens the keyboard, and a fling through the phone app's contacts runs on
   (274 frames, p50 5 ms, p99 14 ms). Not yet: fingers from the native SDL host, and the
   launcher's own long-press timers moving to `onLongPress` (LAUNCHER-ROADMAP.md, H4).
+  The browser host joined later (2026-12-21): `BrowserWindow` used to tell taps from scrolls
+  itself, with one finger only; it now gives every touch pointer to these calls as Android and
+  the SDL host do, and `BrowserWindowTest.touchesMakeTheWindowsGestures` dispatches the
+  pointer events of a long press, a double tap, a two-finger pinch and a fling to a page.
 
 **I5 · Touch text selection.**
 - For every text input and selectable text: a tap places the caret, a long press or a double tap
@@ -1943,6 +1949,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 [APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13 and K15; each moves here when it starts.
 
 - [x] K2 Platform views
+- [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
 - [x] K7 Secrets and a key-value store for settings (the native desktop, the browser, Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
@@ -1951,6 +1958,53 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K10 Asking the platform and waiting for its answer
 - [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
+- [x] K15 A view in an input method's window
+
+**K15 · A view in an input method's window** (for the keyboard W10).
+- A keyboard is an `InputMethodService`, not an activity: its view comes from
+  `onCreateInputView`, lives in the system's input method window at the bottom of whatever
+  app has focus, and stays alive across apps for hours. `KpuiView` must work there: never take
+  focus or ask for a keyboard itself, report the height it wants and the part that covers the
+  app (`onComputeInsets`), follow the system's light or dark mode and its insets, hold several
+  fingers at once without I4's gestures taking them for a pinch, and get a touch to
+  `commitText` within the frame it came in, with little memory. Tests drive a window of
+  keyboard size with a fake `InputConnection`; the PR measures touch-to-commit.
+- **Done** (2026-12-21). `Div.onTouch { }` takes the fingers that come down on an element one
+  by one, as `TouchEvent`s (`Down`, `Move`, `Up`, `Cancel`, with the host's pointer id), at the
+  moment the host reports them: several at once, each staying with its element wherever it
+  moves, none of them a click, a scroll or part of a pinch. A handler that calls `propagate()`
+  on `Down` passes the finger on, in the end to the window's gestures. `Div.inputMethodArea()`
+  marks the keys, `Window.inputMethodArea()` gives the rectangle around them, and
+  `Window.contentHeight(width)` how tall the content wants to be. `KpuiView.isInputMethod`
+  makes the view an input method's: not focusable, no keyboard of its own, no input
+  connection, measured to its content (a first frame is laid out in `onMeasure`, a change of
+  height measures again after the frame), the safe area from the input method's window; and
+  `KpuiView.computeInsets` fills `InputMethodService.Insets` from the marked area, so a key's
+  preview above it neither pushes the app up nor takes its touches. `InputMethodViewTest`
+  drives a keyboard of two rows with a fake connection: a key writes within its touch before
+  any frame, overlapping fingers write in order and start no pinch, a finger stays with its
+  key, a cancel reaches every finger, a passed-on finger clicks.
+  `examples/android`'s `KeyboardService` is the check (letters, space, backspace, a preview
+  above the finger), in a process of its own (`:keyboard`) since the safe area is one per
+  process. On the emulator (Android 16, kpui's Settings search): touch to `commitText` 1 ms
+  (5 to 7 ms for the first and after a pause), 44 MB PSS for the keyboard's process; the app
+  stays where it is while a preview shows. Not done: a measurement on the S24, and a light
+  look of its own for the navigation bar under the keys (the system draws it over the
+  keyboard's padding).
+
+**K4 · Haptics** (for the launcher, the dial pad and the keyboard W10).
+- `Window.performHaptic(kind)`, which a host maps to `View.performHapticFeedback` and which
+  does nothing on the desktop. A long press, a drop and a page snap should be felt.
+- **Done** (2026-12-21). `Haptic` names the kinds the platform knows: `KeyPress`,
+  `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`; `WindowHost.performHaptic`
+  defaults to nothing. `KpuiView` maps them to `HapticFeedbackConstants` (`SEGMENT_TICK`,
+  `CONFIRM`, `REJECT`, `GESTURE_END` where the phone has them, an older constant where not),
+  and Android leaves them out while touch feedback is off in the settings. The window plays
+  `LongPress` when a long press is taken, `pager` plays `Tick` when a release snaps it to
+  another page; the launcher's drop and the dial pad's keys call it themselves.
+  `HeadlessWindow.haptics` records what a finger would have felt (`TouchTest`, `PagerTest`,
+  `LauncherTest`). Not done: the browser's `navigator.vibrate`, and a check on the S24 of
+  how each kind feels.
 
 **K14 · Terminal grid** (for the launcher's terminal page H13c, and the editor's terminal).
 - An element that draws a grid of monospace cells (character, foreground, background, bold,
@@ -2856,14 +2910,37 @@ renderer. It is where the input track and M7's Android part get their acceptance
     bar's options (regular expression, case, words); the matches are listed by file in the tool
     window under the editors, each with its line and the match marked, and Enter opens one
     with the match selected (`ProjectSearch`; binary files are left out, 2000 matches at
-    most). Picture `ide-find-in-files`. Replace in files is left for later.
+    most). Picture `ide-find-in-files`.
+  - [x] Replace in Files: Ctrl+Shift+R opens the same tool window with a field for what
+    replaces each match (`$1` and the like for a regular expression's groups); the list shows
+    what each match becomes, and Replace all changes the open files in their editors, as one
+    step undo takes back, and the others on disk, as IntelliJ does
+    (`ProjectSearch.replaceIn`). Picture `ide-replace-in-files`.
   - [x] Usages at the caret and indent guides: with a lone caret in a name, every appearance
     of that name in view is marked, names only, not the same word in strings and comments
     (from the tokens, so in every language the editor colours; a language server's
     `documentHighlight` would tell a local from a field of the same name, later). Thin lines
     join the levels of indentation and go on through blank lines inside a block. Pictures
     `editor-usages-light` and `editor-usages-dark`.
-  - [ ] Folding of blocks and comments in the gutter (Ctrl+Minus, Ctrl+Plus).
+  - [x] Folding: blocks in brackets that span lines, block comments and runs of imports fold
+    with Ctrl+Minus (again, the block around), open with Ctrl+Plus or Ctrl+=, all of them
+    with Shift, or with the arrows in the gutter and a click on the placeholder
+    (`fun add() {...}`). Carets step over a fold and an edit or a caret inside opens it
+    (`Folding`, `FoldRows`, folds kept in `Document`). The font size moved to IntelliJ's
+    Alt+Shift+Period and Alt+Shift+Comma. Pictures `editor-folding-light` and
+    `editor-folding-dark`.
+  - [x] Reformat Code: Ctrl+Alt+L formats the file with the language server's
+    `textDocument/formatting`, or the lines of a selection with `rangeFormatting`; where the
+    server cannot, or there is none, the editor indents each line by the brackets it is in,
+    lines that go on with `.`, `?:`, `&&` or `||` one level more, lines up the `*` of block
+    comments and drops spaces at line ends, leaving strings over several lines alone
+    (`Reformat`). One step for undo either way.
+  - [x] Context actions: Alt+Enter lists what the language server offers at the caret or for
+    the selection (`textDocument/codeAction`, with the problems there and what the server put
+    in them), the preferred fix first, then the other fixes and the refactorings; Enter or a
+    click makes the chosen one, its edits in every file it names, asking the server first
+    when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
+    server a note says there is nothing. Picture `ide-code-actions`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

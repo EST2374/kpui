@@ -62,9 +62,9 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   GPU renderers keep the default of `SceneVisitor.glyphShadow`, 17 faint copies. A text laid
   out by the platform (Android below 12) has none. The launcher's home screen uses it in place
   of the shade over a wallpaper of unknown tone.
-- **K4 · Haptics.** `Window.performHaptic(kind)`, which a host maps to
-  `View.performHapticFeedback` and which does nothing on the desktop. A long press, a drop and a
-  page snap should be felt.
+- **K4 · Haptics** (done 2026-12-21, see [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)).
+  `Window.performHaptic(kind)`, which a host maps to `View.performHapticFeedback` and which
+  does nothing on the desktop. A long press, a drop and a page snap should be felt.
 - **K14 · Terminal grid** (done, see [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)) (for H13c, shared with track E's E0): an element that draws a grid
   of monospace cells (character, foreground, background, bold, italic, underline, inverse)
   from a kept buffer, with a scrollback, a cursor, selection, and keys and text input turned
@@ -252,7 +252,7 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   launcher 9). The framework got `Window.holdPress()`: after a long press the drawer's list
   must not take the move as a scroll. Checked on a Galaxy S24 as the home app: a long press
   and a vertical drag out of the drawer, dropping onto a new page at the edge, a swipe back,
-  dragging into the dock and onto "Remove". Haptics wait for K4.
+  dragging into the dock and onto "Remove". Since K4 the lift and the drop are felt.
 
 ### H7 · Folders
 
@@ -427,7 +427,8 @@ What the maintainer noticed with the launcher as their home app, and what change
   framework).
 - Apps open from their icon: `ActivityOptions.makeClipRevealAnimation` with the icon's bounds,
   which the click's `event.bounds` already carries.
-- With K4, a long press, a drop and a page snap are felt.
+- With K4, a long press, a drop and a page snap are felt (done 2026-12-21: the window plays
+  the long press, `pager` the snap, the launcher the drop).
 - **Started:** the drawer follows the finger up and down and glides the rest of the way in
   240 ms (it opens past a fifth of the pull), fading and sliding; the framework got
   `animate(..., from = ...)` for it, so that an element can glide in when it appears. Apps open

@@ -1,11 +1,7 @@
 package dev.kpui.web
 
-import dev.kpui.ImeText
-import dev.kpui.ThemeManager
-import dev.kpui.ThemeMode
+import dev.kpui.*
 import dev.kpui.examples.gallery.GalleryView
-import dev.kpui.find
-import dev.kpui.shows
 import kotlinx.coroutines.await
 import kotlinx.coroutines.test.runTest
 import kotlin.js.Promise
@@ -155,6 +151,72 @@ class BrowserWindowTest {
             host.close()
             removeElement("kpui-test")
             ThemeManager.mode = ThemeMode.System
+        }
+    }
+
+    /**
+     * Touches go to the window's gestures, as on Android: a finger that stays is a long press,
+     * two quick taps a double tap, two fingers a pinch, and a fast drag over a list flings it on.
+     */
+    @Test
+    fun touchesMakeTheWindowsGestures() = runTest(timeout = 5.minutes) {
+        makeCanvas("kpui-touch", 400, 600)
+        val log = ArrayList<String>()
+        val handle = ScrollHandle()
+        val view = Gestures(log, handle)
+        val host = BrowserWindow.open("kpui-touch", machineFonts()) { view }
+        try {
+            nextFrame()
+            val canvas = element("kpui-touch")
+
+            // Held past the long press's time: the long press, and no click when it lifts.
+            pointer(canvas, "pointerdown", 50f, 50f, "touch")
+            sleep(450).await<JsAny?>()
+            nextFrame()
+            assertEquals(listOf("long"), log, "the page's own timer fired the long press")
+            pointer(canvas, "pointerup", 50f, 50f, "touch")
+            nextFrame()
+            assertEquals(listOf("long"), log, "no click after a long press")
+
+            // Two quick taps.
+            log.clear()
+            for (tap in 0 until 2) {
+                pointer(canvas, "pointerdown", 50f, 50f, "touch")
+                pointer(canvas, "pointerup", 50f, 50f, "touch")
+            }
+            nextFrame()
+            assertEquals(listOf("click 1", "click 2", "double"), log)
+
+            // Two fingers, each with its own pointer id, spread from 100 to 200 apart.
+            log.clear()
+            pointer(canvas, "pointerdown", 150f, 200f, "touch", pointerId = 7)
+            pointer(canvas, "pointerdown", 250f, 200f, "touch", pointerId = 9)
+            for (step in 1..5) {
+                pointer(canvas, "pointermove", 150f - 10f * step, 200f, "touch", pointerId = 7)
+                pointer(canvas, "pointermove", 250f + 10f * step, 200f, "touch", pointerId = 9)
+            }
+            pointer(canvas, "pointerup", 300f, 200f, "touch", pointerId = 9)
+            pointer(canvas, "pointerup", 100f, 200f, "touch", pointerId = 7)
+            nextFrame()
+            assertEquals("pinch Start", log.first())
+            assertEquals("pinch End", log.last())
+            assertEquals(2f, view.zoom, 0.01f, "the span doubled")
+            assertFalse(log.any { it.startsWith("click") }, "a pinch is no click: $log")
+
+            // A quick flick up over the list, lifted while still moving: the list goes on.
+            pointer(canvas, "pointerdown", 50f, 480f, "touch")
+            for (step in 1..6) {
+                frameLater()
+                pointer(canvas, "pointermove", 50f, 480f - 15f * step, "touch")
+            }
+            pointer(canvas, "pointerup", 50f, 390f, "touch")
+            val lifted = handle.scrollY
+            assertTrue(lifted in 80f..91f, "the drag scrolled with the finger: $lifted")
+            repeat(20) { nextFrame() }
+            assertTrue(handle.scrollY > lifted + 50f, "the fling went on: $lifted to ${handle.scrollY}")
+        } finally {
+            host.close()
+            removeElement("kpui-touch")
         }
     }
 
@@ -328,17 +390,22 @@ private fun pixelRatio(): Double = js("window.devicePixelRatio")
 
 private fun sleep(millis: Int): Promise<JsAny?> = js("new Promise(resolve => setTimeout(() => resolve(null), millis))")
 
-/** Longer than a finger may rest before lifting and still fling. */
-private suspend fun restFinger() {
-    sleep(100).await<JsAny?>()
+/** A finger moving as a phone reports it, about once a frame. */
+private suspend fun frameLater() {
+    sleep(16).await<JsAny?>()
 }
 
-private fun pointer(canvas: JsAny, type: String, x: Float, y: Float, pointerType: String) {
+/** Longer than a finger may rest before lifting and still fling. */
+private suspend fun restFinger() {
+    sleep(150).await<JsAny?>()
+}
+
+private fun pointer(canvas: JsAny, type: String, x: Float, y: Float, pointerType: String, pointerId: Int = 1) {
     js(
         """{
             const r = canvas.getBoundingClientRect();
             canvas.dispatchEvent(new PointerEvent(type, {
-                bubbles: true, cancelable: true, pointerId: 1, pointerType, button: 0, buttons: type === 'pointerup' ? 0 : 1,
+                bubbles: true, cancelable: true, pointerId, pointerType, button: 0, buttons: type === 'pointerup' ? 0 : 1,
                 clientX: r.left + x, clientY: r.top + y,
             }));
         }""",
@@ -441,3 +508,26 @@ private fun wheel(canvas: JsAny, x: Float, y: Float, deltaY: Double): Boolean = 
         }));
     })()""",
 )
+
+/** What [BrowserWindowTest.touchesMakeTheWindowsGestures] touches: an area to press, one to pinch, a list. */
+private class Gestures(private val log: MutableList<String>, private val handle: ScrollHandle) : View() {
+    /** The product of the pinch's steps: how far it zoomed in all. */
+    var zoom = 1f
+
+    override fun render(): Element = div {
+        div {
+            h(100.px)
+            onLongPress { log += "long" }
+            onClick { log += "click ${it.clickCount}" }
+            onDoubleTap { log += "double" }
+        }
+        div {
+            h(200.px)
+            onPinch { log += "pinch ${it.phase}"; zoom *= it.scale }
+        }
+        div {
+            h(200.px); overflowYScroll(); trackScroll(handle)
+            for (i in 0 until 40) div { h(40.px) }
+        }
+    }
+}

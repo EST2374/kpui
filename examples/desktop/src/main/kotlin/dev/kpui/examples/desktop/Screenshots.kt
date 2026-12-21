@@ -901,6 +901,8 @@ private fun appShots(shot: Shot) {
     messages("messages-recording", ThemeMode.Light, 1, recording = true, isDefault = true)
     messages("messages-backup", ThemeMode.Light, null, isDefault = true, backup = true)
     messages("messages-search", ThemeMode.Light, null, search = "the")
+    // A one-time code with its chip, which copies it (S1).
+    messages("messages-code", ThemeMode.Light, 5)
     messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
     messages("messages-blocked", ThemeMode.Light, 2, isDefault = true, blocked = true)
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
@@ -1271,13 +1273,23 @@ private fun appShots(shot: Shot) {
         end: Boolean = false,
         granted: Set<dev.kpui.examples.apps.settings.Grant> = emptySet(),
         screen: dev.kpui.examples.apps.settings.SettingsScreen? = null,
+        then: (dev.kpui.examples.apps.settings.SettingsModel) -> Unit = {},
     ) {
         val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings(granted = granted.toMutableSet())
         if (dark) phone.now = phone.now.copy(darkMode = true, bluetooth = true, doNotDisturb = true, charging = false, battery = 37, powerSaving = true)
         val asker = object : dev.kpui.examples.apps.PlatformAsker {
             @Suppress("UNCHECKED_CAST")
-            override suspend fun <A> ask(request: PlatformRequest<A>): A =
-                if (request is RoleRequest) (request.role == dev.kpui.examples.apps.settings.AppRole.HOME) as A else request.fallback
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
+                is RoleRequest -> (request.role == dev.kpui.examples.apps.settings.AppRole.HOME) as A
+                // The microphone and the devices nearby not allowed, the rest allowed.
+                is PermissionRequest -> PermissionAnswer(
+                    request.permissions.associateWith {
+                        if (it == "android.permission.RECORD_AUDIO" || it.startsWith("android.permission.BLUETOOTH")) PermissionState.Denied
+                        else PermissionState.Granted
+                    },
+                ) as A
+                else -> request.fallback
+            }
             override suspend fun openSettings() {}
         }
         val model = dev.kpui.examples.apps.settings.SettingsModel(phone, asker)
@@ -1285,10 +1297,20 @@ private fun appShots(shot: Shot) {
             model.resume()
             model.query = query
             if (end) model.set(model.switches.first(), true)
-            if (screen != null) {
-                model.nav.push(screen)
-                window.advance(1000)
+            // A page is opened as a tap opens it, which reads its list.
+            when (screen) {
+                null -> {}
+                is dev.kpui.examples.apps.settings.SettingsScreen.Page -> model.tap(screen.setting)
+                is dev.kpui.examples.apps.settings.SettingsScreen.App -> {
+                    model.tap(dev.kpui.examples.apps.settings.PhoneSetting.AllApps)
+                    window.advance(0)
+                    model.nav.push(screen)
+                }
+                else -> model.nav.push(screen)
             }
+            window.advance(0)
+            then(model)
+            if (screen != null) window.advance(1000)
             window.advance(0)
             window.renderFrame()
             if (end) {
@@ -1310,6 +1332,17 @@ private fun appShots(shot: Shot) {
     )
     settings("settings-battery", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Battery))
     settings("settings-unlock-dark", ThemeMode.Dark, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.SecureSettings))
+    // The lists (SE2, SE3): the networks around, the devices paired and found, the kinds of
+    // notification, the permissions, all apps and one of them.
+    settings("settings-wifi", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Wifi))
+    settings(
+        "settings-bluetooth-dark", ThemeMode.Dark, dark = true,
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Bluetooth),
+    ) { it.search() }
+    settings("settings-notifications", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Notifications))
+    settings("settings-permissions", ThemeMode.Light, height = 900, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Permissions))
+    settings("settings-all-apps-dark", ThemeMode.Dark, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.AllApps))
+    settings("settings-app", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.App("org.mozilla.firefox"))
 
     // The PDF reader (W7): a made-up handbook whose pages the desktop draws itself; a page, a
     // search with its marks, all pages small, and a locked document.

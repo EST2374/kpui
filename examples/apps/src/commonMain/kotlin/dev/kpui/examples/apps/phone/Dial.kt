@@ -29,7 +29,7 @@ interface PhoneLine {
     /** [typed] as the phone's country writes it while it is still being typed. */
     fun formatTyping(typed: String): String = typed
 
-    /** The tone and the tick of a key of the dial pad, as the phone's settings want them. */
+    /** The tone of a key of the dial pad, as the phone's settings want it; the view plays its tick. */
     fun keyFeedback(key: Char) {}
 
     /** Opens a text message to [number] in the phone's messages app, until kpui's writes (S3). */

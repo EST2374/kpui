@@ -77,6 +77,35 @@ object ProjectSearch {
         return ProjectSearchResult(query, found, truncated)
     }
 
+    /**
+     * [text] with every match of [query] replaced by [replacement] (with `$1` and the like for a
+     * regular expression's groups), as Replace in Files does to a file that is not open, and how
+     * many matches there were.
+     */
+    fun replaceIn(text: String, query: SearchQuery, replacement: String): Pair<String, Int> {
+        val pattern = query.pattern ?: return text to 0
+        val matches = Search.findAll(Rope.of(text), query, limit = Int.MAX_VALUE)
+        if (matches.isEmpty()) return text to 0
+        val out = StringBuilder(text.length)
+        var from = 0
+        for (range in matches) {
+            out.append(text, from, range.first)
+            val found = text.substring(range.first, range.last + 1)
+            out.append(pattern.matchEntire(found)?.let { query.replacementFor(it, replacement) } ?: replacement)
+            from = range.last + 1
+        }
+        out.append(text, from, text.length)
+        return out.toString() to matches.size
+    }
+
+    /** What [hit] becomes when [query] is replaced by [replacement], for the list to show beside it. */
+    fun replacementOf(hit: ProjectHit, query: SearchQuery, replacement: String): String {
+        val pattern = query.pattern ?: return replacement
+        val end = (hit.previewStart + hit.length).coerceAtMost(hit.preview.length)
+        val found = hit.preview.substring(hit.previewStart.coerceAtMost(end), end)
+        return pattern.matchEntire(found)?.let { query.replacementFor(it, replacement) } ?: replacement
+    }
+
     /** The match at [offset] of [length] characters in [rope], with its line to show. */
     fun hitAt(rope: Rope, offset: Int, length: Int): ProjectHit {
         val line = rope.lineOf(offset)
