@@ -9,6 +9,7 @@ object Icons {
     const val Close = "M18 6 6 18M6 6l12 12"
     const val Plus = "M5 12h14M12 5v14"
     const val Minus = "M5 12h14"
+    const val ChevronLeft = "m15 18-6-6 6-6"
     const val ChevronRight = "m9 18 6-6-6-6"
     const val ChevronDown = "m6 9 6 6 6-6"
 }

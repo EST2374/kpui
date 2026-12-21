@@ -5,6 +5,7 @@ import dev.kpui.editor.model.Brackets
 import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Motion
+import dev.kpui.editor.model.ExtendSelection
 import dev.kpui.editor.model.PlainTokenizer
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
@@ -62,6 +63,10 @@ class CodeColors(
     val bracket: Color = Color(0x3322764A),
     /** Behind a match of the find bar. */
     val match: Color = Color(0x40E0A030),
+    /** Behind the identifier at the caret and its other appearances in view. */
+    val occurrence: Color = Color(0x263B7FC4),
+    /** The thin lines that join the levels of indentation. */
+    val indentGuide: Color = Color(0x18000000),
     /** The wavy line under an error, and its line number. */
     val error: Color = rgb(0xD1453B),
     /** The same for a warning. */
@@ -101,7 +106,7 @@ class CodeColors(
             comment = rgb(0x7E848C), annotation = rgb(0x8A6D1F), punctuation = rgb(0x5A6068),
             property = rgb(0x7A4E9C), parameter = rgb(0x4B5A6A),
             selection = Color(0x3822764A), currentLine = Color(0x08000000), bracket = Color(0x3022764A),
-            match = Color(0x45E0A030),
+            match = Color(0x45E0A030), occurrence = Color(0x2A3B5A99), indentGuide = Color(0x16000000),
         )
         val Dark = CodeColors(
             text = rgb(0xD8DCE0), gutter = rgb(0x5F656D), keyword = rgb(0x6CC894), type = rgb(0xA3B4E8),
@@ -109,7 +114,7 @@ class CodeColors(
             comment = rgb(0x7D838C), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
             property = rgb(0xC6A2E0), parameter = rgb(0xB8C4CF),
             selection = Color(0x506CC894), currentLine = Color(0x0CFFFFFF), bracket = Color(0x406CC894),
-            match = Color(0x50D9A866), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
+            match = Color(0x50D9A866), occurrence = Color(0x40A3B4E8), indentGuide = Color(0x1CFFFFFF), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
         )
 
         /** [Dark] for a dark theme, else [Light]. */
@@ -377,12 +382,67 @@ class CodeView : View() {
         refresh(reveal = true)
     }
 
-    /** Makes the step taken back again, as Ctrl+Y does. */
+    /** Makes the step taken back again, as Ctrl+Shift+Z does. */
     fun redo() {
         if (readOnly) return
         closeCompletion()
         document.redo()
         refresh(reveal = true)
+    }
+
+    /**
+     * Runs one of IntelliJ's line and selection commands on the document (Ctrl+D, Ctrl+Y,
+     * Ctrl+/, Alt+Shift+Up, ...), as its key and the command palette do; nothing happens in a
+     * read-only view or for a comment the language does not have.
+     */
+    fun edit(command: EditCommand) {
+        if (readOnly && command != EditCommand.ExtendSelection && command != EditCommand.ShrinkSelection) return
+        closeCompletion()
+        val doc = document
+        when (command) {
+            EditCommand.Duplicate -> doc.duplicate()
+            EditCommand.DeleteLines -> doc.deleteLines()
+            EditCommand.MoveLinesUp -> doc.moveLines(up = true)
+            EditCommand.MoveLinesDown -> doc.moveLines(up = false)
+            EditCommand.JoinLines -> doc.joinLines()
+            EditCommand.ToggleCase -> doc.toggleCase()
+            EditCommand.LineComment -> doc.toggleLineComment(tokenizer.lineComment ?: return)
+            EditCommand.BlockComment -> {
+                val (open, close) = tokenizer.blockComment ?: return
+                doc.toggleBlockComment(open, close)
+            }
+            EditCommand.ExtendSelection -> extendSelection()
+            EditCommand.ShrinkSelection -> shrinkSelection()
+        }
+        refresh(reveal = true)
+    }
+
+    // What Ctrl+W selected step by step, for Ctrl+Shift+W to go back through, and the version
+    // of the document it belongs to: any other change of the selections ends it.
+    private val grown = ArrayList<Pair<List<dev.kpui.editor.model.Selection>, Int>>()
+    private var grownVersion = -1
+
+    private fun extendSelection() {
+        val doc = document
+        if (grownVersion != doc.version) grown.clear()
+        val lines = if (highlighterFor === tokenizer && highlighter.rope === doc.rope) highlighter else null
+        val before = doc.selections
+        val after = before.map { sel ->
+            val range = ExtendSelection.grow(doc.rope, sel.start, sel.end, lines) ?: return@map sel
+            dev.kpui.editor.model.Selection(range.first, range.second)
+        }
+        if (after == before) return
+        grown.add(before to doc.primaryIndex)
+        doc.setSelections(after, doc.primaryIndex)
+        grownVersion = doc.version
+    }
+
+    private fun shrinkSelection() {
+        val doc = document
+        if (grownVersion != doc.version || grown.isEmpty()) return
+        val (back, primary) = grown.removeAt(grown.size - 1)
+        doc.setSelections(back, primary)
+        grownVersion = doc.version
     }
 
     init {
@@ -444,6 +504,10 @@ class CodeView : View() {
         val bracket = if (hasFocus && primary.isEmpty) Brackets.match(text, primary.head, lines, limit = BRACKET_SCAN) else null
         val found = searchMatches()
         val primaryLine = text.lineOf(primary.head)
+        // The name at a lone caret: IntelliJ marks where else it appears, so a reader sees at
+        // a glance where a variable is used.
+        val named = if (hasFocus && primary.isEmpty && selections.size == 1) nameAt(text, lines, primary.head, primaryLine) else null
+        val indentStep = if (doc.indentUnit == "\t") tab else max(1, doc.indentUnit.length)
         val problems = diagnosticLines()
         val card = hoverCard
         val proposals = completion
@@ -469,7 +533,12 @@ class CodeView : View() {
                 val lineStart = text.lineStart(line)
                 val lineEnd = lineStart + content.length
                 val lineProblems = if (problems.isEmpty()) null else problems[line]?.let { lineProblems(it, lineStart, content.length) }
-                val marks = LineMarks.collect(lineStart, lineEnd, content, tab, selections, primary, composition, bracket, found, lineProblems)
+                val uses = if (named == null) null else usesIn(content, tokens, named)
+                val indent = indentColumns(text, line, content, tab)
+                val marks = LineMarks.collect(
+                    lineStart, lineEnd, content, tab, selections, primary, composition, bracket, found, lineProblems,
+                    uses = uses, guides = guideColumns(indent, indentStep),
+                )
                 if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
@@ -979,12 +1048,33 @@ class CodeView : View() {
         return true
     }
 
-    /** Puts the caret at [offset] and scrolls it into view, as a pick in the file structure does. */
-    fun showOffset(offset: Int) {
+    /**
+     * Puts the caret at [offset] and scrolls it into view, as a pick in the file structure does;
+     * a [jump] tells [onJump] first, so that Back comes here again.
+     */
+    fun showOffset(offset: Int, jump: Boolean = true) {
         closeCompletion()
+        if (jump) onJump?.invoke(document.primary.head)
         document.setCaret(offset.coerceIn(0, document.rope.length))
         refresh(reveal = true)
     }
+
+    /**
+     * Puts the caret on [line] at [column] (both from 0; the column in characters, past the
+     * line's end at its end), as IntelliJ's Go to Line (Ctrl+G) does, and tells [onJump].
+     */
+    fun goToLine(line: Int, column: Int = 0) {
+        val rope = document.rope
+        val target = line.coerceIn(0, rope.lineCount - 1)
+        val start = rope.lineStart(target)
+        showOffset(start + column.coerceIn(0, rope.lineEnd(target) - start))
+    }
+
+    /**
+     * Called with the caret's offset before it jumps elsewhere in this file (to a declaration,
+     * a line, an entry of the file structure), so that the IDE can come back to it with Back.
+     */
+    var onJump: ((Int) -> Unit)? = null
 
     // How wide the list of [items] wants to be: the font is monospace, so the longest label and
     // detail in characters, with the kind's column, the gaps and the padding.
@@ -1271,10 +1361,7 @@ class CodeView : View() {
             val target = found.firstOrNull()
             when {
                 target == null -> note("Cannot find a declaration to go to", offset)
-                target.uri == lsp.uri -> {
-                    document.setCaret(document.rope.offsetsOf(target.range).first)
-                    refresh(reveal = true)
-                }
+                target.uri == lsp.uri -> showOffset(document.rope.offsetsOf(target.range).first)
                 onNavigate?.invoke(target) != true -> note("Declared in ${target.uri.substringAfterLast('/')}, outside the project", offset)
             }
         }
@@ -1677,10 +1764,26 @@ class CodeView : View() {
             }
         }
         when {
+            // Ctrl+Alt+Left and Right are Back and Forward, Ctrl+Shift+Backspace the last edit: the IDE's.
+            (event.key == Keys.Left || event.key == Keys.Right) && m.primary && m.alt -> {
+                event.propagate()
+                return
+            }
+            event.key == Keys.Backspace && m.primary && shift -> {
+                event.propagate()
+                return
+            }
             event.key == Keys.Left -> doc.move(if (word) Motion.WordLeft else Motion.Left, shift)
             event.key == Keys.Right -> doc.move(if (word) Motion.WordRight else Motion.Right, shift)
-            event.key == Keys.Up && m.alt && shift -> doc.addCaretAbove()
-            event.key == Keys.Down && m.alt && shift -> doc.addCaretBelow()
+            // IntelliJ moves lines with Alt+Shift and statements with Ctrl+Shift; both move lines
+            // here. Carets above and below, which IntelliJ adds with Ctrl pressed twice, take all
+            // three modifiers.
+            (event.key == Keys.Up || event.key == Keys.Down) && m.alt && shift && m.primary ->
+                if (event.key == Keys.Up) doc.addCaretAbove() else doc.addCaretBelow()
+            (event.key == Keys.Up || event.key == Keys.Down) && shift && (m.alt || m.primary) && editable -> {
+                edit(if (event.key == Keys.Up) EditCommand.MoveLinesUp else EditCommand.MoveLinesDown)
+                return
+            }
             event.key == Keys.Up && !word -> doc.move(Motion.Up, shift)
             event.key == Keys.Down && !word -> doc.move(Motion.Down, shift)
             event.key == Keys.Home -> doc.move(if (word) Motion.DocumentStart else Motion.LineStart, shift)
@@ -1700,8 +1803,35 @@ class CodeView : View() {
             m.primary && event.key == "x" && !shift && editable -> event.window.clipboardText = doc.cut()
             m.primary && event.key == "v" && !shift && editable -> event.window.clipboardText?.let { doc.paste(it) }
             m.primary && event.key == "z" && !shift && editable -> doc.undo()
-            m.primary && (event.key == "y" || event.key == "z" && shift) && editable -> doc.redo()
+            m.primary && event.key == "z" && shift && editable -> doc.redo()
             m.alt && event.key == "j" && !shift -> doc.selectNextOccurrence()
+            m.primary && event.key == "d" && !shift && !m.alt -> {
+                edit(EditCommand.Duplicate)
+                return
+            }
+            m.primary && event.key == "y" && !shift && !m.alt -> {
+                edit(EditCommand.DeleteLines)
+                return
+            }
+            // Ctrl+/ comments lines, Ctrl+Shift+/ puts a block comment around the selection; a
+            // German keyboard has the slash on Shift+7, so Ctrl+Shift+7 comments lines there, as
+            // IntelliJ's support for national layouts does.
+            m.primary && !m.alt && (event.key == "/" || event.key == "7" && shift) -> {
+                edit(if (event.key == "/" && shift) EditCommand.BlockComment else EditCommand.LineComment)
+                return
+            }
+            m.primary && shift && event.key == "j" && !m.alt -> {
+                edit(EditCommand.JoinLines)
+                return
+            }
+            m.primary && shift && event.key == "u" && !m.alt -> {
+                edit(EditCommand.ToggleCase)
+                return
+            }
+            m.primary && event.key == "w" && !m.alt -> {
+                edit(if (shift) EditCommand.ShrinkSelection else EditCommand.ExtendSelection)
+                return
+            }
             m.primary && shift && event.key == "m" && !m.alt -> {
                 jumpToBracket()
                 return
@@ -1863,10 +1993,16 @@ class CodeView : View() {
     // pair, the composition's underline and the carets.
     private fun marksCanvas(marks: LineMarks, expanded: String, colors: CodeColors, hasFocus: Boolean, isPrimaryLine: Boolean): Canvas {
         val canvas = Canvas {
-            val layout = layout(expanded)
             val space = layout(" ").width
-            fun x(column: Int): Float =
-                if (column <= expanded.length) layout.caretX(column) else layout.width + (column - expanded.length) * space
+            // Guides alone sit in the leading spaces, which a monospace font makes columns of
+            // spaces wide; only the other marks need the line itself shaped.
+            val layout = if (marks.onlyGuides) null else layout(expanded)
+            fun x(column: Int): Float = when {
+                layout == null -> column * space
+                column <= expanded.length -> layout.caretX(column)
+                else -> layout.width + (column - expanded.length) * space
+            }
+            for (column in marks.guides) quad(Rect(x(column) + 1f, 0f, 1f, height), colors.indentGuide)
             fun span(columns: IntArray, color: Color, top: Float, bottom: Float) {
                 var i = 0
                 while (i < columns.size) {
@@ -1875,6 +2011,7 @@ class CodeView : View() {
                     i += 2
                 }
             }
+            span(marks.uses, colors.occurrence, 1f, height - 1f)
             span(marks.matches, colors.match, 1f, height - 1f)
             span(marks.selections, colors.selection, 0f, height)
             for (column in marks.brackets) span(intArrayOf(column, column + 1), colors.bracket, 2f, height - 2f)
@@ -2003,9 +2140,18 @@ internal class LineMarks(
     val matches: IntArray,
     /** Start column, end column and severity ordinal of each problem on the line. */
     val problems: IntArray = None,
+    /** Start and end columns of each appearance of the name at the caret. */
+    val uses: IntArray = None,
+    /** The columns of the indentation guides, in the line's leading spaces. */
+    val guides: IntArray = None,
 ) {
+    /** Whether only indentation guides are drawn, which needs no shaped line. */
+    val onlyGuides: Boolean
+        get() = selections.isEmpty() && carets.isEmpty() && composition.isEmpty() && brackets.isEmpty() && matches.isEmpty() &&
+            problems.isEmpty() && uses.isEmpty()
+
     val isEmpty: Boolean
-        get() = selections.isEmpty() && carets.isEmpty() && composition.isEmpty() && brackets.isEmpty() && matches.isEmpty() && problems.isEmpty()
+        get() = onlyGuides && guides.isEmpty()
 
     companion object {
         internal val None = IntArray(0)
@@ -2021,6 +2167,8 @@ internal class LineMarks(
             bracket: Pair<Int, Int>?,
             matches: List<IntRange>,
             problems: IntArray? = null,
+            uses: IntArray? = null,
+            guides: IntArray = None,
         ): LineMarks {
             fun column(offset: Int) = columnIn(content, offset - lineStart, tab)
             val endColumn = column(lineEnd)
@@ -2083,9 +2231,124 @@ internal class LineMarks(
                     i += 3
                 }
             }
-            return LineMarks(selected, carets, caretPrimary, composed, brackets, found, marked)
+            var used = None
+            if (uses != null) {
+                used = IntArray(uses.size)
+                for (i in uses.indices) used[i] = columnIn(content, uses[i], tab)
+            }
+            return LineMarks(selected, carets, caretPrimary, composed, brackets, found, marked, used, guides)
         }
     }
+}
+
+private fun isName(kind: TokenKind): Boolean =
+    kind == TokenKind.Identifier || kind == TokenKind.Type || kind == TokenKind.Function ||
+        kind == TokenKind.Property || kind == TokenKind.Parameter
+
+/**
+ * The name at [offset] on [line]: the identifier the caret is in, or the one it stands right
+ * after. Null in a string, a comment, a keyword or between words.
+ */
+internal fun nameAt(text: Rope, highlighter: Highlighter, offset: Int, line: Int): String? {
+    val tokens = Tokens()
+    val content = highlighter.tokens(line, tokens)
+    val at = offset - text.lineStart(line)
+    var before = -1
+    for (i in 0 until tokens.count) {
+        if (!isName(tokens.kind(i))) continue
+        if (tokens.start(i) <= at && at < tokens.end(i)) return content.substring(tokens.start(i), tokens.end(i))
+        if (tokens.end(i) == at) before = i
+    }
+    return if (before < 0) null else content.substring(tokens.start(before), tokens.end(before))
+}
+
+/**
+ * Where [name] appears as a name in [content], a line with its [tokens]: start and end index
+ * pairs, or null where it does not. Strings and comments do not count, as in IntelliJ.
+ */
+internal fun usesIn(content: String, tokens: Tokens, name: String): IntArray? {
+    var found: IntArray? = null
+    for (i in 0 until tokens.count) {
+        val start = tokens.start(i)
+        if (tokens.end(i) - start != name.length || !isName(tokens.kind(i))) continue
+        if (!content.regionMatches(start, name, 0, name.length)) continue
+        found = if (found == null) intArrayOf(start, start + name.length) else found + intArrayOf(start, start + name.length)
+    }
+    return found
+}
+
+// How far up and down a blank line looks for code to take its indentation from.
+private const val GUIDE_SCAN = 100
+
+/**
+ * The indentation of [line] in columns. A blank line takes the smaller indentation of the code
+ * around it, counting a closing bracket below as one level deeper, so the guides of a block go
+ * on through its blank lines and stop above the bracket that ends it.
+ */
+internal fun indentColumns(text: Rope, line: Int, content: String, tab: Int): Int {
+    val own = leadingColumns(content, tab)
+    if (own >= 0) return own
+    var above = 0
+    var l = line - 1
+    while (l >= 0 && l >= line - GUIDE_SCAN) {
+        val columns = leadingColumns(text, l, tab)
+        if (columns >= 0) { above = columns; break }
+        l--
+    }
+    var below = 0
+    l = line + 1
+    while (l < text.lineCount && l <= line + GUIDE_SCAN) {
+        val columns = leadingColumns(text, l, tab)
+        if (columns >= 0) {
+            val first = text[text.lineStart(l) + firstCodeIndex(text, l)]
+            below = if (first == '}' || first == ')' || first == ']') columns + tab else columns
+            break
+        }
+        l++
+    }
+    return min(above, below)
+}
+
+/** The columns at which guides are drawn for a line indented by [indent] columns. */
+internal fun guideColumns(indent: Int, step: Int): IntArray {
+    if (indent < step) return LineMarks.None
+    val guides = IntArray((indent - 1) / step + 1)
+    for (i in guides.indices) guides[i] = i * step
+    return guides
+}
+
+// The columns before the first character that is not a space or tab, or -1 on a blank line.
+private fun leadingColumns(content: String, tab: Int): Int {
+    var column = 0
+    for (c in content) {
+        column = when (c) {
+            ' ' -> column + 1
+            '\t' -> (column / tab + 1) * tab
+            else -> return column
+        }
+    }
+    return -1
+}
+
+private fun leadingColumns(text: Rope, line: Int, tab: Int): Int {
+    var column = 0
+    val start = text.lineStart(line)
+    val end = text.lineEnd(line)
+    for (i in start until end) {
+        column = when (text[i]) {
+            ' ' -> column + 1
+            '\t' -> (column / tab + 1) * tab
+            else -> return column
+        }
+    }
+    return -1
+}
+
+private fun firstCodeIndex(text: Rope, line: Int): Int {
+    val start = text.lineStart(line)
+    var i = start
+    while (text[i] == ' ' || text[i] == '\t') i++
+    return i - start
 }
 
 /** The column of the character at [index] of [line], with tabs taken to the next stop. */
