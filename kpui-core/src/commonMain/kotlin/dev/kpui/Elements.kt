@@ -12,10 +12,37 @@ import kotlin.math.min
 /**
  * A run of text. It inherits colour, size, weight and so on from its ancestors and wraps at the
  * width its parent gives it.
+ *
+ * Stretches of it can look their own way ([span]): `text("Read the guide").span(9, 14) { bold() }`,
+ * or built piece by piece, `text { append("Read "); span("the guide") { bold() } }`. It stays
+ * one text, shaped, wrapped and cut off as a whole.
  */
 @KpuiDsl
-class Text(val content: String) : Element(), Styled {
+class Text(content: String) : Element(), Styled {
+    /** What the text says: what it was made with and what [append] and [span] added. */
+    var content: String = content
+        private set
+
     override val style = Style()
+
+    // Stretches with a look of their own, in the order they were given, and what they come to
+    // with the style the text inherits: the runs a text system gets.
+    private var spans: ArrayList<TextSpan>? = null
+    private var runs: List<StyleRun> = emptyList()
+
+    // The spans that take clicks, each with an element that stands for it towards the window:
+    // never part of the layout and never painted, but registered as a hitbox wherever the
+    // span's characters are, so that clicks, the pointer's shape, Tab and a screen reader find
+    // it as they find a button. And the spans' boxes in the layout painted last, four numbers
+    // each, with where each span's boxes end.
+    private var linkSpans: ArrayList<TextSpan>? = null
+    internal var links: Array<Div>? = null
+        private set
+    // Per span that takes clicks, whether it is hovered or pressed where that changes its look.
+    private var linkStates: IntArray? = null
+    private var linkBoxes: FloatArray? = null
+    private var linkEnds: IntArray? = null
+    private var linkLayout: TextLayout? = null
     private var maxLines = Int.MAX_VALUE
     private var ellipsis = false
     private var oneLine = false
@@ -33,6 +60,38 @@ class Text(val content: String) : Element(), Styled {
 
     /** Sets what a screen reader reads this text as, e.g. [Role.Heading]. */
     fun role(role: Role): Text = apply { semanticRole = role }
+
+    /** Adds [text] to the end of what this text says, in the text's own look. For building a text. */
+    fun append(text: String): Text = apply { content += text }
+
+    /**
+     * Gives the characters from [start] up to [end] a look of their own: in [block], the
+     * styling functions for text (`bold()`, `italic()`, `textColor(…)`, `fontWeight(…)`,
+     * `fontFamily(…)`, `underline()`, `lineThrough()`) and `bg(…)` for a colour behind them.
+     * Everything else stays the text's: its size, line height and alignment, and it is still
+     * one text that wraps where a line is full, not where a span ends.
+     *
+     * Where spans overlap, a later one wins in what it sets.
+     *
+     * With [TextSpan.onClick] the stretch takes clicks, as a link in a sentence does.
+     */
+    fun span(start: Int, end: Int, block: TextSpan.() -> Unit): Text {
+        require(start in 0..end && end <= content.length) { "A span from $start to $end in a text of ${content.length} characters" }
+        if (end > start) {
+            val list = spans ?: ArrayList<TextSpan>().also { spans = it }
+            val span = TextSpan(start, end).apply(block)
+            list.add(span)
+            if (span.clickHandler != null) (linkSpans ?: ArrayList<TextSpan>().also { linkSpans = it }).add(span)
+        }
+        return this
+    }
+
+    /** Adds [text] to the end of this text with a look of its own, see [span]. */
+    fun span(text: String, block: TextSpan.() -> Unit): Text {
+        val start = content.length
+        content += text
+        return span(start, content.length, block)
+    }
 
     /** Font size. */
     fun size(value: Px): Text = apply { style.fontSize = value.value }
@@ -161,44 +220,229 @@ class Text(val content: String) : Element(), Styled {
     override fun buildLayout(cx: Window): LayoutNode {
         val from = cx.textStyle
         val kept = keptNode
+        val restyled = linkSpans != null && run {
+            layoutLinks(cx)
+            linkStatesChanged(cx)
+        }
         // Everything else the node depends on is fixed when the element is built.
-        if (kept != null && (from === inherited || from == inherited)) {
+        if (kept != null && !restyled && (from === inherited || from == inherited)) {
             inherited = from
             return kept
         }
         inherited = from
         val textStyle = from.refine(style)
         resolved = textStyle
+        val runs = resolveRuns(textStyle)
+        this.runs = runs
         natural = null
         painted = null
         return LayoutNode(style, measure = { knownWidth, _, availableWidth, _ ->
             val layout = when {
-                oneLine -> cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, 1, ellipsis).also { natural = it }
-                knownWidth != null -> cx.text.layout(content, textStyle, knownWidth, maxLines, ellipsis)
+                oneLine -> cx.text.layout(content, textStyle, runs, Float.POSITIVE_INFINITY, 1, ellipsis).also { natural = it }
+                knownWidth != null -> cx.text.layout(content, textStyle, runs, knownWidth, maxLines, ellipsis)
                 // With its ellipsis: where a hard break cuts the text off, the ellipsis takes room
                 // at any width, and painting needs that room to show every letter before it.
                 availableWidth.isInfinite() ->
-                    cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, ellipsis).also { natural = it }
+                    cx.text.layout(content, textStyle, runs, Float.POSITIVE_INFINITY, maxLines, ellipsis).also { natural = it }
                 else -> {
-                    val single = cx.text.layout(content, textStyle, Float.POSITIVE_INFINITY, maxLines, ellipsis)
+                    val single = cx.text.layout(content, textStyle, runs, Float.POSITIVE_INFINITY, maxLines, ellipsis)
                     natural = single
                     val floor = if (ellipsis) 0f else single.minIntrinsicWidth
                     if (max(single.maxIntrinsicWidth, single.width) <= availableWidth) single
-                    else cx.text.layout(content, textStyle, max(availableWidth, ceil(floor)), maxLines, ellipsis)
+                    else cx.text.layout(content, textStyle, runs, max(availableWidth, ceil(floor)), maxLines, ellipsis)
                 }
             }
             Size(knownWidth ?: if (oneLine) layout.width else ceil(layout.width), layout.height)
         }).apply {
+            // A paragraph from the right is the mirror image of its box: padding and border too.
+            rtl = textStyle.direction == TextDirection.Rtl
             // At the width painting lays it out at, so the layout comes from the cache.
             baseline = BaselineFunction { width, _ ->
-                cx.text.layout(content, textStyle, if (oneLine) Float.POSITIVE_INFINITY else width, maxLines, ellipsis).firstBaseline
+                cx.text.layout(content, textStyle, runs, if (oneLine) Float.POSITIVE_INFINITY else width, maxLines, ellipsis).firstBaseline
+            }
+        }
+    }
+
+    /**
+     * Makes the elements of the spans that take clicks, once, and gives each its id and its
+     * look for this frame, as a `div` among the text's siblings would get them: the window reads
+     * both from the element of a hitbox.
+     */
+    private fun layoutLinks(cx: Window) {
+        val spans = linkSpans!!
+        var links = links
+        if (links == null || links.size != spans.size) {
+            val text = content
+            val index = indexInParent
+            links = Array(spans.size) { n ->
+                val span = spans[n]
+                val link = Div()
+                link.id(span.key ?: LinkKey(index, n))
+                link.onClick(span.clickHandler!!)
+                link.focusable()
+                link.cursorPointer()
+                link.label(text.substring(span.start, span.end).trim())
+                // The window has what it hovers or presses laid out again only where a look
+                // depends on it; the element itself paints nothing, the text takes the look.
+                span.hoverStyle?.let { link.hover {} }
+                span.activeStyle?.let { link.active {} }
+                link
+            }
+            this.links = links
+            linkLayout = null
+        }
+        for (link in links) link.layout(cx)
+    }
+
+    /**
+     * Whether the spans that look different when hovered or pressed are so now, and keeps it
+     * in [linkStates]; true when that changed since the last layout.
+     */
+    private fun linkStatesChanged(cx: Window): Boolean {
+        val links = links ?: return false
+        val spans = linkSpans!!
+        var states = linkStates
+        var changed = false
+        if (states == null || states.size != links.size) {
+            states = IntArray(links.size)
+            linkStates = states
+        }
+        for (n in links.indices) {
+            val span = spans[n]
+            if (span.hoverStyle == null && span.activeStyle == null) continue
+            val id = links[n].idOrNull ?: continue
+            var state = 0
+            if (span.hoverStyle != null && cx.isHovered(id)) state = state or TextSpan.HOVERED
+            if (span.activeStyle != null && cx.isActive(id)) state = state or TextSpan.PRESSED
+            if (state != states[n]) {
+                states[n] = state
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /**
+     * Registers the hitboxes of the spans that take clicks, one for each line a span is on,
+     * and draws the focus ring of the one the keyboard is on. ([x], [y]) is where [layout]
+     * starts, in layout coordinates.
+     */
+    private fun paintLinks(links: Array<Div>, layout: TextLayout, x: Float, y: Float, cx: Window) {
+        val spans = linkSpans!!
+        if (linkBoxes == null || linkEnds?.size != links.size || linkLayout !== layout) {
+            val made = IntArray(links.size)
+            var all = FloatArray(links.size * 4)
+            var count = 0
+            for (n in links.indices) {
+                val start = spans[n].start
+                val end = spans[n].end
+                // Line by line, so that the spaces a wrapped line ends with, which hang over
+                // its edge, are not part of the stretch that ends the line.
+                for (line in layout.lineAt(Caret(start))..layout.lineAt(Caret(end, upstream = true))) {
+                    val from = max(start, layout.lineStart(line))
+                    val to = min(end, layout.lineEnd(line))
+                    if (to <= from) continue
+                    val own = layout.selectionBoxes(from, to)
+                    if (count + own.size > all.size) all = all.copyOf(max(count + own.size, all.size * 2))
+                    own.copyInto(all, count)
+                    // A layout that knows only carets answers with a box as tall as itself.
+                    val lineTop = layout.lineTop(line)
+                    val lineBottom = lineTop + layout.lineHeight(line)
+                    for (box in count until count + own.size step 4) {
+                        val top = max(all[box + 1], lineTop)
+                        all[box + 3] = min(all[box + 1] + all[box + 3], lineBottom) - top
+                        all[box + 1] = top
+                    }
+                    count += own.size
+                }
+                made[n] = count
+            }
+            linkBoxes = all
+            linkEnds = made
+            linkLayout = layout
+        }
+        val boxes = linkBoxes!!
+        val ends = linkEnds!!
+        var at = 0
+        for (n in links.indices) {
+            val link = links[n]
+            val id = link.idOrNull
+            if (id == null) {
+                at = ends[n]
+                continue
+            }
+            val focused = cx.isFocusVisible(id)
+            while (at < ends[n]) {
+                val bounds = cx.transformedBounds(x + boxes[at], y + boxes[at + 1], boxes[at + 2], boxes[at + 3])
+                cx.pushHitbox(id, bounds, link)
+                cx.popHitbox()
+                if (focused) {
+                    val color = spanStyle(spans[n]).textColor ?: resolved.color
+                    cx.scene.quad(bounds.inset(-FOCUS_RING), Corners.all(FOCUS_RING + 1f), null, Edges.all(FOCUS_RING), color)
+                }
+                at += 4
             }
         }
     }
 
     override fun keepText(cache: TextLayoutCache) {
-        natural?.let { cache.remember(content, resolved, Float.POSITIVE_INFINITY, maxLines, ellipsis, it) }
-        painted?.let { cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it) }
+        val runs = runs.takeIf { it.isNotEmpty() }
+        natural?.let { cache.remember(content, resolved, Float.POSITIVE_INFINITY, maxLines, ellipsis, it, runs) }
+        painted?.let { cache.remember(content, resolved, paintedWidth, maxLines, ellipsis, it, runs) }
+    }
+
+    /** The stretches of [content] with the look [spans] give them on top of [base]. */
+    private fun resolveRuns(base: TextStyle): List<StyleRun> {
+        val spans = spans ?: return emptyList()
+        // Where a span starts or ends the look can change.
+        val cuts = IntArray(spans.size * 2 + 1)
+        var count = 0
+        for (span in spans) {
+            cuts[count++] = span.start
+            cuts[count++] = span.end
+        }
+        cuts[count++] = content.length
+        cuts.sort(0, count)
+        val result = ArrayList<StyleRun>(count)
+        var from = 0
+        for (c in 0 until count) {
+            val to = cuts[c]
+            if (to <= from) continue
+            var look = base
+            var background: Fill? = null
+            for (span in spans) {
+                if (span.start > from || span.end < to) continue
+                val own = spanStyle(span)
+                look = look.refine(own)
+                own.background?.let { background = it }
+            }
+            // Of a span's style only what a stretch can have of its own.
+            if (look !== base) {
+                look = look.copy(
+                    fontSize = base.fontSize, lineHeight = base.lineHeight, align = base.align, shadow = base.shadow,
+                    direction = base.direction,
+                )
+                if (look == base) look = base
+            }
+            val last = result.lastOrNull()
+            if (last != null && last.style == look && last.background == background) {
+                result[result.size - 1] = StyleRun(to, look, background)
+            } else {
+                result.add(StyleRun(to, look, background))
+            }
+            from = to
+        }
+        // One stretch in the text's own look: nothing a text system has to know.
+        if (result.size == 1 && result[0].style === base && result[0].background == null) return emptyList()
+        return result
+    }
+
+    /** [span]'s look now: its own, or the one it has while hovered or pressed. */
+    private fun spanStyle(span: TextSpan): Style {
+        if (span.hoverStyle == null && span.activeStyle == null) return span.style
+        val states = linkStates ?: return span.style
+        val n = linkSpans!!.indexOf(span)
+        return if (n < 0 || n >= states.size) span.style else span.styleIn(states[n])
     }
 
     override val kind: String get() = "text"
@@ -206,6 +450,14 @@ class Text(val content: String) : Element(), Styled {
     override fun describe(into: MutableList<String>) {
         into.add("content=\"$content\"")
         into.add("style=$style")
+        spans?.forEach {
+            into.add(
+                "span=${it.start}..${it.end} ${it.style}" + (if (it.clickHandler != null) " onClick" else "") +
+                    (it.key?.let { key -> " #$key" } ?: "") +
+                    (it.hoverStyle?.let { block -> " hover=" + StyleScope(Style()).apply(block).style } ?: "") +
+                    (it.activeStyle?.let { block -> " active=" + StyleScope(Style()).apply(block).style } ?: ""),
+            )
+        }
         if (maxLines != Int.MAX_VALUE) into.add("maxLines=$maxLines")
         if (ellipsis) into.add("ellipsis")
         if (oneLine) into.add("singleLine")
@@ -223,14 +475,17 @@ class Text(val content: String) : Element(), Styled {
         // a page of text paints thousands of these in every frame it scrolls.
         val padding = style.padding
         val border = style.borderWidths
-        val left = padding.left + border.left
+        // From the right, what the style says of the left is the right side.
+        val start = padding.left + border.left
+        val end = padding.right + border.right
+        val left = if (node.rtl) end else start
         val top = padding.top + border.top
         // Lay out at the width layout decided on, not at the pixel-snapped one: snapping can
         // shave off a fraction of a pixel, which would be enough to wrap the last character.
-        val width = if (oneLine) Float.POSITIVE_INFINITY else (node.width - (left + (padding.right + border.right))).coerceAtLeast(0f)
+        val width = if (oneLine) Float.POSITIVE_INFINITY else (node.width - (start + end)).coerceAtLeast(0f)
         var layout = painted
         if (layout == null || width != paintedWidth) {
-            layout = cx.text.layout(content, resolved, width, maxLines, ellipsis)
+            layout = cx.text.layout(content, resolved, runs, width, maxLines, ellipsis)
             painted = layout
             paintedWidth = width
         }
@@ -265,6 +520,79 @@ class Text(val content: String) : Element(), Styled {
             }
         }
         if (cx.inspector != null) cx.inspectBox(null, boundsAt(origin, cx), "text \"${content.take(24)}\"")
+        val links = links
+        if (links != null) paintLinks(links, layout, x + left, y + top, cx)
+    }
+
+    private companion object {
+        /** How wide the ring around a span the keyboard is on is drawn. */
+        const val FOCUS_RING = 1.5f
+    }
+}
+
+/** The key of the element that stands for a span that takes clicks, among its text's siblings. */
+private data class LinkKey(val text: Int, val span: Int)
+
+/**
+ * A stretch of a [Text] with a look of its own, from [start] up to [end]: what [Text.span]
+ * hands to its block. It takes the styling functions every [Styled] takes; a text uses what
+ * they say about the text (colour, weight, family, slant, underline, strikethrough) and the
+ * background.
+ */
+@KpuiDsl
+class TextSpan internal constructor(val start: Int, val end: Int) : Styled {
+    override val style = Style()
+
+    internal var clickHandler: ((ClickEvent) -> Unit)? = null
+    internal var key: Any? = null
+    internal var hoverStyle: (StyleScope.() -> Unit)? = null
+    internal var activeStyle: (StyleScope.() -> Unit)? = null
+
+    /**
+     * Makes the stretch take clicks, as a link in a sentence: [handler] runs on a click or tap
+     * anywhere on its characters, on every line it is on, and on Enter or Space when the
+     * keyboard is on it, which Tab moves there. The pointer shows a hand over it, and a screen
+     * reader finds it as a button named by its characters. How it looks stays what the span
+     * says: give it a colour or an underline.
+     */
+    fun onClick(handler: (ClickEvent) -> Unit): TextSpan = apply { clickHandler = handler }
+
+    /**
+     * Names the stretch as `id(key)` names an element, for one that takes clicks ([onClick]):
+     * a test finds it with `window.click(key)`, and the focus stays on it when the texts
+     * around it change places. Unique among the elements beside the text.
+     */
+    fun id(key: Any): TextSpan = apply { this.key = key }
+
+    /**
+     * How the stretch looks while the pointer is over it, on top of its own look, as
+     * `Div.hover` is for an element: `hover { bg(…) }`, `hover { textColor(…) }`. Only a
+     * stretch that takes clicks ([onClick]) knows where the pointer is; the whole stretch
+     * changes, on every line it is on. Of the block, what a stretch can have of its own counts
+     * (see [Text.span]); a weight or a family that changes the width wraps the text anew.
+     * Repeated calls add up.
+     */
+    fun hover(block: StyleScope.() -> Unit): TextSpan = apply { hoverStyle = chained(hoverStyle, block) }
+
+    /** How the stretch looks while it is pressed, on top of [hover]'s look; see there. */
+    fun active(block: StyleScope.() -> Unit): TextSpan = apply { activeStyle = chained(activeStyle, block) }
+
+    /** The look of the stretch while it is hovered ([HOVERED]) or pressed ([PRESSED]) as [state] says. */
+    internal fun styleIn(state: Int): Style {
+        if (state == 0) return style
+        val look = style.copy()
+        val scope = StyleScope(look)
+        if (state and HOVERED != 0) hoverStyle?.invoke(scope)
+        if (state and PRESSED != 0) activeStyle?.invoke(scope)
+        return look
+    }
+
+    internal companion object {
+        const val HOVERED = 1
+        const val PRESSED = 2
+
+        private fun chained(first: (StyleScope.() -> Unit)?, second: StyleScope.() -> Unit): StyleScope.() -> Unit =
+            if (first == null) second else { { first(this); second(this) } }
     }
 }
 
@@ -415,6 +743,22 @@ class PaintScope internal constructor(
     private val place: Int = 0,
 ) {
     private var scenes3d = 0
+
+    /**
+     * The time of the frame being painted, in nanoseconds of a monotonic clock (a headless
+     * window's virtual one in tests): what a drawing that moves by itself computes its phase
+     * from, together with [nextFrame].
+     */
+    val frameTimeNanos: Long get() = cx.frameTimeNanos
+
+    /**
+     * Has the canvas painted again in the next frame, for a drawing that moves by itself (a
+     * spinner, a live chart). Call it in every frame that should be followed by another; a
+     * canvas that stops calling it, or is no longer painted, costs nothing more.
+     */
+    fun nextFrame() {
+        cx.requestAnimationFrame()
+    }
 
     fun quad(
         bounds: Rect,
@@ -636,6 +980,15 @@ fun text(content: String, block: Text.() -> Unit = {}): Text = Text(content).app
 
 /** Adds a [Text] to this element. */
 fun ParentElement.text(content: String, block: Text.() -> Unit = {}): Text = add(Text(content).apply(block))
+
+/**
+ * Creates a standalone [Text] that [block] builds piece by piece:
+ * `text { append("Read "); span("the guide") { bold() } }`.
+ */
+fun text(block: Text.() -> Unit): Text = Text("").apply(block)
+
+/** Adds a [Text] that [block] builds piece by piece, see [Text.span]. */
+fun ParentElement.text(block: Text.() -> Unit): Text = add(Text("").apply(block))
 
 /** Creates a standalone [Img]. */
 fun img(image: Image, block: Img.() -> Unit = {}): Img = Img(image).apply(block)

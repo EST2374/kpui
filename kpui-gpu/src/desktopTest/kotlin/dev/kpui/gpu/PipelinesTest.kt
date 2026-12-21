@@ -109,25 +109,25 @@ class PipelinesTest {
         javax.imageio.ImageIO.write(image, "png", File(dir, "$name.png"))
     }
 
-    private fun check(name: String, width: Int, height: Int, build: Scene.() -> Unit): GpuFrame {
+    private fun check(name: String, width: Int, height: Int, mean: Double = MEAN, build: Scene.() -> Unit): GpuFrame {
         val frame = GpuFrame()
         for (scale in listOf(1f, 1.5f, 2f)) {
             val scene = Scene().apply(build)
             val w = ceil(width * scale).toInt()
             val h = ceil(height * scale).toInt()
-            assertSame(scene, w, h, scale, "$name at $scale", frame)
+            assertSame(scene, w, h, scale, "$name at $scale", frame, mean = mean)
         }
         return frame
     }
 
-    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame, worst: Int = WORST) {
+    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame, worst: Int = WORST, mean: Double = MEAN) {
         val expected = skia(scene, w, h, scale)
         val actual = gpu(scene, w, h, scale, frame)
         val difference = compare(expected, actual)
         println("PIPELINE $name: $difference, ${frame.drawCalls} draw calls")
         save("$name-skia".replace(' ', '-'), expected, w, h)
         save("$name-gpu".replace(' ', '-'), actual, w, h)
-        assertTrue(difference.mean <= MEAN, "$name: $difference")
+        assertTrue(difference.mean <= mean, "$name: $difference")
         assertTrue(difference.over <= difference.total * SHARE, "$name: $difference")
         assertTrue(difference.worst <= worst, "$name: $difference")
     }
@@ -216,12 +216,34 @@ class PipelinesTest {
 
     @Test
     fun layers() {
-        val frame = check("layers", 320, 120, layerScene)
+        val frame = check("layers", 320, 120, build = layerScene)
         // The first layer is no layer any more; the other two are, as they overlap within.
         val kinds = (0 until frame.commandCount).map { frame.kind(it) }
         assertEquals(2, kinds.count { it == GpuFrame.BEGIN_LAYER })
         assertEquals(2, kinds.count { it == GpuFrame.END_LAYER })
         assertEquals(0.5f, frame.quads.data[QuadInstance.STOP_COLORS + 3])
+    }
+
+    @Test
+    fun grownLayers() {
+        // A menu half way into place: scaled around the edge facing its anchor, half faded. The
+        // GPU path scales the layer's picture, Skia draws it scaled, so every edge differs a
+        // little (a quarter more on average than elsewhere; nowhere more than half of WORST).
+        val frame = check("grown-layers", 320, 160, mean = 0.4) {
+            quad(Rect(0f, 0f, 320f, 160f), Corners.Zero, rgb(0xF0F1F3))
+            pushLayer(0.7f, 0.96f, 80f, 10f)
+            quad(Rect(20f, 10f, 120f, 120f), Corners.all(8f), rgb(0xFFFFFF), Edges.all(1f), rgb(0xD5D8DE))
+            quad(Rect(28f, 18f, 104f, 28f), Corners.all(4f), rgb(0x2F6FEB))
+            quad(Rect(28f, 54f, 104f, 28f), Corners.all(4f), rgb(0xDDE0E5))
+            popLayer()
+            // Half its size, around its middle.
+            pushLayer(1f, 0.5f, 240f, 80f)
+            quad(Rect(180f, 20f, 120f, 120f), Corners.Zero, rgb(0x0F9D6E))
+            quad(Rect(200f, 40f, 80f, 80f), Corners.all(40f), rgb(0x7C3AED))
+            popLayer()
+        }
+        val kinds = (0 until frame.commandCount).map { frame.kind(it) }
+        assertEquals(2, kinds.count { it == GpuFrame.BEGIN_LAYER })
     }
 
     private val layerScene: Scene.() -> Unit = {
@@ -340,8 +362,27 @@ class PipelinesTest {
         }
     }
 
-    /** What [triangles] draws. */
-    private class ThreeDView : dev.kpui.View() {
+    /**
+     * Shadows cast (K16): the same scene with the cube and the lathe throwing their outlines
+     * on the floor, opaque in a layer that is not, which the GPU draws into a texture of its own.
+     */
+    @Test
+    fun castShadows() {
+        for (scale in listOf(1f, 2f)) {
+            val host = HeadlessWindow(320, 200, scale = scale) { ThreeDView(cast = true) }
+            try {
+                host.renderPng()
+                val frame = GpuFrame()
+                assertSame(host.window.scene, ceil(320 * scale).toInt(), ceil(200 * scale).toInt(), scale, "cast shadows at $scale", frame, worst = 255)
+                assertTrue(frame.triangles.count > 100, "${frame.triangles.count} triangles")
+            } finally {
+                host.dispose()
+            }
+        }
+    }
+
+    /** What [triangles] draws, and with [cast], [castShadows]. */
+    private class ThreeDView(private val cast: Boolean = false) : dev.kpui.View() {
         override fun render(): dev.kpui.Element = dev.kpui.div {
             canvas({ size(320.px, 200.px) }) {
                 quad(Rect(0f, 0f, width, height), dev.kpui.linearGradient(90f, rgb(0x9CC7F0), rgb(0xE8F1FA)))
@@ -354,10 +395,10 @@ class PipelinesTest {
                 )
                 scene3d(camera, lighting) {
                     ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))
-                    softShadow(-0.6f, 0f, 0.9f)
-                    mesh(CUBE, dev.kpui.Transform3D().translate(-0.6f, 0f, 0f).rotateY(30f))
-                    softShadow(1.1f, 0.3f, 0.6f)
-                    mesh(VASE, dev.kpui.Transform3D().translate(1.1f, 0f, 0.3f))
+                    if (!cast) softShadow(-0.6f, 0f, 0.9f)
+                    mesh(CUBE, dev.kpui.Transform3D().translate(-0.6f, 0f, 0f).rotateY(30f), castsShadow = cast)
+                    if (!cast) softShadow(1.1f, 0.3f, 0.6f)
+                    mesh(VASE, dev.kpui.Transform3D().translate(1.1f, 0f, 0.3f), castsShadow = cast)
                 }
             }
         }
@@ -390,14 +431,20 @@ class PipelinesTest {
             host.renderPng()
             val scene = host.window.scene
             val frame = GpuFrame()
-            assertSame(scene, width * 2, height * 2, 2f, name, frame)
+            // The 3D card's triangles are in view since the gallery balances its columns, and
+            // their edges are not anti-aliased in either renderer (see [triangles]): a pixel on
+            // an edge may differ fully, so only the mean and the share of differing pixels hold.
+            assertSame(scene, width * 2, height * 2, 2f, name, frame, worst = 255)
             // Everything the gallery draws, its icons included.
             assertEquals(0, frame.skipped)
             println("PIPELINE $name: ${scene.size} operations, ${frame.drawCalls} draw calls")
             // Icons are masks on pages of their own (see GlyphAtlas.mask), so where an icon sits
             // in a button next to its label, the two take a draw call each. The theme card's
             // part in the other theme (D3) is one more: its boxes come after text above them.
-            assertTrue(frame.drawCalls <= 29, "$name: ${frame.drawCalls} draw calls")
+            // The design pass (DR7) added a few more of those: the segmented theme switch, the
+            // rings of the accent swatches and the progress row, and the balanced columns
+            // bring the 3D card into the first screen (25 draw calls before, 32 after).
+            assertTrue(frame.drawCalls <= 32, "$name: ${frame.drawCalls} draw calls")
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System

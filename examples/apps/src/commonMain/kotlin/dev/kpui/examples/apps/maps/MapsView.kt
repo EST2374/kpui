@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
 import kotlin.math.log2
@@ -291,7 +292,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         val shown = paneled ?: return
         div {
             id("search-panel"); absolute(); left(12.px); right(12.px); top(68.px); col()
-            maxH(60.percent); rounded(16.px); bg(palette.surface); shadowLg(); overflowHidden()
+            maxH(60.percent); drop(16f); bg(palette.surface); shadowLg(); overflowHidden()
             animate(if (open) 1f else 0f, if (open) PANEL_IN else PANEL_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((t - 1f) * 6f).px) }
             when {
                 shown.searching -> text("Searching...") { p(16.px); size(14.px); color(palette.textMuted) }
@@ -349,7 +350,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         val palette = theme.palette
         col(); gap(10.px); itemsEnd()
         div {
-            col(); rounded(14.px); bg(palette.surface); shadowMd(); overflowHidden()
+            col(); drop(14f); bg(palette.surface); shadowMd(); overflowHidden()
             mapButton("zoom-in", AppIcons.Plus, "Zoom in") { model.zoomStep(1) }
             div { h(1.px); bg(palette.border) }
             mapButton("zoom-out", MapsIcons.Minus, "Zoom out") { model.zoomStep(-1) }
@@ -357,7 +358,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         if (model.canLocate) {
             val refused = model.location == PermissionState.DeniedForGood
             div {
-                rounded(14.px); bg(palette.surface); shadowMd(); overflowHidden()
+                drop(14f); bg(palette.surface); shadowMd(); overflowHidden()
                 mapButton(
                     "locate", MapsIcons.Locate,
                     if (refused) "Allow the location in the settings" else "Show my place",
@@ -506,7 +507,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private fun Div.section(title: String, detail: String, content: Div.() -> Unit) = div {
         val palette = theme.palette
-        col(); gap(8.px); p(16.px); rounded(16.px); bg(palette.surface)
+        col(); gap(8.px); p(16.px); drop(16f); bg(palette.surface)
         text(title) { size(16.px); weight(FontWeight.Medium) }
         text(detail) { size(13.px); color(palette.textMuted) }
         content()
