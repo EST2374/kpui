@@ -67,4 +67,6 @@ enum class EditCommand(
 
     /** Shift+F2: the caret goes to the problem before. */
     PreviousProblem(readsOnly = true),
+    /** Ctrl+P: the signatures of the call around the caret, its parameter there in bold. */
+    ParameterInfo(readsOnly = true),
 }

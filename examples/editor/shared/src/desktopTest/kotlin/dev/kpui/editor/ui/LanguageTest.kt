@@ -64,6 +64,29 @@ class LanguageTest {
                     mapOf("uri" to app, "range" to FakeLanguageServer.range(1, 12, to = 17)),
                     mapOf("uri" to util, "range" to FakeLanguageServer.range(0, 4, to = 9)),
                 )
+                // The call the position is in: after an unclosed `(` on its line, its argument counted by commas.
+                "textDocument/signatureHelp" -> {
+                    val line = server.texts[app]!!.lines()[params["position"]["line"].asInt()!!]
+                    val before = line.substring(0, params["position"]["character"].asInt()!!)
+                    var depth = 0
+                    var open = -1
+                    for (i in before.indices.reversed()) {
+                        if (before[i] == ')') depth++
+                        if (before[i] == '(') if (depth == 0) { open = i; break } else depth--
+                    }
+                    if (open < 0) null else mapOf(
+                        "activeSignature" to 0,
+                        "activeParameter" to before.substring(open).count { it == ',' },
+                        "signatures" to listOf(
+                            mapOf(
+                                "label" to "fun pair(a: Int, b: Int): Int",
+                                "documentation" to mapOf("kind" to "markdown", "value" to "Adds two numbers."),
+                                "parameters" to listOf(mapOf("label" to "a: Int"), mapOf("label" to "b: Int")),
+                            ),
+                            mapOf("label" to "fun pair(a: String): String", "parameters" to listOf(mapOf("label" to listOf(9, 18)))),
+                        ),
+                    )
+                }
                 "textDocument/codeAction" -> listOf(
                     mapOf("title" to "Explain the problem", "command" to "explain"),
                     mapOf("title" to "Replace with 0", "kind" to "quickfix", "isPreferred" to true, "edit" to mapOf("changes" to mapOf(
@@ -451,6 +474,48 @@ class LanguageTest {
     }
 
     @Test
+    fun parameterInfoOpensInACallAndFollowsTheArguments() {
+        val ide = ide()
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        typeOnNewLine(window, "pair")
+        window.window.keyDown(Keys.Escape)
+        window.window.textInput("(")
+        settle(window, 150)
+        assertTrue(code.parameterInfoOpen, "( opens it")
+        assertEquals(listOf("fun pair(a: Int, b: Int): Int", "fun pair(a: String): String"), code.parameterSignatures())
+        assertEquals("a: Int", code.activeParameter)
+        assertTrue(window.shows("Adds two numbers."))
+        window.window.textInput("1")
+        window.window.textInput(",")
+        settle(window, 150)
+        assertEquals("b: Int", code.activeParameter, "a comma moves on to the next parameter")
+        // Back over the comma, and out of the call: it closes.
+        window.window.keyDown(Keys.Left)
+        window.window.keyDown(Keys.Left)
+        settle(window, 150)
+        assertEquals("a: Int", code.activeParameter)
+        window.window.keyDown(Keys.Home)
+        settle(window, 150)
+        assertFalse(code.parameterInfoOpen)
+        // Ctrl+P asks; Escape closes.
+        window.window.keyDown(Keys.End)
+        window.window.keyDown(Keys.Left)
+        window.window.keyDown("p", Modifiers(control = true))
+        settle(window, 150)
+        assertTrue(code.parameterInfoOpen)
+        window.window.keyDown(Keys.Escape)
+        settle(window)
+        assertFalse(code.parameterInfoOpen)
+        // Outside a call Ctrl+P says so.
+        window.window.keyDown(Keys.Home)
+        window.window.keyDown("p", Modifiers(control = true))
+        settle(window, 150)
+        assertFalse(code.parameterInfoOpen)
+        assertTrue(window.shows("No parameter info"))
+    }
+
+    @Test
     fun altEnterListsWhatTheServerOffersAndMakesTheChosenOne() {
         val ide = ide()
         val window = open(ide)
@@ -732,6 +797,18 @@ class LanguageTest {
             window.window.keyDown(Keys.Enter, Modifiers(alt = true))
             settle(window, 150)
             window.screenshot(File(out, "ide-code-actions.png"))
+            window.window.keyDown(Keys.Escape)
+            val println = window.pointIn("println", 0)
+            window.window.click(println.x, println.y)
+            window.window.keyDown(Keys.End)
+            window.window.keyDown(Keys.Enter)
+            window.window.textInput("pair")
+            window.window.keyDown(Keys.Escape)
+            window.window.textInput("(")
+            window.window.textInput("1")
+            window.window.textInput(",")
+            settle(window, 150)
+            window.screenshot(File(out, "ide-parameter-info.png"))
             window.dispose()
             host = null
         }

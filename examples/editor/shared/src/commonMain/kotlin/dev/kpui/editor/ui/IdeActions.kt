@@ -152,6 +152,7 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.SplitLine -> "Split line"
             EditCommand.NextProblem -> "Next problem"
             EditCommand.PreviousProblem -> "Previous problem"
+            EditCommand.ParameterInfo -> "Parameter info"
         }
 }
 
@@ -224,6 +225,7 @@ object IdeKeys {
             bind("primary-enter", EditAction(EditCommand.SplitLine))
             bind("f2", EditAction(EditCommand.NextProblem))
             bind("shift-f2", EditAction(EditCommand.PreviousProblem))
+            bind("primary-p", EditAction(EditCommand.ParameterInfo))
         }
     }
 }
