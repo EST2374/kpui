@@ -2112,6 +2112,7 @@ public final class dev/kpui/SettingsStore {
 	public final fun int (Ljava/lang/String;)Ljava/lang/Integer;
 	public final fun lines (Ljava/lang/String;)Ljava/util/List;
 	public final fun long (Ljava/lang/String;)Ljava/lang/Long;
+	public final fun observe (Ljava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Subscription;
 	public final fun remove (Ljava/lang/String;)V
 	public final fun set (Ljava/lang/String;D)V
 	public final fun set (Ljava/lang/String;F)V
