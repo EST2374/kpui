@@ -20,6 +20,7 @@ import dev.kpui.editor.model.ProjectSearchResult
 import dev.kpui.editor.model.ProjectTree
 import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.lsp.Diagnostic
@@ -163,6 +164,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // takes the focus each time.
     private var findAsked by state(0)
     private var findJob: Job? = null
+
+    /** Whether the Find tool window replaces too (Ctrl+Shift+R). */
+    var replacing: Boolean by state(false)
+        private set
+
+    /** What Replace in Files puts in place of each match. */
+    var replaceWith: String by state("")
+
+    // What the last Replace All did, shown until the next search.
+    private var replaced: String? by state(null)
 
     private var problemsChanged by state(0)
     private var bottomSelected: Any? by state(null)
@@ -598,7 +609,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      * Opens Find in Files in the tool window under the editors, as Ctrl+Shift+F does, looking
      * for the selection in front, or the word at the caret, or what it looked for last.
      */
-    fun openFindInFiles() {
+    fun openFindInFiles() = openFindTool(replace = false)
+
+    /** Opens Find in Files with a field for what replaces each match, as Ctrl+Shift+R does. */
+    fun openReplaceInFiles() = openFindTool(replace = true)
+
+    private fun openFindTool(replace: Boolean) {
+        replacing = replace
+        replaced = null
         val code = activeEditor?.code
         if (code != null && !activeEditor!!.loading) {
             val doc = code.document
@@ -615,6 +633,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** Looks for [query] in every file of the project, open files as they are in their editors. */
     fun findInFiles(query: SearchQuery) {
         findQuery = query
+        replaced = null
         findJob?.cancel()
         if (query.text.isEmpty()) {
             findResult = null
@@ -645,6 +664,51 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             findResult = result
             finding = false
+        }
+    }
+
+    /**
+     * Replaces every match of [findQuery] in the project with [replaceWith]: in an open file
+     * in its editor, as one step that undo takes back, and in any other file on disk, as
+     * IntelliJ does. Looks again afterwards, so the list shows what is left.
+     */
+    fun replaceAllInFiles() {
+        val query = findQuery
+        val replacement = replaceWith
+        if (query.pattern == null) return
+        findJob?.cancel()
+        finding = true
+        findJob = launch {
+            val files = index.files
+            // Every match, not only the ones the list shows.
+            val open = HashMap<String, Rope>()
+            for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+            val result = withContext(Dispatchers.Default) {
+                ProjectSearch.search(files, query, { path -> open[path] ?: Rope.of(fs.read(path)) }, limit = Int.MAX_VALUE)
+            }
+            var matches = 0
+            var changed = 0
+            for (file in result.files) {
+                val editor = editors[file.file.path]?.takeIf { !it.loading && it.path == file.file.path }
+                val count = if (editor != null) {
+                    Search.replaceAll(editor.code.document, query, replacement).also { editor.code.refresh() }
+                } else {
+                    try {
+                        val (text, count) = ProjectSearch.replaceIn(fs.read(file.file.path), query, replacement)
+                        if (count > 0) fs.write(file.file.path, text)
+                        count
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        problem = "Could not replace in ${file.file.relative}: ${failure.message}"
+                        0
+                    }
+                }
+                matches += count
+                if (count > 0) changed++
+            }
+            findInFiles(query)
+            replaced = "Replaced ${count(matches, "match")} in ${count(changed, "file")}"
         }
     }
 
@@ -805,6 +869,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 onAction<ToggleProblems> { bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<FindInFilesAction> { openFindInFiles() }
+                onAction<ReplaceInFilesAction> { openReplaceInFiles() }
             }
         }
     }
@@ -1225,6 +1290,22 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             findToggle(this, "W", "Words", query.wholeWord) { findInFiles(findQuery.copy(wholeWord = !findQuery.wholeWord)) }
             if (query.text.isNotEmpty() && query.pattern == null) text("Not a valid regular expression") { textColor(palette.danger); textSize(12.px) }
         }
+        val replacement = replaceWith
+        val done = replaced
+        if (replacing) {
+            box.div {
+                row(); itemsCenter(); gap(4.px); px(8.px); pb(4.px); shrink0()
+                textField(replacement, "Replace with", style = {
+                    id("replaceInFiles-$asked"); includeComposition(); w(320.px); fontFamily("monospace")
+                }) { replaceWith = it }
+                button("Replace all", ButtonVariant.Ghost) {
+                    id("replaceAll"); h(26.px); keepFocus()
+                    enabled(result != null && result.files.isNotEmpty() && !finding)
+                    onClick { replaceAllInFiles() }
+                }
+                if (done != null) text(done) { textColor(palette.textMuted); textSize(12.px) }
+            }
+        }
         if (result == null || result.files.isEmpty()) {
             val empty = when {
                 query.text.isEmpty() -> "Type what to look for in every file of the project"
@@ -1264,6 +1345,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     text(hit.preview) {
                         fontFamily("monospace"); maxLines(1)
                         if (end > hit.previewStart) highlight(hit.previewStart, end, colors.match)
+                    }
+                    // What the match becomes, as IntelliJ's preview shows it.
+                    if (replacing) text("→ " + ProjectSearch.replacementOf(hit, query, replacement)) {
+                        fontFamily("monospace"); maxLines(1); shrink0(); ml(8.px); textColor(palette.textMuted)
                     }
                 }
             }

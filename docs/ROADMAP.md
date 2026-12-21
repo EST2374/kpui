@@ -2856,7 +2856,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     bar's options (regular expression, case, words); the matches are listed by file in the tool
     window under the editors, each with its line and the match marked, and Enter opens one
     with the match selected (`ProjectSearch`; binary files are left out, 2000 matches at
-    most). Picture `ide-find-in-files`. Replace in files is left for later.
+    most). Picture `ide-find-in-files`.
+  - [x] Replace in Files: Ctrl+Shift+R opens the same tool window with a field for what
+    replaces each match (`$1` and the like for a regular expression's groups); the list shows
+    what each match becomes, and Replace all changes the open files in their editors, as one
+    step undo takes back, and the others on disk, as IntelliJ does
+    (`ProjectSearch.replaceIn`). Picture `ide-replace-in-files`.
   - [x] Usages at the caret and indent guides: with a lone caret in a name, every appearance
     of that name in view is marked, names only, not the same word in strings and comments
     (from the tokens, so in every language the editor colours; a language server's
