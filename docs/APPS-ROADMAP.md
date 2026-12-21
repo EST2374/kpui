@@ -1637,7 +1637,7 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   window are drawn and so loaded, and none while a zoom still glides towards its step: a
   phone's page at a zoom of 3 is 35 tiles, of which fewer than half load. `PdfTest` double taps
   a page and counts them, screenshot `pdf-zoom`. Left: the check on the S24, above all how fast
-  tiles come while panning at six times (FEEDBACK 154).
+  tiles come while panning at six times (FEEDBACK 157).
 
 ### W8 · Maps (maybe)
 
