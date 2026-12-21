@@ -355,10 +355,14 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         }
         div {
             id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px)
-            add(dev.kpui.textInput(draft.title, { draft.editTitle(it) }) {
-                id("note-title"); py(8.px)
-                textSize(24.px); fontWeight(FontWeight.Medium)
+            // The title breaks into lines as the body does, so a long one shows from its start:
+            // a one-line field kept its caret, at the end, in view and hid the start (W3). Enter
+            // goes on to the text below instead of breaking the title, which is one line.
+            add(dev.kpui.textArea(draft.title, { draft.editTitle(it) }) {
+                id("note-title"); py(8.px); minLines(1)
+                textSize(24.px); fontWeight(FontWeight.Medium); lineHeight(1.25f)
                 bareField(palette, "Title")
+                onEnter { it.window.focusNext() }
             })
             for (block in draft.blocks) {
                 if (block.item) item(block)

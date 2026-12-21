@@ -1268,3 +1268,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `Element.kt` and `ImageLoading.kt`. *Would help:* `img` loading only what is in the clip, or
     a tiled picture element (`tiledImg(width, height) { region -> request }`) that does what
     the gallery's large photos (G2) need as well; and `onZoomChange` giving the visible part.
+165. **A one-line field shows the end of a long text until it is touched (W3 title).** An
+    open note's title was a `textInput`; with a title wider than the phone, the field showed its
+    end, cut at the left. The field's caret starts after the last character, and painting
+    scrolls the caret into view whether or not the field has the focus (`TextInput.paint`), so
+    an unfocused field shows the end; Android's `EditText` and a browser's `<input>` show the
+    start until the user goes in. No call sets the caret or the scroll from outside either.
+    Workaround: the title is a `textArea` that wraps, with `onEnter { it.window.focusNext() }`
+    so that Enter goes on to the text and the title stays one line; a long title is then read
+    whole, which suits a note. *Would help:* an unfocused one-line
+    field showing the start of its text, and the caret starting where a tap puts it.

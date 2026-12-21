@@ -1001,7 +1001,7 @@ private fun appShots(shot: Shot) {
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
     // colours, in the list and open in the dark.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList()) {
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList(), title: String? = null) {
         val model = dev.kpui.examples.apps.notes.NotesModel()
         for ((note, colour) in colours) model.setColor(note, colour)
         shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
@@ -1010,6 +1010,11 @@ private fun appShots(shot: Shot) {
             if (open != null) {
                 model.open(model.notes.first { it.name == open })
                 window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+            }
+            // A longer title, typed into the open note's field (W3).
+            if (title != null) {
+                model.draft?.editTitle(title)
+                window.advance(0)
             }
             if (read) {
                 model.readMode(true)
@@ -1040,6 +1045,7 @@ private fun appShots(shot: Shot) {
     }
     notes("notes", 390, 800, ThemeMode.Light)
     notes("notes-checklist-dark", 390, 800, ThemeMode.Dark, open = "trip.md")
+    notes("notes-long-title", 390, 800, ThemeMode.Light, open = "trip.md", title = "Weekend in Salzburg, with a day at the lakes of the Salzkammergut")
     notes("notes-insert", 390, 800, ThemeMode.Light, open = "trip.md", taps = listOf("insert"))
     notes("notes-insert-components", 390, 800, ThemeMode.Dark, open = "trip.md", taps = listOf("insert", "insert-components"))
     notes("notes-wide", 900, 700, ThemeMode.Light)
