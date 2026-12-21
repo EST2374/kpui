@@ -400,3 +400,18 @@ verify on `origin/main`:
   `android:configChanges`.
 - `res/values/themes.xml` and `res/values-night/themes.xml` prevent white startup flashes for
   dark-mode activities (especially `MusicActivity`).
+
+## After the roadmap
+
+- [x] `fix/design-polish-round-2`: Files, Notes and Settings have the default apps' header
+  (60 px, 24 px Medium); the log viewer's and the database tool's bars are 60 px with their
+  file name in Medium; the last hand-written drop corners (navigation items, the clock's time
+  picker, the phone's search fields, the log's filter) use `drop()`; titles of 15 px and up
+  in Photos, Messages, the database tool and the access pages are Medium instead of SemiBold,
+  as `LOOK.md` asks. Music, Chat and the launcher keep their own bold type on purpose: they
+  follow the apps they are modelled on.
+- [x] Same branch: the maps' place card, search results and zoom buttons and the messages'
+  info cards (chat mode, backup progress and result, the RCS note) take the drop shape;
+  pictures, search pills and bubbles stay round.
+- [x] Same branch: the photo editor's "Save copy" is neutral while there is nothing to save,
+  instead of a faded accent.

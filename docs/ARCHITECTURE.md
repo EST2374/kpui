@@ -644,8 +644,8 @@ anchor's, so a toggle button works) and the system's back action, for `dismissib
 mouse closes them as it presses; a finger when it lifts, so a touch the platform takes back
 (`touchCancel`, as Android's back gesture does at the window's edge) closes nothing. After
 each frame the window compares the open popovers with those of the frame before: one that
-opened with `takesFocus` gets focus on its first focusable element (shown only if focus was
-shown), one that closed gives focus back to where it was when it opened, unless a press outside
+opened with `takesFocus` gets focus on the element in it marked `autoFocus()` (a select's
+chosen option), else on its first focusable element (shown only if focus was shown), one that closed gives focus back to where it was when it opened, unless a press outside
 closed it. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
 it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock

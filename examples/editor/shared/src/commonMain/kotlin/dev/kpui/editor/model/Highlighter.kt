@@ -11,6 +11,12 @@ interface Tokenizer {
     /** The language's keywords, which completion without a server proposes as well. */
     val keywords: Set<String> get() = emptySet()
 
+    /** What starts a comment that runs to the end of the line (`//`), or `null` if the language has none. */
+    val lineComment: String? get() = null
+
+    /** What opens and closes a comment inside a line (`/*`, `*/`), or `null` if the language has none. */
+    val blockComment: Pair<String, String>? get() = null
+
     companion object {
         /** The tokenizer for a file named [name]: Kotlin for `.kt` and `.kts`, C# for `.cs` and `.csx`, else plain text. */
         fun forFile(name: String): Tokenizer = when {

@@ -228,7 +228,7 @@ fun Theme.withAppNavigation(): Theme = copy(
         rule("navigationbar") { bg(Color.Transparent); borderT(0.px) }
         rule("navigationitem") { textColor(theme.palette.textMuted); focusable(false) }
         rule("navigationitem.selected") {
-            rounded(16.px, 4.px, 16.px, 16.px); bg(theme.palette.surface); textColor(theme.palette.text)
+            drop(16f); bg(theme.palette.surface); textColor(theme.palette.text)
         }
     },
 )
