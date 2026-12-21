@@ -241,6 +241,49 @@ class PhoneSettingsTest {
     }
 
     @Test
+    fun openAppsTakeASwitchOverAtOnce() {
+        val stores = SettingsModel.memoryStores()
+        // The apps are open, as on a phone where they stay in the back, and show their values.
+        val calculator = CalculatorModel(stores("calculator"))
+        val camera = CameraModel(SampleCamera(), stores("camera"))
+        val root = Files.createTempDirectory("kpui-settings").toFile()
+        try {
+            val files = FilesModel(DiskFiles(root, io = Dispatchers.Unconfined), stores("files"))
+            val notes = NotesModel(MemoryNoteStore(), stores("notes"))
+            assertFalse(calculator.degrees)
+            assertTrue(camera.sound)
+            assertFalse(camera.grid)
+            assertTrue(camera.scanning)
+            assertFalse(files.showHidden)
+            assertFalse(notes.reading)
+
+            val (window, model) = open(stores = stores)
+            window.click("toggle-calculator-degrees")
+            window.click("toggle-camera-sound")
+            window.click("toggle-camera-grid")
+            window.click("toggle-camera-scan")
+            window.click("toggle-files-hidden")
+            window.click("toggle-notes-reading")
+            window.settle()
+            assertTrue(calculator.degrees, "no restart needed")
+            assertFalse(camera.sound)
+            assertTrue(camera.grid)
+            assertFalse(camera.scanning)
+            assertTrue(files.showHidden)
+            assertTrue(notes.reading)
+
+            // And the other way: the camera's own button shows here without coming back.
+            camera.toggleGrid()
+            window.settle()
+            assertFalse(model.isOn(switch("camera", "grid")))
+            camera.toggleScanning()
+            assertTrue(model.isOn(switch("camera", "scan")))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun switchesShowWhatTheAppsChoseMeanwhile() {
         val stores = SettingsModel.memoryStores()
         val (window, model) = open(stores = stores)

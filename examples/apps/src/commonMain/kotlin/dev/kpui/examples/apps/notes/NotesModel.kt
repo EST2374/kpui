@@ -122,7 +122,7 @@ class NotesModel(
      * Whether a note opens as formatted Markdown to read, rather than for writing. The editor's
      * button switches it, and the app remembers the choice; a new note always opens for writing.
      */
-    var reading: Boolean by state(false)
+    var reading: Boolean by saved(READING, false, settings)
         private set
 
     /** The slides of the note being presented, and which one shows. */
@@ -148,7 +148,6 @@ class NotesModel(
 
     init {
         pinned = settings.lines(PINNED).toSet()
-        reading = settings[READING] == "true"
         colors = readColors()
     }
 
@@ -301,10 +300,7 @@ class NotesModel(
         val draft = draft ?: return
         if (on) saveNow()
         draft.reading = on
-        if (reading != on) {
-            reading = on
-            settings[READING] = on
-        }
+        reading = on
     }
 
     /** Opens [url], a link in a note. */

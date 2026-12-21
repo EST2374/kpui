@@ -87,8 +87,8 @@ class FilesModel(
     var descending: Boolean by state(false)
         private set
 
-    /** Whether files and folders whose name starts with a dot show. */
-    var showHidden: Boolean by state(false)
+    /** Whether files and folders whose name starts with a dot show; the settings app (W9) switches it too. */
+    var showHidden: Boolean by saved("hidden", false, settings)
         private set
 
     /** Whether the lists show files as a grid of pictures instead of rows, kept between runs. */
@@ -142,7 +142,6 @@ class FilesModel(
     init {
         settings["sort"]?.let { name -> FileSort.entries.firstOrNull { it.name == name } }?.let { sort = it }
         descending = settings["descending"] == "true"
-        showHidden = settings["hidden"] == "true"
         grid = settings["grid"] == "true"
     }
 
@@ -359,7 +358,6 @@ class FilesModel(
     /** Shows or hides the files whose name starts with a dot. */
     fun toggleHidden() {
         showHidden = !showHidden
-        settings["hidden"] = showHidden
     }
 
     /** Switches the lists between rows and a grid of pictures. */
