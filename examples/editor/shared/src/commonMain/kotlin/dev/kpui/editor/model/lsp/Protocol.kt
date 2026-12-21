@@ -97,7 +97,7 @@ data class HoverInfo(val text: String, val range: LspRange?) {
 
         // MarkupContent, a MarkedString (a string or {language, value}), or a list of those;
         // shown as plain text, with the fences of Markdown's code blocks taken out.
-        private fun contents(json: Any?): String = when (json) {
+        fun contents(json: Any?): String = when (json) {
             null -> ""
             is String -> plain(json)
             is List<*> -> json.map { contents(it) }.filter { it.isNotBlank() }.joinToString("\n\n")
@@ -249,6 +249,47 @@ data class LspCommand(val title: String, val command: String, val arguments: Lis
 }
 
 /**
+ * One way to call a function, as parameter info shows it: its [label] (`fun twice(x: Int): Int`),
+ * where in the label each parameter is ([parameters], as ranges of the label), and which of them
+ * the caret is in ([activeParameter], -1 for none).
+ */
+class SignatureInfo(val label: String, val documentation: String?, val parameters: List<IntRange>, val activeParameter: Int)
+
+/**
+ * What the server says about the call around the caret: every [signatures] the called name may
+ * have (its overloads), the one that fits the arguments so far first in the server's view
+ * ([active]).
+ */
+class SignatureHelp(val signatures: List<SignatureInfo>, val active: Int) {
+    internal companion object {
+        fun from(json: Any?): SignatureHelp? {
+            val list = json["signatures"].asList() ?: return null
+            val activeParameter = json["activeParameter"].asInt() ?: 0
+            val signatures = list.mapNotNull { signature ->
+                val label = signature["label"].asString() ?: return@mapNotNull null
+                // A parameter's label is its text, found in the signature's, or its offsets there.
+                var from = 0
+                val parameters = signature["parameters"].asList()?.map { parameter ->
+                    val name = parameter["label"]
+                    val offsets = name.asList()
+                    if (offsets != null && offsets.size == 2) {
+                        val start = offsets[0].asInt() ?: 0
+                        (start until (offsets[1].asInt() ?: start)).also { from = it.last + 1 }
+                    } else {
+                        val text = name.asString() ?: ""
+                        val at = if (text.isEmpty()) -1 else label.indexOf(text, from)
+                        if (at < 0) IntRange.EMPTY else (at until at + text.length).also { from = it.last + 1 }
+                    }
+                } ?: emptyList()
+                SignatureInfo(label, HoverInfo.contents(signature["documentation"]).trim().ifEmpty { null }, parameters, signature["activeParameter"].asInt() ?: activeParameter)
+            }
+            if (signatures.isEmpty()) return null
+            return SignatureHelp(signatures, (json["activeSignature"].asInt() ?: 0).coerceIn(0, signatures.size - 1))
+        }
+    }
+}
+
+/**
  * Something the server offers to do at a place, as IntelliJ's Alt+Enter lists it: a fix for a
  * problem there ([kind] `quickfix`), a refactoring or a change to the whole file. It makes
  * [edit], then runs [command]; a server may leave both out until it is chosen ([resolve]).
@@ -309,6 +350,13 @@ class ServerCapabilities internal constructor(json: Any?) {
     val definition: Boolean = enabled(json["definitionProvider"])
     val references: Boolean = enabled(json["referencesProvider"])
     val rename: Boolean = enabled(json["renameProvider"])
+
+    /** Whether the server tells the signatures of a call (`textDocument/signatureHelp`). */
+    val signatureHelp: Boolean = json["signatureHelpProvider"] != null
+
+    /** Characters after which the server's parameter info opens on its own, `(` and `,` for most. */
+    val signatureTriggers: Set<Char> =
+        json["signatureHelpProvider"]["triggerCharacters"].asList()?.mapNotNull { it.asString()?.firstOrNull() }?.toSet() ?: emptySet()
 
     /** Whether the server offers code actions (`textDocument/codeAction`). */
     val codeActions: Boolean = enabled(json["codeActionProvider"])

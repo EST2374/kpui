@@ -52,4 +52,7 @@ enum class EditCommand(
 
     /** Alt+Enter: what the language server offers to do at the caret, fixes first. */
     ShowActions,
+
+    /** Ctrl+P: the signatures of the call around the caret, its parameter there in bold. */
+    ParameterInfo(readsOnly = true),
 }

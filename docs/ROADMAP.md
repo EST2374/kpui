@@ -2941,6 +2941,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     click makes the chosen one, its edits in every file it names, asking the server first
     when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
     server a note says there is nothing. Picture `ide-code-actions`.
+  - [x] Parameter info: typing `(` or `,` (the server's trigger characters), Ctrl+P, or taking
+    a proposal that takes arguments shows the signatures of the call over the line
+    (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
+    at the caret in bold, with the first line of its documentation. It follows the caret
+    along the call and closes outside it or with Escape. Picture `ide-parameter-info`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

@@ -44,6 +44,7 @@ class FakeLanguageServer(
         "definitionProvider" to true,
         "referencesProvider" to true,
         "completionProvider" to mapOf("triggerCharacters" to listOf(".")),
+        "signatureHelpProvider" to mapOf("triggerCharacters" to listOf("(", ",")),
         "renameProvider" to mapOf("prepareProvider" to true),
         "documentFormattingProvider" to true,
         "codeActionProvider" to mapOf("resolveProvider" to true),
