@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `searchField(value, placeholder, onSubmit) { }`, a rounded text field with
+  a magnifying glass and, while something is typed, a button that clears it; Escape clears,
+  Enter calls `onSubmit`. Style rules `searchfield` and `searchfield.input`. `Icons.Search`
+  joins the icons.
 - `kpui-components`: `badge(count)`, a count ("99+" past `max`) or, without one, a dot that
   says something new is waiting; nothing at 0. Style rules `badge` and `badge.dot`.
 - `kpui-core`: a button or row that merges what is in it into its label also takes the label of

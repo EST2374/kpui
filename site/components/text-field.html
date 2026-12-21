@@ -114,6 +114,22 @@
     <tr><td><code>textfield.toolbar, textfield.toolbar.item</code></td><td>the cut/copy/paste toolbar on touch</td></tr>
   </tbody>
 </table>
+<h2 id="search-field">Search field</h2>
+<p><code>searchField(query) { query = it }</code> is a text field to search with: rounded, with a magnifying glass at its start and, while something is typed, a button at its end that clears it (the focus stays in the field). Escape clears it too, and with nothing typed Escape goes on to what is around it, a search page that closes, say. <code>onSubmit</code> runs on Enter. <code>style</code> sets the width of the whole; <code>field</code> styles the text field inside.</p>
+<pre class="code"><code class="language-kotlin">class SearchFieldSample : View() {
+    private var query by state(&quot;&quot;)
+    private var searched by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        searchField(query, placeholder = &quot;Search apps&quot;, onSubmit = { searched = query }, style = { w(280.px) }) {
+            query = it
+        }
+        caption(if (searched.isEmpty()) &quot;Enter searches&quot; else &quot;Searched for $searched&quot;)
+    }
+}</code></pre>
+<p>Style selectors: <code>searchfield</code> on the whole, then those of the text field and <code>searchfield.input</code> on the field inside.</p>
+
 <p class="next">Next: <a href="containers.html">Surface, card and type</a></p>
     </main>
   </div>

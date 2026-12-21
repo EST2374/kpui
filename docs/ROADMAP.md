@@ -89,6 +89,9 @@ in parallel on branches of their own.
    And `badge`, a count or a dot on an icon or a navigation item; a button reads the label
    of what only shows in it (a badge's "3 unread") as part of its own. `BadgeTest`, the
    components page "Selection".
+   And `searchField`, a rounded field with a glass and a button that clears it, Escape and
+   Enter, which the launcher, files and maps apps each built on `textField`:
+   `SearchFieldTest`, the components page "Text field".
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
