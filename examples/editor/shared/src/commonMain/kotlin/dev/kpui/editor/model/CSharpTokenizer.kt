@@ -326,6 +326,10 @@ object CSharpTokenizer : Tokenizer {
 
     override val keywords: Set<String> get() = KEYWORDS
 
+    override val lineComment: String get() = "//"
+
+    override val blockComment: Pair<String, String> get() = "/*" to "*/"
+
     // C#'s keywords, the built-in types among them, and the contextual keywords that read as
     // keywords where they are used. `value` and `nameof`-like words that are common names stay out.
     private val KEYWORDS = hashSetOf(

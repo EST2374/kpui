@@ -65,7 +65,12 @@ class WgpuRendererTest {
         return Difference(worst, over, sum.toDouble() / a.size)
     }
 
-    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float) {
+    /**
+     * The GPU against the CPU, within 2 per channel. [edgePixels] may differ by more: GPUs snap
+     * the corners of triangles to a fraction of a pixel, so the centre of a pixel that close to
+     * the edge of a triangle can fall on either side of it.
+     */
+    private fun check(name: String, scene: Scene, width: Int, height: Int, scale: Float, edgePixels: Int = 0) {
         val context = context ?: return println("WGPU no adapter: $name skipped")
         val renderer = renderer!!
         val frame = GpuFrame()
@@ -81,7 +86,10 @@ class WgpuRendererTest {
         writePng("build/wgpu/$name-gpu.png", Pixels(width, height, gpu))
         val difference = compare(cpu, gpu)
         println("WGPU $name on ${context.backend} (${context.adapterName}): worst ${difference.worst}, ${difference.over} pixels over 2")
-        assertTrue(difference.worst <= 2, "$name: the GPU differs from the CPU by up to ${difference.worst}")
+        assertTrue(
+            difference.worst <= 2 || difference.over <= edgePixels,
+            "$name: the GPU differs from the CPU by up to ${difference.worst} in ${difference.over} pixels",
+        )
     }
 
     @Test
@@ -148,7 +156,9 @@ class WgpuRendererTest {
             val host = HeadlessWindow(1100, 760, scale = 2f) { GalleryView() }
             try {
                 host.render()
-                check(name, host.window.scene, 2200, 1520, 2f)
+                // The 3D card's triangles are in view since the gallery balances its columns: a
+                // few pixels on their edges may fall on either side (see [check]).
+                check(name, host.window.scene, 2200, 1520, 2f, edgePixels = 8)
             } finally {
                 host.dispose()
                 ThemeManager.mode = ThemeMode.System

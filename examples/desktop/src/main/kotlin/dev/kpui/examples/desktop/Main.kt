@@ -254,6 +254,14 @@ private object PreferencesStore : LauncherStore {
         node.put("layout", text)
         node.flush()
     }
+
+    override fun keep(name: String, text: String) {
+        val key = "layout.$name"
+        if (node.get(key, null) == null) {
+            node.put(key, text)
+            node.flush()
+        }
+    }
 }
 
 /** The launcher's clock, in the system's time zone. */

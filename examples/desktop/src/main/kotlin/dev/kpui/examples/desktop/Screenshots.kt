@@ -77,10 +77,16 @@ fun main(args: Array<String>) {
     shot("gallery-light", 1100, 760, ThemeMode.Light)
     shot("gallery-dark", 1100, 760, ThemeMode.Dark)
     shot("gallery-phone", 390, 800, ThemeMode.Light)
+    shot("gallery-pills", 1100, 760, ThemeMode.Light) { window ->
+        // The theme card's switch: every button, field and chip of the gallery turns round.
+        window.click("pills")
+    }
     shot("gallery-text", 1100, 760, ThemeMode.Light) { window ->
         // The last card is below what fits: scroll the page to its end.
         window.window.scroll(550f, 400f, 0f, 2000f)
     }
+    // The gallery as an interface in Arabic or Hebrew would lay it out: every box mirrored.
+    shot("gallery-rtl", 1100, 760, ThemeMode.Light, view = { RightToLeft(GalleryView()) })
     shot("gallery-selection", 1100, 760, ThemeMode.Light) { window ->
         // Text in two directions in the name field, and six steps to the right on screen from
         // its start with Shift held: through "abc ", into the Hebrew word at its left end and two
@@ -132,6 +138,14 @@ fun main(args: Array<String>) {
     overlayShots(::shot)
     appShots(::shot)
     launcherShots(::shot)
+}
+
+/** [inner] in a box that runs from the right, as `textDirection(TextDirection.Rtl)` at a root does. */
+private class RightToLeft(private val inner: View) : View() {
+    override fun render(): Element = div {
+        textDirection(TextDirection.Rtl); sizeFull()
+        child(inner)
+    }
 }
 
 /**
@@ -517,6 +531,9 @@ private fun appShots(shot: Shot) {
     shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
     val phone = ChatModel().apply { select(1) }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
+    // A search in the list: the pill with its cross, and the chats that match.
+    val searching = ChatModel().apply { search = "ta" }
+    shot("chat-search", 1200, 780, ThemeMode.Dark, { ChatView(searching, chatThemes(it)) }) {}
 
     // The call screen (APPS-ROADMAP.md, T3): a call ringing, and one that goes on, muted.
     fun call(name: String, phase: CallPhase) {
@@ -1652,9 +1669,10 @@ private fun appShots(shot: Shot) {
     cameraCode("camera-qr", "https://kpui.dev/docs/getting-started")
     cameraCode("camera-qr-wifi", "WIFI:T:WPA;S:Home network;P:secret;;")
 
-    fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null) {
+    fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null, search: String = "") {
         val model = MusicModel()
         if (page != null) model.open(page)
+        model.search = search
         shot(name, width, 800, mode, { MusicView(model, musicThemes(it)) }) { window ->
             // The second song of the first playlist, 1:23 in. It starts here, not where the model
             // is made: an entity's coroutines stay on the dispatcher of the first one, and the
@@ -1668,6 +1686,9 @@ private fun appShots(shot: Shot) {
     music("music-light", 1280, ThemeMode.Light, Page.OfPlaylist(3))
     music("music-phone", 390, ThemeMode.Dark)
     music("music-phone-playlist", 390, ThemeMode.Dark, Page.OfPlaylist(1))
+    music("music-search", 1280, ThemeMode.Light, Page.Search)
+    music("music-phone-search", 390, ThemeMode.Dark, Page.Search, search = "night")
+    music("music-phone-library", 390, ThemeMode.Dark, Page.Library)
 }
 
 /** A Skia image of the editor's pixels, as the desktop's media source makes them. */

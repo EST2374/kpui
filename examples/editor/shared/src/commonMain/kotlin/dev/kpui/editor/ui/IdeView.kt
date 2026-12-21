@@ -7,12 +7,20 @@ import dev.kpui.editor.model.FileIndex
 import dev.kpui.editor.model.FileMatch
 import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.IdeSession
+import dev.kpui.editor.model.NavigationHistory
 import dev.kpui.editor.model.OpenFiles
 import dev.kpui.editor.model.Outline
 import dev.kpui.editor.model.OutlineSymbol
+import dev.kpui.editor.model.parseLineColumn
+import dev.kpui.editor.model.Place
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.ProjectHit
+import dev.kpui.editor.model.ProjectSearch
+import dev.kpui.editor.model.ProjectSearchResult
 import dev.kpui.editor.model.ProjectTree
+import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
+import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LanguageServerSpec
@@ -25,6 +33,10 @@ import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.WorkspaceEdit
 import dev.kpui.editor.model.lsp.applyEdits
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -103,6 +115,20 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var settingsOpen: Boolean by state(false)
         private set
 
+    /** Whether the files opened lately are listed, to switch to one (Ctrl+E). */
+    var recentOpen: Boolean by state(false)
+        private set
+
+    /** Whether Go to Line (Ctrl+G) asks for a line. */
+    var goToLineOpen: Boolean by state(false)
+        private set
+
+    /** Where Back and Forward go (Ctrl+Alt+Left and Right). */
+    val history = NavigationHistory()
+
+    /** The files opened lately, the latest first. */
+    val recent = RecentFiles()
+
     /** Whether the project shows in its drawer, on a phone. */
     var drawerOpen: Boolean by state(false)
         private set
@@ -121,6 +147,23 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var usages: Usages? by state(null)
         private set
 
+    /** What Find in Files (Ctrl+Shift+F) looks for. */
+    var findQuery: SearchQuery by state(SearchQuery(""))
+        private set
+
+    /** What Find in Files found for [findQuery], or `null` before it has looked. */
+    var findResult: ProjectSearchResult? by state(null)
+        private set
+
+    /** Whether Find in Files is still looking. */
+    var finding: Boolean by state(false)
+        private set
+
+    // Counts the times Find in Files was asked for, so that its field is a new element that
+    // takes the focus each time.
+    private var findAsked by state(0)
+    private var findJob: Job? = null
+
     private var problemsChanged by state(0)
     private var bottomSelected: Any? by state(null)
     private var foldedChanged by state(0)
@@ -133,6 +176,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private var goToQuery by state("")
     private var paletteQuery by state("")
     private var structureQuery by state("")
+    private var recentQuery by state("")
+    private var lineQuery by state("")
 
     private val groupList = arrayListOf(OpenFiles())
     private val tabViews = arrayListOf(Tabs(0), Tabs(1))
@@ -298,8 +343,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** The editor of the open file at [path], or `null`. */
     fun editorOf(path: String): EditorView? = editors[path]
 
-    /** Opens the file at [path] in a tab of the active group, or brings its tab to the front where it is open. */
-    fun open(path: String) {
+    /**
+     * Opens the file at [path] in a tab of the active group, or brings its tab to the front
+     * where it is open. Going to another file is a jump that Back returns from, unless
+     * [record] is false.
+     */
+    fun open(path: String, record: Boolean = true) {
+        val from = currentPlace()
+        if (record && from != null && from.path != path) history.jumped(from, Place(path))
+        recent.touch(path)
         val holder = groupList.indexOfFirst { path in it.paths }
         if (holder >= 0) {
             activeGroup = holder
@@ -312,6 +364,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.showsBar = false
                 // Focus in a file makes its group the active one, whichever way it came.
                 editor.code.onFocus = { focusedIn(path) }
+                editor.code.onJump = { from -> history.jumped(Place(path, from), Place(path)) }
                 editor.onNavigate = { navigate(it) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onRename = { applyEdit(it) }
@@ -332,8 +385,44 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val path = languages.pathOf(location.uri) ?: return false
         val inProject = path.startsWith(root.trimEnd('/', '\\'))
         if (!inProject) return false
-        open(path)
+        currentPlace()?.let { history.jumped(it, Place(path)) }
+        open(path, record = false)
         editors[path]?.reveal(location.range)
+        return true
+    }
+
+    // The file in front and its caret, or null when no file is open.
+    private fun currentPlace(): Place? {
+        val path = files.activePath ?: return null
+        val editor = editors[path]
+        val offset = if (editor == null || editor.loading) -1 else editor.code.document.primary.head
+        return Place(path, offset)
+    }
+
+    /** Goes back to where the caret was before the last jump, as Ctrl+Alt+Left does; false when there is nowhere. */
+    fun goBack(): Boolean = goTo(currentPlace()?.let { history.back(it) })
+
+    /** Goes forward again after [goBack], as Ctrl+Alt+Right does; false when there is nowhere. */
+    fun goForward(): Boolean = goTo(currentPlace()?.let { history.forward(it) })
+
+    /** Goes to where the text was changed last, in any open file, as Ctrl+Shift+Backspace does. */
+    fun goToLastEdit(): Boolean {
+        var best: Pair<String, EditorView>? = null
+        for ((path, editor) in editors) {
+            val doc = editor.code.document
+            if (editor.loading || doc.lastEditOffset < 0) continue
+            if (best == null || doc.lastEditTime > best.second.code.document.lastEditTime) best = path to editor
+        }
+        val (path, editor) = best ?: return false
+        val offset = editor.code.document.lastEditOffset
+        currentPlace()?.let { history.jumped(it, Place(path, offset)) }
+        return goTo(Place(path, offset))
+    }
+
+    private fun goTo(place: Place?): Boolean {
+        if (place == null) return false
+        open(place.path, record = false)
+        if (place.offset >= 0) editors[place.path]?.revealOffset(place.offset)
         return true
     }
 
@@ -441,11 +530,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         tabsChanged++
     }
 
-    /** Brings the tab at [index] of [group] to the front. */
+    /** Brings the tab at [index] of [group] to the front; another file is a jump that Back returns from. */
     fun activate(index: Int, group: Int = activeGroup) {
+        val from = currentPlace()
         activeGroup = group.coerceIn(0, groupList.lastIndex)
         files.activate(index)
-        files.activePath?.let { selected = it }
+        files.activePath?.let { path ->
+            selected = path
+            recent.touch(path)
+            if (from != null && from.path != path) history.jumped(from, Place(path))
+        }
         tabsChanged++
     }
 
@@ -498,6 +592,94 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         structureOpen = true
         goToFileOpen = false
         paletteOpen = false
+    }
+
+    /**
+     * Opens Find in Files in the tool window under the editors, as Ctrl+Shift+F does, looking
+     * for the selection in front, or the word at the caret, or what it looked for last.
+     */
+    fun openFindInFiles() {
+        val code = activeEditor?.code
+        if (code != null && !activeEditor!!.loading) {
+            val doc = code.document
+            val sel = doc.primary
+            val text = if (!sel.isEmpty) doc.textOf(sel) else doc.wordAt(sel.head).let { (a, b) -> doc.rope.substring(a, b) }
+            if (text.isNotBlank() && '\n' !in text) findQuery = findQuery.copy(text = text)
+        }
+        findAsked++
+        bottomTool = BottomTool.Find
+        bottomSelected = null
+        findInFiles(findQuery)
+    }
+
+    /** Looks for [query] in every file of the project, open files as they are in their editors. */
+    fun findInFiles(query: SearchQuery) {
+        findQuery = query
+        findJob?.cancel()
+        if (query.text.isEmpty()) {
+            findResult = null
+            finding = false
+            return
+        }
+        finding = true
+        // The texts of the open files as they are now, taken on the UI thread.
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        findJob = launch {
+            // Typing goes on: look once it rests.
+            delay(FIND_DELAY_MILLIS)
+            if (indexStale || index.files.isEmpty()) {
+                indexStale = false
+                try {
+                    index.scan()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    problem = failure.message ?: "Could not list $root"
+                }
+                indexed++
+            }
+            val files = index.files
+            val result = withContext(Dispatchers.Default) {
+                ProjectSearch.search(files, query, { path -> open[path] ?: Rope.of(fs.read(path)) })
+            }
+            findResult = result
+            finding = false
+        }
+    }
+
+    /** Opens the file at [path] with the [length] characters at [offset] selected, as a jump that Back returns from. */
+    fun openAt(path: String, offset: Int, length: Int = 0) {
+        currentPlace()?.let { history.jumped(it, Place(path, offset)) }
+        open(path, record = false)
+        editors[path]?.revealOffset(offset, length)
+    }
+
+    /** Lists the files opened lately, as Ctrl+E does. */
+    fun openRecent() {
+        recentQuery = ""
+        recentOpen = true
+        goToFileOpen = false
+        paletteOpen = false
+    }
+
+    /** Asks for a line to go to in the file in front, as Ctrl+G does. */
+    fun openGoToLine() {
+        val code = activeEditor?.code ?: return
+        val doc = code.document
+        val line = doc.rope.lineOf(doc.primary.head)
+        lineQuery = "${line + 1}:${doc.primary.head - doc.rope.lineStart(line) + 1}"
+        goToLineOpen = true
+        paletteOpen = false
+    }
+
+    /** The recent files Ctrl+E lists for what was typed: all but the one in front, the latest first, or the best matches. */
+    fun recentMatches(): List<FileMatch> {
+        val front = files.activePath
+        val prefix = root.trimEnd('/', '\\') + "/"
+        val listed = recent.paths.filter { it != front }.map { FileIndex.File(it, it.removePrefix(prefix)) }
+        if (recentQuery.isBlank()) return listed.map { FileMatch(it, 0, IntArray(0)) }
+        return FileSearch.find(recentQuery, listed)
     }
 
     /** Opens the go-to-file search, listing the project the first time and after changes. */
@@ -581,6 +763,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 commands = listOf(Unsplit, ReloadProject))
             goToFile(this)
             fileStructure(this)
+            recentFiles(this)
+            goToLine(this)
             settingsDialog(this)
         }
         return root
@@ -597,6 +781,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<GoToFile> { openGoToFile() }
             onAction<FileStructure> { openStructure() }
             onAction<GoToBracket> { activeEditor?.code?.jumpToBracket() }
+            onAction<EditAction> { activeEditor?.code?.edit(it.command) }
+            onAction<GoToLine> { openGoToLine() }
+            onAction<RecentFilesAction> { openRecent() }
+            onAction<NavigateBack> { goBack() }
+            onAction<NavigateForward> { goForward() }
+            onAction<LastEditLocation> { goToLastEdit() }
             onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false }
             onAction<ToggleProjectTool> { if (phone) drawerOpen = !drawerOpen else projectToolOpen = !projectToolOpen }
             onAction<OpenSettings> { settingsOpen = true }
@@ -614,6 +804,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 onAction<Unsplit> { unsplit() }
                 onAction<ToggleProblems> { bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
+                onAction<FindInFilesAction> { openFindInFiles() }
             }
         }
     }
@@ -659,6 +850,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 commands = listOf(ReloadProject))
             goToFile(this)
             fileStructure(this)
+            recentFiles(this)
+            goToLine(this)
             settingsSheet(this)
         }
         return root
@@ -919,6 +1112,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 textSize(12.px)
                 bottomTab(this, "Problems", tool == BottomTool.Problems) { bottomTool = BottomTool.Problems }
                 if (found != null) bottomTab(this, "Usages of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
+                if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
                 spacer()
                 val summary = when (tool) {
                     BottomTool.Problems -> {
@@ -930,6 +1124,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     BottomTool.Usages -> found?.let { u ->
                         "${count(u.locations.size, "usage")} in ${count(u.locations.map { it.uri }.distinct().size, "file")}"
                     } ?: ""
+                    BottomTool.Find -> findResult?.takeIf { !finding }?.let { r ->
+                        "${count(r.count, "match")}${if (r.truncated) " or more" else ""} in ${count(r.files.size, "file")}"
+                    } ?: if (finding) "Looking…" else ""
                 }
                 text(summary) { textColor(palette.textMuted) }
                 button("×", ButtonVariant.Ghost) { id("closeBottom"); label("Hide tool window"); h(24.px); onClick { bottomTool = null } }
@@ -937,11 +1134,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             when (tool) {
                 BottomTool.Problems -> problemsTree(this, files)
                 BottomTool.Usages -> usagesTree(this, found)
+                BottomTool.Find -> findPanel(this)
             }
         }
     }
 
-    private fun count(n: Int, thing: String) = if (n == 1) "1 $thing" else "$n ${thing}s"
+    private fun count(n: Int, thing: String) = if (n == 1) "1 $thing" else "$n ${if (thing.endsWith("ch")) thing + "es" else thing + "s"}"
 
     private fun bottomTab(box: Div, name: String, on: Boolean, press: () -> Unit) {
         val palette = theme.palette
@@ -1007,6 +1205,74 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     text("${problem.range.start.line + 1}:${problem.range.start.character + 1}") { textColor(palette.textMuted); shrink0() }
                 }
             }
+        }
+    }
+
+    /** Find in Files: what to look for, its options, and the matches by file, each with its line. */
+    private fun findPanel(box: Div) {
+        val palette = theme.palette
+        val query = findQuery
+        val result = findResult
+        val asked = findAsked
+        foldedChanged
+        box.div {
+            row(); itemsCenter(); gap(4.px); px(8.px); pb(4.px); shrink0()
+            textField(query.text, "Text to find", style = {
+                id("findInFiles-$asked"); autoFocus(); includeComposition(); w(320.px); fontFamily("monospace")
+            }) { findInFiles(findQuery.copy(text = it)) }
+            findToggle(this, ".*", "Regular expression", query.regex) { findInFiles(findQuery.copy(regex = !findQuery.regex)) }
+            findToggle(this, "Aa", "Match case", query.matchCase) { findInFiles(findQuery.copy(matchCase = !findQuery.matchCase)) }
+            findToggle(this, "W", "Words", query.wholeWord) { findInFiles(findQuery.copy(wholeWord = !findQuery.wholeWord)) }
+            if (query.text.isNotEmpty() && query.pattern == null) text("Not a valid regular expression") { textColor(palette.danger); textSize(12.px) }
+        }
+        if (result == null || result.files.isEmpty()) {
+            val empty = when {
+                query.text.isEmpty() -> "Type what to look for in every file of the project"
+                finding || result == null -> "Looking…"
+                else -> "Nothing found"
+            }
+            box.div { px(12.px); py(8.px); text(empty) { textColor(palette.textMuted) } }
+            return
+        }
+        val rows = ArrayList<TreeRow>()
+        for (file in result.files) {
+            val open = "find:" + file.file.path !in folded
+            rows += TreeRow(FoundFileRow(file.file.path, file.file.relative, file.hits.size), "", 0, expandable = true, expanded = open)
+            if (open) for (hit in file.hits) rows += TreeRow(FoundRow(file.file.path, hit), "", 1)
+        }
+        val colors = CodeColors.forTheme(theme)
+        box.tree(
+            rows, bottomSelected,
+            onSelect = { bottomSelected = it.key },
+            onToggle = { toggleFolded("find:" + (it.key as FoundFileRow).path) },
+            onOpen = { row -> (row.key as? FoundRow)?.let { openAt(it.path, it.hit.offset, it.hit.length) } },
+            rowHeight = 24.px,
+            style = { id("findResults"); flex1(); textSize(12.px) },
+        ) { row ->
+            when (val key = row.key) {
+                is FoundFileRow -> {
+                    val name = key.relative.substringAfterLast('/')
+                    text(name) { medium(); shrink0() }
+                    val folder = key.relative.dropLast(name.length).trimEnd('/')
+                    if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); maxLines(1) }
+                    text(count(key.count, "match")) { textColor(palette.textMuted); shrink0() }
+                }
+                is FoundRow -> {
+                    val hit = key.hit
+                    text("${hit.line + 1}:${hit.column + 1}") { textColor(palette.textMuted); w(56.px); shrink0() }
+                    val end = (hit.previewStart + hit.length).coerceAtMost(hit.preview.length)
+                    text(hit.preview) {
+                        fontFamily("monospace"); maxLines(1)
+                        if (end > hit.previewStart) highlight(hit.previewStart, end, colors.match)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun findToggle(box: Div, mark: String, name: String, on: Boolean, flip: () -> Unit) {
+        box.button(mark, if (on) ButtonVariant.Primary else ButtonVariant.Ghost) {
+            id("find-$mark"); label(name); h(26.px); minW(28.px); keepFocus(); onClick { flip() }
         }
     }
 
@@ -1219,6 +1485,88 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }.motion(theme.motion.dialog)
     }
 
+    /** The files opened lately, as IntelliJ's Recent Files (Ctrl+E) lists them: the one before first, so Enter goes back to it. */
+    private fun recentFiles(box: Div) {
+        val open = recentOpen
+        val query = recentQuery
+        box.popover(open, onClose = { recentOpen = false }, Placement.Top) {
+            val palette = theme.palette
+            tabsChanged
+            val matches = if (open) recentMatches() else emptyList()
+            val pick = { match: FileMatch ->
+                recentOpen = false
+                open(match.file.path)
+            }
+            id("recentFiles")
+            val size = windowSize()
+            val phone = windowSizeClass() == SizeClass.Compact
+            col(); gap(4.px); p(6.px); w(minOf(480f, size.width - 16f).coerceAtLeast(0f).px)
+            if (phone) h((size.height - SystemAppearance.safeArea.vertical - 16f).coerceAtLeast(0f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            role(Role.Dialog); label("Recent files")
+            onKeyDown { event ->
+                when (event.key) {
+                    Keys.Down -> event.window.focusNext()
+                    Keys.Up -> event.window.focusPrevious()
+                    else -> event.propagate()
+                }
+            }
+            text("Recent files") { px(6.px); pt(2.px); textSize(12.px); medium(); textColor(palette.textMuted) }
+            textField(query, "File name", style = { id("recentQuery"); onSubmit { matches.firstOrNull()?.let(pick) } }) { recentQuery = it }
+            div {
+                col(); overflowYScroll()
+                if (phone) { flex1(); minH(0.px) } else maxH(400.px)
+                if (matches.isEmpty()) {
+                    text(if (query.isBlank()) "No other file opened yet" else "No matching file") { px(10.px); py(8.px); textColor(palette.textMuted) }
+                }
+                for ((i, match) in matches.withIndex()) {
+                    div {
+                        id("recent:" + match.file.path)
+                        row(); itemsCenter(); gap(12.px); h(if (phone) 44.px else 30.px); px(10.px); rounded(4.px)
+                        cursorPointer(); focusable(); role(Role.MenuItem); label(match.file.relative)
+                        if (i == 0) bg(palette.surfaceHover)
+                        hover { bg(palette.surfaceHover) }
+                        focusVisible { bg(palette.surfaceHover) }
+                        val nameStart = match.file.relative.length - match.file.name.length
+                        div { row(); shrink0(); marked(this, match.file.name, match.positions, nameStart, palette) }
+                        if (editors[match.file.path]?.isModified == true) div { w(6.px); h(6.px); shrink0(); roundedFull(); bg(palette.accent) }
+                        val folder = match.file.relative.dropLast(match.file.name.length).trimEnd('/')
+                        if (folder.isNotEmpty()) text(folder) { textColor(palette.textMuted); textSize(12.px); maxLines(1) }
+                        onClick { pick(match) }
+                    }
+                }
+            }
+        }.motion(theme.motion.dialog)
+    }
+
+    /** IntelliJ's Go to Line:Column (Ctrl+G): a line, or a line and a column, both counted from 1. */
+    private fun goToLine(box: Div) {
+        val open = goToLineOpen
+        val query = lineQuery
+        box.popover(open, onClose = { goToLineOpen = false }, Placement.Top) {
+            val palette = theme.palette
+            val code = activeEditor?.code
+            val lines = code?.document?.rope?.lineCount ?: 0
+            val target = parseLineColumn(query)
+            // What is typed now, which may be newer than this frame.
+            val go = {
+                val now = parseLineColumn(lineQuery)
+                if (now != null && code != null) {
+                    goToLineOpen = false
+                    code.goToLine(now.first - 1, now.second - 1)
+                }
+            }
+            id("goToLine")
+            col(); gap(6.px); p(10.px); w(minOf(320f, windowSize().width - 16f).coerceAtLeast(0f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            role(Role.Dialog); label("Go to line")
+            text("Go to Line:Column") { textSize(12.px); medium(); textColor(palette.textMuted) }
+            textField(query, "Line:Column", style = { id("lineQuery"); fontFamily("monospace"); onSubmit { go() } }) { lineQuery = it }
+            val hint = if (target == null && query.isNotBlank()) "A line number, or line:column" else "$lines lines"
+            text(hint) { textSize(11.px); textColor(palette.textMuted) }
+        }.motion(theme.motion.dialog)
+    }
+
     /** [text] with the characters at [positions] (counted from [offset] in the path) marked, in runs. */
     private fun marked(box: Div, text: String, positions: IntArray, offset: Int, palette: Palette) {
         val hit = BooleanArray(text.length)
@@ -1363,7 +1711,10 @@ private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
-enum class BottomTool { Problems, Usages }
+enum class BottomTool { Problems, Usages, Find }
+
+// How long Find in Files waits for typing to rest before it looks.
+private const val FIND_DELAY_MILLIS = 150L
 
 /** What Find usages found: the [name] looked for, its [locations], and the line of code at each, where it could be read. */
 class Usages(val name: String, val locations: List<LspLocation>, val lines: Map<LspLocation, String> = emptyMap())
@@ -1374,6 +1725,10 @@ private data class FileRow(val uri: String, val count: Int)
 private data class ProblemRow(val uri: String, val problem: Diagnostic)
 
 private data class UsageRow(val location: LspLocation)
+
+private data class FoundFileRow(val path: String, val relative: String, val count: Int)
+
+private data class FoundRow(val path: String, val hit: ProjectHit)
 
 // The marks of the file structure's rows, as IntelliJ marks them with icons.
 private val SYMBOL_MARKS = mapOf(

@@ -82,6 +82,17 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /** Whether there is something to redo. */
     val canRedo: Boolean get() = redoStack.isNotEmpty()
 
+    /**
+     * Where the primary caret was after the last change of the text, for IntelliJ's last edit
+     * location (Ctrl+Shift+Backspace); -1 before the first change.
+     */
+    var lastEditOffset: Int = -1
+        private set
+
+    /** When the change of [lastEditOffset] was made, in the milliseconds of the clock. */
+    var lastEditTime: Long = Long.MIN_VALUE
+        private set
+
     /** Replaces the whole text, as opening a file does: the caret goes to the start and the history is cleared. */
     fun setText(text: Rope) {
         composing = null
@@ -126,7 +137,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     private fun typePair(c: Char): Boolean {
         // Typing the closing character that is already there moves over it, for every caret or for none.
         if (c in CLOSERS && selections.all { it.isEmpty && it.head < rope.length && rope[it.head] == c }) {
-            setSelections(selections.map { Selection(it.head + 1) }, primaryIndex)
+            putSelections(selections.map { Selection(it.head + 1) }, primaryIndex)
             return true
         }
         val closer = PAIRS[c] ?: return false
@@ -293,6 +304,233 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     // -----------------------------------------------------------------------------------------
+    // Whole lines, as IntelliJ edits them
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Ctrl+D: a caret's line is copied below it and the caret moves into the copy, in the same
+     * column; a selection is copied right after itself and the copy is selected.
+     */
+    fun duplicate() {
+        finishComposition()
+        replaceSelections(Group.None) { sel ->
+            if (sel.isEmpty) {
+                val line = rope.lineOf(sel.head)
+                val start = rope.lineStart(line)
+                val end = rope.lineEnd(line)
+                val copy = "\n" + rope.substring(start, end)
+                Replacement(end, end, copy, anchorInText = 1 + sel.head - start)
+            } else {
+                val copy = textOf(sel)
+                if (sel.isReversed) Replacement(sel.end, sel.end, copy, anchorInText = copy.length, headInText = 0)
+                else Replacement(sel.end, sel.end, copy, anchorInText = 0, headInText = copy.length)
+            }
+        }
+    }
+
+    /**
+     * Ctrl+Y: deletes every line a selection or caret is on. Each caret goes to the line that
+     * takes the place of the deleted ones, in the column it had.
+     */
+    fun deleteLines() {
+        finishComposition()
+        val blocks = lineBlocks()
+        val edits = ArrayList<Edit>(blocks.size)
+        for ((first, last) in blocks) {
+            val start = rope.lineStart(first)
+            edits.add(
+                when {
+                    last + 1 < rope.lineCount -> Edit(start, rope.lineStart(last + 1), "")
+                    // The last line has no break after it: take the one before it.
+                    first > 0 -> Edit(start - 1, rope.length, "")
+                    else -> Edit(0, rope.length, "")
+                },
+            )
+        }
+        val after = selections.map { sel ->
+            val line = rope.lineOf(sel.start)
+            val (first, last) = blocks.first { line >= it.first && line <= it.second }
+            val goal = if (sel.goalColumn >= 0) sel.goalColumn else columnOf(sel.head)
+            val next = when {
+                last + 1 < rope.lineCount -> last + 1
+                first > 0 -> first - 1
+                else -> -1
+            }
+            if (next < 0) Selection(0) else Selection(mapThrough(offsetAtColumn(next, goal), edits), goalColumn = goal)
+        }
+        commit(edits, after, primaryIndex, Group.None)
+    }
+
+    /**
+     * Alt+Shift+Up and Down: swaps the lines a selection or caret is on with the line above
+     * ([up]) or below, carrying the selections along. Nothing moves when a block would leave
+     * the text.
+     */
+    fun moveLines(up: Boolean) {
+        finishComposition()
+        val blocks = lineBlocks()
+        if (up && blocks.first().first == 0) return
+        if (!up && blocks.last().second == rope.lineCount - 1) return
+        val edits = ArrayList<Edit>(blocks.size)
+        val shifts = IntArray(blocks.size)
+        for ((index, block) in blocks.withIndex()) {
+            val (first, last) = block
+            val lines = rope.substring(rope.lineStart(first), rope.lineEnd(last))
+            if (up) {
+                val other = rope.line(first - 1)
+                edits.add(Edit(rope.lineStart(first - 1), rope.lineEnd(last), lines + "\n" + other))
+                shifts[index] = -(other.length + 1)
+            } else {
+                val other = rope.line(last + 1)
+                edits.add(Edit(rope.lineStart(first), rope.lineEnd(last + 1), other + "\n" + lines))
+                shifts[index] = other.length + 1
+            }
+        }
+        // Every edit keeps the length of what it replaces, so a selection moves only with its block.
+        val after = selections.map { sel ->
+            val line = rope.lineOf(sel.start)
+            val shift = shifts[blocks.indexOfFirst { line >= it.first && line <= it.second }]
+            Selection(sel.anchor + shift, sel.head + shift, sel.goalColumn)
+        }
+        commit(edits, after, primaryIndex, Group.None)
+    }
+
+    /**
+     * Ctrl+Shift+J: joins a caret's line with the next one, or the lines a selection covers,
+     * dropping the indentation of the joined lines and leaving one space between the parts
+     * (none after an opening bracket or before a closing one, a dot, a comma or a semicolon).
+     * A caret goes to where its line was joined.
+     */
+    fun joinLines() {
+        finishComposition()
+        val joinSet = HashSet<Int>()
+        for (sel in selections) {
+            val first = rope.lineOf(sel.start)
+            var last = rope.lineOf(sel.end)
+            if (last > first && rope.lineStart(last) == sel.end) last--
+            val until = if (last == first) first + 1 else last
+            for (line in first until minOf(until, rope.lineCount - 1)) joinSet.add(line)
+        }
+        if (joinSet.isEmpty()) return
+        val joins = joinSet.sorted()
+        val edits = joins.map { line ->
+            val end = rope.lineEnd(line)
+            var start = end
+            while (start > rope.lineStart(line) && rope[start - 1].let { it == ' ' || it == '\t' }) start--
+            var next = end + 1
+            val nextEnd = rope.lineEnd(line + 1)
+            while (next < nextEnd && rope[next].let { it == ' ' || it == '\t' }) next++
+            // No space inside brackets or before what ends a call or a statement.
+            val glue = if (start == rope.lineStart(line) || next == nextEnd || rope[start - 1] in "([{" || rope[next] in ")]}.,;") "" else " "
+            Edit(start, next, glue)
+        }
+        val after = selections.map { sel ->
+            if (!sel.isEmpty) {
+                Selection(mapThrough(sel.anchor, edits), mapThrough(sel.head, edits))
+            } else {
+                val line = rope.lineOf(sel.head)
+                val join = edits.firstOrNull { it.start >= rope.lineStart(line) && it.start <= rope.lineEnd(line) }
+                Selection(mapThrough(join?.start ?: sel.head, edits, stickLeft = true))
+            }
+        }
+        commit(edits, after, primaryIndex, Group.None)
+    }
+
+    /**
+     * Ctrl+Shift+U: what is selected, or the word at a caret, turns upper case, or lower case if
+     * it has no lower-case letter.
+     */
+    fun toggleCase() {
+        finishComposition()
+        replaceSelections(Group.None) { sel ->
+            val (start, end) = if (sel.isEmpty) wordAt(sel.head) else sel.start to sel.end
+            if (start == end) return@replaceSelections null
+            val text = rope.substring(start, end)
+            val changed = if (text.any { it.isLowerCase() }) text.uppercase() else text.lowercase()
+            Replacement(
+                start, end, changed,
+                anchorInText = (sel.anchor - start).coerceAtMost(changed.length),
+                headInText = (sel.head - start).coerceAtMost(changed.length),
+            )
+        }
+    }
+
+    /**
+     * Ctrl+/: comments out the lines a selection or caret is on with [prefix] at their first
+     * column, as IntelliJ does for Kotlin, or takes the comment away when every line that is
+     * not blank has one. A single caret then moves to the next line, so that pressing again
+     * goes on down.
+     */
+    fun toggleLineComment(prefix: String) {
+        finishComposition()
+        val lines = ArrayList<Int>()
+        for ((first, last) in lineBlocks()) for (line in first..last) lines.add(line)
+        val commented = lines.filter { rope.lineEnd(it) > indentEnd(it) }.let { filled ->
+            filled.isNotEmpty() && filled.all { rope.substring(indentEnd(it), rope.lineEnd(it)).startsWith(prefix) }
+        }
+        val single = selections.size == 1 && primary.isEmpty
+        changeLines { line ->
+            val start = rope.lineStart(line)
+            if (!commented) return@changeLines Edit(start, start, prefix)
+            val at = indentEnd(line)
+            val end = rope.lineEnd(line)
+            if (!rope.substring(at, end).startsWith(prefix)) return@changeLines null
+            var stop = at + prefix.length
+            // "// note" loses its space too; "//    code" commented at the first column keeps its indentation.
+            if (stop < end && rope[stop] == ' ' && (stop + 1 >= end || rope[stop + 1] != ' ' && rope[stop + 1] != '\t')) stop++
+            Edit(at, stop, "")
+        }
+        if (single && rope.lineOf(primary.head) + 1 < rope.lineCount) move(Motion.Down)
+    }
+
+    /**
+     * Ctrl+Shift+/: puts [open] and [close] around every selection, or takes them away from a
+     * selection that starts and ends with them; at a caret, inserts both with the caret between.
+     */
+    fun toggleBlockComment(open: String, close: String) {
+        finishComposition()
+        replaceSelections(Group.None) { sel ->
+            if (sel.isEmpty) return@replaceSelections Replacement(sel.head, sel.head, open + close, anchorInText = open.length)
+            val text = textOf(sel)
+            val inner = text.trim()
+            val lead = text.length - text.trimStart().length
+            if (inner.length >= open.length + close.length && inner.startsWith(open) && inner.endsWith(close)) {
+                val start = sel.start + lead
+                val end = start + inner.length
+                val body = inner.substring(open.length, inner.length - close.length)
+                Replacement(start, end, body, anchorInText = 0, headInText = body.length)
+            } else {
+                val wrapped = open + text + close
+                Replacement(sel.start, sel.end, wrapped, anchorInText = 0, headInText = wrapped.length)
+            }
+        }
+    }
+
+    // The blocks of whole lines the selections are on, as first and last line, sorted, with
+    // touching or overlapping ones merged. A selection that ends at the start of a line does
+    // not take that line along.
+    private fun lineBlocks(): List<Pair<Int, Int>> {
+        val blocks = ArrayList<Pair<Int, Int>>()
+        for (sel in selections) {
+            val first = rope.lineOf(sel.start)
+            var last = rope.lineOf(sel.end)
+            if (last > first && rope.lineStart(last) == sel.end) last--
+            val previous = blocks.lastOrNull()
+            if (previous != null && first <= previous.second + 1) blocks[blocks.size - 1] = previous.first to maxOf(previous.second, last)
+            else blocks.add(first to last)
+        }
+        return blocks
+    }
+
+    // Where the indentation of [line] ends.
+    private fun indentEnd(line: Int): Int {
+        val end = rope.lineEnd(line)
+        var at = rope.lineStart(line)
+        while (at < end && rope[at].let { it == ' ' || it == '\t' }) at++
+        return at
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Moving carets and selecting
     // -----------------------------------------------------------------------------------------
 
@@ -334,27 +572,27 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             }
             if (extend) Selection(sel.anchor, target, goal) else Selection(target, target, goal)
         }
-        setSelections(moved, primaryIndex)
+        putSelections(moved, primaryIndex)
     }
 
     /** One caret at [offset]; with [extend], the primary selection reaches from its anchor to there. */
     fun setCaret(offset: Int, extend: Boolean = false) {
         finishComposition()
         val at = offset.coerceIn(0, rope.length)
-        setSelections(listOf(if (extend) Selection(primary.anchor, at) else Selection(at)), 0)
+        putSelections(listOf(if (extend) Selection(primary.anchor, at) else Selection(at)), 0)
     }
 
     /** One selection from [anchor] to [head]. */
     fun select(anchor: Int, head: Int) {
         finishComposition()
-        setSelections(listOf(Selection(anchor.coerceIn(0, rope.length), head.coerceIn(0, rope.length))), 0)
+        putSelections(listOf(Selection(anchor.coerceIn(0, rope.length), head.coerceIn(0, rope.length))), 0)
     }
 
     /** Adds a selection from [anchor] to [head] (a caret when they are equal) and makes it the primary. */
     fun addSelection(anchor: Int, head: Int = anchor) {
         finishComposition()
         val added = Selection(anchor.coerceIn(0, rope.length), head.coerceIn(0, rope.length))
-        setSelections(selections + added, selections.size)
+        putSelections(selections + added, selections.size)
     }
 
     /** Moves the primary selection's head to [offset], as dragging does; the others stay. */
@@ -362,13 +600,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         finishComposition()
         val list = selections.toMutableList()
         list[primaryIndex] = Selection(anchor.coerceIn(0, rope.length), head.coerceIn(0, rope.length))
-        setSelections(list, primaryIndex)
+        putSelections(list, primaryIndex)
     }
 
     /** Selects everything. */
     fun selectAll() {
         finishComposition()
-        setSelections(listOf(Selection(0, rope.length)), 0)
+        putSelections(listOf(Selection(0, rope.length)), 0)
     }
 
     /** Selects the word at [offset] (or the run of spaces or punctuation there), as a double click does. */
@@ -404,7 +642,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /** Back to the primary selection alone, as Escape does with several carets. */
     fun singleSelection() {
         finishComposition()
-        setSelections(listOf(primary), 0)
+        putSelections(listOf(primary), 0)
     }
 
     /** Adds a caret on the line above the topmost one, in the same column. */
@@ -420,7 +658,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         if (line < 0 || line >= rope.lineCount) return
         val goal = if (from.goalColumn >= 0) from.goalColumn else columnOf(from.head)
         val at = offsetAtColumn(line, goal)
-        setSelections(selections + Selection(at, at, goal), selections.size)
+        putSelections(selections + Selection(at, at, goal), selections.size)
     }
 
     /**
@@ -436,7 +674,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             if (start == end) return
             val list = selections.toMutableList()
             list[primaryIndex] = Selection(start, end)
-            setSelections(list, primaryIndex)
+            putSelections(list, primaryIndex)
             return
         }
         val needle = textOf(p)
@@ -449,14 +687,24 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             while (index >= 0 && index in taken) index = text.indexOf(needle, index + 1)
         }
         if (index < 0) return
-        setSelections(selections + Selection(index, index + needle.length), selections.size)
+        putSelections(selections + Selection(index, index + needle.length), selections.size)
+    }
+
+    /**
+     * Puts [list] in place of the selections, with the one at [primary] primary; overlapping ones
+     * are merged. For a command that works out new selections itself, such as Ctrl+W.
+     */
+    fun setSelections(list: List<Selection>, primary: Int) {
+        finishComposition()
+        if (list.isEmpty()) return
+        putSelections(list, primary.coerceIn(0, list.size - 1))
     }
 
     /** Puts a selection on every [range], the first one primary; nothing happens for an empty list. */
     fun selectRanges(ranges: List<IntRange>) {
         finishComposition()
         if (ranges.isEmpty()) return
-        setSelections(ranges.map { Selection(it.first, it.last + 1) }, 0)
+        putSelections(ranges.map { Selection(it.first, it.last + 1) }, 0)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -817,7 +1065,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         val to = max(start, end).coerceIn(0, rope.length)
         if (from == to) return ""
         val caret = primary.head
-        setSelections(listOf(Selection(if (caret in from..to) caret else to)), 0)
+        putSelections(listOf(Selection(if (caret in from..to) caret else to)), 0)
         composeBefore = rope
         composeBeforeSelections = selections
         composeBeforePrimary = primaryIndex
@@ -997,14 +1245,16 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     private fun commit(edits: List<Edit>, after: List<Selection>, primary: Int, group: Group) {
         val changes = edits.filter { it.start != it.end || it.text.isNotEmpty() }
         if (changes.isEmpty()) {
-            setSelections(after, primary)
+            putSelections(after, primary)
             return
         }
         val before = rope
         val beforeSelections = selections
         val beforePrimary = primaryIndex
         rope = applyEdits(rope, changes)
-        setSelections(after, primary)
+        putSelections(after, primary)
+        lastEditOffset = selections[primaryIndex].head
+        lastEditTime = clock()
         record(before, beforeSelections, beforePrimary, group, changes[0].start)
         onEdit?.invoke(before, changes)
         onTextChange?.invoke(rope, rope.lineOf(changes[0].start))
@@ -1030,7 +1280,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     // Sorts, clamps and merges [list] into [selections]; the primary follows its selection.
-    private fun setSelections(list: List<Selection>, primary: Int) {
+    private fun putSelections(list: List<Selection>, primary: Int) {
         val length = rope.length
         val order = list.indices.sortedWith(compareBy({ min(list[it].anchor, list[it].head) }, { max(list[it].anchor, list[it].head) }))
         val merged = ArrayList<Selection>(list.size)

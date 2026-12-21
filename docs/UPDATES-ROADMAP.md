@@ -40,9 +40,10 @@ once people other than the maintainer depend on the apps.
 4. **Forward only.** Android refuses a lower `versionCode` without an uninstall, so a broken
    release is fixed by the next one, never by going back. Stored formats are migrated forward,
    and the file before a migration is kept once as `<name>.v<old>`.
-5. **Older code never destroys newer data.** A store that finds a version line higher than it
-   knows (a debug build installed with `-d`, a restored backup) leaves the file alone, starts
-   with defaults in memory and says so, instead of overwriting.
+5. **Older code never destroys newer data.** A store that finds another version than its own
+   (a newer one after a debug build installed with `-d`, a restored backup) or a text it cannot
+   read keeps a copy of it once before it first writes over it, and a file that is only added to
+   is never written afresh in another version's place. It reads what it understands meanwhile.
 6. **No update check without the user (X4).** The apps make no request to learn about updates.
    F-Droid's client, or Obtainium, does that; an update check inside a kpui app (R8) is off
    until the user turns it on.
@@ -52,7 +53,7 @@ once people other than the maintainer depend on the apps.
 
 ## Status
 
-- [ ] R0 A project debug key, so that builds from every machine install over each other
+- [x] R0 A project debug key, so that builds from every machine install over each other
 - [ ] R1 Release identity: application ids, the release key, version numbers · Depends on: —
 - [ ] R2 Signed, reproducible release builds from CI per tag · Depends on: R1
 - [ ] R3 The project's own F-Droid repository, and GitHub Releases · Depends on: R2
@@ -74,9 +75,9 @@ R10 follow.
 
 These cannot be changed once a build is out, so they are made before the first one.
 
-- **Application ids.** Proposal: `dev.kpui.launcher`, `dev.kpui.photos`, `dev.kpui.messages`,
-  `dev.kpui.phone`, `dev.kpui.clock`, ... (the code's package, short). The alternative is
-  `io.github.est2374.kpui.<app>`, the Maven namespace, which the project provably controls.
+- **Application ids.** Decided on 2026-12-20: `dev.kpui.<app>`, so `dev.kpui.launcher`,
+  `dev.kpui.photos`, `dev.kpui.messages`, `dev.kpui.phone`, `dev.kpui.clock`, ... (the code's
+  package, short). The alternative was `io.github.est2374.kpui.<app>`, the Maven namespace.
   `dev.kpui.examples.gallery` stays the development APK with every app inside.
 - **One version per app or one for all.** Proposal: per app (`launcher-v1.2.0`), since the
   apps move at different speeds and F-Droid keeps versions per app. Tags of this form do not
@@ -92,12 +93,25 @@ These cannot be changed once a build is out, so they are made before the first o
 
 ### R0 · A project debug key
 
-- A debug keystore of the project in `examples/android/` (a debug key is public by nature), used
-  by the debug and release builds of the development APK on every machine.
-- To keep the maintainer's current install: the keystore that signed it (the laptop's
-  `~/.android/debug.keystore`) becomes that key, so the next build from the cloud or CI installs
-  over it.
-- The Android check scripts and skills stop assuming the local debug key.
+- One key signs the development APK's debug and release builds on every machine: the laptop's
+  `~/.android/debug.keystore`, which signed the maintainer's current install, so that the next
+  build from the cloud or CI installs over it.
+- It is not committed. A debug key is harmless for most apps, but this APK holds the SMS and
+  phone roles on a daily phone, and whoever has its key can build an update that replaces them.
+  Each machine gets it as a file or a secret instead.
+- The scripts say what to do when the phone's install has another key, instead of leading to
+  an uninstall.
+- **Done** (2026-12-20). `examples/android/build.gradle.kts` signs with `KPUI_DEV_KEYSTORE` (a
+  path; also `kpui.devKeystore` in `local.properties` or as a Gradle property, `~` allowed) or
+  `KPUI_DEV_KEYSTORE_BASE64` (the file itself, for a cloud environment's secret), with a debug
+  keystore's password and alias unless `KPUI_DEV_KEYSTORE_PASSWORD`, `KPUI_DEV_KEY_ALIAS` and
+  `KPUI_DEV_KEY_PASSWORD` say otherwise. Without them a build uses the machine's debug key, as
+  before. `phone_check.py` stops on `INSTALL_FAILED_UPDATE_INCOMPATIBLE` and names the setting.
+  Checked: the APK's certificate (`apksigner verify --print-certs`) is the given keystore's for
+  each of the three ways, for debug and release, and the machine's again without them.
+- Left for the maintainer: nothing changes on the laptop, whose debug key is the key. The
+  cloud environment gets `KPUI_DEV_KEYSTORE_BASE64` (the output of `base64 -w0
+  ~/.android/debug.keystore` on the laptop) as a secret, and CI the same once it builds APKs.
 
 ### R1 · Release identity
 
@@ -122,6 +136,14 @@ These cannot be changed once a build is out, so they are made before the first o
 - Reproducible: pinned JDK, Gradle and SDK build tools, no timestamps or machine paths in the
   APK. A second build in the same workflow must give the same unsigned APK (`apksigcopier
   compare`); F-Droid needs that to ship the project's signature (R10).
+- **Begun** (2026-12-20) with the development APK: two builds of the same commit, one of them
+  in a fresh worktree elsewhere and neither from Gradle's build cache, differed only in
+  `META-INF/version-control-info.textproto`, where AGP writes the commit (or "no valid git found"
+  in a worktree or a source tarball). The release build leaves it out (`vcsInfo.include =
+  false`) and the dependency block for Google Play is off (`dependenciesInfo`); since then the
+  two APKs are the same byte for byte. `examples/android/scripts/reproducible_check.py` does
+  that comparison and CI's `android-reproducible` job runs it on every pull request. Left: the
+  same between two different machines (CI against a local build), and the release workflow.
 - A GitHub Release per tag with the APK, its SHA-256 and the changelog of that version.
 - Changelogs and store texts in the fastlane layout F-Droid reads:
   `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt`, in English and German.
@@ -167,6 +189,14 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   home screen). The last version seen is saved in `SettingsStore`. A new gesture gets one step
   of H14's guide instead.
 - One `MY_PACKAGE_REPLACED` receiver per app that arms its alarms and jobs again.
+- **Begun** (2026-12-20): the launcher's layout and the captured chats, the two formats with a
+  version line. `LauncherStore.keep(name, text)` keeps a copy (`layout.v1`, `layout.v7`,
+  `layout.unreadable` in the preferences) before the first save writes over a layout of another
+  version or an unreadable one; `ChatCapture` writes its file afresh only when it is of its own
+  version and otherwise only adds to it. `FormatsTest` loads the fixtures in
+  `examples/apps/src/desktopTest/resources/formats/` (the launcher's version 1 and 2, the latter
+  with every kind of line). Left: the other apps' files as they get version lines, "What's
+  new", the receivers.
 - On the phone, once per app with a role: update during an incoming SMS and MMS (nothing lost),
   update of the launcher while it is the home app (One UI starts it again, the layout is there),
   update of the phone app (never during a call when R8 or F-Droid install; checked by hand).
