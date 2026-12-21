@@ -303,7 +303,16 @@ What it means here:
   installs when two claim one name. Registering `dev.kpui.<app>` before the first public
   release keeps the names ours. Losing the release key would make registering impossible.
 
-Steps, when the first apps are released and before the 2027 rollout:
+**Decided on 2026-12-21: no account with Google for now.** The apps exist to get away from
+Google, and their first users are people who are at home with technology or run a phone without
+Google (X6), whom the check does not reach. Registering means giving Google the developer's
+identity, which F-Droid asks developers to refuse; it is weighed again when the apps are released
+broadly to people who are not technical, who could not be asked to go through the advanced flow.
+Until then nothing may make registering impossible later: the release key is kept safe and the
+builds stay reproducible. The page for users below comes with the first public release either
+way.
+
+Steps, if the apps are registered then:
 
 - An account in the Android Developer Console: a full distribution account (identity check, a
   one-time fee of 25 US dollars) for public releases. A limited distribution account (free, an
