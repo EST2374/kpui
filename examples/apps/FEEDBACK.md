@@ -1343,3 +1343,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     faces of a cube, with the normals of each, which is not what an app should work out.
     *Done:* `Mesh.roundedBox(width, height, depth, radius, color, segments)`, smooth, standing
     on y = 0 as `box` does; at half the width and depth it is a capsule.
+174. **No blur of what lies behind (W5, the hours on glass).** The design asks for a card of
+    frosted glass over the scene, as CSS's `backdrop-filter: blur()` makes it, and kpui can
+    blur a shadow but not what an element covers. Workaround: a faint white gradient with a
+    fine bright border, which reads as glass over the soft sky but not over the sharp rain
+    streaks behind it. *Would help:* `backdrop(blur = 20.px)` on `Styled`, done in the
+    renderers as a blurred copy of the frame under the element's rounded box.

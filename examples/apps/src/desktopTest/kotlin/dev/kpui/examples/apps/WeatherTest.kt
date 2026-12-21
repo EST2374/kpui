@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.weather.WeatherWidgetLook
 import dev.kpui.examples.apps.weather.OpenMeteo
 import dev.kpui.examples.apps.weather.Place
 import dev.kpui.examples.apps.weather.SampleWeather
+import dev.kpui.examples.apps.weather.SceneEffect
 import dev.kpui.examples.apps.weather.WeatherKind
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherPlatform
@@ -250,6 +251,48 @@ class WeatherTest {
         assertEquals("https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon=15.44&lat=47.07&lang=en", GeoSphereWarnings.url(graz))
     }
 
+    // The scene and the next hours fill a phone's screen; the cards are under them.
+    private fun HeadlessWindow.toCards() {
+        toTop()
+        window.scroll(195f, 400f, 0f, 560f)
+        renderFrame()
+    }
+
+    private fun HeadlessWindow.toTop() {
+        // Past the wheel's latch, so the wheel finds the page under it again.
+        advance(1000)
+        window.scroll(195f, 400f, 0f, -5000f)
+        renderFrame()
+    }
+
+    @Test
+    fun theHoursLieOnGlassOverTheSceneWhoseWeatherCanBePicked() {
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        java.io.File("build/weather").mkdirs()
+        window.screenshot(java.io.File("build/weather/scene-auto.png"))
+        // Above the card a line of what is coming, on it each hour with its chance of rain.
+        assertTrue(window.find { it.text?.contains(". Low ") == true }.isNotEmpty(), "the summary over the hours")
+        assertTrue(window.shows("Now"))
+        assertTrue(window.find { it.text?.endsWith("%") == true }.isNotEmpty(), "the chance of rain per hour")
+        java.io.File("build/weather").mkdirs()
+        // The scene in each weather, then the choice of it at the end of the places.
+        for (effect in listOf(SceneEffect.Clear, SceneEffect.Cloudy, SceneEffect.Rain, SceneEffect.HeavyRain)) {
+            model.sceneEffect = effect
+            window.renderFrame()
+            window.screenshot(java.io.File("build/weather/scene-${effect.name.lowercase()}.png"))
+        }
+        model.sceneEffect = SceneEffect.Auto
+        model.openPlaces()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.window.scroll(195f, 400f, 0f, 3000f)
+        window.renderFrame()
+        window.click("effect-HeavyRain")
+        window.renderFrame()
+        assertEquals(SceneEffect.HeavyRain, model.sceneEffect)
+    }
+
     @Test
     fun warningsShowForThePlaceAndAreKeptUntilTheyAreOver() {
         val settings = SettingsStore.inMemory()
@@ -257,10 +300,14 @@ class WeatherTest {
         model.add(lisbon)
         window.advance(0)
         assertEquals(0, warnings.fetches, "nobody is asked about Lisbon")
+        window.toCards()
         assertFalse(window.shows("2 warnings"))
         model.add(graz)
         window.advance(0)
         assertEquals(1, warnings.fetches)
+        window.toTop()
+        assertTrue(window.shows("Orange wind warning · 1 more"), "the most severe one under the weather now")
+        window.toCards()
         assertTrue(window.shows("2 warnings"))
         // The most severe first, in its colour, and when it holds on Graz's clock.
         assertEquals(listOf(WarningLevel.Orange, WarningLevel.Yellow), model.warningsFor(graz).map { it.level })
@@ -271,7 +318,6 @@ class WeatherTest {
         window.click("warning-0")
         window.renderFrame()
         assertTrue(window.shows("What to expect"))
-        assertTrue(window.shows("Orange wind warning · 1 more"), "the most severe one under the weather now")
         java.io.File("build/weather").mkdirs()
         window.screenshot(java.io.File("build/weather/weather-warnings-top.png"))
         window.window.scroll(195f, 600f, 0f, 420f)
@@ -288,6 +334,7 @@ class WeatherTest {
         val (window2, model2) = open(settings, warningService = warnings)
         model2.select(graz)
         window2.advance(0)
+        window2.toCards()
         assertTrue(window2.shows("2 warnings"))
         // Once the wind is over, only the black ice is left; after it, nothing.
         now += 13 * 3_600_000L
@@ -324,7 +371,8 @@ class WeatherTest {
         assertEquals(WeatherScreen.Home, model.nav.top)
         assertTrue(window.shows("Graz"))
         assertTrue(window.shows("Updated just now"))
-        assertTrue(window.shows("Next 24 hours"))
+        assertTrue(window.shows("Now"), "the next hours, on their card over the scene")
+        window.toCards()
         assertTrue(window.shows("Today"))
         assertEquals(1, service.fetches)
     }

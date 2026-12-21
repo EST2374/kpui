@@ -25,6 +25,12 @@ private val rainColor = rgb(0x3E8ED0)
 /** How much room the day's scene keeps below the weather's type, for its house, train or park. */
 private const val SCENE_STAGE = 210
 
+// The summary and the card of the next hours, which lie over the scene's lower part.
+private const val HOURS_AREA = 196
+
+// One hour's column on the card.
+private const val HOUR_W = 60
+
 /**
  * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
  * whatever the window's light or dark theme.
@@ -61,6 +67,7 @@ object WeatherIcons {
     const val Cloud = "M7 19h10.5a3.6 3.6 0 0 0 .4-7.2A5.2 5.2 0 0 0 8 12.3 3.4 3.4 0 0 0 7 19z"
     const val HighCloud = "M7 14.5h10.5a3.6 3.6 0 0 0 .4-7.2A5.2 5.2 0 0 0 8 7.8 3.4 3.4 0 0 0 7 14.5z"
     const val Rain = "M8.5 17l-1 3.5M12.5 17l-1 3.5M16.5 17l-1 3.5"
+    const val Droplet = "M12 3.5c3 3.8 5.5 7.1 5.5 10.2a5.5 5.5 0 0 1-11 0c0-3.1 2.5-6.4 5.5-10.2z"
     const val Drizzle = "M9 17.5v1.5M13 17.5v1.5M17 17.5v1.5M11 21v.8M15 21v.8"
     const val Snow = "M8.5 16.5v3M7 18h3M15.5 16.5v3M14 18h3M12 19.5v3M10.5 21h3"
     const val Bolt = "M13 15l-2.5 3.5h3.5L11.5 22"
@@ -172,7 +179,7 @@ class WeatherView(
             // type, cards of frosted glass over the sky's deep tone.
             minute
             val at = model.clockNow()
-            val sky = forecast.skyAt(at)
+            val sky = forecast.skyAt(at, model.sceneEffect.kind ?: forecast.now.kind)
             themed(sceneTheme(sky)) {
                 col(); flex1(); minH(0.px); bg(sky.base)
                 div {
@@ -188,7 +195,6 @@ class WeatherView(
                     warningsCard(model.warningsFor(place), forecast, model.now, model.warningService.credit, openWarnings) { key ->
                         openWarnings = if (key in openWarnings) openWarnings - key else openWarnings + key
                     }
-                    hours(forecast)
                     days(forecast)
                     details(forecast)
                     text(model.service.credit) { size(12.px); color(theme.palette.textMuted); textCenter(); mt(8.px); px(16.px) }
@@ -231,12 +237,14 @@ class WeatherView(
     private fun Div.now(place: Place, forecast: Forecast, at: Long) {
         val today = forecast.today
         val shown = model.shown
-        val soft = Color.White.withAlpha(0.82f)
+        val soft = Color.White.withAlpha(0.86f)
+        // White type over a sky that can be bright: a soft dark shadow behind every line.
+        val shade = TextShadow(Color.Black.withAlpha(0.28f), 0f, 1f, 10f)
         div {
-            id("now"); col(); px(24.px); pt(4.px); pb(SCENE_STAGE.px); flexNone(); relative(); overflowHidden()
+            id("now"); col(); px(24.px); pt(4.px); flexNone(); relative(); overflowHidden()
             // The day of a person under the place's sky, behind the weather (the maintainer's
-            // idea, in the manner of Samsung's weather).
-            child("scene-${place.id}", { DayScene(model, place.id, still = !animate) }) { it.at = at }
+            // idea, in the manner of Samsung's weather); it reaches down behind the hours.
+            child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = HOURS_AREA.toFloat()) }) { it.at = at }
             textColor(Color.White)
             onMouseDown {
                 downX = it.position.x
@@ -252,21 +260,23 @@ class WeatherView(
             div {
                 row(); itemsCenter(); gap(6.px)
                 if (place.here) icon(WeatherIcons.Pin) { size(20.px); stroke(2f); color(Color.White) }
-                text(place.name) { size(26.px); weight(FontWeight.Medium) }
+                text(place.name) { size(24.px); weight(FontWeight.Normal); textShadow(shade) }
             }
-            text(units.degrees(forecast.now.temperature)) { size(96.px); weight(FontWeight.Light); mt(4.px) }
-            text(forecast.now.kind.label) { size(24.px); weight(FontWeight.Medium) }
+            text(units.degrees(forecast.now.temperature)) { size(112.px); weight(FontWeight.Thin); mt(-4.px); textShadow(shade) }
+            text(forecast.now.kind.label) { size(24.px); weight(FontWeight.Light); mt(-6.px); textShadow(shade) }
             if (today != null) {
-                text("↑ ${units.degrees(today.high)} / ↓ ${units.degrees(today.low)}") { size(16.px); color(soft); mt(14.px) }
+                text("↑ ${units.degrees(today.high)} / ↓ ${units.degrees(today.low)}") { size(16.px); color(soft); mt(12.px); textShadow(shade) }
             }
-            text("Feels like ${units.degrees(forecast.now.feelsLike)}") { size(16.px); color(soft); mt(2.px) }
+            text("Feels like ${units.degrees(forecast.now.feelsLike)}") { size(16.px); color(soft); mt(2.px); textShadow(shade) }
+            val day = today?.let { forecast.weekday(it) }
+            text(listOfNotNull(day, forecast.clock(at)).joinToString(", ")) { size(16.px); color(soft); mt(2.px); textShadow(shade) }
             val age = model.age(forecast)
             val status = when {
                 place.id in model.loading -> "Updating..."
                 model.offline -> "Offline · $age".replace("Updated ", "updated ")
                 else -> age
             }
-            text(status) { size(12.px); color(Color.White.withAlpha(0.65f)); mt(6.px) }
+            text(status) { size(12.px); color(Color.White.withAlpha(0.65f)); mt(6.px); textShadow(shade) }
             // The most severe warning up here, where it is seen; the card below has them all.
             warningLine(model.warningsFor(place))
             if (shown.size > 1) {
@@ -276,6 +286,78 @@ class WeatherView(
                         div {
                             size(6.px); roundedFull()
                             bg(if (other.id == place.id) Color.White else Color.White.withAlpha(0.4f))
+                        }
+                    }
+                }
+            }
+            // The stage of the scene, then the hours over its lower part.
+            div { h(SCENE_STAGE.px); flexNone() }
+            div {
+                col(); h(HOURS_AREA.px); flexNone(); mx(-12.px)
+                hours(forecast, shade)
+            }
+        }
+    }
+
+    /** What the next day brings in a line: the weather most of it, its low, and rain if likely. */
+    private fun summary(forecast: Forecast): String {
+        val next = forecast.nextHours()
+        if (next.isEmpty()) return forecast.now.kind.label + "."
+        val most = next.groupingBy { it.kind }.eachCount().maxByOrNull { it.value }!!.key
+        val low = next.minOf { it.temperature }
+        val wettest = next.maxByOrNull { it.rain ?: 0 }
+        val lead = when (most) {
+            WeatherKind.Overcast -> "Mostly cloudy"
+            WeatherKind.PartlyCloudy -> "Partly cloudy"
+            WeatherKind.Clear, WeatherKind.MostlyClear -> "Mostly clear"
+            else -> most.label
+        }
+        val rain = if (wettest != null && (wettest.rain ?: 0) >= 50) " Rain likely around ${forecast.clock(wettest.time)}." else ""
+        return "$lead. Low ${units.degrees(low)}.$rain"
+    }
+
+    /**
+     * The next hours on a card of glass over the scene: a line of what is coming above it, then
+     * per hour its time, icon and temperature, a soft line through the temperatures with a dot
+     * at each, and the chance of rain with a drop.
+     */
+    private fun Div.hours(forecast: Forecast, shade: TextShadow) {
+        val next = forecast.nextHours()
+        text(summary(forecast)) { size(15.px); px(16.px); pb(8.px); color(Color.White); textShadow(shade) }
+        div {
+            id("hours"); col(); flex1(); minH(0.px); py(12.px)
+            rounded(24.px)
+            // Glass: kpui has no backdrop blur (FEEDBACK.md), so a faint white that is a
+            // little brighter at the top, and a fine bright edge, over the scene's soft air.
+            bg(linearGradient(90f, Color.White.withAlpha(0.2f), Color.White.withAlpha(0.08f)))
+            border(1.px, Color.White.withAlpha(0.22f))
+            div {
+                row(); overflowXScroll(); px(4.px); flex1()
+                div {
+                    col(); flexNone()
+                    div {
+                        row(); flexNone()
+                        next.forEachIndexed { index, hour ->
+                            div {
+                                col(); itemsCenter(); gap(6.px); w(HOUR_W.px); flexNone()
+                                val label = if (index == 0) "Now" else forecast.hourOf(hour.time).toString().padStart(2, '0') + ":00"
+                                text(label) { size(13.px); color(Color.White.withAlpha(if (index == 0) 1f else 0.8f)) }
+                                weatherIcon(hour.kind, hour.day, 26.px, Color.White, 1.5f)
+                                text(units.degrees(hour.temperature)) { size(16.px); color(Color.White) }
+                            }
+                        }
+                    }
+                    // The temperatures as a soft curve, each hour a dot under its own column.
+                    val temps = FloatArray(next.size) { next[it].temperature.toFloat() }
+                    canvas({ w((HOUR_W * next.size).px); h(34.px); flexNone() }) { sparkline(temps) }
+                    div {
+                        row(); flexNone()
+                        for (hour in next) {
+                            div {
+                                row(); center(); gap(2.px); w(HOUR_W.px); flexNone()
+                                icon(WeatherIcons.Droplet) { size(11.px); stroke(1.8f); color(Color.White.withAlpha(0.75f)) }
+                                text("${hour.rain ?: 0}%") { size(12.px); color(Color.White.withAlpha(0.75f)) }
+                            }
                         }
                     }
                 }
@@ -447,6 +529,24 @@ class WeatherView(
             unitRow("Wind", WindUnit.entries, now.wind, { it.label }) { model.useUnits(now.copy(wind = it)) }
             unitRow("Rain and snow", PrecipitationUnit.entries, now.precipitation, { it.label }) { model.useUnits(now.copy(precipitation = it)) }
         }
+        div {
+            id("scene-effect"); col(); gap(14.px); mx(12.px); mt(12.px); p(16.px); drop(palette.surface, 18f)
+            text("Scene") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            div {
+                row(); wrap(); gap(8.px)
+                for (effect in SceneEffect.entries) {
+                    val on = effect == model.sceneEffect
+                    div {
+                        id("effect-${effect.name}"); h(36.px); px(12.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                        role(Role.Button); label("Scene: ${effect.label}")
+                        bg(if (on) palette.accent else palette.surfacePressed)
+                        active { opacity(0.85f) }
+                        onClick { model.sceneEffect = effect }
+                        text(effect.label) { size(14.px); color(if (on) palette.onAccent else palette.text) }
+                    }
+                }
+            }
+        }
     }
 
     private fun <U : Enum<U>> Div.unitRow(title: String, options: List<U>, chosen: U, label: (U) -> String, pick: (U) -> Unit) {
@@ -527,5 +627,35 @@ class WeatherView(
     private companion object {
         /** How far a finger moves sideways before it is a swipe to the next place. */
         const val SWIPE = 60f
+    }
+}
+
+/**
+ * A soft line through [values], one at the middle of each [HOUR_W] column, with a dot on each:
+ * the temperatures of the hours, highest at the top.
+ */
+private fun PaintScope.sparkline(values: FloatArray) {
+    if (values.isEmpty()) return
+    val lo = values.min()
+    val hi = values.max()
+    val span = (hi - lo).coerceAtLeast(1f)
+    val top = 6f
+    val bottom = height - 6f
+    fun x(i: Int) = HOUR_W * (i + 0.5f)
+    fun y(i: Int) = bottom - (values[i] - lo) / span * (bottom - top)
+    val line = Path().moveTo(x(0), y(0))
+    // A curve through every point (Catmull-Rom as cubic Béziers), so it bends without corners.
+    for (i in 0 until values.size - 1) {
+        val p0 = (i - 1).coerceAtLeast(0)
+        val p3 = (i + 2).coerceAtMost(values.size - 1)
+        line.cubicTo(
+            x(i) + (x(i + 1) - x(p0)) / 6f, y(i) + (y(i + 1) - y(p0)) / 6f,
+            x(i + 1) - (x(p3) - x(i)) / 6f, y(i + 1) - (y(p3) - y(i)) / 6f,
+            x(i + 1), y(i + 1),
+        )
+    }
+    path(line, stroke = Color.White.withAlpha(0.7f), strokeWidth = 1.5f)
+    for (i in values.indices) {
+        quad(Rect(x(i) - 3f, y(i) - 3f, 6f, 6f), Color.White, radius = 3f)
     }
 }

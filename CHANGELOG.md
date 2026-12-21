@@ -10,6 +10,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
 - The weather's scene is smoother and clearer, rounded models in pastel colours, and when it
   rains drops run down the glass in front of it (roadmap W5).
+- The weather's page: the temperature in large thin type, the next hours on a card of glass
+  over the scene with a curve through the temperatures and the chance of rain, rain that falls
+  in the wind, drops on the glass that merge, and a choice of the weather the scene shows.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and

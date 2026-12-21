@@ -1570,7 +1570,14 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   from its edit mode (`WeatherWidgetSettings`, `weather-widget-settings`). The small one is
   2×2, and stands left, in the middle or right on kpui's launcher as on others. A 2×1 one
   ("Weather, one row", the maintainer's wish of 2026-12-18) shows the sky, the temperature,
-  the place and the day's range in one row.
+  the place and the day's range in one row. Then, from a design brief the same day: the place's weather now in large thin type with a
+soft shadow behind it, the weekday and the time under it; the next hours on a card of glass
+lying over the scene's lower part, with a line of what is coming above it, per hour the time,
+a white icon and the temperature, a soft curve with a dot through the temperatures and the
+chance of rain with a drop; a calm lake between the hills; rain that falls at many depths,
+blurred by its motion and slanted by gusts of wind, while the larger drops on the glass take
+in the ones they run into; and in the places' settings a choice of what the scene shows
+(Auto, clear, cloudy, rain, heavy rain) to see the effects whatever the sky does.
 
 ### W6 · Camera
 
