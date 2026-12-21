@@ -1337,3 +1337,24 @@ to press, and the `VirtualClock` let a test wait out the long press.
     default font, though Android's has them. Workaround: the backspace, shift, caps lock and
     globe are `icon`s drawn from SVG paths. *Would help:* a fallback font for symbols in the
     desktop's text system, as Android's has, or a set of common key icons in `Icons`.
+174. **An animated `translate` moved what is in a box, not the box (H17).** The status bar's
+    panel comes down as a blind: a clipping box slides one way, its content the other. With the
+    `translate` inside `animate { }` the content moved and the box's background, clip and
+    hitbox stayed. *Done:* `Element.boundsAt` reads the style as the frame resolved it
+    (`ZoomPanTest.anAnimatedTranslateMovesTheBoxAndNotOnlyWhatIsInIt`).
+175. **An `img` cannot be tinted (H17).** A notification's icon is a white shape to be drawn in
+    the text's colour, as `icon` does with a path. Workaround: each is rendered twice, for dark
+    and for light. *Would help:* `img(image) { tint(color) }`.
+176. **Knowing that a press became a drag takes a flag of one's own (H17).** The panel closes by
+    a drag that may start on a button, which must then not be clicked; `claimPress` does that
+    but is internal, and `holdPress` only keeps the press from scrolling. Workaround: a
+    `dragged` flag the click handlers look at. *Would help:* a public `claimPress`.
+177. **`KpuiView` in a service works, but nothing says how (H17).** `setContent` in a window of
+    the `WindowManager` needed no activity. Learned by trying: ask for
+    `FLAG_HARDWARE_ACCELERATED`, and `requestFocus()` for back. *Would help:* a section in the
+    Android guide on overlays, beside the one on keyboards.
+178. **A model that launches in its `init` escapes the test's clock (H17).** Made before the
+    `HeadlessWindow`, its first `launch` ties it to the real clock, and every later `delay` of
+    it ignores `advance`: five tests failed on a panel that never closed, with nothing to say
+    why. Workaround: the host calls `refresh()`. *Would help:* the scope looking up the clock
+    at each launch, or a warning from `advance` that an entity runs on another clock.

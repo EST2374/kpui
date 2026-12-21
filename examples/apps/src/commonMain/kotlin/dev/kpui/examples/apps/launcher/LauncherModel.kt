@@ -105,6 +105,15 @@ interface AppCatalog {
     /** Locks the screen and turns it off, as the power button does; nothing without [hasLockAccess]. */
     fun lockScreen() {}
 
+    /**
+     * Whether kpui's own status bar lies over the system's (`statusbar/`), or `null` where the
+     * platform cannot put one there. It needs the same accessibility service as [lockScreen].
+     */
+    fun statusBar(): Boolean? = null
+
+    /** Turns kpui's status bar on or off. */
+    fun setStatusBar(on: Boolean) {}
+
     /** The system's settings pages the drawer's search can find; none where the platform has no such pages. */
     fun settingsPages(): List<SettingsPage> = emptyList()
 
@@ -624,6 +633,17 @@ class LauncherModel(
     var lockAccess by state(catalog.hasLockAccess())
         private set
 
+    /** Whether kpui's own status bar is on; `null` where there can be none. Off until chosen. */
+    var statusBar by state(catalog.statusBar())
+        private set
+
+    /** Turns kpui's own status bar on or off. */
+    fun chooseStatusBar(on: Boolean) {
+        catalog.setStatusBar(on)
+        // The service may have come up since the launcher last asked: the hint would be wrong.
+        checkNotificationAccess()
+    }
+
     /**
      * Counts each time the launcher was left for another app or the screen went off ([leave]).
      * The view keys what animates by it, so that coming back shows the home screen at once
@@ -919,6 +939,7 @@ class LauncherModel(
     fun checkNotificationAccess() {
         notificationAccess = catalog.hasNotificationAccess()
         lockAccess = catalog.hasLockAccess()
+        statusBar = catalog.statusBar()
     }
 
     /** Asks the catalog again, after apps were installed or removed. */
@@ -2241,6 +2262,14 @@ class SampleCatalog : AppCatalog {
 
     override fun launch(app: LauncherApp, from: Rect?) {
         launched.add(app.id)
+    }
+
+    private var bar = false
+
+    override fun statusBar(): Boolean = bar
+
+    override fun setStatusBar(on: Boolean) {
+        bar = on
     }
 
     override fun settingsPages(): List<SettingsPage> = listOf(

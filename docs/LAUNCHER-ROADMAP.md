@@ -607,6 +607,34 @@ with the framework's ordinary pieces.
   do that properly.
 - Tests: `LauncherKidsTest` (setup, a mistyped second PIN, wrong PINs and the wait, restart,
   older layouts, uninstalled apps).
+
+### H17 · A status bar of kpui's own
+
+A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
+
+- A bar in kpui's look lies over the system's in every app: time, notification icons, Wi-Fi,
+  mobile network, battery. Pulled down, it opens a panel that follows the finger: brightness,
+  six quick settings, and the notifications with their buttons, to tap or swipe away.
+- **How.** Two windows of `TYPE_ACCESSIBILITY_OVERLAY`, the only kind above the system's bar,
+  held by the accessibility service that locks the screen (H4); it still takes no events and
+  reads no window content. The notifications come from the badges' listener (H9). No root.
+  The model and the views are common code (`statusbar/`), `StatusBarOverlay` feeds them.
+- **The swipe.** Android hands a swipe from the top edge to its own bar, whichever window it
+  began in, unless the window with the focus shows transient bars by swipe. The bar takes the
+  focus with that behaviour while a finger is on it. A flick that is faster than the focus
+  loses its finger: the panel then opens by itself, and the system's shade is dismissed.
+- **It steps aside** on the lock screen and in apps that hide the status bar. A window above
+  the bar is told nothing about the latter, so the display is asked every 700 ms while the
+  screen is on.
+- **What Android does not allow.** The bar is opaque, for the system's is still drawn below.
+  Wi-Fi, Bluetooth and mobile data are only switched on the system's own pages.
+- **What it leaves out.** A notification with a layout of its own (a timer) stands under its
+  app's name, without what it draws; buttons that ask for a typed answer are not shown.
+- **Open.** What the 700 ms check costs in battery, on the S24; how One UI treats the overlay;
+  answers typed into a notification; media controls; groups of notifications; a bar that is
+  see-through over the launcher, which could hide the system's there itself.
+- Tests: `StatusBarTest` (pull, flick, back, tiles, notifications, the switch).
+
 ## How each item is checked
 
 Every item has tests in `LauncherTest` (headless, phone width and with a virtual clock), new

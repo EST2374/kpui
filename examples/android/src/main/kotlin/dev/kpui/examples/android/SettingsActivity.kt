@@ -126,12 +126,16 @@ class SettingsActivity : Activity() {
  * grant is there is not asked in advance but found out: a write without it throws, which comes
  * back as [Change.Needs].
  */
-internal class AndroidPhoneSettings(private val activity: Activity, private val asker: PlatformAsker) : PhoneSettings {
-    private val context: Context = activity.applicationContext
+internal class AndroidPhoneSettings(private val host: Context, private val asker: PlatformAsker) : PhoneSettings {
+    private val context: Context = host.applicationContext
+
+    // The status bar's service has no activity (StatusBarOverlay): what it starts gets a task of
+    // its own, and the panels, which want to know who asked, are left out.
+    private val activity: Activity? = host as? Activity
 
     override suspend fun state(): PhoneState {
-        // The activity's own resources know the theme now; the application's may lag behind.
-        val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        // The host's own resources know the theme now; the application's may lag behind.
+        val night = host.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         return withContext(Dispatchers.Default) { read(night) }
     }
 
@@ -223,7 +227,7 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
             clock24 = quiet { DateFormat.is24HourFormat(context) },
             device = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifEmpty { null },
             system = "Android ${Build.VERSION.RELEASE}",
-            skin = oneUi(),
+            skin = oneUi,
             securityPatch = Build.VERSION.SECURITY_PATCH.ifEmpty { null },
             build = Build.DISPLAY.ifEmpty { null },
         )
@@ -231,11 +235,14 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
 
     // Samsung names its layer in a system property (90000 is One UI 9.0), which an app reads
     // through getprop: the property class itself is not public.
-    private fun oneUi(): String? = quiet {
-        val process = ProcessBuilder("getprop", "ro.build.version.oneui").start()
-        val number = process.inputStream.bufferedReader().use { it.readText() }.trim().toIntOrNull()
-        process.waitFor()
-        number?.takeIf { it > 0 }?.let { "One UI ${it / 10000}.${it % 10000 / 100}" }
+    // Asked once: it starts a process, and the state is read often.
+    private val oneUi: String? by lazy {
+        quiet {
+            val process = ProcessBuilder("getprop", "ro.build.version.oneui").start()
+            val number = process.inputStream.bufferedReader().use { it.readText() }.trim().toIntOrNull()
+            process.waitFor()
+            number?.takeIf { it > 0 }?.let { "One UI ${it / 10000}.${it % 10000 / 100}" }
+        }
     }
 
     override fun grants(): Set<Grant> = buildSet {
@@ -551,8 +558,12 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
     override fun openApp(app: InstalledApp): Boolean =
         start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.id, null)))
 
+    private fun launch(intent: Intent) {
+        if (activity != null) activity.startActivity(intent) else host.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
     private fun start(intent: Intent): Boolean = try {
-        activity.startActivity(intent)
+        launch(intent)
         true
     } catch (e: android.content.ActivityNotFoundException) {
         false
@@ -567,7 +578,7 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
             Grant.SecureSettings -> return false
         }
         return try {
-            activity.startActivity(intent)
+            launch(intent)
             true
         } catch (e: android.content.ActivityNotFoundException) {
             false
@@ -615,7 +626,8 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
             // answer an intent, the settings among them.
             try {
                 // A panel wants to know who asked, which only a start for a result tells it.
-                if (intent.action?.startsWith(PANELS) == true) activity.startActivityForResult(intent, 0) else activity.startActivity(intent)
+                if (intent.action?.startsWith(PANELS) != true) launch(intent)
+                else if (activity != null) activity.startActivityForResult(intent, 0) else continue
                 return true
             } catch (e: android.content.ActivityNotFoundException) {
                 continue

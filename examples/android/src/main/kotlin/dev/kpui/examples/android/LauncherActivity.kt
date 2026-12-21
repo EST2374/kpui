@@ -31,6 +31,7 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.format.DateFormat
 import dev.kpui.Image
+import dev.kpui.Kpui
 import dev.kpui.Rect
 import dev.kpui.android.setKpuiContent
 import dev.kpui.android.KpuiView
@@ -44,6 +45,7 @@ import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.WallpaperTone
+import dev.kpui.examples.apps.statusbar.StatusBarSwitch
 import java.util.Date
 import java.util.Locale
 
@@ -280,7 +282,13 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         start(intent)
     }
 
+    override fun statusBar(): Boolean = StatusBarSwitch.isOn(Kpui.settings(StatusBarSwitch.STORE))
+
+    override fun setStatusBar(on: Boolean) = StatusBarSwitch.set(Kpui.settings(StatusBarSwitch.STORE), on)
+
     override fun showNotifications() {
+        // With kpui's own status bar on, its panel comes instead of the system's.
+        if (LockService.openPanel()) return
         // StatusBarManager.expandNotificationsPanel is hidden API, but on the list that apps may
         // call (launchers do, for this very gesture); it needs EXPAND_STATUS_BAR, which is granted
         // at install. A system that refuses it leaves the swipe without effect.

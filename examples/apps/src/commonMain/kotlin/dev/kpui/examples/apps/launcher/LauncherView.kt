@@ -1595,6 +1595,21 @@ class LauncherView(
                 text("Only an accessibility service may lock the screen. Turn on kpui Launcher's, or off and on again after an update…") { size(13.px); flex1() }
             }
         }
+        model.statusBar?.let { on ->
+            settingRow("kpui status bar") {
+                choice("status-bar-on", "On", on) { model.chooseStatusBar(true) }
+                choice("status-bar-off", "Off", !on) { model.chooseStatusBar(false) }
+            }
+            if (on && !model.lockAccess) {
+                div {
+                    id("allow-status-bar")
+                    row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
+                    bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
+                    onClick { model.requestLockAccess() }
+                    text("Only an accessibility service may draw over the phone's bar. Turn on kpui Launcher's, or off and on again after an update…") { size(13.px); flex1() }
+                }
+            }
+        }
         settingRow("Kids mode") {
             choice("kids-setup-open", "Set up…", false) { model.openKidsSetup() }
         }
