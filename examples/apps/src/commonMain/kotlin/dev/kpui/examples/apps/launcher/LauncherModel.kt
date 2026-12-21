@@ -141,14 +141,29 @@ interface LauncherStore {
 
     /** Replaces what is saved with [text]. */
     fun save(text: String)
+
+    /**
+     * Keeps [text] beside the layout under [name] (`v1`, `v7`, `unreadable`), unless a copy under
+     * that name is kept already. The launcher calls it before it first writes over a layout of
+     * another version or one it cannot read, so that neither an update nor going back to an
+     * older build loses what was saved (UPDATES-ROADMAP.md, rules 4 and 5).
+     */
+    fun keep(name: String, text: String)
 }
 
 /** A [LauncherStore] that keeps the text in memory, for the tests and the desktop preview. */
 class MemoryStore(private var text: String? = null) : LauncherStore {
+    /** The copies [keep] made, by name. */
+    val kept = LinkedHashMap<String, String>()
+
     override fun load(): String? = text
 
     override fun save(text: String) {
         this.text = text
+    }
+
+    override fun keep(name: String, text: String) {
+        if (name !in kept) kept[name] = text
     }
 }
 
@@ -224,7 +239,9 @@ data class LauncherLayout(
 
     companion object {
         private const val HEADER = "kpui-launcher"
-        private const val VERSION = 2
+
+        /** The version of the text [write] makes; [parse] reads this one and every older one. */
+        const val VERSION = 2
         private const val FREE = "-"
 
         // A name may hold spaces and be empty; written escaped behind a prefix, it is one word.
@@ -232,11 +249,17 @@ data class LauncherLayout(
 
         private fun unescape(word: String) = word.replace("%20", " ").replace("%0A", "\n").replace("%25", "%")
 
+        /** The version on [text]'s first line, or `null` if it is not a layout's. */
+        fun versionOf(text: String?): Int? {
+            val first = text?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: return null
+            val header = first.split(' ')
+            return if (header.size == 2 && header[0] == HEADER) header[1].toIntOrNull() else null
+        }
+
         /** The layout in [text], or `null` if it is not one this launcher wrote. */
         fun parse(text: String?): LauncherLayout? {
             val lines = text?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() } ?: return null
-            val header = lines.firstOrNull()?.split(' ') ?: return null
-            if (header.size != 2 || header[0] != HEADER || header[1].toIntOrNull() == null) return null
+            if (versionOf(text) == null) return null
             var dock: List<String>? = null
             val pages = ArrayList<List<String?>>()
             var widgets: Map<String, WidgetSpot>? = null
@@ -1923,8 +1946,26 @@ class LauncherModel(
         return tidyPages to kept
     }
 
+    // Whether what the store held before this model first saved has been looked at.
+    private var lookedBeforeSaving = false
+
     private fun save() {
+        if (!lookedBeforeSaving) {
+            lookedBeforeSaving = true
+            keepOtherVersion()
+        }
         store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, kids.saved).write())
+    }
+
+    // The first save writes over what an older or a newer launcher left, or over a text this one
+    // cannot read: a copy of it stays in the store, so that nothing it held is lost for good.
+    private fun keepOtherVersion() {
+        val before = store.load()?.takeIf { it.isNotBlank() } ?: return
+        val version = LauncherLayout.versionOf(before)
+        when {
+            version == null || LauncherLayout.parse(before) == null -> store.keep("unreadable", before)
+            version != LauncherLayout.VERSION -> store.keep("v$version", before)
+        }
     }
 
     private fun app(id: String): LauncherApp? = when {

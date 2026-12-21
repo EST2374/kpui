@@ -34,7 +34,10 @@ class HarfBuzzShaper : TextShaper {
     private var scriptEnds = IntArray(8)
     private var scripts = UIntArray(8)
 
-    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> {
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> =
+        shape(text, start, end, fonts, size, rtl = false)
+
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float, rtl: Boolean): List<GlyphRun> {
         if (end <= start || fonts.isEmpty()) return emptyList()
         val part = if (start == 0 && end == text.length) text else text.substring(start, end)
         val chars = part.toCharArray()
@@ -42,7 +45,7 @@ class HarfBuzzShaper : TextShaper {
         val runs = ArrayList<GlyphRun>(fonts.size)
         chars.usePinned { pinned ->
             val utf16 = pinned.addressOf(0).reinterpret<UShortVar>()
-            val levelCount = directions(utf16, length)
+            val levelCount = directions(utf16, length, if (rtl) RIGHT_TO_LEFT else LEFT_TO_RIGHT)
             val scriptCount = scripts(part)
             var fontIndex = 0
             var levelIndex = 0
@@ -123,8 +126,10 @@ class HarfBuzzShaper : TextShaper {
     }
 
     /** Fills [levelEnds] and [levels] with the runs of one direction; returns how many there are. */
-    private fun directions(utf16: CPointer<UShortVar>, length: Int): Int {
-        if (!needsBidi(utf16, length) || kpui_bidi_set(bidi, utf16, length, LEFT_TO_RIGHT) != 0) {
+    private fun directions(utf16: CPointer<UShortVar>, length: Int, paragraphLevel: Int): Int {
+        // In a paragraph that runs right to left even plain Latin has levels to find.
+        val plain = paragraphLevel == LEFT_TO_RIGHT && !needsBidi(utf16, length)
+        if (plain || kpui_bidi_set(bidi, utf16, length, paragraphLevel) != 0) {
             levelEnds[0] = length
             levels[0] = LEFT_TO_RIGHT
             return 1
@@ -233,5 +238,6 @@ class HarfBuzzShaper : TextShaper {
 
         /** The embedding level a paragraph starts at. */
         const val LEFT_TO_RIGHT = 0
+        const val RIGHT_TO_LEFT = 1
     }
 }

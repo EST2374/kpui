@@ -32,12 +32,15 @@ class WebShaper(private val fonts: WebFonts) : TextShaper {
     private var levels = IntArray(8)
     private var scriptEnds = IntArray(8)
 
-    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> {
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> =
+        shape(text, start, end, fonts, size, rtl = false)
+
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float, rtl: Boolean): List<GlyphRun> {
         if (end <= start || fonts.isEmpty()) return emptyList()
         val part = if (start == 0 && end == text.length) text else text.substring(start, end)
         val length = part.length
         val runs = ArrayList<GlyphRun>(fonts.size)
-        val levelCount = directions(part)
+        val levelCount = directions(part, rtl)
         val scriptCount = scripts(part)
         var fontIndex = 0
         var levelIndex = 0
@@ -122,14 +125,14 @@ class WebShaper(private val fonts: WebFonts) : TextShaper {
     }
 
     /** Fills [levelEnds] and [levels] with the runs of one direction; returns how many there are. */
-    private fun directions(text: String): Int {
-        if (!needsBidi(text)) {
+    private fun directions(text: String, rtl: Boolean): Int {
+        // In a paragraph that runs right to left even plain Latin has levels to find.
+        if (!rtl && !needsBidi(text)) {
             levelEnds[0] = text.length
             levels[0] = 0
             return 1
         }
-        // The paragraph runs left to right, as on the other platforms.
-        val resolved = bidi.getEmbeddingLevels(text, "ltr").levels
+        val resolved = bidi.getEmbeddingLevels(text, if (rtl) "rtl" else "ltr").levels
         var count = 0
         var i = 0
         while (i < text.length) {

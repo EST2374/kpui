@@ -6,22 +6,12 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.withAppSnackbars
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.notes.markdown.*
 
-/** The notes' accent: kpui's calm green. */
-private val notesAccent = rgb(0x2E8B57)
-
-/** The notes app's light and dark theme, starting in [mode]. */
-fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(notesAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111))).withAppSnackbars()
-    },
-    dark = Theme.dark().withAccent(notesAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F))).withAppSnackbars()
-    },
-    mode = mode,
-)
+/** The notes app's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
 
 /** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 private object NoteIcons {
@@ -36,9 +26,6 @@ private object NoteIcons {
     const val Markdown = "M3 6h18v12H3zM6.5 15V9l2.5 3 2.5-3v6M15.5 9v6M13.5 13l2 2 2-2"
     const val Components = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
 }
-
-/** The drop shape of kpui's apps: round but for the top-right corner. */
-private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
 
 /** What a note tinted [color] shows in this theme: its card, its page, its swatch. */
 private fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
@@ -96,8 +83,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
         val palette = theme.palette
         // The screen's box is absolute already, which places the button and the bar below.
         div {
-            row(); itemsCenter(); h(64.px); pl(20.px); pr(8.px); flexNone()
-            text("Notes") { size(26.px); weight(FontWeight.Normal) }
+            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
+            text("Notes") { size(24.px); weight(FontWeight.Medium) }
             div { flex1() }
             child(feedback)
             iconButton("open-trash", NoteIcons.Trash, "Trash") { model.openTrash() }
@@ -154,7 +142,10 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
         // A new note, at the bottom on the right where the thumb is.
         div {
             id("new-note"); absolute(); right(20.px); bottom(24.px); size(60.px); row(); center(); cursorPointer()
-            drop(22f); bg(palette.accent); shadow(rgba(0, 0, 0, 0.25f), 12.px)
+            // No soft shadow (docs/LOOK.md): the accent stands out from the page by itself, and
+            // in the dark a faint edge keeps it apart from what scrolls under it.
+            drop(22f); bg(palette.accent)
+            if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
             active { opacity(0.8f) }
             label("New note")
             onClick { model.create() }
@@ -499,7 +490,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
             id("block-${block.id}"); flex1(); minW(0.px); py(9.px); minLines(1)
             textSize(17.px)
             bareField(palette, "Item")
-            if (block.checked) textColor(palette.textMuted)
+            // Ticked as the list shows it: muted and struck out.
+            if (block.checked) { textColor(palette.textMuted); lineThrough() }
             onFocusChange { if (it) draft.focused = block.id }
             if (draft.focusOnShow == block.id) autoFocus()
         })
@@ -547,7 +539,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
     private fun ParentElement.insertFab() = div {
         val palette = theme.palette
         id("insert"); absolute(); right(16.px); bottom(64.px); size(52.px); row(); center(); cursorPointer()
-        drop(18f); bg(palette.accent); shadow(rgba(0, 0, 0, 0.25f), 10.px)
+        drop(18f); bg(palette.accent)
+        if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
         label("Insert")
         // The field being written in keeps the focus, and the keyboard stays.
         keepFocus()
@@ -621,7 +614,9 @@ private fun TextInput.bareField(palette: Palette, placeholder: String) {
 /** A check box as the list and the editor draw it: a drop-shaped square, filled when ticked. */
 private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     val palette = theme.palette
-    size(side.px); flexNone(); row(); center(); rounded((side * 0.3f).px, 1.5.px, (side * 0.3f).px, (side * 0.3f).px)
+    // The drop at a small size: its square corner shrinks with the box below 20 px.
+    val r = (side * 0.3f).px
+    size(side.px); flexNone(); row(); center(); rounded(r, if (side < 20f) 2.px else theme.metrics.dropCorner, r, r)
     if (checked) {
         bg(palette.accent)
         icon(AppIcons.Check) { size((side * 0.8f).px); stroke(2.4f); color(palette.onAccent) }
