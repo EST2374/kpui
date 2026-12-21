@@ -208,6 +208,58 @@ class WgpuRendererTest {
         }
     }
 
+    /**
+     * Triangles with depths (K16): two that cut through each other meet where they cross, in
+     * a rounded clip and in a layer, and a beam through a box in 3D.
+     */
+    @Test
+    fun depthTriangles() {
+        // A red triangle leaning back to the right, a blue one leaning back to the left.
+        val crossing = floatArrayOf(0f, 0f, 80f, 10f, 0f, 60f, 80f, 0f, 80f, 60f, 0f, 30f)
+        val colours = intArrayOf(
+            rgb(0xD63B30).argb, rgb(0xE0672B).argb, rgb(0xD63B30).argb,
+            rgb(0x2F6FEB).argb, rgb(0x2F6FEB).argb, rgb(0x0F9D6E).argb,
+        )
+        val depths = floatArrayOf(0.1f, 0.9f, 0.1f, 0.1f, 0.1f, 0.9f)
+        val scene = Scene().apply {
+            triangles(crossing, colours, 2, 10.3f, 10.6f, depths)
+            pushClip(Rect(100f, 10f, 70f, 60f), Corners.all(16f))
+            triangles(crossing, colours, 2, 100f, 10f, depths)
+            popClip()
+            pushLayer(0.6f)
+            quad(Rect(190f, 20f, 60f, 40f), Corners.all(6f), rgb(0x1B1D21))
+            triangles(crossing, colours, 2, 200f, 15f, depths)
+            popLayer()
+        }
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            check("depth-triangles-$scale", scene, (290 * scale).toInt(), (80 * scale).toInt(), scale, edgePixels = 8)
+        }
+        val host = HeadlessWindow(320, 200, scale = 2f) { Crossing() }
+        try {
+            host.renderPng()
+            check("scene3d-crossing", host.window.scene, 640, 400, 2f, edgePixels = 640 * 400 / 10_000)
+        } finally {
+            host.dispose()
+        }
+    }
+
+    private class Crossing : dev.kpui.View() {
+        override fun render(): dev.kpui.Element = dev.kpui.div {
+            canvas({ size(320.px, 200.px) }) {
+                val camera = dev.kpui.Camera(dev.kpui.Point3D(2.5f, 2f, 4f), target = dev.kpui.Point3D(0f, 0.5f, 0f), fieldOfView = 40f)
+                scene3d(camera, dev.kpui.Lighting.Default) {
+                    mesh(BOX, dev.kpui.Transform3D().translate(0f, 0.5f, 0f))
+                    mesh(BEAM, dev.kpui.Transform3D().translate(0f, 0.6f, 0f).rotateY(35f).rotateZ(20f))
+                }
+            }
+        }
+
+        companion object {
+            val BOX = dev.kpui.Mesh.box(1f, 1f, 1f, rgb(0xD9603B))
+            val BEAM = dev.kpui.Mesh.box(2.4f, 0.3f, 0.3f, rgb(0x3B7DD8))
+        }
+    }
+
     private class ThreeD : dev.kpui.View() {
         override fun render(): dev.kpui.Element = dev.kpui.div {
             canvas({ size(320.px, 200.px) }) {

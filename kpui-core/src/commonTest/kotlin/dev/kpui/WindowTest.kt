@@ -2288,6 +2288,43 @@ class WindowTest {
     }
 
     @Test
+    fun uniformListKeptAtItsEndShowsNewLastRowsInTheFrameThatAddsThem() {
+        val (window, view, _) = window {
+            div {
+                uniformList(count = 200 + count, itemHeight = 20.px, block = { h(100.px); stickToBottom() }) { index ->
+                    text("Row $index")
+                }
+            }
+        }
+        window.redraw()
+        window.redraw()
+        // The list moves to its new end while it is painted; the rows down there come in the
+        // same frame, not after a blank one (FEEDBACK.md, apps 115).
+        view.count = 200
+        val shown = window.redraw().ops.filterIsInstance<DrawOp.Text>().map { it.layout.text }
+        assertTrue("Row 399" in shown, "shown: $shown")
+    }
+
+    @Test
+    fun aLookupOfAnElementWithoutHandlersSaysWhyItFindsNone() {
+        val (window, _, _) = window {
+            div {
+                // Neither takes input, so neither has a hitbox (FEEDBACK.md, apps 114).
+                div { id("details"); h(30.px); text("Details") }
+                div { id("hidden"); h(30.px); hidden() }
+            }
+        }
+        window.redraw()
+        val error = assertFailsWith<NoSuchElementException> { window.boundsOf("details") }
+        assertTrue("takes no input" in error.message!!, error.message)
+        // One that is not shown, or not there, is reported as before.
+        for (key in listOf("hidden", "nothing")) {
+            val other = assertFailsWith<NoSuchElementException> { window.boundsOf(key) }
+            assertTrue("No visible element" in other.message!!, other.message)
+        }
+    }
+
+    @Test
     fun uniformListOnlyBuildsVisibleRows() {
         var built = 0
         val (window, _, _) = window {

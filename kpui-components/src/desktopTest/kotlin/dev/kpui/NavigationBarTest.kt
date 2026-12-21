@@ -92,6 +92,27 @@ class NavigationBarTest {
     }
 
     @Test
+    fun whileTheKeyboardIsUpTheBarStaysBehindItAndThePageGetsTheRoom() {
+        val window = open(Clock())
+        assertTrue(window.find { it.key == "Alarms" }.isNotEmpty())
+        try {
+            // The keyboard opens: 280 pixels at the bottom, over 20 of the system's own bar.
+            SystemAppearance.safeArea = Edges(0f, 0f, 300f, 0f)
+            SystemAppearance.keyboardHeight = 280f
+            window.renderFrame()
+            assertTrue(window.find { it.key == "Alarms" }.isEmpty(), "the bar does not ride on top of the keyboard")
+            assertTrue(window.find { it.text == "Timer" }.isEmpty())
+            val page = window.find { it.text == "The Alarms page" }.single().bounds
+            assertEquals(150f, page.y + page.height / 2f, 1f, "the page fills what the keyboard leaves")
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+            SystemAppearance.keyboardHeight = 0f
+        }
+        window.renderFrame()
+        assertEquals(600f - 4f, window.boundsOf("Alarms").let { it.y + it.height }, 0.01f, "and is back once it closes")
+    }
+
+    @Test
     fun aRuleGivesTheSelectedItemAnotherLook() {
         var selectedRule = 0
         var itemRule = 0

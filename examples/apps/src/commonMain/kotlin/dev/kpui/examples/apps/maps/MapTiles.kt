@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.maps
 
+import dev.kpui.Color
 import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.decodeImage
@@ -15,6 +16,7 @@ import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.roundToInt
 
 /** Where the map's tiles and its search come from unless the settings say otherwise. */
 object MapDefaults {
@@ -166,11 +168,71 @@ interface MapTiles {
 
     /** The picture of [tile]. Requests of one tile are equal, so the picture is loaded once. */
     fun picture(tile: TileId): ImageRequest
+
+    /**
+     * The picture of [tile] for a map in a [dark] theme, [shown] points wide. Tiles that
+     * [darkens] come darkened here; the others come as they are, and the map dims them.
+     * [shown] tells, against the pixels the picture is loaded at, how dense the screen is.
+     */
+    fun picture(tile: TileId, dark: Boolean, shown: Float): ImageRequest = picture(tile)
+
+    /** Whether [picture] makes its tiles dark itself in a dark theme. */
+    val darkens: Boolean get() = false
+}
+
+/**
+ * How a light map becomes a dark one without a server of dark tiles: each colour inverted with
+ * its hue turned back (so water stays blue and parks green), then pressed into the dark range
+ * between [FLOOR] and [FLOOR] + [RANGE]. Light land comes out a dark grey, roads darker still
+ * and the black of names a light grey, which is what a dark map looks like.
+ *
+ * [matrix] is that as a colour matrix of four rows of five (the fifth column an offset in
+ * 0..1); platforms hand it to their colour filters ([MapsPlatform.darkTiles]).
+ */
+object DarkMap {
+    /** The darkest a colour becomes: what white turns into. */
+    const val FLOOR = 0.09f
+
+    /** How far the colours spread above [FLOOR]: black turns into [FLOOR] + [RANGE]. */
+    const val RANGE = 0.8f
+
+    // A turn of the hue by half a circle, which keeps the brightness (each row sums to one).
+    private val hue = floatArrayOf(
+        -0.574f, 1.430f, 0.144f,
+        0.426f, 0.430f, 0.144f,
+        0.426f, 1.430f, -0.856f,
+    )
+
+    /** The colour matrix, rows of red, green, blue and alpha. */
+    val matrix: FloatArray = FloatArray(20).also { m ->
+        for (row in 0 until 3) {
+            for (column in 0 until 3) m[row * 5 + column] = -RANGE * hue[row * 3 + column]
+            m[row * 5 + 4] = FLOOR + RANGE
+        }
+        m[18] = 1f
+    }
+
+    /** [color] as the dark map shows it. */
+    fun color(color: Color): Color {
+        val r = color.red / 255f
+        val g = color.green / 255f
+        val b = color.blue / 255f
+        fun channel(row: Int): Int =
+            ((matrix[row * 5] * r + matrix[row * 5 + 1] * g + matrix[row * 5 + 2] * b + matrix[row * 5 + 4]).coerceIn(0f, 1f) * 255f).roundToInt()
+        return Color((color.alpha shl 24) or (channel(0) shl 16) or (channel(1) shl 8) or channel(2))
+    }
 }
 
 /**
  * Tiles from a web server, by a [template] with `{z}`, `{x}` and `{y}` in it, through [http]
  * and kept in [store].
+ *
+ * A template with `{r}` names a server that has tiles of twice the pixels (`@2x` where `{r}`
+ * stands, nothing for the ordinary ones): on a screen of one and a half pixels a point and
+ * more those are fetched instead, one picture for one tile still. A template without it (as
+ * OpenStreetMap's own) gets ordinary tiles on every screen, drawn larger: fetching the next
+ * level's four tiles instead would ask its server four times as much as the map shows.
+ * In a dark theme [darken] makes each tile dark, when the platform can.
  *
  * A tile is fetched when the map shows it and never ahead of that. One that is kept and fresh
  * by the server's own word (`Cache-Control: max-age`, else `Expires`, else [KEEP_MILLIS]) is
@@ -190,6 +252,8 @@ class WebTiles(
      * been loaded or has failed: the app's state can follow from here.
      */
     private val onTrouble: (String?) -> Unit = {},
+    /** Turns a tile's bytes into its dark picture (with [DarkMap.matrix]); `null` where the platform cannot. */
+    private val darken: ((ByteArray) -> Image?)? = null,
 ) : MapTiles {
     // The server's name is part of where a tile is kept: another server's tiles are others.
     private val folder: String = Integer.toHexString(template.hashCode())
@@ -211,18 +275,33 @@ class WebTiles(
     var requests = 0
         private set
 
-    /** The address of [tile]. */
-    fun url(tile: TileId): String =
+    /** Whether the server has tiles of twice the pixels, named by `{r}` in the template. */
+    val hasDense: Boolean = "{r}" in template
+
+    override val darkens: Boolean get() = darken != null
+
+    /** The address of [tile], of twice the pixels when [dense] and the server has those. */
+    fun url(tile: TileId, dense: Boolean = false): String =
         template.replace("{z}", tile.level.toString()).replace("{x}", tile.x.toString()).replace("{y}", tile.y.toString())
+            .replace("{r}", if (dense && hasDense) "@2x" else "")
 
-    override fun picture(tile: TileId): ImageRequest = Picture(tile)
+    override fun picture(tile: TileId): ImageRequest = Picture(tile, dark = false, shown = 0f)
 
-    private inner class Picture(val tile: TileId) : ImageRequest() {
-        override val key: Any = template to tile
+    override fun picture(tile: TileId, dark: Boolean, shown: Float): ImageRequest = Picture(tile, dark && darken != null, shown)
+
+    private inner class Picture(val tile: TileId, val dark: Boolean, val shown: Float) : ImageRequest() {
+        // Density is not part of the key: a window's screen keeps its density, so the first
+        // load of a tile is the one it needs.
+        override val key: Any = if (dark) Triple(template, tile, true) else template to tile
 
         override suspend fun load(width: Int, height: Int): Image? {
             // A tile has one size; shown larger, it is this picture stretched.
-            val image = withContext(Dispatchers.IO) { bytes(tile)?.let { runCatching { decodeImage(it) }.getOrNull() } }
+            val dense = hasDense && shown > 0f && width >= shown * DENSE
+            val image = withContext(Dispatchers.IO) {
+                bytes(tile, dense)?.let { bytes ->
+                    runCatching { if (dark) darken!!(bytes) else decodeImage(bytes) }.getOrNull()
+                }
+            }
             // Back on the UI thread, where the loader called from.
             val now = trouble
             if (now != told) {
@@ -234,8 +313,9 @@ class WebTiles(
     }
 
     /** The bytes of [tile]'s picture, from the store or the server; `null` when neither has it. */
-    suspend fun bytes(tile: TileId): ByteArray? {
-        val name = "$folder/${tile.level}/${tile.x}/${tile.y}"
+    suspend fun bytes(tile: TileId, dense: Boolean = false): ByteArray? {
+        val twice = dense && hasDense
+        val name = "$folder/${tile.level}/${tile.x}/${tile.y}" + if (twice) "@2x" else ""
         val kept = store?.read(name)
         if (kept != null && kept.expires > clock()) return kept.bytes
         if (clock() < pausedUntil) return kept?.bytes
@@ -246,7 +326,7 @@ class WebTiles(
         val answer = try {
             gate.withPermit {
                 requests++
-                http.get(url(tile), headers)
+                http.get(url(tile, twice), headers)
             }
         } catch (e: CancellationException) {
             throw e
@@ -289,6 +369,9 @@ class WebTiles(
 
         /** How many tiles are fetched at a time. */
         const val PARALLEL = 2
+
+        /** From how many pixels a point on the screen on a template's `{r}` asks for tiles of twice the pixels. */
+        const val DENSE = 1.5f
 
         /**
          * Until when [answer], which came at [now], is fresh by its own headers: `max-age` of

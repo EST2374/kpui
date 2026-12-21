@@ -26,6 +26,7 @@ import dev.kpui.Image
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactDraft
+import dev.kpui.examples.apps.contacts.ContactLabels
 import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.DraftEmail
 import dev.kpui.examples.apps.contacts.DraftNumber
@@ -72,8 +73,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
                 val contact = byId.getOrPut(id) { Building(id, name, c.getInt(6) != 0, c.getString(7)) }
                 // The same number saved twice (from two accounts) shows once.
                 if (!contact.seen.add(c.getString(3) ?: number.filter { it.isDigit() || it == '+' })) continue
-                val label = readable(Phone.getTypeLabel(context.resources, c.getInt(4), c.getString(5)).toString())
-                contact.numbers += PhoneNumber(number, label)
+                contact.numbers += PhoneNumber(number, ContactLabels.number(c.getInt(4), c.getString(5)))
             }
         }
         byId.values.map { Contact(it.id, it.name, it.numbers, it.starred, it.photo?.let(::photo)) }
@@ -137,18 +137,15 @@ class AndroidContacts(private val starter: Context) : ContactSource {
 
     override val writes: Boolean get() = true
 
-    // The four types every contacts app offers, named by the system in the phone's language.
-    private val labelTypes = intArrayOf(Phone.TYPE_MOBILE, Phone.TYPE_HOME, Phone.TYPE_WORK, Phone.TYPE_OTHER)
+    // The four types every contacts app offers, named in English as the rest of the app is
+    // (ContactLabels), not by Phone.getTypeLabel in the phone's language.
+    private val labelTypes = ContactLabels.numberTypes
 
-    override val numberLabels: List<String> by lazy {
-        labelTypes.map { readable(Phone.getTypeLabel(context.resources, it, null).toString()) }
-    }
+    override val numberLabels: List<String> get() = ContactLabels.numberLabels
 
-    private val emailTypes = intArrayOf(Email.TYPE_HOME, Email.TYPE_WORK, Email.TYPE_OTHER)
+    private val emailTypes = ContactLabels.emailTypes
 
-    override val emailLabels: List<String> by lazy {
-        emailTypes.map { readable(Email.getTypeLabel(context.resources, it, null).toString()) }
-    }
+    override val emailLabels: List<String> get() = ContactLabels.emailLabels
 
     /** An e-mail address's data row: one per row, as the system's editor shows them. */
     private class EmailRow(val row: Long, val address: String, val label: String, val fixed: Boolean)
@@ -159,7 +156,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
         resolver.query(Data.CONTENT_URI, projection, "${Data.CONTACT_ID}=? AND ${Data.MIMETYPE}=?", arrayOf(id.toString(), Email.CONTENT_ITEM_TYPE), Data._ID)?.use { c ->
             while (c.moveToNext()) {
                 val address = c.getString(1) ?: continue
-                val label = readable(Email.getTypeLabel(context.resources, c.getInt(2), c.getString(3)).toString())
+                val label = ContactLabels.email(c.getInt(2), c.getString(3))
                 rows += EmailRow(c.getLong(0), address, label, c.getInt(4) != 0)
             }
         }
@@ -190,7 +187,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     }
 
     override suspend fun newContactHome(): String? = withContext(Dispatchers.IO) {
-        newContactAccount()?.name ?: "This phone"
+        newContactAccount().let { ContactLabels.accountName(it?.type, it?.name) }
     }
 
     /** A number as the contact holds it, once or in several accounts' rows. */
@@ -214,7 +211,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
                 val rows = byNumber.getOrPut(key) {
                     val type = c.getInt(3)
                     val custom = c.getString(4)
-                    PhoneRows(number, type, custom, readable(Phone.getTypeLabel(context.resources, type, custom).toString())).also { it.first = c.getLong(0) }
+                    PhoneRows(number, type, custom, ContactLabels.number(type, custom)).also { it.first = c.getLong(0) }
                 }
                 if (c.getInt(5) != 0) rows.fixed++ else rows.writable += c.getLong(0)
             }
@@ -432,11 +429,6 @@ class AndroidContacts(private val starter: Context) : ContactSource {
         resolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, observer)
         return Subscription { resolver.unregisterContentObserver(observer) }
     }
-
-    // Some accounts save the type as a custom label in capitals ("MOBILE"); the system's own
-    // labels are written as words.
-    private fun readable(label: String): String =
-        if (label.length > 1 && label == label.uppercase()) label.lowercase().replaceFirstChar { it.titlecase() } else label
 
     private fun photo(uri: String): Image? = photos[uri] ?: try {
         resolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it) }

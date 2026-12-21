@@ -3,6 +3,7 @@ package dev.kpui.examples.desktop
 import dev.kpui.Kpui
 import dev.kpui.ThemeMode
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.logs.LogFile
 import dev.kpui.examples.apps.logs.LogLevel
 import dev.kpui.examples.apps.logs.LogModel
 import dev.kpui.examples.apps.logs.LogsView
@@ -19,7 +20,7 @@ import kotlinx.coroutines.Runnable
  * of M0 are (`benchmarks/`): off-screen, the whole frame (`Window.draw` and Skia replaying the
  * scene) together with the input that caused it, against the 16.7 ms of a 60 Hz display and the
  * 8.3 ms of a 120 Hz one. `./gradlew :examples:desktop:logsBench` ends up here; arguments are the
- * file for the Markdown table and optionally the number of lines.
+ * file for the Markdown table, optionally the number of lines and `memory` for a log kept in memory.
  *
  * It lives here and not in `benchmarks/`, whose scenarios also run on Kotlin/Native: the example
  * apps are built for the JVM and Android only.
@@ -27,31 +28,49 @@ import kotlinx.coroutines.Runnable
 fun main(args: Array<String>) {
     val out = File(args.firstOrNull() ?: "build/results/logs-bench.md")
     val count = args.getOrNull(1)?.toIntOrNull() ?: 1_000_000
+    val source = args.getOrNull(2) ?: "file"
     val rows = ArrayList<Row>()
     // The model's coroutines run a turn at a time, as on a UI thread's queue, so that a frame
     // can be drawn and timed between two slices of a filter's pass.
     Kpui.uiDispatcher = Turns
 
-    // The log arrives as a followed file does: pieces of 256 KB, each handed to the UI thread.
-    val text = SampleLogs.text(count)
+    // The log is a file read where it lies, as a file opened in the viewer is: pieces of 256 KB
+    // read away from the UI thread and taken apart on it. `memory` hands the same text over as
+    // logcat does, kept as bytes in memory.
+    var text: String? = SampleLogs.text(count)
+    val megabytes = text!!.length / (1024 * 1024)
     val model = LogModel("service.log")
     val pieces = ArrayList<Long>()
     val loadStarted = System.nanoTime()
-    var at = 0
-    while (at < text.length) {
-        val end = minOf(text.length, at + PIECE)
-        val started = System.nanoTime()
-        model.append(text.substring(at, end))
-        pieces.add(System.nanoTime() - started)
-        at = end
+    if (source == "memory") {
+        var at = 0
+        while (at < text!!.length) {
+            val end = minOf(text.length, at + PIECE)
+            val started = System.nanoTime()
+            model.append(text.substring(at, end))
+            pieces.add(System.nanoTime() - started)
+            at = end
+        }
+        model.flush()
+    } else {
+        val file = File.createTempFile("kpui-logs-bench", ".log")
+        file.deleteOnExit()
+        file.writeText(text)
+        model.openFile(file.name) { LogFile.Seekable(java.nio.channels.FileChannel.open(file.toPath())) }
+        while (model.reading) {
+            val started = System.nanoTime()
+            if (Turns.runOne()) pieces.add(System.nanoTime() - started) else Thread.onSpinWait()
+        }
     }
-    model.flush()
     val loadMillis = (System.nanoTime() - loadStarted) / 1e6
     rows.add(Row("load: a piece of 256 KB taken in", pieces))
     val lines = model.total
 
-    System.gc()
-    val heap = (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024 * 1024)
+    // The heap with the text made up for the log still held, as measured before the lines were
+    // read from where they lie, and without it: what the viewer itself keeps.
+    val heap = usedHeap()
+    text = null
+    val heapOwn = usedHeap()
 
     val window = HeadlessWindow(1200, 780) { LogsView(model, logsThemes(ThemeMode.Light)) }
     val first = System.nanoTime()
@@ -127,8 +146,8 @@ fun main(args: Array<String>) {
     window.dispose()
 
     val table = buildString {
-        append("Log viewer, $lines lines (${text.length / (1024 * 1024)} MB), 1200 x 780, Skia on the CPU, off-screen.\n")
-        append("Taking the log in: ${"%.0f".format(loadMillis)} ms in all; the heap holds $heap MB afterwards.\n\n")
+        append("Log viewer, $lines lines ($megabytes MB) ${if (source == "memory") "kept in memory" else "read from a file"}, 1200 x 780, Skia on the CPU, off-screen.\n")
+        append("Taking the log in: ${"%.0f".format(loadMillis)} ms in all; the heap holds $heap MB afterwards, $heapOwn MB without the text made up for it.\n\n")
         append("| What | median | p95 | worst | 60 Hz (16.7 ms) | 120 Hz (8.3 ms) |\n| --- | ---: | ---: | ---: | --- | --- |\n")
         for (r in rows) {
             val sorted = r.nanos.sorted()
@@ -143,6 +162,11 @@ fun main(args: Array<String>) {
     out.parentFile?.mkdirs()
     out.writeText(table)
     exitProcess(0)
+}
+
+private fun usedHeap(): Long {
+    repeat(2) { System.gc() }
+    return (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024 * 1024)
 }
 
 private class Row(val name: String, val nanos: List<Long>, val budget: Boolean = true)
@@ -191,7 +215,10 @@ private object Turns : CoroutineDispatcher() {
         synchronized(queue) { queue.addLast(block) }
     }
 
-    fun runOne() {
-        synchronized(queue) { queue.removeFirstOrNull() }?.run()
+    /** Runs the next entry, and says whether there was one. */
+    fun runOne(): Boolean {
+        val next = synchronized(queue) { queue.removeFirstOrNull() } ?: return false
+        next.run()
+        return true
     }
 }

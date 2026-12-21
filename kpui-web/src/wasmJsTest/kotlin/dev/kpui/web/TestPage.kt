@@ -18,6 +18,9 @@ private var testFonts: WebFonts? = null
 internal suspend fun machineFonts(): WebFonts {
     testFonts?.let { return it }
     val fonts = WebFonts()
+    // The JVM draws what none of these fonts has as a box, and the browser's own fonts would
+    // draw it, differently on every machine; so these tests leave them out.
+    fonts.browserFallback = false
     val list = fetchJson("/kpui/fonts").await<JsAny>()
     for (i in 0 until jsLength(list)) fonts.load(fontUrl(list, i), fontIndex(list, i))
     testFonts = fonts

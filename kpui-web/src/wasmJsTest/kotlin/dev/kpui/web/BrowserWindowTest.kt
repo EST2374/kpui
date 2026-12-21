@@ -1,5 +1,6 @@
 package dev.kpui.web
 
+import dev.kpui.ImeText
 import dev.kpui.ThemeManager
 import dev.kpui.ThemeMode
 import dev.kpui.examples.gallery.GalleryView
@@ -42,33 +43,86 @@ class BrowserWindowTest {
             val area = activeElement()
             assertEquals("TEXTAREA", tagName(area))
 
-            // Typing: the textarea's input event carries the text.
+            // The textarea is described to keyboards as a line of text: corrected, with
+            // suggestions (no autocomplete="off"), no capitals at sentence starts.
+            assertEquals("on", attribute(area, "autocorrect"))
+            assertEquals("off", attribute(area, "autocapitalize"))
+            assertNull(attribute(area, "autocomplete"))
+            assertEquals("done", attribute(area, "enterkeyhint"))
+
+            // Typing: the browser puts the text in the textarea and says `input`. The textarea
+            // keeps it, as the field does: a keyboard reads the words before the caret there.
             type(area, "abc")
             nextFrame()
-            assertTrue(window.shows("Hello, abc"), "typed text")
+            assertTrue(window.shows("Hello, abc!"), "typed text")
+            assertEquals("abc", value(area), "the textarea mirrors the field")
 
             // An input method composes in place and commits.
-            composition(area, "compositionstart", "")
-            composition(area, "compositionupdate", "にほ")
+            compose(area, "にほ")
             nextFrame()
             assertEquals("にほ", window.composition)
-            composition(area, "compositionend", "日本")
+            assertEquals("abcにほ", value(area))
+            commit(area, "日本")
             nextFrame()
             assertNull(window.composition)
-            assertTrue(window.shows("Hello, abc日本"), "committed text")
+            assertTrue(window.shows("Hello, abc日本!"), "committed text")
 
-            // A key kpui handles is not the browser's.
+            // A key kpui handles is not the browser's, and what it did is in the textarea.
             assertTrue(key(area, "keydown", "Backspace", "Backspace"), "backspace was handled")
+            assertEquals("abc日", value(area), "the key's deletion reached the textarea at once")
             nextFrame()
-            assertTrue(window.shows("Hello, abc日"), "backspace")
+            assertTrue(window.shows("Hello, abc日!"), "backspace")
             // A letter is left to the browser, which turns it into input.
             assertFalse(key(area, "keydown", "KeyX", "x"), "a letter is typed by the browser")
+
+            // A phone's keyboard deletes in the textarea, which no key event says.
+            deleteBackward(area, 1)
+            nextFrame()
+            assertTrue(window.shows("Hello, abc!"), "the keyboard's backspace")
+            // It takes the word up again to offer others, goes on with it, and corrects it.
+            composeRegion(area, 0, 3)
+            nextFrame()
+            assertEquals("abc", window.composition, "the word that was there is composed again")
+            compose(area, "abcd")
+            nextFrame()
+            assertEquals(ImeText("abcd", 4, 4, 0, 4), window.imeText)
+            commit(area, "abed ")
+            nextFrame()
+            assertNull(window.composition)
+            assertTrue(window.shows("Hello, abed!"), "the correction")
+            assertEquals("abed ", value(area))
+            // It moves the caret, which the browser says with `selectionchange`.
+            select(area, 2, 2)
+            nextFrame()
+            assertEquals(ImeText("abed ", 2, 2), window.imeText, "the keyboard's caret")
+            // And a key moves it in the field, which the textarea follows.
+            key(area, "keydown", "End", "End")
+            assertEquals(5, selectionStart(area))
+            key(area, "keydown", "Backspace", "Backspace")
+            nextFrame()
+            assertEquals(ImeText("abed", 4, 4), window.imeText, "the space is gone")
 
             // Pasting from the keyboard: the key waits for the paste event and its text.
             key(area, "keydown", "KeyV", "v", ctrl = true)
             paste(area, "!")
             nextFrame()
-            assertTrue(window.shows("Hello, abc日!"), "pasted text")
+            assertTrue(window.shows("Hello, abed!!"), "pasted text")
+            assertEquals("abed!", value(area))
+
+            // The text area is prose: sentences start with a capital and Enter breaks the line.
+            val notes = window.find { it.text == "Notes, as many lines as you like" }.single().bounds
+            pointer(canvas, "pointerdown", notes.x + 20, notes.y + 5, "mouse")
+            pointer(canvas, "pointerup", notes.x + 20, notes.y + 5, "mouse")
+            nextFrame()
+            assertEquals("sentences", attribute(area, "autocapitalize"))
+            assertEquals("enter", attribute(area, "enterkeyhint"))
+            assertEquals("", value(area), "the other field's text, which is empty")
+            type(area, "One")
+            type(area, "\n")
+            type(area, "two")
+            nextFrame()
+            assertEquals(ImeText("One\ntwo", 7, 7), window.imeText)
+            assertEquals("One\ntwo", value(area))
 
             // A tap clicks: the counter's plus button counts.
             val plus = window.find { it.text == "+" }.first().bounds
@@ -76,6 +130,9 @@ class BrowserWindowTest {
             pointer(canvas, "pointerup", plus.x + plus.width / 2, plus.y + plus.height / 2, "touch")
             nextFrame()
             assertTrue(window.find { it.text == "1" }.isNotEmpty(), "the tap clicked")
+            // The button has the focus now: the textarea holds nothing of the field any more.
+            assertEquals("CANVAS", tagName(activeElement()))
+            assertEquals("", value(area))
 
             // The wheel scrolls what is under the pointer, and the page does not scroll.
             val before = window.find { it.text == "To-dos" }.single().bounds.y
@@ -288,13 +345,77 @@ private fun pointer(canvas: JsAny, type: String, x: Float, y: Float, pointerType
     )
 }
 
+// What a browser does for a keyboard, in Chrome's order: the textarea changes, then the events
+// say so. `setRangeText` and `setSelectionRange` make the browser's own `selectionchange` too.
+
 private fun type(area: JsAny, text: String) {
-    js("{ area.value = text; area.dispatchEvent(new InputEvent('input', { data: text, inputType: 'insertText' })); }")
+    js(
+        """{
+            area.setRangeText(text, area.selectionStart, area.selectionEnd, 'end');
+            area.dispatchEvent(new InputEvent('input', { data: text, inputType: 'insertText' }));
+        }""",
+    )
 }
 
-private fun composition(area: JsAny, type: String, data: String) {
-    js("area.dispatchEvent(new CompositionEvent(type, { data }))")
+/** A phone keyboard's backspace (Android's `deleteSurroundingText`): no key, only the text. */
+private fun deleteBackward(area: JsAny, count: Int) {
+    js(
+        """{
+            area.setRangeText('', area.selectionStart - count, area.selectionEnd, 'end');
+            area.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward' }));
+        }""",
+    )
 }
+
+/** One step of an input method: `compositionstart` at the first, `compositionupdate`, the text, `input`. */
+private fun compose(area: JsAny, text: String) {
+    js(
+        """{
+            if (area.kpuiComposed === undefined) {
+                area.kpuiComposed = [area.selectionStart, area.selectionEnd];
+                area.dispatchEvent(new CompositionEvent('compositionstart', { data: area.value.substring(area.selectionStart, area.selectionEnd) }));
+            }
+            const [from, to] = area.kpuiComposed;
+            area.dispatchEvent(new CompositionEvent('compositionupdate', { data: text }));
+            area.setRangeText(text, from, to, 'end');
+            area.kpuiComposed = [from, from + text.length];
+            area.dispatchEvent(new InputEvent('input', { data: text, inputType: 'insertCompositionText', isComposing: true }));
+        }""",
+    )
+}
+
+/** Android's `setComposingRegion`: the text from [from] to [to] is composed from now on, unchanged. */
+private fun composeRegion(area: JsAny, from: Int, to: Int) {
+    js(
+        """{
+            const word = area.value.substring(from, to);
+            area.kpuiComposed = [from, to];
+            area.dispatchEvent(new CompositionEvent('compositionstart', { data: word }));
+            area.dispatchEvent(new CompositionEvent('compositionupdate', { data: word }));
+        }""",
+    )
+}
+
+/** The input method commits [text] in place of what it composed. */
+private fun commit(area: JsAny, text: String) {
+    if (composedText(area) != text) compose(area, text)
+    endComposition(area, text)
+}
+
+private fun endComposition(area: JsAny, text: String) {
+    js("{ delete area.kpuiComposed; area.dispatchEvent(new CompositionEvent('compositionend', { data: text })); }")
+}
+
+private fun composedText(area: JsAny): String =
+    js("area.kpuiComposed === undefined ? '' : area.value.substring(area.kpuiComposed[0], area.kpuiComposed[1])")
+
+private fun select(area: JsAny, start: Int, end: Int) { js("area.setSelectionRange(start, end)") }
+
+private fun value(area: JsAny): String = js("area.value")
+
+private fun selectionStart(area: JsAny): Int = js("area.selectionStart")
+
+private fun attribute(area: JsAny, name: String): String? = js("area.getAttribute(name)")
 
 /** Dispatches a key event and returns whether the page kept the browser from acting on it. */
 private fun key(area: JsAny, type: String, code: String, key: String, ctrl: Boolean = false): Boolean = js(

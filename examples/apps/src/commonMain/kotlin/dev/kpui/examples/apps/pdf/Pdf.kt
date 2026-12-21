@@ -8,6 +8,21 @@ import dev.kpui.Rect
 data class PdfPage(val width: Float, val height: Float)
 
 /**
+ * A link on a page: where it lies ([boxes], in the page's points from its top left corner, more
+ * than one where its text runs over the end of a line) and where it leads.
+ */
+sealed class PdfLink(val boxes: List<Rect>) {
+    /** Whether the point [x], [y] (in the page's points) is on the link. */
+    fun contains(x: Float, y: Float): Boolean = boxes.any { x >= it.x && x <= it.x + it.width && y >= it.y && y <= it.y + it.height }
+
+    /** To [page] of the same document (a table of contents, a "see page 4"). */
+    class ToPage(boxes: List<Rect>, val page: Int) : PdfLink(boxes)
+
+    /** Out of the document: a web or mail address, as the document writes it. */
+    class ToAddress(boxes: List<Rect>, val address: String) : PdfLink(boxes)
+}
+
+/**
  * One place a search found its words: on [page], the [boxes] around them (more than one where
  * the words run over the end of a line), in the page's points from its top left corner.
  */
@@ -39,6 +54,9 @@ interface PdfDocument {
 
     /** Every place [text] stands at, in reading order; capitals do not matter. */
     suspend fun search(text: String): List<PdfMatch>
+
+    /** The links on [page]; none where the platform cannot read them (Android below 15). */
+    suspend fun links(page: Int): List<PdfLink> = emptyList()
 
     /** Gives back what the platform holds for it. Its pictures can no longer be drawn then. */
     fun close() {}
@@ -130,6 +148,29 @@ class SamplePdf(
         return lines
     }
 
+    /**
+     * The first page's links: each chapter's name in its list of chapters leads to the
+     * chapter's first page, and the project's address out of the document.
+     */
+    override suspend fun links(page: Int): List<PdfLink> = pageLinks(page)
+
+    /** The links of [page], for whoever draws it to show them as links. */
+    fun pageLinks(page: Int): List<PdfLink> {
+        if (page != 0) return emptyList()
+        val found = ArrayList<PdfLink>()
+        for (line in lines(0)) {
+            for ((chapter, title) in TITLES.withIndex()) {
+                val at = line.text.indexOf(title)
+                if (at >= 0 && chapter + 1 < pageCount) found.add(PdfLink.ToPage(listOf(box(line, at, title.length)), chapter + 1))
+            }
+            val at = line.text.indexOf(SITE)
+            if (at >= 0) found.add(PdfLink.ToAddress(listOf(box(line, at, SITE.length)), "https://$SITE/"))
+        }
+        return found
+    }
+
+    private fun box(line: Line, at: Int, length: Int): Rect = Rect(line.x + at * line.advance, line.y, length * line.advance, line.size * 1.3f)
+
     override suspend fun search(text: String): List<PdfMatch> {
         searched.add(text)
         if (!searchable || text.isEmpty()) return emptyList()
@@ -138,7 +179,7 @@ class SamplePdf(
             for (line in lines(page)) {
                 var at = line.text.indexOf(text, ignoreCase = true)
                 while (at >= 0) {
-                    found.add(PdfMatch(page, listOf(Rect(line.x + at * line.advance, line.y, text.length * line.advance, line.size * 1.3f))))
+                    found.add(PdfMatch(page, listOf(box(line, at, text.length))))
                     at = line.text.indexOf(text, at + text.length, ignoreCase = true)
                 }
             }
@@ -160,6 +201,9 @@ class SamplePdf(
         /** The page that lies on its side, where the document has that many. */
         const val LANDSCAPE = 4
 
+        /** The project's site, which the first page links to. */
+        private const val SITE = "est2374.github.io/kpui"
+
         /** The chapters' headings; [TEXTS] holds the introduction and then a text for each. */
         private val TITLES = listOf("Views and state", "Layout and text", "Lists and images")
 
@@ -167,6 +211,11 @@ class SamplePdf(
             listOf(
                 "kpui is a UI framework for Kotlin: one tree of elements, drawn by the framework itself on the desktop, on Android and in the browser.",
                 "This handbook walks through its parts in the order an app meets them. Every chapter stands for itself; read the ones you need.",
+                "The chapters:",
+                "Views and state",
+                "Layout and text",
+                "Lists and images",
+                "More on $SITE",
             ),
             listOf(
                 "A view renders a tree of elements whenever its state changed. An unchanged view is not rendered again; the framework keeps its elements, their layout and what they painted.",

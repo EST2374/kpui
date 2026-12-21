@@ -5,6 +5,16 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// The versionCode of a version such as "1.2.3" or "0.3.0-SNAPSHOT": major * 1,000,000 +
+// minor * 1,000 + patch * 10 (UPDATES-ROADMAP.md, R1). Android installs an update only over a
+// lower one, so it must grow with the version; the last digit is left for betas (R7).
+fun versionCodeOf(version: String): Int {
+    val (major, minor, patch) = Regex("""^(\d+)\.(\d+)\.(\d+)""").find(version)?.destructured
+        ?: error("kpui.version \"$version\" is not major.minor.patch")
+    require(minor.toInt() < 1000 && patch.toInt() < 100) { "kpui.version $version does not fit a versionCode" }
+    return major.toInt() * 1_000_000 + minor.toInt() * 1_000 + patch.toInt() * 10
+}
+
 // The key that signs this APK (UPDATES-ROADMAP.md, R0). Android installs an update only over an
 // install with the same key, and every machine has a debug key of its own, so a build from the
 // cloud or CI could not replace the one on the maintainer's phone without an uninstall, which
@@ -45,8 +55,10 @@ android {
         applicationId = "dev.kpui.examples.gallery"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.compileSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        // kpui's version (gradle.properties), so that each build of a newer kpui installs over
+        // an older one and the feedback reports name the version they came from.
+        versionName = project.version.toString()
+        versionCode = versionCodeOf(versionName!!)
     }
 
     signingConfigs {

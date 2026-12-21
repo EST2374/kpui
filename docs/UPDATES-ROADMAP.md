@@ -128,6 +128,12 @@ These cannot be changed once a build is out, so they are made before the first o
 - `dependenciesInfo { includeInApk = false; includeInBundle = false }`: F-Droid rejects the
   encrypted dependency block that AGP adds for Google Play.
 - The kpui version and the app's version reach the feedback report (`Feedback.version`).
+- **Begun** (2026-12-21) with the development APK: its `versionName` is `kpui.version` and its
+  `versionCode` comes from it by the rule above (`0.2.0-SNAPSHOT` is 2000; it was 1, so the
+  first such build installs over the phone's), and the feedback reports name that version on
+  Android and the desktop instead of a fixed "0.1.0". `phone_check.py` explains
+  `INSTALL_FAILED_VERSION_DOWNGRADE` (a checkout older than the install) instead of leaving an
+  uninstall as the way out.
 
 ### R2 · Release builds from CI
 
