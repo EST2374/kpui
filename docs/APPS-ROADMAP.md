@@ -1788,6 +1788,9 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   permissions kpui holds (asked for or given back there) and all apps with a page each
   (open, uninstall, Android's page). The system's dark mode stays a jump: Android applies it
   only for a shell (SE5).
+- **Usage access** (2026-12-21, SE3): once granted on Android's page, all apps can be ordered by
+  size or screen time, each app's page shows its app, data and cache and its screen time, and
+  the storage page its biggest apps.
 
 ### W10 · Keyboard
 
