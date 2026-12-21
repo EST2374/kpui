@@ -2953,6 +2953,17 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
     Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
     with warnings as errors and its grading tests pass. Picture `ide-generate`.
+  - [x] Imports without a server, and Generate in every language with classes: a name typed
+    that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
+    extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),
+    sorted where IntelliJ, Rider and CLion put it; Alt+Enter offers each import of the name
+    at the caret; the completion list proposes the classes of the project and the standard
+    libraries with their import; Ctrl+Alt+O sorts the imports and takes out duplicates and
+    Kotlin's unused ones (`Imports`, `StandardImports`, `ImportSymbols`, C#'s global and
+    implicit usings known). Generate writes Kotlin's secondary constructor, equals and
+    hashCode and toString, and C++'s constructor, getters and setters, equality operators and
+    `operator<<`, and imports what the generated code uses; C and C++ files are highlighted
+    and have live templates. Picture `ide-imports`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

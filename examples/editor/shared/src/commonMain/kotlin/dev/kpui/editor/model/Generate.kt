@@ -106,6 +106,144 @@ object Generate {
     fun dbSets(rope: Rope, cls: CsClass, entities: List<String>, indentUnit: String, caret: Int): Generated =
         place(rope, cls, entities.map { "public DbSet<$it> ${plural(it)} => Set<$it>();" }, indentUnit, caret, atEnd = false)
 
+    // -----------------------------------------------------------------------------------------
+    // Kotlin, as IntelliJ generates it
+    // -----------------------------------------------------------------------------------------
+
+    /** A secondary constructor that sets [members], for a class without a primary one. */
+    fun kotlinConstructor(rope: Rope, cls: CsClass, members: List<CsMember>, indentUnit: String, caret: Int): Generated {
+        val lines = ArrayList<String>()
+        if (members.isEmpty()) {
+            lines += "constructor()"
+        } else {
+            lines += "constructor(${members.joinToString(", ") { "${it.name}: ${it.type.ifEmpty { "Any?" }}" }}) {"
+            for (m in members) lines += "${indentUnit}this.${m.name} = ${m.name}"
+            lines += "}"
+        }
+        return place(rope, cls, lines, indentUnit, caret, atEnd = false, afterConstructors = true, braceOnOwnLine = false)
+    }
+
+    /** equals and hashCode that compare [members]. */
+    fun kotlinEquality(rope: Rope, cls: CsClass, members: List<CsMember>, indentUnit: String, caret: Int): Generated {
+        val lines = ArrayList<String>()
+        lines += "override fun equals(other: Any?): Boolean {"
+        lines += "${indentUnit}if (this === other) return true"
+        lines += "${indentUnit}if (other !is ${cls.name}) return false"
+        lines += "${indentUnit}return " + if (members.isEmpty()) "true" else members.joinToString(" && ") { "${it.name} == other.${it.name}" }
+        lines += "}"
+        lines += ""
+        fun hash(m: CsMember, alone: Boolean): String = when {
+            !m.type.endsWith("?") -> "${m.name}.hashCode()"
+            alone -> "${m.name}?.hashCode() ?: 0"
+            else -> "(${m.name}?.hashCode() ?: 0)"
+        }
+        when (members.size) {
+            0 -> lines += "override fun hashCode(): Int = this::class.hashCode()"
+            1 -> lines += "override fun hashCode(): Int = ${hash(members[0], alone = true)}"
+            else -> {
+                lines += "override fun hashCode(): Int {"
+                lines += "${indentUnit}var result = ${hash(members[0], alone = true)}"
+                for (m in members.drop(1)) lines += "${indentUnit}result = 31 * result + ${hash(m, alone = false)}"
+                lines += "${indentUnit}return result"
+                lines += "}"
+            }
+        }
+        return place(rope, cls, lines, indentUnit, caret, atEnd = true, braceOnOwnLine = false)
+    }
+
+    /** toString that names the class and [members] with their values, as a data class writes itself. */
+    fun kotlinToString(rope: Rope, cls: CsClass, members: List<CsMember>, indentUnit: String, caret: Int): Generated {
+        val values = members.joinToString(", ") { "${it.name}=\$${it.name}" }
+        return place(rope, cls, listOf("override fun toString(): String = \"${cls.name}($values)\""), indentUnit, caret, atEnd = true, braceOnOwnLine = false)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // C++, as CLion generates it, inside the class
+    // -----------------------------------------------------------------------------------------
+
+    /** A constructor that initializes [members] from parameters, in its initializer list. */
+    fun cppConstructor(rope: Rope, cls: CsClass, members: List<CsMember>, indentUnit: String, caret: Int): Generated {
+        val line = if (members.isEmpty()) {
+            "${cls.name}() = default;"
+        } else {
+            val parameters = members.joinToString(", ") { "${cppParameterType(it.type)} ${cppParameterName(it.name)}" }
+            val explicit = if (members.size == 1) "explicit " else ""
+            "$explicit${cls.name}($parameters) : ${members.joinToString(", ") { "${it.name}(${cppParameterName(it.name)})" }} {}"
+        }
+        return place(rope, cls, cppPublic(cls, listOf(line)), indentUnit, caret, atEnd = true, braceOnOwnLine = false)
+    }
+
+    /** A getter, a setter or both for each of [members]: `int getAge() const`, `void setAge(int age)`. */
+    fun cppAccessors(rope: Rope, cls: CsClass, members: List<CsMember>, getters: Boolean, setters: Boolean, indentUnit: String, caret: Int): Generated {
+        val lines = ArrayList<String>()
+        for (m in members) {
+            val bare = cppParameterName(m.name)
+            val cap = bare.replaceFirstChar { it.uppercaseChar() }
+            val type = m.type.removePrefix("const ").trim()
+            if (getters) {
+                val returned = if (cppByValue(type)) type else "const $type&"
+                lines += "$returned ${if (type == "bool") "is" else "get"}$cap() const { return ${m.name}; }"
+            }
+            if (setters && m.mutable) {
+                val target = if (bare == m.name) "this->${m.name}" else m.name
+                lines += "void set$cap(${cppParameterType(type)} $bare) { $target = $bare; }"
+            }
+        }
+        return place(rope, cls, cppPublic(cls, lines), indentUnit, caret, atEnd = true, braceOnOwnLine = false)
+    }
+
+    /** `operator==` that compares [members], and `operator!=`. */
+    fun cppEquality(rope: Rope, cls: CsClass, members: List<CsMember>, indentUnit: String, caret: Int): Generated {
+        val compared = if (members.isEmpty()) "true" else members.joinToString(" && ") { "${it.name} == other.${it.name}" }
+        val lines = listOf(
+            "bool operator==(const ${cls.name}& other) const { return $compared; }",
+            "bool operator!=(const ${cls.name}& other) const { return !(*this == other); }",
+        )
+        return place(rope, cls, cppPublic(cls, lines), indentUnit, caret, atEnd = true, braceOnOwnLine = false)
+    }
+
+    /** `operator<<` that writes the class and [members] to a stream, as a friend. */
+    fun cppStreamOutput(rope: Rope, cls: CsClass, members: List<CsMember>, indentUnit: String, caret: Int): Generated {
+        val body = if (members.isEmpty()) {
+            "os << \"${cls.name}\""
+        } else {
+            "os << \"${cls.name}{" + members.withIndex().joinToString("") { (i, m) ->
+                (if (i == 0) "" else " << \", ") + "${m.name}: \" << value.${m.name}"
+            } + " << \"}\""
+        }
+        val lines = listOf(
+            "friend std::ostream& operator<<(std::ostream& os, const ${cls.name}& value) {",
+            "$indentUnit$body;",
+            "${indentUnit}return os;",
+            "}",
+        )
+        return place(rope, cls, cppPublic(cls, lines), indentUnit, caret, atEnd = true, braceOnOwnLine = false)
+    }
+
+    // [lines] after a `public:` label where the end of the class is not public.
+    private fun cppPublic(cls: CsClass, lines: List<String>): List<String> = if (cls.publicAtEnd) lines else listOf("${LABEL}public:") + lines
+
+    /** The name of the parameter for a C++ member: `m_name`, `_name` and `name_` become `name`. */
+    fun cppParameterName(member: String): String {
+        val bare = member.removePrefix("m_").trim('_')
+        return bare.ifEmpty { member }
+    }
+
+    // How a value of [type] is passed: by value for numbers, pointers and the like, else as a const reference.
+    private fun cppParameterType(type: String): String = if (cppByValue(type)) type.removePrefix("const ").trim() else "const ${type.removePrefix("const ").trim()}&"
+
+    private fun cppByValue(type: String): Boolean {
+        val t = type.removePrefix("const ").trim()
+        return t.endsWith("*") || t.endsWith("&") || t in CPP_SCALARS || t.removePrefix("std::") in CPP_SCALARS ||
+            t.startsWith("unsigned") || t.startsWith("signed") || t.endsWith("_t")
+    }
+
+    private const val LABEL = "\u0001"
+    private val CPP_SCALARS = setOf(
+        "bool", "char", "short", "int", "long", "long long", "float", "double", "long double", "size_t", "wchar_t",
+        "char8_t", "char16_t", "char32_t", "auto",
+    )
+
     /** The name of the parameter that sets [member]: `Firstname` → `firstname`, `_count` → `count`, `Event` → `@event`. */
     fun parameterName(member: String): String {
         val bare = member.removePrefix("@").trimStart('_').ifEmpty { member.removePrefix("@") }
@@ -137,20 +275,38 @@ object Generate {
     // Puts [lines] into the class: on the blank body line the caret is on, else after the
     // last field or property ([afterConstructors]: or constructor) or before the closing
     // brace (methods, [atEnd]).
-    private fun place(rope: Rope, cls: CsClass, lines: List<String>, indentUnit: String, caret: Int, atEnd: Boolean, afterConstructors: Boolean = false): Generated {
+    // A line of [lines] that starts with LABEL goes at the class's own indentation (`public:`).
+    private fun place(
+        rope: Rope, cls: CsClass, lines: List<String>, indentUnit: String, caret: Int, atEnd: Boolean,
+        afterConstructors: Boolean = false, braceOnOwnLine: Boolean = true,
+    ): Generated {
         val nl = lineBreakOf(rope)
+        // A Kotlin class without a body gets one: `class A(val x: Int) {`.
+        if (cls.openBrace < 0) {
+            val classIndent = indentOf(rope, rope.lineOf(cls.firstMemberOffset))
+            val code = lines.joinToString(nl) { if (it.isEmpty()) "" else classIndent + indentUnit + it }
+            return Generated(cls.headerEnd, cls.headerEnd, " {$nl$code$nl$classIndent}", 2 + nl.length + code.length)
+        }
         val classIndent = indentOf(rope, rope.lineOf(cls.openBrace))
-        val indent = if (cls.firstMemberOffset < cls.closeBrace) indentOf(rope, rope.lineOf(cls.firstMemberOffset)) else classIndent + indentUnit
-        val code = lines.joinToString(nl) { if (it.isEmpty()) "" else indent + it }
-        // An empty body on one line, `{ }`: it opens up around the code.
+        val indent = memberIndent(rope, cls) ?: (classIndent + indentUnit)
+        val code = lines.joinToString(nl) {
+            when {
+                it.isEmpty() -> ""
+                it.startsWith(LABEL) -> classIndent + it.substring(LABEL.length)
+                else -> indent + it
+            }
+        }
+        // A body on one line, `{ }`: it opens up around the code, after what was in it.
         if (rope.lineOf(cls.openBrace) == rope.lineOf(cls.closeBrace)) {
-            val text = "{$nl$code$nl$classIndent}"
+            val inside = rope.substring(cls.openBrace + 1, cls.closeBrace).trim()
+            val before = if (inside.isEmpty()) "" else "$indent$inside$nl$nl"
+            val text = "{$nl$before$code$nl$classIndent}"
             // C# puts the brace on a line of its own: `class X { }` becomes `class X`, then `{`.
             val lineStart = rope.lineStart(rope.lineOf(cls.openBrace))
             var start = cls.openBrace
-            while (start > lineStart && rope[start - 1] == ' ') start--
-            val bracePrefix = if (start == lineStart) "" else "$nl$classIndent"
-            return Generated(start, cls.closeBrace + 1, bracePrefix + text, bracePrefix.length + 1 + nl.length + code.length)
+            if (braceOnOwnLine) while (start > lineStart && rope[start - 1] == ' ') start--
+            val bracePrefix = if (start == lineStart || !braceOnOwnLine) "" else "$nl$classIndent"
+            return Generated(start, cls.closeBrace + 1, bracePrefix + text, bracePrefix.length + 1 + nl.length + before.length + code.length)
         }
         val caretLine = rope.lineOf(caret)
         if (caret > cls.openBrace && caret <= cls.closeBrace && caretLine != rope.lineOf(cls.openBrace) && caretLine != rope.lineOf(cls.closeBrace) &&
@@ -181,6 +337,19 @@ object Generate {
         val text = (if (blank) "" else nl) + nl + code
         return Generated(at, at, text, text.length)
     }
+
+    // The indentation of the body's first line of code, labels such as `public:` left out; null in an empty body.
+    private fun memberIndent(rope: Rope, cls: CsClass): String? {
+        if (cls.firstMemberOffset >= cls.closeBrace) return null
+        for (line in rope.lineOf(cls.firstMemberOffset) until rope.lineOf(cls.closeBrace)) {
+            val text = rope.line(line)
+            if (text.isBlank() || ACCESS_LABEL.matches(text.trim())) continue
+            return text.takeWhile { it == ' ' || it == '\t' }
+        }
+        return null
+    }
+
+    private val ACCESS_LABEL = Regex("""(public|private|protected)\s*:""")
 
     // Whether the line after [line] holds code of the body (not blank, not the closing brace).
     private fun nextLineIsCode(rope: Rope, line: Int, cls: CsClass): Boolean {

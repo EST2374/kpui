@@ -4,10 +4,10 @@ package dev.kpui.editor.model
 data class CsParameter(val type: String, val name: String)
 
 /**
- * A field or property of a C# class, as Generate offers it: its [name] and [type] as written,
- * whether it is a [property], whether it has an initializer (`= new()`), and whether it is
- * static. Computed properties (`=> ...`, a getter with a body) are not members here: nothing
- * assigns them.
+ * A field or property of a class, as Generate offers it (C#, and Kotlin and C++ read the same
+ * way): its [name] and [type] as written, whether it is a [property], whether it has an
+ * initializer (`= new()`), and whether it is static. Computed properties (`=> ...`, a getter
+ * with a body) are not members here: nothing assigns them.
  */
 data class CsMember(
     val name: String,
@@ -17,12 +17,15 @@ data class CsMember(
     val isStatic: Boolean,
     /** Where the declaration ends: the end of its line, after which generated code may go. */
     val endOffset: Int,
+    /** Whether it can be assigned after construction: C#'s and C++'s always, Kotlin's `var` and not `val`. */
+    val mutable: Boolean = true,
 )
 
 /**
- * A class, record or struct of a C# file: its [name], what it derives from ([baseClass], the
- * first type of its base list unless that names an interface by the `I` convention), its
- * members and constructors, and where its body is: the offsets of its braces.
+ * A class, record or struct of a C# file (or a class of Kotlin or C++, read by [KotlinCode]
+ * and [CppCode]): its [name], what it derives from ([baseClass], the first type of its base
+ * list unless that names an interface by the `I` convention), its members and constructors,
+ * and where its body is: the offsets of its braces, -1 for a Kotlin class without a body.
  */
 data class CsClass(
     val name: String,
@@ -38,6 +41,14 @@ data class CsClass(
     val lastFieldEnd: Int = -1,
     /** The end of the line of the last constructor's body; -1 without any. */
     val lastConstructorEnd: Int = -1,
+    /** Kotlin: a data class, which has equals, hashCode and toString already. */
+    val isData: Boolean = false,
+    /** Kotlin: whether the primary constructor takes parameters, which a secondary one must hand on. */
+    val hasPrimaryParameters: Boolean = false,
+    /** Kotlin: where a body goes for a class without one, the end of its header. */
+    val headerEnd: Int = -1,
+    /** C++: whether what goes at the end of the body is public (a struct, or after `public:`). */
+    val publicAtEnd: Boolean = true,
 )
 
 /**

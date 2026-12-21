@@ -108,13 +108,13 @@ class GenerateTest {
 
     @Test
     fun theEfConstructorGoesOnTheBlankLineOfTheCaretAndKeepsCrlf() {
-        val text = "﻿public class Doctor\r\n{\r\n    public string Email { get; set; }\r\n\r\n}\r\n"
+        val text = "\uFEFFpublic class Doctor\r\n{\r\n    public string Email { get; set; }\r\n\r\n}\r\n"
         val rope = Rope.of(text)
         val cls = CSharpCode.classAt(rope, text.indexOf("Email"))!!
         val caret = text.indexOf("\r\n\r\n}") + 2
         val after = apply(rope, Generate.efConstructor(rope, cls, "    ", caret))
         assertEquals(
-            "﻿public class Doctor\r\n{\r\n    public string Email { get; set; }\r\n" +
+            "\uFEFFpublic class Doctor\r\n{\r\n    public string Email { get; set; }\r\n" +
                 "    #pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor.\r\n" +
                 "    protected Doctor() { }\r\n    #pragma warning restore CS8618\r\n}\r\n",
             after,

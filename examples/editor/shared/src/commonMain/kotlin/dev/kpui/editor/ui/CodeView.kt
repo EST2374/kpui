@@ -14,6 +14,10 @@ import dev.kpui.editor.model.CSharpTokenizer
 import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.Generate
 import dev.kpui.editor.model.Generated
+import dev.kpui.editor.model.CppCode
+import dev.kpui.editor.model.KotlinCode
+import dev.kpui.editor.model.KotlinTokenizer
+import dev.kpui.editor.model.CsMember
 import dev.kpui.editor.model.ImportLanguage
 import dev.kpui.editor.model.ImportSymbols
 import dev.kpui.editor.model.Imports
@@ -1248,12 +1252,16 @@ class CodeView : View() {
     private fun importProposals(prefix: String, start: Int, have: Set<String>): List<CompletionItem> {
         val lang = importLanguage ?: return emptyList()
         if (prefix.isEmpty() || start > 0 && document.rope[start - 1] == '.') return emptyList()
+        // Classes in Kotlin and C#, from their capital on, so that `co` still lists the file's
+        // names alone; in C and C++ functions too, from three letters on.
+        val c = lang == ImportLanguage.C || lang == ImportLanguage.Cpp
+        if (if (c) prefix.length < 3 else !prefix[0].isUpperCase()) return emptyList()
         val known = knownImports
         if (known == null) launch { importsOfProject() }
         val project = known ?: ProjectImports.None
         val rope = document.rope
         val out = ArrayList<CompletionItem>()
-        for (name in project.names(lang).filter { it.startsWith(prefix, ignoreCase = true) && it !in have }.sorted()) {
+        for (name in project.names(lang).filter { it.startsWith(prefix, ignoreCase = !c) && it[0].isUpperCase() == prefix[0].isUpperCase() && it !in have }.sorted()) {
             for (target in project.targets(lang, name, filePath)) {
                 val edits = if (Imports.needsImport(rope, lang, name, target, project.implicitNamespaces)) {
                     Imports.add(rope, lang, listOf(target)).map { TextEdit(LspRange(rope.positionOf(it.start), rope.positionOf(it.end)), it.text) }
@@ -1276,7 +1284,8 @@ class CodeView : View() {
     val importLanguage: ImportLanguage?
         get() {
             val name = filePath.substringAfterLast('/')
-            return ImportLanguage.of(name, if (name.endsWith(".h")) document.rope.toString() else null)
+            // A header's start is enough to tell C++ from C.
+            return ImportLanguage.of(name, if (name.endsWith(".h")) document.rope.substring(0, min(document.rope.length, HEADER_SNIFF)) else null)
         }
 
     // The project's names as last read, for completion, which cannot wait for them.
@@ -1316,7 +1325,7 @@ class CodeView : View() {
      * not the one the caret is still on: classes in Kotlin and C#, C#'s extension methods,
      * and the headers of C and C++. Returns what it imported.
      */
-    fun addUnambiguousImports(known: ProjectImports = knownImports ?: ProjectImports.None): List<String> {
+    fun addUnambiguousImports(known: ProjectImports = knownImports ?: ProjectImports.None, anyName: Boolean = false): List<String> {
         val lang = importLanguage ?: return emptyList()
         val doc = document
         val rope = doc.rope
@@ -1328,7 +1337,7 @@ class CodeView : View() {
         val (wordStart, wordEnd) = doc.wordAt(doc.primary.head)
         val chosen = Imports.missing(rope, lang, { known.targets(lang, it, filePath) }, known.implicitNamespaces).filter { m ->
             val line = rope.lineOf(m.offset)
-            m.targets.size == 1 && line in from..to && !(m.offset in wordStart..wordEnd) && autoImports(lang, m.name)
+            m.targets.size == 1 && line in from..to && (anyName || m.offset !in wordStart..wordEnd) && autoImports(lang, m.name)
         }
         if (chosen.isEmpty()) return emptyList()
         val targets = chosen.map { it.targets.single() }
@@ -1685,36 +1694,73 @@ class CodeView : View() {
     }
 
     /**
-     * Opens Generate's menu for the class at the caret, as Alt+Insert does in IntelliJ and
-     * Rider: a constructor from fields and properties, the protected one EF Core needs,
-     * Equals and GetHashCode, ToString, and in a DbContext its DbSet properties. C# only so
-     * far; elsewhere a note says so.
+     * Opens Generate's menu for the class at the caret, as Alt+Insert does in IntelliJ, Rider
+     * and CLion. C#: a constructor from fields and properties, the protected one EF Core
+     * needs, Equals and GetHashCode, ToString, and in a DbContext its DbSet properties.
+     * Kotlin: a secondary constructor, equals and hashCode, toString. C++: a constructor,
+     * getters and setters, the equality operators and `operator<<`. Elsewhere a note says so.
      */
     fun showGenerate() {
         if (readOnly) return
         val caret = document.primary.head
         hideHover()
         closeCompletion()
-        if (tokenizer !== CSharpTokenizer) {
-            note("Generate knows C# classes so far", caret)
+        val language = importLanguage
+        if (language == null || language == ImportLanguage.C) {
+            note("Generate knows classes of C#, Kotlin and C++", caret)
             return
         }
-        val cls = CSharpCode.classAt(document.rope, caret)
+        val cls = classAt(document.rope, caret)
         if (cls == null) {
             note("No class here", caret)
             return
         }
+        val unit = document.indentUnit
         val items = ArrayList<Pair<String, () -> Unit>>()
-        items += "Constructor" to { chooseMembers("Constructor", cls, Generate.preselected(cls.members)) { names -> generateConstructor(names) } }
-        if (cls.constructors.none { it.isEmpty() }) items += "Constructor for EF Core" to { generate { c, rope, at -> Generate.efConstructor(rope, c, document.indentUnit, at) } }
-        items += "Equals and GetHashCode" to {
-            chooseMembers("Equals and GetHashCode", cls, cls.members.map { !it.isStatic }) { names -> generate { c, rope, at -> Generate.equality(rope, c, membersNamed(c, names), document.indentUnit, at) } }
+        val all = cls.members.map { !it.isStatic }
+        fun offer(title: String, ticked: List<Boolean> = all, make: (CsClass, Rope, Int, List<CsMember>) -> Generated) {
+            items += title to { chooseMembers(title, cls, ticked) { names -> generate { c, rope, at -> make(c, rope, at, membersNamed(c, names)) } } }
         }
-        items += "ToString" to {
-            chooseMembers("ToString", cls, cls.members.map { !it.isStatic }) { names -> generate { c, rope, at -> Generate.toStringOf(rope, c, membersNamed(c, names), document.indentUnit, at) } }
+        when (language) {
+            ImportLanguage.CSharp -> {
+                items += "Constructor" to { chooseMembers("Constructor", cls, Generate.preselected(cls.members)) { names -> generateConstructor(names) } }
+                if (cls.constructors.none { it.isEmpty() }) items += "Constructor for EF Core" to { generate { c, rope, at -> Generate.efConstructor(rope, c, unit, at) } }
+                offer("Equals and GetHashCode") { c, rope, at, m -> Generate.equality(rope, c, m, unit, at) }
+                offer("ToString") { c, rope, at, m -> Generate.toStringOf(rope, c, m, unit, at) }
+                if (cls.baseClass == "DbContext") items += "DbSet properties" to { chooseEntities(cls) }
+            }
+            ImportLanguage.Kotlin -> {
+                if (!cls.hasPrimaryParameters) {
+                    val settable = cls.members.map { it.mutable && it.type.isNotEmpty() }
+                    offer("Secondary constructor", settable) { c, rope, at, m -> Generate.kotlinConstructor(rope, c, m, unit, at) }
+                }
+                if (!cls.isData) {
+                    offer("equals() and hashCode()") { c, rope, at, m -> Generate.kotlinEquality(rope, c, m, unit, at) }
+                    offer("toString()") { c, rope, at, m -> Generate.kotlinToString(rope, c, m, unit, at) }
+                }
+            }
+            else -> {
+                offer("Constructor", cls.members.map { !it.isStatic && !it.hasInitializer }) { c, rope, at, m -> Generate.cppConstructor(rope, c, m, unit, at) }
+                offer("Getter") { c, rope, at, m -> Generate.cppAccessors(rope, c, m, true, false, unit, at) }
+                offer("Setter", cls.members.map { it.mutable }) { c, rope, at, m -> Generate.cppAccessors(rope, c, m, false, true, unit, at) }
+                offer("Getter and Setter") { c, rope, at, m -> Generate.cppAccessors(rope, c, m, true, true, unit, at) }
+                offer("Equality operators") { c, rope, at, m -> Generate.cppEquality(rope, c, m, unit, at) }
+                offer("Stream output operator") { c, rope, at, m -> Generate.cppStreamOutput(rope, c, m, unit, at) }
+            }
         }
-        if (cls.baseClass == "DbContext") items += "DbSet properties" to { chooseEntities(cls) }
+        if (items.isEmpty()) {
+            note("Nothing to generate here", caret)
+            return
+        }
         picker = Picker(pointAt(caret, below = true), "Generate", items.map { it.first }, null, 0) { picked -> items[picked.first()].second() }
+    }
+
+    // The class at [offset] as the file's language reads it.
+    private fun classAt(rope: Rope, offset: Int): CsClass? = when (importLanguage) {
+        ImportLanguage.CSharp -> CSharpCode.classAt(rope, offset)
+        ImportLanguage.Kotlin -> KotlinCode.classAt(rope, offset)
+        ImportLanguage.Cpp -> CppCode.classAt(rope, offset)
+        else -> null
     }
 
     // Opens the list of [cls]'s members, [ticked] as given, for [title]; [then] gets the names ticked.
@@ -1771,14 +1817,18 @@ class CodeView : View() {
     }
 
     // Makes what [make] generates for the class at the caret, as the text is now, as one step.
-    private fun generate(make: (CsClass, dev.kpui.editor.model.Rope, Int) -> Generated) {
+    private fun generate(make: (CsClass, Rope, Int) -> Generated) {
         val doc = document
         val caret = doc.primary.head
-        val cls = CSharpCode.classAt(doc.rope, caret) ?: return
+        val cls = classAt(doc.rope, caret) ?: return
         val made = make(cls, doc.rope, caret)
         doc.replaceRanges(listOf(made.start until made.end), listOf(made.text))
         doc.setCaret(made.start + made.caret)
         refresh(reveal = true)
+        // What the code uses gets its imports: HashCode in C#, std::ostream in C++.
+        typedFrom = doc.rope.lineOf(made.start)
+        typedTo = doc.rope.lineOf(minOf(doc.rope.length, made.start + made.text.length))
+        if (autoImport) launch { addUnambiguousImports(importsOfProject(), anyName = true) }
     }
 
     // The list over the code: the menu's rows, or the members with a box each.
@@ -1849,7 +1899,7 @@ class CodeView : View() {
         val rope = doc.rope
         val line = rope.lineOf(start)
         val indent = rope.line(line).takeWhile { it == ' ' || it == '	' }
-        val className = if (tokenizer === CSharpTokenizer) CSharpCode.classAt(rope, start)?.name ?: "Name" else "Name"
+        val className = classAt(rope, start)?.name ?: "Name"
         val expansion = Templates.expand(template, indent, doc.indentUnit, Generate.lineBreakOf(rope), className)
         doc.replaceRanges(listOf(start until end), listOf(expansion.text))
         val stops = expansion.stops.map { (start + it.first)..(start + it.last) }.toMutableList()
@@ -2981,6 +3031,7 @@ class CodeView : View() {
         const val AUTO_IMPORT_DELAY_MILLIS = 400L
         const val MAX_AUTO_IMPORT_LENGTH = 400_000
         const val MAX_IMPORT_PROPOSALS = 40
+        const val HEADER_SNIFF = 16_384
 
         // The sort text that marks a proposal as a live template of the editor's own.
         const val TEMPLATE_SORT = "\u0000template"

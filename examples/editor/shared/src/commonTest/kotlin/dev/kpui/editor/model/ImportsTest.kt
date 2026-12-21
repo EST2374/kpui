@@ -30,9 +30,9 @@ class ImportsTest {
 
     @Test
     fun csharpUsingsGoBeforeTheNamespaceSystemFirstAndKeepTheBomAndCrlf() {
-        val rope = Rope.of("﻿namespace Plf.Model;\r\n\r\npublic class A { }\r\n")
+        val rope = Rope.of("\uFEFFnamespace Plf.Model;\r\n\r\npublic class A { }\r\n")
         assertEquals(
-            "﻿using System;\r\nusing Microsoft.EntityFrameworkCore;\r\n\r\nnamespace Plf.Model;\r\n\r\npublic class A { }\r\n",
+            "\uFEFFusing System;\r\nusing Microsoft.EntityFrameworkCore;\r\n\r\nnamespace Plf.Model;\r\n\r\npublic class A { }\r\n",
             apply(rope, Imports.add(rope, ImportLanguage.CSharp, listOf("Microsoft.EntityFrameworkCore", "System"))),
         )
         val some = Rope.of("using Microsoft.EntityFrameworkCore;\nusing Plf.Model;\n\nnamespace X;\n")

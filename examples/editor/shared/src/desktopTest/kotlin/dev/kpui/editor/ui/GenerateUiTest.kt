@@ -133,8 +133,11 @@ class GenerateUiTest {
         window.key(Keys.Enter)
         settle(window, 150)
         assertFalse(code.pickerOpen)
+        // DateTime needs System, which the project does not give every file: its using comes along.
         assertEquals(
             """
+            |using System;
+            |
             |namespace Plf.Model;
             |
             |public class ConfirmedAppointmentState : AppointmentState

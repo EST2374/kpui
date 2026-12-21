@@ -17,6 +17,7 @@ object Templates {
     fun of(tokenizer: Tokenizer): List<Template> = when (tokenizer) {
         CSharpTokenizer -> CSHARP
         KotlinTokenizer -> KOTLIN
+        CTokenizer -> C_CPP
         else -> emptyList()
     }
 
@@ -100,5 +101,36 @@ object Templates {
         Template("for", "for loop", "for (\${1:item} in \${2:items}) {\n\t$0\n}"),
         Template("if", "if statement", "if ($1) {\n\t$0\n}"),
         Template("test", "kotlin.test test", "@Test\nfun \${1:name}() {\n\t$0\n}"),
+        Template("fori", "for loop over indices", "for (i in 0 until \${1:count}) {\n\t$0\n}"),
+        Template("while", "while loop", "while ($1) {\n\t$0\n}"),
+        Template("when", "when expression", "when (\${1:value}) {\n\t$2 -> $0\n\telse -> {}\n}"),
+        Template("class", "Class", "class \${1:Name}($2) {\n\t$0\n}"),
+        Template("data", "Data class", "data class \${1:Name}(val \${2:name}: \${3:String})$0"),
+        Template("obj", "Object", "object \${1:Name} {\n\t$0\n}"),
+        Template("todo", "TODO()", "TODO(\"$1\")$0"),
+        Template("try", "try and catch", "try {\n\t$1\n} catch (e: \${2:Exception}) {\n\t$0\n}"),
+        Template("lazy", "Property by lazy", "val \${1:name} by lazy { $2 }$0"),
+    )
+
+    // C and C++ share their tokenizer, and so their templates; the C++ ones say so.
+    private val C_CPP = listOf(
+        Template("main", "main function", "int main() {\n\t$0\n\treturn 0;\n}"),
+        Template("mainargs", "main with arguments", "int main(int argc, char *argv[]) {\n\t$0\n\treturn 0;\n}"),
+        Template("inc", "#include of a standard header", "#include <\${1:stdio.h}>$0"),
+        Template("incl", "#include of a project header", "#include \"\${1:header.h}\"$0"),
+        Template("for", "for loop", "for (int i = 0; i < \${1:n}; i++) {\n\t$0\n}"),
+        Template("forr", "C++: range-based for loop", "for (const auto& \${1:item} : \${2:items}) {\n\t$0\n}"),
+        Template("while", "while loop", "while ($1) {\n\t$0\n}"),
+        Template("if", "if statement", "if ($1) {\n\t$0\n}"),
+        Template("else", "else branch", "else {\n\t$0\n}"),
+        Template("switch", "switch statement", "switch (\${1:value}) {\n\tcase $2:\n\t\t$0\n\t\tbreak;\n\tdefault:\n\t\tbreak;\n}"),
+        Template("pf", "printf", "printf(\"\${1:%d}\\n\", $2);$0"),
+        Template("cout", "C++: std::cout", "std::cout << $1 << std::endl;$0"),
+        Template("cin", "C++: std::cin", "std::cin >> $1;$0"),
+        Template("struct", "struct", "struct \${1:Name} {\n\t$0\n};"),
+        Template("class", "C++: class", "class \${1:Name} {\npublic:\n\t$0\n};"),
+        Template("guard", "Include guard", "#ifndef \${1:NAME_H}\n#define \${2:NAME_H}\n\n$0\n\n#endif"),
+        Template("once", "#pragma once", "#pragma once\n$0"),
+        Template("try", "C++: try and catch", "try {\n\t$1\n} catch (const \${2:std::exception}& e) {\n\t$0\n}"),
     )
 }

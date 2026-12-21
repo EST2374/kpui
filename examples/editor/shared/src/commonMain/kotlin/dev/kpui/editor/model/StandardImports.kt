@@ -144,7 +144,7 @@ object StandardImports {
     private val CPP: Map<String, List<String>> = run {
         val headers = listOf(
             "<vector>" to "vector", "<string>" to "string getline to_string stoi stol stod stof", "<string_view>" to "string_view",
-            "<iostream>" to "cout cin cerr clog endl", "<map>" to "map multimap", "<unordered_map>" to "unordered_map",
+            "<iostream>" to "cout cin cerr clog endl", "<ostream>" to "ostream", "<istream>" to "istream", "<map>" to "map multimap", "<unordered_map>" to "unordered_map",
             "<set>" to "set multiset", "<unordered_set>" to "unordered_set", "<list>" to "list", "<forward_list>" to "forward_list",
             "<deque>" to "deque", "<queue>" to "queue priority_queue", "<stack>" to "stack", "<array>" to "array",
             "<utility>" to "pair make_pair move swap forward exchange", "<tuple>" to "tuple make_tuple tie get",

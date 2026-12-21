@@ -296,10 +296,35 @@ object Imports {
         }
     }
 
-    private fun header(rope: Rope, language: ImportLanguage): Header = when (language) {
-        ImportLanguage.Kotlin -> kotlinHeader(rope)
-        ImportLanguage.CSharp -> csharpHeader(rope)
-        ImportLanguage.C, ImportLanguage.Cpp -> cHeader(rope)
+    // The last header read: completion asks for it once per proposal of the same text.
+    private class Cached(val rope: Rope, val language: ImportLanguage, val header: Header)
+
+    private var cached: Cached? = null
+
+    private fun header(rope: Rope, language: ImportLanguage): Header {
+        cached?.let { if (it.rope === rope && it.language == language) return it.header }
+        val head = when (language) {
+            ImportLanguage.Kotlin -> kotlinHeader(rope)
+            ImportLanguage.CSharp -> csharpHeader(rope)
+            ImportLanguage.C, ImportLanguage.Cpp -> cHeader(rope)
+        }
+        cached = Cached(rope, language, head)
+        return head
+    }
+
+    // The lines of a text from the top with their comments blanked, read only as far as asked.
+    private class CodeLines(rope: Rope, tokenizer: Tokenizer) {
+        private val highlighter = Highlighter(rope, tokenizer)
+        private val tokens = Tokens()
+
+        fun line(line: Int): String {
+            val content = highlighter.tokens(line, tokens)
+            val chars = content.toCharArray()
+            for (i in 0 until tokens.count) {
+                if (tokens.kind(i) == TokenKind.Comment) for (at in tokens.start(i) until tokens.end(i)) chars[at] = ' '
+            }
+            return chars.concatToString()
+        }
     }
 
     private fun lineEndWithBreak(rope: Rope, line: Int): Int = if (line + 1 < rope.lineCount) rope.lineStart(line + 1) else rope.length
@@ -307,14 +332,14 @@ object Imports {
     // Kotlin: comments, `@file:` annotations, the package and the imports, up to the first
     // other line.
     private fun kotlinHeader(rope: Rope): Header {
-        val code = blankedComments(rope, KotlinTokenizer)
+        val code = CodeLines(rope, KotlinTokenizer)
         val imports = ArrayList<ImportLine>()
         var owner: String? = null
         var ownerLine: IntRange? = null
         var firstCode = -1
         for (line in 0 until rope.lineCount) {
             val start = rope.lineStart(line)
-            val text = code.substring(start, rope.lineEnd(line)).trim().removePrefix("﻿")
+            val text = code.line(line).trim().removePrefix("\uFEFF")
             if (text.isEmpty() || text.startsWith("@file:")) continue
             val pkg = KOTLIN_PACKAGE.matchEntire(text)
             val imp = KOTLIN_IMPORT.matchEntire(text)
@@ -340,14 +365,14 @@ object Imports {
     // C#: comments, preprocessor lines, usings and the namespace, up to the first other line;
     // usings inside a namespace block count as well.
     private fun csharpHeader(rope: Rope): Header {
-        val code = blankedComments(rope, CSharpTokenizer)
+        val code = CodeLines(rope, CSharpTokenizer)
         val imports = ArrayList<ImportLine>()
         var owner: String? = null
         var ownerLine: IntRange? = null
         var firstCode = -1
         for (line in 0 until rope.lineCount) {
             val start = rope.lineStart(line)
-            val text = code.substring(start, rope.lineEnd(line)).trim().removePrefix("﻿")
+            val text = code.line(line).trim().removePrefix("\uFEFF")
             if (text.isEmpty() || text.startsWith("#") || text == "{") continue
             val ns = CSHARP_NAMESPACE.matchEntire(text)
             val using = CSHARP_USING.matchEntire(text)
@@ -384,7 +409,7 @@ object Imports {
         var sawOther = false
         for (line in 0 until rope.lineCount) {
             if (highlighter.stateAt(line) != CTokenizer.NORMAL) continue
-            val text = rope.line(line).trim().removePrefix("﻿")
+            val text = rope.line(line).trim().removePrefix("\uFEFF")
             val include = C_INCLUDE.matchEntire(text)
             when {
                 include != null -> imports += ImportLine(include.groupValues[1], rope.lineStart(line), lineEndWithBreak(rope, line))
@@ -403,14 +428,11 @@ object Imports {
         }
     }
 
-    private fun bomEnd(rope: Rope): Int = if (rope.length > 0 && rope[0] == '﻿') 1 else 0
+    private fun bomEnd(rope: Rope): Int = if (rope.length > 0 && rope[0] == '\uFEFF') 1 else 0
 
     // ---------------------------------------------------------------------------------------
     // The code without what is not code
     // ---------------------------------------------------------------------------------------
-
-    // The text with comments replaced by spaces, strings kept, offsets kept.
-    private fun blankedComments(rope: Rope, tokenizer: Tokenizer): String = blank(rope, tokenizer) { it == TokenKind.Comment }
 
     // The code alone: comments, strings, preprocessor lines and the header blanked.
     private fun blanked(rope: Rope, language: ImportLanguage, head: Header): String {

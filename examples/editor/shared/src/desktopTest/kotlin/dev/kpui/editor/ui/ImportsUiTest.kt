@@ -31,12 +31,13 @@ class ImportsUiTest {
 
     private fun project() = MemoryFs(
         "/work/p/App/App.csproj" to "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Nullable>enable</Nullable></PropertyGroup></Project>\n",
-        "/work/p/App/Model/Patient.cs" to "﻿namespace Plf.Model;\r\n\r\npublic class Patient\r\n{\r\n    public int Id { get; set; }\r\n    \r\n}\r\n",
+        "/work/p/App/Model/Patient.cs" to "\uFEFFnamespace Plf.Model;\r\n\r\npublic class Patient\r\n{\r\n    public int Id { get; set; }\r\n    \r\n}\r\n",
         "/work/p/App/Infrastructure/AppContext.cs" to
             "using Microsoft.EntityFrameworkCore;\n\nnamespace Plf.Infrastructure;\n\npublic class AppContext : DbContext\n{\n    \n}\n",
         "/work/p/src/main/kotlin/a/Report.kt" to "package a\n\nimport kotlin.math.max\n\nclass Report {\n    \n}\n",
         "/work/p/src/main/kotlin/a/model/Shape.kt" to "package a.model\n\nclass Shape\n",
         "/work/p/cpp/include/shape.h" to "#pragma once\n\nstruct Shape { double w; };\n",
+        "/work/p/cpp/include/person.h" to "#pragma once\n#include <string>\n\nclass Person {\nprivate:\n    std::string name;\n    int age;\n};\n",
         "/work/p/cpp/src/main.cpp" to "#include <iostream>\n\nint main() {\n    \n}\n",
     )
 
@@ -84,7 +85,7 @@ class ImportsUiTest {
         val code = ide.activeEditor!!.code
         typeInBody(ide, window, "public DateTime Born { get; set; }")
         assertEquals(
-            "﻿using System;\r\n\r\nnamespace Plf.Model;\r\n\r\npublic class Patient\r\n{\r\n    public int Id { get; set; }\r\n    public DateTime Born { get; set; }\r\n}\r\n",
+            "\uFEFFusing System;\r\n\r\nnamespace Plf.Model;\r\n\r\npublic class Patient\r\n{\r\n    public int Id { get; set; }\r\n    public DateTime Born { get; set; }\r\n}\r\n",
             code.document.rope.toString(),
         )
         // One step for undo, apart from the typing.
@@ -155,6 +156,41 @@ class ImportsUiTest {
         window.window.keyDown(Keys.Enter, Modifiers.None)
         settle(window)
         assertTrue(code.document.rope.toString().startsWith("package a\n\nimport java.time.LocalDate\nimport kotlin.math.max\n"), code.document.rope.toString())
+    }
+
+    @Test
+    fun generateWorksInKotlinAndCppAndImportsWhatItUses() {
+        val (ide, window) = open("/work/p/src/main/kotlin/a/model/Shape.kt")
+        val code = ide.activeEditor!!.code
+        window.click("code")
+        code.document.setCaret(code.document.rope.toString().indexOf("Shape") + 2)
+        code.refresh()
+        window.window.keyDown("insert", Modifiers(alt = true))
+        settle(window)
+        assertEquals(listOf("Secondary constructor", "equals() and hashCode()", "toString()"), code.pickerRows())
+        window.window.keyDown(Keys.Down, Modifiers.None)
+        window.window.keyDown(Keys.Down, Modifiers.None)
+        window.window.keyDown(Keys.Enter, Modifiers.None)
+        settle(window, 150)
+        assertEquals("package a.model\n\nclass Shape {\n    override fun toString(): String = \"Shape()\"\n}\n", code.document.rope.toString())
+
+        ide.open("/work/p/cpp/include/person.h")
+        settle(window)
+        val cpp = ide.activeEditor!!.code
+        window.click("code")
+        cpp.document.setCaret(cpp.document.rope.toString().indexOf("int age"))
+        cpp.refresh()
+        window.window.keyDown("insert", Modifiers(alt = true))
+        settle(window)
+        assertEquals(listOf("Constructor", "Getter", "Setter", "Getter and Setter", "Equality operators", "Stream output operator"), cpp.pickerRows())
+        cpp.pickRow(5)
+        settle(window)
+        cpp.confirmPicker()
+        settle(window, 150)
+        val text = cpp.document.rope.toString()
+        // What the code uses comes with it.
+        assertTrue(text.startsWith("#pragma once\n#include <ostream>\n#include <string>\n\nclass Person {"), text)
+        assertTrue("\npublic:\n    friend std::ostream& operator<<(std::ostream& os, const Person& value) {\n" in text, text)
     }
 
     @Test
