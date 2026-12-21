@@ -29,6 +29,27 @@ class LayoutTest {
     }
 
     @Test
+    fun anAspectRatioGivesTheSideThatIsNotKnown() {
+        // A width of its own: as high as the ratio says.
+        val page = box { width = 200.px; aspectRatio = 2f }
+        // Stretched across a column: the column's width, then its height from that.
+        val photo = box { aspectRatio = 4f / 3f }
+        // A height of its own in a row: its width follows.
+        val square = box { height = 50.px; aspectRatio = 1f }
+        val tall = box(square) { display = Display.Flex; alignItems = Align.Start }
+        val column = box(page, photo, tall) { display = Display.Flex; direction = FlexDirection.Column }
+        Layout.compute(column, 300f, 800f)
+        assertEquals(listOf(200f, 100f), listOf(page.width, page.height))
+        assertEquals(listOf(300f, 225f), listOf(photo.width, photo.height))
+        assertEquals(listOf(50f, 50f), listOf(square.width, square.height))
+        assertEquals(325f, tall.y)
+        // A limit wins over the ratio.
+        val capped = box { width = 200.px; maxHeight = 40.px; aspectRatio = 2f }
+        Layout.compute(box(capped) { display = Display.Flex; alignItems = Align.Start }, 300f, 300f)
+        assertEquals(40f, capped.height)
+    }
+
+    @Test
     fun growSharesFreeSpaceByFactor() {
         val a = box { grow = 1f; basis = Px.Zero }
         val b = box { grow = 3f; basis = Px.Zero }

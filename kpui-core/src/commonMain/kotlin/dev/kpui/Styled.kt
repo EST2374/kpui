@@ -447,6 +447,20 @@ fun <S : Styled> S.shadowNone(): S = apply { style.shadows = emptyList() }
 fun <S : Styled> S.opacity(value: Float): S = apply { style.opacity = value.coerceIn(0f, 1f) }
 
 /**
+ * Keeps the box at [ratio] of width to height: given a width (or stretched across a column),
+ * it is as high as the ratio says, and the other way round. For a page, a photo or a video
+ * whose picture, background and marks fill the same box:
+ *
+ * ```
+ * div { wFull(); aspectRatio(210f / 297f); bg(Color.White) }
+ * ```
+ */
+fun <S : Styled> S.aspectRatio(ratio: Float): S = apply {
+    require(ratio > 0f) { "an aspect ratio is above zero: $ratio" }
+    style.aspectRatio = ratio
+}
+
+/**
  * Moves this element's paint by ([x], [y]) from where it is laid out, as a pressed tile sinks
  * a pixel: what is painted and what a press grabs move together, since both come from the box
  * painted.

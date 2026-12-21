@@ -1497,6 +1497,87 @@ findings:
 
 Not checked: WebGL 2 in Firefox and in Safari (CI runs Chrome), and on a phone.
 
+**The text around the caret for phone keyboards (2026-12-19).** Part 3's textarea was kept
+empty: every `input` was taken out of it as typed text. A phone's keyboard reads the field it
+types into, so in a kpui page it had no words before the caret to correct, suggest or
+capitalise from, could not take a word up again, and its backspace deleted nothing unless it
+fell back to a key. Now the textarea holds the focused field's text around the selection, and
+`TextMirror` (`kpui-web`) keeps the two the same, as `KpuiInputConnection` does for Android's
+keyboards (M7) and GPUI's `ime_mirror.rs` does in the browser
+([GPUI-REFERENCE.md](GPUI-REFERENCE.md)). Decisions and findings:
+- **From the field to the textarea, rarely.** A write to a textarea makes the input method
+  start over, so one happens only when the field's text is not the textarea's: after a key
+  kpui handled itself (Backspace on the desktop), a paste, or when the app changed the value.
+  A caret that moved is only selected. While the browser composes nothing is written; if the
+  app replaces the text then (a message sent in the middle of a word), the composition is
+  dropped and the input method restarted, as on Android. The mirror runs after every event
+  the window got and after every frame.
+- **From the textarea to the field, by what it holds.** Browsers report a correction, a swiped
+  word, a deletion and a suggestion each in their own way (`insertText`, `insertReplacementText`,
+  `deleteContentBackward`, compositions that end before or after their `input`), so the
+  events only say that something happened. What happened is the difference between the text
+  the textarea held and the text it holds: one stretch replaced, found from both ends, with
+  the caret deciding where the text alone cannot ("aa" to "aaa"). It becomes typed text, a
+  deletion around the caret (`Window.deleteSurroundingText`) or a replaced selection.
+- **Compositions in place.** While the input method composes, its text is shown as the field's
+  composition, where it is in the textarea. A word that is already there and composed again
+  (Android's `setComposingRegion`; Chrome's `compositionstart` then carries the word, as it
+  did when the DevTools protocol composed over a range) becomes the composition without
+  changing (`Window.setCompositionRange`); a browser that does not name it is followed from
+  the first step. Chrome says `input` before
+  `compositionend` and Firefox after: both end with the same text.
+- **Only a part of a long text.** 512 characters before and after the selection are written,
+  and that part is kept while the caret moves and the keyboard types in it, until less than
+  128 are left on a side. An editor gives only blocks of its text (`ImeText.offset`); the part
+  lies well inside them.
+- **What the keyboard is told.** The textarea's attributes follow the field's `TextKind`, as
+  the editor info does on Android: a line and prose are corrected, prose starts sentences with
+  a capital and gets a line break key, code is left alone. `autocomplete="off"`, which the
+  textarea always had, is what Chrome on Android turns into "no suggestions", so only a
+  password keeps it. A password is not mirrored either: its textarea stays empty, as every
+  field's was.
+- **Checked.** `TextMirrorTest` runs the mirror between a field that behaves as a textarea and
+  real text fields, with the steps of Android's keyboards in Chrome's order and in Firefox's;
+  `BrowserWindowTest` does the same to the page's textarea with the events a browser
+  dispatches. The built gallery was driven through Chromium's own input method interface
+  (`Input.imeSetComposition` and `Input.insertText` of the DevTools protocol): a word composed,
+  corrected, composed again over itself and committed, with not one write to the textarea.
+
+Not checked: a real keyboard on a phone (Gboard in Chrome, Safari on iOS, Firefox on
+Android), which no test here can stand in for. A password field still uses the textarea, so
+a keyboard may learn what is typed into it; an `<input type="password">` of its own would
+tell it, and bring the browser's password manager with it.
+
+**What no font of the page has (2026-12-20).** A page brings its own fonts, and on the site
+they are cut down to the characters the gallery shows. With the text mirror, people type into
+a kpui page what they like: an emoji newer than the page's emoji font, a name in another
+script, a symbol. Each was drawn as the box of the page's font. Now a character that no
+registered face has comes from the browser's own fonts (`BrowserFonts` in `kpui-web`,
+GPUI's canvas fallback in [GPUI-REFERENCE.md](GPUI-REFERENCE.md)). Decisions and findings:
+- **A grapheme cluster is a glyph.** `WebFonts.fallback` answers with a face of the browser's
+  for the style asked for (family, weight, slant), whose glyphs are the clusters met so far
+  (`Intl.Segmenter`, or the joining rules of `ShapedText` where it is missing). The shaper
+  gives each the width a 2D canvas measures; the rasterizer has the canvas draw it in black
+  and keeps the alpha as coverage, or the colours, premultiplied, where the browser drew
+  colour (an emoji). Glyph ids are shared by the browser's faces and number at most 65,535.
+- **What it gives up.** No kerning or joining between clusters (an Arabic word stands in
+  isolated letters; Devanagari conjuncts inside a cluster are joined), no hinting to the
+  desktop's pixels, and no answer to whether the browser has the character at all: a canvas
+  draws a missing one as the browser does, usually a box. A page that shows a script should
+  bring a font for it. `WebFonts.browserFallback = false` turns it off, for pages and tests
+  that want exactly their own fonts.
+- **Lines.** The browser's face reports the ascent and descent of the canvas's font box, so a
+  line with such a character is tall enough for it; underlines stay those of the page's font.
+- **Checked.** `BrowserFontsTest` gives a page Inter alone and shows an emoji, Devanagari,
+  Hebrew and Chinese next to Latin text, through the shaper, the atlas and the CPU renderer
+  (the pictures `browser-fonts.png` and, turned off, `browser-fonts-off.png`), with an emoji
+  sequence of four people, a flag and a skin tone as one glyph each and right-to-left clusters
+  in visual order. The gallery's pictures do not change: the machine's fonts have all its
+  characters.
+
+Not checked: Firefox and Safari, whose canvases measure ink a little differently (the glyph
+keeps a margin and is cut to its ink afterwards), and a phone's browser.
+
 ### M11 · Linux on ARM64 (phones and small boards)
 
 - [ ] Done · Depends on: M6 parts 1 to 5 (landed); I4 for part 3

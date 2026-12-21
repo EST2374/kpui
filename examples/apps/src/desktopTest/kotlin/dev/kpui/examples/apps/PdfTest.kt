@@ -2,6 +2,7 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.pdf.PdfLink
 import dev.kpui.examples.apps.pdf.PdfModel
 import dev.kpui.examples.apps.pdf.PdfOpening
 import dev.kpui.examples.apps.pdf.PdfPage
@@ -50,8 +51,9 @@ class PdfTest {
         source: PdfSource? = PdfSource { PdfOpening.Opened(SamplePdf()) },
         settings: SettingsStore = SettingsStore.inMemory(),
         picker: PdfPicker? = null,
+        openAddress: ((String) -> Unit)? = null,
     ): Opened {
-        val model = PdfModel(source, settings, picker)
+        val model = PdfModel(source, settings, picker, openAddress)
         val view = PdfView(model, pdfThemes(ThemeMode.Light))
         val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
         host = window
@@ -68,6 +70,87 @@ class PdfTest {
     private fun HeadlessWindow.slide() {
         advance(Nav.SLIDE_MILLIS.toLong())
         renderFrame()
+    }
+
+    @Test
+    fun linksLeadToAPageOrOutAfterAYes() {
+        val document = SamplePdf()
+        val left = ArrayList<String>()
+        val (window, model) = open(PdfSource { PdfOpening.Opened(document) }, openAddress = { left.add(it) }).let { it.window to it.model }
+        val links = document.pageLinks(0)
+        assertEquals(listOf(1, 2, 3), links.filterIsInstance<PdfLink.ToPage>().map { it.page }, "the chapters' names")
+        val site = links.filterIsInstance<PdfLink.ToAddress>().single()
+        assertEquals("https://est2374.github.io/kpui/", site.address)
+        assertEquals(links.size, model.linksOn(0).size, "the links of the page shown are read")
+
+        // Where a point of the first page lies on the screen.
+        fun at(x: Float, y: Float): Pair<Float, Float> {
+            val area = window.boundsOf("links")
+            val page = document.pages[0]
+            val paper = fitted(page, area.width, area.height)
+            val scale = paper.width / page.width
+            return area.x + paper.x + x * scale to area.y + paper.y + y * scale
+        }
+        fun tap(link: PdfLink) {
+            val box = link.boxes.first()
+            val (x, y) = at(box.x + box.width / 2f, box.y + box.height / 2f)
+            window.click(x, y)
+            window.settle()
+        }
+
+        // A chapter's name leads to its page.
+        tap(links.filterIsInstance<PdfLink.ToPage>()[1])
+        assertEquals(2, model.page)
+        assertTrue(window.shows("3 / 12"))
+        model.show(0)
+        window.settle()
+
+        // An address out of the document says where it goes and waits for a yes.
+        tap(site)
+        window.advance(400)
+        window.renderFrame()
+        assertEquals(site.address, model.leaving)
+        assertTrue(window.shows("Open this link?") && window.shows(site.address))
+        assertEquals(emptyList(), left)
+        window.click("link-stay")
+        window.settle()
+        assertNull(model.leaving)
+        assertEquals(emptyList(), left)
+        tap(site)
+        window.advance(400)
+        window.renderFrame()
+        window.click("link-open")
+        window.settle()
+        assertEquals(listOf(site.address), left)
+        assertNull(model.leaving)
+
+        // Back closes the question; a tap beside the links is the page's own.
+        tap(site)
+        assertTrue(model.back())
+        assertNull(model.leaving)
+        val (x, y) = at(300f, 700f)
+        window.click(x, y)
+        window.settle()
+        assertEquals(0, model.page)
+        assertNull(model.leaving)
+
+        // Only web and mail addresses leave the document.
+        model.follow(PdfLink.ToAddress(emptyList(), "file:///data/data/secret"))
+        model.follow(PdfLink.ToAddress(emptyList(), "intent://open#Intent;end"))
+        assertNull(model.leaving)
+        model.follow(PdfLink.ToAddress(emptyList(), "mailto:someone@example.org"))
+        assertEquals("mailto:someone@example.org", model.leaving)
+    }
+
+    @Test
+    fun withoutAWayOutLinksStayInTheDocument() {
+        val document = SamplePdf()
+        val (window, model) = open(PdfSource { PdfOpening.Opened(document) }).let { it.window to it.model }
+        model.follow(document.pageLinks(0).filterIsInstance<PdfLink.ToAddress>().single())
+        assertNull(model.leaving, "no platform to open it with: nothing to ask")
+        model.follow(document.pageLinks(0).filterIsInstance<PdfLink.ToPage>().first())
+        window.settle()
+        assertEquals(1, model.page)
     }
 
     @Test

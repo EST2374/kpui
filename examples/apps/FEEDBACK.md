@@ -932,16 +932,23 @@ to press, and the `VirtualClock` let a test wait out the long press.
     around is not a DSL receiver (the feedback form's `dialog`), the call compiles and quietly
     names the outer element. Workaround: a `div { id(...) }` around the text or the field.
     *Would help:* `id` on every element, or at least on `Text` and `TextInput`.
+    *Done:* `id(...)` in a text's block is now a compile error that says to find the text by
+    what it says or to give the id to a `div` around it, never the outer element's id. A field's
+    `style = { id(...) }` already names the field (`TextInput` is a `Div`).
 114. **Lookups find only what has a handler (W11).** `boundsOf("line-details")` said there was
     no such element though it was on screen: `find` walks the hitboxes, and a `div` without a
     handler has none. Workaround: `shows(...)` by its text. *Would help:* `find` also over
     elements with an explicit id, or the error saying that the id exists but has no hitbox.
+    *Done:* the error now says so. Bounds come only from hitboxes: a cached view is painted
+    from its picture, so its plain elements' own bounds can be old.
 115. **A `uniformList` kept at its end shows its rows a frame late (W11).** The log viewer
     starts following its newest line: the first frame chooses the rows for scroll offset 0,
     `stickToBottom` moves to the end while painting, and the rows down there come in the next
     frame. On screen it is one blank frame; in a test it takes a second `renderFrame`.
     *Would help:* `UniformList.prepare` choosing the rows for the end when it sticks to the
     bottom and was there, as `VirtualList` already does.
+    *Done:* `UniformList.prepare` now chooses the last rows when it sticks to the bottom and
+    was there, so new lines show in the frame that adds them.
 116. **No way to ask where a file goes, and no file to read a piece at a time (S7).** The
     messages' backup writes every SMS and MMS, pictures included, into one file the user
     places. K5 picks files and shares them, but cannot ask for a place to save one
@@ -970,6 +977,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
 119. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
     through `window.window.touchDown`/`touchMove`/`touchUp` with times made up by hand.
     *Would help:* `drag(from, to)` and `swipe(...)` on `HeadlessWindow`, by key like `click`.
+    *Done:* `HeadlessWindow.drag(fromX, fromY, toX, toY, millis, steps, holdMillis)`,
+    `drag(key, dx, dy)` and `swipe(key, dx, dy)` move the clock with the finger; the camera's
+    test uses them. Writing it showed that a fling stopped when two frames had the same time.
 120. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
     and a `View` of its own for it kept the many turns a second from rendering the camera's
     whole screen again.
@@ -1032,6 +1042,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     works it out again in two canvases. *Would help:* `aspectRatio(width / height)` on
     `Styled`, which would make the page a box of its own that the picture, the paper and the
     marks simply fill.
+    *Done:* `aspectRatio(ratio)` on `Styled`: given one side (its own, a stretch, a parent's
+    percentage), the other follows, within min and max.
 128. **A view cannot ask how large its box is (W8).** Which tiles a map shows follows from
     the size of its box, and `render` does not know it. The map takes `windowSize()`, which
     is never too small, and so asks for a few tiles under the card beside the box; the
@@ -1071,7 +1083,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `--file=...` edits the file itself, the Open button beside it does not. (Point 116 met the
     same class when it wanted to read in pieces.) *Would help:* a `PickedFile` that also says
     where it lies when the platform knows (the desktop's path), and one that can be written
-    back to (`ACTION_OPEN_DOCUMENT` with a write grant on Android).
+    back to (`ACTION_OPEN_DOCUMENT` with a write grant on Android). The log viewer met it a
+    third time (2026-12-20): it reads a log of a million lines from where it lies to stay in a
+    phone's heap, but a log picked with its Open button arrives whole as bytes, so only a file
+    handed over by another app (a descriptor) or the desktop's `--file` is read in place.
 134. **`autoFocus()` focuses once per state, and state outlives its element by a frame
     (W11).** The cell editor of the database grid is a text field with `autoFocus()` under the
     cell's key. After an edit was saved, starting the next edit of the same cell gave a field
@@ -1154,3 +1169,57 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
     showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
     bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has.
+147. **A tap cannot bring an element into view (W5 warnings).** The weather's warnings card
+    lies below the day's scene, out of sight on a phone, so the most severe warning is also a
+    line under the temperature. That line would best scroll the page to the card, but an app
+    cannot ask for that by the card's id: `scrollIntoView` is the window's, for focus and
+    carets, and a `ScrollHandle` scrolls by pixels, which the app does not know for an
+    element. The line opens the first warning in place instead. *Would help:*
+    `ScrollHandle.reveal(key)` or `Window.scrollIntoView(key)` for apps. The test met the same
+    wall and scrolls by pixels to read the card's end.
+148. **Framing a 3D scene is trigonometry by hand (W5 scene, K16).** The weather's 3D ground
+    had to stand where the 2D one did: the house about 230 px wide, its foot on the ground
+    line. The camera's distance came from the field of view and the pixels a unit should
+    take, its tilt from two arc tangents. *Would help:* a camera made from what it should
+    show, say `Camera.framing(box, into = rect)`, or at least `Scene3DScope` telling how many
+    pixels a unit is at a distance.
+149. **Layers are the depth order of a scene that moves (W5 scene, K16).** The train passing a
+    town needed its own layers: the town's lit windows (decals, layer 1, see 111) came out in
+    front of the train, which is nearer. So the train went to layer 2 and its windows to 3,
+    its passenger to 4; the house's walls and floor went under everything in the room
+    (layer -1), since their large faces sort badly against a chair by the middle. It works,
+    but the layers are a hand-made depth order. *Would help:* the GPU depth buffer of K16's
+    later part, or a decal that belongs to the mesh it lies on and sorts with it.
+150. **No colour times a number (W5 scene).** The sun's light dims as it sets, so its colour
+    had to be scaled: `Color.mix(Color.Black, 1 - k)` does it, but reads as a blend, and the
+    app wrote a `scaled` of its own. *Would help:* `Color.times(k)` or a `brightness(k)`.
+151. **A `uniformList` cannot be asked to show a row (W11 grid keys).** The database grid
+    moves the cell looked at with the arrow and page keys and must keep it in view. `list`
+    has `ListHandle.revealItem`, `uniformList` only a `ScrollHandle`, which knows the content's
+    overflow but not the height of the list itself: the grid takes it as all its rows' height
+    less `maxScrollY`, which holds only while the list has no padding, and does the same
+    sideways for the columns. A page key needs that height too. After an edit the field that
+    had the focus is gone and the keys land nowhere; nothing can focus the grid by its key,
+    so a zero-sized element with `autoFocus()` under a key that counts the edits takes the
+    focus back (point 134). *Would help:* `revealItem` and `visibleCount` for `uniformList`
+    (one handle for both lists), a `ScrollHandle.viewportHeight`, and `window.focus(key)`.
+152. **What lies on a picture cannot be laid out over it (W7 links).** A PDF page is a
+    picture fitted into its stage, and its links are boxes in the page's points. Where the
+    paper lies is known only while painting (a canvas's `width` and `height`, as the search's
+    marks are drawn), so the links cannot be elements of their own: one element over the whole
+    stage takes a tap, works out the paper from `event.bounds` (zoomed bounds, which the hitboxes
+    follow) and looks for the link there. A link therefore has no hand cursor and is no node
+    for a screen reader. *Would help:* children placed in a picture's coordinates, as an
+    `img` with `fit(Contain)` lays out its content box (an overlay that takes the picture's
+    fitted rect), or an `aspectRatio` box that a page can be put in.
+153. **A picture cannot be drawn through a colour filter, and a view does not know the screen's
+    density (W8 dark map).** The dark map needs each tile through a colour matrix; `img` has no
+    filter and `Image` no pixels, so every platform decodes and redraws the tile itself (Skia
+    on the desktop, `Bitmap` and `ColorMatrixColorFilter` on Android) behind a hook of the
+    app's own, with the matrix's offsets in 0..1 for one and 0..255 for the other. Whether a
+    sharper tile is worth fetching depends on the density, which a view cannot read
+    (`windowSize()` has none); the tile's request works it out from the pixels its `load` is
+    asked for against the points the view shows it at, and keeps that out of its key. A test
+    cannot find the dark layer either, as it takes no input (point 99's kin): it reads the
+    screenshot's pixels. *Would help:* `colorFilter(matrix)` on `img` (and in the renderers),
+    `windowDensity()` beside `windowSize()`, and `find` for every element with an `id`.

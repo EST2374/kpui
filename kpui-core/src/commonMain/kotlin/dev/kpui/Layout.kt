@@ -368,7 +368,7 @@ internal class LayoutEngine {
     private fun sameOuterStyle(a: Style, b: Style): Boolean =
         a.display == b.display && a.position == b.position &&
             a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom &&
-            a.width == b.width && a.height == b.height &&
+            a.width == b.width && a.height == b.height && same(a.aspectRatio, b.aspectRatio) &&
             a.minWidth == b.minWidth && a.minHeight == b.minHeight &&
             a.maxWidth == b.maxWidth && a.maxHeight == b.maxHeight &&
             a.grow == b.grow && a.shrink == b.shrink && a.basis == b.basis &&
@@ -484,8 +484,17 @@ internal class LayoutEngine {
         val maxW = max(0f, s.maxWidth.resolve(parentW))
         val minH = s.minHeight.resolve(parentH)
         val maxH = max(0f, s.maxHeight.resolve(parentH))
-        val w = if (!knownW.isNaN()) knownW else max(0f, clamp(s.width.resolve(parentW), minW, maxW))
-        val h = if (!knownH.isNaN()) knownH else max(0f, clamp(s.height.resolve(parentH), minH, maxH))
+        var w = if (!knownW.isNaN()) knownW else max(0f, clamp(s.width.resolve(parentW), minW, maxW))
+        var h = if (!knownH.isNaN()) knownH else max(0f, clamp(s.height.resolve(parentH), minH, maxH))
+        // One side known and a ratio given: the other follows, within its limits (NaN > 0 is false).
+        val ratio = s.aspectRatio
+        if (ratio > 0f) {
+            if (!w.isNaN() && h.isNaN()) {
+                h = max(0f, clamp(w / ratio, minH, maxH))
+            } else if (w.isNaN() && !h.isNaN()) {
+                w = max(0f, clamp(h * ratio, minW, maxW))
+            }
+        }
 
         val measure = node.measure
         val result = if (measure != null) {

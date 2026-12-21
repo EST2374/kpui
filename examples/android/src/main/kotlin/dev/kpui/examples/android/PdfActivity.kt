@@ -1,6 +1,7 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -24,6 +25,7 @@ import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.pdf.PdfDocument
+import dev.kpui.examples.apps.pdf.PdfLink
 import dev.kpui.examples.apps.pdf.PdfMatch
 import dev.kpui.examples.apps.pdf.PdfModel
 import dev.kpui.examples.apps.pdf.PdfOpening
@@ -50,13 +52,22 @@ class PdfActivity : Activity() {
     private lateinit var view: KpuiView
     private val model by lazy {
         val asker = AndroidAsker(this) { view }
-        PdfModel(intent?.data?.let { AndroidPdfSource(applicationContext, it) }, Kpui.settings("pdf"), AndroidPdfPicker(applicationContext, asker))
+        PdfModel(intent?.data?.let { AndroidPdfSource(applicationContext, it) }, Kpui.settings("pdf"), AndroidPdfPicker(applicationContext, asker), ::openAddress)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { PdfView(model) }
         model.start()
+    }
+
+    // A link out of the document, which the user agreed to open: the browser, the mail app.
+    private fun openAddress(address: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
+        } catch (e: ActivityNotFoundException) {
+            // No app opens such an address.
+        }
     }
 
     // Another document while this one shows (an app that reuses the activity).
@@ -207,6 +218,28 @@ private class AndroidPdfDocument(
                 } finally {
                     page.close()
                 }
+            }
+        }
+        found
+    }
+
+    // PdfRenderer gives a page's links from Android 15 on; below, a page has none.
+    override suspend fun links(page: Int): List<PdfLink> = withContext(Dispatchers.IO) {
+        val found = ArrayList<PdfLink>()
+        if (Build.VERSION.SDK_INT < 35) return@withContext found
+        synchronized(lock) {
+            if (closed) return@withContext found
+            val opened = renderer.openPage(page)
+            try {
+                for (link in opened.linkContents) {
+                    found.add(PdfLink.ToAddress(link.bounds.map { Rect(it.left, it.top, it.width(), it.height()) }, link.uri.toString()))
+                }
+                for (link in opened.gotoLinks) {
+                    val target = link.destination.pageNumber
+                    if (target in pages.indices) found.add(PdfLink.ToPage(link.bounds.map { Rect(it.left, it.top, it.width(), it.height()) }, target))
+                }
+            } finally {
+                opened.close()
             }
         }
         found

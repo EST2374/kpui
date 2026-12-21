@@ -243,6 +243,52 @@ class HeadlessWindow(
     /** Clicks at ([x], [y]), in logical pixels. */
     fun click(x: Float, y: Float) = input { current().click(x, y) }
 
+    /**
+     * Drags a finger from ([fromX], [fromY]) to ([toX], [toY]), in logical pixels: it goes down,
+     * moves there in [steps] even steps over [millis] (the clock moves with it, and each step
+     * draws a frame, so what follows the finger is laid out under it), rests [holdMillis] and
+     * is lifted. A slider's drag, a reorder, a pull; [swipe] is the quick one.
+     */
+    fun drag(
+        fromX: Float,
+        fromY: Float,
+        toX: Float,
+        toY: Float,
+        millis: Long = 300,
+        steps: Int = 10,
+        holdMillis: Long = 0,
+    ) {
+        require(steps > 0) { "a drag takes at least one step" }
+        current().touchDown(DRAG_POINTER, fromX, fromY, touchMillis())
+        for (step in 1..steps) {
+            advance(millis * step / steps - millis * (step - 1) / steps)
+            val x = fromX + (toX - fromX) * step / steps
+            val y = fromY + (toY - fromY) * step / steps
+            current().touchMove(DRAG_POINTER, x, y, touchMillis())
+        }
+        if (holdMillis > 0) {
+            advance(holdMillis)
+            current().touchMove(DRAG_POINTER, toX, toY, touchMillis())
+        }
+        input { window.touchUp(DRAG_POINTER, toX, toY, touchMillis()) }
+    }
+
+    /** Drags from the middle of the element that was given `id(key)` by ([dx], [dy]); see [drag]. */
+    fun drag(key: Any, dx: Float, dy: Float, millis: Long = 300, holdMillis: Long = 0) {
+        val from = current().boundsOf(key).center
+        drag(from.x, from.y, from.x + dx, from.y + dy, millis, holdMillis = holdMillis)
+    }
+
+    /**
+     * A quick drag from the middle of the element that was given `id(key)` by ([dx], [dy]), as
+     * a flick: over 120 ms, lifted without resting, so it leaves with its speed.
+     */
+    fun swipe(key: Any, dx: Float, dy: Float) = drag(key, dx, dy, millis = 120)
+
+    // Touch times of the window's clock; far from zero, so that the first touch of a test is
+    // no double tap with an imagined one at time 0.
+    private fun touchMillis(): Long = TOUCH_EPOCH_MILLIS + timeNanos / 1_000_000L
+
     /** Whether a visible line of text contains [text]. */
     fun shows(text: String): Boolean = current().shows(text)
 
@@ -264,3 +310,6 @@ class HeadlessWindow(
 
     fun dispose() = window.dispose()
 }
+
+private const val DRAG_POINTER = 0
+private const val TOUCH_EPOCH_MILLIS = 1_000_000L

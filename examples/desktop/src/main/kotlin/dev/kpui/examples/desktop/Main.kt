@@ -57,6 +57,7 @@ fun main(args: Array<String>) {
     DesktopStorage.install("kpui-examples")
     // The apps' feedback buttons open their issue in the browser.
     dev.kpui.examples.apps.Feedback.platform = System.getProperty("os.name") + " " + System.getProperty("os.version") + ", Java " + System.getProperty("java.version")
+    System.getProperty("kpui.version")?.let { dev.kpui.examples.apps.Feedback.version = it }
     dev.kpui.examples.apps.Feedback.open = { address ->
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
     }
@@ -150,10 +151,10 @@ fun main(args: Array<String>) {
             val file = args.firstOrNull { it.startsWith("--file=") }?.substringAfter('=')?.let(::File)
             val model = dev.kpui.examples.apps.logs.LogModel(file?.name ?: "service.log (made-up)")
             if (file != null) {
-                val tail = FileTail(file) { text, cleared -> model.feed(text, cleared) }
-                // Another file opened from the viewer is read once; the followed one is let go.
-                model.onOpen = tail::stop
-                tail.start()
+                // Read where it lies and followed as it grows; another file opened from the viewer replaces it.
+                model.openFile(file.name, follow = true) {
+                    dev.kpui.examples.apps.logs.LogFile.Seekable(java.nio.channels.FileChannel.open(file.toPath()))
+                }
             } else {
                 model.append(dev.kpui.examples.apps.logs.SampleLogs.text(20_000))
             }
@@ -168,12 +169,15 @@ fun main(args: Array<String>) {
         }
         "weather" -> application {
             // Open-Meteo for real, or made-up weather with `--sample`; the desktop cannot tell where it is.
-            val service = if ("--sample" in args) {
-                SampleWeather(System::currentTimeMillis)
+            val sample = "--sample" in args
+            val get: suspend (String) -> String = { url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readText() } }
+            val service = if (sample) SampleWeather(System::currentTimeMillis) else OpenMeteo(get)
+            val warnings = if (sample) {
+                dev.kpui.examples.apps.weather.SampleWarnings(System::currentTimeMillis)
             } else {
-                OpenMeteo({ url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readText() } })
+                dev.kpui.examples.apps.weather.GeoSphereWarnings(get)
             }
-            val model = WeatherModel(service, Kpui.settings("weather"))
+            val model = WeatherModel(service, Kpui.settings("weather"), warningService = warnings)
             window(title = "Weather", width = 420, height = 820) { WeatherView(model) }
             model.resume()
         }
@@ -198,6 +202,7 @@ fun main(args: Array<String>) {
             val model = dev.kpui.examples.apps.pdf.PdfModel(
                 dev.kpui.examples.apps.pdf.PdfSource { dev.kpui.examples.apps.pdf.PdfOpening.Opened(sample) },
                 Kpui.settings("pdf"),
+                openAddress = { address -> runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) } },
             )
             window(title = "PDF reader", width = 520, height = 820) { dev.kpui.examples.apps.pdf.PdfView(model) }
             model.start()
@@ -219,6 +224,8 @@ fun main(args: Array<String>) {
                     java.awt.Desktop.getDesktop().browse(java.net.URI(link))
                     true
                 }.getOrDefault(false)
+
+                override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
             }
             val model = dev.kpui.examples.apps.maps.MapsModel(http, store, settings, platform)
             if (store != null) Thread({ store.trim() }, "kpui-maps-trim").apply { isDaemon = true }.start()
