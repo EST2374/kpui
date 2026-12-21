@@ -37,6 +37,8 @@ class PdfModel(
     source: PdfSource? = null,
     private val settings: SettingsStore = SettingsStore.inMemory(),
     private val picker: PdfPicker? = null,
+    /** Opens an address a link of a document leads to: the browser, the mail app. */
+    private val openAddress: ((String) -> Unit)? = null,
 ) : Entity() {
     val nav = Nav(PdfScreen.Reader)
 
@@ -77,6 +79,14 @@ class PdfModel(
 
     /** The match the reader stands at, drawn stronger than the others. */
     val match: PdfMatch? get() = matches?.getOrNull(found)
+
+    /** The links of the pages read so far, by page; a page's are read when it or one beside it is shown. */
+    private var links: Map<Int, List<PdfLink>> by state(emptyMap())
+    private val linksAsked = HashSet<Int>()
+
+    /** The address a tapped link leads out of the document to, until the user opens it or stays. */
+    var leaving: String? by state(null)
+        private set
 
     private var source: PdfSource? = source
     private var openJob: Job? = null
@@ -131,6 +141,7 @@ class PdfModel(
                     }
                     else -> {
                         page = remembered(result.document)
+                        readLinks(result.document, page)
                         PdfStatus.Open(result.document)
                     }
                 }
@@ -151,6 +162,61 @@ class PdfModel(
         if (next == page) return
         page = next
         remember(document, next)
+        readLinks(document, next)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Links
+    // -----------------------------------------------------------------------------------------
+
+    /** The links on page [index], as far as they have been read. */
+    fun linksOn(index: Int): List<PdfLink> = links[index].orEmpty()
+
+    /**
+     * Follows [link]: a page of the document is shown, an address outside it waits in [leaving]
+     * for the user to open it, so that a tap by mistake leaves nothing. Only web and mail
+     * addresses leave: a document's link to a file or a script of the phone's is not followed.
+     */
+    fun follow(link: PdfLink) {
+        when (link) {
+            is PdfLink.ToPage -> show(link.page)
+            is PdfLink.ToAddress -> if (openAddress != null && opens(link.address)) leaving = link.address
+        }
+    }
+
+    private fun opens(address: String): Boolean {
+        val scheme = address.substringBefore(':', "").lowercase()
+        return scheme == "https" || scheme == "http" || scheme == "mailto"
+    }
+
+    /** Opens the address of [leaving]. */
+    fun leave() {
+        val address = leaving ?: return
+        leaving = null
+        openAddress?.invoke(address)
+    }
+
+    /** Stays in the document. */
+    fun stay() {
+        leaving = null
+    }
+
+    // The links of the page shown and of those beside it, which a swipe brings next.
+    private fun readLinks(document: PdfDocument, around: Int) {
+        for (index in around - 1..around + 1) {
+            if (index !in document.pages.indices || !linksAsked.add(index)) continue
+            launch {
+                val found = try {
+                    document.links(index)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    emptyList()
+                }
+                // Unless another document was opened meanwhile.
+                if (this@PdfModel.document === document && found.isNotEmpty()) links = links + (index to found)
+            }
+        }
     }
 
     /** Turns [by] pages on, or back. */
@@ -246,8 +312,12 @@ class PdfModel(
 
     // -----------------------------------------------------------------------------------------
 
-    /** Back: closes the dialog, the overview and the search, in that order; `false` leaves the app. */
+    /** Back: closes the dialogs, the overview and the search, in that order; `false` leaves the app. */
     fun back(): Boolean {
+        if (leaving != null) {
+            leaving = null
+            return true
+        }
         if (jumping) {
             jumping = false
             return true
@@ -277,6 +347,9 @@ class PdfModel(
         matches = null
         found = 0
         page = 0
+        links = emptyMap()
+        linksAsked.clear()
+        leaving = null
         status = PdfStatus.Empty
         open?.close()
     }

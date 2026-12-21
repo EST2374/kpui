@@ -16,6 +16,8 @@ class ExamplesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Feedback.platform = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.MODEL})"
+        // The APK's versionName is kpui's version (examples/android/build.gradle.kts).
+        packageManager.getPackageInfo(packageName, 0).versionName?.let { Feedback.version = it }
         Feedback.open = { address ->
             val view = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {

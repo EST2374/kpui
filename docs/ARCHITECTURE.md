@@ -1192,8 +1192,14 @@ Two things it cannot sort are handled by layers: a floor (`ground`) and what lie
 (`softShadow`) go under everything else, and a decal such as a window on a wall goes in a layer
 above it. Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
 without seams: Skia and Android with `drawVertices`, the GPU renderer with a pipeline of its
-own (below). A depth buffer for large or intersecting meshes would come to the GPU renderer
-only.
+own (below). For the GPU renderer the triangles also carry their depths (below).
+
+The depth of a corner is one over its distance, which is what changes evenly across a
+triangle on the screen, scaled between the nearest and the furthest vertex of the frame, and
+each level of the sort has a band of depths of its own, the highest level nearest, with a gap
+between bands: a decal in a higher layer stays over the wall it lies on, as in the sort.
+`Scene.triangles` keeps them as a third array (`depths`); renderers without a depth buffer
+never look at them. The shadows cast lie flat in their layer and get none.
 
 A mesh that casts a shadow (`mesh(m, t, castsShadow = true)`, its look in
 `Lighting.shadows`) goes through the same steps a second time, but each of its points first
@@ -1207,8 +1213,19 @@ shadows between `pushLayer` and `popLayer`, and the rest. The sort makes room fo
 a level between the ground's and the soft shadows', layers being odd levels. Fog fades a
 shadow's colour towards the fog's, so that through the layer it fades with the ground under
 it. In the `scene3d` benchmark the ring's shadows cost the paint 0.1 ms more on the desktop;
-the layer costs Skia's raster replay more than that. The edges are sharp: blurring them
-needs a blurred layer, which no renderer has yet.
+the layer costs Skia's raster replay more than that.
+
+Their rims are soft without blurring anything (`CastShadows.softness`). A mesh's edges,
+between triangles and welded across sharp corners where each face has vertices of its own,
+are found once per shape (`Mesh.edges`, kept until the mesh changes). Per frame the faces
+turned to the sun are marked, and each edge between such a face and one turned away is a
+piece of the outline the sun sees, laid on the ground like the shadow. Along it goes a band
+from opaque to clear, outwards, as wide as `softness` times the height of its ends, so a rim
+is sharp where a thing touches the ground; where the outline turns outwards a fan joins two
+bands. The bands go into the shadows' layer with the rest: over a shadow they change
+nothing, beyond it they fade. A blurred layer would do the same in every renderer at a
+higher cost, and none has one. The rims of the ring in the benchmark add 0.1 ms to the
+paint.
 
 ## The GPU renderer (roadmap M5)
 
@@ -1242,7 +1259,13 @@ change it there and in the text above together.
   triangles (`TriangleInstance`, three corners with a colour each), is drawn as the triangle
   it is rather than as a box: the vertex shader takes the corners from the instance and the
   last three of its six vertices fall onto the first. The triangles of one scene operation
-  follow each other and so become one draw call.
+  follow each other and so become one draw call. With depths (`TriangleInstance.DEPTHS`) they
+  are `DRAW_DEPTH_TRIANGLES`, and the batcher puts the operation's number where a texture
+  would be, so that two such operations never share a call: each is drawn in a render pass of
+  its own onto the same target, with a `depth32float` buffer cleared to the furthest and
+  compared `less-equal`, so of two triangles as near the later wins, as in the sort. Breaking
+  the pass costs less than giving every pipeline a depth attachment and clearing the buffer
+  with a draw; WebGL 2 has no such pass yet and draws them in their order.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach
@@ -1369,7 +1392,19 @@ into scoped linear memory and handed to `writeBuffer`/`writeTexture` as a view o
 `wasmMemory`'s buffer, one call per upload. `BrowserWindow` hosts a `Window` on a `<canvas>`:
 `requestAnimationFrame` paces frames, the canvas's CSS size is the logical size and
 `devicePixelRatio` the scale, and text arrives through a hidden `<textarea>` at the caret,
-which carries input methods' compositions and a phone's keyboard.
+which carries input methods' compositions and a phone's keyboard. The textarea holds the
+focused field's text around the selection (`TextMirror`): a browser gives a page no interface
+to its keyboard as Android's `InputConnection` is, only a field that the keyboard reads and
+edits. So the mirror writes the field's text there when it differs (never while the browser
+composes, since a write restarts the input method), and reads back what the keyboard did as
+the difference between the text the textarea held and the text it holds, which it does to
+the field through the calls Android's keyboards use (`textInput`, `setComposition`,
+`setCompositionRange`, `deleteSurroundingText`, `setImeSelection`).
+
+A page has only the fonts it brings, so a character none of them has (an emoji a person
+types, another script) falls back to the browser's own fonts (`BrowserFonts`): a face that
+the browser resolves for the style, whose glyphs are grapheme clusters, measured and drawn by
+a 2D canvas. Everything above the font system (runs, lines, carets) treats it as any face.
 
 Without WebGPU it draws with WebGL 2 (`WebGlRenderer`): the same frames, atlas uploads and
 draw calls, with the shaders written again in GLSL ES 3.00 (`GlslShaders.kt`, function for

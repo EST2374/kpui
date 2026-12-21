@@ -1,0 +1,203 @@
+package dev.kpui.backend
+
+import kotlinx.coroutines.awaitCancellation
+import java.io.IOException
+import java.net.URLDecoder
+
+/**
+ * A kpui-backend in memory, for the tests of the apps that sync: the contract's sign-in, devices
+ * and sync routes, with its rules (revisions from the space's sequence, conflicts on an old
+ * `base_rev`, idempotent mutation ids, tombstones, a revoked device's tokens refused at once).
+ * Each device talks to it through its own [transport]; [online] cuts a device off, and
+ * [expireAccessTokens] makes the next call renew its token.
+ */
+class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
+    private class User(val account: Account, val password: String)
+    private class DeviceSession(val device: Device, val account: Account, var access: String, var refresh: String, var revoked: Boolean = false)
+    private class Stored(val entity: ServerEntity)
+
+    private val users = LinkedHashMap<String, User>()
+    private val sessions = ArrayList<DeviceSession>()
+    private val entities = LinkedHashMap<String, MutableMap<Pair<String, String>, Stored>>()
+    private val sequences = HashMap<String, Long>()
+    private val results = HashMap<Pair<String, String>, MutationResult>()
+    private var counter = 0
+
+    /** Which devices (by the name they signed in with) cannot reach the server. */
+    val offline = HashSet<String>()
+
+    /** Which devices get no answer: the server does what they asked, and the answer is lost. */
+    val loseAnswers = HashSet<String>()
+
+    /** How many pushes and pulls were served, for a test that counts them. */
+    var calls = 0
+        private set
+
+    /** Makes an account [username] with [password]; answers it. */
+    fun addUser(username: String, password: String, displayName: String = username): Account {
+        val account = Account(id(), username, displayName, if (users.isEmpty()) "admin" else "member", id())
+        users[username] = User(account, password)
+        sequences[account.personalSpaceId] = 0
+        entities[account.personalSpaceId] = LinkedHashMap()
+        return account
+    }
+
+    /** Ends every access token now, as an hour would; refresh tokens stay valid. */
+    fun expireAccessTokens() {
+        for (s in sessions) s.access = "expired-" + s.access
+    }
+
+    /** What the server has of [collection] in [account]'s space, by id, tombstones left out. */
+    fun items(account: Account, collection: String): Map<String, Map<String, Any?>> =
+        entities[account.personalSpaceId].orEmpty().values.map { it.entity }
+            .filter { it.collection == collection && !it.deleted }
+            .associate { it.id to (it.payload ?: emptyMap()) }
+
+    /** The devices signed in to [account] and not revoked, by name. */
+    fun devices(account: Account): List<String> = sessions.filter { it.account.id == account.id && !it.revoked }.map { it.device.name }
+
+    /** The way the device named [device] reaches this server. */
+    fun transport(device: String): HttpTransport = object : HttpTransport {
+        override suspend fun send(request: HttpRequest): HttpResponse {
+            if (device in offline) throw IOException("$device is offline")
+            val response = synchronized(this@FakeServer) { serve(request) }
+            if (device in loseAnswers) throw IOException("The answer to $device was lost")
+            return response
+        }
+
+        override suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit) {
+            if (device in offline) throw IOException("$device is offline")
+            awaitCancellation()
+        }
+    }
+
+    private fun id() = Sync.uuid7(now() + counter++)
+
+    private fun serve(request: HttpRequest): HttpResponse {
+        val path = request.path.substringBefore('?')
+        val query = request.path.substringAfter('?', "").split('&').filter { it.isNotEmpty() }
+            .associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
+        val body = request.body?.let(Json::parseObject).orEmpty()
+        return try {
+            when {
+                path == "/api/v1/auth/login" -> login(body)
+                path == "/api/v1/auth/refresh" -> refresh(body)
+                else -> {
+                    val session = session(request.token)
+                    when {
+                        path == "/api/v1/auth/logout" -> { session.revoked = true; HttpResponse(204, "") }
+                        path == "/api/v1/account" -> ok(session.account.json())
+                        path == "/api/v1/devices" -> ok(mapOf("items" to sessions.filter { it.account.id == session.account.id && !it.revoked }
+                            .map { it.device.copy(current = it === session).json() }))
+                        path.startsWith("/api/v1/devices/") && request.method == "DELETE" -> {
+                            val id = path.substringAfterLast('/')
+                            val target = sessions.firstOrNull { it.device.id == id && it.account.id == session.account.id && !it.revoked }
+                                ?: return problem(404, "not_found", "No such device")
+                            target.revoked = true
+                            HttpResponse(204, "")
+                        }
+                        path == "/api/v1/sync/changes" -> { calls++; pull(session, query) }
+                        path == "/api/v1/sync/push" -> { calls++; push(session, body) }
+                        else -> problem(404, "not_found", "No route $path")
+                    }
+                }
+            }
+        } catch (e: Refusal) {
+            e.response
+        }
+    }
+
+    private class Refusal(val response: HttpResponse) : Exception()
+
+    private fun ok(value: Any?, status: Int = 200) = HttpResponse(status, Json.write(value))
+
+    private fun problem(status: Int, code: String, title: String) =
+        HttpResponse(status, Json.write(Problem(status, code, title).json()))
+
+    private fun session(token: String?): DeviceSession {
+        val found = sessions.firstOrNull { it.access == token }
+            ?: sessions.firstOrNull { "expired-" + it.access == token || it.access == "expired-$token" }
+            ?: throw Refusal(problem(401, "auth.invalid_credentials", "Unknown token"))
+        if (found.revoked) throw Refusal(problem(401, "auth.session_revoked", "The session was revoked"))
+        if (found.access != token) throw Refusal(problem(401, "auth.token_expired", "The access token expired"))
+        return found
+    }
+
+    private fun login(body: Map<String, Any?>): HttpResponse {
+        val user = users[body.str("username")]
+        if (user == null || user.password != body.str("password")) return problem(401, "auth.invalid_credentials", "Wrong name or password")
+        val info = body.obj("device").orEmpty()
+        val device = Device(id(), info.str("name") ?: "Device", info.str("platform") ?: "other", Iso.format(now()), Iso.format(now()).take(10), true)
+        val session = DeviceSession(device, user.account, "a-" + id(), "r-" + id())
+        sessions += session
+        return ok(sessionJson(session))
+    }
+
+    private fun refresh(body: Map<String, Any?>): HttpResponse {
+        val token = body.str("refresh_token")
+        val session = sessions.firstOrNull { it.refresh == token } ?: return problem(401, "auth.invalid_credentials", "Unknown refresh token")
+        if (session.revoked) return problem(401, "auth.session_revoked", "The session was revoked")
+        session.access = "a-" + id()
+        session.refresh = "r-" + id()
+        return ok(sessionJson(session))
+    }
+
+    private fun sessionJson(s: DeviceSession) = mapOf(
+        "access_token" to s.access, "access_expires_at" to Iso.format(now() + 3_600_000),
+        "refresh_token" to s.refresh, "refresh_expires_at" to Iso.format(now() + 90L * 86_400_000),
+        "account" to s.account.json(), "device" to s.device.json(),
+    )
+
+    // The token is the space's last sequence the device has: "v1:<seq>".
+    private fun pull(session: DeviceSession, query: Map<String, String>): HttpResponse {
+        val space = session.account.personalSpaceId
+        val token = query["token"]
+        val since = token?.removePrefix("v1:")?.toLongOrNull()
+        val reset = token != null && since == null
+        val limit = query["limit"]?.toIntOrNull() ?: 500
+        val wanted = query["collections"]?.split(',')?.toSet()
+        val all = entities[space].orEmpty().values.map { it.entity }
+            .filter { wanted == null || it.collection in wanted }
+            .filter { if (since == null) !it.deleted else it.rev > since }
+            .sortedBy { it.rev }
+        val page = all.take(limit)
+        val last = if (all.size > limit) page.last().rev else sequences[space] ?: 0
+        return ok(mapOf("changes" to page.map { it.json() }, "token" to "v1:$last", "has_more" to (all.size > limit), "reset" to reset))
+    }
+
+    private fun push(session: DeviceSession, body: Map<String, Any?>): HttpResponse {
+        @Suppress("UNCHECKED_CAST")
+        val mutations = body.list("mutations").map { Mutation.of(it as Map<String, Any?>) }
+        val out = mutations.map { m ->
+            val key = session.device.id to m.mutationId
+            val known = results[key]
+            if (known != null && known.status != MutationStatus.Conflict) return@map known
+            val result = apply(session, m)
+            if (result.status != MutationStatus.Conflict) results[key] = result
+            result
+        }
+        return ok(mapOf("results" to out.map { it.json() }))
+    }
+
+    private fun apply(session: DeviceSession, m: Mutation): MutationResult {
+        if (m.spaceId != session.account.personalSpaceId) {
+            return MutationResult(m.mutationId, MutationStatus.Rejected, problem = Problem(403, "sync.no_access", "No access to the space"))
+        }
+        val space = entities.getValue(m.spaceId)
+        val current = space[m.collection to m.id]?.entity
+        if (!m.force && current?.rev != m.baseRev) {
+            if (m.op == Op.Delete && current != null && current.deleted) return MutationResult(m.mutationId, MutationStatus.Applied, current.rev)
+            if (current != null || m.baseRev != null) {
+                if (current != null) return MutationResult(m.mutationId, MutationStatus.Conflict, current = current)
+            }
+        }
+        val seq = (sequences[m.spaceId] ?: 0) + 1
+        sequences[m.spaceId] = seq
+        val entity = ServerEntity(
+            m.spaceId, m.collection, m.id, seq, m.op == Op.Delete, if (m.op == Op.Put) m.payload else null,
+            Iso.format(now()), session.device.id,
+        )
+        space[m.collection to m.id] = Stored(entity)
+        return MutationResult(m.mutationId, MutationStatus.Applied, seq)
+    }
+}

@@ -24,7 +24,8 @@ private const val FLATNESS = 0.02f
  * quarter of the height to the right.
  *
  * Colour glyphs (emoji as PNGs in the font's `CBDT` table) are decoded here ([decodePng]) and
- * scaled from the font's size with a box filter, as kpui-native scales FreeType's.
+ * scaled from the font's size with a box filter, as kpui-native scales FreeType's. Glyphs of
+ * the browser's own fonts are drawn by the browser ([BrowserFonts.rasterize]).
  */
 class WebGlyphRasterizer(private val fonts: WebFonts) : GlyphRasterizer {
     private val coverage = Coverage()
@@ -38,6 +39,7 @@ class WebGlyphRasterizer(private val fonts: WebFonts) : GlyphRasterizer {
         luminance: Int,
         into: GlyphBitmap,
     ): Boolean {
+        if (fonts.isBrowser(font)) return fonts.browser.rasterize(font, glyph, size, subpixelX, into)
         val face = fonts.face(font)
         val hbFont = face.font
         if (face.color) return colorGlyph(face, glyph, size, subpixelX, into)

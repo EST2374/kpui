@@ -270,3 +270,13 @@ nav a[aria-current] { color: var(--text); font-weight: 600; }
   .stats dd { font-size: 2rem; }
   pre { font-size: 0.8rem; padding: 16px; }
 }
+
+/* A table too wide for a phone scrolls sideways on its own instead of widening the page. */
+.wide-table { overflow-x: auto; margin: 0 0 1.2em; }
+.wide-table table { margin: 0; min-width: 560px; }
+
+/* A colour of the palette, in the drop shape, beside its value. */
+.swatch {
+  display: inline-block; width: 1.1em; height: 1.1em; margin-right: 8px; vertical-align: -0.2em;
+  border: 1px solid var(--line); border-radius: 5px 2px 5px 5px;
+}

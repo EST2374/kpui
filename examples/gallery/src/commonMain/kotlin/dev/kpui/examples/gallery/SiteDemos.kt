@@ -19,6 +19,9 @@ object SiteDemos {
         "dialogs" to ::DialogsDemo,
         "menus" to ::MenusDemo,
         "command-palette" to ::CommandPaletteDemo,
+        "panes" to ::PanesDemo,
+        "navigation" to ::NavigationDemo,
+        "styles" to ::StylesDemo,
         "hero" to ::HeroDemo,
     )
 
@@ -261,6 +264,189 @@ private class CommandPaletteDemo : View() {
         button("Open the palette", ButtonVariant.Primary) { onClick { open = true; query = "" } }
         caption(said)
         commandPalette(open, onClose = { open = false }, query, { query = it }, commands = listOf(SayHello, ToggleTheme))
+    }
+}
+
+/** The files of [PanesDemo]'s project, by folder. */
+private val demoFolders = linkedMapOf(
+    "src" to listOf("Main.kt", "Screens.kt", "Theme.kt"),
+    "docs" to listOf("guide.md", "notes.md"),
+)
+
+private class PanesDemo : View() {
+    private var sidebar by state(190f)
+    private var expanded by state(setOf("src"))
+    private var selected by state<Any?>("src/Main.kt")
+    private var open by state(listOf("Main.kt", "Theme.kt", "guide.md"))
+    private var active by state("Main.kt")
+
+    /** The rows that show: a folder's files only while it is unfolded. */
+    private fun rows(): List<TreeRow> = buildList {
+        for ((folder, files) in demoFolders) {
+            val unfolded = folder in expanded
+            add(TreeRow(folder, folder, depth = 0, expandable = true, expanded = unfolded))
+            if (unfolded) for (file in files) add(TreeRow("$folder/$file", file, depth = 1))
+        }
+        add(TreeRow("README.md", "README.md", depth = 0))
+    }
+
+    private fun toggle(row: TreeRow) {
+        val folder = row.key as String
+        expanded = if (folder in expanded) expanded - folder else expanded + folder
+    }
+
+    private fun openFile(row: TreeRow) {
+        if (row.label !in open) open = open + row.label
+        active = row.label
+    }
+
+    private fun close(name: String) {
+        val index = open.indexOf(name)
+        open = open - name
+        if (active == name) active = open[(index - 1).coerceAtLeast(0)]
+    }
+
+    override fun render() = surface {
+        col(); p(4)
+        div {
+            col(); flex1(); overflowHidden()
+            border(1.px, theme.palette.border); rounded(theme.metrics.radius)
+            splitPane(sidebar, { sidebar = it }, minSize = 120f, maxSize = 360f, style = { flex1() }, first = {
+                tree(rows(), selected, onSelect = { selected = it.key }, onToggle = ::toggle, onOpen = ::openFile, style = { flex1() })
+            }, second = {
+                tabBar {
+                    for (name in open) {
+                        val closable = open.size > 1
+                        tab(name, selected = name == active, modified = name == "Theme.kt", onClose = if (closable) ({ close(name) }) else null) {
+                            active = name
+                        }
+                    }
+                }
+                div {
+                    col(); flex1(); gap(2); p(4)
+                    heading(active, level = 3)
+                    caption("Double-click a file to open it in a tab, drag the divider, or close a tab with its ×.")
+                }
+            })
+        }
+    }
+}
+
+/** The lines of the menu and the back arrow of [NavigationDemo]'s top bar, on a 24-unit grid. */
+private const val MENU_ICON = "M4 6h16M4 12h16M4 18h16"
+private const val BACK_ICON = "M19 12H5M12 19l-7-7 7-7"
+
+/** The mails of each folder of [NavigationDemo]. */
+private val demoMails = mapOf(
+    "Inbox" to listOf("Lunch on Friday?", "Your order has shipped", "Notes from the meeting"),
+    "Archive" to listOf("Tickets for the concert", "Welcome to the team"),
+    "Trash" to listOf("A newsletter you never read"),
+)
+
+private class NavigationDemo : View() {
+    // A screen is a folder's name or "mail:" and its subject.
+    private val nav = Nav("Inbox")
+    private var drawerOpen by state(false)
+
+    override fun render() = surface {
+        col(); relative()
+        val top = nav.top
+        val folder = nav.stack.first()
+        div {
+            row(); itemsCenter(); gap(2); px(2); h(52.px); shrink0()
+            borderB(1.px); borderColor(theme.palette.border)
+            if (nav.canPop) iconButton(BACK_ICON, "Back") { onClick { nav.pop() } }
+            else iconButton(MENU_ICON, "Folders") { onClick { drawerOpen = true } }
+            text(if (top.startsWith("mail:")) top.substringAfter(':') else folder) { semibold() }
+        }
+        navHost(nav) { screen ->
+            // Room at the sides as wide as a ghost button's own, so its label and the captions line up.
+            px(1); py(4); gap(1)
+            if (screen.startsWith("mail:")) {
+                heading(screen.substringAfter(':'), level = 3) { px(3) }
+                caption("Back goes to the list: the arrow, Escape, the mouse's back button or, on a phone, its back gesture.") { px(3) }
+            } else {
+                for (subject in demoMails.getValue(screen)) {
+                    button(subject, ButtonVariant.Ghost) {
+                        justifyStart()
+                        onClick { nav.push("mail:$subject") }
+                    }
+                }
+                caption("Swipe from the left edge, or press the menu, for the folders.") { px(3) }
+            }
+        }
+        edgeSwipe { drawerOpen = true }
+        drawer(drawerOpen, onClose = { drawerOpen = false }) {
+            heading("Folders", level = 3)
+            for (name in demoMails.keys) {
+                button(name, if (name == folder) ButtonVariant.Primary else ButtonVariant.Ghost) {
+                    justifyStart()
+                    onClick {
+                        nav.reset(listOf(name))
+                        drawerOpen = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The palette, the type scale and the drop shape of the theme the page is in. On a phone's
+ * page, whose canvas is too small for three columns, it leaves the type scale out and lays the
+ * palette out in two columns.
+ */
+private class StylesDemo : View() {
+    override fun render() = demoPage {
+        val palette = theme.palette
+        val drop = theme.metrics.dropCorner
+        val narrow = windowSize().width < 560f
+        val roles = listOf(
+            "accent" to palette.accent, "danger" to palette.danger, "text" to palette.text,
+            "textMuted" to palette.textMuted, "surface" to palette.surface, "border" to palette.border,
+            "track" to palette.track,
+        )
+        div {
+            row(); gap(if (narrow) 6 else 10); itemsStart()
+            div {
+                col(); gap(2)
+                caption("Palette")
+                div {
+                    if (narrow) { row(); wrap(); w(200.px); gap(2) } else { col(); gap(2) }
+                    for ((name, colour) in roles) {
+                        div {
+                            row(); itemsCenter(); gap(2)
+                            if (narrow) w(92.px)
+                            div { w(20.px); h(20.px); bg(colour); border(1.px, palette.border); rounded(6.px, 2.px, 6.px, 6.px) }
+                            text(name) { textSize(13.px) }
+                        }
+                    }
+                }
+            }
+            if (!narrow) {
+                div {
+                    col(); gap(2)
+                    caption("Type")
+                    heading("Heading 1")
+                    heading("Heading 2", level = 2)
+                    heading("Heading 3", level = 3)
+                    text("Body text, 14 px")
+                    caption("Caption, 12 px, muted")
+                }
+            }
+            div {
+                col(); gap(2)
+                caption("Shape")
+                div {
+                    col(); gap(1); w(if (narrow) 120.px else 150.px); p(3)
+                    bg(palette.surface); border(1.px, palette.border)
+                    rounded(16.px, drop, 16.px, 16.px)
+                    text("The drop") { semibold() }
+                    if (!narrow) caption("Three round corners, the top right one nearly square")
+                }
+                button("Primary", ButtonVariant.Primary)
+            }
+        }
     }
 }
 

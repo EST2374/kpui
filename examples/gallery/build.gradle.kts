@@ -5,6 +5,9 @@ plugins {
     alias(libs.plugins.android.kmp.library)
 }
 
+apply(from = rootProject.file("gradle/skiko-runtime.gradle.kts"))
+val skikoRuntime: String by extra
+
 kotlin {
     jvm("desktop") {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -36,6 +39,10 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":kpui-components"))
+        }
+        getByName("desktopTest").dependencies {
+            implementation(kotlin("test"))
+            implementation(skikoRuntime)
         }
     }
 }

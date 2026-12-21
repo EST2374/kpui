@@ -74,6 +74,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
             }
         }
         jumpDialog()
+        leaveDialog()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -204,6 +205,20 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
                 canvas(block = { absolute(); inset(0.px) }) { quad(fitted(page, width, height), Color.White) }
                 img(document.picture(index)) { absolute(); inset(0.px); fit(ObjectFit.Contain) }
                 if (detail > 1) img(document.picture(index, detail)) { absolute(); inset(0.px); fit(ObjectFit.Contain) }
+                val links = model.linksOn(index)
+                if (links.isNotEmpty()) {
+                    // A tap on a link follows it; anywhere else it is the page's (a double tap zooms).
+                    div {
+                        id("links"); absolute(); inset(0.px)
+                        onClick { event ->
+                            val paper = fitted(page, event.bounds.width, event.bounds.height)
+                            val x = (event.localPosition.x - paper.x) / paper.width * page.width
+                            val y = (event.localPosition.y - paper.y) / paper.height * page.height
+                            val link = if (event.clickCount == 1) links.firstOrNull { it.contains(x, y) } else null
+                            if (link != null) model.follow(link) else event.propagate()
+                        }
+                    }
+                }
                 if (marks.isNotEmpty()) {
                     canvas(block = { absolute(); inset(0.px) }) {
                         val paper = fitted(page, width, height)
@@ -250,6 +265,19 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
                 row(); gap(8.px); justifyEnd()
                 button("Cancel") { onClick { model.closeJump() } }
                 button("Go", ButtonVariant.Primary, enabled = model.jumpTarget != null) { id("jump"); onClick { model.jump() } }
+            }
+        }
+    }
+
+    // A link out of the document says where it goes before it goes there.
+    private fun Div.leaveDialog() {
+        val address = model.leaving
+        dialog(address != null, onClose = { model.stay() }, title = "Open this link?") {
+            text(address.orEmpty()) { size(14.px); color(theme.palette.textMuted) }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { id("link-stay"); onClick { model.stay() } }
+                button("Open", ButtonVariant.Primary) { id("link-open"); onClick { model.leave() } }
             }
         }
     }

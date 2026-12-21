@@ -596,7 +596,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
             "scene3d",
             listOf(
                 Measurement("turn", "${Scene3DView.triangles} lit triangles on a floor, turned by a degree per frame", samples),
-                Measurement("shadows", "the same, each sphere casting its shadow on the floor", shadowed),
+                Measurement("shadows", "the same, each sphere casting its shadow with a soft rim on the floor", shadowed),
             ),
         )
     }

@@ -28,10 +28,15 @@ interface DocumentTree {
  * only the others are created. Nothing is ever deleted.
  */
 class DocumentTreeFolder(private val tree: DocumentTree) : NotesFolder {
-    private val existing: MutableMap<String, String> by lazy { tree.children().toMutableMap() }
+    // By the name in lower case: the phone's shared storage and SD cards do not tell `Soup.md`
+    // from `soup.md`, and creating the one where the other lies would give "Soup (1).md".
+    private val existing: MutableMap<String, String> by lazy {
+        tree.children().entries.associateTo(HashMap()) { (name, id) -> name.lowercase() to id }
+    }
 
     override fun write(name: String, text: String) {
-        val id = existing[name] ?: tree.create(name).also { existing[name] = it }
+        val key = name.lowercase()
+        val id = existing[key] ?: tree.create(name).also { existing[key] = it }
         tree.overwrite(id, text.encodeToByteArray())
     }
 }

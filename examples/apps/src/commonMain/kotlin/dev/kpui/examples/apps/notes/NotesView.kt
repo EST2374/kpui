@@ -37,7 +37,12 @@ private fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
  * The notes app (APPS-ROADMAP.md, W3): the list with a search and the pinned notes on top, a
  * note open for writing, and the trash. On a wide window the list shows two columns of cards.
  */
-class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : View() {
+class NotesView(
+    val model: NotesModel,
+    val themes: Themes = notesThemes(),
+    /** The sync with kpui-backend, where the host offers it: the list's menu opens its account screen. */
+    private val sync: NotesSync? = null,
+) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Notes")
 
@@ -50,6 +55,9 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
     // The presentation is a view of its own too: turning a slide renders it alone.
     private val presentation by lazy { PresentationView(model, themes) }
 
+    // The account screen of the sync, a view of its own like the editor.
+    private val account by lazy { sync?.view(onBack = { model.back() }) }
+
     private fun editorFor(draft: NoteDraft): NoteEditorView =
         editor?.takeIf { it.draft === draft } ?: NoteEditorView(model, draft).also { editor = it }
 
@@ -61,6 +69,7 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
                 is NotesScreen.Open -> model.draft?.takeIf { it.name == screen.name }?.let { child(editorFor(it)) }
                 NotesScreen.Trash -> trashScreen()
                 is NotesScreen.Present -> child(presentation)
+                NotesScreen.Account -> account?.let { child(it) }
             }
         }
         confirmDialog(asking) { asking = null }
@@ -93,6 +102,7 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             iconButton("list-menu", AppIcons.MoreVertical, "More", filled = true) { listMenuOpen = !listMenuOpen }.apply {
                 menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
                     item(if (model.exporting) "Exporting…" else "Export to a folder") { model.export() }.id("menu-export")
+                    if (sync != null) item("Sync") { listMenuOpen = false; model.openAccount() }.id("menu-sync")
                 }
             }
         }
@@ -180,21 +190,6 @@ class NotesView(val model: NotesModel, val themes: Themes = notesThemes()) : Vie
             text(shortWhen(note.modified)) { size(12.px); color(palette.textMuted) }
             val (done, all) = NoteText.progress(body)
             if (all > 0) text("$done/$all") { size(12.px); weight(FontWeight.Medium); color(if (done == all) palette.accent else palette.textMuted) }
-        }
-    }
-
-    /** How the export went, at the bottom for a few seconds after it. */
-    private fun Div.exportBar(result: ExportResult) {
-        val notes = if (result.total == 1) "note" else "notes"
-        val failed = result.failed
-        val message = when {
-            result.total == 0 -> "No notes to export"
-            failed != null -> "Export failed after ${result.written} of ${result.total}"
-            else -> "${result.written} $notes exported"
-        }
-        snackbar(message, style = { id("export-bar"); right(96.px); bottom(28.px) }) {
-            // Why, as the platform said it: a full disk, a folder that is gone.
-            if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
         }
     }
 
@@ -342,6 +337,10 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
                         item("Untick all") { draft.uncheckAll() }
                         item("Remove ticked items") { draft.removeChecked() }
                     }
+                    item(if (model.exporting) "Exporting…" else "Export to a folder") {
+                        menuOpen = false
+                        model.export(draft.name)
+                    }.id("note-export")
                     item("Move to trash") {
                         menuOpen = false
                         asking = Confirmation("Move this note to the trash?", "Notes in the trash are deleted for good after ${NotesModel.TRASH_DAYS} days.", "Move to trash") { model.moveToTrash(draft.name) }
@@ -351,6 +350,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         }
         if (draft.reading) {
             readingPage()
+            model.exported?.let { exportBar(it, above = 52f) }
             return@div
         }
         div {
@@ -374,6 +374,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         }
         bottomBar()
         insertFab()
+        // Above the bar with "Checklist" and the time of the last edit.
+        model.exported?.let { exportBar(it, above = 64f) }
     }
 
     /** The note as formatted Markdown; a tap on a checklist item ticks it. */
@@ -639,3 +641,18 @@ private fun ParentElement.iconButton(key: String, path: String, label: String, a
         id(key); size(48.px); p(12.px); keepFocus()
         onClick { onTap() }
     })
+
+/** How an export went, at the bottom for a few seconds after it, over the list or a note. */
+private fun Div.exportBar(result: ExportResult, above: Float = 28f) {
+    val notes = if (result.total == 1) "note" else "notes"
+    val failed = result.failed
+    val message = when {
+        result.total == 0 -> "No notes to export"
+        failed != null -> "Export failed after ${result.written} of ${result.total}"
+        else -> "${result.written} $notes exported"
+    }
+    snackbar(message, style = { id("export-bar"); right(96.px); bottom(above.px) }) {
+        // Why, as the platform said it: a full disk, a folder that is gone.
+        if (failed != null) text(failed) { size(12.px); color(rgb(0xBBBBBB)); maxLines(2) }
+    }
+}

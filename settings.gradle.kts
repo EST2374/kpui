@@ -53,6 +53,8 @@ include(":benchmarks")
 // The same scenarios written with Compose Desktop, for comparison (roadmap P1). Not part of verify.
 include(":benchmarks:compose")
 include(":examples:gallery")
+// The client of kpui-backend (its roadmap B4): contract, sync engine, account screens.
+include(":examples:backend-client")
 include(":examples:apps")
 include(":examples:desktop")
 include(":examples:native")

@@ -1,0 +1,283 @@
+package dev.kpui.backend
+
+import dev.kpui.Entity
+import dev.kpui.Kpui
+import dev.kpui.SettingsStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.IOException
+
+/**
+ * Where the tokens are kept: [Kpui.secrets] in the apps ([SecretsVault]), a map in the tests.
+ * The calls suspend, as a keyring may ask the user to unlock it.
+ */
+interface TokenVault {
+    /** Whether this platform keeps secrets at all; without, signing in keeps the tokens for this run only. */
+    val available: Boolean get() = true
+
+    /** The value under [key], or `null`. */
+    suspend fun read(key: String): String?
+
+    /** Keeps [value] under [key]. */
+    suspend fun write(key: String, value: String)
+
+    /** Forgets [key]. */
+    suspend fun delete(key: String)
+}
+
+/** [TokenVault] in [Kpui.secrets]: Android's Keystore, the desktop's Secret Service. */
+object SecretsVault : TokenVault {
+    override val available: Boolean get() = Kpui.secrets.available
+    override suspend fun read(key: String): String? = Kpui.secrets.read(key)
+    override suspend fun write(key: String, value: String) = Kpui.secrets.write(key, value)
+    override suspend fun delete(key: String) = Kpui.secrets.delete(key)
+}
+
+/** A [TokenVault] in memory, for the tests and for platforms that keep no secrets. */
+class MemoryVault(values: Map<String, String> = emptyMap()) : TokenVault {
+    private val values = HashMap(values)
+
+    /** What is kept now. */
+    val saved: Map<String, String> get() = synchronized(values) { values.toMap() }
+
+    override suspend fun read(key: String): String? = synchronized(values) { values[key] }
+    override suspend fun write(key: String, value: String) { synchronized(values) { values[key] = value } }
+    override suspend fun delete(key: String) { synchronized(values) { values.remove(key) } }
+}
+
+/**
+ * This device's link to a kpui-backend: the server, the account signed in on it, and its other
+ * devices. Apps share one per process ([Backend.shared] on the phone and the desktop) and show
+ * [AccountView] to sign in, out, and to revoke a lost phone.
+ *
+ * The server's address and who is signed in are kept in [settings]; the tokens in [vault], never
+ * in the settings. Every call goes through [authorized], which renews an expired access token
+ * once, and on a session the server ended (revoked from another device, or a copied refresh
+ * token) signs this device out: [signedOutBecause] says why, and the data stays on the device.
+ */
+class Backend(
+    private val settings: SettingsStore,
+    /** What this device calls itself when it signs in. */
+    val deviceInfo: DeviceInfo,
+    private val vault: TokenVault = SecretsVault,
+    private val transportFor: (server: String) -> HttpTransport = { UrlTransport(it) },
+) : Entity() {
+    /** The server's address, as last entered. */
+    var server: String by state(settings[SERVER] ?: "")
+        private set
+
+    /** The signed-in account, `null` when signed out. */
+    var account: Account? by state(settings[ACCOUNT]?.let { runCatching { Account.of(Json.parseObject(it)) }.getOrNull() })
+        private set
+
+    /** This device's id on the server, while signed in. */
+    var deviceId: String? by state(settings[DEVICE])
+        private set
+
+    /** The account's devices, as last listed ([loadDevices]). */
+    var devices: List<Device> by state(emptyList())
+        private set
+
+    /** Whether a sign-in is under way. */
+    var signingIn: Boolean by state(false)
+        private set
+
+    /** Why the last sign-in failed, in words for the user; `null` after one that worked. */
+    var signInError: String? by state(null)
+        private set
+
+    /** Why this device was signed out without the user asking, while that should be shown. */
+    var signedOutBecause: String? by state(null)
+        private set
+
+    /** Whether an account is signed in. */
+    val signedIn: Boolean get() = account != null
+
+    private val listeners = ArrayList<(Boolean) -> Unit>()
+    private val refreshing = Mutex()
+    private var access: String? = null
+
+    /** The calls, to the server last signed in to. */
+    val api: BackendApi get() = BackendApi(transportFor(server))
+
+    /** Calls [listener] with [signedIn] whenever the account comes or goes; [release] forgets them. */
+    fun onAccountChange(listener: (signedIn: Boolean) -> Unit) {
+        listeners += listener
+    }
+
+    /**
+     * Signs this device in to [server] as [username]. On success the account and this device are
+     * kept, and the listeners hear of it; on failure [signInError] says why.
+     */
+    suspend fun signIn(server: String, username: String, password: String): Boolean {
+        val address = normalize(server)
+        if (address == null) {
+            signInError = "Enter the server's address, such as https://kpui.example.org"
+            return false
+        }
+        signingIn = true
+        signInError = null
+        try {
+            val session = BackendApi(transportFor(address)).login(username.trim(), password, deviceInfo)
+            this.server = address
+            settings[SERVER] = address
+            keep(session)
+            signedOutBecause = null
+            listeners.toList().forEach { it(true) }
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ProblemException) {
+            signInError = when (e.problem.code) {
+                "auth.invalid_credentials" -> "The name or the password is wrong."
+                "rate_limited" -> "Too many tries. Wait a minute and try again."
+                else -> e.problem.title.ifBlank { "The server refused: ${e.problem.code}" }
+            }
+            return false
+        } catch (e: IOException) {
+            signInError = "The server cannot be reached: ${e.message ?: e::class.simpleName}"
+            return false
+        } catch (e: IllegalArgumentException) {
+            signInError = "That does not look like a kpui server."
+            return false
+        } finally {
+            signingIn = false
+        }
+    }
+
+    /** Signs this device out: tells the server when it can, and forgets the tokens either way. */
+    suspend fun signOut() {
+        val token = access ?: tokens.read(ACCESS)
+        if (token != null) {
+            try {
+                api.logout(token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Offline, or already ended: the tokens go anyway, and the server ends them in time.
+            }
+        }
+        forget(null)
+    }
+
+    /** Lists the account's devices into [devices]; nothing when signed out or offline. */
+    suspend fun loadDevices() {
+        if (!signedIn) return
+        try {
+            devices = authorized { api, token -> api.devices(token) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The list stays as it was; the screen shows it with the account.
+        }
+    }
+
+    /** Signs [device] out on the server, and lists the devices again. Revoking this one signs out here too. */
+    suspend fun revoke(device: Device) {
+        if (device.current) {
+            signOut()
+            return
+        }
+        authorized { api, token -> api.revokeDevice(token, device.id) }
+        loadDevices()
+    }
+
+    /** Takes back what [signedOutBecause] said, once the user saw it. */
+    fun dismissSignedOut() {
+        signedOutBecause = null
+    }
+
+    /**
+     * Runs [call] with a valid access token: renews it when the server says it expired, and
+     * signs this device out (throwing [SignedOutException]) when the session is gone.
+     */
+    suspend fun <T> authorized(call: suspend (api: BackendApi, token: String) -> T): T {
+        val api = api
+        val token = access ?: tokens.read(ACCESS) ?: renew(null)
+        access = token
+        return try {
+            call(api, token)
+        } catch (e: ProblemException) {
+            if (e.problem.status != 401) throw e
+            if (e.problem.code == "auth.session_revoked") ended()
+            call(api, renew(token))
+        }
+    }
+
+    // New tokens for the refresh token. One renewal at a time: a refresh token used twice ends
+    // the session, so a second caller waits and takes the tokens the first one got.
+    private suspend fun renew(stale: String?): String = refreshing.withLock {
+        val current = access
+        if (current != null && current != stale) return@withLock current
+        val refresh = tokens.read(REFRESH) ?: ended()
+        val session = try {
+            api.refresh(refresh)
+        } catch (e: ProblemException) {
+            if (e.problem.status == 401) ended() else throw e
+        }
+        keep(session)
+        session.accessToken
+    }
+
+    private suspend fun keep(session: Session) {
+        access = session.accessToken
+        tokens.write(ACCESS, session.accessToken)
+        tokens.write(REFRESH, session.refreshToken)
+        account = session.account
+        deviceId = session.device.id
+        settings[ACCOUNT] = Json.write(session.account.json())
+        settings[DEVICE] = session.device.id
+    }
+
+    // Where no platform vault is, the tokens last as long as this run.
+    private val memory = MemoryVault()
+    private val tokens: TokenVault get() = if (vault.available) vault else memory
+
+    private suspend fun ended(): Nothing {
+        forget("This device was signed out of ${account?.username ?: "the account"}, from another device or by the server. Its notes stay here.")
+        throw SignedOutException()
+    }
+
+    private suspend fun forget(reason: String?) {
+        val was = signedIn
+        access = null
+        tokens.delete(ACCESS)
+        tokens.delete(REFRESH)
+        settings.remove(ACCOUNT)
+        settings.remove(DEVICE)
+        account = null
+        deviceId = null
+        devices = emptyList()
+        if (reason != null && was) signedOutBecause = reason
+        if (was) listeners.toList().forEach { it(false) }
+    }
+
+    override fun release() {
+        listeners.clear()
+        super.release()
+    }
+
+    companion object {
+        private const val SERVER = "server"
+        private const val ACCOUNT = "account"
+        private const val DEVICE = "device"
+        private const val ACCESS = "kpui-backend.access"
+        private const val REFRESH = "kpui-backend.refresh"
+
+        /**
+         * The address as the client uses it: `https://` when none is given (`http://` only for this
+         * machine or the emulator's host), without a trailing slash; `null` when it is none.
+         */
+        fun normalize(server: String): String? {
+            val text = server.trim().trimEnd('/')
+            if (text.isEmpty() || ' ' in text) return null
+            if (text.startsWith("https://") || text.startsWith("http://")) return text
+            val local = text.startsWith("localhost") || text.startsWith("127.0.0.1") || text.startsWith("10.0.2.2")
+            return (if (local) "http://" else "https://") + text
+        }
+    }
+}
+
+/** The session is over: the device was signed out ([Backend.signedOutBecause] says why). */
+class SignedOutException : IOException("Signed out")
