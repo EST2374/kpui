@@ -1625,8 +1625,17 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   cases in `PdfTest`, five screenshots. Left: the check on the S24 (above all whether the
   places `PdfRenderer` finds are in the page's points from its top left, as the marks
   assume), tiles at the zoom's resolution in place of one picture capped at ten million
-  pixels (so a page is sharp to about four times and soft beyond), links inside a
-  document, and reading by scrolling down a list of pages (FEEDBACK.md, apps 125).
+  pixels (so a page is sharp to about four times and soft beyond), and reading by scrolling
+  down a list of pages (FEEDBACK.md, apps 125).
+- **Links** (2026-12-20, built, not yet checked on a phone). `PdfDocument.links` gives a page's
+  links in its points: to a page of the document, or to an address. Android reads them from
+  `PdfRenderer` from version 15 on (`getLinkContents`, `getGotoLinks`); below, a page has none
+  and taps stay the page's. The links of the page shown and of those beside it are read as
+  pages turn. A tap on a link to a page goes there; a link out of the document asks "Open
+  this link?" with the address first, and only web and mail addresses are offered (a link to
+  a file or an `intent:` is not followed). The sample handbook's first page lists its
+  chapters as links and the project's site; `PdfTest` taps them, screenshot `pdf-link`.
+  Left: links for screen readers and a hand cursor over them (FEEDBACK 152).
 
 ### W8 · Maps (maybe)
 

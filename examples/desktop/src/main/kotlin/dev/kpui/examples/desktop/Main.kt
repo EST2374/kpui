@@ -202,6 +202,7 @@ fun main(args: Array<String>) {
             val model = dev.kpui.examples.apps.pdf.PdfModel(
                 dev.kpui.examples.apps.pdf.PdfSource { dev.kpui.examples.apps.pdf.PdfOpening.Opened(sample) },
                 Kpui.settings("pdf"),
+                openAddress = { address -> runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) } },
             )
             window(title = "PDF reader", width = 520, height = 820) { dev.kpui.examples.apps.pdf.PdfView(model) }
             model.start()
