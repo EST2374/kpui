@@ -1772,6 +1772,23 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   it, Vienna's Wiener Linien and Graz had none on 21 December); car routes are OpenStreetMap's
   streets without traffic; and an app with many
   users would have to talk to Transitous first, as its policy asks above 720 routes a day.
+- **Start a journey** (EST on the S24: "mach noch einen Start journey funktion"). "Start" on
+  a route's details: the map follows the phone close in (zoom 17), a wedge on its dot shows
+  where it is going; a card at the top says what to do now (walk to the stop, the line's badge
+  and where it goes, when it leaves with its delay and from which platform, where to get off,
+  the stops left by the phone's place or the timetable, the next line's departure during a
+  walk); a bar at the bottom the arrival, the time left, "Next" and "End". The journey moves on
+  when the phone is within a platform's length of a leg's end (a change of platform at the same
+  stop is passed straight away), or by "Next"; "End" and the back key return to the details.
+  The screen stays on meanwhile (`MapsPlatform.keepScreenOn`, the window's flag on Android).
+  While a line ahead has live data the route is asked for again once a minute with the same
+  question, through Transitous's memory and its second between requests; a route without live
+  data is never asked again. Common code in `Journey.kt` and `JourneyView.kt`; four cases in
+  `MapsJourneyTest` with a fake location feed, and `maps-journey*` screenshots at the S24's
+  size. Same change: the map measures itself without the system's bars (the zoom buttons lay
+  under the directions' card on the S24), and on a short screen the zoom gives way before the
+  crosshair does. Left: the map does not turn with the heading (`MapCamera` has no bearing),
+  and a journey does not survive the app being closed.
 
 ### W9 · Settings (maybe)
 

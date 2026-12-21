@@ -1370,3 +1370,31 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `onScrollWheel(fingers = false) { }` hears only wheels and touchpads, so a finger's drag
     over the element stays a drag; MapsTest now drives the map with `touchDown`/`touchMove`.
     Lesson for tests: drive what a finger does with the window's touch calls, not the mouse's.
+191. **`windowSize()` is not the room the app has (W8).** On the S24 the zoom buttons lay under
+    the directions' card and the routes' sheet ended with an empty strip. The window is drawn
+    edge to edge, so `windowSize()` holds the status bar and the keys' bar, while `surface()`
+    pads its content by `SystemAppearance.safeArea`: everything the map laid out by
+    `windowSize()` (its viewport, the sheet's height, where the buttons go) was 82 dp too tall,
+    and the sheet's own `pb(safeArea.bottom)` padded the keys' bar a second time. The desktop
+    and the tests have no bars and could not show it. Workaround: `mapBox()`, the window less
+    the safe area, everywhere the map measured itself; a test at the S24's size with its bars.
+    *Would help:* a `contentSize()` beside `windowSize()` (what the surface leaves), or
+    `windowSize()`'s KDoc saying that it includes the bars; with `onLayout` (176) the question
+    would not come up.
+192. **No way to keep the screen on (W8).** A journey must keep the screen on, like the
+    slides of the notes, the clock's alarm and a call. Each does it in its activity with
+    `FLAG_KEEP_SCREEN_ON`, through a callback of its own (`MapsPlatform.keepScreenOn` here).
+    *Would help:* `Kpui.keepScreenOn` (or an element modifier `keepScreenOn()` that holds while
+    the element is shown), which the Android host turns into the window's flag and the desktop
+    into an inhibitor of the screensaver.
+193. **A card that changes by itself says nothing to a screen reader (W8).** The journey's card
+    moves to the next leg when the phone reaches a stop; a TalkBack user does not hear it,
+    since kpui has no live region and no `Role` for a status. *Would help:* a `liveRegion()`
+    modifier or `Window.announce(text)`, which Android maps to `accessibilityLiveRegion` or
+    `announceForAccessibility`.
+194. **`shows` finds one line, and a long text wraps (W8).** "Leaves 08:52 from Element
+    Avenue 1 · Platform 1" wrapped before "1" at phone width: the test's `shows(...)` failed
+    and, on screen, the platform's number stood alone. Workaround: the text in two (the time,
+    then where from), and a no-break space in "Platform 1". *Would help:* `shows` matching the
+    whole text of a `text(...)` across its lines, and a word-joining helper or a note in the
+    text docs that `\u00A0` keeps words together.
