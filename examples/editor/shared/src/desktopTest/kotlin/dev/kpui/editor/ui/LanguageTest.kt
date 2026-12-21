@@ -506,6 +506,35 @@ class LanguageTest {
     }
 
     @Test
+    fun f2GoesFromProblemToProblemAndShowsEach() {
+        val ide = ide()
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        val at = window.pointIn("fun", 0)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("f2")
+        settle(window)
+        assertTrue(window.shows("No problems in this file"), "none yet")
+        publishProblems(window)
+        window.window.keyDown("f2")
+        settle(window)
+        assertEquals(4, code.document.primary.head, "the warning on main")
+        assertTrue(window.shows("Function 'main' could be private"))
+        window.window.keyDown("f2")
+        settle(window)
+        val text = code.document.rope.toString()
+        assertEquals(text.indexOf("unknown"), code.document.primary.head)
+        assertTrue(window.shows("Unresolved reference 'unknown'"))
+        // Round past the end, and back with Shift+F2.
+        window.window.keyDown("f2")
+        settle(window)
+        assertEquals(4, code.document.primary.head)
+        window.window.keyDown("f2", Modifiers(shift = true))
+        settle(window)
+        assertEquals(text.indexOf("unknown"), code.document.primary.head)
+    }
+
+    @Test
     fun renameChangesOpenAndClosedFiles() {
         val ide = ide()
         val window = open(ide)

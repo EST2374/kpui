@@ -249,6 +249,66 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     }
 
     /**
+     * Shift+Enter, IntelliJ's Start New Line: a line below each caret's line (below the last
+     * line of a selection), indented as that line and one level more after an opening bracket,
+     * with the caret on it; the line it leaves stays as it was.
+     */
+    fun startNewLine() {
+        finishComposition()
+        replaceSelections(Group.None) { sel ->
+            val line = rope.lineOf(sel.end)
+            val end = rope.lineEnd(line)
+            val text = "\n" + indentAfter(line)
+            Replacement(end, end, text)
+        }
+    }
+
+    /**
+     * Ctrl+Alt+Enter, Start New Line Before Current: a line above each caret's line, indented as
+     * it, with the caret on it.
+     */
+    fun startNewLineAbove() {
+        finishComposition()
+        replaceSelections(Group.None) { sel ->
+            val start = rope.lineStart(rope.lineOf(sel.start))
+            val indent = indentOfLine(rope.lineOf(sel.start))
+            Replacement(start, start, "$indent\n", anchorInText = indent.length)
+        }
+    }
+
+    /**
+     * Ctrl+Enter, Split Line: breaks the line at each caret as Enter does, but the caret stays
+     * at the end of the first part.
+     */
+    fun splitLine() {
+        finishComposition()
+        replaceSelections(Group.None) { sel ->
+            var after = sel.end
+            val lineEnd = rope.lineEnd(rope.lineOf(sel.end))
+            while (after < lineEnd && rope[after].let { it == ' ' || it == '\t' }) after++
+            Replacement(sel.start, after, "\n" + indentOfLine(rope.lineOf(sel.start)), anchorInText = 0)
+        }
+    }
+
+    // The spaces and tabs [line] starts with.
+    private fun indentOfLine(line: Int): String {
+        val start = rope.lineStart(line)
+        val end = rope.lineEnd(line)
+        var at = start
+        while (at < end && rope[at].let { it == ' ' || it == '\t' }) at++
+        return rope.substring(start, at)
+    }
+
+    // The indentation of a line that follows [line]: its own, one level more after an opener.
+    private fun indentAfter(line: Int): String {
+        var last = rope.lineEnd(line) - 1
+        val start = rope.lineStart(line)
+        while (last >= start && rope[last].let { it == ' ' || it == '\t' }) last--
+        val indent = indentOfLine(line)
+        return if (last >= start && rope[last] in BRACKET_OPENERS) indent + indentUnit else indent
+    }
+
+    /**
      * Tab: with only carets, inserts spaces up to the next tab stop (or [indentUnit] if that is
      * a tab); with a selection, indents every line it touches by one level.
      */
