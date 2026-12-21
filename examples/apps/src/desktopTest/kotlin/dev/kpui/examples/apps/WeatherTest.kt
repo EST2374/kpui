@@ -258,6 +258,16 @@ class WeatherTest {
         renderFrame()
     }
 
+    // Scrolls the page down in small steps until [text] shows; whether it did.
+    private fun HeadlessWindow.scrollUntil(text: String): Boolean {
+        repeat(40) {
+            if (shows(text)) return true
+            window.scroll(195f, 400f, 0f, 60f)
+            renderFrame()
+        }
+        return shows(text)
+    }
+
     private fun HeadlessWindow.toTop() {
         // Past the wheel's latch, so the wheel finds the page under it again.
         advance(1000)
@@ -320,11 +330,10 @@ class WeatherTest {
         assertTrue(window.shows("What to expect"))
         java.io.File("build/weather").mkdirs()
         window.screenshot(java.io.File("build/weather/weather-warnings-top.png"))
-        window.window.scroll(195f, 600f, 0f, 420f)
-        window.renderFrame()
+        // Down the open warning, a little at a time, as its length depends on the page above.
+        assertTrue(window.scrollUntil("What to do"))
+        assertTrue(window.scrollUntil("Sample warnings, made up"), "the source is credited under them")
         window.screenshot(java.io.File("build/weather/weather-warnings.png"))
-        assertTrue(window.shows("Sample warnings, made up"), "the source is credited under them")
-        assertTrue(window.shows("What to do"))
         host!!.dispose()
 
         // Offline later the same evening: the kept warnings show without a fetch.
