@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Mesh.roundedBox(width, height, depth, radius, color, segments)`, a box with
+  rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
+- The weather's scene is smoother and clearer, rounded models in pastel colours, and when it
+  rains drops run down the glass in front of it (roadmap W5).
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and

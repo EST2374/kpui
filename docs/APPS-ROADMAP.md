@@ -1550,6 +1550,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   run in the park, a book in the armchair, and to bed again (`DayScene`, `Activity`). The page
   below takes the sky's deep tone, with cards of frosted glass; six screenshots
   `weather-scene-*` through the day.
+  From the maintainer's notes (2026-12-21): the 3D ground less blocky, smooth and clean as
+  Samsung's, and drops on the glass when it rains. The models are rounded now (walls, roof
+  slabs, furniture, the carriage and the town as `Mesh.roundedBox`, limbs as capsules, trees as
+  clusters of round crowns, round things with enough segments to shade smooth), in clearer
+  pastel colours under a brighter ambient light. In the rain, drops land on the glass in front
+  of the scene, sit, and the larger ones run down faster and faster, wandering a little and
+  leaving a wet trail (`dropsOnGlass`).
   Home-screen widgets in three kinds (the maintainer's wish of 2026-12-18): the weather and
   the next four days (4×2, as Samsung's on the phone's second page), a small one with the
   temperature and the place (2×1), and the weather beside the time and the date (4×2). Each

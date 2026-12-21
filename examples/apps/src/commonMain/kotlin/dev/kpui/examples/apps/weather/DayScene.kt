@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -275,6 +276,90 @@ private fun PaintScope.drawDay(stage: DayStage, minute: Int, sunrise: Int, sunse
     // A shade at the top for the white type, and the bottom flowing into the page's colour.
     quad(Rect(0f, 0f, w, h * 0.5f), linearGradient(90f, Color.Black.withAlpha(0.16f), Color.Black.withAlpha(0f)))
     quad(Rect(0f, h - 30f, w, 31f), linearGradient(90f, sky.base.withAlpha(0f), sky.base))
+
+    // When it rains, drops land on the glass the scene is seen through, as on a window.
+    if (kind.wet && kind != WeatherKind.Snow && kind != WeatherKind.SnowShowers) dropsOnGlass(kind, phase, sky)
+}
+
+/**
+ * Raindrops on the glass in front of the scene: small ones that land, sit and dry, and larger
+ * ones that sit a while, then run down, faster and faster, wandering a little and leaving a wet
+ * trail with a few droplets in it. Each is a small lens: the light of the sky through it, a
+ * darker rim below, a bright spot where the light comes in and a glint where it gathers. Every
+ * drop lives through cycles of its own, each in another place, so the glass never empties.
+ */
+internal fun PaintScope.dropsOnGlass(kind: WeatherKind, phase: Float, sky: Sky) {
+    val w = width
+    val h = height
+    val count = when (kind) {
+        WeatherKind.Drizzle -> 14
+        WeatherKind.HeavyRain, WeatherKind.Thunder -> 34
+        else -> 24
+    }
+    val water = Color.White.mix(sky.horizon, 0.45f)
+    val rim = Deep.mix(sky.top, 0.3f)
+    for (i in 0 until count) {
+        val length = 5f + hash(i, 40) * 7f
+        val t = phase + hash(i, 41) * length
+        val cycle = (t / length).toInt()
+        val age = t - cycle * length
+        val seed = i * 131 + cycle * 7
+        val x0 = hash(seed, 42) * w
+        val y0 = hash(seed, 43) * h * 0.75f
+        val r = 1.8f + hash(seed, 44) * hash(seed, 46) * 9f
+        // Landing: the drop swells in a fifth of a second; small ones dry up at the end.
+        val landed = min(1f, age / 0.2f)
+        val runs = r > 4.2f
+        val rest = length * (0.25f + hash(seed, 45) * 0.35f)
+        val fade = if (runs) 1f else min(1f, (length - age) / 1.2f).coerceAtLeast(0f)
+        var x = x0
+        var y = y0
+        var stretch = 1f
+        if (runs && age > rest) {
+            val s = age - rest
+            y = y0 + slide(s)
+            x = x0 + wander(s, i, r)
+            stretch = 1f + min(0.4f, s * 1.2f)
+            if (y - r > h) continue
+            // The trail: a wet streak along the way it came, narrower than the drop and
+            // fading upwards, and here and there a droplet it left behind.
+            val trail = r * 0.32f
+            val steps = min(90, ((y - y0) / (trail * 0.6f)).toInt())
+            for (k in 0 until steps) {
+                val f = k / steps.toFloat()
+                // The places along the way, evenly by distance: the slide is a square in time.
+                val back = s * kotlin.math.sqrt(f)
+                val ty = y0 + slide(back)
+                val tx = x0 + wander(back, i, r)
+                circle(tx, ty, trail, water.withAlpha(0.07f * f))
+            }
+            for (k in 0 until 3) {
+                val back = s * hash(seed, 50 + k) * 0.8f
+                if (slide(s) - slide(back) < r * 2.5f) continue
+                lens(x0 + wander(back, i, r), y0 + slide(back), r * (0.2f + hash(seed, 53 + k) * 0.12f), 1f, 0.85f, water, rim)
+            }
+        }
+        lens(x, y, r * landed, stretch, fade, water, rim)
+    }
+}
+
+// How far a drop has run [s] seconds after it set off, faster and faster, and how far it
+// wandered sideways by then.
+private fun slide(s: Float): Float = 24f * s + 240f * s * s
+
+private fun wander(s: Float, i: Int, r: Float): Float = sin(s * 2.3f + i) * r * 0.7f - sin(i.toFloat()) * r * 0.7f
+
+/** One drop on the glass at ([x], [y]) of radius [r], drawn [stretch] times as tall, at [alpha]. */
+private fun PaintScope.lens(x: Float, y: Float, r: Float, stretch: Float, alpha: Float, water: Color, rim: Color) {
+    if (r < 0.3f || alpha <= 0f) return
+    val tall = r * stretch
+    // The darker rim, mostly below, where the drop bends the dark of the ground up into it.
+    quad(Rect(x - r, y - tall + r * 0.18f, 2 * r, 2 * tall), rim.withAlpha(0.22f * alpha), radius = r)
+    // The body: the sky's light through the water.
+    quad(Rect(x - r * 0.9f, y - tall * 0.9f, r * 1.8f, tall * 1.8f), linearGradient(90f, water.withAlpha(0.1f * alpha), water.withAlpha(0.34f * alpha)), radius = r * 0.9f)
+    // Where the light comes in, top left, and the glint where it gathers, bottom right.
+    circle(x - r * 0.32f, y - tall * 0.38f, r * 0.26f, Color.White.withAlpha(0.75f * alpha))
+    circle(x + r * 0.28f, y + tall * 0.42f, r * 0.16f, Color.White.withAlpha(0.35f * alpha))
 }
 
 internal fun PaintScope.zed(x: Float, y: Float, s: Float, color: Color) {

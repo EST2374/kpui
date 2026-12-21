@@ -140,7 +140,8 @@ internal class DayStage {
             color = rgb(0x8E9AD0).scaled(strength)
         }
         val night = sky.night
-        val ambient = rgb(0x7C879E).mix(rgb(0x2B3252), night).mix(sky.horizon, 0.2f)
+        // Bright and a little warm by day, as Samsung's scenes are: no side falls into grey.
+        val ambient = rgb(0x9CA5BA).mix(rgb(0x2B3252), night).mix(sky.horizon, 0.2f)
         val points = when {
             !lamp -> emptyList()
             activity == Activity.Sport -> listOf(PointLight(Point3D(0f, 3f, -0.4f), Lamp, range = 6f))
@@ -347,7 +348,11 @@ internal class DayStage {
 private fun Color.scaled(k: Float): Color =
     Color((alpha shl 24) or ((red * k).toInt().coerceIn(0, 255) shl 16) or ((green * k).toInt().coerceIn(0, 255) shl 8) or (blue * k).toInt().coerceIn(0, 255))
 
-/** The low-poly models of the stage, built once. */
+/**
+ * The models of the stage, built once: soft and rounded as Samsung's weather draws its scenes,
+ * boxes with rounded edges ([Mesh.roundedBox]), limbs as capsules, round things with enough
+ * segments to shade smooth, in clear pastel colours.
+ */
 private object Models {
     const val FLOOR = 0.2f
     const val LEG = 0.44f
@@ -357,10 +362,19 @@ private object Models {
     private const val TOWN_LOW = 1.8f
     private const val TOWN_RISE = 3f
 
-    private val Wall = rgb(0xE6DCD6)
-    private val OfficeWall = rgb(0xCDD3E0)
-    private val Grass = rgb(0x5E8F70)
-    private val Dark = rgb(0x2A2E40)
+    private val Wall = rgb(0xF3E9E2)
+    private val OfficeWall = rgb(0xDCE3F1)
+    private val Grass = rgb(0x6FB08A)
+    private val Dark = rgb(0x343A52)
+    private val Floorboards = rgb(0xD9A77F)
+
+    /** A box with softly rounded edges, standing on y = 0. */
+    private fun soft(width: Float, height: Float, depth: Float, color: Color, radius: Float = 0.06f, segments: Int = 2) =
+        Mesh.roundedBox(width, height, depth, radius, color, segments)
+
+    /** A capsule [length] long and [radius] thick, standing on y = 0: a limb, a leg of a table. */
+    private fun capsule(radius: Float, length: Float, color: Color) =
+        Mesh.roundedBox(2 * radius, length, 2 * radius, radius, color, segments = 3)
 
     val lawn = Mesh.plane(90f, 34f, Grass, segments = 18).also { lawn ->
         // Moved back so that the house stands in its front part; the camera is far in front.
@@ -369,117 +383,137 @@ private object Models {
     }
 
     private fun shell(wall: Color, roof: Color) = Mesh().apply {
-        add(Mesh.box(6.8f, FLOOR, 3.4f, Wood))
-        add(Mesh.box(6.8f, 2.8f, 0.14f, wall), Transform3D().translate(0f, FLOOR, -1.63f))
-        add(Mesh.box(0.14f, 2.8f, 3.4f, wall), Transform3D().translate(-3.33f, FLOOR, 0f))
-        add(Mesh.box(0.14f, 2.8f, 3.4f, wall), Transform3D().translate(3.33f, FLOOR, 0f))
-        val gable = Path().moveTo(-3.8f, 0f).lineTo(3.8f, 0f).lineTo(0f, -1.5f).close()
-        add(Mesh.extrude(gable, 3.9f, roof), Transform3D().translate(0f, FLOOR + 2.8f, 0f))
+        add(soft(6.9f, FLOOR, 3.5f, Floorboards, radius = 0.08f))
+        add(soft(6.8f, 2.8f, 0.16f, wall), Transform3D().translate(0f, FLOOR, -1.62f))
+        add(soft(0.16f, 2.8f, 3.4f, wall), Transform3D().translate(-3.32f, FLOOR, 0f))
+        add(soft(0.16f, 2.8f, 3.4f, wall), Transform3D().translate(3.32f, FLOOR, 0f))
+        // The gable behind, in the wall's colour, and the roof as two thick rounded slabs.
+        val gable = Path().moveTo(-3.4f, 0f).lineTo(3.4f, 0f).lineTo(0f, -1.34f).close()
+        add(Mesh.extrude(gable, 0.16f, wall), Transform3D().translate(0f, FLOOR + 2.8f, -1.62f))
+        val slope = atan(1.5f / 3.8f) * 180f / PI.toFloat()
+        val run = 4.15f
+        for (side in listOf(-1f, 1f)) {
+            add(
+                soft(run, 0.2f, 4f, roof, radius = 0.09f),
+                Transform3D().translate(side * 1.9f, FLOOR + 2.8f + 0.68f, 0f).rotateZ(-side * slope).translate(0f, -0.1f, 0f),
+            )
+        }
     }
 
-    val room = shell(Wall, rgb(0x8E5A5A))
-    val office = shell(OfficeWall, rgb(0x5E6684))
+    val room = shell(Wall, rgb(0xE07F67))
+    val office = shell(OfficeWall, rgb(0x6F86C8))
 
-    val windowFrame = Mesh.plane(1.5f, 1.3f, Color.White).let { Mesh().add(it, Transform3D().translate(1.9f, 1.7f, -1.555f).rotateX(90f)) }
+    val windowFrame = soft(1.5f, 1.3f, 0.06f, Color.White, radius = 0.05f).let {
+        Mesh().add(it, Transform3D().translate(1.9f, 1.05f, -1.58f))
+    }
 
     val lamp = Mesh().apply {
-        add(Mesh.cylinder(0.015f, 0.55f, Dark, segments = 4), Transform3D().translate(0f, 2.45f, 0f))
+        add(Mesh.cylinder(0.015f, 0.55f, Dark, segments = 6), Transform3D().translate(0f, 2.45f, 0f))
     }
-    val lampShade = Mesh.cone(0.22f, 0.2f, Lamp, segments = 10).let { Mesh().add(it, Transform3D().translate(0f, 2.3f, 0f)) }
+    val lampShade = Mesh.lathe(
+        listOf(Point(0f, 0f), Point(0.24f, 0f), Point(0.2f, 0.08f), Point(0.08f, 0.2f), Point(0f, 0.21f)),
+        Lamp, segments = 18,
+    ).let { Mesh().add(it, Transform3D().translate(0f, 2.3f, 0f)) }
 
     val bed = Mesh().apply {
-        add(Mesh.box(2.4f, 0.45f, 1.2f, Wood))
-        add(Mesh.box(0.12f, 0.8f, 1.2f, Wood), Transform3D().translate(-1.2f, 0f, 0f))
-        add(Mesh.box(0.45f, 0.14f, 0.8f, Color.White), Transform3D().translate(-0.9f, 0.45f, 0f))
+        add(soft(2.4f, 0.45f, 1.2f, Floorboards.mix(Wood, 0.5f), radius = 0.1f))
+        add(soft(0.14f, 0.85f, 1.2f, Floorboards.mix(Wood, 0.5f), radius = 0.07f), Transform3D().translate(-1.2f, 0f, 0f))
+        add(soft(0.5f, 0.16f, 0.8f, Color.White, radius = 0.08f, segments = 3), Transform3D().translate(-0.88f, 0.45f, 0f))
     }
-    val blanket = Mesh.box(1.6f, 0.24f, 1.1f, rgb(0x5468B0)).let { Mesh().add(it, Transform3D().translate(0.3f, 0.45f, 0f)) }
-    val blanketBack = Mesh.box(1.2f, 0.2f, 1.1f, rgb(0x5468B0)).let { Mesh().add(it, Transform3D().translate(0.5f, 0.45f, 0f)) }
+    private val Blanket = rgb(0x7D8FE0)
+    val blanket = soft(1.65f, 0.26f, 1.14f, Blanket, radius = 0.12f, segments = 3).let { Mesh().add(it, Transform3D().translate(0.3f, 0.42f, 0f)) }
+    val blanketBack = soft(1.25f, 0.22f, 1.14f, Blanket, radius = 0.1f, segments = 3).let { Mesh().add(it, Transform3D().translate(0.5f, 0.42f, 0f)) }
 
     val table = Mesh().apply {
-        add(Mesh.box(1.5f, 0.07f, 0.9f, Wood), Transform3D().translate(0f, 0.95f, 0f))
-        add(Mesh.box(0.1f, 0.95f, 0.1f, Wood))
+        add(soft(1.5f, 0.08f, 0.9f, Floorboards, radius = 0.04f), Transform3D().translate(0f, 0.94f, 0f))
+        add(capsule(0.06f, 0.96f, Floorboards.mix(Wood, 0.4f)))
     }
     val chair = Mesh().apply {
-        add(Mesh.box(0.5f, 0.06f, 0.5f, Wood), Transform3D().translate(0f, 0.44f, 0f))
-        add(Mesh.box(0.06f, 0.6f, 0.5f, Wood), Transform3D().translate(-0.25f, 0.5f, 0f))
-        for (x in listOf(-0.2f, 0.2f)) for (z in listOf(-0.2f, 0.2f)) add(Mesh.box(0.05f, 0.44f, 0.05f, Wood), Transform3D().translate(x, 0f, z))
+        val wood = Floorboards.mix(Wood, 0.4f)
+        add(soft(0.52f, 0.07f, 0.52f, wood, radius = 0.035f), Transform3D().translate(0f, 0.43f, 0f))
+        add(soft(0.07f, 0.62f, 0.52f, wood, radius = 0.035f), Transform3D().translate(-0.25f, 0.5f, 0f))
+        for (x in listOf(-0.2f, 0.2f)) for (z in listOf(-0.2f, 0.2f)) add(capsule(0.03f, 0.46f, wood), Transform3D().translate(x, 0f, z))
     }
     val breakfast = Mesh().apply {
-        add(Mesh.cylinder(0.07f, 0.14f, Color.White, segments = 10), Transform3D().translate(0.15f, 1.02f, 0f))
-        add(Mesh.box(0.3f, 0.05f, 0.2f, rgb(0xD9AE6A)), Transform3D().translate(0.45f, 1.02f, 0.1f))
+        add(Mesh.cylinder(0.07f, 0.14f, Color.White, segments = 16), Transform3D().translate(0.15f, 1.02f, 0f))
+        add(soft(0.3f, 0.06f, 0.2f, rgb(0xE8B872), radius = 0.03f), Transform3D().translate(0.45f, 1.02f, 0.1f))
     }
     val desk = Mesh().apply {
-        add(Mesh.box(1.7f, 0.07f, 0.8f, rgb(0x707A94)), Transform3D().translate(0f, 0.95f, 0f))
-        add(Mesh.box(0.08f, 0.95f, 0.7f, rgb(0x707A94)), Transform3D().translate(0.75f, 0f, 0f))
+        val metal = rgb(0x8C99BA)
+        add(soft(1.7f, 0.08f, 0.8f, metal, radius = 0.04f), Transform3D().translate(0f, 0.94f, 0f))
+        add(soft(0.08f, 0.96f, 0.7f, metal, radius = 0.04f), Transform3D().translate(0.75f, 0f, 0f))
     }
     val laptop = Mesh().apply {
-        add(Mesh.box(0.5f, 0.03f, 0.35f, rgb(0x2E3450)))
-        add(Mesh.box(0.5f, 0.34f, 0.03f, rgb(0x2E3450)), Transform3D().translate(0f, 0.02f, -0.17f).rotateX(-12f))
+        add(soft(0.5f, 0.03f, 0.35f, rgb(0x3A4264), radius = 0.015f))
+        add(soft(0.5f, 0.34f, 0.03f, rgb(0x3A4264), radius = 0.015f), Transform3D().translate(0f, 0.02f, -0.17f).rotateX(-12f))
     }
     val screen = Mesh.plane(0.44f, 0.28f, rgb(0xA8D8F0)).let {
         Mesh().add(it, Transform3D().translate(0f, 0.02f, -0.15f).rotateX(-12f).translate(0f, 0.18f, 0f).rotateX(90f))
     }
     val plant = Mesh().apply {
-        add(Mesh.cylinder(0.18f, 0.35f, rgb(0x9A6458), segments = 10))
-        add(Mesh.sphere(0.3f, rgb(0x4E7E68), segments = 10, rings = 6), Transform3D().translate(0f, 0.6f, 0f))
+        add(Mesh.lathe(listOf(Point(0f, 0f), Point(0.14f, 0f), Point(0.19f, 0.35f), Point(0f, 0.35f)), rgb(0xE59A7E), segments = 16))
+        add(Mesh.sphere(0.3f, rgb(0x5FA77F), segments = 16, rings = 10), Transform3D().translate(0f, 0.6f, 0f))
     }
     val armchair = Mesh().apply {
-        val cloth = rgb(0x7A6492)
-        add(Mesh.box(0.8f, 0.5f, 0.8f, cloth))
-        add(Mesh.box(0.8f, 0.6f, 0.18f, cloth), Transform3D().translate(0f, 0.5f, -0.31f))
-        for (x in listOf(-0.4f, 0.4f)) add(Mesh.box(0.14f, 0.25f, 0.8f, cloth), Transform3D().translate(x, 0.5f, 0f))
+        val cloth = rgb(0x9B84C4)
+        add(soft(0.84f, 0.5f, 0.84f, cloth, radius = 0.14f, segments = 3))
+        add(soft(0.84f, 0.64f, 0.22f, cloth, radius = 0.1f, segments = 3), Transform3D().translate(0f, 0.46f, -0.31f))
+        for (x in listOf(-0.38f, 0.38f)) add(soft(0.18f, 0.3f, 0.84f, cloth, radius = 0.08f, segments = 3), Transform3D().translate(x, 0.42f, 0f))
     }
-    val book = Mesh.box(0.22f, 0.3f, 0.03f, rgb(0xB0524A)).let { Mesh().add(it, Transform3D().translate(-0.11f, 0f, 0f)) }
+    val book = soft(0.22f, 0.3f, 0.03f, rgb(0xD0645A), radius = 0.012f, segments = 1).let { Mesh().add(it, Transform3D().translate(-0.11f, 0f, 0f)) }
     val page = Mesh.box(0.21f, 0.28f, 0.01f, Color.White).let { Mesh().add(it, Transform3D().translate(0.105f, 0.01f, 0.02f)) }
     val cat = Mesh().apply {
-        val fur = rgb(0xC9986A)
-        add(Mesh.sphere(0.2f, fur, segments = 10, rings = 6), Transform3D().translate(0f, 0.14f, 0f).scale(1.3f, 0.7f, 1f))
-        add(Mesh.sphere(0.11f, fur, segments = 8, rings = 5), Transform3D().translate(0.25f, 0.2f, 0.05f))
+        val fur = rgb(0xE3A971)
+        add(Mesh.sphere(0.2f, fur, segments = 16, rings = 10), Transform3D().translate(0f, 0.14f, 0f).scale(1.3f, 0.7f, 1f))
+        add(Mesh.sphere(0.11f, fur, segments = 14, rings = 9), Transform3D().translate(0.25f, 0.2f, 0.05f))
+        for (z in listOf(-0.05f, 0.05f)) add(Mesh.cone(0.04f, 0.07f, fur, segments = 8), Transform3D().translate(0.27f, 0.28f, 0.05f + z))
     }
 
-    // The person: a coat, trousers, skin and hair; limbs hang from their joints.
+    // The person: a coat, trousers, skin and hair; limbs are capsules hanging from their joints.
     val torso = Mesh().apply {
-        add(Mesh.box(0.44f, 0.62f, 0.26f, Coat))
-        add(Mesh.cylinder(0.05f, 0.1f, Skin, segments = 6), Transform3D().translate(0f, 0.6f, 0f))
+        add(soft(0.44f, 0.62f, 0.26f, Coat, radius = 0.11f, segments = 3))
+        add(Mesh.cylinder(0.05f, 0.1f, Skin, segments = 10), Transform3D().translate(0f, 0.6f, 0f))
     }
-    val thigh = Mesh.cylinder(0.075f, LEG, Trousers, segments = 8)
-    val shin = Mesh.cylinder(0.065f, LEG, Trousers, segments = 8)
-    val upperArm = Mesh.cylinder(0.055f, ARM, Coat, segments = 8)
+    val thigh = capsule(0.078f, LEG + 0.06f, Trousers).let { Mesh().add(it, Transform3D().translate(0f, -0.03f, 0f)) }
+    val shin = capsule(0.066f, LEG + 0.05f, Trousers).let { Mesh().add(it, Transform3D().translate(0f, -0.03f, 0f)) }
+    val upperArm = capsule(0.058f, ARM + 0.05f, Coat).let { Mesh().add(it, Transform3D().translate(0f, -0.02f, 0f)) }
     val forearm = Mesh().apply {
-        add(Mesh.cylinder(0.05f, ARM, Coat, segments = 8), Transform3D().translate(0f, 0.04f, 0f))
-        add(Mesh.sphere(0.05f, Skin, segments = 6, rings = 4), Transform3D().translate(0f, 0.02f, 0f))
+        add(capsule(0.052f, ARM, Coat), Transform3D().translate(0f, 0.04f, 0f))
+        add(Mesh.sphere(0.052f, Skin, segments = 10, rings = 6), Transform3D().translate(0f, 0.02f, 0f))
     }
-    val head = Mesh.sphere(0.14f, Skin, segments = 12, rings = 8)
-    val hair = Mesh.sphere(0.15f, Hair, segments = 12, rings = 8).let {
+    val head = Mesh.sphere(0.14f, Skin, segments = 18, rings = 12)
+    val hair = Mesh.sphere(0.15f, Hair, segments = 18, rings = 12).let {
         // A cap over the back and the top, the face left free.
         Mesh().add(it, Transform3D().scale(1f, 1f, 0.85f))
     }
 
     // The train, the track and the town.
     val track = Mesh().apply {
-        add(Mesh.box(120f, 0.06f, 2.6f, rgb(0x6E6A66)))
-        for (z in listOf(-0.72f, 0.72f)) add(Mesh.box(120f, 0.1f, 0.08f, rgb(0x3A3E52)), Transform3D().translate(0f, 0.06f, z))
+        add(Mesh.box(120f, 0.06f, 2.6f, rgb(0x8A8580)))
+        for (z in listOf(-0.72f, 0.72f)) add(Mesh.box(120f, 0.1f, 0.08f, rgb(0x4A4F66)), Transform3D().translate(0f, 0.06f, z))
     }
     val carriage = Mesh().apply {
-        add(Mesh.box(CARRIAGE, 1.6f, 2f, rgb(0xDDE2EC)), Transform3D().translate(0f, 0.42f, 0f))
-        // The stripe on the front, as a decal would sort badly against the body.
-        add(Mesh.box(CARRIAGE - 0.3f, 0.18f, 2.04f, Coat), Transform3D().translate(0f, 0.66f, 0f))
+        add(soft(CARRIAGE, 1.6f, 2f, rgb(0xF4F6FA), radius = 0.42f, segments = 4), Transform3D().translate(0f, 0.42f, 0f))
+        // The stripe along it, a hair outside the body, as a decal would sort badly.
+        add(soft(CARRIAGE - 0.5f, 0.18f, 2.04f, rgb(0xE07F67), radius = 0.09f, segments = 2), Transform3D().translate(0f, 0.66f, 0f))
         // Wheels on the side that shows, under the body.
         for (k in 0 until 4) {
-            val wheel = Mesh.cylinder(0.2f, 0.12f, Dark, segments = 12)
+            val wheel = Mesh.cylinder(0.2f, 0.12f, Dark, segments = 16)
             add(wheel, Transform3D().translate(-CARRIAGE / 2f + 0.9f + k * 1.73f, 0.22f, 0.92f).rotateX(90f))
         }
     }
     private fun windows(color: Color) = Mesh().apply {
         for (k in 0 until 5) {
-            add(Mesh.plane(1f, 0.56f, color), Transform3D().translate(-CARRIAGE / 2f + 0.85f + k * 1.33f, 1.35f, 1.005f).rotateX(90f))
+            add(soft(1f, 0.56f, 0.02f, color, radius = 0.1f, segments = 2), Transform3D().translate(-CARRIAGE / 2f + 0.85f + k * 1.33f, 1.07f, 1.0f))
         }
     }
-    val trainWindows = windows(rgb(0x3E5A88))
+    val trainWindows = windows(rgb(0x5C7BB0))
     val trainWindowsLit = windows(Lamp)
 
+    private val Facades = listOf(rgb(0xF2C9A8), rgb(0xB4CDEB), rgb(0xF3E2AE), rgb(0xCDBDE8), rgb(0xB9E0CB), rgb(0xEFB9B4))
+
     val buildings: List<Mesh> = List(TOWN) { i ->
-        Mesh.box(1.6f + hash(i, 20) * 1.4f, TOWN_LOW + hash(i, 21) * TOWN_RISE, 1.8f, rgb(0x8C97B0))
+        soft(1.6f + hash(i, 20) * 1.4f, TOWN_LOW + hash(i, 21) * TOWN_RISE, 1.8f, Facades[i % Facades.size], radius = 0.16f, segments = 2)
     }
     val townWindows: List<Mesh> = List(TOWN) { i ->
         val height = TOWN_LOW + hash(i, 21) * TOWN_RISE
@@ -487,22 +521,25 @@ private object Models {
             for (k in 0 until 4) {
                 if (hash(i * 4 + k, 22) > 0.45f) {
                     add(
-                        Mesh.plane(0.28f, 0.34f, Lamp.withAlpha(0.85f)),
-                        Transform3D().translate(-0.45f + (k % 2) * 0.7f, 0.8f + hash(i, 23 + k) * (height - 1.6f), 0.905f).rotateX(90f),
+                        soft(0.28f, 0.34f, 0.02f, Lamp.withAlpha(0.85f), radius = 0.06f, segments = 1),
+                        Transform3D().translate(-0.45f + (k % 2) * 0.7f, 0.63f + hash(i, 23 + k) * (height - 1.6f), 0.9f),
                     )
                 }
             }
         }
     }
 
-    // The park.
+    // The park: trees as clusters of round crowns.
     val tree = Mesh().apply {
-        add(Mesh.cylinder(0.13f, 1.4f, Wood.mix(Deep, 0.3f), segments = 8))
-        add(Mesh.sphere(0.85f, rgb(0x3F6E5C), segments = 10, rings = 7), Transform3D().translate(0f, 2.05f, 0f))
+        add(Mesh.lathe(listOf(Point(0f, 0f), Point(0.16f, 0f), Point(0.1f, 1.5f), Point(0f, 1.5f)), Wood, segments = 12))
+        val leaves = rgb(0x5DA07A)
+        add(Mesh.sphere(0.8f, leaves, segments = 18, rings = 12), Transform3D().translate(0f, 2.05f, 0f))
+        add(Mesh.sphere(0.55f, leaves.mix(Color.White, 0.08f), segments = 16, rings = 10), Transform3D().translate(0.45f, 2.45f, 0.25f))
+        add(Mesh.sphere(0.5f, leaves.mix(Deep, 0.08f), segments = 16, rings = 10), Transform3D().translate(-0.5f, 1.8f, -0.1f))
     }
     val lampPost = Mesh().apply {
-        add(Mesh.cylinder(0.06f, 2.9f, Dark, segments = 8))
-        add(Mesh.cone(0.2f, 0.18f, Dark, segments = 8), Transform3D().translate(0f, 3.12f, 0f).rotateX(180f))
+        add(Mesh.cylinder(0.06f, 2.9f, Dark, segments = 12))
+        add(Mesh.cone(0.2f, 0.18f, Dark, segments = 14), Transform3D().translate(0f, 3.12f, 0f).rotateX(180f))
     }
-    val lampGlobe = Mesh.sphere(0.14f, Lamp, segments = 10, rings = 6).let { Mesh().add(it, Transform3D().translate(0f, 3.0f, 0f)) }
+    val lampGlobe = Mesh.sphere(0.14f, Lamp, segments = 14, rings = 9).let { Mesh().add(it, Transform3D().translate(0f, 3.0f, 0f)) }
 }
