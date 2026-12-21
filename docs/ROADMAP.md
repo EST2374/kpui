@@ -2875,6 +2875,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`Folding`, `FoldRows`, folds kept in `Document`). The font size moved to IntelliJ's
     Alt+Shift+Period and Alt+Shift+Comma. Pictures `editor-folding-light` and
     `editor-folding-dark`.
+  - [x] Reformat Code: Ctrl+Alt+L formats the file with the language server's
+    `textDocument/formatting`, or the lines of a selection with `rangeFormatting`; where the
+    server cannot, or there is none, the editor indents each line by the brackets it is in,
+    lines that go on with `.`, `?:`, `&&` or `||` one level more, lines up the `*` of block
+    comments and drops spaces at line ends, leaving strings over several lines alone
+    (`Reformat`). One step for undo either way.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

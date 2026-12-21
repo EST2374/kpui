@@ -64,6 +64,8 @@ class LanguageTest {
                     mapOf("uri" to app, "range" to FakeLanguageServer.range(1, 12, to = 17)),
                     mapOf("uri" to util, "range" to FakeLanguageServer.range(0, 4, to = 9)),
                 )
+                // Two spaces where the editor would put four: the server's style, not the editor's.
+                "textDocument/formatting" -> listOf(mapOf("range" to FakeLanguageServer.range(1, 0, to = 4), "newText" to "  "))
                 // "unknown" is a property, which the tokenizer cannot tell.
                 "textDocument/semanticTokens/full" -> mapOf("data" to listOf(1, 23, 7, 1, 0))
                 else -> null
@@ -414,6 +416,29 @@ class LanguageTest {
         settle(window, 150)
         assertFalse(code.completionOpen)
         assertEquals("fun main() {\n    println(twice(2) + unknown)\n    twice()\n    twice()\n}\n", code.document.rope.toString())
+    }
+
+    @Test
+    fun reformatCodeTakesTheServersFormattingAndTheEditorsForASelection() {
+        val ide = ide()
+        val window = open(ide)
+        val code = ide.activeEditor!!.code
+        val at = window.pointIn("println", 2)
+        window.window.click(at.x, at.y)
+        window.window.keyDown("l", Modifiers(control = true, alt = true))
+        settle(window, 150)
+        assertTrue("textDocument/formatting" in server.methods)
+        assertEquals("fun main() {\n  println(twice(2) + unknown)\n}\n", code.document.rope.toString())
+        assertEquals(code.document.rope.toString(), server.texts[app], "the server hears of the change")
+        // The server formats only whole files: the lines of a selection are the editor's to indent.
+        code.document.select(0, code.document.rope.lineEnd(1))
+        window.window.keyDown("l", Modifiers(control = true, alt = true))
+        settle(window)
+        assertEquals("fun main() {\n    println(twice(2) + unknown)\n}\n", code.document.rope.toString())
+        assertEquals(1, server.methods.count { it == "textDocument/formatting" })
+        window.window.keyDown("z", Modifiers(control = true))
+        settle(window)
+        assertEquals("fun main() {\n  println(twice(2) + unknown)\n}\n", code.document.rope.toString(), "undo takes back one reformat")
     }
 
     @Test

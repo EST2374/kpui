@@ -340,6 +340,16 @@ class LspDocument internal constructor(
         return range to (target.placeholder ?: rope.substring(range.first, range.last + 1))
     }
 
+    /**
+     * The server's edits that format this file, or the lines from [start] to [end] when they
+     * are given; `null` when the server does not format (that much).
+     */
+    suspend fun format(tabSize: Int, insertSpaces: Boolean, start: Int = -1, end: Int = -1): List<TextEdit>? {
+        if (!isReady) return null
+        val range = if (start < 0) null else LspRange(position(start), position(end))
+        return server.client?.formatting(uri, tabSize, insertSpaces, range)
+    }
+
     /** The edits that rename what is at [offset] to [newName], or `null` when the server cannot. */
     suspend fun rename(offset: Int, newName: String): WorkspaceEdit? =
         if (!isReady) null else server.client?.rename(uri, position(offset), newName)

@@ -188,6 +188,24 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
         return WorkspaceEdit.from(rpc.request("textDocument/rename", at(uri, position) + ("newName" to newName)))
     }
 
+    /**
+     * The edits that format the document at [uri] in the server's style, with tabs [tabSize]
+     * columns wide and spaces for them if [insertSpaces]; only the lines of [range] if it is
+     * given. `null` when the server does not format (that much).
+     */
+    suspend fun formatting(uri: String, tabSize: Int, insertSpaces: Boolean, range: LspRange? = null): List<TextEdit>? {
+        val options = mapOf("tabSize" to tabSize, "insertSpaces" to insertSpaces, "trimTrailingWhitespace" to true)
+        val textDocument = mapOf("uri" to uri)
+        val answer = when {
+            range != null && capabilities.rangeFormatting ->
+                rpc.request("textDocument/rangeFormatting", mapOf("textDocument" to textDocument, "range" to range.toJson(), "options" to options))
+            range == null && capabilities.formatting ->
+                rpc.request("textDocument/formatting", mapOf("textDocument" to textDocument, "options" to options))
+            else -> return null
+        }
+        return answer.asList()?.mapNotNull { TextEdit.from(it) } ?: emptyList()
+    }
+
     /** The server's colouring of the whole document at [uri], or `null` when it does not colour. */
     suspend fun semanticTokens(uri: String): SemanticTokens? {
         val types = capabilities.semanticTokenTypes ?: return null
@@ -233,6 +251,8 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                     "contextSupport" to false,
                 ),
                 "rename" to mapOf("prepareSupport" to true),
+                "formatting" to emptyMap<String, Any?>(),
+                "rangeFormatting" to emptyMap<String, Any?>(),
                 "semanticTokens" to mapOf(
                     "requests" to mapOf("full" to true),
                     "tokenTypes" to SemanticTokens.TYPES,
