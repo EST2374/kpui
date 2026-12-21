@@ -14,6 +14,11 @@ import dev.kpui.editor.model.CSharpTokenizer
 import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.Generate
 import dev.kpui.editor.model.Generated
+import dev.kpui.editor.model.ImportLanguage
+import dev.kpui.editor.model.ImportSymbols
+import dev.kpui.editor.model.Imports
+import dev.kpui.editor.model.ProjectImports
+import dev.kpui.editor.model.TextChange
 import dev.kpui.editor.model.Reformat
 import dev.kpui.editor.model.Template
 import dev.kpui.editor.model.Templates
@@ -278,7 +283,8 @@ class CodeView : View() {
     private var renaming: Renaming? by state(null)
 
     // The code actions Alt+Enter listed: where, which, and the one Enter takes.
-    private class Actions(val at: Point, val items: List<CodeAction>, val selected: Int)
+    // [local] runs an action of the editor's own (an import), not the server's.
+    private class Actions(val at: Point, val items: List<CodeAction>, val selected: Int, val local: Map<CodeAction, () -> Unit> = emptyMap())
 
     private var actions: Actions? by state(null)
 
@@ -288,6 +294,23 @@ class CodeView : View() {
      * file's are known.
      */
     var projectClasses: suspend () -> List<CsClass> = { CSharpCode.classes(document.rope) }
+
+    /** The path of the file shown (its name where it has none), which says its language for imports and where a header is from it. */
+    var filePath: String = ""
+
+    /**
+     * What the project offers for imports: the names its files declare and the namespaces
+     * every C# file has. The IDE reads them; without it only this file's names and the
+     * standard libraries' are known.
+     */
+    var projectImports: suspend () -> ProjectImports = { ProjectImports(ImportSymbols.scan(filePath, document.rope)) }
+
+    /**
+     * Whether a name typed that only one import brings gets it at once, as IntelliJ's "Add
+     * unambiguous imports on the fly" does: classes in Kotlin and C#, C#'s extension methods,
+     * and the headers of C and C++.
+     */
+    var autoImport: Boolean = true
 
     // A list to pick from over the code: Generate's menu (one row, [checks] null) or the
     // members to generate with (a box each). [done] gets the row, or the rows ticked.
@@ -459,6 +482,7 @@ class CodeView : View() {
             EditCommand.ToggleCase -> doc.toggleCase()
             EditCommand.LineComment -> doc.toggleLineComment(tokenizer.lineComment ?: return)
             EditCommand.Generate -> showGenerate()
+            EditCommand.OptimizeImports -> optimizeImports()
             EditCommand.BlockComment -> {
                 val (open, close) = tokenizer.blockComment ?: return
                 doc.toggleBlockComment(open, close)
@@ -830,7 +854,10 @@ class CodeView : View() {
         }
         if (!readOnly && !window?.clipboardText.isNullOrEmpty()) {
             actions.add(TextAction("paste", "Paste") {
-                window?.clipboardText?.let { document.paste(it) }
+                window?.clipboardText?.let {
+                    document.paste(it)
+                    scheduleAutoImport()
+                }
                 toolbarOpen = false
                 refresh(reveal = true)
             })
@@ -1209,10 +1236,147 @@ class CodeView : View() {
     private fun wordProposals(start: Int, caret: Int): List<CompletionItem> {
         val rope = document.rope
         val keywords = tokenizer.keywords
-        val words = Words.complete(rope.substring(start, caret), rope, start, otherFiles(), keywords)
+        val prefix = rope.substring(start, caret)
+        val words = Words.complete(prefix, rope, start, otherFiles(), keywords)
         return words.map { word ->
             CompletionItem(word, null, if (word in keywords) KEYWORD_KIND else TEXT_KIND, word, null, word, word)
+        } + importProposals(prefix, start, words.toHashSet())
+    }
+
+    // The names of the project and the standard library that start with [prefix], each with
+    // the import it needs, after the names of the open files; for a list without a server.
+    private fun importProposals(prefix: String, start: Int, have: Set<String>): List<CompletionItem> {
+        val lang = importLanguage ?: return emptyList()
+        if (prefix.isEmpty() || start > 0 && document.rope[start - 1] == '.') return emptyList()
+        val known = knownImports
+        if (known == null) launch { importsOfProject() }
+        val project = known ?: ProjectImports.None
+        val rope = document.rope
+        val out = ArrayList<CompletionItem>()
+        for (name in project.names(lang).filter { it.startsWith(prefix, ignoreCase = true) && it !in have }.sorted()) {
+            for (target in project.targets(lang, name, filePath)) {
+                val edits = if (Imports.needsImport(rope, lang, name, target, project.implicitNamespaces)) {
+                    Imports.add(rope, lang, listOf(target)).map { TextEdit(LspRange(rope.positionOf(it.start), rope.positionOf(it.end)), it.text) }
+                } else {
+                    emptyList()
+                }
+                val kind = if (name.first().isUpperCase()) CLASS_KIND else FUNCTION_KIND
+                out += CompletionItem(name, target, kind, name, null, "\uFFFF$name", name, edits)
+                if (out.size >= MAX_IMPORT_PROPOSALS) return out
+            }
         }
+        return out
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Imports
+    // -----------------------------------------------------------------------------------------
+
+    /** The language of the file for imports, or null for one that has none. */
+    val importLanguage: ImportLanguage?
+        get() {
+            val name = filePath.substringAfterLast('/')
+            return ImportLanguage.of(name, if (name.endsWith(".h")) document.rope.toString() else null)
+        }
+
+    // The project's names as last read, for completion, which cannot wait for them.
+    private var knownImports: ProjectImports? = null
+    private var autoImportJob: Job? = null
+    private var typedFrom = Int.MAX_VALUE
+    private var typedTo = -1
+
+    private suspend fun importsOfProject(): ProjectImports {
+        val found = try {
+            projectImports()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            ProjectImports(ImportSymbols.scan(filePath, document.rope))
+        }
+        knownImports = found
+        return found
+    }
+
+    // Remembers the line typed on, and looks for missing imports once typing pauses.
+    private fun scheduleAutoImport() {
+        if (!autoImport || readOnly || importLanguage == null || document.rope.length > MAX_AUTO_IMPORT_LENGTH) return
+        val line = document.rope.lineOf(document.primary.head)
+        typedFrom = min(typedFrom, line - 1)
+        typedTo = max(typedTo, line + 1)
+        autoImportJob?.cancel()
+        autoImportJob = launch {
+            delay(AUTO_IMPORT_DELAY_MILLIS)
+            val known = importsOfProject()
+            addUnambiguousImports(known)
+        }
+    }
+
+    /**
+     * Imports, as one step for undo, the names typed lately that only one import brings, but
+     * not the one the caret is still on: classes in Kotlin and C#, C#'s extension methods,
+     * and the headers of C and C++. Returns what it imported.
+     */
+    fun addUnambiguousImports(known: ProjectImports = knownImports ?: ProjectImports.None): List<String> {
+        val lang = importLanguage ?: return emptyList()
+        val doc = document
+        val rope = doc.rope
+        val from = typedFrom
+        val to = typedTo
+        typedFrom = Int.MAX_VALUE
+        typedTo = -1
+        if (to < 0 || doc.selections.size > 1 || doc.isComposing) return emptyList()
+        val (wordStart, wordEnd) = doc.wordAt(doc.primary.head)
+        val chosen = Imports.missing(rope, lang, { known.targets(lang, it, filePath) }, known.implicitNamespaces).filter { m ->
+            val line = rope.lineOf(m.offset)
+            m.targets.size == 1 && line in from..to && !(m.offset in wordStart..wordEnd) && autoImports(lang, m.name)
+        }
+        if (chosen.isEmpty()) return emptyList()
+        val targets = chosen.map { it.targets.single() }
+        applyChanges(Imports.add(rope, lang, targets))
+        return targets
+    }
+
+    // Which names are imported without asking: not Kotlin's functions, which a member of the
+    // same name may mean (a view's `launch`).
+    private fun autoImports(language: ImportLanguage, name: String): Boolean = when (language) {
+        ImportLanguage.Kotlin -> name.first().isUpperCase()
+        ImportLanguage.CSharp -> name.first().isUpperCase() || name.startsWith(".")
+        ImportLanguage.C, ImportLanguage.Cpp -> true
+    }
+
+    private fun applyChanges(changes: List<TextChange>) {
+        if (changes.isEmpty()) return
+        val sorted = changes.sortedBy { it.start }
+        document.replaceRanges(sorted.map { it.start until it.end }, sorted.map { it.text })
+        refresh()
+    }
+
+    // Alt+Enter's imports for the name at [offset]: one for each thing that brings it.
+    private suspend fun importActions(offset: Int): List<Pair<CodeAction, () -> Unit>> {
+        val lang = importLanguage ?: return emptyList()
+        val (start, end) = document.wordAt(offset)
+        if (start == end) return emptyList()
+        val word = document.rope.substring(start, end)
+        val known = importsOfProject()
+        val rope = document.rope
+        val found = Imports.missing(rope, lang, { known.targets(lang, it, filePath) }, known.implicitNamespaces)
+            .firstOrNull { it.name == word || it.name == ".$word" || it.name == "std::$word" } ?: return emptyList()
+        return found.targets.map { target ->
+            CodeAction(Imports.actionTitle(lang, target), "quickfix.import", found.targets.size == 1, null, null, null) to {
+                applyChanges(Imports.add(document.rope, lang, listOf(target)))
+            }
+        }
+    }
+
+    /** Sorts the imports and takes out duplicates and unused ones, as Ctrl+Alt+O does; a note says when they are tidy. */
+    fun optimizeImports() {
+        val lang = importLanguage
+        val change = if (lang == null) null else Imports.optimize(document.rope, lang)
+        if (change == null) {
+            note(if (lang == null) "No imports here" else "Imports are tidy", document.primary.head)
+            return
+        }
+        applyChanges(listOf(change))
     }
 
     /**
@@ -1297,6 +1461,7 @@ class CodeView : View() {
     // After typing: the list follows the name, a trigger character (`.`) opens it, and so does
     // the first letter of a name, as in IntelliJ: `fu` lists `fun` without Ctrl+Space.
     private fun afterTyping(text: String) {
+        scheduleAutoImport()
         val open = completion
         val triggers = language?.capabilities?.completionTriggers ?: emptySet()
         val namePart = text.isNotEmpty() && text.all { isNamePart(it) }
@@ -1753,14 +1918,16 @@ class CodeView : View() {
         val sel = document.primary
         hideHover()
         closeCompletion()
-        if (lsp == null || readOnly) {
+        if (readOnly) {
             note("No actions here", sel.head)
             return
         }
         actionsJob?.cancel()
         val before = document.version
         actionsJob = launch {
-            val found = try {
+            // The editor's own first: the imports the name at the caret is missing.
+            val local = importActions(sel.head)
+            val found = if (lsp == null) emptyList() else try {
                 lsp.codeActions(sel.start, sel.end)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1769,8 +1936,9 @@ class CodeView : View() {
             }
             // Moved or typed on meanwhile: the answer is for another place.
             if (document.version != before || document.primary != sel) return@launch
-            if (found.isEmpty()) note("No actions here", sel.head)
-            else actions = Actions(pointAt(sel.head, below = true), found.take(MAX_ACTIONS), 0)
+            val all = local.map { it.first } + found
+            if (all.isEmpty()) note("No actions here", sel.head)
+            else actions = Actions(pointAt(sel.head, below = true), all.take(MAX_ACTIONS), 0, local.toMap())
         }
     }
 
@@ -1779,6 +1947,11 @@ class CodeView : View() {
         val list = actions ?: return
         val action = list.items.getOrNull(index) ?: return
         actions = null
+        list.local[action]?.let { run ->
+            run()
+            refresh(reveal = true)
+            return
+        }
         val lsp = language ?: return
         val at = document.primary.head
         launch {
@@ -2328,8 +2501,8 @@ class CodeView : View() {
         if (listed != null) {
             val n = listed.items.size
             when {
-                event.key == Keys.Up && !word && !shift -> actions = Actions(listed.at, listed.items, (listed.selected - 1 + n) % n)
-                event.key == Keys.Down && !word && !shift -> actions = Actions(listed.at, listed.items, (listed.selected + 1) % n)
+                event.key == Keys.Up && !word && !shift -> actions = Actions(listed.at, listed.items, (listed.selected - 1 + n) % n, listed.local)
+                event.key == Keys.Down && !word && !shift -> actions = Actions(listed.at, listed.items, (listed.selected + 1) % n, listed.local)
                 event.key == Keys.Enter && !word && !shift && !m.alt -> chooseAction(listed.selected)
                 else -> closeActions()
             }
@@ -2404,7 +2577,10 @@ class CodeView : View() {
             m.primary && event.key == "a" && !shift -> doc.selectAll()
             m.primary && event.key == "c" && !shift -> event.window.clipboardText = doc.copy()
             m.primary && event.key == "x" && !shift && editable -> event.window.clipboardText = doc.cut()
-            m.primary && event.key == "v" && !shift && editable -> event.window.clipboardText?.let { doc.paste(it) }
+            m.primary && event.key == "v" && !shift && editable -> event.window.clipboardText?.let {
+                doc.paste(it)
+                scheduleAutoImport()
+            }
             m.primary && event.key == "z" && !shift && editable -> doc.undo()
             m.primary && event.key == "z" && shift && editable -> doc.redo()
             m.alt && event.key == "j" && !shift -> doc.selectNextOccurrence()
@@ -2797,6 +2973,14 @@ class CodeView : View() {
         const val TEXT_KIND = 1
         const val KEYWORD_KIND = 14
         const val SNIPPET_KIND = 15
+        const val CLASS_KIND = 7
+        const val FUNCTION_KIND = 3
+
+        // Imports: how long typing pauses before the missing ones are added, the longest
+        // text that is searched for them, and how many proposals of names to import a list shows.
+        const val AUTO_IMPORT_DELAY_MILLIS = 400L
+        const val MAX_AUTO_IMPORT_LENGTH = 400_000
+        const val MAX_IMPORT_PROPOSALS = 40
 
         // The sort text that marks a proposal as a live template of the editor's own.
         const val TEMPLATE_SORT = "\u0000template"
