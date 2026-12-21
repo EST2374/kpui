@@ -932,16 +932,23 @@ to press, and the `VirtualClock` let a test wait out the long press.
     around is not a DSL receiver (the feedback form's `dialog`), the call compiles and quietly
     names the outer element. Workaround: a `div { id(...) }` around the text or the field.
     *Would help:* `id` on every element, or at least on `Text` and `TextInput`.
+    *Done:* `id(...)` in a text's block is now a compile error that says to find the text by
+    what it says or to give the id to a `div` around it, never the outer element's id. A field's
+    `style = { id(...) }` already names the field (`TextInput` is a `Div`).
 114. **Lookups find only what has a handler (W11).** `boundsOf("line-details")` said there was
     no such element though it was on screen: `find` walks the hitboxes, and a `div` without a
     handler has none. Workaround: `shows(...)` by its text. *Would help:* `find` also over
     elements with an explicit id, or the error saying that the id exists but has no hitbox.
+    *Done:* the error now says so. Bounds come only from hitboxes: a cached view is painted
+    from its picture, so its plain elements' own bounds can be old.
 115. **A `uniformList` kept at its end shows its rows a frame late (W11).** The log viewer
     starts following its newest line: the first frame chooses the rows for scroll offset 0,
     `stickToBottom` moves to the end while painting, and the rows down there come in the next
     frame. On screen it is one blank frame; in a test it takes a second `renderFrame`.
     *Would help:* `UniformList.prepare` choosing the rows for the end when it sticks to the
     bottom and was there, as `VirtualList` already does.
+    *Done:* `UniformList.prepare` now chooses the last rows when it sticks to the bottom and
+    was there, so new lines show in the frame that adds them.
 116. **No way to ask where a file goes, and no file to read a piece at a time (S7).** The
     messages' backup writes every SMS and MMS, pictures included, into one file the user
     places. K5 picks files and shares them, but cannot ask for a place to save one
@@ -970,6 +977,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
 119. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
     through `window.window.touchDown`/`touchMove`/`touchUp` with times made up by hand.
     *Would help:* `drag(from, to)` and `swipe(...)` on `HeadlessWindow`, by key like `click`.
+    *Done:* `HeadlessWindow.drag(fromX, fromY, toX, toY, millis, steps, holdMillis)`,
+    `drag(key, dx, dy)` and `swipe(key, dx, dy)` move the clock with the finger; the camera's
+    test uses them. Writing it showed that a fling stopped when two frames had the same time.
 120. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
     and a `View` of its own for it kept the many turns a second from rendering the camera's
     whole screen again.
@@ -1032,6 +1042,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     works it out again in two canvases. *Would help:* `aspectRatio(width / height)` on
     `Styled`, which would make the page a box of its own that the picture, the paper and the
     marks simply fill.
+    *Done:* `aspectRatio(ratio)` on `Styled`: given one side (its own, a stretch, a parent's
+    percentage), the other follows, within min and max.
 128. **A view cannot ask how large its box is (W8).** Which tiles a map shows follows from
     the size of its box, and `render` does not know it. The map takes `windowSize()`, which
     is never too small, and so asks for a few tiles under the card beside the box; the

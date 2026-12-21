@@ -75,10 +75,10 @@ fun Window.find(predicate: (Found) -> Boolean = { true }): List<Found> {
  * it. Fails, naming what there is, when no such element is visible or several are: a test should
  * not go on with a guess.
  */
-fun Window.boundsOf(key: Any): Rect = only(elementsWithKey(key), "element with id \"$key\"") { elementKeys() }.bounds
+fun Window.boundsOf(key: Any): Rect = onlyElement(key).bounds
 
 /** Clicks the middle of the visible part of the element that was given `id(key)`; see [boundsOf]. */
-fun Window.click(key: Any) = click(only(elementsWithKey(key), "element with id \"$key\"") { elementKeys() })
+fun Window.click(key: Any) = click(onlyElement(key))
 
 /**
  * Clicks the middle of the line of text that reads exactly [text], as a user clicks a label:
@@ -111,6 +111,37 @@ fun Window.click(x: Float, y: Float) {
 // An index among siblings is a key too, but not one a test gave: `click(2)` means `id(2)`.
 private fun Window.elementsWithKey(key: Any): List<Found> =
     find { it.hasGivenKey && it.isVisible && it.key == key }
+
+/**
+ * The elements shown in the last frame that were given `id(key)`, whether they take input or
+ * not. Only an element that takes input has a hitbox, and with it bounds a lookup can trust: a
+ * cached view is painted from its picture, without its elements, so theirs may be old. This
+ * names the others in the error of a lookup that found none (FEEDBACK.md, apps 114).
+ */
+private fun Window.shownWithoutHitbox(key: Any): Boolean {
+    fun walk(element: Element): Boolean = when (element) {
+        // Painted after the tree, and walked there, from lookupRoots.
+        is Popover -> false
+        is ViewElement -> element.shownContent?.let { walk(it) } ?: false
+        is Div -> element.isLaidOut && element.node.style.display != Display.None &&
+            (element.explicitKey == key || element.children.any { walk(it) })
+        else -> false
+    }
+    return lookupRoots.any { walk(it) }
+}
+
+private fun Window.onlyElement(key: Any): Found {
+    val candidates = elementsWithKey(key)
+    if (candidates.isEmpty() && shownWithoutHitbox(key)) {
+        throw NoSuchElementException(
+            "The element with id \"$key\" takes no input, so lookups do not see it: only elements " +
+                "with a handler, focus, scrolling or a hover style have a hitbox. Give it a handler, " +
+                "find it by what it shows (shows(...), clickText(...)), or give the id to an element " +
+                "inside it that takes input.",
+        )
+    }
+    return only(candidates, "element with id \"$key\"") { elementKeys() }
+}
 
 private fun Window.onlyText(text: String): Found =
     only(find { it.text == text && it.isVisible }, "text \"$text\"") { find { it.text != null && it.isVisible }.map { "\"${it.text}\"" } }

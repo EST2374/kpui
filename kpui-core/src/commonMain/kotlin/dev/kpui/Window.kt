@@ -2177,6 +2177,9 @@ class Window(private val host: WindowHost, private val root: View) {
     // The popovers open in the frame painted last, the topmost last.
     private var openPopovers: List<OpenPopover> = emptyList()
 
+    /** Where lookups walk the elements: the tree, then the open popovers, as they are painted. */
+    internal val lookupRoots: List<Element> get() = listOf<Element>(rootElement) + openPopovers.map { it.popover.box }
+
     // Popovers that a press outside closed: focus stays where the press put it.
     private val closedByPress = HashSet<ElementId>()
 

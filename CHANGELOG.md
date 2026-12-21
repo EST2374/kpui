@@ -21,6 +21,17 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   that cut through each other meet where they cross, in `CpuRenderer` and with WebGPU on the
   JVM, natively and in the browser (`Shaders.DEPTH_TRIANGLE_FRAGMENT`). Skia, Android and
   WebGL 2 draw them in their sorted order as before.
+- `uniformList { stickToBottom() }` shows rows added at its end in the frame that adds them,
+  instead of after a blank frame.
+- `boundsOf(id)` and `click(id)` on an element that is shown but takes no input say so,
+  instead of reporting that there is no such element.
+- `Text.id(...)` exists only to be an error: inside a text's block, `id(...)` used to name the
+  element around the text where that one was in reach; now it says to put the text in a
+  `div { id(...) }` or to find it by what it says.
+- `HeadlessWindow.drag(...)` and `swipe(key, dx, dy)`: a finger's drag in tests, with the clock
+  moving along. A fling no longer stops at a frame drawn at the same time as the one before.
+- `aspectRatio(width / height)` on `Styled` (`Style.aspectRatio`): a box with one side known
+  gets the other from the ratio, as a page, a photo or a video needs.
 - `kpui-components`: `badge(count)`, a count ("99+" past `max`) or, without one, a dot that
   says something new is waiting; nothing at 0. Style rules `badge` and `badge.dot`.
 - `kpui-core`: a button or row that merges what is in it into its label also takes the label of
