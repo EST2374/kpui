@@ -338,7 +338,8 @@ class KpuiView @JvmOverloads constructor(
         super.onWindowFocusChanged(hasWindowFocus)
         // Back in front, after another activity of this process (or this one's own keyboard,
         // closed while it was hidden) left its own edges in the shared safe area.
-        if (hasWindowFocus && !isOverlay) rootWindowInsets?.let { claimSafeArea(safeAreaOf(it), keyboardOf(it)) }
+        // Dispatched, not read, so that a listener of the app's that changes them is asked here too.
+        if (hasWindowFocus && !isOverlay) rootWindowInsets?.let { dispatchApplyWindowInsets(it) }
         if (hasWindowFocus) updateMotion()
     }
 
