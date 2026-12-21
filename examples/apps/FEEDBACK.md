@@ -147,7 +147,7 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    gestures. Workaround: no wheel on the home screen. *Would help:* `ScrollEvent` saying whether
    a wheel or a finger made it (or `onScrollWheel` reaching only wheels), and a touch scroll
    staying with the element it started on. *Fixed in the framework* after it struck again in
-   Maps (177): `onScrollWheel(fingers = false) { }` reaches only wheels and touchpads.
+   Maps (183): `onScrollWheel(fingers = false) { }` reaches only wheels and touchpads.
 3. **No drag or swipe gesture.** The swipe up is `onMouseDown`/`onMouseMove`/`onMouseUp` with
    the start point in a field of the view. It works, but every app rewrites it, without
    velocity (a fast short flick does not count). *Would help:* `onDrag { start, delta, velocity }`
@@ -1361,7 +1361,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the route fitted again when that changes, since the route can come before the panels are
     laid out. *Would help:* an `onLayout { bounds -> }` (GPUI's `on_layout`-like prepaint
     callback, Compose's `onGloballyPositioned`) for overlays that other parts must keep clear of.
-177. **The map zoomed under one finger (W8).** On the phone a one-finger swipe zoomed the map
+183. **The map zoomed under one finger (W8).** On the phone a one-finger swipe zoomed the map
     instead of moving it; on the desktop, with the mouse, all was well. Same cause as launcher 2:
     the map's `onScrollWheel` (the wheel zooms) made `Window.canScroll` count the map as
     scrollable, so the touch recognizer turned every swipe into scroll events, which the handler
