@@ -84,11 +84,11 @@ interface ContactSource {
      */
     val writes: Boolean get() = false
 
-    /** The labels a number can be given, in the phone's language, the usual one first. */
-    val numberLabels: List<String> get() = listOf("Mobile", "Home", "Work", "Other")
+    /** The labels a number can be given, the usual one first, in English ([ContactLabels]). */
+    val numberLabels: List<String> get() = ContactLabels.numberLabels
 
-    /** The labels an e-mail address can be given, in the phone's language, the usual one first. */
-    val emailLabels: List<String> get() = listOf("Home", "Work", "Other")
+    /** The labels an e-mail address can be given, the usual one first, in English ([ContactLabels]). */
+    val emailLabels: List<String> get() = ContactLabels.emailLabels
 
     /** Where a new contact is kept ("This phone", an account's name), or `null` if unknown. */
     suspend fun newContactHome(): String? = null
