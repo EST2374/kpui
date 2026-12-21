@@ -1,4 +1,4 @@
-package dev.kpui.examples.android
+package dev.kpui.examples.isle
 
 import android.app.Activity
 import android.app.ActivityOptions
@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +17,7 @@ import android.os.Process
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.text.format.DateFormat
+import android.view.WindowInsetsController
 import dev.kpui.CalendarDate
 import dev.kpui.Image
 import dev.kpui.Kpui
@@ -33,8 +36,8 @@ import java.util.Locale
 
 /**
  * The showcase launcher: the phone's apps on a ring about an island in 3D. An app like any
- * other, not a home app: [LauncherActivity] stays the one for every day, and the two share no
- * settings.
+ * other, not a home app, and a package of its own: installing it leaves the example apps, and
+ * the launcher for every day among them, as they are.
  */
 class IsleActivity : Activity() {
     private val model by lazy {
@@ -48,11 +51,31 @@ class IsleActivity : Activity() {
         )
     }
 
+    private var buttonsAtNight: Boolean? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setKpuiContent { IsleView(model) }
+        model.observe { if (model.night != buttonsAtNight) showButtons(model.night) }
         // The page draws behind the navigation buttons itself.
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+    }
+
+    /**
+     * The sky behind the status bar always wants white signs, the bar behind the navigation
+     * buttons dark ones by day. kpui gives both the same (FEEDBACK.md), so the buttons' are set
+     * here, once its first frame has set its own.
+     */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) showButtons(model.night)
+    }
+
+    private fun showButtons(night: Boolean) {
+        buttonsAtNight = night
+        if (Build.VERSION.SDK_INT < 30) return
+        val dark = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (night) 0 else dark, dark)
     }
 
     // Apps may have come or gone meanwhile, and the time has moved on.
@@ -141,7 +164,7 @@ private class IsleCatalog(private val activity: Activity) : AppCatalog {
     }
 
     override fun showClock() = quietly {
-        activity.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).setClass(activity, ClockActivity::class.java))
+        activity.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS))
     }
 
     override fun showCalendar() = quietly {
@@ -158,8 +181,11 @@ private class IsleCatalog(private val activity: Activity) : AppCatalog {
             Intent(MediaStore.ACTION_IMAGE_CAPTURE),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY),
         ).mapNotNull { intent ->
-            val pkg = activity.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
-            all.firstOrNull { it.packageName == pkg }?.flattenToString()
+            val found = activity.packageManager.resolveActivity(intent, 0)?.activityInfo ?: return@mapNotNull null
+            // A package may hold several apps, as kpui's examples do: the activity itself first.
+            val app = all.firstOrNull { it.packageName == found.packageName && it.className == found.name }
+                ?: all.firstOrNull { it.packageName == found.packageName }
+            app?.flattenToString()
         }.distinct()
     }
 
@@ -175,4 +201,12 @@ private class IsleCatalog(private val activity: Activity) : AppCatalog {
             android.util.Log.w("kpui-isle", "not available", e)
         }
     }
+}
+
+/** Draws an icon into a square bitmap, the picture kpui's Android renderer draws. */
+private fun Drawable.toImage(side: Int): Image {
+    val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    setBounds(0, 0, side, side)
+    draw(Canvas(bitmap))
+    return Image(side, side, bitmap)
 }

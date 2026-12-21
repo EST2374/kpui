@@ -171,7 +171,7 @@ class IsleView(
                     isleIcon(app, 48.px)
                     div {
                         flex1(); minW(0.px); col()
-                        text(app.label) { size(22.px); weight(FontWeight.Normal); maxLines(1) }
+                        text(app.label) { size(22.px); weight(FontWeight.Normal); ellipsis() }
                         caption(if (model.inDock(app)) "In the dock" else "App ${model.front + 1} of ${model.apps.size}")
                     }
                     iconButton(AppIcons.MoreVertical, "More about ${app.label}", filled = true) {
@@ -297,7 +297,7 @@ class IsleView(
         active { bg(theme.palette.surfaceHover) }
         onClick { event -> model.closeSearch(); model.launch(app, event.bounds) }
         isleIcon(app, 38.px)
-        text(app.label) { flex1(); size(16.px); maxLines(1) }
+        text(app.label) { flex1(); size(16.px); ellipsis() }
         iconButton(IsleIcons.Island, "Show ${app.label} on the ring") {
             id("show-${app.id}"); size(44.px)
             onClick {

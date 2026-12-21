@@ -1362,3 +1362,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     24 by 24 coloured squares. It became a look of its own, but it was not a choice. *Would
     help:* an `Image` on a plane in `scene3d`, or at least an image in `PaintScope`, which draws
     text and paths but no pictures.
+183. **Both system bars get the same signs (isle).** `reportContentBehindBars(dark, color)`
+    speaks for the status bar and the navigation bar together. Isle's sky wants white signs
+    above while its bar below is white by day, so the three buttons were white on white (seen on
+    the S24). Workaround: the activity sets `APPEARANCE_LIGHT_NAVIGATION_BARS` itself, after
+    kpui's first frame. *Would help:* the two told apart, `reportContentBehindBars(top = ...,
+    bottom = ...)`.
