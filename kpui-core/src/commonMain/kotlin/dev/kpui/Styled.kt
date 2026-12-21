@@ -496,3 +496,16 @@ fun <S : Styled> S.lineHeight(multiplier: Float): S = apply { style.lineHeight =
 fun <S : Styled> S.textStart(): S = apply { style.textAlign = TextAlign.Start }
 fun <S : Styled> S.textCenter(): S = apply { style.textAlign = TextAlign.Center }
 fun <S : Styled> S.textEnd(): S = apply { style.textAlign = TextAlign.End }
+
+/**
+ * Which way the paragraphs of the text inside run, see [TextDirection]: `textDirection(TextDirection.Rtl)`
+ * for an interface in Arabic or Hebrew, [TextDirection.Auto] for what a user wrote. Inherited,
+ * as the other text styles are. `textStart()` then means the side a paragraph starts at.
+ *
+ * [TextDirection.Rtl] mirrors the boxes too, as an interface in those languages is laid out:
+ * a row fills from the right, `justifyStart` and `itemsStart` mean the right side, a grid's
+ * first column is the rightmost, and left and right of paddings, margins, borders, corners and
+ * the insets of an [absolute] child swap. So `pl(16.px)` is the side a row starts at, whichever
+ * way it runs. [TextDirection.Auto] decides per paragraph and leaves boxes from the left.
+ */
+fun <S : Styled> S.textDirection(direction: TextDirection): S = apply { style.textDirection = direction }

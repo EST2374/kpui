@@ -6,13 +6,12 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.phone.drop
+import dev.kpui.examples.apps.KpuiGreen
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-/** The weather's accent: kpui's calm green. */
-private val weatherAccent = rgb(0x2E8B57)
 
 /** The sun, and the bolt of a thunderstorm. */
 private val sunColor = rgb(0xE9A23B)
@@ -30,7 +29,7 @@ private const val SCENE_STAGE = 210
  * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
  * whatever the window's light or dark theme.
  */
-internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(weatherAccent, onAccent = Color.White).let {
+internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
     it.copy(
         palette = it.palette.copy(
             window = sky.base,
@@ -46,16 +45,8 @@ internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(weatherAccent
     )
 }
 
-/** The weather's light and dark theme, starting in [mode]. */
-fun weatherThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(weatherAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    },
-    dark = Theme.dark().withAccent(weatherAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
-    mode = mode,
-)
+/** The weather's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun weatherThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /**
  * The paths of the weather's glyphs, outlines on the 24-unit grid of [AppIcons]. The parts of

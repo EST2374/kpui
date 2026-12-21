@@ -1,25 +1,16 @@
 package dev.kpui.examples.apps.calculator
 
 import dev.kpui.*
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 
-/** The calculator's accent: kpui's calm green. */
-private val calculatorAccent = rgb(0x2E8B57)
-
-/** The calculator's light and dark theme, starting in [mode]. */
-fun calculatorThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(calculatorAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
-    },
-    dark = Theme.dark().withAccent(calculatorAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    },
-    mode = mode,
-)
+/** The calculator's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun calculatorThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /**
  * How numbers are written where the phone is: the decimal sign (`,` in Austria) and the sign
@@ -304,7 +295,7 @@ class CalculatorView(
             val chosen = base == programmer.base
             div {
                 id("base-${base.name}"); row(); itemsCenter(); gap(12.px); px(10.px); py(if (landscape) 2.px else 5.px); cursorPointer()
-                rounded(12.px, 4.px, 12.px, 12.px)
+                drop(12f)
                 if (chosen) bg(palette.accent.withAlpha(0.14f))
                 active { bg(palette.surfacePressed) }
                 onClick { programmer.base = base }
@@ -485,7 +476,7 @@ class CalculatorView(
             else -> palette.surface
         }
         val radius = if (small) 14f else 20f
-        rounded(radius.px, 6.px, radius.px, radius.px); bg(fill)
+        drop(radius); bg(fill)
         active { opacity(0.6f) }
         val disabled = model.programmer.open && !model.programmer.accepts(key.press)
         if (disabled) opacity(0.3f)
@@ -540,7 +531,7 @@ class CalculatorView(
             row(); justifyCenter(); pt(8.px); flexNone()
             div {
                 id("clear-history"); row(); itemsCenter(); h(44.px); px(20.px); cursorPointer()
-                rounded(16.px, 4.px, 16.px, 16.px); bg(palette.surface); active { opacity(0.7f) }
+                drop(16f); bg(palette.surface); active { opacity(0.7f) }
                 onClick { asking = Confirmation("Clear the history?", "Every calculation in it is deleted.", "Clear") { model.clearHistory() } }
                 text("Clear history") { size(14.px); weight(FontWeight.Medium) }
             }

@@ -476,6 +476,11 @@ private class PreferencesStore(context: Context) : LauncherStore {
     override fun save(text: String) {
         preferences.edit().putString("layout", text).apply()
     }
+
+    override fun keep(name: String, text: String) {
+        val key = "layout.$name"
+        if (!preferences.contains(key)) preferences.edit().putString(key, text).apply()
+    }
 }
 
 /** The time in the user's 12- or 24-hour format, and the date in their language. */

@@ -7,7 +7,10 @@ import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
+import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.avatar
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactEditorModel
 import dev.kpui.examples.apps.contacts.EditedEmail
@@ -16,23 +19,11 @@ import dev.kpui.examples.apps.contacts.EditorProblem
 import dev.kpui.examples.apps.contacts.ContactsModel
 import dev.kpui.examples.apps.contacts.PhoneNumber
 
-/** The accent of the phone app: the calm green people know from calling. */
-private val phoneAccent = rgb(0x2E8B57)
-
-/** Near black, the text of the light theme. */
-private val ink = rgb(0x111111)
-
-/** The call button's green, the same in light and dark. */
-private val callGreen = phoneAccent
-
 /**
- * kpui's "Tropfen" (drop): every corner rounded by [radius] except the top-right one, which
- * stays nearly square. Round enough to sit beside the launcher, odd enough to be recognised.
+ * The call button's green, the same in light and dark: the light theme's kpui green, dark
+ * enough for its white handset (6.1:1).
  */
-internal fun Div.drop(fill: Color, radius: Float = 14f) {
-    val r = radius.px
-    rounded(r, 4.px, r, r); bg(fill)
-}
+private val callGreen = KpuiGreen.Light
 
 /** The starred contacts, one row of the contact list. */
 private class Favourites(val contacts: List<Contact>)
@@ -43,16 +34,8 @@ private const val LETTER_SLOT = 17f
 /** The dial pad's keys, row by row. */
 private val padRows = listOf("123", "456", "789", "*0#")
 
-/** The phone app's light and dark theme, starting in [mode]. */
-fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(phoneAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = ink))
-    }.withAppNavigation(),
-    dark = Theme.dark().withAccent(phoneAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F)))
-    }.withAppNavigation(),
-    mode = mode,
-)
+/** The phone app's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun phoneThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, style = { it.withAppNavigation() })
 
 /**
  * The phone app's screen: the dial pad, which works from the start, the recent calls and the
@@ -225,7 +208,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         div {
             row(); px(16.px); pb(8.px)
             textField(contacts.query, placeholder = "Search contacts", style = {
-                includeComposition(); id("contact-search"); flex1(); h(40.px); rounded(14.px, 4.px, 14.px, 14.px); px(14.px)
+                includeComposition(); id("contact-search"); flex1(); h(40.px); drop(14f); px(14.px)
             }) { contacts.query = it }
         }
         val shown = contacts.shown
@@ -466,7 +449,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             div {
                 id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(10.px); px(16.px); pt(4.px); pb(32.px)
                 textField(editor.name, placeholder = "Name", style = {
-                    id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); rounded(14.px, 4.px, 14.px, 14.px)
+                    id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); drop(14f)
                     // A new contact starts at its name; one made from a call already has its number.
                     if (editor.id == null) autoFocus()
                 }) { editor.name = it }
@@ -688,7 +671,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             div {
                 row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px); flexNone()
                 textField(calls.query, placeholder = "Search calls", style = {
-                    includeComposition(); id("call-search"); flex1(); minW(0.px); h(40.px); rounded(14.px, 4.px, 14.px, 14.px); px(14.px)
+                    includeComposition(); id("call-search"); flex1(); minW(0.px); h(40.px); drop(14f); px(14.px)
                 }) { calls.query = it }
                 div {
                     id("calls-missed"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); flexNone(); cursorPointer()
