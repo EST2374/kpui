@@ -1313,7 +1313,7 @@ M6 added for Kotlin/Native: fonts and shaping, a host, a renderer backend and im
     not part of this milestone.
   - **Host.** `BrowserWindow` behind `WindowHost` on a `<canvas>`: frames from
     `requestAnimationFrame`, size from a `ResizeObserver` and `devicePixelRatio`, pointer
-    events (mouse and touch, as Android's taps and drag scrolling), wheel, keys mapped to
+    events (mouse, and touch through I4's common gestures as on Android), wheel, keys mapped to
     kpui's key names, CSS cursors, `prefers-color-scheme` for the system theme. Text input and
     composition go through a hidden `<textarea>` placed at the caret, which also opens the soft
     keyboard on phones. `clipboardText` is synchronous and the browser's clipboard is not:
@@ -1406,9 +1406,11 @@ puts a window on a `<canvas>`; `examples/web` is the gallery as a page
 - **Without WebGPU the page draws on the CPU** with the pipelines' reference into a 2D canvas,
   rather than only saying so: slow, but every browser shows the gallery (`?cpu` forces it).
 - **Input.** Pointer events, the mouse as on the desktop (click counts from time and distance,
-  since pointer events carry none; the back button goes back) and touches as on Android (a tap
-  clicks and moves focus on release, a drag past 8 px scrolls what is under the finger if it
-  can, a fling slows as Android's scroller does). The wheel in pixels, lines or pages. Keys get
+  since pointer events carry none; the back button goes back) and touches as on Android:
+  every finger, by its `pointerId`, goes to I4's `Window.touchDown/Move/Up`, so a tap clicks
+  and moves focus on release, a drag past the slop scrolls what is under the finger if it can
+  and flings on, a finger that stays is a long press (also what selects text, I5), two quick
+  taps are a double tap and two fingers pinch. The wheel in pixels, lines or pages. Keys get
   the desktop's names: letters as the layout types them, so shortcuts follow the letter, and
   digits by their key, so Shift+1 is "1".
 - **Text and input methods** go through a hidden `<textarea>` kept at the caret (inside the
@@ -1906,6 +1908,10 @@ them.
   text field and opens the keyboard, and a fling through the phone app's contacts runs on
   (274 frames, p50 5 ms, p99 14 ms). Not yet: fingers from the native SDL host, and the
   launcher's own long-press timers moving to `onLongPress` (LAUNCHER-ROADMAP.md, H4).
+  The browser host joined later (2026-12-21): `BrowserWindow` used to tell taps from scrolls
+  itself, with one finger only; it now gives every touch pointer to these calls as Android and
+  the SDL host do, and `BrowserWindowTest.touchesMakeTheWindowsGestures` dispatches the
+  pointer events of a long press, a double tap, a two-finger pinch and a fling to a page.
 
 **I5 · Touch text selection.**
 - For every text input and selectable text: a tap places the caret, a long press or a double tap

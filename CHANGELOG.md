@@ -15,6 +15,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-web`: the WebGL 2 renderer draws triangles with depths (3D in a canvas, K16) with a
   depth buffer too, so meshes that cut through each other meet where they cross without
   WebGPU as well; they go into a texture with a depth buffer of its own and onto the frame.
+- `kpui-web`: touches in a page go to the window's common gestures (roadmap I4), as on
+  Android: long press, double tap, two-finger pinch and touch text selection work in the
+  browser too, and a fling decays as on the phone. Before, the page knew only taps and
+  one-finger scrolling.
 - The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
   furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
   or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay
