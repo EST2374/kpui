@@ -1,10 +1,17 @@
 package dev.kpui.examples.android
 
+import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.location.LocationManager
 import android.media.AudioManager
 import android.net.Uri
@@ -14,45 +21,64 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
 import android.telephony.TelephonyManager
+import android.text.format.DateFormat
 import dev.kpui.Kpui
+import dev.kpui.PermissionRequest
+import dev.kpui.android.ActivityResultRequest
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.settings.BrightnessCurve
+import dev.kpui.examples.apps.settings.Change
+import dev.kpui.examples.apps.settings.Grant
+import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneSettings
 import dev.kpui.examples.apps.settings.PhoneState
+import dev.kpui.examples.apps.settings.Quiet
 import dev.kpui.examples.apps.settings.RingerMode
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToInt
 import java.util.TimeZone
 
 /**
- * The settings of APPS-ROADMAP.md (W9): the phone's settings as far as an app may read them,
- * the system's pages a tap away, and the kpui apps' roles and own switches. Every app of this
- * package keeps its settings in a preferences file of its name, which is how this one reaches
- * them.
+ * The settings of APPS-ROADMAP.md (W9): the phone's settings as far as an app may read and
+ * change them (SETTINGS-ROADMAP.md), the system's pages for the rest, and the kpui apps' roles
+ * and own switches. Every app of this package keeps its settings in a preferences file of its
+ * name, which is how this one reaches them.
  */
 class SettingsActivity : Activity() {
     private lateinit var view: KpuiView
+    private val asker by lazy { AndroidAsker(this) { view } }
     private val model by lazy {
-        SettingsModel(AndroidPhoneSettings(this), AndroidAsker(this) { view }, { name -> Kpui.settings(name) })
+        SettingsModel(AndroidPhoneSettings(this, asker), asker, { name -> Kpui.settings(name) })
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { SettingsView(model) }
+        view.keepState("screens", model.stateSaver())
     }
 
     // Each time it comes to the front: the user was in the system's page, or anywhere.
     override fun onResume() {
         super.onResume()
         model.resume()
+    }
+
+    override fun onPause() {
+        model.pause()
+        super.onPause()
     }
 
     // Dark mode switched from the quick settings reaches the activity as a change of its
@@ -73,8 +99,15 @@ class SettingsActivity : Activity() {
  * out when the phone refuses or lacks it (no NFC, no SIM, a maker's own rules); each page is a
  * list of intents from the most fitting (a `Settings.Panel` over the app, Android 10) to the
  * plainest, of which the first that the phone has opens.
+ *
+ * Changes go through the same API where an app may make them (the volumes, the ringer,
+ * Bluetooth through the system's dialog), and through the settings the user granted kpui to
+ * write: `WRITE_SETTINGS` for the system's table, Do not disturb access, and
+ * `WRITE_SECURE_SETTINGS`, which only adb grants, for the secure and global ones. Whether a
+ * grant is there is not asked in advance but found out: a write without it throws, which comes
+ * back as [Change.Needs].
  */
-internal class AndroidPhoneSettings(private val activity: Activity) : PhoneSettings {
+internal class AndroidPhoneSettings(private val activity: Activity, private val asker: PlatformAsker) : PhoneSettings {
     private val context: Context = activity.applicationContext
 
     override suspend fun state(): PhoneState {
@@ -89,6 +122,13 @@ internal class AndroidPhoneSettings(private val activity: Activity) : PhoneSetti
         val battery = quiet { context.getSystemService(BatteryManager::class.java) }
         val storage = quiet { StatFs(Environment.getDataDirectory().path) }
         val locale = Locale.getDefault()
+        // The last battery broadcast, which the system keeps: no receiver stays registered.
+        val charge = quiet { context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
+        val filter = quiet { context.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter }
+        fun level(stream: Int): Int? = quiet {
+            val most = audio?.getStreamMaxVolume(stream) ?: 0
+            if (audio == null || most <= 0) null else (audio.getStreamVolume(stream) * 100f / most).roundToInt()
+        }
         return PhoneState(
             wifi = quiet { context.getSystemService(WifiManager::class.java)?.isWifiEnabled },
             bluetooth = quiet { Settings.Global.getInt(resolver, Settings.Global.BLUETOOTH_ON) != 0 },
@@ -104,10 +144,11 @@ internal class AndroidPhoneSettings(private val activity: Activity) : PhoneSetti
                 if (Build.VERSION.SDK_INT >= 28) manager?.isLocationEnabled
                 else @Suppress("DEPRECATION") (Settings.Secure.getInt(resolver, Settings.Secure.LOCATION_MODE) != Settings.Secure.LOCATION_MODE_OFF)
             },
-            volume = quiet {
-                val most = audio?.getStreamMaxVolume(AudioManager.STREAM_RING) ?: 0
-                if (audio == null || most <= 0) null else audio.getStreamVolume(AudioManager.STREAM_RING) * 100 / most
-            },
+            volume = level(AudioManager.STREAM_RING),
+            notificationVolume = level(AudioManager.STREAM_NOTIFICATION),
+            mediaVolume = level(AudioManager.STREAM_MUSIC),
+            alarmVolume = level(AudioManager.STREAM_ALARM),
+            callVolume = level(AudioManager.STREAM_VOICE_CALL),
             ringer = quiet {
                 when (audio?.ringerMode) {
                     AudioManager.RINGER_MODE_NORMAL -> RingerMode.Sound
@@ -116,16 +157,24 @@ internal class AndroidPhoneSettings(private val activity: Activity) : PhoneSetti
                     else -> null
                 }
             },
-            doNotDisturb = quiet {
-                when (context.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter) {
-                    null, NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> null
-                    NotificationManager.INTERRUPTION_FILTER_ALL -> false
-                    else -> true
-                }
+            doNotDisturb = when (filter) {
+                null, NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> null
+                NotificationManager.INTERRUPTION_FILTER_ALL -> false
+                else -> true
+            },
+            quiet = when (filter) {
+                NotificationManager.INTERRUPTION_FILTER_ALL -> Quiet.Off
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY -> Quiet.Priority
+                NotificationManager.INTERRUPTION_FILTER_ALARMS -> Quiet.Alarms
+                NotificationManager.INTERRUPTION_FILTER_NONE -> Quiet.Nothing
+                else -> null
             },
             adaptiveBrightness = quiet {
                 Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
             },
+            brightness = quiet { BrightnessCurve.toSlider(Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS)) },
+            screenTimeout = quiet { Settings.System.getLong(resolver, Settings.System.SCREEN_OFF_TIMEOUT) },
+            autoRotate = quiet { Settings.System.getInt(resolver, Settings.System.ACCELEROMETER_ROTATION) != 0 },
             darkMode = when (night) {
                 Configuration.UI_MODE_NIGHT_YES -> true
                 Configuration.UI_MODE_NIGHT_NO -> false
@@ -134,13 +183,204 @@ internal class AndroidPhoneSettings(private val activity: Activity) : PhoneSetti
             battery = quiet { battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } },
             charging = quiet { battery?.isCharging },
             powerSaving = quiet { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode },
+            batteryTemperature = charge?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE },
+            batteryVoltage = charge?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 },
+            batteryHealth = when (charge?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)) {
+                BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+                BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheating"
+                BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
+                BatteryManager.BATTERY_HEALTH_DEAD -> "Worn out"
+                BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over voltage"
+                BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Failing"
+                else -> null
+            },
+            batteryCycles = if (Build.VERSION.SDK_INT >= 34) charge?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 } else null,
             storageFree = storage?.let { quiet { it.availableBytes } },
             storageTotal = storage?.let { quiet { it.totalBytes } },
             language = locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }.ifEmpty { null },
             timeZone = TimeZone.getDefault().id,
+            autoTime = quiet { Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME) != 0 },
+            autoTimeZone = quiet { Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME_ZONE) != 0 },
+            clock24 = quiet { DateFormat.is24HourFormat(context) },
             device = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifEmpty { null },
             system = "Android ${Build.VERSION.RELEASE}",
+            skin = oneUi(),
+            securityPatch = Build.VERSION.SECURITY_PATCH.ifEmpty { null },
+            build = Build.DISPLAY.ifEmpty { null },
         )
+    }
+
+    // Samsung names its layer in a system property (90000 is One UI 9.0), which an app reads
+    // through getprop: the property class itself is not public.
+    private fun oneUi(): String? = quiet {
+        val process = ProcessBuilder("getprop", "ro.build.version.oneui").start()
+        val number = process.inputStream.bufferedReader().use { it.readText() }.trim().toIntOrNull()
+        process.waitFor()
+        number?.takeIf { it > 0 }?.let { "One UI ${it / 10000}.${it % 10000 / 100}" }
+    }
+
+    override fun grants(): Set<Grant> = buildSet {
+        if (quiet { Settings.System.canWrite(context) } == true) add(Grant.WriteSettings)
+        if (quiet { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted } == true) add(Grant.DoNotDisturb)
+        if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) add(Grant.SecureSettings)
+    }
+
+    override fun supports(knob: Knob): Boolean = when (knob) {
+        Knob.BluetoothOn -> bluetooth() != null
+        else -> true
+    }
+
+    private fun bluetooth(): BluetoothAdapter? = quiet { context.getSystemService(BluetoothManager::class.java)?.adapter }
+
+    override suspend fun change(knob: Knob, value: Int): Change {
+        val resolver = context.contentResolver
+        val on = value != 0
+        return try {
+            when (knob) {
+                Knob.BluetoothOn -> bluetooth(on)
+                Knob.RingVolume -> volume(AudioManager.STREAM_RING, value)
+                Knob.NotificationVolume -> volume(AudioManager.STREAM_NOTIFICATION, value)
+                Knob.MediaVolume -> volume(AudioManager.STREAM_MUSIC, value)
+                Knob.AlarmVolume -> volume(AudioManager.STREAM_ALARM, value)
+                Knob.CallVolume -> volume(AudioManager.STREAM_VOICE_CALL, value)
+                Knob.Ringer -> {
+                    val audio = context.getSystemService(AudioManager::class.java) ?: return Change.Failed
+                    val mode = when (RingerMode.entries.getOrNull(value)) {
+                        RingerMode.Sound -> AudioManager.RINGER_MODE_NORMAL
+                        RingerMode.Vibrate -> AudioManager.RINGER_MODE_VIBRATE
+                        RingerMode.Silent -> AudioManager.RINGER_MODE_SILENT
+                        null -> return Change.Failed
+                    }
+                    // Silent is a kind of Do not disturb, which wants its access.
+                    if (mode == AudioManager.RINGER_MODE_SILENT && Grant.DoNotDisturb !in grants()) return Change.Needs(Grant.DoNotDisturb)
+                    audio.ringerMode = mode
+                    Change.Done
+                }
+                Knob.DoNotDisturb -> {
+                    val notifications = context.getSystemService(NotificationManager::class.java) ?: return Change.Failed
+                    if (!notifications.isNotificationPolicyAccessGranted) return Change.Needs(Grant.DoNotDisturb)
+                    notifications.setInterruptionFilter(
+                        when (Quiet.entries.getOrNull(value)) {
+                            Quiet.Off -> NotificationManager.INTERRUPTION_FILTER_ALL
+                            Quiet.Priority -> NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                            Quiet.Alarms -> NotificationManager.INTERRUPTION_FILTER_ALARMS
+                            Quiet.Nothing -> NotificationManager.INTERRUPTION_FILTER_NONE
+                            null -> return Change.Failed
+                        },
+                    )
+                    Change.Done
+                }
+                Knob.Brightness -> system { Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, BrightnessCurve.toSetting(value)) }
+                Knob.AdaptiveBrightness -> system {
+                    Settings.System.putInt(
+                        resolver,
+                        Settings.System.SCREEN_BRIGHTNESS_MODE,
+                        if (on) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+                    )
+                }
+                Knob.ScreenTimeout -> system {
+                    val millis = dev.kpui.examples.apps.settings.screenTimeouts.getOrNull(value) ?: return Change.Failed
+                    Settings.System.putInt(resolver, Settings.System.SCREEN_OFF_TIMEOUT, millis.toInt())
+                }
+                Knob.AutoRotate -> system { Settings.System.putInt(resolver, Settings.System.ACCELEROMETER_ROTATION, if (on) 1 else 0) }
+                Knob.Clock24 -> system { Settings.System.putString(resolver, Settings.System.TIME_12_24, if (on) "24" else "12") }
+                // The secure and global tables: only with the grant adb gives, else a
+                // SecurityException below. Writing the location mode makes the system turn
+                // location on or off, as its own switch does.
+                Knob.LocationOn -> secure {
+                    @Suppress("DEPRECATION")
+                    Settings.Secure.putInt(
+                        resolver,
+                        Settings.Secure.LOCATION_MODE,
+                        if (on) Settings.Secure.LOCATION_MODE_HIGH_ACCURACY else Settings.Secure.LOCATION_MODE_OFF,
+                    )
+                }
+                Knob.PowerSaving -> secure { Settings.Global.putInt(resolver, LOW_POWER, if (on) 1 else 0) }
+                Knob.AutoTime -> secure { Settings.Global.putInt(resolver, Settings.Global.AUTO_TIME, if (on) 1 else 0) }
+                Knob.AutoTimeZone -> secure { Settings.Global.putInt(resolver, Settings.Global.AUTO_TIME_ZONE, if (on) 1 else 0) }
+            }
+        } catch (e: SecurityException) {
+            when {
+                knob.needs != null -> Change.Needs(knob.needs!!)
+                // A volume that Do not disturb holds at zero.
+                else -> Change.Needs(Grant.DoNotDisturb)
+            }
+        } catch (e: Exception) {
+            Change.Failed
+        }
+    }
+
+    private suspend fun bluetooth(on: Boolean): Change {
+        // An app may not turn Bluetooth off since Android 13; the system's page can.
+        if (!on) return if (open(PhoneSetting.Bluetooth)) Change.Opened else Change.Failed
+        if (Build.VERSION.SDK_INT >= 31) {
+            val answer = asker.ask(PermissionRequest(listOf(Manifest.permission.BLUETOOTH_CONNECT)))
+            if (!answer.allGranted) return if (open(PhoneSetting.Bluetooth)) Change.Opened else Change.Failed
+        }
+        // The system's small dialog over the app; the state arrives through watch.
+        @Suppress("MissingPermission")
+        asker.ask(ActivityResultRequest(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)))
+        return Change.Asked
+    }
+
+    private fun volume(stream: Int, value: Int): Change {
+        val audio = context.getSystemService(AudioManager::class.java) ?: return Change.Failed
+        val most = audio.getStreamMaxVolume(stream)
+        if (most <= 0) return Change.Failed
+        audio.setStreamVolume(stream, (value.coerceIn(0, 100) * most / 100f).roundToInt(), 0)
+        return Change.Done
+    }
+
+    private inline fun system(write: () -> Boolean): Change =
+        if (!Settings.System.canWrite(context)) Change.Needs(Grant.WriteSettings) else if (write()) Change.Done else Change.Failed
+
+    private inline fun secure(write: () -> Boolean): Change = if (write()) Change.Done else Change.Failed
+
+    override fun unlock(grant: Grant): Boolean {
+        val intent = when (grant) {
+            Grant.WriteSettings -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
+            Grant.DoNotDisturb -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            Grant.SecureSettings -> return false
+        }
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        }
+    }
+
+    override fun watch(changed: () -> Unit): () -> Unit {
+        val handler = Handler(Looper.getMainLooper())
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) = changed()
+        }
+        val resolver = context.contentResolver
+        for (table in listOf(Settings.System.CONTENT_URI, Settings.Global.CONTENT_URI, Settings.Secure.CONTENT_URI)) {
+            quiet { resolver.registerContentObserver(table, true, observer) }
+        }
+        // What is not kept in a settings table, or changes without writing one.
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = changed()
+        }
+        val actions = IntentFilter().apply {
+            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction(VOLUME_CHANGED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+            addAction(LocationManager.MODE_CHANGED_ACTION)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
+        }
+        // The system sends all of these; exported so that each arrives on every version.
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, actions, Context.RECEIVER_EXPORTED)
+        else context.registerReceiver(receiver, actions)
+        return {
+            quiet { resolver.unregisterContentObserver(observer) }
+            quiet { context.unregisterReceiver(receiver) }
+        }
     }
 
     override fun open(setting: PhoneSetting): Boolean {
@@ -214,3 +454,9 @@ internal class AndroidPhoneSettings(private val activity: Activity) : PhoneSetti
 }
 
 private const val PANELS = "android.settings.panel."
+
+// Power saving's switch in the global table (`Settings.Global.LOW_POWER_MODE`, not public).
+private const val LOW_POWER = "low_power"
+
+// Sent by the audio service on every change of a volume; not public, but sent on every phone.
+private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"

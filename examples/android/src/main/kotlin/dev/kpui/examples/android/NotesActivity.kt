@@ -18,6 +18,9 @@ import dev.kpui.android.ActivityResultRequest
 import dev.kpui.android.ContentImage
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.backend.Backend
+import dev.kpui.backend.DeviceInfo
+import dev.kpui.backend.FileSyncStore
 import dev.kpui.examples.apps.notes.DocumentTree
 import dev.kpui.examples.apps.notes.DocumentTreeFolder
 import dev.kpui.examples.apps.notes.ExportFolderMemory
@@ -26,6 +29,7 @@ import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NotesFolder
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
+import dev.kpui.examples.apps.notes.NotesSync
 import dev.kpui.examples.apps.notes.NotesView
 import java.io.File
 import java.io.FileNotFoundException
@@ -125,9 +129,15 @@ class NotesActivity : Activity() {
         )
     }
 
+    // The notes on the user's kpui-backend, once an account is signed in from the menu (B4).
+    private val sync by lazy {
+        val backend = Backend(Kpui.settings("kpui-backend"), DeviceInfo(Build.MODEL.take(64).ifBlank { "Android" }, "android"))
+        NotesSync(model, backend, FileSyncStore(File(filesDir, "notes-sync.json")))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        view = setKpuiContent { NotesView(model) }
+        view = setKpuiContent { NotesView(model, sync = sync) }
         // The screens come back after Android dropped the activity in the background.
         view.keepState("screens", model.stateSaver())
         model.start()
@@ -153,6 +163,7 @@ class NotesActivity : Activity() {
     }
 
     override fun onDestroy() {
+        sync.release()
         model.release()
         super.onDestroy()
     }

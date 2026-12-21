@@ -1161,6 +1161,16 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         model.edit(2, 3)
     }
+    // The keys: a press in the grid, then Ctrl+End, which scrolls both ways to the last cell.
+    database("database-keys-phone", 390, 800, ThemeMode.Light) { _, window ->
+        window.click("table-notes")
+        window.advance(0)
+        window.click("rows")
+        window.advance(0)
+        window.window.keyDown(Keys.End, Modifiers(control = true))
+        window.advance(0)
+        window.window.keyDown(Keys.Up)
+    }
 
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
     fun files(name: String, width: Int, height: Int, mode: ThemeMode, step: (dev.kpui.examples.apps.files.FilesModel) -> Unit = {}) {
@@ -1248,9 +1258,19 @@ private fun appShots(shot: Shot) {
     }
 
     // The settings (W9): a made-up phone with the kpui launcher as its home screen, the list
-    // from its top and from its end, and a search.
-    fun settings(name: String, mode: ThemeMode, height: Int = 800, query: String = "", dark: Boolean = false, end: Boolean = false) {
-        val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings()
+    // from its top and from its end, a search, and pages of kpui's own (SETTINGS-ROADMAP.md):
+    // one that changes the phone, one waiting for a grant, one of facts and what a computer unlocks.
+    fun settings(
+        name: String,
+        mode: ThemeMode,
+        height: Int = 800,
+        query: String = "",
+        dark: Boolean = false,
+        end: Boolean = false,
+        granted: Set<dev.kpui.examples.apps.settings.Grant> = emptySet(),
+        screen: dev.kpui.examples.apps.settings.SettingsScreen? = null,
+    ) {
+        val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings(granted = granted.toMutableSet())
         if (dark) phone.now = phone.now.copy(darkMode = true, bluetooth = true, doNotDisturb = true, charging = false, battery = 37, powerSaving = true)
         val asker = object : dev.kpui.examples.apps.PlatformAsker {
             @Suppress("UNCHECKED_CAST")
@@ -1263,6 +1283,10 @@ private fun appShots(shot: Shot) {
             model.resume()
             model.query = query
             if (end) model.set(model.switches.first(), true)
+            if (screen != null) {
+                model.nav.push(screen)
+                window.advance(1000)
+            }
             window.advance(0)
             window.renderFrame()
             if (end) {
@@ -1275,6 +1299,15 @@ private fun appShots(shot: Shot) {
     settings("settings-dark", ThemeMode.Dark, dark = true)
     settings("settings-apps", ThemeMode.Light, end = true)
     settings("settings-search-dark", ThemeMode.Dark, query = "de", dark = true)
+    settings("settings-volume", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Volume))
+    settings("settings-brightness-locked", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Brightness))
+    settings(
+        "settings-brightness-dark", ThemeMode.Dark, dark = true,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.WriteSettings),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Brightness),
+    )
+    settings("settings-battery", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Battery))
+    settings("settings-unlock-dark", ThemeMode.Dark, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.SecureSettings))
 
     // The PDF reader (W7): a made-up handbook whose pages the desktop draws itself; a page, a
     // search with its marks, all pages small, and a locked document.
@@ -1283,7 +1316,7 @@ private fun appShots(shot: Shot) {
         val source = dev.kpui.examples.apps.pdf.PdfSource {
             if (locked) dev.kpui.examples.apps.pdf.PdfOpening.Locked else dev.kpui.examples.apps.pdf.PdfOpening.Opened(sample)
         }
-        val model = dev.kpui.examples.apps.pdf.PdfModel(source)
+        val model = dev.kpui.examples.apps.pdf.PdfModel(source, openAddress = {})
         shot(name, width, 800, mode, { dev.kpui.examples.apps.pdf.PdfView(model, dev.kpui.examples.apps.pdf.pdfThemes(it)) }) { window ->
             model.start()
             window.advance(0)
@@ -1311,6 +1344,13 @@ private fun appShots(shot: Shot) {
     }
     pdf("pdf-landscape", ThemeMode.Light, width = 800) { model, _ -> model.show(dev.kpui.examples.apps.pdf.SamplePdf.LANDSCAPE) }
     pdf("pdf-locked-dark", ThemeMode.Dark, locked = true)
+    // The first page's links, and the question a link out of the document asks first.
+    pdf("pdf-link", ThemeMode.Light) { model, window ->
+        val site = model.document!!.let { it as dev.kpui.examples.apps.pdf.SamplePdf }.pageLinks(0)
+            .filterIsInstance<dev.kpui.examples.apps.pdf.PdfLink.ToAddress>().single()
+        model.follow(site)
+        window.advance(400)
+    }
 
     // The maps app on the island that is not there (SampleMapTiles.kt): the town, a search's
     // results, the place chosen from them with its card, the phone's place, the settings, and
@@ -1325,6 +1365,8 @@ private fun appShots(shot: Shot) {
             }
 
             override fun open(link: String) = true
+
+            override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
         }
         val user = object : dev.kpui.examples.apps.PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback

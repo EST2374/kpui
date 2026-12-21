@@ -61,6 +61,19 @@ class Text(content: String) : Element(), Styled {
     /** Sets what a screen reader reads this text as, e.g. [Role.Heading]. */
     fun role(role: Role): Text = apply { semanticRole = role }
 
+    /**
+     * A text has no id of its own: it takes no input, and lookups find it by what it says
+     * (`shows("...")`, `clickText("...")`). This is here so that `id(...)` in a text's block is
+     * an error that says so, instead of naming the element around it when that one is in reach
+     * (FEEDBACK.md, apps 113). Give the id to a `div` around the text.
+     */
+    @Deprecated(
+        "A text has no id: find it by what it says (shows, clickText), or put it in div { id(...) }.",
+        level = DeprecationLevel.ERROR,
+    )
+    @Suppress("UNUSED_PARAMETER")
+    fun id(key: Any): Text = this
+
     /** Adds [text] to the end of what this text says, in the text's own look. For building a text. */
     fun append(text: String): Text = apply { content += text }
 
@@ -905,7 +918,15 @@ class UniformList(
         // The viewport height is only known after layout, so the previous frame's value decides
         // which rows to build; the first frame assumes the list could fill the window.
         val viewport = (state.slots[VIEWPORT] as? Float) ?: cx.height
-        val firstVisible = floor(state.scrollY / itemHeight).toInt()
+        // A list that sticks to its end and was there (a new one counts) is moved to the end
+        // while it is painted, after the rows were chosen: choose the rows down there now, or
+        // they come a frame late, after a blank one (FEEDBACK.md, apps 115).
+        val keptAtEnd = sticksToBottom && !state.restoring && state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        val firstVisible = if (keptAtEnd) {
+            max(0, count - ceil(viewport / itemHeight).toInt())
+        } else {
+            floor(state.scrollY / itemHeight).toInt()
+        }
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
         val to = (firstVisible + ceil(viewport / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from == builtFrom && to == builtTo && children.isNotEmpty()) return

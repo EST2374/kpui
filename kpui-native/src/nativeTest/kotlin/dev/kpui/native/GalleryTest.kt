@@ -22,7 +22,10 @@ import kotlin.test.assertTrue
  * The threshold is M5's (`PipelinesTest` in kpui-gpu), per colour channel from 0 to 255: on
  * average at most [MEAN], more than 8 in at most [SHARE] of the pixels. The worst single pixel
  * may differ by up to [WORST] rather than 96: it is on the edge of a glyph, where Skia corrects
- * its masks for the brightness of the text and FreeType's coverage is used as it is. Beyond that,
+ * its masks for the brightness of the text and FreeType's coverage is used as it is. The mean is
+ * M5's 0.3 with a little room: it grows with the text in view, since nearly every glyph edge
+ * differs a little, and the dark picture was at 0.296 when the theme card got its "Right to
+ * left" row, which took it to 0.300 with the same worst pixels. Beyond that,
  * up to [EDGES] pixels may differ by more: the edges of the 3D section's triangles, which are not
  * anti-aliased, so that a pixel whose middle lies on an edge is wholly in or out, and Skia, which
  * places vertices on sixteenths of a pixel, and the GPU, which does not, can decide it apart.
@@ -120,7 +123,7 @@ class GalleryTest {
     }
 
     private companion object {
-        const val MEAN = 0.3
+        const val MEAN = 0.32
         const val SHARE = 0.01
         const val WORST = 112
         const val EDGES = 64

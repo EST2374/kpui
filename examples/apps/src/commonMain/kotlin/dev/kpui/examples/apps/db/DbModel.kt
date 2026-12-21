@@ -237,6 +237,22 @@ class DbModel(
         editError = null
     }
 
+    /**
+     * Moves the cell looked at by [rows] rows as the grid shows them, and by [columns] columns,
+     * kept within the result; with none looked at, the first cell is. An edit under way is given
+     * up. Gives the cell's place in the grid (its position, then its column), or null where the
+     * result has no cells.
+     */
+    fun moveCell(rows: Int, columns: Int): Pair<Int, Int>? {
+        val result = result ?: return null
+        if (result.rows.isEmpty() || result.columns.isEmpty()) return null
+        val now = cell
+        val position = if (now == null) 0 else (positionOf(now.first).toLong() + rows).coerceIn(0L, result.rows.size - 1L).toInt()
+        val column = if (now == null) 0 else (now.second.toLong() + columns).coerceIn(0L, result.columns.size - 1L).toInt()
+        select(rowAt(position) to column)
+        return position to column
+    }
+
     /** The row of [result] shown at [position] of the grid, which a sort moves. */
     fun rowAt(position: Int): Int = order?.get(position) ?: position
 

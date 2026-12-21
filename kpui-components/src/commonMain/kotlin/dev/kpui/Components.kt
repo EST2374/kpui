@@ -12,6 +12,7 @@ object Icons {
     const val ChevronLeft = "m15 18-6-6 6-6"
     const val ChevronRight = "m9 18 6-6-6-6"
     const val ChevronDown = "m6 9 6 6 6-6"
+    const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8"
 }
 
 /** A stronger shade of a colour for hover and pressed states: darker on light themes, lighter on dark ones. */
@@ -758,7 +759,7 @@ private fun TextInput.touchSelectionLook(current: Theme, selector: String) {
  * `selectabletext.magnifier`, and the toolbar's of [textField].
  *
  * ```
- * selectableText("Order 4711 ships today") { textSm() }
+ * selectableText("Order 4711 ships today") { semibold() }
  * ```
  */
 fun selectableText(text: String, style: TextInput.() -> Unit = {}): TextInput = themedSelectableText(text, style)

@@ -1,9 +1,21 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.examples.apps.files.formatSize
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** How the phone announces a call. */
-enum class RingerMode { Sound, Vibrate, Silent }
+enum class RingerMode(val title: String) { Sound("Ring"), Vibrate("Vibrate"), Silent("Silent") }
+
+/** What Do not disturb lets through: everything when it is off. */
+enum class Quiet(val title: String) {
+    Off("Off"),
+    Priority("Priority only"),
+    Alarms("Alarms only"),
+    Nothing("Total silence"),
+}
 
 /**
  * What the phone says about itself, as far as the platform lets an app read it. `null` is
@@ -18,15 +30,35 @@ data class PhoneState(
     val location: Boolean? = null,
     /** The ring volume, 0 to 100. */
     val volume: Int? = null,
+    /** The other volumes, 0 to 100 like [volume]. */
+    val notificationVolume: Int? = null,
+    val mediaVolume: Int? = null,
+    val alarmVolume: Int? = null,
+    val callVolume: Int? = null,
     val ringer: RingerMode? = null,
     val doNotDisturb: Boolean? = null,
+    /** What Do not disturb lets through; [doNotDisturb] is whether it is anything but [Quiet.Off]. */
+    val quiet: Quiet? = null,
     /** Whether the screen sets its brightness by the light around it. */
     val adaptiveBrightness: Boolean? = null,
+    /** The brightness as the system's slider shows it, 0 to 100 ([BrightnessCurve]). */
+    val brightness: Int? = null,
+    /** How long the screen stays on untouched, in milliseconds. */
+    val screenTimeout: Long? = null,
+    val autoRotate: Boolean? = null,
     val darkMode: Boolean? = null,
     /** The battery's charge, 0 to 100. */
     val battery: Int? = null,
     val charging: Boolean? = null,
     val powerSaving: Boolean? = null,
+    /** The battery's temperature in tenths of a degree Celsius, as Android gives it. */
+    val batteryTemperature: Int? = null,
+    /** The battery's voltage in millivolts. */
+    val batteryVoltage: Int? = null,
+    /** The battery's health in a word or two: "Good", "Overheating". */
+    val batteryHealth: String? = null,
+    /** How many times the battery went through a full charge (Android 14). */
+    val batteryCycles: Int? = null,
     /** Bytes free and in all on the phone's own storage. */
     val storageFree: Long? = null,
     val storageTotal: Long? = null,
@@ -34,10 +66,19 @@ data class PhoneState(
     val language: String? = null,
     /** The time zone's name: "Europe/Vienna". */
     val timeZone: String? = null,
+    val autoTime: Boolean? = null,
+    val autoTimeZone: Boolean? = null,
+    val clock24: Boolean? = null,
     /** Maker and model: "samsung SM-S921B". */
     val device: String? = null,
     /** The system's version: "Android 16". */
     val system: String? = null,
+    /** The maker's own layer over it: "One UI 9.0". */
+    val skin: String? = null,
+    /** The date of the last security patch: "2026-11-01". */
+    val securityPatch: String? = null,
+    /** The build's name: "S928BXXS6EZK1". */
+    val build: String? = null,
 )
 
 /** The headings the settings stand under. */
@@ -49,8 +90,9 @@ enum class SettingsGroup(val title: String) {
 }
 
 /**
- * The system's settings people change most, each a page (or a panel) of the system that a tap
- * opens. [words] are what else people call it, for the search.
+ * The system's settings people change most, each a row of the list and, where kpui can show
+ * more of it, a page of its own ([knobs], [PhoneState.facts]). [words] are what else people
+ * call it, for the search.
  */
 enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: String) {
     Wifi("Wi-Fi", SettingsGroup.Connections, "wlan wifi internet network"),
@@ -59,27 +101,135 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     AirplaneMode("Airplane mode", SettingsGroup.Connections, "flight offline"),
     Nfc("NFC", SettingsGroup.Connections, "contactless pay"),
     Location("Location", SettingsGroup.Connections, "gps position"),
-    Volume("Volume", SettingsGroup.SoundAndDisplay, "loud quiet ring media"),
-    Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute"),
+    Volume("Volume", SettingsGroup.SoundAndDisplay, "loud quiet ring media alarm"),
+    Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate"),
     DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence"),
-    Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive"),
+    Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive timeout rotate"),
     DarkMode("Dark mode", SettingsGroup.SoundAndDisplay, "theme night display"),
     Battery("Battery", SettingsGroup.Phone, "power saving charge"),
     Storage("Storage", SettingsGroup.Phone, "space memory"),
     Language("Language", SettingsGroup.Phone, "locale region"),
-    DateAndTime("Date and time", SettingsGroup.Phone, "clock zone"),
-    About("About phone", SettingsGroup.Phone, "version model update"),
+    DateAndTime("Date and time", SettingsGroup.Phone, "clock zone 24"),
+    About("About phone", SettingsGroup.Phone, "version model update patch build"),
     DefaultApps("Default apps", SettingsGroup.Apps, "browser home launcher sms phone role"),
     Notifications("Notifications", SettingsGroup.Apps, "alerts kpui"),
     Permissions("Permissions", SettingsGroup.Apps, "access allow kpui"),
     AllApps("All apps", SettingsGroup.Apps, "installed uninstall"),
     Everything("All settings", SettingsGroup.Apps, "system android"),
+    ;
+
+    /** What can be changed on this setting's page, in the order shown. */
+    val knobs: List<Knob> get() = Knob.entries.filter { it.page == this }
+
+    /** The knob a switch in this setting's row changes, where the row has one. */
+    val main: Knob? get() = when (this) {
+        Bluetooth -> Knob.BluetoothOn
+        Location -> Knob.LocationOn
+        DoNotDisturb -> Knob.DoNotDisturb
+        else -> null
+    }
 }
 
 /**
- * The phone's settings as an app meets them: it may read some of them and may change none, so
- * [open] shows the system's own page for one. Android's is in `examples/android`
- * (`AndroidPhoneSettings`); the desktop and the tests use [SamplePhoneSettings].
+ * What an ordinary app is not allowed but may be granted once (SETTINGS-ROADMAP.md, tiers B1 and
+ * B2). [why] is what kpui Settings says before it asks.
+ */
+enum class Grant(val title: String, val why: String) {
+    WriteSettings(
+        "Modify system settings",
+        "Lets kpui Settings change the brightness, the screen timeout, auto-rotate and the 24-hour clock. " +
+            "Android grants it on a page of its own; switch it on there for kpui and come back.",
+    ),
+    DoNotDisturb(
+        "Do not disturb access",
+        "Lets kpui Settings turn Do not disturb on and off and put the phone on silent. " +
+            "Android grants it on a page of its own; switch it on there for kpui and come back.",
+    ),
+    SecureSettings(
+        "Unlock from a computer",
+        "Lets kpui Settings switch location, power saving and the automatic time. Android grants this only " +
+            "through a computer with adb, once; it stays until kpui is uninstalled. Connect the phone with " +
+            "USB debugging on and run:",
+    ),
+}
+
+/** The kind of control a [Knob] is shown as. */
+enum class KnobKind { Switch, Level, Choice }
+
+/** The screen timeouts offered, in milliseconds: what the system's own list offers. */
+val screenTimeouts: List<Long> = listOf(15_000L, 30_000L, 60_000L, 120_000L, 300_000L, 600_000L)
+
+private fun timeoutTitle(millis: Long): String =
+    if (millis < 60_000L) "${millis / 1000} seconds" else if (millis == 60_000L) "1 minute" else "${millis / 60_000} minutes"
+
+/**
+ * One thing on a setting's [page] that kpui can change itself. Its value is a number: a switch
+ * is 0 or 1, a level 0 to 100, a choice the index into [choices]. [needs] is what Android wants
+ * an app to be granted first, `null` for what any app may do.
+ */
+enum class Knob(
+    val page: PhoneSetting,
+    val title: String,
+    val kind: KnobKind,
+    val needs: Grant? = null,
+    val choices: List<String> = emptyList(),
+) {
+    BluetoothOn(PhoneSetting.Bluetooth, "Bluetooth", KnobKind.Switch),
+    LocationOn(PhoneSetting.Location, "Use location", KnobKind.Switch, Grant.SecureSettings),
+    RingVolume(PhoneSetting.Volume, "Ring", KnobKind.Level),
+    NotificationVolume(PhoneSetting.Volume, "Notifications", KnobKind.Level),
+    MediaVolume(PhoneSetting.Volume, "Media", KnobKind.Level),
+    AlarmVolume(PhoneSetting.Volume, "Alarms", KnobKind.Level),
+    CallVolume(PhoneSetting.Volume, "Calls", KnobKind.Level),
+    // Ring and vibrate need nothing; silent turns on a kind of Do not disturb and so needs its
+    // access, which the platform answers with Change.Needs.
+    Ringer(PhoneSetting.Sound, "When a call comes", KnobKind.Choice, choices = RingerMode.entries.map { it.title }),
+    DoNotDisturb(PhoneSetting.DoNotDisturb, "Do not disturb", KnobKind.Choice, Grant.DoNotDisturb, Quiet.entries.map { it.title }),
+    Brightness(PhoneSetting.Brightness, "Brightness", KnobKind.Level, Grant.WriteSettings),
+    AdaptiveBrightness(PhoneSetting.Brightness, "Adaptive brightness", KnobKind.Switch, Grant.WriteSettings),
+    ScreenTimeout(PhoneSetting.Brightness, "Screen timeout", KnobKind.Choice, Grant.WriteSettings, screenTimeouts.map(::timeoutTitle)),
+    AutoRotate(PhoneSetting.Brightness, "Auto-rotate", KnobKind.Switch, Grant.WriteSettings),
+    PowerSaving(PhoneSetting.Battery, "Power saving", KnobKind.Switch, Grant.SecureSettings),
+    AutoTime(PhoneSetting.DateAndTime, "Set time automatically", KnobKind.Switch, Grant.SecureSettings),
+    AutoTimeZone(PhoneSetting.DateAndTime, "Set time zone automatically", KnobKind.Switch, Grant.SecureSettings),
+    Clock24(PhoneSetting.DateAndTime, "24-hour clock", KnobKind.Switch, Grant.WriteSettings),
+}
+
+/** How kpui can change a [Knob] now, as [SettingsModel.control] tells the view. */
+sealed interface Control {
+    /** Right here. */
+    data object Here : Control
+
+    /** Here, once [grant] is given. */
+    data class After(val grant: Grant) : Control
+
+    /** Only in the system's own page. */
+    data object Elsewhere : Control
+}
+
+/** What became of a change the platform was asked for. */
+sealed interface Change {
+    /** It is changed. */
+    data object Done : Change
+
+    /** The system shows a dialog about it over the app (Bluetooth's "turn on?"). */
+    data object Asked : Change
+
+    /** It could not be done here, so the system's page for it opened. */
+    data object Opened : Change
+
+    /** It needs [grant] first (silent needs Do not disturb access). */
+    data class Needs(val grant: Grant) : Change
+
+    /** The system refused it. */
+    data object Failed : Change
+}
+
+/**
+ * The phone's settings as an app meets them: it may read most of them, change some, others
+ * only after a [Grant], and opens the system's page for the rest. Android's is in
+ * `examples/android` (`AndroidPhoneSettings`); the desktop and the tests use
+ * [SamplePhoneSettings].
  */
 interface PhoneSettings {
     /** What can be read now. Called each time the app comes to the front. */
@@ -87,6 +237,56 @@ interface PhoneSettings {
 
     /** Shows the system's page for [setting]; `false` when this phone has none. */
     fun open(setting: PhoneSetting): Boolean
+
+    /** What has been granted so far. */
+    fun grants(): Set<Grant> = emptySet()
+
+    /** Whether this phone lets [knob] be changed at all, with whatever grant it [Knob.needs]. */
+    fun supports(knob: Knob): Boolean = false
+
+    /** Sets [knob] to [value] (0 or 1, 0 to 100, an index; see [Knob]). */
+    suspend fun change(knob: Knob, value: Int): Change = Change.Failed
+
+    /**
+     * Shows the system's page that gives [grant]; `false` where there is none, as for
+     * [Grant.SecureSettings], which only a computer gives.
+     */
+    fun unlock(grant: Grant): Boolean = false
+
+    /**
+     * Calls [changed] whenever a setting changes elsewhere (the quick settings, the volume
+     * keys) while the app is shown, until the returned function is called.
+     */
+    fun watch(changed: () -> Unit): () -> Unit = {}
+}
+
+/**
+ * Converts between a brightness setting (Android's 1 to 255) and the place of the system's
+ * slider (0 to 100). The slider is not linear: half way is far less than half the light, the
+ * way the eye sees it. This is AOSP's curve (`BrightnessUtils`, a hybrid log-gamma); a maker may
+ * use another one, which SE0 of SETTINGS-ROADMAP.md measures.
+ */
+object BrightnessCurve {
+    private const val R = 0.5
+    private const val A = 0.17883277
+    private const val B = 0.28466892
+    private const val C = 0.55991073
+    private const val MIN = 1.0
+    private const val MAX = 255.0
+
+    /** The slider's place, 0 to 100, for [setting]. */
+    fun toSlider(setting: Int): Int {
+        val normal = ((setting - MIN) / (MAX - MIN)).coerceIn(0.0, 1.0) * 12
+        val gamma = if (normal <= 1) sqrt(normal) * R else A * ln(normal - B) + C
+        return (gamma * 100).roundToInt().coerceIn(0, 100)
+    }
+
+    /** The setting for the slider's place [slider], 0 to 100. */
+    fun toSetting(slider: Int): Int {
+        val gamma = slider.coerceIn(0, 100) / 100.0
+        val linear = if (gamma <= R) (gamma / R) * (gamma / R) else exp((gamma - C) / A) + B
+        return (MIN + (MAX - MIN) * (linear / 12)).roundToInt().coerceIn(MIN.toInt(), MAX.toInt())
+    }
 }
 
 /**
@@ -105,6 +305,55 @@ fun PhoneState.isOn(setting: PhoneSetting): Boolean? = when (setting) {
     else -> null
 }
 
+/** [knob]'s value as [Knob] describes it, `null` when it cannot be read. */
+fun PhoneState.value(knob: Knob): Int? {
+    fun Boolean?.bit() = this?.let { if (it) 1 else 0 }
+    return when (knob) {
+        Knob.BluetoothOn -> bluetooth.bit()
+        Knob.LocationOn -> location.bit()
+        Knob.RingVolume -> volume
+        Knob.NotificationVolume -> notificationVolume
+        Knob.MediaVolume -> mediaVolume
+        Knob.AlarmVolume -> alarmVolume
+        Knob.CallVolume -> callVolume
+        Knob.Ringer -> ringer?.ordinal
+        Knob.DoNotDisturb -> quiet?.ordinal ?: doNotDisturb?.let { if (it) Quiet.Priority.ordinal else Quiet.Off.ordinal }
+        Knob.Brightness -> brightness
+        Knob.AdaptiveBrightness -> adaptiveBrightness.bit()
+        // The nearest of the offered ones: a maker may offer others.
+        Knob.ScreenTimeout -> screenTimeout?.let { now -> screenTimeouts.indices.minBy { kotlin.math.abs(screenTimeouts[it] - now) } }
+        Knob.AutoRotate -> autoRotate.bit()
+        Knob.PowerSaving -> powerSaving.bit()
+        Knob.AutoTime -> autoTime.bit()
+        Knob.AutoTimeZone -> autoTimeZone.bit()
+        Knob.Clock24 -> clock24.bit()
+    }
+}
+
+/** This state with [knob] set to [value]: what the screen shows while the platform makes it so. */
+fun PhoneState.with(knob: Knob, value: Int): PhoneState {
+    val on = value != 0
+    return when (knob) {
+        Knob.BluetoothOn -> copy(bluetooth = on)
+        Knob.LocationOn -> copy(location = on)
+        Knob.RingVolume -> copy(volume = value)
+        Knob.NotificationVolume -> copy(notificationVolume = value)
+        Knob.MediaVolume -> copy(mediaVolume = value)
+        Knob.AlarmVolume -> copy(alarmVolume = value)
+        Knob.CallVolume -> copy(callVolume = value)
+        Knob.Ringer -> copy(ringer = RingerMode.entries.getOrNull(value) ?: ringer)
+        Knob.DoNotDisturb -> Quiet.entries.getOrNull(value)?.let { copy(quiet = it, doNotDisturb = it != Quiet.Off) } ?: this
+        Knob.Brightness -> copy(brightness = value)
+        Knob.AdaptiveBrightness -> copy(adaptiveBrightness = on)
+        Knob.ScreenTimeout -> copy(screenTimeout = screenTimeouts.getOrNull(value) ?: screenTimeout)
+        Knob.AutoRotate -> copy(autoRotate = on)
+        Knob.PowerSaving -> copy(powerSaving = on)
+        Knob.AutoTime -> copy(autoTime = on)
+        Knob.AutoTimeZone -> copy(autoTimeZone = on)
+        Knob.Clock24 -> copy(clock24 = on)
+    }
+}
+
 /**
  * The line under [setting]'s title: its state in a few words, or for the pages that have none
  * what is found there. `null` when the state cannot be read.
@@ -117,6 +366,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
         RingerMode.Silent -> "Silent"
         null -> null
     }
+    PhoneSetting.DoNotDisturb -> quiet?.let { if (it == Quiet.Off) "Off" else it.title } ?: isOn(setting)?.let { if (it) "On" else "Off" }
     PhoneSetting.Brightness -> adaptiveBrightness?.let { if (it) "Adapts to the light" else "Set by hand" }
     PhoneSetting.Battery -> battery?.let { charge ->
         listOfNotNull("$charge %", "charging".takeIf { charging == true }, "power saving".takeIf { powerSaving == true })
@@ -139,14 +389,62 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
 }
 
 /**
+ * What [setting]'s page shows besides its knobs: facts that can be read but not changed, each
+ * a name and its value; those that cannot be read are left out.
+ */
+fun PhoneState.facts(setting: PhoneSetting): List<Pair<String, String>> {
+    fun yesNo(value: Boolean?) = value?.let { if (it) "Yes" else "No" }
+    val all: List<Pair<String, String?>> = when (setting) {
+        PhoneSetting.Battery -> listOf(
+            "Charge" to battery?.let { "$it %" },
+            "Charging" to yesNo(charging),
+            "Temperature" to batteryTemperature?.let { "${it / 10}.${kotlin.math.abs(it % 10)} °C" },
+            "Health" to batteryHealth,
+            "Voltage" to batteryVoltage?.let { "${it / 1000}.${(it % 1000 / 10).toString().padStart(2, '0')} V" },
+            "Charge cycles" to batteryCycles?.toString(),
+        )
+        PhoneSetting.Storage -> {
+            val free = storageFree
+            val total = storageTotal
+            listOf(
+                "Free" to free?.let(::formatSize),
+                "Used" to if (free != null && total != null) formatSize(total - free) else null,
+                "In all" to total?.let(::formatSize),
+            )
+        }
+        PhoneSetting.Language -> listOf("Language" to language)
+        PhoneSetting.DateAndTime -> listOf("Time zone" to timeZone)
+        PhoneSetting.About -> listOf(
+            "Model" to device,
+            "System" to system,
+            "Maker's layer" to skin,
+            "Security patch" to securityPatch,
+            "Build" to build,
+        )
+        else -> emptyList()
+    }
+    return all.mapNotNull { (name, value) -> value?.let { name to it } }
+}
+
+/**
  * Made-up settings for the desktop, the screenshots and the tests: [now] is what [state]
- * answers, [opened] the pages asked for, and a page in [missing] is one this phone lacks.
+ * answers, [opened] the pages asked for, a page in [missing] is one this phone lacks, [granted]
+ * what the user allowed so far and [unlocked] the grant pages asked for. Changes follow
+ * Android's rules: a knob that [Knob.needs] a grant that is not in [granted] is refused, silent
+ * needs Do not disturb access, and Bluetooth only turns on here (off opens the system's page).
  */
 class SamplePhoneSettings(
     var now: PhoneState = sample,
     val missing: Set<PhoneSetting> = emptySet(),
+    val granted: MutableSet<Grant> = mutableSetOf(),
+    /** The knobs this phone lets an app change; all of them unless told otherwise. */
+    val knobs: Set<Knob> = Knob.entries.toSet(),
 ) : PhoneSettings {
     val opened = ArrayList<PhoneSetting>()
+    val unlocked = ArrayList<Grant>()
+
+    // What watch was given, to call when a test changes something "elsewhere".
+    private var watcher: (() -> Unit)? = null
 
     override suspend fun state(): PhoneState = now
 
@@ -155,6 +453,44 @@ class SamplePhoneSettings(
         opened.add(setting)
         return true
     }
+
+    override fun grants(): Set<Grant> = granted.toSet()
+
+    override fun supports(knob: Knob): Boolean = knob in knobs
+
+    override suspend fun change(knob: Knob, value: Int): Change {
+        val needs = knob.needs
+        if (needs != null && needs !in granted) return Change.Needs(needs)
+        if (knob == Knob.Ringer && value == RingerMode.Silent.ordinal && Grant.DoNotDisturb !in granted) {
+            return Change.Needs(Grant.DoNotDisturb)
+        }
+        if (knob == Knob.BluetoothOn && value == 0) {
+            opened.add(PhoneSetting.Bluetooth)
+            return Change.Opened
+        }
+        now = now.with(knob, value)
+        return Change.Done
+    }
+
+    override fun unlock(grant: Grant): Boolean {
+        if (grant == Grant.SecureSettings) return false
+        unlocked.add(grant)
+        return true
+    }
+
+    override fun watch(changed: () -> Unit): () -> Unit {
+        watcher = changed
+        return { if (watcher === changed) watcher = null }
+    }
+
+    /** Sets [state] as if the user changed it elsewhere, and tells whoever watches. */
+    fun changeElsewhere(state: PhoneState) {
+        now = state
+        watcher?.invoke()
+    }
+
+    /** Whether someone watches now. */
+    val watched: Boolean get() = watcher != null
 
     companion object {
         /** A phone in the evening: on the Wi-Fi at home, the screen dark, the battery charging. */
@@ -166,19 +502,37 @@ class SamplePhoneSettings(
             nfc = true,
             location = true,
             volume = 60,
+            notificationVolume = 50,
+            mediaVolume = 35,
+            alarmVolume = 80,
+            callVolume = 70,
             ringer = RingerMode.Vibrate,
             doNotDisturb = false,
+            quiet = Quiet.Off,
             adaptiveBrightness = true,
+            brightness = 64,
+            screenTimeout = 30_000L,
+            autoRotate = false,
             darkMode = false,
             battery = 82,
             charging = true,
             powerSaving = false,
+            batteryTemperature = 315,
+            batteryVoltage = 4210,
+            batteryHealth = "Good",
+            batteryCycles = 212,
             storageFree = 41_300_000_000L,
             storageTotal = 128_000_000_000L,
             language = "English (United Kingdom)",
             timeZone = "Europe/Vienna",
+            autoTime = true,
+            autoTimeZone = true,
+            clock24 = true,
             device = "samsung SM-S921B",
             system = "Android 16",
+            skin = "One UI 8.0",
+            securityPatch = "2026-11-01",
+            build = "S921BXXU5BYK1",
         )
     }
 }

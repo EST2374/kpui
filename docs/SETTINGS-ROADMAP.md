@@ -110,13 +110,13 @@ leaves kpui. Today 21 of 21.
 
 ## Steps
 
-- [ ] SE0 Measure on the S24 · Depends on: —
-- [ ] SE1 Pages, controls and the access model · Depends on: U1, U4
-- [ ] SE2 Everything tier A allows · Depends on: SE1
-- [ ] SE3 The three accesses granted once (B1) · Depends on: SE1
-- [ ] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0
+- [ ] SE0 Measure on the S24 · Depends on: — · AOSP checked on the emulator, the S24 still open
+- [x] SE1 Pages, controls and the access model · Depends on: U1, U4
+- [ ] SE2 Everything tier A allows · Depends on: SE1 · volumes, sound, Bluetooth on, battery, storage and about done
+- [ ] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` and DND done, usage access open
+- [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode waits for SE0
 - [ ] SE5 A shell: Shizuku (B2, a decision first) · Depends on: SE4
-- [ ] SE6 What stays a jump, shown honestly · Depends on: SE2
+- [ ] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow and "More in Android's settings" done
 
 Work order: SE0 and SE1 first, SE2 and SE3 in parallel (they touch different pages), then
 SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in with SE2.
@@ -132,6 +132,17 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   quick settings).
 - Each write changes the maintainer's phone: ask first, note the old value, put it back after.
 - Record the results in a table here; a key that One UI ignores moves to C (or to SE5).
+- **On the emulator (Pixel 8 image, Android 17, 2026-12-21), with the first build of SE1 to
+  SE4:** the volumes change from their sliders (media 5 of 15 to 12 of 15); "Modify system
+  settings" opens on kpui's own page (`com.android.settings/.spa.SpaActivity`), and once
+  given the brightness slider writes the setting (25 % gave 6, as AOSP's curve says), the
+  screen timeout and auto-rotate change, and a timeout changed with `adb shell settings put`
+  shows on the open page by itself. With `WRITE_SECURE_SETTINGS` granted by adb, location
+  turns off and on from kpui (`cmd location is-location-enabled` follows). Once, right after
+  turning it off, a second tap a second later did not turn it on and the page did not follow
+  a change from the shell either; it did not happen again in three more tries. Power saving
+  could not be tried: the emulator counts as charging, where Android keeps it off. Everything
+  was put back after.
 
 ### SE1 · Pages, controls and the access model
 
@@ -151,6 +162,16 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   switch moves when the quick settings change it. This also answers part of FEEDBACK apps 122.
 - `SamplePhoneSettings` gets `change`, a `control` per setting and a configurable set of
   grants, so the tests cover each tier on the desktop; the screenshots show one page of each.
+- **Built.** `Knob` (seventeen of them, each with its page, kind and the `Grant` it needs),
+  `Control`, `Change`, `PhoneSettings.change/grants/supports/unlock/watch`, and in the model
+  `nav` with `SettingsScreen.List`, `Page` and `Unlock`, `tap`, `change` (the screen follows at
+  once and goes back when the phone refuses), `control` and `pause`. Changes from elsewhere
+  are read once they rest for 250 ms, so a dragged slider is not pulled back. A row whose
+  setting has a page shows a chevron, one with a main switch (Bluetooth, location, Do not
+  disturb) the switch once it works, and one that leaves kpui an arrow out of a box; every
+  page ends with "More in Android's settings". Twelve new cases in `PhoneSettingsTest`, five
+  new screenshots (`settings-volume`, `settings-brightness-locked`, `settings-brightness-dark`,
+  `settings-battery`, `settings-unlock-dark`).
 
 ### SE2 · Everything tier A allows
 
@@ -162,6 +183,12 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
 - Wi-Fi's and NFC's switches open their panel, a sheet over kpui, until SE5; the row says so.
 - Each page asks for a runtime permission only when its part is used ("Nearby devices" when
   the scan starts), through U1.
+- **Built in part.** Volume (five sliders), sound (ring, vibrate; silent leads to Do not
+  disturb access), Bluetooth (on through the system's dialog after "Nearby devices", off
+  through its page), battery (charge, temperature, health, voltage, cycles), storage (free,
+  used, in all) and about phone (model, Android, One UI from `ro.build.version.oneui`,
+  security patch, build). Left: the storage breakdown and the cache dialog, kpui's
+  permissions and notifications, all apps, Bluetooth's devices and Wi-Fi's networks.
 
 ### SE3 · The three accesses granted once (B1)
 
@@ -173,6 +200,14 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
 - Brightness needs a curve: the setting is 0 to 255 (One UI may use its own range, SE0
   measures it) while the system's slider is not linear; kpui's slider has to match what the
   quick settings show, or two sliders disagree.
+- **Built for the first two.** `WRITE_SETTINGS`: brightness with AOSP's curve
+  (`BrightnessCurve`), adaptive brightness, screen timeout, auto-rotate, the 24-hour clock. Do
+  not disturb access: off, priority only, alarms only, total silence, and silent for the
+  ringer. Each grant is a page that says what it allows and opens the system's page for kpui
+  (`ACTION_MANAGE_WRITE_SETTINGS` with the package, `ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS`).
+  Left: usage access, font size, and kpui's own schedules. While adaptive brightness is on,
+  the slider's setting is what the light sensor starts from on AOSP; One UI may treat it
+  otherwise (SE0).
 
 ### SE4 · The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`)
 
@@ -184,6 +219,9 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   mode as far as SE0 found them to work.
 - The grant is lost when the package is uninstalled, which also happens when the S24 gets a
   build signed with another key (laptop and PC differ): the restore checklist gains one line.
+- **Built.** The manifest declares it, the unlock page shows the command with a button that
+  copies it, and location (`location_mode`), power saving (`low_power`) and the automatic
+  time and zone change once it is granted. Dark mode waits for SE0.
 
 ### SE5 · A shell: Shizuku (B2, a decision first)
 

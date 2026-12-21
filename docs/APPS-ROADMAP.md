@@ -250,13 +250,20 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     does is split by its maker, and the KDoc says so.
   - *Shadows.* First a soft blob under each object (`PaintScope.soft`), then the silhouette
     projected on the ground along the light, blurred.
-    *Done* except the blur: `softShadow`, and `mesh(m, t, castsShadow = true)`, whose outline
-    is laid on the ground along the sun and drawn opaque in a layer with the shadows' opacity
+    *Done:* `softShadow`, and `mesh(m, t, castsShadow = true)`, whose outline is laid on the
+    ground along the sun and drawn opaque in a layer with the shadows' opacity
     (`Lighting.shadows`, `CastShadows`), so overlaps are no darker; longer and fainter as the
-    sun sinks, gone below the horizon, faded by the fog. Their edges are sharp until a layer
-    can be blurred.
+    sun sinks, gone below the horizon, faded by the fog. Instead of a blur, `softness` gives
+    them rims that fade outwards, wider the higher the edge that casts them, built along the
+    outline the sun sees.
   - *Later, the GPU only.* A depth buffer for the 3D part (drawn into its own texture and laid
     into the frame) for large or intersecting meshes; the other renderers keep the sort.
+    *Done* for WebGPU (on the JVM, natively and in the browser) and the CPU reference: the
+    triangles of `scene3d` carry depths, and each such operation is drawn in a pass of its
+    own with a depth buffer onto the target itself, so no texture is laid in. Layers are bands
+    of depth and keep their order. WebGL 2, Skia and Android keep the sort. The scene still
+    sorts, for them; leaving the sort out where the renderer has depths would be the next
+    saving for very large meshes.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
@@ -265,6 +272,13 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
     the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather
     stay as they are.
+    *Done* (`DayStage`): the house cut open like a doll's house (bed, table, desk with a
+    laptop, armchair, a cat), the person with jointed limbs who sleeps, stretches, sips, types,
+    reads and runs, the train past a town whose windows light up at night, and the park with
+    its lamp post; lit by the sun or the moon on its arc, a lamp in the room or the park at
+    night, fog in the colour of the far hills, and soft shadows that follow the hour. The
+    camera frames the house as wide as the 2D one was. The whole page paints in about 0.7 ms
+    on the laptop with it (`WeatherTest`). Not yet looked at on a phone.
 
 ## Shared groundwork
 
@@ -1405,6 +1419,16 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   (`ExportFolderMemory`). The files are written off the UI thread; a failing picker or write
   ends the export with a message saying how far it got, and a second tap while one runs does
   nothing. Six cases in `NotesTest`, a screenshot of the menu. Not yet checked on a phone.
+  Then: a note's own ⋮ menu exports that note alone, to write and to read, with the message
+  over the note. The files are named after the notes (`ExportNames`), not after the app's
+  file names (`1765022400000.md`): the title, else the first line, as a `.md` file (a `.txt`
+  note too), without the characters a file system or provider refuses, Windows' device names
+  or a trailing dot, cut to 120 bytes at a word, and unique without regard to case
+  (`Soup (2).md`), in the order the notes were made, so that a note keeps its name from one
+  export to the next and a single note's file is the one the full export writes. A
+  document tree finds an earlier file without regard to case, as the phone's storage does.
+  Two cases more in `NotesTest`, two pictures in `examples/apps/build/notes/`. Left: a
+  renamed note leaves its old file in the folder, since the export deletes nothing.
 
 ### W4 · Files
 
@@ -1476,7 +1500,19 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   m/s, mph or knots, rain and snow in mm or inches, kept in the settings and used by the
   widgets too (`WeatherUnits`); the forecasts stay kept in metric, so a change shows at once,
   also offline. A case in `WeatherTest`, screenshots `weather-fahrenheit` and `weather-units`.
-  Left: warnings, rain radar, and a forecast for the next hour by the minute.
+  Left: rain radar, and a forecast for the next hour by the minute.
+  **Warnings** (2026-12-20): Open-Meteo has none, so they come from
+  [GeoSphere Austria](https://www.geosphere.at)'s open warning API (`GeoSphereWarnings`): no
+  account or key, CC BY 4.0 (credited under them), the municipality's warnings for a place by
+  its position, in English as the app's other texts. It covers Austria only, so places outside
+  it are not asked about; MeteoAlarm would cover Europe, but by warning regions that need their
+  outlines to find a place in. Wind, rain, snow, black ice, thunderstorms, heat and cold in
+  yellow, orange and red: a card under the weather now with each warning's level colour (the
+  sun's amber, the theme's danger, and between them), when it holds on the place's clock
+  ("Until 07:00 tomorrow") and its text, a tap showing what to expect and what to do; the most
+  severe also as a line under the temperature. Fetched after the forecast and kept with it,
+  so they show offline until they are over. Two cases in `WeatherTest`, pictures in
+  `examples/apps/build/weather/`. Not yet checked on a phone.
   The home page now sits on an animated scene in the manner of Samsung's weather (the
   maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
   clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the
@@ -1589,8 +1625,17 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   cases in `PdfTest`, five screenshots. Left: the check on the S24 (above all whether the
   places `PdfRenderer` finds are in the page's points from its top left, as the marks
   assume), tiles at the zoom's resolution in place of one picture capped at ten million
-  pixels (so a page is sharp to about four times and soft beyond), links inside a
-  document, and reading by scrolling down a list of pages (FEEDBACK.md, apps 125).
+  pixels (so a page is sharp to about four times and soft beyond), and reading by scrolling
+  down a list of pages (FEEDBACK.md, apps 125).
+- **Links** (2026-12-20, built, not yet checked on a phone). `PdfDocument.links` gives a page's
+  links in its points: to a page of the document, or to an address. Android reads them from
+  `PdfRenderer` from version 15 on (`getLinkContents`, `getGotoLinks`); below, a page has none
+  and taps stay the page's. The links of the page shown and of those beside it are read as
+  pages turn. A tap on a link to a page goes there; a link out of the document asks "Open
+  this link?" with the address first, and only web and mail addresses are offered (a link to
+  a file or an `intent:` is not followed). The sample handbook's first page lists its
+  chapters as links and the project's site; `PdfTest` taps them, screenshot `pdf-link`.
+  Left: links for screen readers and a hand cursor over them (FEEDBACK 152).
 
 ### W8 · Maps (maybe)
 
@@ -1626,9 +1671,21 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   drawn there that asks nobody, which the tests and the screenshots use too (`SampleMapServer`
   answers as a tile server and as Nominatim would). Twenty-five cases in `MapsTest`, seven
   screenshots. Left: the check on the S24 and one look at the real servers (which the cloud
-  cannot reach), tiles at the screen's density (a phone shows 256 pixels on 256 dp, readable
-  but soft; vector tiles would be the real answer), a dark map, turning the map, and what
-  the item itself leaves for later.
+  cannot reach), sharper tiles from OpenStreetMap's own server (vector tiles would be the
+  real answer), turning the map, and what the item itself leaves for later.
+- **A dark map, and tiles at the screen's density where a server has them.** In the dark
+  theme the tiles go dark without a server of dark tiles: `DarkMap` inverts each colour and
+  turns its hue back, so water stays blue, parks green, land a dark grey and names light, and
+  the platform draws each tile once through that colour matrix as it is decoded
+  (`MapsPlatform.darkTiles`: Skia's colour filter on the desktop, `ColorMatrixColorFilter`
+  on Android). A dark tile is a picture of its own beside the light one, so switching the
+  theme asks the server for nothing. A platform without a filter gets its light tiles dimmed
+  under a dark layer; the ground and the credit's plate follow the dark map. A tile template
+  with `{r}` names a server that has tiles of twice the pixels (`@2x`): on a screen of one
+  and a half pixels a point and more those are fetched instead, still one picture a tile.
+  OpenStreetMap's own server has one size, and fetching the next level's four tiles in its
+  place would ask it four times as much as the map shows, which its policy asks apps not to
+  do; there the tiles stay as they are, drawn larger. Four cases in `MapsTest`.
 
 ### W9 · Settings (maybe)
 
@@ -1661,6 +1718,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   2026-12-20): [SETTINGS-ROADMAP.md](SETTINGS-ROADMAP.md) sorts each page that jumps today by
   what kpui needs to change it itself (public API, an access granted once, an unlock from a
   computer, system apps only) and plans the steps SE0 to SE6.
+- **Pages of kpui's own** (2026-12-21, SE1 to SE4 of that roadmap): volume, sound, Bluetooth,
+  location, Do not disturb, brightness, battery, storage, language, date and time and about
+  phone open a page in kpui that changes what Android lets an app change, after the grant it
+  needs ("Modify system settings", Do not disturb access, or `WRITE_SECURE_SETTINGS` from a
+  computer); the rest keep opening the system's page, which an arrow on the row announces.
 
 ### W10 · Keyboard
 
@@ -1751,13 +1813,27 @@ database clients)". The editor is track E; these are the other two, small, to sh
     between frames (the list is right about 125 ms after the last letter), and lines that
     arrive go behind the rows shown instead of copying them. Scrolling, jumping, following
     500 new lines a frame and looking at a line stay under 8.3 ms at the 95th percentile on
-    the development machine. Open: the lines are kept in memory, taken apart (280 MB for a
-    million), which a phone's heap does not have; keeping an index and reading the text from
-    the file is the next step there, with moving the cell looked at by the arrow keys.
+    the development machine.
+  - **An index, not the lines** (2026-12-20). The viewer keeps where each line ends and its
+    level, nine bytes a line, and reads a line's text when it is shown (the last 512 taken
+    apart are kept) and the filter's in blocks of 512 KB, looking for words in ASCII in the
+    bytes. A file opened (`LogFile.Seekable`: the desktop's `--file`, which is followed as it
+    grows and read again when it was rotated, and on Android a provider's file descriptor) is
+    read where it lies; logcat, a pipe and the picker's bytes stay in memory as bytes. A
+    million lines from a file: 280 MB of heap before (77 MB of them the made-up text the
+    bench holds), now 18 MB; kept in memory as logcat's, about 100 MB. Looking for words in
+    blocks also made the filter faster: on the same busy machine the list was right 142 ms
+    after the last letter (307 before) and 15 ms after a level (88). Open: a jump of 20 000
+    lines reads the lines it shows one at a time (p95 9.7 ms from a file against 5.1 before).
+  - **Keys in the grid** (2026-12-20). The arrow keys move the cell looked at, Home and End
+    along its row (with Ctrl to the first and last cell), Page Up and Page Down by the rows in
+    view less one, all by the rows as the grid shows them, sorted or not; the grid scrolls
+    both ways to keep the cell whole in view. Enter and F2 edit, Enter saves, and the keys are
+    the grid's again afterwards. Screenshot `database-keys-phone`.
 
 Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `logs-copy`,
 `database`, `database-query-dark`, `database-phone`, `database-sorted`, `database-edit-dark`,
-`database-edit-phone`.
+`database-edit-phone`, `database-keys-phone`.
 
 ## Not planned
 

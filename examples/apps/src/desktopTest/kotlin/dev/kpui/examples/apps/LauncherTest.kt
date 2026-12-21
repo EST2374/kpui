@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.ClockAlign
+import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.WidgetSpot
@@ -925,6 +926,31 @@ class LauncherTest {
     }
 
     @Test
+    fun aScreenReaderReachesTheAppsFoldersAndDockOfTheHomeScreen() {
+        lift("sample.maps")
+        liftFinger(moveTo("cell-0-13"))
+        if (model.editing) model.stopEditing()
+        settle()
+        // The home screen takes taps of its own (one on a free place ends the edit mode); it
+        // used to be read as one button without a label, everything on it out of reach.
+        val tree = window.semantics()
+        val dump = tree.dump()
+        for (name in listOf("Mail", "Calendar", "Notes", "All apps", "09:41")) {
+            assertTrue(tree.find(name) != null, "'$name' in\n$dump")
+        }
+        val folder = tree.find("Folder with 2 apps")
+        assertTrue(folder != null && AccessibilityAction.Default in folder.actions, dump)
+        val dockApp = model.dockEntries().filterNotNull().first()
+        assertTrue(tree.find(dockApp.label) != null, "the dock's icons show no name, but are read by it:\n$dump")
+        assertTrue("M Mail" !in dump, "an app is read by its name, not with the letter of its glyph")
+
+        assertTrue(window.performAccessibilityAction(tree.find("Mail")!!.id, AccessibilityAction.Default))
+        assertEquals(listOf("sample.mail"), catalog.launched)
+        assertTrue(window.performAccessibilityAction(folder!!.id, AccessibilityAction.Default))
+        assertEquals(model.folders.keys.single(), model.openFolder)
+    }
+
+    @Test
     fun aFingerThatCrossesACellsEdgeToItsIconAndRestsThereMakesAFolder() {
         lift("sample.maps")
         val b = window.boundsOf("cell-0-13")
@@ -995,6 +1021,50 @@ class LauncherTest {
         assertTrue(window.back())
         host.renderPng()
         assertNull(model.openFolder, "back closes it")
+    }
+
+    /** A launcher whose first page holds a folder of [count] sample apps and, beside it, Terminal. */
+    private fun withFolderOf(count: Int): String {
+        val ids = catalog.apps().map { it.id }
+        val inside = ids.filter { it != "sample.terminal" }.take(count)
+        val layout = LauncherLayout(
+            dock = emptyList(),
+            pages = listOf(listOf<String?>("folder:full", "sample.terminal")),
+            folders = listOf(LauncherFolder("folder:full", "Full", inside)),
+        ).write()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout))
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        return "folder:full"
+    }
+
+    @Test
+    fun aFullFolderTakesNoMoreApps() {
+        val folder = withFolderOf(LauncherModel.FOLDER_CAPACITY)
+        lift("sample.terminal")
+        val at = moveTo(folder)
+        assertFalse(model.drag?.over is DropSlot.Folder, "16 apps are as many as a folder holds")
+        liftFinger(at)
+        assertEquals(LauncherModel.FOLDER_CAPACITY, model.folders.getValue(folder).apps.size)
+        assertTrue("sample.terminal" !in model.folders.getValue(folder).apps)
+    }
+
+    @Test
+    fun aFolderFilledBeforeTheLimitScrolls() {
+        val folder = withFolderOf(20)
+        window.click(folder)
+        host.renderPng()
+        val apps = window.boundsOf("folder-apps")
+        assertTrue(apps.height <= 400f, "four rows in sight: ${apps.height}")
+        assertTrue(window.boundsOf("folder-apps").bottom < 800f)
+        // The fifth row is below, reached by scrolling.
+        val last = model.appsOf(model.folders.getValue(folder)).last().id
+        assertTrue(window.boundsOf(last).bottom > apps.bottom, "the fifth row is cut off below")
+        window.scroll(apps.center.x, apps.center.y, 0f, 400f)
+        host.renderPng()
+        assertTrue(window.boundsOf(last).bottom <= apps.bottom + 1f, "and scrolls into sight")
+        assertEquals(folder, model.openFolder, "a scroll keeps it open")
     }
 
     @Test

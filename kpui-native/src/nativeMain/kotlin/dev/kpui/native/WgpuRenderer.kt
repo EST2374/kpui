@@ -42,6 +42,7 @@ class WgpuRenderer internal constructor(
     private val colorGlyphPipeline: WGPURenderPipeline
     private val imagePipeline: WGPURenderPipeline
     private val trianglePipeline: WGPURenderPipeline
+    private val depthTrianglePipeline: WGPURenderPipeline
     private val layerPipeline: WGPURenderPipeline
 
     private val viewport = buffer(16, WGPUBufferUsage_Uniform or WGPUBufferUsage_CopyDst)
@@ -82,6 +83,12 @@ class WgpuRenderer internal constructor(
     private val pageTextures = ArrayList<Texture>()
     private val imageTextures = ArrayList<Texture?>()
     private val layerTextures = ArrayList<Texture>()
+
+    // The depth buffer of triangles with depths, as large as the last frame that had them.
+    private var depthTexture: WGPUTexture? = null
+    private var depthView: WGPUTextureView? = null
+    private var depthWidth = 0
+    private var depthHeight = 0
 
     private class Texture(
         val texture: WGPUTexture,
@@ -125,6 +132,7 @@ class WgpuRenderer internal constructor(
         colorGlyphPipeline = pipeline(texturedLayout, Shaders.GLYPH_VERTEX, Shaders.COLOR_GLYPH_FRAGMENT)
         imagePipeline = pipeline(texturedLayout, Shaders.IMAGE_VERTEX, Shaders.IMAGE_FRAGMENT)
         trianglePipeline = pipeline(plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.TRIANGLE_FRAGMENT)
+        depthTrianglePipeline = pipeline(plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.DEPTH_TRIANGLE_FRAGMENT, depth = true)
         layerPipeline = pipeline(texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
         context.checkErrors()
     }
@@ -182,6 +190,15 @@ class WgpuRenderer internal constructor(
                     draw(pass, imagePipeline, pictures.group, texture.group, frame.first(c), frame.count(c))
                 }
                 GpuFrame.DRAW_TRIANGLES -> draw(pass, trianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
+                GpuFrame.DRAW_DEPTH_TRIANGLES -> {
+                    // A pass of their own onto the same target, with the depth buffer cleared.
+                    val view = targets[targets.size - 1]
+                    endPass(pass)
+                    pass = beginPass(encoder, view, null, depthView(frame.width, frame.height))
+                    draw(pass, depthTrianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
+                    endPass(pass)
+                    pass = beginPass(encoder, view, null)
+                }
                 GpuFrame.BEGIN_LAYER -> {
                     endPass(pass)
                     val texture = layerTexture(targets.size - 1, frame.width, frame.height)
@@ -219,7 +236,12 @@ class WgpuRenderer internal constructor(
         wgpuRenderPassEncoderDraw(pass, 6u, count.convert(), 0u, first.convert())
     }
 
-    private fun beginPass(encoder: WGPUCommandEncoder, view: WGPUTextureView, clear: FloatArray?): WGPURenderPassEncoder =
+    private fun beginPass(
+        encoder: WGPUCommandEncoder,
+        view: WGPUTextureView,
+        clear: FloatArray?,
+        depth: WGPUTextureView? = null,
+    ): WGPURenderPassEncoder =
         memScoped {
             val attachment = zeroed<WGPURenderPassColorAttachment>()
             attachment.view = view
@@ -235,6 +257,15 @@ class WgpuRenderer internal constructor(
             val descriptor = zeroed<WGPURenderPassDescriptor>()
             descriptor.colorAttachmentCount = 1u
             descriptor.colorAttachments = attachment.ptr
+            if (depth != null) {
+                // Cleared to the furthest; no stencil in the format, so its operations stay unset.
+                val depthAttachment = zeroed<WGPURenderPassDepthStencilAttachment>()
+                depthAttachment.view = depth
+                depthAttachment.depthLoadOp = WGPULoadOp_Clear
+                depthAttachment.depthStoreOp = WGPUStoreOp_Discard
+                depthAttachment.depthClearValue = 1f
+                descriptor.depthStencilAttachment = depthAttachment.ptr
+            }
             wgpuCommandEncoderBeginRenderPass(encoder, descriptor.ptr)!!
         }
 
@@ -320,6 +351,25 @@ class WgpuRenderer internal constructor(
         WGPUTextureUsage_TextureBinding or WGPUTextureUsage_CopyDst,
     )
 
+    /** The view of the depth buffer, made again when the frame's size changes. */
+    private fun depthView(width: Int, height: Int): WGPUTextureView {
+        depthView?.let { if (depthWidth == width && depthHeight == height) return it }
+        releaseDepth()
+        val (texture, view) = createTexture(context, width, height, WGPUTextureFormat_Depth32Float, WGPUTextureUsage_RenderAttachment)
+        depthTexture = texture
+        depthView = view
+        depthWidth = width
+        depthHeight = height
+        return view
+    }
+
+    private fun releaseDepth() {
+        depthView?.let { wgpuTextureViewRelease(it) }
+        depthTexture?.let { wgpuTextureRelease(it) }
+        depthView = null
+        depthTexture = null
+    }
+
     private fun layerTexture(depth: Int, width: Int, height: Int): Texture {
         val existing = layerTextures.getOrNull(depth)
         if (existing != null && existing.width == width && existing.height == height) return existing
@@ -372,7 +422,12 @@ class WgpuRenderer internal constructor(
         return wgpuDeviceCreatePipelineLayout(device, descriptor.ptr)!!
     }
 
-    private fun pipeline(layout: WGPUPipelineLayout, vertex: String, fragment: String): WGPURenderPipeline = memScoped {
+    private fun pipeline(
+        layout: WGPUPipelineLayout,
+        vertex: String,
+        fragment: String,
+        depth: Boolean = false,
+    ): WGPURenderPipeline = memScoped {
         // Premultiplied colours over what is there, as the CPU reference and Skia blend.
         val blend = zeroed<WGPUBlendState>()
         blend.color.operation = WGPUBlendOperation_Add
@@ -400,6 +455,22 @@ class WgpuRenderer internal constructor(
         descriptor.multisample.count = 1u
         descriptor.multisample.mask = UInt.MAX_VALUE
         descriptor.fragment = fragmentState.ptr
+        if (depth) {
+            // The nearest wins, the later of two as near; stencil is left alone.
+            val state = zeroed<WGPUDepthStencilState>()
+            state.format = WGPUTextureFormat_Depth32Float
+            state.depthWriteEnabled = WGPUOptionalBool_True
+            state.depthCompare = WGPUCompareFunction_LessEqual
+            state.stencilReadMask = UInt.MAX_VALUE
+            state.stencilWriteMask = UInt.MAX_VALUE
+            for (face in listOf(state.stencilFront, state.stencilBack)) {
+                face.compare = WGPUCompareFunction_Always
+                face.failOp = WGPUStencilOperation_Keep
+                face.depthFailOp = WGPUStencilOperation_Keep
+                face.passOp = WGPUStencilOperation_Keep
+            }
+            descriptor.depthStencil = state.ptr
+        }
         wgpuDeviceCreateRenderPipeline(device, descriptor.ptr)!!
     }
 
@@ -441,7 +512,12 @@ class WgpuRenderer internal constructor(
             }
         }
         wgpuBufferRelease(viewport)
-        for (pipeline in listOf(quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, imagePipeline, trianglePipeline, layerPipeline)) {
+        releaseDepth()
+        val pipelines = listOf(
+            quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, imagePipeline, trianglePipeline,
+            depthTrianglePipeline, layerPipeline,
+        )
+        for (pipeline in pipelines) {
             wgpuRenderPipelineRelease(pipeline)
         }
         wgpuPipelineLayoutRelease(plainLayout)
