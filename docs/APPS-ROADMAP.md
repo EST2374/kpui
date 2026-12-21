@@ -250,6 +250,11 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     does is split by its maker, and the KDoc says so.
   - *Shadows.* First a soft blob under each object (`PaintScope.soft`), then the silhouette
     projected on the ground along the light, blurred.
+    *Done* except the blur: `softShadow`, and `mesh(m, t, castsShadow = true)`, whose outline
+    is laid on the ground along the sun and drawn opaque in a layer with the shadows' opacity
+    (`Lighting.shadows`, `CastShadows`), so overlaps are no darker; longer and fainter as the
+    sun sinks, gone below the horizon, faded by the fog. Their edges are sharp until a layer
+    can be blurred.
   - *Later, the GPU only.* A depth buffer for the 3D part (drawn into its own texture and laid
     into the frame) for large or intersecting meshes; the other renderers keep the sort.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
@@ -1652,6 +1657,10 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   disturb and Dark mode, whose actions have no public name), brightness and volume as
   numbers one can trust (Android gives the brightness in a unit of its own), and an open app
   taking over a switch changed here without a restart (FEEDBACK.md, apps 122).
+- **Changing settings in kpui instead of Samsung's app** (the maintainer's wish of
+  2026-12-20): [SETTINGS-ROADMAP.md](SETTINGS-ROADMAP.md) sorts each page that jumps today by
+  what kpui needs to change it itself (public API, an access granted once, an unlock from a
+  computer, system apps only) and plans the steps SE0 to SE6.
 
 ### W10 · Keyboard
 

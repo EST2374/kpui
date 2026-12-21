@@ -73,7 +73,7 @@ sealed class ScannedCode(val text: String) {
         override val action get() = CodeAction.Add
     }
 
-    /** A text message to write (`smsto:number:message` or `sms:number?body=message`). */
+    /** A text message to write (`smsto:number:message`, `sms:number?body=message` or `sms:number&body=message`). */
     class Sms(text: String, val number: String, val message: String) : ScannedCode(text) {
         override val title get() = "Text message"
         override val detail get() = if (message.isEmpty()) number else "$number · ${message.take(40)}"
@@ -120,8 +120,9 @@ sealed class ScannedCode(val text: String) {
                 lower.startsWith("fido:/") -> Passkey(trimmed)
                 lower.startsWith("otpauth://") -> oneTimeCodes(text, trimmed) ?: Text(text)
                 lower.startsWith("smsto:") -> trimmed.substring(6).let { Sms(text, it.substringBefore(':'), it.substringAfter(':', "")) }
+                // "sms:number?body=…", or "sms:number&body=…" as iPhones write it.
                 lower.startsWith("sms:") -> trimmed.substring(4).let {
-                    Sms(text, it.substringBefore('?'), it.substringAfter("body=", "").substringBefore('&').decodePercent())
+                    Sms(text, it.substringBefore('?').substringBefore('&'), it.substringAfter("body=", "").substringBefore('&').decodePercent())
                 }
                 lower.startsWith("begin:vcard") -> vcard(text, trimmed)
                 lower.startsWith("mecard:") -> trimmed.substring(7).let { body ->

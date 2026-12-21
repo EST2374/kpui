@@ -59,6 +59,9 @@ fun Window.find(predicate: (Found) -> Boolean = { true }): List<Found> {
     val found = ArrayList<Found>()
     val boxes = hitboxes
     for (i in 0 until boxes.size) {
+        // A stretch of a text that takes clicks has a box on every line it is on: one thing to
+        // a test, found where it starts.
+        if (i > 0 && boxes.ids[i] === boxes.ids[i - 1]) continue
         val given = boxes.elements[i]!!.explicitKey != null
         val item = Found(boxes.ids[i]!!, null, boxes.bounds(i), boxes.visibleBounds(i), given)
         if (predicate(item)) found.add(item)

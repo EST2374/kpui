@@ -51,6 +51,9 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                     if (layer.size < frame.width * frame.height) layers[depth] = IntArray(frame.width * frame.height)
                     layers[depth].fill(0)
                     layerOpacity[depth] = frame.opacity(c)
+                    layerGrowth[3 * depth] = frame.layerScale(c)
+                    layerGrowth[3 * depth + 1] = frame.layerOriginX(c)
+                    layerGrowth[3 * depth + 2] = frame.layerOriginY(c)
                     depth++
                     current = layers[depth - 1]
                 }
@@ -59,13 +62,65 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                     depth--
                     val layer = layers[depth]
                     current = if (depth == 0) target else layers[depth - 1]
-                    composite(layer, current, layerOpacity[depth], frame.width * frame.height)
+                    val scale = layerGrowth[3 * depth]
+                    if (scale == 1f || scale <= 0f) {
+                        composite(layer, current, layerOpacity[depth], frame.width * frame.height)
+                    } else {
+                        compositeScaled(
+                            layer, current, layerOpacity[depth], frame.width, frame.height,
+                            scale, layerGrowth[3 * depth + 1], layerGrowth[3 * depth + 2],
+                        )
+                    }
                 }
             }
         }
     }
 
     private val layerOpacity = FloatArray(64)
+    private val layerGrowth = FloatArray(3 * 64)
+
+    /**
+     * Draws [layer] onto [onto] [scale] times as large around the point ([originX],
+     * [originY]): each pixel of the target takes what the layer has where it came from, between
+     * the four pixels around that place, and nothing from beyond the layer's edges.
+     */
+    private fun compositeScaled(
+        layer: IntArray, onto: IntArray, opacity: Float, width: Int, height: Int,
+        scale: Float, originX: Float, originY: Float,
+    ) {
+        for (y in 0 until height) {
+            val sy = originY + (y + 0.5f - originY) / scale - 0.5f
+            val y0 = floor(sy).toInt()
+            val fy = sy - y0
+            if (y0 < -1 || y0 >= height) continue
+            for (x in 0 until width) {
+                val sx = originX + (x + 0.5f - originX) / scale - 0.5f
+                val x0 = floor(sx).toInt()
+                val fx = sx - x0
+                if (x0 < -1 || x0 >= width) continue
+                val p00 = texel(layer, x0, y0, width, height)
+                val p10 = texel(layer, x0 + 1, y0, width, height)
+                val p01 = texel(layer, x0, y0 + 1, width, height)
+                val p11 = texel(layer, x0 + 1, y0 + 1, width, height)
+                if (p00 or p10 or p01 or p11 == 0) continue
+                val w00 = (1f - fx) * (1f - fy)
+                val w10 = fx * (1f - fy)
+                val w01 = (1f - fx) * fy
+                val w11 = fx * fy
+                val a = (p00 ushr 24) * w00 + (p10 ushr 24) * w10 + (p01 ushr 24) * w01 + (p11 ushr 24) * w11
+                val r = ((p00 ushr 16) and 0xFF) * w00 + ((p10 ushr 16) and 0xFF) * w10 +
+                    ((p01 ushr 16) and 0xFF) * w01 + ((p11 ushr 16) and 0xFF) * w11
+                val g = ((p00 ushr 8) and 0xFF) * w00 + ((p10 ushr 8) and 0xFF) * w10 +
+                    ((p01 ushr 8) and 0xFF) * w01 + ((p11 ushr 8) and 0xFF) * w11
+                val b = (p00 and 0xFF) * w00 + (p10 and 0xFF) * w10 + (p01 and 0xFF) * w01 + (p11 and 0xFF) * w11
+                val k = opacity / 255f
+                blend(onto, y * width + x, r * k, g * k, b * k, a * k)
+            }
+        }
+    }
+
+    private fun texel(layer: IntArray, x: Int, y: Int, width: Int, height: Int): Int =
+        if (x < 0 || y < 0 || x >= width || y >= height) 0 else layer[y * width + x]
 
     private fun composite(layer: IntArray, onto: IntArray, opacity: Float, size: Int) {
         for (i in 0 until size) {
