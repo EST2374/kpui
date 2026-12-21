@@ -6,12 +6,38 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `badge(count)`, a count ("99+" past `max`) or, without one, a dot that
+  says something new is waiting; nothing at 0. Style rules `badge` and `badge.dot`.
+- `kpui-core`: a button or row that merges what is in it into its label also takes the label of
+  an element in it that only shows (no click, no focus), such as a badge's "3 unread".
+- `kpui-components`: `progressCircle(progress)`, progress as a ring, and `progressCircle()`, an
+  arc that turns while the time is unknown; `size`, `thickness`, style rule `progresscircle`.
+- `kpui-core`: `PaintScope.frameTimeNanos` and `PaintScope.nextFrame()`, for a canvas that
+  moves by itself: it paints again in the next frame without its view rendering again.
+- `kpui-components`: `select(options, selected, open, onOpenChange) { option -> }`, one choice
+  out of a list in a field that opens a menu with the chosen option checked; `label`,
+  `placeholder` and `name`. Enter, Space or Alt+Down open it, Up and Down change the choice
+  without opening it. Style rules `select` and `select.option.selected`.
+- `kpui-core`: a popover that takes focus moves it to an element in it marked `autoFocus()`,
+  before the first one that takes focus.
+- `kpui-components`: `segmentedButton(options, selected) { option -> }`, one choice out of a
+  few as segments of one rounded bar, all as wide as the widest or sharing the bar's width;
+  `label` and `icon` per option. Left, Right, Home and End choose, and a screen reader hears
+  radio buttons. Style rules `segmented`, `segmented.segment` and `segmented.segment.selected`.
+- `kpui-components`: `datePicker(value, month, onMonthChange) { day -> }`, a day chosen on a
+  month's calendar, with `today`, `min`, `max`, `firstDayOfWeek` and `names`; arrows, Page Up
+  and Down, Home and End move the day, and a screen reader hears each day by its date. Style
+  rules `datepicker`, `datepicker.header`, `datepicker.weekday`, `datepicker.day`,
+  `datepicker.day.today` and `datepicker.day.selected`. `CalendarDate` counts days in common
+  code (`epochDay`, `ofEpochDay`, `dayOfWeek`, `plusDays`, `plusMonths`), `DateNames` holds the
+  words, and `Icons.ChevronLeft` joins the icons.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger
   button is drawn in `track` and `textMuted` instead of half transparent. `slider` takes
   `thumbSize` (16 px) and `showThumb` (true); without a thumb it is its bar alone, and in a
-  dark theme the thumb has no ring.
+  dark theme the thumb has no ring. `Metrics.dropCorner` (4 px) is the nearly square corner of
+  the drop shape (docs/LOOK.md), so apps take it from the theme.
 - `kpui-web`: a browser without WebGPU draws with WebGL 2 instead of on the CPU.
   `WebGlRenderer` draws the GPU renderer's frames from the same shaders written in GLSL, with
   the instances in textures; `BrowserWindow` picks WebGPU, WebGL 2 or the CPU, in that order,
@@ -131,6 +157,24 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: a terminal grid draws line-drawing and block characters itself (U+2500 to
   U+259F, but for the three diagonals) instead of taking them from the font: frames, tables
   and bars have no gaps between rows or cells and sharp lines at every scale.
+- `kpui-core`: a terminal wraps its lines anew when its width changes, the scrollback's too:
+  a narrower one loses nothing, a wider one joins what it broke, and the cursor stays on its
+  character. `Terminal.resize` cut the lines before. The alternate screen is still cut, and a
+  grid drops its selection.
+- `textDirection(TextDirection.Rtl)` mirrors the boxes too: a row fills from the right,
+  start and end of `justify` and `items` swap sides, a grid's first column is the rightmost,
+  and left and right swap in paddings, margins, borders, corners and absolute insets.
+  `LayoutNode.rtl` says so to the layout engine.
+- `TextSpan.hover { }` and `TextSpan.active { }`: a link inside a text looks its own way while
+  the pointer is over it and while it is pressed, on every line it is on, without its view
+  rendering again. The gallery's link shows it.
+- Popups can grow into place (the rest of roadmap I3b). `kpui-core`: `PopoverMotion.grow(in,
+  out, from)` fades and grows a popover from a part of its size out of the side that faces its
+  anchor, or around its middle; `Scene.pushLayer(opacity, scale, originX, originY)` and
+  `SceneVisitor.pushLayer` with the same arguments draw a layer's picture at another size;
+  `DrawOp.PushLayer` carries them. `kpui-gpu`: `GpuFrame.layerScale`, `layerOriginX` and
+  `layerOriginY`. `kpui-components`: `Theme.motion` lets menus unfold from 95 % and dialogs grow
+  from 96 % instead of travelling a few pixels.
 - `SystemAppearance.keyboardHeight`: how much of the safe area's bottom the on-screen keyboard
   takes (Android; zero elsewhere), for screens that keep their layout under the keyboard. The
   launcher example's home screen does, while a folder's name is edited above it.
@@ -153,6 +197,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   library of the machine that built it, so on Windows it draws when built there.
   `KPUI_WGPU_BACKEND=dx12` (or `vulkan`, `metal`, `gl`; the property `kpui.wgpu.backend`)
   makes wgpu draw with that graphics API instead of the one it prefers.
+- `kpui-core`: stretches of a text in their own look. `text("Saved 12 files").span(6, 8) { bold() }`
+  and `text { append("Read "); span("the guide") { textColor(accent); underline() } }` give a
+  part of a `Text` its own colour, weight, slant, family, underline, strikethrough or
+  background (`TextSpan`); the text stays one paragraph that is shaped once and wraps where a
+  line is full. `Text.content` grows with `append`. For text systems: `StyleRun` and
+  `TextSystem.layout(text, style, runs, ...)`, whose default draws one look (experimental).
+  A span with `onClick { }` is a link inside the text: clicks and taps on its characters, a hand
+  for the pointer, Tab and Enter, a focus ring; `id(key)` names it for `window.click(key)`.
+- `kpui-core`: paragraphs that run right to left. `textDirection(TextDirection.Rtl)` (inherited,
+  `TextStyle.direction`) starts a paragraph at the right edge: start is the right side, the
+  ellipsis is at the left, a one-line text field keeps its text at the right; `Auto` goes by
+  each paragraph's first letter. `TextShaper.shape` has a variant with `rtl` (the default
+  ignores it), `TextLine.isRtl` says which way a line runs. The spaces a line ends in now take
+  the paragraph's direction after a right-to-left word too (Unicode's rule L1).
 - `kpui-core` (Android): `renderBitmap(width, height, density) { view }` draws a view once,
   without a screen, into a bitmap, for pictures that leave the app: home-screen widgets (whose
   `RemoteViews` carry bitmaps), notifications, images to share. Experimental.

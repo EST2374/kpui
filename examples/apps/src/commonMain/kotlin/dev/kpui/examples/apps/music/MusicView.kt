@@ -32,14 +32,19 @@ private class MusicColors(
 }
 
 /**
- * The player's light and dark theme: its accent and a slider that shows its thumb only when
- * needed. It starts dark, like the apps it is modelled on.
+ * The player's light and dark theme: its green and thin slider tracks. It starts dark, like the
+ * apps it is modelled on. The bright green has black on it in the dark (9.1:1); on a light page
+ * it would be 2.3:1 as text, so the light theme takes a deeper green with white (4.8:1).
  */
 fun musicThemes(mode: ThemeMode = ThemeMode.Dark): Themes {
-    fun brand(base: Theme): Theme = base.withAccent(musicAccent, onAccent = Color.Black).styled {
+    fun brand(base: Theme, accent: Color, onAccent: Color): Theme = base.withAccent(accent, onAccent).styled {
         rule("slider.track") { h(4.px) }
     }
-    return Themes(light = brand(Theme.light()), dark = brand(Theme.dark()), mode = mode)
+    return Themes(
+        light = brand(Theme.light(), rgb(0x14833C), Color.White),
+        dark = brand(Theme.dark(), musicAccent, Color.Black),
+        mode = mode,
+    )
 }
 
 /**
@@ -210,9 +215,15 @@ class MusicView(
         hover { bg(colors.tileHover) }
         onClick { model.open(Page.OfPlaylist(list.id)) }
         cover(list.name, list.hueA, list.hueB, 56.px, radius = 0.px)
-        text(list.name) { flex1(); ellipsis(); weight(FontWeight.Bold); size(14.px) }
-        if (!compact) {
-            playButton(list, 36.px) { mr(10.px) }
+        if (compact) {
+            // Two short lines rather than a name cut hard at the edge.
+            pr(8.px)
+            text(list.name) { flex1(); maxLines(2); weight(FontWeight.Bold); size(13.px) }
+        } else {
+            text(list.name) { flex1(); ellipsis(); weight(FontWeight.Bold); size(14.px) }
+            // Only the list that plays shows its button: six green discs at once are loud, and
+            // there is no hover of a parent yet to show one when the pointer comes.
+            if (model.queueId == list.id) playButton(list, 36.px) { mr(10.px) }
         }
     }
 
@@ -250,8 +261,11 @@ class MusicView(
                 val genres = listOf("Pop" to 330f, "Jazz" to 210f, "Focus" to 190f, "Workout" to 10f, "Indie" to 120f, "Chill" to 260f, "Rock" to 0f, "Classical" to 40f)
                 for ((name, hue) in genres) {
                     div {
+                        id("genre-$name")
                         grow(); basis(if (compact) 140.px else 190.px); h(if (compact) 96.px else 120.px)
-                        rounded(8.px); p(14.px); overflowHidden()
+                        rounded(8.px); p(14.px); overflowHidden(); cursorPointer()
+                        role(Role.Button); label(name)
+                        onClick { model.search = name }
                         bg(linearGradient(45f, hsla(hue, 0.65f, 0.45f), hsla(hue + 30f, 0.70f, 0.32f)))
                         text(name) { size(20.px); weight(FontWeight.Bold); color(Color.White) }
                     }
@@ -291,17 +305,20 @@ class MusicView(
             pt(if (compact) 16.px else 48.px)
             bg(linearGradient(90f, top, top.mix(colors.panel, 0.55f)))
             if (compact) {
+                // The back button lies over the cover's row instead of taking a strip of its own.
                 div {
-                    row(); itemsCenter(); gap(8.px)
+                    relative(); row(); justifyCenter()
+                    cover(list.name, list.hueA, list.hueB, 200.px, radius = 6.px).shadowLg()
                     if (model.canGoBack) {
                         div {
+                            absolute(); left(0.px); top(0.px)
                             size(32.px); row(); center(); roundedFull(); cursorPointer()
+                            role(Role.Button); label("Back")
                             onClick { model.back() }
                             icon(AppIcons.Back) { size(22.px); stroke(2.4f) }
                         }
                     }
                 }
-                div { row(); justifyCenter(); cover(list.name, list.hueA, list.hueB, 200.px, radius = 6.px).shadowLg() }
                 text(list.name) { size(24.px); weight(FontWeight.Bold) }
             } else {
                 div {
@@ -322,21 +339,26 @@ class MusicView(
         }
         div {
             col(); p(if (compact) 8.px else 24.px); pt(16.px); gap(16.px)
-            bg(linearGradient(90f, top.mix(colors.panel, 0.55f).withAlpha(0.6f), colors.panel))
+            // Starts at the opaque colour the head ends with, so there is no seam between them.
+            bg(linearGradient(90f, top.mix(colors.panel, 0.55f), colors.panel))
             div {
                 row(); itemsCenter(); gap(20.px)
                 if (compact) spacer()
-                playButton(list, 56.px)
-                if (!compact) {
+                div {
+                    id("playlist-shuffle"); size(40.px); row(); center(); cursorPointer()
+                    role(Role.Button); label("Shuffle"); checked(model.shuffle)
+                    onClick { model.shuffle = !model.shuffle }
                     icon(AppIcons.Shuffle) { size(28.px); stroke(2f); color(if (model.shuffle) theme.palette.accent else theme.palette.textMuted) }
-                    icon(AppIcons.More) { size(28.px); color(theme.palette.textMuted) }
                 }
+                playButton(list, 56.px)
+                if (!compact) icon(AppIcons.More) { size(28.px); color(theme.palette.textMuted) }
             }
             div {
                 col()
                 if (!compact) tableHeader()
                 for ((i, track) in list.tracks.withIndex()) {
-                    trackRow(colors, list, i, track, showAlbum = !compact, numbered = !compact)
+                    // On a phone the list's cover is above; every row repeating it says nothing.
+                    trackRow(colors, list, i, track, showAlbum = !compact, numbered = !compact, showCover = false)
                 }
             }
         }
@@ -344,8 +366,7 @@ class MusicView(
 
     private fun ParentElement.tableHeader() = div {
         row(); itemsCenter(); gap(16.px); h(36.px); p(0.px, 16.px); pb(8.px)
-        style.borderWidths = style.borderWidths.copy(bottom = 1f)
-        style.borderColor = theme.palette.border
+        borderB(1.px); borderColor(theme.palette.border)
         val muted = theme.palette.textMuted
         text("#") { w(20.px); textEnd(); color(muted); size(13.px) }
         text("Title") { flex1(); color(muted); size(13.px) }
@@ -360,6 +381,7 @@ class MusicView(
         track: Track,
         showAlbum: Boolean,
         numbered: Boolean,
+        showCover: Boolean = !numbered,
     ) = div {
         id(track.id)
         row(); itemsCenter(); gap(16.px); h(56.px); p(0.px, if (compact) 8.px else 16.px)
@@ -375,10 +397,10 @@ class MusicView(
                 if (isCurrent && model.playing) equalizer(accent) else text("${index + 1}") { color(if (isCurrent) accent else muted) }
             }
         }
-        if (!numbered) cover(list.name, list.hueA, list.hueB, 44.px)
+        if (showCover) cover(list.name, list.hueA, list.hueB, 44.px)
         div {
             col(); flex1(); minW(0.px); gap(2.px)
-            text(track.title) { ellipsis(); if (isCurrent) color(accent) }
+            text(track.title) { ellipsis(); weight(FontWeight.Medium); if (isCurrent) color(accent) }
             caption(track.artist) { ellipsis(); size(13.px) }
         }
         if (showAlbum) caption(track.album) { flex1(); ellipsis(); size(13.px) }
@@ -432,8 +454,10 @@ class MusicView(
         div {
             row(); itemsCenter(); gap(12.px); w(Fraction(0.3f)); minW(180.px)
             cover(list.name, list.hueA, list.hueB, 56.px)
+            // As wide as the names need, up to a limit: the heart stays beside them instead of
+            // being pushed over to the time.
             div {
-                col(); gap(2.px); minW(0.px); flex1()
+                col(); gap(2.px); minW(0.px); shrink(); maxW(220.px)
                 text(track.title) { ellipsis(); weight(FontWeight.Medium) }
                 caption(track.artist) { ellipsis() }
             }
@@ -468,7 +492,7 @@ class MusicView(
             div {
                 row(); itemsCenter(); gap(8.px); wFull()
                 caption(formatDuration(model.position.toInt())) { w(40.px); textEnd() }
-                slider(model.position, range = 0f..track.seconds.toFloat(), style = { flex1() }) { model.seek(it) }
+                slider(model.position, range = 0f..track.seconds.toFloat(), thumbSize = 12.px, style = { flex1() }) { model.seek(it) }
                 caption(formatDuration(track.seconds)) { w(40.px) }
             }
         }
@@ -476,7 +500,7 @@ class MusicView(
         div {
             row(); itemsCenter(); justifyEnd(); gap(8.px); w(Fraction(0.3f)); minW(180.px)
             icon(AppIcons.Volume) { size(20.px); stroke(2f); color(theme.palette.textMuted) }
-            slider(model.volume, style = { w(120.px) }) { model.volume = it }
+            slider(model.volume, thumbSize = 12.px, style = { w(120.px) }) { model.volume = it }
             caption("${(model.volume * 100).roundToInt()}") { w(28.px) }
         }
     }
@@ -486,10 +510,11 @@ class MusicView(
         id(key)
         size(32.px); row(); center(); cursorPointer()
         onClick { action() }
-        val muted = theme.palette.textMuted
-        val strong = theme.palette.text
-        icon(path) { size(18.px); color(muted) }
-        hover { textColor(strong) }
+        // The colour is the box's, which the icon takes: a colour of the icon's own would not
+        // follow the box's hover.
+        textColor(theme.palette.textMuted)
+        hover { textColor(theme.palette.text) }
+        icon(path) { size(18.px) }
     }
 
     private fun ParentElement.toggleIcon(key: String, path: String, on: Boolean, action: () -> Unit) = div {
@@ -504,7 +529,7 @@ class MusicView(
     private fun ParentElement.miniPlayer(colors: MusicColors) = div {
         val list = model.queue
         val track = model.current
-        col(); flexNone(); p(0.px, 8.px); pb(4.px); bg(colors.panel)
+        col(); flexNone(); p(0.px, 8.px); pb(8.px); bg(colors.panel)
         div {
             col(); rounded(8.px); overflowHidden()
             bg(hsla(list.hueA, 0.45f, if (theme.isDark) 0.24f else 0.86f))
@@ -524,8 +549,9 @@ class MusicView(
                 }
             }
             val fraction = model.position / track.seconds
+            // Inset and rounded, so the card's corners do not cut its ends off.
             div {
-                h(2.px); wFull(); bg(theme.palette.text.withAlpha(0.2f))
+                h(2.px); mx(8.px); roundedFull(); overflowHidden(); bg(theme.palette.text.withAlpha(0.2f))
                 div { h(2.px); w(Fraction(fraction)); bg(theme.palette.text) }
             }
         }

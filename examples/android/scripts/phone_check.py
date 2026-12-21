@@ -13,8 +13,11 @@ Each check prints PASS or FAIL; screenshots and a report land in
     python3 examples/android/scripts/phone_check.py --no-build    # check what is installed
     python3 examples/android/scripts/phone_check.py --serial emulator-5554
 
-The checks are regressions found on a Galaxy S24 (issues #113, #114, #115) plus "every activity
-starts without crashing". Add a check here whenever a phone-only bug is fixed.
+The checks are regressions found on a Galaxy S24 (issues #113, #114, #115, popovers that vanished
+in one frame after resting, submenus a tap closed again) plus "every activity starts without
+crashing". Add a check here whenever a phone-only bug is fixed.
+
+    python3 examples/android/scripts/phone_check.py --no-build --only popups
 
 Python standard library only; needs `adb` on the path.
 """
@@ -98,6 +101,26 @@ class Phone:
     def tap_node(self, node):
         l, t, r, b = node["bounds"]
         self.shell(f"input tap {(l + r) // 2} {(t + b) // 2}")
+
+    def drag(self, distance, millis=600):
+        """Scrolls the page by about `distance` pixels (positive: further down) without a fling."""
+        x = self.width // 4
+        y = self.height // 2 + distance // 2
+        self.shell(f"input swipe {x} {y} {x} {y - distance} {millis}")
+
+    def frames(self):
+        """When each frame drawn since the last `reset_frames` was meant to show, in ms."""
+        out = self.shell(f"dumpsys gfxinfo {PACKAGE} framestats")
+        times = []
+        for line in out.splitlines():
+            cells = line.strip().split(",")
+            # Rows of ---PROFILEDATA---: Flags,FrameTimelineVsyncId,IntendedVsync,...
+            if len(cells) > 3 and cells[0].isdigit() and cells[2].isdigit():
+                times.append(int(cells[2]) / 1e6)
+        return sorted(times)
+
+    def reset_frames(self):
+        self.shell(f"dumpsys gfxinfo {PACKAGE} reset")
 
     def swipe_up(self):
         x = self.width // 2
@@ -188,6 +211,12 @@ def build_and_install(phone, debug, report):
     apk = os.path.join(ROOT, "examples/android/build/outputs/apk", variant.lower(),
                        f"android-{variant.lower()}.apk")
     output = phone.adb("install", "-r", apk)
+    if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in output:
+        # The installed app was signed with another machine's key. Uninstalling would get past
+        # this and lose the home screen, the settings and the roles, so say what to do instead.
+        sys.exit("the installed app is signed with another key. Build with the key that signed it:\n"
+                 "  KPUI_DEV_KEYSTORE=/path/to/that.keystore (docs/UPDATES-ROADMAP.md, R0).\n"
+                 "Do not uninstall: that loses the launcher's layout, the settings and the roles.")
     report.check("install -r", "Success" in output, output.strip().splitlines()[-1])
 
 
@@ -252,6 +281,118 @@ def check_launcher(phone, report):
     time.sleep(1)
 
 
+def scroll_to(phone, text, kind="Button", swipes=14):
+    """Scrolls the page until an element with this text sits in the upper middle of the screen."""
+    top, bottom = phone.height // 5, phone.height * 3 // 5
+    for _ in range(swipes):
+        phone.ensure_ours(f"looking for '{text}'")
+        node = next((n for n in phone.nodes() if n["text"] == text
+                     and n["class"].endswith(kind)), None)
+        if node is None:
+            phone.drag(phone.height // 3)
+        elif node["bounds"][1] < top or node["bounds"][3] > bottom:
+            phone.drag(node["bounds"][1] - phone.height * 2 // 5)
+        else:
+            return node
+        time.sleep(0.8)
+    return None
+
+
+def labelled(node, text):
+    """Whether the node says `text`; menu entries add their shortcut ("Rename F2")."""
+    return node["text"] == text or node["text"].startswith(text + " ")
+
+
+def shown(phone, text):
+    return any(labelled(n, text) for n in phone.nodes())
+
+
+def check_goes_out(phone, report, what, close):
+    """A popover left open for a while and then closed fades out over several frames.
+
+    A phone draws no frames while nothing moves, and the time since the popover was last
+    painted used to count as its way out: closed after a second, it vanished in one frame.
+    """
+    time.sleep(2.0)
+    phone.ensure_ours(f"{what}, before closing it")
+    phone.reset_frames()
+    close()
+    time.sleep(1.0)
+    times = phone.frames()
+    span = times[-1] - times[0] if times else 0.0
+    # Menus go out in 100 ms, dialogs in 150 ms (docs/LOOK.md): 12 and 18 frames at 120 Hz,
+    # 6 and 9 at 60 Hz. Vanishing at once draws one or two.
+    report.check(f"{what} closed after resting fades out over several frames",
+                 len(times) >= 5 and span >= 50, f"{len(times)} frames over {span:.0f} ms")
+
+
+def check_popups(phone, report):
+    """Menus, submenus and dialogs of the component gallery, driven by touch."""
+    component = ACTIVITY_PREFIX + "MainActivity"
+    phone.shell(f"am start -n {component}")
+    if not report.check("gallery comes up for the popover checks",
+                        wait_for(lambda: phone.top_activity() == component, timeout=6),
+                        phone.top_activity()):
+        return
+    time.sleep(1.0)
+    # The gallery keeps its scroll position: fling back to the top, then look downwards.
+    for _ in range(4):
+        phone.ensure_ours("gallery, scrolling to the top")
+        x = phone.width // 4
+        phone.shell(f"input swipe {x} {phone.height // 4} {x} {phone.height * 3 // 4} 120")
+        time.sleep(0.4)
+    time.sleep(0.8)
+    menu = scroll_to(phone, "Menu")
+    heading = next((n for n in phone.nodes() if n["text"] == "Overlays"), None)
+    if not report.check("the gallery's overlay buttons are found", menu is not None
+                        and heading is not None):
+        phone.key("BACK")
+        return
+
+    # A menu closed by a press outside it, on the section's heading.
+    phone.tap_node(menu)
+    if report.check("tapping Menu opens the menu", wait_for(lambda: shown(phone, "Rename"))):
+        phone.screenshot("05-menu")
+        check_goes_out(phone, report, "menu", lambda: phone.tap_node(heading))
+        report.check("the menu is gone afterwards", not shown(phone, "Rename"))
+
+    # A tap on an entry with a submenu: the submenu used to close in the frame that opened it,
+    # since the lifted finger left the pointer nowhere.
+    phone.ensure_ours("menu, second time")
+    phone.tap_node(menu)
+    entry = wait_for(lambda: next((n for n in phone.nodes() if labelled(n, "Move to")), None))
+    if report.check("the menu shows the entry 'Move to'", entry is not None):
+        phone.ensure_ours("submenu entry")
+        phone.tap_node(entry)
+        time.sleep(1.0)
+        inbox = next((n for n in phone.nodes() if labelled(n, "Inbox")), None)
+        phone.screenshot("06-submenu")
+        if report.check("a tapped submenu stays open after the finger lifts", inbox is not None):
+            phone.ensure_ours("submenu item")
+            phone.tap_node(inbox)
+            report.check("its item can be chosen",
+                         wait_for(lambda: shown(phone, "Move to Inbox"), timeout=3)
+                         and not shown(phone, "Rename"))
+        elif shown(phone, "Rename"):
+            phone.tap_node(heading)
+            time.sleep(0.5)
+
+    # A dialog closed by a press on its scrim, above it.
+    phone.ensure_ours("dialog button")
+    dialog = next((n for n in phone.nodes() if n["text"] == "Dialog"), None)
+    if dialog is not None:
+        phone.tap_node(dialog)
+    if report.check("tapping Dialog opens the dialog",
+                    dialog is not None and wait_for(lambda: shown(phone, "Discard the draft?"))):
+        phone.screenshot("07-dialog")
+        top = phone.status_bar_bottom() + phone.height // 20
+        check_goes_out(phone, report, "dialog",
+                       lambda: phone.shell(f"input tap {phone.width // 2} {top}"))
+        report.check("the dialog is gone afterwards", not shown(phone, "Discard the draft?"))
+    phone.key("BACK")
+    time.sleep(0.5)
+
+
 def check_activities(phone, report):
     crashes_before = phone.shell("logcat -d -b crash").count("FATAL EXCEPTION")
     for name in ACTIVITIES:
@@ -277,7 +418,9 @@ def main():
     parser.add_argument("--no-build", action="store_true", help="check the installed APK")
     parser.add_argument("--debug", action="store_true", help="build and install the debug APK")
     parser.add_argument("--skip-activities", action="store_true",
-                        help="only the launcher checks")
+                        help="leave out starting every activity")
+    parser.add_argument("--only", action="append", choices=["launcher", "popups", "activities"],
+                        help="run only these groups of checks (repeatable)")
     args = parser.parse_args()
 
     serial = pick_serial(args.serial)
@@ -294,8 +437,12 @@ def main():
     stay_on = phone.shell("settings get global stay_on_while_plugged_in").strip()
     phone.shell("svc power stayon usb")
     try:
-        check_launcher(phone, report)
-        if not args.skip_activities:
+        groups = args.only or ["launcher", "popups"] + ([] if args.skip_activities else ["activities"])
+        if "launcher" in groups:
+            check_launcher(phone, report)
+        if "popups" in groups:
+            check_popups(phone, report)
+        if "activities" in groups:
             check_activities(phone, report)
         crash = phone.shell("logcat -d -b crash")
         report.check("no crash in the log", PACKAGE not in crash,

@@ -254,7 +254,9 @@ class WgpuRendererTest {
         val host = HeadlessWindow(width, height, scale = 2f) { GalleryView() }
         try {
             host.renderPng()
-            check(name, host.window.scene, width * 2, height * 2, 2f)
+            // The 3D card's triangles are in view since the gallery balances its columns: a few
+            // pixels on their edges may fall on either side (see [check]).
+            check(name, host.window.scene, width * 2, height * 2, 2f, edgePixels = 8)
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System

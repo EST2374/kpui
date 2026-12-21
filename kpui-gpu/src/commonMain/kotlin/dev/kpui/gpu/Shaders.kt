@@ -377,7 +377,10 @@ fn triangle_fragment(input: TriangleVaryings) -> @location(0) vec4<f32> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Layers: a texture as large as the target, drawn onto it with an opacity, one vec4 per layer.
+// Layers: a texture as large as the target, drawn onto it with an opacity, one vec4 per layer:
+// the opacity, how many times its size it is drawn, and the point it grows around. A layer at
+// its own size takes each pixel as it is; one at another size takes what the layer has where
+// the pixel came from, between the four pixels around that place.
 // ---------------------------------------------------------------------------------------------
 
 @vertex
@@ -385,10 +388,30 @@ fn layer_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) 
     return place(vec2<f32>(0.0), viewport.size, v, i);
 }
 
+fn layer_texel(at: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
+    if (at.x < 0 || at.y < 0 || at.x >= size.x || at.y >= size.y) {
+        return vec4<f32>(0.0);
+    }
+    return textureLoad(page, at, 0);
+}
+
 @fragment
 fn layer_fragment(input: Varyings) -> @location(0) vec4<f32> {
-    let opacity = instances[input.instance].x;
-    return textureLoad(page, vec2<i32>(floor(input.position.xy)), 0) * opacity;
+    let layer = instances[input.instance];
+    let opacity = layer.x;
+    let scale = layer.y;
+    if (scale == 1.0 || scale <= 0.0) {
+        return textureLoad(page, vec2<i32>(floor(input.position.xy)), 0) * opacity;
+    }
+    let origin = layer.zw;
+    let source = origin + (input.position.xy - origin) / scale - vec2<f32>(0.5);
+    let base = floor(source);
+    let f = source - base;
+    let at = vec2<i32>(base);
+    let size = vec2<i32>(textureDimensions(page));
+    let top = mix(layer_texel(at, size), layer_texel(at + vec2<i32>(1, 0), size), f.x);
+    let bottom = mix(layer_texel(at + vec2<i32>(0, 1), size), layer_texel(at + vec2<i32>(1, 1), size), f.x);
+    return mix(top, bottom, f.y) * opacity;
 }
 """
 }

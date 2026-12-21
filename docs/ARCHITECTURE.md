@@ -364,6 +364,17 @@ absolute positioning against the padding box. Sizes are border-box.
 the final layout and writes `x`, `y`, `width`, `height`. Available space is a float: finite to
 wrap at, `0` for min-content, infinity for max-content.
 
+A box that runs from the right (`LayoutNode.rtl`, which a `Div` sets when its text direction
+is `Rtl`) is laid out from the left and its children are then mirrored inside it,
+`x = width - x - childWidth`: in-flow children, a grid's cells and absolute children alike.
+Since every position flips, so do the paddings and margins that led to it, and the result is the
+mirror image of the box from the left, as Compose's layout direction and Android's start/end
+give it. The box's own sides are the mirror image too: `Div` paints borders and corners swapped
+(a copy of the style it keeps while the style stays the same), and `Text` takes its right padding
+as the one its paragraph starts after. Nothing else in the engine knows about the direction, and
+a box from the left costs nothing more. A box that scrolls sideways mirrors within its content,
+so it starts scrolled to the left, which is the end of its content there.
+
 Two deliberate simplifications of the CSS rules: a flex item with an explicit size can shrink
 to zero (CSS stops at its content size), and containers that scroll along their main axis never
 shrink their children.
@@ -432,6 +443,34 @@ that brings these two gets everything else, which is the point for Kotlin/Native
 there `kpui-native` brings `FreeTypeFonts` (fontconfig and FreeType) and `HarfBuzzShaper`
 (HarfBuzz with ICU) through cinterop, the same libraries Skia uses on Linux.
 
+A text can have stretches that look their own way (`Text.span`, to the text system a list of
+`StyleRun`s beside the text's `TextStyle`): its own colour, weight, slant, family, underline,
+strikethrough or background. Size, line height and alignment stay the whole text's, so a line
+is as tall as before. The text is still one paragraph. A stretch in another font is one more
+font the paragraph is shaped with: the shaper gets the text once, with the font of every
+stretch, and starts a glyph run where the font changes, so words break and wrap as in a text of
+one look, and what is kept (`ShapedText`) is keyed by the fonts and where they change, not by
+the colours. Where only the colour changes nothing is shaped again and a ligature stays whole;
+making lines cuts a run where a look ends (`GlyphRun.slice`), and each piece of a line carries
+what to paint it with (`RunPaint`). Backgrounds and the lines under and through are drawn per
+line as one box for neighbours with the same look. Carets, selections and hit-testing do not
+know about any of it. `AndroidTextShaper` shapes a direction's stretch font by font for this;
+the `StaticLayout` text system before Android 12 takes the default of `TextSystem.layout` and
+draws such a text in one look.
+
+A stretch can take clicks (`TextSpan.onClick`), which a `Text` cannot do itself: hitboxes
+belong to `Div`s, and everything about input (the pointer's shape, focus, Tab, Enter, the
+semantics tree) reads the element of a hitbox. So the text keeps one `Div` per such stretch
+that is in no layout and paints nothing. The text lays it out beside itself, which gives it an
+id among the text's siblings, and registers it as a hitbox for every box the stretch has in
+the painted layout: one per line, without the spaces a wrapped line ends with. Several hitboxes
+with one id are one element to the window (the last one is where it is), and one thing to
+`Window.find`. The text draws the focus ring itself, and the semantics builder adds the
+stretches after the text's node. A stretch with a look for hover or press (`TextSpan.hover`,
+`active`) gives its `Div` an empty one of each, which is all the window needs to lay that
+view out again when the pointer comes, goes or presses; the text then finds that its stretches'
+states changed, gives up its kept node and resolves its runs with the other look.
+
 Where text changes direction, one offset can be at two places on screen: in "abc אבג", offset
 4 is both after "abc " and before "א" at the far end of the Hebrew word. A `Caret` is an offset
 and the side it belongs to (`upstream`: with the text before it). Clicks, typing, Home and the
@@ -454,6 +493,20 @@ Lines are made the way Skia's paragraph module makes them, which the desktop use
 whole-pixel line heights, the baseline on a whole pixel, spaces at the end of a wrapped line
 hanging over, a word that fits on no line broken where the line is full. `SkiaTextTest` holds
 the two against each other, in measurements and in pixels.
+
+A paragraph has a direction of its own (`TextStyle.direction`, inherited as `textDirection`):
+left to right unless said otherwise, right to left, or `Auto`, which is the direction of the
+paragraph's first letter that has one (`startsRightToLeft`, Unicode's rules P2 and P3, for each
+paragraph of a text by itself). A shaper is told only that the paragraph starts at the right
+(`TextShaper.shape(..., rtl)`) and answers with other levels; everything else is common code
+again. A line of such a paragraph is as wide as before but begins at its right end: start is
+the right side and end the left, the spaces a wrapped line ends in hang over the left edge, an
+ellipsis is the leftmost thing on a line that was cut off, and Home is at the right. The
+spaces a line ends in take the paragraph's direction whatever word they follow (Unicode's rule
+L1), which a shaper cannot know, since it shapes paragraphs and not lines; so `line()` turns
+that piece round (`GlyphRun.atLevel`), in paragraphs from the left too. What is kept
+(`ShapedText`) is keyed by the direction as well. A `TextLine` says which way it runs
+(`isRtl`); a single-line `TextInput` reads it to hold a short text at its right edge.
 
 On Android the two layers are `AndroidFonts` and `AndroidTextShaper`, on top of
 `TextRunShaper` and `Canvas.drawGlyphs`, which exist from Android 12 (API 31). Android differs
@@ -591,8 +644,8 @@ anchor's, so a toggle button works) and the system's back action, for `dismissib
 mouse closes them as it presses; a finger when it lifts, so a touch the platform takes back
 (`touchCancel`, as Android's back gesture does at the window's edge) closes nothing. After
 each frame the window compares the open popovers with those of the frame before: one that
-opened with `takesFocus` gets focus on its first focusable element (shown only if focus was
-shown), one that closed gives focus back to where it was when it opened, unless a press outside
+opened with `takesFocus` gets focus on the element in it marked `autoFocus()` (a select's
+chosen option), else on its first focusable element (shown only if focus was shown), one that closed gives focus back to where it was when it opened, unless a press outside
 closed it. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
 it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
