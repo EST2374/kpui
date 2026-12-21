@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-web`: screen readers in the browser (roadmap M8). `BrowserWindow` lays the window's
+  semantics over the canvas as ARIA elements, so NVDA, VoiceOver and TalkBack read and operate
+  a page as they do HTML. It is off until a screen reader presses the page's hidden "Turn on
+  screen reader support" button, or the page sets `BrowserWindow.screenReader`.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and

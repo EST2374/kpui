@@ -1164,7 +1164,7 @@ and cancel behave as specified.
 
 ### M8 · Accessibility
 
-- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux), part 2b (text fields) and part 2c (the JVM window) done
+- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux), part 2b (text fields), part 2c (the JVM window) and part 2d (the browser) done
 
 **Goal.** Screen readers and keyboard users can use kpui apps.
 
@@ -1247,6 +1247,20 @@ which is its own limit. Left: NVDA and VoiceOver on the JVM window (unchecked, n
 here), TalkBack's movement by character and word, loose texts through the Text interface,
 macOS and Windows native, and Tab following the tree.
 
+**Part 2d done: the browser** (ARCHITECTURE.md, "Semantics"; steps in
+[ACCESSIBILITY.md](ACCESSIBILITY.md)). `BrowserWindow` lays its semantics over the canvas as
+ARIA elements (`BrowserSemantics`), placed where each node is drawn, so a page's screen reader
+reads and operates the gallery as it does a page of HTML. Decisions: the layer is built only
+after a screen reader presses a hidden button the page holds for it (or the page sets
+`BrowserWindow.screenReader`), since a page cannot tell whether one runs, as Flutter's web
+pages do; the elements take no pointer events; a press is a `click` on an element, focus a
+`focus`, and keys go to the window; the page's focus follows the window's, and a focused text
+field is the hidden textarea, named after it. Checked in Chromium's accessibility tree (roles,
+names, states, values, levels; Tab moves the page's focus with the window's; the mouse still
+reaches the canvas) and in `BrowserWindowTest.screenReadersFindTheWindowsElements`, not yet with
+a screen reader itself (NVDA, VoiceOver, TalkBack in Chrome). Left: a field's caret and
+selection for the screen reader beyond what the textarea mirrors, and live announcements.
+
 ### M9 · Kotlin/Native performance
 
 - [x] Done · Depends on: M0, M2, M6
@@ -1314,7 +1328,8 @@ M6 added for Kotlin/Native: fonts and shaping, a host, a renderer backend and im
   - **Host.** `BrowserWindow` behind `WindowHost` on a `<canvas>`: frames from
     `requestAnimationFrame`, size from a `ResizeObserver` and `devicePixelRatio`, pointer
     events (mouse, and touch through I4's common gestures as on Android), wheel, keys mapped to
-    kpui's key names, CSS cursors, `prefers-color-scheme` for the system theme. Text input and
+    kpui's key names, CSS cursors, `prefers-color-scheme` for the system theme, and for screen
+    readers the semantics as ARIA elements over the canvas (M8 part 2d). Text input and
     composition go through a hidden `<textarea>` placed at the caret, which also opens the soft
     keyboard on phones. `clipboardText` is synchronous and the browser's clipboard is not:
     copying writes through `navigator.clipboard`, pasting answers the `paste` event.
