@@ -1735,6 +1735,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   phone open a page in kpui that changes what Android lets an app change, after the grant it
   needs ("Modify system settings", Do not disturb access, or `WRITE_SECURE_SETTINGS` from a
   computer); the rest keep opening the system's page, which an arrow on the row announces.
+- **Lists of kpui's own** (2026-12-21, the rest of SE2): the Wi-Fi networks around, the paired
+  Bluetooth devices and a search for new ones, the kpui apps' kinds of notification, the
+  permissions kpui holds (asked for or given back there) and all apps with a page each
+  (open, uninstall, Android's page). The system's dark mode stays a jump: Android applies it
+  only for a shell (SE5).
 
 ### W10 · Keyboard
 

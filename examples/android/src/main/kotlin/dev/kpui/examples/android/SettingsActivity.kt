@@ -4,7 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
+import android.net.wifi.ScanResult
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,8 +39,19 @@ import dev.kpui.android.ActivityResultRequest
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.Image
+import dev.kpui.examples.apps.settings.BluetoothThing
 import dev.kpui.examples.apps.settings.BrightnessCurve
 import dev.kpui.examples.apps.settings.Change
+import dev.kpui.examples.apps.settings.Channel
+import dev.kpui.examples.apps.settings.ChannelState
+import dev.kpui.examples.apps.settings.DeviceKind
+import dev.kpui.examples.apps.settings.Devices
+import dev.kpui.examples.apps.settings.InstalledApp
+import dev.kpui.examples.apps.settings.NotificationsState
+import dev.kpui.examples.apps.settings.PermissionGroup
+import dev.kpui.examples.apps.settings.WifiNetwork
+import dev.kpui.examples.apps.settings.WifiScan
 import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
@@ -46,7 +62,10 @@ import dev.kpui.examples.apps.settings.RingerMode
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import java.util.Locale
 import kotlin.math.roundToInt
 import java.util.TimeZone
@@ -336,6 +355,211 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
 
     private inline fun secure(write: () -> Boolean): Change = if (write()) Change.Done else Change.Failed
 
+    override fun hasList(setting: PhoneSetting): Boolean = when (setting) {
+        PhoneSetting.Wifi -> quiet { context.getSystemService(WifiManager::class.java) } != null
+        PhoneSetting.Bluetooth -> bluetooth() != null
+        PhoneSetting.Notifications -> Build.VERSION.SDK_INT >= 26
+        PhoneSetting.Permissions, PhoneSetting.AllApps -> true
+        else -> false
+    }
+
+    private fun granted(permission: String): Boolean = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    override suspend fun wifiNetworks(scan: Boolean): WifiScan {
+        val wifi = context.getSystemService(WifiManager::class.java) ?: return WifiScan.Off
+        if (!wifi.isWifiEnabled) return WifiScan.Off
+        // A scan's results still need the precise location on Android 13 and later.
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) return WifiScan.NeedsLocation
+        if (quiet { context.getSystemService(LocationManager::class.java)?.isLocationEnabled } == false) return WifiScan.LocationOff
+        if (scan) awaitScan(wifi)
+        return withContext(Dispatchers.Default) { WifiScan.Found(networks(wifi)) }
+    }
+
+    // Asks for a scan and waits for its results, at most a few seconds: Android allows four
+    // scans in two minutes to an app in front and answers the rest with the last results.
+    private suspend fun awaitScan(wifi: WifiManager) {
+        withTimeoutOrNull(SCAN_WAIT_MILLIS) {
+            suspendCancellableCoroutine { going ->
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        quiet { context.unregisterReceiver(this) }
+                        if (going.isActive) going.resume(Unit)
+                    }
+                }
+                val filter = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+                if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                else context.registerReceiver(receiver, filter)
+                going.invokeOnCancellation { quiet { context.unregisterReceiver(receiver) } }
+                @Suppress("DEPRECATION")
+                if (quiet { wifi.startScan() } != true) {
+                    quiet { context.unregisterReceiver(receiver) }
+                    going.resume(Unit)
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION", "MissingPermission")
+    private fun networks(wifi: WifiManager): List<WifiNetwork> {
+        val current = quiet { wifi.connectionInfo?.ssid }?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" }
+        val results: List<ScanResult> = quiet { wifi.scanResults }.orEmpty()
+        // One network often answers on several bands and access points: the strongest counts.
+        return results
+            .filter { it.SSID.isNotEmpty() }
+            .groupBy { it.SSID }
+            .map { (name, all) ->
+                val best = all.maxBy { it.level }
+                val level = if (Build.VERSION.SDK_INT >= 30) {
+                    val most = wifi.maxSignalLevel.coerceAtLeast(1)
+                    wifi.calculateSignalLevel(best.level) * 4 / most
+                } else {
+                    WifiManager.calculateSignalLevel(best.level, 5)
+                }
+                val secured = listOf("WPA", "WEP", "SAE", "EAP", "OWE").any { best.capabilities.contains(it) }
+                WifiNetwork(name, level.coerceIn(0, 4), secured, connected = name == current)
+            }
+            .sortedWith(compareByDescending<WifiNetwork> { it.connected }.thenByDescending { it.level }.thenBy { it.name.lowercase() })
+    }
+
+    @Suppress("MissingPermission")
+    override suspend fun pairedDevices(): Devices {
+        val adapter = bluetooth() ?: return Devices.Found(emptyList())
+        if (Build.VERSION.SDK_INT >= 31 && !granted(Manifest.permission.BLUETOOTH_CONNECT)) return Devices.NeedsPermission
+        val bonded = quiet { adapter.bondedDevices }.orEmpty()
+        return Devices.Found(bonded.map { thing(it, paired = true) }.sortedBy { it.name.lowercase() })
+    }
+
+    @Suppress("MissingPermission")
+    private fun thing(device: BluetoothDevice, paired: Boolean): BluetoothThing {
+        val type = quiet { device.bluetoothClass }
+        val kind = when (type?.majorDeviceClass) {
+            BluetoothClass.Device.Major.AUDIO_VIDEO -> when (type.deviceClass) {
+                BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO -> DeviceKind.Car
+                BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER, BluetoothClass.Device.AUDIO_VIDEO_PORTABLE_AUDIO -> DeviceKind.Speaker
+                else -> DeviceKind.Headphones
+            }
+            BluetoothClass.Device.Major.WEARABLE -> DeviceKind.Watch
+            BluetoothClass.Device.Major.PHONE -> DeviceKind.Phone
+            BluetoothClass.Device.Major.COMPUTER -> DeviceKind.Computer
+            else -> DeviceKind.Other
+        }
+        return BluetoothThing(device.address, quiet { device.name } ?: device.address, kind, paired)
+    }
+
+    @Suppress("MissingPermission")
+    override fun searchDevices(found: (BluetoothThing) -> Unit): (() -> Unit)? {
+        val adapter = bluetooth() ?: return null
+        if (!adapter.isEnabled) return null
+        if (Build.VERSION.SDK_INT >= 31 && !(granted(Manifest.permission.BLUETOOTH_SCAN) && granted(Manifest.permission.BLUETOOTH_CONNECT))) return null
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                // A device without a name is no one the user could pick.
+                if (device != null && quiet { device.name } != null && device.bondState != BluetoothDevice.BOND_BONDED) found(thing(device, paired = false))
+            }
+        }
+        val filter = IntentFilter(BluetoothDevice.ACTION_FOUND)
+        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) else context.registerReceiver(receiver, filter)
+        if (quiet { adapter.startDiscovery() } != true) {
+            quiet { context.unregisterReceiver(receiver) }
+            return null
+        }
+        return {
+            quiet { adapter.cancelDiscovery() }
+            quiet { context.unregisterReceiver(receiver) }
+        }
+    }
+
+    @Suppress("MissingPermission")
+    override fun pair(device: BluetoothThing): Boolean =
+        quiet { bluetooth()?.getRemoteDevice(device.address)?.createBond() } == true
+
+    override suspend fun notifications(): NotificationsState {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return NotificationsState(null, emptyList())
+        if (Build.VERSION.SDK_INT < 26) return NotificationsState(manager.areNotificationsEnabled(), emptyList())
+        val groups = quiet { manager.notificationChannelGroups.associate { it.id to it.name.toString() } }.orEmpty()
+        val channels = quiet { manager.notificationChannels }.orEmpty().map { channel ->
+            val state = when (channel.importance) {
+                NotificationManager.IMPORTANCE_NONE -> ChannelState.Off
+                NotificationManager.IMPORTANCE_MIN, NotificationManager.IMPORTANCE_LOW -> ChannelState.Silent
+                else -> ChannelState.On
+            }
+            Channel(channel.id, channel.name.toString(), state, channel.group?.let(groups::get))
+        }
+        return NotificationsState(manager.areNotificationsEnabled(), channels.sortedWith(compareBy({ it.group ?: "" }, { it.name.lowercase() })))
+    }
+
+    override fun openChannel(channel: Channel): Boolean {
+        if (Build.VERSION.SDK_INT < 26) return open(PhoneSetting.Notifications)
+        val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, channel.id)
+        return start(intent)
+    }
+
+    // What this package asks for at all, and what is a runtime permission on this Android:
+    // notifications from 13, nearby devices from 12, photos and videos by kind from 13.
+    private val requested: Set<String> by lazy {
+        quiet { context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.toSet() }.orEmpty()
+    }
+
+    override fun declared(group: PermissionGroup): List<String> = group.permissions.filter { name ->
+        name in requested && when (name) {
+            Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO -> Build.VERSION.SDK_INT >= 33
+            Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN -> Build.VERSION.SDK_INT >= 31
+            else -> true
+        }
+    }
+
+    override fun giveBack(permissions: List<String>): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || permissions.isEmpty()) return false
+        return quiet { context.revokeSelfPermissionsOnKill(permissions); true } == true
+    }
+
+    private val icons = HashMap<String, Image>()
+
+    override suspend fun apps(): List<InstalledApp> = withContext(Dispatchers.Default) {
+        val launcher = context.getSystemService(LauncherApps::class.java) ?: return@withContext emptyList()
+        val side = (48 * context.resources.displayMetrics.density).toInt()
+        val dates = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+        launcher.getActivityList(null, android.os.Process.myUserHandle())
+            .distinctBy { it.componentName.packageName }
+            .mapNotNull { activity ->
+                val name = activity.componentName.packageName
+                val info = quiet { context.packageManager.getPackageInfo(name, 0) } ?: return@mapNotNull null
+                val system = (info.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM != 0
+                InstalledApp(
+                    id = name,
+                    label = activity.applicationInfo.loadLabel(context.packageManager).toString(),
+                    version = info.versionName,
+                    installed = dates.format(java.util.Date(info.firstInstallTime)),
+                    updated = dates.format(java.util.Date(info.lastUpdateTime)),
+                    system = system,
+                    icon = synchronized(icons) { icons[name] } ?: quiet { activity.getBadgedIcon(0).toImage(side) }?.also { synchronized(icons) { icons[name] = it } },
+                )
+            }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    override fun launch(app: InstalledApp): Boolean =
+        context.packageManager.getLaunchIntentForPackage(app.id)?.let(::start) ?: false
+
+    override fun uninstall(app: InstalledApp): Boolean =
+        start(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.id, null)))
+
+    override fun openApp(app: InstalledApp): Boolean =
+        start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.id, null)))
+
+    private fun start(intent: Intent): Boolean = try {
+        activity.startActivity(intent)
+        true
+    } catch (e: android.content.ActivityNotFoundException) {
+        false
+    } catch (e: SecurityException) {
+        false
+    }
+
     override fun unlock(grant: Grant): Boolean {
         val intent = when (grant) {
             Grant.WriteSettings -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
@@ -373,6 +597,8 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
             addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
             addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             addAction(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
+            // A device paired or forgotten, for the Bluetooth page's list.
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         }
         // The system sends all of these; exported so that each arrives on every version.
         if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, actions, Context.RECEIVER_EXPORTED)
@@ -454,6 +680,9 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
 }
 
 private const val PANELS = "android.settings.panel."
+
+// How long the Wi-Fi page waits for a scan it asked for.
+private const val SCAN_WAIT_MILLIS = 8_000L
 
 // Power saving's switch in the global table (`Settings.Global.LOW_POWER_MODE`, not public).
 private const val LOW_POWER = "low_power"
