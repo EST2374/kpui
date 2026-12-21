@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The window behind kpui until its first frame: the default apps' light window colour, so
+      a start shows no flash of another colour. values-night has the dark one.
+    -->
+    <style name="Theme.Kpui" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/kpui_window</item>
+    </style>
+
+    <!-- For the apps that are always dark, such as the music player. -->
+    <style name="Theme.Kpui.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/kpui_window_dark</item>
+    </style>
+
+    <color name="kpui_window">#F4F4F2</color>
+    <color name="kpui_window_dark">#111111</color>
+</resources>

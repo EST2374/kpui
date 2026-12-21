@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
 
@@ -50,8 +51,6 @@ private val violet = rgb(0x9C5BD6)
 private val green = rgb(0x2E8B57)
 private val grey = rgb(0x7D8590)
 
-/** The drop shape of kpui's apps: round but for the top-right corner. */
-private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
 
 private fun iconOf(setting: PhoneSetting): String = when (setting) {
     PhoneSetting.Wifi -> SettingsIcons.Wifi
@@ -110,8 +109,9 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         col(); bg(theme.palette.window)
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(64.px); pl(20.px); pr(12.px); flexNone()
-            text("Settings") { flex1(); size(26.px); weight(FontWeight.Normal) }
+            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(12.px); flexNone()
+            text("Settings") { flex1(); size(24.px); weight(FontWeight.Medium) }
             child(feedback)
         }
         div {

@@ -20,6 +20,21 @@ interface TextSystem {
         maxLines: Int = Int.MAX_VALUE,
         ellipsis: Boolean = false,
     ): TextLayout
+
+    /**
+     * Lays out a [text] whose stretches look different ([runs], which cover it from start to
+     * end): shaped, broken into lines and aligned as one text, so a word is not broken because
+     * it is bold, and letters join across a change of colour. A text system that knows one
+     * look per text lays it all out in [style], which this default does.
+     */
+    fun layout(
+        text: String,
+        style: TextStyle,
+        runs: List<StyleRun>,
+        maxWidth: Float = Float.POSITIVE_INFINITY,
+        maxLines: Int = Int.MAX_VALUE,
+        ellipsis: Boolean = false,
+    ): TextLayout = layout(text, style, maxWidth, maxLines, ellipsis)
 }
 
 /**
@@ -126,6 +141,7 @@ interface TextLayout {
 class TextLayoutCache(private val system: TextSystem) : TextSystem {
     private data class Key(
         val text: String, val style: TextStyle, val maxWidth: Float, val maxLines: Int, val ellipsis: Boolean,
+        val runs: List<StyleRun>? = null,
     )
 
     private var current = HashMap<Key, TextLayout>()
@@ -143,6 +159,23 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
         val key = Key(text, style, maxWidth, maxLines, ellipsis)
         current[key]?.let { return it }
         val layout = previous[key] ?: system.layout(text, scaled(style), maxWidth, maxLines, ellipsis)
+        current[key] = layout
+        return layout
+    }
+
+    override fun layout(
+        text: String,
+        style: TextStyle,
+        runs: List<StyleRun>,
+        maxWidth: Float,
+        maxLines: Int,
+        ellipsis: Boolean,
+    ): TextLayout {
+        if (runs.isEmpty()) return layout(text, style, maxWidth, maxLines, ellipsis)
+        val key = Key(text, style, maxWidth, maxLines, ellipsis, runs)
+        current[key]?.let { return it }
+        // The runs keep their sizes: a text system takes the size of the whole text.
+        val layout = previous[key] ?: system.layout(text, scaled(style), runs, maxWidth, maxLines, ellipsis)
         current[key] = layout
         return layout
     }
@@ -172,9 +205,10 @@ class TextLayoutCache(private val system: TextSystem) : TextSystem {
      */
     internal fun remember(
         text: String, style: TextStyle, maxWidth: Float, maxLines: Int, ellipsis: Boolean, layout: TextLayout,
+        runs: List<StyleRun>? = null,
     ) {
         if (rescaled) return
-        val key = Key(text, style, maxWidth, maxLines, ellipsis)
+        val key = Key(text, style, maxWidth, maxLines, ellipsis, runs)
         if (key !in current && key !in previous) previous[key] = layout
     }
 

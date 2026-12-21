@@ -150,6 +150,9 @@ class WgpuRenderer internal constructor(
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
                 if (4 * layers >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
                 opacities[4 * layers] = frame.opacity(c)
+                opacities[4 * layers + 1] = frame.layerScale(c)
+                opacities[4 * layers + 2] = frame.layerOriginX(c)
+                opacities[4 * layers + 3] = frame.layerOriginY(c)
                 layers++
             }
         }
