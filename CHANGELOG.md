@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `SettingsStore.observe(key) { value -> }` runs whenever the value under a key
+  changes through the store, and `Entity.saved` properties follow their key: a value another
+  screen writes there becomes theirs and redraws the views that read it, until the entity is
+  released.
 - `kpui-components`: `badge(count)`, a count ("99+" past `max`) or, without one, a dot that
   says something new is waiting; nothing at 0. Style rules `badge` and `badge.dot`.
 - `kpui-core`: a button or row that merges what is in it into its label also takes the label of

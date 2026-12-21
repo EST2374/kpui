@@ -63,6 +63,11 @@ open class Entity {
      * there the first time it is read ([initial] if nothing is saved), and saved there on every
      * assignment of a different value.
      *
+     * It follows its key from then on: a value another entity or screen writes there (its own
+     * `saved` property, or `settings[key] = ...`) becomes this property's, and the views that read
+     * it are drawn again, as after an assignment; a removed key gives [initial] again. That lasts
+     * until this entity is [release]d.
+     *
      * ```
      * class GridModel : Entity() {
      *     var columns by saved("grid.columns", 3)
@@ -225,7 +230,8 @@ class StateProperty<T> internal constructor(private val owner: Entity?, initial:
 
 /**
  * The delegate behind [Entity.saved]: a [StateProperty] whose value is read from [SettingsStore] the
- * first time and written there whenever it changes.
+ * first time and written there whenever it changes, and which takes over what others write
+ * there ([SettingsStore.observe]) until its entity is released.
  */
 class SavedProperty<T> internal constructor(
     private val owner: Entity,
@@ -255,8 +261,22 @@ class SavedProperty<T> internal constructor(
 
     private fun load() {
         if (loaded) return
-        value = settings[key]?.let(decode) ?: initial
-        loaded = true
+        // Once only, also when two threads read it first at the same time.
+        Kpui.exclusive {
+            if (!loaded) {
+                value = settings[key]?.let(decode) ?: initial
+                owner.own(settings.observe(key, ::follow))
+                loaded = true
+            }
+        }
+    }
+
+    // A value written to the key, by this property (then it is this value already) or elsewhere.
+    private fun follow(text: String?) {
+        val next = text?.let(decode) ?: initial
+        if (next == value) return
+        value = next
+        owner.notify()
     }
 }
 
@@ -573,7 +593,7 @@ internal inline fun <T> ThreadLock.locked(block: () -> T): T {
 }
 
 /** [list] without the first element that is [item] itself; `equals`, the caller's code, is not asked. */
-private fun <T> withoutFirst(list: List<T>, item: T): List<T> {
+internal fun <T> withoutFirst(list: List<T>, item: T): List<T> {
     val index = list.indexOfFirst { it === item }
     return if (index < 0) list else list.filterIndexed { i, _ -> i != index }
 }
