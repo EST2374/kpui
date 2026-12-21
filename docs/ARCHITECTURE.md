@@ -1207,8 +1207,19 @@ shadows between `pushLayer` and `popLayer`, and the rest. The sort makes room fo
 a level between the ground's and the soft shadows', layers being odd levels. Fog fades a
 shadow's colour towards the fog's, so that through the layer it fades with the ground under
 it. In the `scene3d` benchmark the ring's shadows cost the paint 0.1 ms more on the desktop;
-the layer costs Skia's raster replay more than that. The edges are sharp: blurring them
-needs a blurred layer, which no renderer has yet.
+the layer costs Skia's raster replay more than that.
+
+Their rims are soft without blurring anything (`CastShadows.softness`). A mesh's edges,
+between triangles and welded across sharp corners where each face has vertices of its own,
+are found once per shape (`Mesh.edges`, kept until the mesh changes). Per frame the faces
+turned to the sun are marked, and each edge between such a face and one turned away is a
+piece of the outline the sun sees, laid on the ground like the shadow. Along it goes a band
+from opaque to clear, outwards, as wide as `softness` times the height of its ends, so a rim
+is sharp where a thing touches the ground; where the outline turns outwards a fan joins two
+bands. The bands go into the shadows' layer with the rest: over a shadow they change
+nothing, beyond it they fade. A blurred layer would do the same in every renderer at a
+higher cost, and none has one. The rims of the ring in the benchmark add 0.1 ms to the
+paint.
 
 ## The GPU renderer (roadmap M5)
 

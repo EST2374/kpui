@@ -158,10 +158,11 @@ public final class dev/kpui/CastShadows {
 	public static final field Companion Ldev/kpui/CastShadows$Companion;
 	public static final field MAX_LENGTH F
 	public fun <init> ()V
-	public synthetic fun <init> (IFILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (IFLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IFFILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IFFLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getColor-YtzwoA8 ()I
 	public final fun getGroundY ()F
+	public final fun getSoftness ()F
 }
 
 public final class dev/kpui/CastShadows$Companion {
