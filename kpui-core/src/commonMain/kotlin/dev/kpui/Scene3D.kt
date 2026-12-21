@@ -109,6 +109,11 @@ class Lighting(
  * a floor is one, so floors go in with [ground] and lie under everything else. Shadows lie on
  * them: those that meshes cast ([mesh] with `castsShadow`, see [CastShadows]), and over those
  * soft round ones ([softShadow]).
+ *
+ * The triangles also carry their depth ([Scene.triangles]): a renderer with a depth buffer,
+ * the GPU renderer, shows the nearest at each pixel, so that meshes that cut through each
+ * other (an arm through a sleeve, a chair under a table) meet where they cross there. Layers
+ * keep their order on it too: a higher one is drawn over a lower one wherever they are.
  */
 class Scene3DScope internal constructor() {
     /** The camera of the scene being drawn. */
@@ -184,6 +189,11 @@ class Scene3DScope internal constructor() {
     private var vc = IntArray(256)
     private var px = FloatArray(256)
     private var py = FloatArray(256)
+    // One over the distance of each vertex, which is what changes evenly across a triangle on
+    // the screen, and its largest and smallest this frame, for the depths the scene gets.
+    private var pw = FloatArray(256)
+    private var wNear = 0f
+    private var wFar = 0f
     // Whether a vertex is used by a triangle that is kept, and so has been lit: about half of
     // a closed mesh's vertices are only on faces turned away, and need neither light nor a
     // place on the canvas.
@@ -214,8 +224,13 @@ class Scene3DScope internal constructor() {
     // first in arrays of its own, then the shadows in a layer of theirs, then the rest here.
     private var xy = FloatArray(6 * 256)
     private var colors = IntArray(3 * 256)
+    private var depthsOut = FloatArray(3 * 256)
     private var groundXy = EMPTY_FLOATS
     private var groundColors = EMPTY_INTS
+    private var groundDepths = EMPTY_FLOATS
+    // The depth band of each level that has triangles this frame: a higher level is nearer.
+    private val bands = IntArray(256)
+    private var bandCount = 1
     private var shadowXy = EMPTY_FLOATS
     private var shadowColors = EMPTY_INTS
 
@@ -870,14 +885,29 @@ class Scene3DScope internal constructor() {
         val halfH = height / 2f
         val scaleX = halfW * focalX
         val scaleY = halfH * focalY
+        var wMax = 0f
+        var wMin = Float.MAX_VALUE
         for (i in 0 until vertices) {
             // Vertices behind the near plane are used by no triangle that is kept.
             if (!used[i]) continue
             val w = -1f / vz[i]
             px[i] = halfW + scaleX * vx[i] * w
             py[i] = halfH - scaleY * vy[i] * w
+            pw[i] = w
+            if (w > wMax) wMax = w
+            if (w < wMin) wMin = w
         }
+        wNear = wMax
+        wFar = wMin
         sort()
+        // The levels in use, lowest first, each a band of depths of its own.
+        var band = -1
+        var last = -1
+        for (k in 0 until triangles) {
+            val level = levels[order[k]]
+            if (level != last) { band++; bands[level] = band; last = level }
+        }
+        bandCount = band + 1
         // Sorted by level, the shadows cast lie together, after the ground and what is below.
         var under = 0
         if (castTriangles > 0) {
@@ -888,38 +918,48 @@ class Scene3DScope internal constructor() {
         if (xy.size < over * 6) {
             xy = FloatArray(max(over * 6, xy.size * 2))
             colors = IntArray(max(over * 3, colors.size * 2))
+            depthsOut = FloatArray(max(over * 3, depthsOut.size * 2))
         }
         if (cast > 0) {
             if (groundXy.size < under * 6) {
                 groundXy = FloatArray(max(under * 6, groundXy.size * 2))
                 groundColors = IntArray(max(under * 3, groundColors.size * 2))
+                groundDepths = FloatArray(max(under * 3, groundDepths.size * 2))
             }
             if (shadowXy.size < cast * 6) {
                 shadowXy = FloatArray(max(cast * 6, shadowXy.size * 2))
                 shadowColors = IntArray(max(cast * 3, shadowColors.size * 2))
             }
         }
-        val ground = if (cast > 0) write(0, under, groundXy, groundColors) else 0
-        val shadows = if (cast > 0) write(under, under + cast, shadowXy, shadowColors) else 0
-        val rest = write(under + cast, triangles, xy, colors)
+        val ground = if (cast > 0) write(0, under, groundXy, groundColors, groundDepths) else 0
+        // Flat on the ground, the shadows have no use for depths.
+        val shadows = if (cast > 0) write(under, under + cast, shadowXy, shadowColors, null) else 0
+        val rest = write(under + cast, triangles, xy, colors, depthsOut)
         if (ground + shadows + rest == 0) return
         scene.pushClip(x, y, width, height)
-        if (ground > 0) scene.trianglesWithin(groundXy, groundColors, ground, x, y, 0f, 0f, width, height)
+        if (ground > 0) scene.trianglesWithin(groundXy, groundColors, ground, x, y, 0f, 0f, width, height, groundDepths)
         if (shadows > 0) {
             // Opaque within a layer that is not: where shadows overlap, the ground is no darker.
             scene.pushLayer(shadowOpacity)
             scene.trianglesWithin(shadowXy, shadowColors, shadows, x, y, 0f, 0f, width, height)
             scene.popLayer()
         }
-        if (rest > 0) scene.trianglesWithin(xy, colors, rest, x, y, 0f, 0f, width, height)
+        if (rest > 0) scene.trianglesWithin(xy, colors, rest, x, y, 0f, 0f, width, height, depthsOut)
         scene.popClip()
     }
 
     /**
-     * Writes the sorted triangles from [from] to [to] that reach into the canvas into [xy] and
-     * [colors], which are large enough, and says how many.
+     * Writes the sorted triangles from [from] to [to] that reach into the canvas into [xy],
+     * [colors] and [depths], which are large enough, and says how many. A depth is the level's
+     * band (the highest level nearest) and within it where the corner lies between the nearest
+     * and the furthest vertex of the frame, by one over the distance, which changes evenly
+     * across a triangle on the screen, as a GPU blends depths. Bands do not touch, so that a
+     * corner at the far end of one is still nearer than any of the band behind.
      */
-    private fun write(from: Int, to: Int, xy: FloatArray, colors: IntArray): Int {
+    private fun write(from: Int, to: Int, xy: FloatArray, colors: IntArray, depths: FloatArray?): Int {
+        val bandSize = 1f / bandCount
+        val within = if (wNear > wFar) bandSize * BAND_FILL / (wNear - wFar) else 0f
+        val wNear = wNear
         var out = 0
         for (k in from until to) {
             val t = order[k]
@@ -933,6 +973,12 @@ class Scene3DScope internal constructor() {
             val o = out * 6
             xy[o] = ax; xy[o + 1] = ay; xy[o + 2] = bx; xy[o + 3] = by; xy[o + 4] = cx; xy[o + 5] = cy
             colors[out * 3] = vc[a]; colors[out * 3 + 1] = vc[b]; colors[out * 3 + 2] = vc[c]
+            if (depths != null) {
+                val start = (bandCount - 1 - bands[levels[t]]) * bandSize
+                depths[out * 3] = start + (wNear - pw[a]) * within
+                depths[out * 3 + 1] = start + (wNear - pw[b]) * within
+                depths[out * 3 + 2] = start + (wNear - pw[c]) * within
+            }
             out++
         }
         return out
@@ -945,7 +991,7 @@ class Scene3DScope internal constructor() {
         if (count <= vx.size) return
         val size = max(count, vx.size * 2)
         vx = vx.copyOf(size); vy = vy.copyOf(size); vz = vz.copyOf(size)
-        vc = vc.copyOf(size); px = px.copyOf(size); py = py.copyOf(size)
+        vc = vc.copyOf(size); px = px.copyOf(size); py = py.copyOf(size); pw = pw.copyOf(size)
         used = used.copyOf(size)
     }
 
@@ -968,6 +1014,9 @@ class Scene3DScope internal constructor() {
 
         // The angle a fan of a shadow's rim turns by at most per triangle: 30°.
         private const val FAN_STEP = (PI / 6).toFloat()
+
+        // How much of its band the depths of a level fill, leaving a gap to the next.
+        private const val BAND_FILL = 0.98f
 
         private val EMPTY_FLOATS = FloatArray(0)
         private val EMPTY_INTS = IntArray(0)
