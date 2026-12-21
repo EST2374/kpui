@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Navigation and drawer · kpui</title>
+  <meta name="description" content="Navigation and drawer in kpui: a stack of screens that slide and go back, and a drawer from the left edge.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html" aria-current="page">Navigation and drawer</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>Nav</code>, <code>navHost</code>, <code>drawer</code>, <code>edgeSwipe</code></p>
+<h1>Navigation and drawer</h1>
+<p class="lead">An app with more than one screen keeps them in a <code>Nav</code>, a stack of plain values, and shows the top one with <code>navHost</code>, which slides a new screen in and an old one out and answers the system's back. A drawer slides in from the left edge with places to go, opened by a button or by a swipe from the window's edge.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/navigation-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/navigation-light.png" width="640" height="320" alt="Navigation and drawer: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="navigation" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li><code>Nav</code> and <code>navHost</code> for screens the user goes into and back out of: a list and one of its items, settings and a page of them.</li>
+  <li>A drawer for places the user switches between now and then, such as folders or a project's files on a phone. For three to five main pages that are used all the time, the <a href="selection.html#navigation-bar">navigation bar</a> keeps them in sight; on a wide screen, a side pane (<a href="panes.html">split pane</a>) does.</li>
+  <li><code>edgeSwipe</code> beside a drawer, so that a finger can open it from the left edge as in other phone apps.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">class FoldersSample : View() {
+    private val nav = Nav(&quot;Inbox&quot;)
+    private var drawerOpen by state(false)
+
+    override fun render() = surface {
+        col(); relative()
+        button(&quot;Folders&quot;) { onClick { drawerOpen = true } }
+        navHost(nav) { folder -&gt; p(4); text(&quot;The $folder folder&quot;) }
+        edgeSwipe { drawerOpen = true }
+        drawer(drawerOpen, onClose = { drawerOpen = false }) {
+            for (folder in listOf(&quot;Inbox&quot;, &quot;Archive&quot;)) {
+                button(folder, ButtonVariant.Ghost) {
+                    onClick { nav.reset(listOf(folder)); drawerOpen = false }
+                }
+            }
+        }
+    }
+}</code></pre>
+<p>A screen is any value: a string as here, or a sealed interface with the data each screen needs. <code>push</code> opens a screen over the top one, <code>pop</code> goes back, <code>replace</code> swaps the top one and <code>reset</code> starts afresh with the screens given, as the drawer does here. How to keep the stack when Android makes the window again is in <a href="../docs/input.html#screens">Input, actions and popovers</a>.</p>
+
+<h2 id="states">States and input</h2>
+<p>Back is the system's: Android's button and gesture, the mouse's back button, and Escape that no element used. Each pops a screen, or calls the <code>back</code> you pass to <code>navHost</code> when your model has something of its own to close first. During Android 14's back gesture the top screen follows the finger and the one below shows. A pushed screen slides in from the right for <code>Nav.SLIDE_MILLIS</code>; a screen below the top keeps its state (where it was scrolled to, the text in a field), so it shows as it was left when the screens above it close.</p>
+<p>The drawer is 320 pixels wide, at most 85 % of the window, over a dimmed page. A press on the dimmed page or Escape asks to close it, and when <code>dismissible</code> a finger (or the mouse) drags it to the left: past a quarter of its width, or flicked, it closes. It keeps clear of the status bar and a cutout. Like every overlay it comes in and goes out with a short motion.</p>
+<p><code>edgeSwipe</code> is an invisible strip along the left edge of the element it is added to, which should be positioned (<code>relative()</code>) and as tall as the window. With Android's gesture navigation a swipe from the edge means back, and an app may take at most 200 dp of each edge from the system, so the middle 200 dp of the strip open the drawer and the rest of the edge still goes back.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>Nav(first)</code></td><td>The stack, starting with one screen; <code>push</code>, <code>pop</code>, <code>replace</code>, <code>reset</code>, <code>top</code>, <code>canPop</code>.</td></tr>
+    <tr><td><code>navHost(nav) { screen -> }</code></td><td>Shows the top screen; the block fills a column for it.</td></tr>
+    <tr><td><code>back / takesBack</code></td><td>What back does (pops unless given), and whether the host takes back at all.</td></tr>
+    <tr><td><code>drawer(open, onClose)</code></td><td>Shows while open; <code>onClose</code> is asked to close it.</td></tr>
+    <tr><td><code>dismissible</code></td><td>Whether a drag, the dimmed page and Escape may close it.</td></tr>
+    <tr><td><code>edgeSwipe(width) { }</code></td><td>The strip's width, 16 pixels unless given, and what a swipe to the right does.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>navhost</code></td><td>the host</td></tr>
+    <tr><td><code>navhost.screen</code></td><td>the box around each screen, which moves and casts the shadow</td></tr>
+    <tr><td><code>drawer</code></td><td>the drawer's box</td></tr>
+  </tbody>
+</table>
+<p class="next">Next: <a href="../docs/testing.html">Testing</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>

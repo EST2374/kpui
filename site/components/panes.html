@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tabs, split pane and tree · kpui</title>
+  <meta name="description" content="Tabs, split pane and tree in kpui: open documents, two panes with a divider, and a hierarchy such as a project's files.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html" aria-current="page">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<p class="eyebrow">Component · <code>tabBar</code>, <code>tab</code>, <code>splitPane</code>, <code>tree</code></p>
+<h1>Tabs, split pane and tree</h1>
+<p class="lead">Tabs, a split pane and a tree make the frame of a desktop tool such as a code editor: a tree of files on one side, a divider to drag, and tabs over the files that are open. All three are controlled: what is open, selected, unfolded and how wide the side is lives in your view.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="images/panes-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="images/panes-light.png" width="640" height="320" alt="Tabs, split pane and tree: the live demo of this page">
+  </picture>
+  <canvas data-kpui-demo="panes" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="use">When to use</h2>
+<ul>
+  <li>Tabs for documents the user opens and closes, as an editor's files. For an app's three to five main pages on a phone, use the <a href="selection.html#navigation-bar">navigation bar</a>; for a few fixed views of one thing, a segmented row of buttons.</li>
+  <li>A split pane where both sides matter at once and their share depends on the task: files and editor, list and detail on a wide screen. On a phone, show one side at a time, with <a href="navigation.html">navigation</a> between them.</li>
+  <li>A tree for a hierarchy the user unfolds, of any size: only its visible rows become elements. A short, flat list is a column of rows or buttons instead.</li>
+</ul>
+
+<h2 id="code">Code</h2>
+<pre class="code"><code class="language-kotlin">class FilesSample : View() {
+    private var sidebar by state(160f)
+    private var unfolded by state(true)
+    private var selected by state&lt;Any?&gt;(null)
+    private var open by state(listOf(&quot;Main.kt&quot;))
+    private var active by state(&quot;Main.kt&quot;)
+
+    override fun render() = surface {
+        col()
+        splitPane(sidebar, { sidebar = it }, style = { flex1() }, first = {
+            val rows = buildList {
+                add(TreeRow(&quot;src&quot;, &quot;src&quot;, depth = 0, expandable = true, expanded = unfolded))
+                if (unfolded) for (file in listOf(&quot;Main.kt&quot;, &quot;View.kt&quot;)) add(TreeRow(file, file, depth = 1))
+            }
+            tree(rows, selected, onSelect = { selected = it.key }, onToggle = { unfolded = !unfolded }, onOpen = {
+                if (it.label !in open) open = open + it.label
+                active = it.label
+            })
+        }, second = {
+            tabBar {
+                for (name in open) tab(name, selected = name == active) { active = name }
+            }
+            text(&quot;Editing $active&quot;) { p(4) }
+        })
+    }
+}</code></pre>
+<p>The tree takes the rows that show, already flattened: you decide which folders are unfolded and add their children below them, with a <code>depth</code> for the indent. A <code>key</code> (a path, an id) tells the rows apart.</p>
+
+<h2 id="states">States and input</h2>
+<p>The divider follows a mouse or a finger and keeps the first pane between <code>minSize</code> and <code>maxSize</code>; once focused, the arrow keys move it. The second pane takes the rest of the room.</p>
+<p>A tab is chosen by a click, Enter or Space; with <code>onClose</code> it has a close button, and a click of the middle button closes it too. A dot after its label marks it <code>modified</code>. When the tabs do not fit, the bar scrolls sideways. A screen reader hears a list of tabs.</p>
+<p>In the tree a click selects a row and a double click opens it, or folds it when it has children, as a click on its arrow does; a finger's tap opens or folds at once, as on a phone. The keys work as in a file manager: Up and Down move the selection, Right unfolds or goes to the first child, Left folds or goes to the parent, Enter opens or folds, Home and End go to the ends.</p>
+
+<h2 id="parameters">Main parameters</h2>
+<table>
+  <thead><tr><th>Parameter</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>splitPane(size, onResize)</code></td><td>How wide (or tall, with <code>vertical</code>) the first pane is, in logical pixels, and where the divider was dragged to.</td></tr>
+    <tr><td><code>minSize / maxSize</code></td><td>The range the first pane is kept in.</td></tr>
+    <tr><td><code>first / second</code></td><td>The blocks that fill the two panes.</td></tr>
+    <tr><td><code>tab(label, selected)</code></td><td>One tab; <code>modified</code> adds the dot, <code>onClose</code> the close button, the block runs when it is chosen.</td></tr>
+    <tr><td><code>tree(rows, selected)</code></td><td>The visible <code>TreeRow</code>s and the key of the selected one.</td></tr>
+    <tr><td><code>onSelect / onToggle / onOpen</code></td><td>A row was selected, a folder folded or unfolded, a row opened.</td></tr>
+    <tr><td><code>row</code></td><td>Adds to a row's look after its label, an icon or a count for example.</td></tr>
+  </tbody>
+</table>
+<p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
+
+<h2 id="styles">Style selectors</h2>
+<p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
+<table>
+  <thead><tr><th>Selector</th><th>Applies to</th></tr></thead>
+  <tbody>
+    <tr><td><code>splitpane, splitpane.divider</code></td><td>the panes' box and the divider</td></tr>
+    <tr><td><code>tabbar</code></td><td>the row of tabs</td></tr>
+    <tr><td><code>tab, tab.selected, tab.close</code></td><td>a tab, the selected one, its close button</td></tr>
+    <tr><td><code>tree, tree.row, tree.row.selected</code></td><td>the tree, its rows, the selected row</td></tr>
+  </tbody>
+</table>
+<p class="next">Next: <a href="navigation.html">Navigation and drawer</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>
