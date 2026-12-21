@@ -644,8 +644,8 @@ anchor's, so a toggle button works) and the system's back action, for `dismissib
 mouse closes them as it presses; a finger when it lifts, so a touch the platform takes back
 (`touchCancel`, as Android's back gesture does at the window's edge) closes nothing. After
 each frame the window compares the open popovers with those of the frame before: one that
-opened with `takesFocus` gets focus on its first focusable element (shown only if focus was
-shown), one that closed gives focus back to where it was when it opened, unless a press outside
+opened with `takesFocus` gets focus on the element in it marked `autoFocus()` (a select's
+chosen option), else on its first focusable element (shown only if focus was shown), one that closed gives focus back to where it was when it opened, unless a press outside
 closed it. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
 it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
@@ -1194,6 +1194,21 @@ above it. Triangles are drawn without anti-aliasing, so that the triangles of a 
 without seams: Skia and Android with `drawVertices`, the GPU renderer with a pipeline of its
 own (below). A depth buffer for large or intersecting meshes would come to the GPU renderer
 only.
+
+A mesh that casts a shadow (`mesh(m, t, castsShadow = true)`, its look in
+`Lighting.shadows`) goes through the same steps a second time, but each of its points first
+slides along the sunlight onto the ground plane, and the result is coloured with the shadows'
+colour, not lit. Laid flat, the faces turned to the sun face up and the others down, so the
+camera's back-face test keeps one set, which for a closed mesh without dents covers its
+outline once. Where outlines still overlap (a dented mesh, two shadows that meet) the overlap
+must not be darker, so the shadows are drawn opaque inside a layer that has the shadows'
+opacity: the scene gets three triangle operations, the ground (and lower layers), the
+shadows between `pushLayer` and `popLayer`, and the rest. The sort makes room for them with
+a level between the ground's and the soft shadows', layers being odd levels. Fog fades a
+shadow's colour towards the fog's, so that through the layer it fades with the ground under
+it. In the `scene3d` benchmark the ring's shadows cost the paint 0.1 ms more on the desktop;
+the layer costs Skia's raster replay more than that. The edges are sharp: blurring them
+needs a blurred layer, which no renderer has yet.
 
 ## The GPU renderer (roadmap M5)
 

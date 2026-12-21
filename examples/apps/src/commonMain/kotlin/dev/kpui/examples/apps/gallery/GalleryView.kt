@@ -8,7 +8,7 @@ import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
-import dev.kpui.examples.apps.phone.drop
+import dev.kpui.examples.apps.drop
 import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -81,8 +81,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.tabsScreen() {
         if (model.selecting) selectionBar() else {
             div {
-                row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-                text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
+                // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+                row(); itemsCenter(); h(60.px); px(20.px); flexNone()
+                text(if (model.tab == GalleryTab.Albums) "Albums" else "Photos") { flex1(); size(24.px); weight(FontWeight.Medium) }
                 child(feedback)
                 if (model.access.allowed) {
                     div {
@@ -130,7 +131,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             onClick { model.clearSelection() }
             icon(GalleryIcons.Close) { size(22.px); stroke(1.8f); color(theme.palette.text) }
         }
-        text("${model.selected.size} selected") { flex1(); size(20.px); weight(FontWeight.SemiBold) }
+        text("${model.selected.size} selected") { flex1(); size(20.px); weight(FontWeight.Medium) }
         div {
             id("select-all")
             h(40.px); px(14.px); center(); flexNone(); cursorPointer()
@@ -232,7 +233,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             div {
                 col(); flex1(); minW(0.px)
-                text("Trash") { size(20.px); weight(FontWeight.SemiBold) }
+                text("Trash") { size(20.px); weight(FontWeight.Medium) }
                 text(if (items.isEmpty()) "Empty" else albumCount(Album("trash", "Trash", items))) { size(12.px); color(palette.textMuted) }
             }
             if (items.isNotEmpty()) {
@@ -285,7 +286,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             div {
                 col(); flex1(); minW(0.px)
-                text(album.name) { size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+                text(album.name) { size(20.px); weight(FontWeight.Medium); ellipsis() }
                 text(albumCount(album)) { size(12.px); color(theme.palette.textMuted) }
             }
         }
@@ -371,7 +372,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             if (index == 0) {
                 col(); gap(4.px); px(20.px); pt(4.px); pb(14.px)
                 text("Search by album, month, year, place or file name.") { size(13.px); color(palette.textMuted) }
-                if (places.isNotEmpty() || status != null) text("Places") { pt(14.px); size(17.px); weight(FontWeight.SemiBold) }
+                if (places.isNotEmpty() || status != null) text("Places") { pt(14.px); size(17.px); weight(FontWeight.Medium) }
                 if (status != null) text(status) { size(13.px); color(palette.textMuted) }
                 return@list
             }
@@ -571,7 +572,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
 
     private fun Div.header(row: GridRow.Header) {
         row(); itemsEnd(); h(HEADER.px); px(16.px); pb(10.px)
-        text(row.label) { flex1(); size(15.px); weight(FontWeight.SemiBold) }
+        text(row.label) { flex1(); size(15.px); weight(FontWeight.Medium) }
         if (model.selecting) {
             // As the phone's gallery: a day's check selects all of it.
             val all = model.daySelected(row.day)
@@ -1065,11 +1066,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     col(); flex1(); minW(0.px)
                     if (item.outside) {
                         // A file from another app: its name is all that is known for sure.
-                        text(item.name.ifEmpty { "Photo" }) { size(16.px); weight(FontWeight.SemiBold); color(White); ellipsis() }
+                        text(item.name.ifEmpty { "Photo" }) { size(16.px); weight(FontWeight.Medium); color(White); ellipsis() }
                         if (item.bytes > 0) text(model.sizeOf(item.bytes)) { size(13.px); color(Dim) }
                     } else {
                         val day = model.dates.day(item.taken)
-                        text(model.dayLabel(day)) { size(16.px); weight(FontWeight.SemiBold); color(White) }
+                        text(model.dayLabel(day)) { size(16.px); weight(FontWeight.Medium); color(White) }
                         text(if (item.expires > 0) "${model.daysLeft(item)} left in the trash" else model.dates.time(item.taken)) { size(13.px); color(Dim) }
                     }
                 }
@@ -1173,7 +1174,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.details(item: MediaItem) {
         id("details")
         val palette = theme.palette
-        text("Details") { size(18.px); weight(FontWeight.SemiBold) }
+        text("Details") { size(18.px); weight(FontWeight.Medium) }
         fun line(label: String, value: String) = div {
             row(); gap(12.px)
             text(label) { w(96.px); flexNone(); size(14.px); color(palette.textMuted) }
@@ -1261,10 +1262,16 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             }
             div {
                 id("edit-save")
-                h(44.px); px(18.px); center(); cursorPointer()
-                drop(theme.palette.accent, radius = 22f)
-                if (!edit.isNone && !editor.saving) onClick { editor.save() } else opacity(0.5f)
-                text(if (editor.saving) "Saving…" else "Save copy") { size(15.px); weight(FontWeight.SemiBold); color(theme.palette.onAccent) }
+                h(44.px); px(18.px); center()
+                // Off is neutral on the editor's dark ground, as the components' disabled
+                // primary buttons are, not a faded accent whose text no longer reads.
+                val enabled = !edit.isNone && !editor.saving
+                drop(if (enabled) theme.palette.accent else White.withAlpha(0.12f), radius = 22f)
+                if (enabled) cursorPointer()
+                onClick { if (enabled) editor.save() }
+                text(if (editor.saving) "Saving…" else "Save copy") {
+                    size(15.px); weight(FontWeight.Medium); color(if (enabled) theme.palette.onAccent else White.withAlpha(0.5f))
+                }
             }
         }
         val size = windowSize()

@@ -267,6 +267,10 @@ object KotlinTokenizer : Tokenizer {
 
     override val keywords: Set<String> get() = KEYWORDS
 
+    override val lineComment: String get() = "//"
+
+    override val blockComment: Pair<String, String> get() = "/*" to "*/"
+
     // Kotlin's hard keywords, the soft ones that read as keywords and the modifiers. Soft
     // keywords that are also common names (value, field, get, set, file) stay identifiers.
     private val KEYWORDS = hashSetOf(
