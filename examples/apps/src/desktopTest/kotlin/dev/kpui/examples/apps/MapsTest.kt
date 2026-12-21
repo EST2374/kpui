@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import com.sun.net.httpserver.HttpServer
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.maps.DarkMap
 import dev.kpui.examples.apps.maps.GeoBox
 import dev.kpui.examples.apps.maps.GeoLink
 import dev.kpui.examples.apps.maps.GeoPoint
@@ -10,6 +11,7 @@ import dev.kpui.examples.apps.maps.HttpAnswer
 import dev.kpui.examples.apps.maps.MapCamera
 import dev.kpui.examples.apps.maps.MapDefaults
 import dev.kpui.examples.apps.maps.MapFix
+import dev.kpui.examples.apps.maps.MapHttp
 import dev.kpui.examples.apps.maps.MapPlace
 import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
@@ -95,6 +97,11 @@ class MapsTest {
             opened.add(link)
             return true
         }
+
+        /** What makes tiles dark here; `null` for a platform without a colour filter. */
+        var darken: ((ByteArray) -> Image?)? = null
+
+        override val darkTiles: ((ByteArray) -> Image?)? get() = darken
     }
 
     /** A user who allows the rough location when asked, unless [state] is a refusal for good. */
@@ -128,9 +135,10 @@ class MapsTest {
         store: TileStore? = null,
         phone: Phone? = null,
         user: User? = null,
+        mode: ThemeMode = ThemeMode.Light,
     ): Opened {
         val model = MapsModel(server, store, settings, phone, user, clock = { now }, language = "en")
-        val view = MapsView(model, mapsThemes(ThemeMode.Light))
+        val view = MapsView(model, mapsThemes(mode))
         val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
         host = window
         window.loaded()
@@ -324,6 +332,120 @@ class MapsTest {
         val elsewhere = WebTiles("https://tiles.example/{z}/{x}/{y}.png", server, TileStore(directory), clock = { now })
         assertContentEquals(pixel, elsewhere.bytes(tile))
         assertEquals("https://tiles.example/15/16384/16384.png", server.asked.last())
+    }
+
+    @Test
+    fun theDarkMapKeepsWaterBlueAndLandDark() {
+        fun Color.light() = (red + green + blue) / 3
+        val land = DarkMap.color(rgb(0xF2EFE9))
+        val water = DarkMap.color(rgb(0xAAD3DF))
+        val road = DarkMap.color(Color.White)
+        val name = DarkMap.color(Color.Black)
+        assertTrue(land.light() < 60, "$land")
+        assertTrue(road.light() < land.light(), "roads darker than the land around them")
+        assertTrue(name.light() > 200, "names light: $name")
+        assertTrue(water.blue > water.red + 20, "water stays blue: $water")
+        val park = DarkMap.color(rgb(0xC8FACC))
+        assertTrue(park.green > park.red && park.green > park.blue, "parks stay green: $park")
+        assertEquals(0x80, DarkMap.color(Color.White.withAlpha(0.5f)).alpha, "alpha as it was")
+    }
+
+    @Test
+    fun aDarkTileIsAnotherPictureOfTheSameBytes() = runBlocking {
+        val server = SampleMapServer { pixel }
+        val darkened = ArrayList<Int>()
+        val tiles = WebTiles(MapDefaults.TILES, server, null, clock = { now }, darken = { bytes ->
+            darkened.add(bytes.size)
+            decodeImage(bytes)
+        })
+        val tile = TileId(15, 16384, 16384)
+        assertTrue(tiles.darkens)
+        val light = tiles.picture(tile, dark = false, shown = 256f)
+        val dark = tiles.picture(tile, dark = true, shown = 256f)
+        assertEquals(light.key, tiles.picture(tile).key)
+        assertFalse(light.key == dark.key, "the dark picture is kept apart from the light one")
+        assertNotNull(dark.load(256, 256))
+        assertEquals(listOf(pixel.size), darkened)
+        assertNotNull(light.load(256, 256))
+        assertEquals(1, darkened.size, "the light picture is decoded as it is")
+
+        // Without a platform's colour filter a dark picture is the light one; the map dims it.
+        val plain = WebTiles(MapDefaults.TILES, server, null, clock = { now })
+        assertFalse(plain.darkens)
+        assertEquals(plain.picture(tile, dark = false, shown = 256f).key, plain.picture(tile, dark = true, shown = 256f).key)
+    }
+
+    @Test
+    fun aSharperServerGivesDenseScreensTilesOfTwiceThePixels() = runBlocking {
+        val asked = ArrayList<String>()
+        val http = MapHttp { url, _ -> synchronized(asked) { asked.add(url) }; HttpAnswer(200, pixel) }
+        val template = "https://tiles.example/{z}/{x}/{y}{r}.png"
+        val tiles = WebTiles(template, http, TileStore(folder()), clock = { now })
+        val tile = TileId(15, 16384, 16384)
+        assertEquals("https://tiles.example/15/16384/16384.png", tiles.url(tile))
+        assertEquals("https://tiles.example/15/16384/16384@2x.png", tiles.url(tile, dense = true))
+
+        // 256 points wide in 512 pixels: a screen of two pixels a point.
+        tiles.picture(tile, dark = false, shown = 256f).load(512, 512)
+        assertEquals(listOf("https://tiles.example/15/16384/16384@2x.png"), asked)
+        // One pixel a point, or a tile shown larger on such a screen: the ordinary tile.
+        tiles.picture(TileId(15, 16385, 16384), dark = false, shown = 400f).load(400, 400)
+        assertEquals("https://tiles.example/15/16385/16384.png", asked.last())
+        // Both sizes are kept, each under its own name.
+        tiles.bytes(tile, dense = false)
+        assertEquals("https://tiles.example/15/16384/16384.png", asked.last())
+        tiles.bytes(tile, dense = true)
+        assertEquals(3, asked.size, "the dense tile is still kept")
+
+        // OpenStreetMap's server has one size: a dense screen asks for the same tile, once.
+        val osm = WebTiles(MapDefaults.TILES, http, null, clock = { now })
+        assertFalse(osm.hasDense)
+        osm.picture(tile, dark = false, shown = 256f).load(768, 768)
+        assertEquals("https://tile.openstreetmap.org/15/16384/16384.png", asked.last())
+        assertEquals(4, asked.size)
+    }
+
+    /** How light the map is at its left edge, halfway down, where nothing lies on it: 0..255. */
+    private fun HeadlessWindow.mapLight(): Int {
+        val picture = org.jetbrains.skia.Image.makeFromEncoded(renderPng())
+        val bitmap = org.jetbrains.skia.Bitmap.makeFromImage(picture)
+        val argb = bitmap.getColor(picture.width * 20 / 390, picture.height / 2)
+        return (((argb shr 16) and 0xFF) + ((argb shr 8) and 0xFF) + (argb and 0xFF)) / 3
+    }
+
+    @Test
+    fun aDarkThemeShowsADarkMap() {
+        val phone = Phone()
+        // Tiles of one grey without any see-through, so the ground under them does not count.
+        val grey = org.jetbrains.skia.Surface.makeRasterN32Premul(1, 1).let { surface ->
+            surface.canvas.clear(0xFF9A9A9A.toInt())
+            surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
+        }
+        fun again(mode: ThemeMode): Opened {
+            host?.dispose()
+            host = null
+            Kpui.images.clear()
+            return open(server = SampleMapServer { grey }, phone = phone, mode = mode)
+        }
+        val light = again(ThemeMode.Light)
+        val asked = light.server.tilesAsked.size
+        val bright = light.window.mapLight()
+
+        // Where nothing can darken the tiles, the map dims them.
+        val dimmed = again(ThemeMode.Dark).window.mapLight()
+        assertTrue(dimmed < bright * 0.6, "dimmed $dimmed against $bright")
+
+        // Where the platform darkens them, each tile in view once, and nothing dims them on top.
+        val darkened = ArrayList<Int>()
+        phone.darken = { bytes -> synchronized(darkened) { darkened.add(1) }; decodeImage(bytes) }
+        val dark = again(ThemeMode.Dark)
+        assertEquals(asked, darkened.size)
+        assertEquals(bright, dark.window.mapLight(), "the picture as the platform made it")
+        assertTrue(dark.window.shows("© OpenStreetMap contributors"))
+
+        // In the light theme the platform's filter is not used.
+        again(ThemeMode.Light)
+        assertEquals(asked, darkened.size)
     }
 
     @Test

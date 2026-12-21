@@ -365,6 +365,106 @@ class ToolsTest {
     }
 
     @Test
+    fun theCellLookedAtMovesWithTheKeys() {
+        // A phone's width, so that the grid scrolls sideways too.
+        val (model, window) = client(width = 390, height = 800)
+        window.open("notes")
+        val rows = model.result!!.rows.size
+        val columns = model.result!!.columns.size
+        // A press in the grid gives it the focus; without a cell looked at, a key takes the first.
+        window.window.click("rows")
+        model.select(null)
+        window.renderFrame()
+        fun key(key: String, modifiers: Modifiers = Modifiers.None) {
+            assertTrue(window.window.keyDown(key, modifiers), "$key is the grid's")
+            window.renderFrame()
+            window.renderFrame()
+        }
+        // The cell looked at is in view, its row number and its value inside the grid.
+        fun assertInView() {
+            val (row, column) = model.cell!!
+            val grid = window.window.boundsOf("grid")
+            val list = window.window.boundsOf("rows")
+            val number = (model.positionOf(row) + 1).toString()
+            val shown = window.window.find { it.text == number && it.bounds.y >= list.y - 1f && it.bounds.y + it.bounds.height <= list.y + list.height + 1f }
+            assertTrue(shown.isNotEmpty(), "row $number in view")
+            val value = model.result!!.rows[row][column] ?: "NULL"
+            val cell = window.window.find { it.text == value && kotlin.math.abs(it.bounds.y - shown.first().bounds.y) < 2f }
+            assertTrue(cell.any { it.bounds.x >= grid.x - 1f && it.bounds.x + it.bounds.width <= grid.x + grid.width + 1f }, "$value in view")
+        }
+        key(Keys.Down)
+        assertEquals(0 to 0, model.cell)
+        key(Keys.Down)
+        key(Keys.Right)
+        key(Keys.Right)
+        key(Keys.Left)
+        assertEquals(1 to 1, model.cell)
+        key(Keys.End)
+        assertEquals(1 to columns - 1, model.cell, "End goes along the row")
+        assertInView()
+        key(Keys.Home)
+        assertEquals(1 to 0, model.cell)
+        assertInView()
+
+        // A page is the rows in view, less one.
+        key(Keys.PageDown)
+        val page = model.cell!!.first - 1
+        assertTrue(page in 5..40, "a page of $page rows")
+        assertInView()
+        key(Keys.PageDown)
+        key(Keys.PageUp)
+        assertEquals(1 + page to 0, model.cell)
+        assertInView()
+
+        // With Ctrl, Home and End are the first and last cell; the edges hold.
+        key(Keys.End, Modifiers(control = true))
+        assertEquals(rows - 1 to columns - 1, model.cell)
+        assertInView()
+        key(Keys.Down)
+        key(Keys.Right)
+        assertEquals(rows - 1 to columns - 1, model.cell)
+        key(Keys.Home, Modifiers(control = true))
+        assertEquals(0 to 0, model.cell)
+        assertInView()
+        key(Keys.Up)
+        assertEquals(0 to 0, model.cell)
+
+        // Two keys before a frame: the second starts from where the first asked the list to go.
+        window.window.keyDown(Keys.End, Modifiers(control = true))
+        window.window.keyDown(Keys.Up)
+        window.renderFrame()
+        window.renderFrame()
+        assertEquals(rows - 2 to columns - 1, model.cell)
+        assertInView()
+        val list = window.window.boundsOf("rows")
+        assertTrue(window.window.find { it.text == "$rows" && it.bounds.y + it.bounds.height <= list.y + list.height + 1f }.isNotEmpty(), "the last row stays in view")
+        key(Keys.Home, Modifiers(control = true))
+
+        // In a sorted grid the keys go by the rows as shown.
+        model.sortBy(1)
+        model.select(model.rowAt(0) to 1)
+        window.renderFrame()
+        key(Keys.Down)
+        assertEquals(model.rowAt(1) to 1, model.cell)
+
+        // Enter edits the cell, Enter saves, and the keys move on from there.
+        key(Keys.Enter)
+        assertEquals(model.cell, model.editing)
+        window.window.textInput("!")
+        window.renderFrame()
+        val edited = model.cell!!
+        key(Keys.Enter)
+        window.advance(0)
+        window.renderFrame()
+        assertNull(model.editing)
+        assertTrue(model.result!!.rows[edited.first][edited.second]!!.endsWith("!"))
+        key(Keys.Down)
+        assertEquals(model.rowAt(2) to 1, model.cell, "the grid has the keys again")
+        key(Keys.Escape)
+        assertNull(model.cell)
+    }
+
+    @Test
     fun whatTheDatabaseRefusesStaysInTheField() {
         val (model, window) = client()
         window.open("contacts")

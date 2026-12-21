@@ -1619,8 +1619,17 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   cases in `PdfTest`, five screenshots. Left: the check on the S24 (above all whether the
   places `PdfRenderer` finds are in the page's points from its top left, as the marks
   assume), tiles at the zoom's resolution in place of one picture capped at ten million
-  pixels (so a page is sharp to about four times and soft beyond), links inside a
-  document, and reading by scrolling down a list of pages (FEEDBACK.md, apps 125).
+  pixels (so a page is sharp to about four times and soft beyond), and reading by scrolling
+  down a list of pages (FEEDBACK.md, apps 125).
+- **Links** (2026-12-20, built, not yet checked on a phone). `PdfDocument.links` gives a page's
+  links in its points: to a page of the document, or to an address. Android reads them from
+  `PdfRenderer` from version 15 on (`getLinkContents`, `getGotoLinks`); below, a page has none
+  and taps stay the page's. The links of the page shown and of those beside it are read as
+  pages turn. A tap on a link to a page goes there; a link out of the document asks "Open
+  this link?" with the address first, and only web and mail addresses are offered (a link to
+  a file or an `intent:` is not followed). The sample handbook's first page lists its
+  chapters as links and the project's site; `PdfTest` taps them, screenshot `pdf-link`.
+  Left: links for screen readers and a hand cursor over them (FEEDBACK 152).
 
 ### W8 · Maps (maybe)
 
@@ -1656,9 +1665,21 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   drawn there that asks nobody, which the tests and the screenshots use too (`SampleMapServer`
   answers as a tile server and as Nominatim would). Twenty-five cases in `MapsTest`, seven
   screenshots. Left: the check on the S24 and one look at the real servers (which the cloud
-  cannot reach), tiles at the screen's density (a phone shows 256 pixels on 256 dp, readable
-  but soft; vector tiles would be the real answer), a dark map, turning the map, and what
-  the item itself leaves for later.
+  cannot reach), sharper tiles from OpenStreetMap's own server (vector tiles would be the
+  real answer), turning the map, and what the item itself leaves for later.
+- **A dark map, and tiles at the screen's density where a server has them.** In the dark
+  theme the tiles go dark without a server of dark tiles: `DarkMap` inverts each colour and
+  turns its hue back, so water stays blue, parks green, land a dark grey and names light, and
+  the platform draws each tile once through that colour matrix as it is decoded
+  (`MapsPlatform.darkTiles`: Skia's colour filter on the desktop, `ColorMatrixColorFilter`
+  on Android). A dark tile is a picture of its own beside the light one, so switching the
+  theme asks the server for nothing. A platform without a filter gets its light tiles dimmed
+  under a dark layer; the ground and the credit's plate follow the dark map. A tile template
+  with `{r}` names a server that has tiles of twice the pixels (`@2x`): on a screen of one
+  and a half pixels a point and more those are fetched instead, still one picture a tile.
+  OpenStreetMap's own server has one size, and fetching the next level's four tiles in its
+  place would ask it four times as much as the map shows, which its policy asks apps not to
+  do; there the tiles stay as they are, drawn larger. Four cases in `MapsTest`.
 
 ### W9 · Settings (maybe)
 
@@ -1799,10 +1820,15 @@ database clients)". The editor is track E; these are the other two, small, to sh
     45 rows that are new, which a log in memory costs alike. So the gap of 9.7 ms against 5.1 at
     the 95th percentile did not come from reading the file, which takes under a tenth of a
     millisecond; the machine was busy for those runs.
+  - **Keys in the grid** (2026-12-20). The arrow keys move the cell looked at, Home and End
+    along its row (with Ctrl to the first and last cell), Page Up and Page Down by the rows in
+    view less one, all by the rows as the grid shows them, sorted or not; the grid scrolls
+    both ways to keep the cell whole in view. Enter and F2 edit, Enter saves, and the keys are
+    the grid's again afterwards. Screenshot `database-keys-phone`.
 
 Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `logs-copy`,
 `database`, `database-query-dark`, `database-phone`, `database-sorted`, `database-edit-dark`,
-`database-edit-phone`.
+`database-edit-phone`, `database-keys-phone`.
 
 ## Not planned
 

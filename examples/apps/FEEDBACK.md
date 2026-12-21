@@ -1181,3 +1181,33 @@ to press, and the `VirtualClock` let a test wait out the long press.
 150. **No colour times a number (W5 scene).** The sun's light dims as it sets, so its colour
     had to be scaled: `Color.mix(Color.Black, 1 - k)` does it, but reads as a blend, and the
     app wrote a `scaled` of its own. *Would help:* `Color.times(k)` or a `brightness(k)`.
+151. **A `uniformList` cannot be asked to show a row (W11 grid keys).** The database grid
+    moves the cell looked at with the arrow and page keys and must keep it in view. `list`
+    has `ListHandle.revealItem`, `uniformList` only a `ScrollHandle`, which knows the content's
+    overflow but not the height of the list itself: the grid takes it as all its rows' height
+    less `maxScrollY`, which holds only while the list has no padding, and does the same
+    sideways for the columns. A page key needs that height too. After an edit the field that
+    had the focus is gone and the keys land nowhere; nothing can focus the grid by its key,
+    so a zero-sized element with `autoFocus()` under a key that counts the edits takes the
+    focus back (point 134). *Would help:* `revealItem` and `visibleCount` for `uniformList`
+    (one handle for both lists), a `ScrollHandle.viewportHeight`, and `window.focus(key)`.
+152. **What lies on a picture cannot be laid out over it (W7 links).** A PDF page is a
+    picture fitted into its stage, and its links are boxes in the page's points. Where the
+    paper lies is known only while painting (a canvas's `width` and `height`, as the search's
+    marks are drawn), so the links cannot be elements of their own: one element over the whole
+    stage takes a tap, works out the paper from `event.bounds` (zoomed bounds, which the hitboxes
+    follow) and looks for the link there. A link therefore has no hand cursor and is no node
+    for a screen reader. *Would help:* children placed in a picture's coordinates, as an
+    `img` with `fit(Contain)` lays out its content box (an overlay that takes the picture's
+    fitted rect), or an `aspectRatio` box that a page can be put in.
+153. **A picture cannot be drawn through a colour filter, and a view does not know the screen's
+    density (W8 dark map).** The dark map needs each tile through a colour matrix; `img` has no
+    filter and `Image` no pixels, so every platform decodes and redraws the tile itself (Skia
+    on the desktop, `Bitmap` and `ColorMatrixColorFilter` on Android) behind a hook of the
+    app's own, with the matrix's offsets in 0..1 for one and 0..255 for the other. Whether a
+    sharper tile is worth fetching depends on the density, which a view cannot read
+    (`windowSize()` has none); the tile's request works it out from the pixels its `load` is
+    asked for against the points the view shows it at, and keeps that out of its key. A test
+    cannot find the dark layer either, as it takes no input (point 99's kin): it reads the
+    screenshot's pixels. *Would help:* `colorFilter(matrix)` on `img` (and in the renderers),
+    `windowDensity()` beside `windowSize()`, and `find` for every element with an `id`.
