@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -23,6 +24,7 @@ import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.Rect
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.isle.AppKinds
 import dev.kpui.examples.apps.isle.AppPixels
 import dev.kpui.examples.apps.isle.IsleModel
 import dev.kpui.examples.apps.isle.IsleView
@@ -42,12 +44,14 @@ import java.util.Locale
 class IsleActivity : Activity() {
     private val model by lazy {
         val now = Calendar.getInstance()
+        val catalog = IsleCatalog(this)
         IsleModel(
-            IsleCatalog(this), clock(),
+            catalog, clock(),
             minuteNow = { Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) } },
             today = CalendarDate(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH)),
             settings = Kpui.settings("isle"),
             pixels = IconPixels,
+            kinds = catalog,
         )
     }
 
@@ -56,7 +60,7 @@ class IsleActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setKpuiContent { IsleView(model) }
-        model.observe { if (model.night != buttonsAtNight) showButtons(model.night) }
+        model.observe { if (model.dark != buttonsAtNight) showButtons(model.dark) }
         // The page draws behind the navigation buttons itself.
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
     }
@@ -68,7 +72,7 @@ class IsleActivity : Activity() {
      */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) showButtons(model.night)
+        if (hasFocus) showButtons(model.dark)
     }
 
     private fun showButtons(night: Boolean) {
@@ -109,16 +113,29 @@ private object IconPixels : AppPixels {
 }
 
 /** The installed apps, for looking at and opening: what [IsleActivity] needs of an [AppCatalog]. */
-private class IsleCatalog(private val activity: Activity) : AppCatalog {
+private class IsleCatalog(private val activity: Activity) : AppCatalog, AppKinds {
     private val launcherApps = activity.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     private val user = Process.myUserHandle()
     private val density = activity.resources.displayMetrics.density
     private val icons = HashMap<String, Image>()
+    private val kinds = HashMap<String, Int>()
+
+    /** The category an app's developer gave it; many give none. */
+    override fun of(app: LauncherApp): String? = when (kinds[app.id]) {
+        ApplicationInfo.CATEGORY_GAME -> "Games"
+        ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE -> "Media"
+        ApplicationInfo.CATEGORY_SOCIAL -> "People"
+        ApplicationInfo.CATEGORY_NEWS -> "News"
+        ApplicationInfo.CATEGORY_MAPS -> "On the way"
+        ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Work"
+        else -> null
+    }
 
     override fun apps(): List<LauncherApp> = launcherApps.getActivityList(null, user)
         .filter { it.name != IsleActivity::class.java.name }
         .map { info ->
             val id = info.componentName.flattenToString()
+            if (Build.VERSION.SDK_INT >= 26) kinds[id] = info.applicationInfo.category
             LauncherApp(
                 id = id, label = info.label.toString(), hue = (id.hashCode() and 0xFFFF) % 360f,
                 icon = icons.getOrPut(id) { info.getBadgedIcon(0).toImage((56 * density).toInt()) },

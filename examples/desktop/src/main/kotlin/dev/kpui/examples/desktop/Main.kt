@@ -250,6 +250,7 @@ fun main(args: Array<String>) {
             val model = dev.kpui.examples.apps.isle.IsleModel(
                 SampleCatalog(), systemClock, { LocalDateTime.now().let { it.hour * 60 + it.minute } },
                 dev.kpui.CalendarDate(today.year, today.monthValue, today.dayOfMonth), Kpui.settings("isle"),
+                kinds = dev.kpui.examples.apps.isle.SampleKinds,
             )
             window(title = "Isle", width = 430, height = 880) { dev.kpui.examples.apps.isle.IsleView(model, wheel = true) }
         }

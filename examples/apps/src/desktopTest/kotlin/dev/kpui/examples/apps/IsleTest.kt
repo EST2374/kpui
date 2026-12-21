@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.isle.IslePage
 import dev.kpui.examples.apps.isle.IsleSeason
 import dev.kpui.examples.apps.isle.IsleView
 import dev.kpui.examples.apps.isle.IsleWeather
+import dev.kpui.examples.apps.isle.SampleKinds
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import java.io.File
@@ -47,7 +48,7 @@ class IsleTest {
         val clock = LauncherClock { IsleModel.clockText(now) to "Monday, 21 December" }
         val made = VirtualClock()
         Kpui.uiDispatcher = made
-        val model = IsleModel(catalog, clock, { now }, CalendarDate(2026, 12, 21), kept, pixels)
+        val model = IsleModel(catalog, clock, { now }, CalendarDate(2026, 12, 21), kept, pixels, SampleKinds)
         val window = HeadlessWindow(width, height, 2f, clock = made) { IsleView(model) }
         host = window
         window.run(1500)
@@ -205,6 +206,47 @@ class IsleTest {
     }
 
     @Test
+    fun aFlickUpLeadsToTheSky() {
+        val (model, window) = open()
+        window.drag("world", 0f, -260f, 180)
+        assertEquals(IslePage.Sky, model.page)
+        window.run(200)
+        window.screenshot(File("build/isle/sky-rising.png"))
+        window.run(400)
+        window.screenshot(File("build/isle/sky-arriving.png"))
+        window.run(3000)
+        // Everything has come to rest, and by day the components are dark up there as well.
+        assertFalse(window.frameRequested)
+        assertEquals(ThemeMode.Dark, model.themes.mode)
+        window.picture("sky")
+        assertTrue(window.shows("Media"))
+        window.drag("sky", -200f, 0f, 200)
+        window.run(200)
+        window.screenshot(File("build/isle/sky-between.png"))
+        window.run(2000)
+        assertEquals(1, model.constellation)
+        assertFalse(window.frameRequested)
+        // A star opens its app, and shines brighter for it.
+        val name = model.apps.first { it.label == "Maps" }
+        window.clickText("Maps")
+        assertEquals(name.id, catalog.launched.last())
+        assertEquals(1, model.opened[name.id])
+        window.click("whole-sky")
+        window.run(2000)
+        assertTrue(model.wholeSky)
+        window.picture("sky-whole")
+        window.click("go-island")
+        window.run(2000)
+        assertEquals(IslePage.Island, model.page)
+        assertFalse(model.wholeSky)
+        assertEquals(ThemeMode.Light, model.themes.mode)
+        window.picture("sky-left")
+        // Another start still knows how often the app was opened.
+        val (again, _) = open()
+        assertEquals(1, again.opened[name.id])
+    }
+
+    @Test
     fun aHeldFingerOpensTheIslandsMenu() {
         val (model, window) = open()
         window.drag("world", 0f, 0f, 50, holdMillis = 700)
@@ -219,9 +261,13 @@ class IsleTest {
     @Test
     fun withLessMotionNothingAsksForFrames() {
         SystemAppearance.motion = MotionPreference.None
-        val (_, window) = open()
+        val (model, window) = open()
         window.run(500)
         assertFalse(window.frameRequested)
+        model.show(IslePage.Sky)
+        window.run(500)
+        assertFalse(window.frameRequested)
+        assertTrue(window.shows("Camera"))
     }
 
     @Test
@@ -254,5 +300,8 @@ class IsleTest {
         model.labels = false
         model.minute = 18 * 60 + 40
         window.picture("wide-apps")
+        model.show(IslePage.Sky)
+        window.run(3000)
+        window.picture("wide-sky")
     }
 }

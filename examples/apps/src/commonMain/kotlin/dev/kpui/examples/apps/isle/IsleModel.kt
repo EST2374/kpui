@@ -12,8 +12,8 @@ import dev.kpui.examples.apps.withAppSnackbars
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
-/** The three places of the launcher. All of them look at the same island, each from elsewhere. */
-enum class IslePage { Island, Apps, Studio }
+/** The four places of the launcher. All of them are one scene, looked at from elsewhere. */
+enum class IslePage { Island, Apps, Sky, Studio }
 
 /** The weather over the island; the user picks it, it is not the weather outside. */
 enum class IsleWeather { Clear, Clouds, Rain, Snow, Storm }
@@ -50,6 +50,23 @@ fun interface AppPixels {
     fun of(app: LauncherApp, side: Int): IntArray?
 }
 
+/** What kind of app one is, for the constellation it belongs to. */
+fun interface AppKinds {
+    /** The kind's name as it is shown (`Games`), or `null` when nobody knows. */
+    fun of(app: LauncherApp): String?
+}
+
+/** The kinds of the made-up apps, for the desktop and the tests. */
+val SampleKinds = AppKinds { app ->
+    when (app.label) {
+        "Phone", "Messages", "Mail", "Contacts" -> "People"
+        "Camera", "Gallery", "Music", "Podcasts", "Recorder" -> "Media"
+        "Calendar", "Clock", "Calculator", "Files", "Notes", "Translate", "Terminal" -> "Work"
+        "Maps", "Weather", "Wallet", "Fitness" -> "On the way"
+        else -> null
+    }
+}
+
 /** A line about what just happened, with a way back where there is one. */
 class IsleNotice(val text: String, val undo: (() -> Unit)? = null)
 
@@ -70,6 +87,7 @@ class IsleModel(
     val today: CalendarDate,
     settings: SettingsStore = SettingsStore.inMemory(),
     val pixels: AppPixels = AppPixels { _, _ -> null },
+    private val kinds: AppKinds = AppKinds { null },
 ) : Entity() {
     /** Every app but those without a name, from A to Z. */
     var apps by state(sorted())
@@ -84,6 +102,22 @@ class IsleModel(
     /** The app at the front of the ring, an index into [apps]. */
     var front by state(0)
         private set
+
+    // --- The sky
+    /** The apps as the sky shows them, a constellation for each group. */
+    internal val groups: List<AppGroup>
+        get() {
+            if (grouped !== apps) { grouped = apps; madeGroups = groupsOf(apps, kinds) }
+            return madeGroups
+        }
+    private var grouped: List<LauncherApp>? = null
+    private var madeGroups: List<AppGroup> = emptyList()
+
+    /** The constellation in the middle of the sky, an index into [groups]. */
+    var constellation by state(0)
+
+    /** Whether one sees the whole sky at once, from afar. */
+    var wholeSky by state(false)
 
     // The home screen's clock.
     var time by state("")
@@ -109,6 +143,19 @@ class IsleModel(
         encode = { it?.joinToString("\n") ?: "-" },
         decode = { text -> if (text == "-") null else text.split('\n').filter { it.isNotEmpty() } },
     )
+
+    /** How often each app was opened from here, by id: its star shines the brighter. */
+    var opened: Map<String, Int> by saved(
+        "opened", emptyMap(), settings,
+        encode = { map -> map.entries.joinToString("\n") { "${it.value} ${it.key}" } },
+        decode = { text ->
+            text.split('\n').mapNotNull { line ->
+                val count = line.substringBefore(' ').toIntOrNull()
+                if (count == null) null else line.substringAfter(' ') to count
+            }.toMap()
+        },
+    )
+        private set
 
     private var chosenMinute by state(720)
     private var windChosen by state(0.35f)
@@ -182,6 +229,7 @@ class IsleModel(
         if (now == apps) return
         apps = now
         ownDock = catalog.defaultDock()
+        constellation = constellation.coerceIn(0, (groups.size - 1).coerceAtLeast(0))
         front = now.indexOfFirst { it.id == was }.coerceAtLeast(0)
     }
 
@@ -196,7 +244,10 @@ class IsleModel(
                 .sortedBy { !it.label.startsWith(text, ignoreCase = true) }
         }
 
-    fun launch(app: LauncherApp, from: Rect? = null) = catalog.launch(app, from)
+    fun launch(app: LauncherApp, from: Rect? = null) {
+        opened = opened + (app.id to (opened[app.id] ?: 0) + 1)
+        catalog.launch(app, from)
+    }
 
     fun shortcuts(app: LauncherApp): List<AppShortcut> = catalog.shortcuts(app)
 
@@ -239,7 +290,9 @@ class IsleModel(
     fun show(to: IslePage, front: Int = this.front) {
         closeMenu()
         if (to == IslePage.Apps && page != IslePage.Apps) bringToFront(front)
+        if (to != page) wholeSky = false
         page = to
+        paintThemes()
     }
 
     /** The home button and back: closes what is open, then goes to the island. */
@@ -336,6 +389,9 @@ class IsleModel(
 
     /** Whether the island lies in the dark, and the components with it. */
     val night: Boolean get() = isNight(minute)
+
+    /** Whether what is behind the components is dark: at night, and up in the sky at any hour. */
+    val dark: Boolean get() = night || page == IslePage.Sky
 
     /** The hour, the weather and the season in a line. */
     val summary: String get() = "${clockText(minute)} on the island · ${weather.name.lowercase()} · ${season.name.lowercase()}"
@@ -458,7 +514,7 @@ class IsleModel(
             themes.light = made.light
             themes.dark = made.dark
         }
-        themes.mode = if (night) ThemeMode.Dark else ThemeMode.Light
+        themes.mode = if (dark) ThemeMode.Dark else ThemeMode.Light
     }
 
     companion object {

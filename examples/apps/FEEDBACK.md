@@ -1387,3 +1387,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the S24). Workaround: the activity sets `APPEARANCE_LIGHT_NAVIGATION_BARS` itself, after
     kpui's first frame. *Would help:* the two told apart, `reportContentBehindBars(top = ...,
     bottom = ...)`.
+196. **Elements that follow a drawing (isle).** The sky's icons are elements that sit on stars a
+    canvas draws and moves in every frame. `animate(1f, 0) { translate(...) }`, an animation
+    of no length, does it: the block runs at every layout, reads where the star is, and the view
+    is not rendered again. Found by reading how `animate` works; nothing says that the block runs
+    in frames without an animation. *Would help:* a name for it, such as
+    `everyFrame { translate(...) }`, or a line in `animate`'s KDoc.
+197. **Nothing in kpui has a spring (isle).** `animate` takes a time and an easing; what a finger
+    lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
+    overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
+    `Easing`, with the speed it starts at.

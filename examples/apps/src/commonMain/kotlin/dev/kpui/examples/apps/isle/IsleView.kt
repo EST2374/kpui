@@ -11,6 +11,8 @@ import kotlin.math.roundToInt
 internal object IsleIcons {
     const val Island = "M3 19c3-3.500 15-3.500 18 0M12 16.500C11.500 12 12 9 13.500 6.500M13.500 6.500C11 4.500 8 5 6.500 7.500M13.500 6.500C16 4 19.500 5 20.500 8M13.500 6.500c-2.500.500-4 2.500-4 5M13.500 6.500c2.500.500 4 2.500 4 5"
     const val Studio = "M4 7h8M18 7h2M4 17h2M12 17h8M15 4.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5zM9 14.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"
+    const val Star = "M12 3l2.300 6.700L21 12l-6.700 2.300L12 21l-2.300-6.700L3 12l6.700-2.300zM19 3.500v3M17.500 5h3"
+    const val Whole = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
     const val Sun = "M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"
     const val Moon = "M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"
     const val Cloud = "M7 18.500a4 4 0 0 1 0-8 5.500 5.500 0 0 1 10.500 1 3.500 3.500 0 0 1 0 7z"
@@ -28,9 +30,9 @@ internal object IsleIcons {
 }
 
 /**
- * A home screen that shows what kpui can do: one island in 3D, looked at from three sides.
- * *Island* is the clock and the dock over the view, *Apps* the ring of apps from near, *Studio*
- * the components that change the island while one watches.
+ * A home screen that shows what kpui can do: one island in 3D, looked at from four sides.
+ * *Island* is the clock and the dock over the view, *Apps* the ring of apps from near, *Sky* the
+ * apps as stars above it, *Studio* the components that change the island while one watches.
  */
 class IsleView(
     val model: IsleModel,
@@ -39,6 +41,7 @@ class IsleView(
 ) : View() {
     private val stage = IsleStage()
     private val world = IsleWorldView(model, stage, wheel)
+    private val sky = IsleSkyView(model, stage)
     private val studio = IsleStudio(model, stage)
     private val tour = IsleTour(model)
 
@@ -58,8 +61,10 @@ class IsleView(
         world.panel = if (wide && model.page == IslePage.Studio) STUDIO_WIDE else 0f
 
         child(world)
+        child(sky)
         page(IslePage.Island) { home() }
         page(IslePage.Apps) { apps() }
+        page(IslePage.Sky) { skyHead() }
         studioPanel(wide)
         bar()
         notice()
@@ -199,6 +204,25 @@ class IsleView(
         }
     }
 
+    // --- Sky --------------------------------------------------------------------------------
+
+    private fun Div.skyHead() {
+        val groups = model.groups
+        val group = groups.getOrNull(model.constellation)
+        div {
+            row(); itemsCenter(); px(20.px); pt(14.px); textColor(Color.White)
+            div {
+                flex1(); minW(0.px); col()
+                text(if (model.wholeSky) "The whole sky" else group?.name ?: "No apps") { size(30.px); weight(FontWeight.Light); ellipsis() }
+                text(if (model.wholeSky) "${model.apps.size} apps" else "${group?.apps?.size ?: 0} apps · ${model.constellation + 1} of ${groups.size}") { size(13.px) }
+            }
+            iconButton(IsleIcons.Whole, if (model.wholeSky) "Closer" else "The whole sky") {
+                id("whole-sky"); size(48.px); drop(Color.White.withAlpha(0.12f), 18f); textColor(Color.White)
+                onClick { model.wholeSky = !model.wholeSky }
+            }
+        }
+    }
+
     // --- The bar, notices, menus -------------------------------------------------------------
 
     private fun Div.studioPanel(wide: Boolean) = div {
@@ -231,13 +255,14 @@ class IsleView(
         navigationItem("Apps", AppIcons.Keypad, model.page == IslePage.Apps, filled = true, style = { id("go-apps"); maxW(160.px) }) {
             model.show(IslePage.Apps, stage.front)
         }
+        navigationItem("Sky", IsleIcons.Star, model.page == IslePage.Sky, style = { id("go-sky"); maxW(160.px) }) { model.show(IslePage.Sky) }
         navigationItem("Studio", IsleIcons.Studio, model.page == IslePage.Studio, style = { id("go-studio"); maxW(160.px) }) { model.show(IslePage.Studio) }
     }
 
     private fun Div.notice() {
         val notice = model.notice ?: return
         // Above what the page has at its foot.
-        val above = when (model.page) { IslePage.Island -> 108f; IslePage.Apps -> 168f; IslePage.Studio -> 14f }
+        val above = when (model.page) { IslePage.Island -> 108f; IslePage.Apps -> 168f; IslePage.Sky, IslePage.Studio -> 14f }
         div {
             id("notice"); absolute(); left(16.px); right(16.px); bottom((BAR + SystemAppearance.safeArea.bottom + above).px); row(); justifyCenter()
             animate(1f, 180, Easing.EaseOut, from = 0f) { t -> opacity(t); translate(0.px, (10f * (1f - t)).px) }
@@ -409,6 +434,15 @@ internal class IsleWorldView(
         onMouseUp { event ->
             if (!down) return@onMouseUp
             finish()
+            // Flicked up: one looks up.
+            val p = event.localPosition
+            val speed = if (event.velocityY != 0f) event.velocityY else stage.downSpeed
+            if (dragging && model.page == IslePage.Island && from.y - p.y > 70f && from.y - p.y > 1.6f * abs(p.x - from.x) && speed < -450f) {
+                stage.release(0f)
+                stage.lookUp()
+                model.show(IslePage.Sky)
+                return@onMouseUp
+            }
             val front = stage.release(if (dragging) event.velocityX else 0f)
             if (model.page == IslePage.Apps) model.bringToFront(front)
             if (!dragging && event.button == MouseButton.Left) tap(event.localPosition)

@@ -40,7 +40,7 @@ internal data class IsleWorld(
 )
 
 /** A number on its way to another, as a spring without overshoot takes it there. */
-private class Glide(var value: Float) {
+internal class Glide(var value: Float) {
     private var speed = 0f
 
     /** Moves on by [dt] seconds; true while it is still on its way. */
@@ -87,6 +87,10 @@ internal class IsleStage {
     /** 0 looks at the island, 1 at the app in front. */
     private val focus = Glide(0f)
     private val arrival = Glide(0f)
+    private val lift = Glide(0f)
+
+    /** 0 on the island, 1 when one looks up and sees nothing but the sky. */
+    val rise: Float get() = lift.value
 
     // --- The ring ---------------------------------------------------------------------------
     /** Which app is in front, as a place on an endless row of them. */
@@ -97,6 +101,11 @@ internal class IsleStage {
     // How fast the finger goes, for a mouse, whose events do not say; and what it moved since the last frame.
     private var dragSpeed = 0f
     private var dragged = 0f
+    private var draggedUp = 0f
+
+    /** How fast the finger goes down, in pixels a second; measured from frame to frame. */
+    var downSpeed = 0f
+        private set
     private var slotPixels = 160f
     private var appCount = 0
     private val tileSize = Glide(0.8f)
@@ -166,6 +175,8 @@ internal class IsleStage {
         yawSpeed = 0f
         dragSpeed = 0f
         dragged = 0f
+        downSpeed = 0f
+        draggedUp = 0f
         turningHome = false
     }
 
@@ -173,6 +184,7 @@ internal class IsleStage {
     fun drag(dx: Float, dy: Float) {
         held = true
         dragged += dx
+        draggedUp += dy
         if (page == IslePage.Apps) {
             place -= dx / slotPixels
             placeGlide.jump(place)
@@ -208,6 +220,12 @@ internal class IsleStage {
         yawSpeed = 0f
         turnHome.jump(yaw)
         turningHome = true
+    }
+
+    /** The finger flicked the island down to look up: when one comes back it stands straight. */
+    fun lookUp() {
+        yawSpeed = 0f
+        userPitch = 0f
     }
 
     /** The app drawn at ([x], [y]), an index into the world's apps, or -1. */
@@ -276,10 +294,14 @@ internal class IsleStage {
         sky(sky, tanV, flash)
         labels.clear()
         triangles = 0
-        scene3d(camera, light(world, sky, flash)) { island(world, sky) }
-        glows(world, sky)
-        if (world.labels) names(width, height)
-        if (busy || world.moves) nextFrame()
+        // Up in the sky nothing of the island is to be seen, and nothing asks for frames.
+        val above = lift.value > 0.97f
+        if (above) spotCount = 0 else {
+            scene3d(camera, light(world, sky, flash)) { island(world, sky) }
+            glows(world, sky)
+            if (world.labels && lift.value < 0.03f) names(width, height)
+        }
+        if (busy || (world.moves && !above)) nextFrame()
     }
 
     /** Moves everything on by [dt] seconds; true while something is still on its way. */
@@ -292,6 +314,8 @@ internal class IsleStage {
         if (dt > 0f) {
             dragSpeed += (dragged / dt - dragSpeed) * 0.35f
             dragged = 0f
+            downSpeed += (draggedUp / dt - downSpeed) * 0.35f
+            draggedUp = 0f
         }
         var busy = false
 
@@ -315,6 +339,7 @@ internal class IsleStage {
         }
         distance.to(wanted)
         pitch.to(leans + if (apps) 0f else userPitch, 7f)
+        lift.to(if (w.page == IslePage.Sky) 1f else 0f, 4.2f)
         aimX.to(-(1f - free))
         aimY.to(y)
         focus.to(if (apps) 1f else 0f)
@@ -413,7 +438,7 @@ internal class IsleStage {
         val lean = (pitch.value + 16f * (1f - arrival.value)) * RAD
         val eye = Point3D(cx + d * sin(yaw) * cos(lean), cy + d * sin(lean), cz + d * cos(yaw) * cos(lean))
         // Turned away a little, so that what it looks at is not in the middle but at the aim.
-        val down = lean + atan(aimY.value * tanV)
+        val down = lean + atan(aimY.value * tanV) - LOOK_UP * lift.value
         val side = yaw + atan(aimX.value * tanH)
         looksDown = down
         val target = Point3D(eye.x - sin(side) * cos(down), eye.y - sin(down), eye.z - cos(side) * cos(down))
@@ -456,16 +481,19 @@ internal class IsleStage {
 
     private fun PaintScope.sky(sky: IsleSky, tanV: Float, flash: Float) {
         val horizon = (height / 2f * (1f - tan(looksDown) / tanV)).coerceIn(-height, height * 1.5f)
-        val low = sky.horizon.mix(rgb(0xDDE6FF), flash * 0.3f)
-        val top = sky.top.mix(rgb(0xDDE6FF), flash * 0.22f)
+        // Above the air it is night at any hour, and no cloud is in the way.
+        val up = lift.value
+        val low = sky.horizon.mix(rgb(0xDDE6FF), flash * 0.3f).mix(rgb(0x1A2350), up)
+        val top = sky.top.mix(rgb(0xDDE6FF), flash * 0.22f).mix(rgb(0x05081A), up)
         quad(Rect(0f, 0f, width, height), low)
         if (horizon <= 0f) return
         quad(Rect(0f, 0f, width, horizon), linearGradient(90f, top, low))
 
-        val shown = 1f - 0.85f * cover.value
+        val shown = 1f - 0.85f * cover.value * (1f - up)
+        val dark = max(sky.dark, up)
         // The stars turn with the island, a few times round for one turn of it.
-        if (sky.dark > 0.45f) {
-            val night = ((sky.dark - 0.45f) / 0.55f).pow(1.5f) * shown
+        if (dark > 0.45f) {
+            val night = ((dark - 0.45f) / 0.55f).pow(1.5f) * shown
             for (i in 0 until STARS) {
                 val x = (scatter(i * 2 + 900) - yaw * 0.32f).mod(1f) * width
                 val y = scatter(i * 2 + 901).pow(1.25f) * horizon * 0.96f
@@ -475,6 +503,8 @@ internal class IsleStage {
             }
         }
 
+        if (up > 0.6f) return
+        val discs = shown * (1f - up / 0.6f)
         val length = (IsleSky.SUNSET - IsleSky.SUNRISE).toFloat()
         val way = if (sky.sun) (minute - IsleSky.SUNRISE) / length else (minute - IsleSky.SUNSET).mod(1440f) / (1440f - length)
         val turned = (yaw + PI.toFloat()).mod(FULL) - PI.toFloat()
@@ -485,15 +515,15 @@ internal class IsleStage {
             soft(Rect(x - radius, y - radius, 2f * radius, 2f * radius), color, blur)
         if (sky.sun) {
             val warm = rgb(0xFFB265).mix(rgb(0xFFF6DC), min(1f, sky.strength + cover.value))
-            disc(r * 3.4f, warm.withAlpha(0.26f * shown), r * 4f)
-            disc(r * 1.4f, warm.withAlpha(0.6f * shown), r * 1.4f)
-            quad(Rect(x - r, y - r, 2f * r, 2f * r), warm.lighten(0.25f).withAlpha(shown), radius = r)
+            disc(r * 3.4f, warm.withAlpha(0.26f * discs), r * 4f)
+            disc(r * 1.4f, warm.withAlpha(0.6f * discs), r * 1.4f)
+            quad(Rect(x - r, y - r, 2f * r, 2f * r), warm.lighten(0.25f).withAlpha(discs), radius = r)
         } else {
             val pale = rgb(0xE9EEFA)
-            disc(r * 2.6f, rgb(0xA9BCF2).withAlpha(0.2f * shown), r * 3f)
-            quad(Rect(x - r, y - r, 2f * r, 2f * r), pale.withAlpha(shown), radius = r)
+            disc(r * 2.6f, rgb(0xA9BCF2).withAlpha(0.2f * discs), r * 3f)
+            quad(Rect(x - r, y - r, 2f * r, 2f * r), pale.withAlpha(discs), radius = r)
             for ((dx, dy, k) in Craters) {
-                quad(Rect(x + dx * r - k * r, y + dy * r - k * r, 2f * k * r, 2f * k * r), rgb(0xC3CCE2).withAlpha(0.8f * shown), radius = k * r)
+                quad(Rect(x + dx * r - k * r, y + dy * r - k * r, 2f * k * r, 2f * k * r), rgb(0xC3CCE2).withAlpha(0.8f * discs), radius = k * r)
             }
         }
 
@@ -772,6 +802,9 @@ internal class IsleStage {
 
         /** How far the island turns for a pixel under the finger, in radians. */
         private const val TURN = 0.0062f
+
+        /** How far the camera turns up for the sky, in radians. */
+        private const val LOOK_UP = 1.05f
 
         /** The ring: how far out it is, how many tiles it has room for, how high it is on Apps. */
         private const val RING = 5f
