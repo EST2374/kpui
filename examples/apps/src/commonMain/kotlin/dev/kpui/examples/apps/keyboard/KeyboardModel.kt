@@ -180,6 +180,7 @@ class KeyboardModel(
         private set
 
     private val learned = LearnedWords(settings)
+    private val nextWords = NextWords(settings)
     private var neighbours = KeyNeighbours.of(KeyboardLanguage.German)
 
     // The last correction a space made, which a backspace right after takes back.
@@ -236,8 +237,9 @@ class KeyboardModel(
         if (composing.isNotEmpty()) {
             target?.finishComposing()
             composing = ""
-            suggest()
         }
+        // The words offered follow the caret: the next word after a word and a space, else none.
+        suggest()
         updateAutoShift()
     }
 
@@ -375,6 +377,7 @@ class KeyboardModel(
                     endWord()
                 }
                 target.commit(" ")
+                suggest()
                 updateAutoShift()
             }
             KeyKind.Action -> {
@@ -422,6 +425,7 @@ class KeyboardModel(
         } else {
             endWord()
             target.commit(text)
+            suggest()
         }
         if (shift == ShiftState.Once) {
             shift = ShiftState.Off
@@ -456,9 +460,19 @@ class KeyboardModel(
         if (composing.isEmpty()) return
         target?.finishComposing()
         learn(composing, 1)
+        learnPair(composing)
         composing = ""
         lastCorrection = null
         suggest()
+    }
+
+    /** Keeps that [word], just written, followed the word before it, where the field allows. */
+    private fun learnPair(word: String) {
+        if (!field.learns || !field.corrects) return
+        val before = target?.textBefore(word.length + CONTEXT_LOOKBACK) ?: return
+        if (!before.endsWith(word)) return
+        val previous = wordBeforeSpace(before.dropLast(word.length)) ?: return
+        nextWords.record(previous, word)
     }
 
     private fun learn(word: String, times: Int) {
@@ -475,6 +489,7 @@ class KeyboardModel(
         composing = suggestion.word
         target.compose(suggestion.word)
         target.finishComposing()
+        learnPair(suggestion.word)
         composing = ""
         lastCorrection = null
         target.commit(" ")
@@ -487,6 +502,14 @@ class KeyboardModel(
         val typed = composing
         val list = wordLists[language]
         if (list == null && field.corrects) load(language)
+        if (field.corrects && typed.isEmpty()) {
+            // After a word and a space: what the user wrote after it before; nothing of it in a
+            // field that asked not to learn, which shows no history either.
+            val previous = target?.textBefore(CONTEXT_LOOKBACK)?.let(::wordBeforeSpace)
+            val next = if (previous == null || !field.learns) emptyList() else nextWords.after(previous, 3).map { Suggestion(it) }
+            if (next != suggestions) suggestions = next
+            return
+        }
         if (!field.corrects || typed.isEmpty() || list == null) {
             if (suggestions.isNotEmpty()) suggestions = emptyList()
             return
@@ -546,6 +569,7 @@ class KeyboardModel(
         } else {
             target.deleteBefore(1)
         }
+        if (composing.isEmpty()) suggest()
         updateAutoShift()
     }
 
@@ -567,6 +591,7 @@ class KeyboardModel(
         while (start > 0 && !before[start - 1].isWhitespace()) start--
         val count = before.substring(start).codePointCount().coerceAtLeast(1)
         target.deleteBefore(count)
+        suggest()
         updateAutoShift()
     }
 
@@ -597,6 +622,7 @@ class KeyboardModel(
         const val REPEAT_MILLIS = 60L
         const val WORDS_AFTER = 15
         const val WORD_LOOKBACK = 64
+        const val CONTEXT_LOOKBACK = 48
         const val SLIDE_START = 28f
         const val SLIDE_STEP = 14f
         const val TAP_POINTER = -100

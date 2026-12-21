@@ -246,3 +246,82 @@ class LearnedWords(private val settings: SettingsStore) {
         const val LIMIT = 500
     }
 }
+
+/**
+ * Which word the user typed after which, kept on the phone only, in the keyboard's settings,
+ * and never from a field that asked not to learn: the words offered after a space. The word
+ * lists of LatinIME carry no pairs, so these come from the user's own typing alone.
+ */
+class NextWords(private val settings: SettingsStore) {
+    // Keyed by the first word in lowercase; the next word as it was written.
+    private val pairs = LinkedHashMap<String, LinkedHashMap<String, Int>>()
+
+    init {
+        for (line in settings.lines(KEY)) {
+            val parts = line.split('\t')
+            if (parts.size == 3) pairs.getOrPut(parts[0]) { LinkedHashMap() }[parts[1]] = parts[2].toIntOrNull() ?: 1
+        }
+    }
+
+    /** How many pairs are kept. */
+    val size: Int get() = pairs.values.sumOf { it.size }
+
+    /** [next] was typed right after [previous]. */
+    fun record(previous: String, next: String) {
+        if (previous.length > 40 || next.length > 40 || next.isEmpty()) return
+        val after = pairs.getOrPut(previous.lowercase()) { LinkedHashMap() }
+        after[next] = (after[next] ?: 0) + 1
+        if (size > LIMIT) evict()
+        save()
+    }
+
+    /** The words typed after [previous], most often first. */
+    fun after(previous: String, limit: Int): List<String> =
+        pairs[previous.lowercase()]?.entries?.sortedByDescending { it.value }?.take(limit)?.map { it.key } ?: emptyList()
+
+    /** Forgets every pair [word] is in. */
+    fun forget(word: String) {
+        val lower = word.lowercase()
+        var changed = pairs.remove(lower) != null
+        for (after in pairs.values) changed = after.keys.removeAll { it.lowercase() == lower } || changed
+        pairs.values.removeAll { it.isEmpty() }
+        if (changed) save()
+    }
+
+    /** Forgets every pair. */
+    fun clear() {
+        pairs.clear()
+        settings.remove(KEY)
+    }
+
+    private fun evict() {
+        var least: Pair<String, String>? = null
+        var count = Int.MAX_VALUE
+        for ((previous, after) in pairs) for ((next, n) in after) if (n < count) { count = n; least = previous to next }
+        val (previous, next) = least ?: return
+        pairs[previous]?.remove(next)
+        if (pairs[previous]?.isEmpty() == true) pairs.remove(previous)
+    }
+
+    private fun save() {
+        settings.setLines(KEY, pairs.flatMap { (previous, after) -> after.map { (next, n) -> "$previous\t$next\t$n" } })
+    }
+
+    private companion object {
+        const val KEY = "keyboard.next"
+        const val LIMIT = 1000
+    }
+}
+
+/**
+ * The word right before the caret when a single space follows it, the context for the next
+ * word; `null` after a sentence's end, two spaces, or anything but letters.
+ */
+internal fun wordBeforeSpace(before: String): String? {
+    if (!before.endsWith(" ") || before.endsWith("  ")) return null
+    val text = before.dropLast(1)
+    var start = text.length
+    while (start > 0 && !text[start - 1].isWhitespace()) start--
+    val word = text.substring(start)
+    return word.takeIf { it.isNotEmpty() && it.all { c -> c.isLetter() } }
+}

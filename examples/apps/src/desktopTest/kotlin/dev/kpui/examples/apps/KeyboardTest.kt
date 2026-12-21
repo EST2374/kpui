@@ -474,6 +474,38 @@ class KeyboardTest {
     }
 
     @Test
+    fun theNextWordComesFromWhatTheUserTyped() {
+        val field = FakeField()
+        val settings = SettingsStore.inMemory()
+        val keyboard = KeyboardModel(settings)
+        keyboard.wordLists = mapOf(KeyboardLanguage.German to words)
+        fun typeInto(text: String) = text.forEach { c ->
+            pointerTime += 400
+            val key = keyboard.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+            keyboard.down(0, key, 0f, pointerTime); keyboard.up(0)
+            // As Android reports a caret the keyboard moved without composing (its own composing
+            // is told apart by the composing region, which the fake has no report for).
+            if (!c.isLetter()) keyboard.selectionMoved()
+        }
+        keyboard.start(KeyboardField(capitals = Capitals.None), field)
+        typeInto("guten morgen. guten ")
+        assertEquals(listOf("morgen"), keyboard.suggestions.map { it.word }, "learned from the first time")
+        keyboard.pick(keyboard.suggestions.single())
+        assertEquals("guten morgen. guten morgen ", field.value)
+        typeInto("morgen. ")
+        assertTrue(keyboard.suggestions.isEmpty(), "nothing after a sentence's end")
+        assertTrue(settings.lines("keyboard.next").any { it.startsWith("guten\tmorgen\t") }, "kept on the device")
+
+        keyboard.start(KeyboardField(capitals = Capitals.None, learns = false), field)
+        typeInto("guten ")
+        assertTrue(keyboard.suggestions.isEmpty(), "an incognito field shows no history")
+        typeInto("abend ")
+        keyboard.start(KeyboardField(capitals = Capitals.None), field)
+        typeInto("guten ")
+        assertEquals(listOf("morgen"), keyboard.suggestions.map { it.word }, "and learns nothing")
+    }
+
+    @Test
     fun passwordsAndAddressesGetNoSuggestions() {
         val field = FakeField()
         startWithWords(field, KeyboardField(kind = FieldKind.Email, capitals = Capitals.None))
