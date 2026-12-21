@@ -1351,7 +1351,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `dragged` flag the click handlers look at. *Would help:* a public `claimPress`.
 189. **`KpuiView` in a service works, but nothing says how (H17).** `setContent` in a window of
     the `WindowManager` needed no activity. Learned by trying: ask for
-    `FLAG_HARDWARE_ACCELERATED`, and `requestFocus()` for back. *Would help:* a section in the
+    `FLAG_HARDWARE_ACCELERATED`, and `requestFocus()` for back. The panel also wrote its empty
+    edges into the safe area the launcher reads, whose dock slid down behind it (seen on the
+    S24). *Done* for that: `KpuiView.isOverlay`. *Would help:* a section in the
     Android guide on overlays, beside the one on keyboards.
 190. **A model that launches in its `init` escapes the test's clock (H17).** Made before the
     `HeadlessWindow`, its first `launch` ties it to the real clock, and every later `delay` of

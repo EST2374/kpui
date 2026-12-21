@@ -87,13 +87,18 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
     private var locked = false
     private var immersive = false
     private var held = false
+
+    // Where the panel's window goes: all of the screen but the navigation buttons.
+    private var panelX = 0
+    private var panelWidth = WindowManager.LayoutParams.MATCH_PARENT
+    private var panelHeight = WindowManager.LayoutParams.MATCH_PARENT
     private var closed = false
 
     private val bar = BarHolder(service)
     private var panel: KpuiView? = null
 
     private inner class BarHolder(context: Context) : FrameLayout(context) {
-        val content = KpuiView(context)
+        val content = KpuiView(context).apply { isOverlay = true }
 
         init {
             content.setContent(StatusBarView(model))
@@ -204,7 +209,14 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             val insets = metrics.windowInsets
             val top = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top
             model.barHeight = (if (top > 0) top else systemBarHeight()) / scale
-            model.screenHeight = metrics.bounds.height() / scale
+            // Navigation buttons stay in reach below the panel, as with the system's; the gesture
+            // handle takes no touches of its own and lies over it.
+            val buttons = insets.getInsets(WindowInsets.Type.tappableElement())
+            panelX = buttons.left
+            model.screenHeight = (metrics.bounds.height() - buttons.bottom) / scale
+            model.bottomInset = (insets.getInsets(WindowInsets.Type.navigationBars()).bottom - buttons.bottom).coerceAtLeast(0) / scale
+            panelWidth = metrics.bounds.width() - buttons.left - buttons.right
+            panelHeight = metrics.bounds.height() - buttons.bottom
             val hole = insets.displayCutout?.boundingRectTop?.takeIf { !it.isEmpty }
             // One in a corner needs no gap in the middle of the bar; the bar's sides are
             // narrower than it, but no phone kpui is used on has one there.
@@ -289,10 +301,14 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         if (old != null) quiet { windows.removeView(old) }
         if (!shown || closed) return
         // A new one each time: at its top, and rolled up.
-        val view = KpuiView(service)
+        val view = KpuiView(service).apply { isOverlay = true }
         view.setContent(ShadePanelView(model))
         // It takes the focus, for back; the app below keeps its own for when the panel goes.
-        val params = params(WindowManager.LayoutParams.MATCH_PARENT, 0).apply { title = "kpui panel" }
+        val params = params(panelHeight, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply {
+            title = "kpui panel"
+            width = panelWidth
+            x = panelX
+        }
         try {
             windows.addView(view, params)
             // The finger that pulls it is still on the bar while the focus moves here.
@@ -460,7 +476,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             worker.execute {
                 val summarised = all.filter { !it.isSummary }.map { it.groupKey }.toSet()
                 val shown = all
-                    .filter { !(it.isSummary && it.groupKey in summarised) }
+                    .filter { !(it.isSummary && it.groupKey in summarised) && !it.isNowBarCopy }
                     .mapNotNull { sbn -> quiet { describe(sbn) } }
                 main.post {
                     if (closed || turn != reading) return@post
@@ -474,6 +490,11 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
     }
 
     private val StatusBarNotification.isSummary: Boolean get() = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+
+    // One UI's own bar posts the playing music a second time for its pill, under a name that is
+    // no text for people ("MediaOngoingActivity"); its shade does not show that one either.
+    private val StatusBarNotification.isNowBarCopy: Boolean
+        get() = packageName == "com.android.systemui" && notification.extras.containsKey(EXTRA_ONE_UI_PILL)
 
     private fun describe(sbn: StatusBarNotification): BarNotification {
         val extras = sbn.notification.extras
@@ -636,6 +657,8 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         // Extras every notification carries, by names that are not public.
         private const val EXTRA_APP_INFO = "android.appInfo"
         private const val EXTRA_SUBSTITUTE_NAME = "android.substName"
+
+        private const val EXTRA_ONE_UI_PILL = "android.ongoingActivityNoti.style"
 
         // Intent.ACTION_CLOSE_SYSTEM_DIALOGS: apps may no longer send it, but still hear it.
         private const val CLOSE_SYSTEM_DIALOGS = "android.intent.action.CLOSE_SYSTEM_DIALOGS"

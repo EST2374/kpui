@@ -416,7 +416,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
 
         private fun ParentElement.handle() = div {
             id("shade-handle"); label("Close")
-            row(); center(); flexNone(); h((36f + SystemAppearance.safeArea.bottom).px); pb(SystemAppearance.safeArea.bottom.px)
+            row(); center(); flexNone(); h((36f + model.bottomInset).px); pb(model.bottomInset.px)
             cursorPointer()
             onClick { if (!dragged) model.close() }
             div { w(36.px); h(4.px); roundedFull(); bg(theme.palette.borderStrong) }

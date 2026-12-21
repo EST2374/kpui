@@ -630,9 +630,13 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
   Wi-Fi, Bluetooth and mobile data are only switched on the system's own pages.
 - **What it leaves out.** A notification with a layout of its own (a timer) stands under its
   app's name, without what it draws; buttons that ask for a typed answer are not shown.
-- **Open.** What the 700 ms check costs in battery, on the S24; how One UI treats the overlay;
-  answers typed into a notification; media controls; groups of notifications; a bar that is
-  see-through over the launcher, which could hide the system's there itself.
+- **On the S24 (2026-12-21).** Pull, flick, buttons and the camera in full screen work with
+  One UI. Idle on the home screen the app took about 0.23 s of CPU in 90 s with the bar on and
+  0.03 s with it off, the 700 ms check included. The panel ends above the navigation buttons,
+  and One UI's second posting of the playing music is left out.
+- **Open.** The cost over a whole day on battery; icons for media buttons, whose words are cut
+  off; answers typed into a notification; groups of notifications; a bar that is see-through
+  over the launcher, which could hide the system's there itself.
 - Tests: `StatusBarTest` (pull, flick, back, tiles, notifications, the switch).
 
 ## How each item is checked

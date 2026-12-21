@@ -133,6 +133,9 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     var barHeight: Float by state(DEFAULT_BAR_HEIGHT)
     var screenHeight: Float by state(DEFAULT_SCREEN_HEIGHT)
 
+    /** What the panel keeps free at its bottom, for the gesture handle that lies over it. */
+    var bottomInset: Float by state(0f)
+
     /** The phone's settings, read while the panel shows. */
     var settings: PhoneState by state(PhoneState())
         private set
