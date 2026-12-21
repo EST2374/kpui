@@ -10,7 +10,9 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View as AndroidView
 import android.view.inputmethod.EditorInfo
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
+import dev.kpui.android.AndroidSettingsHost
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.keyboard.ActionKey
 import dev.kpui.examples.apps.keyboard.Capitals
@@ -217,8 +219,12 @@ class KeyboardService : InputMethodService() {
          * ([KeyboardSettingsActivity], in the same process) see the same height and learned
          * words, which a second model would overwrite.
          */
+        @OptIn(ExperimentalKpuiApi::class)
         fun keyboardModel(context: Context): KeyboardModel = shared ?: run {
             val assets = context.applicationContext.assets
+            // kpui finds the preferences through a provider that runs in the main process only;
+            // here, in ":keyboard", it would keep the words in memory and lose them (FEEDBACK 171).
+            Kpui.settingsHost = AndroidSettingsHost(context)
             KeyboardModel(Kpui.settings("keyboard"), loadWords = { language ->
                 // Made by scripts/keyboard_words.py from AOSP LatinIME's lists (Apache 2.0).
                 val name = if (language == KeyboardLanguage.German) "de" else "en"

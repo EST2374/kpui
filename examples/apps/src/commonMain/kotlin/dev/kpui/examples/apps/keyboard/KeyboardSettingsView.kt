@@ -65,17 +65,23 @@ class KeyboardSettingsView(
             for (key in row) div {
                 h(model.rowHeight.px); flex1(); grow(key.width); col(); center()
                 drop(if (key.kind == KeyKind.Action) palette.accent else if (key.kind == KeyKind.Char || key.kind == KeyKind.Space) palette.surface else palette.surfaceHover, 8f)
-                val shown = when (key.kind) {
-                    KeyKind.Char -> key.text
-                    KeyKind.Space -> model.language.label
-                    KeyKind.Action -> "⏎"
-                    KeyKind.Shift -> "⇧"
-                    KeyKind.Backspace -> "⌫"
-                    else -> key.label
+                val ink = if (key.kind == KeyKind.Action) palette.onAccent else palette.text
+                // The same drawn icons as the keyboard: not every font has ⌫, and 🌐 comes in colour.
+                val glyph = when (key.kind) {
+                    KeyKind.Shift -> KeyboardView.SHIFT
+                    KeyKind.Backspace -> KeyboardView.BACKSPACE
+                    KeyKind.Language -> KeyboardView.GLOBE
+                    else -> null
                 }
-                text(shown) {
-                    size(if (shown.length == 1) 18.px else 13.px)
-                    color(if (key.kind == KeyKind.Action) palette.onAccent else palette.text)
+                if (glyph != null) icon(glyph) { size(18.px); color(ink); stroke(1.7f) }
+                else {
+                    val shown = when (key.kind) {
+                        KeyKind.Char -> key.text
+                        KeyKind.Space -> model.language.label
+                        KeyKind.Action -> "⏎"
+                        else -> key.label
+                    }
+                    text(shown) { size(if (shown.length == 1) 18.px else 13.px); color(ink) }
                 }
             }
         }

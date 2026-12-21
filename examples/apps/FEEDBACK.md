@@ -1337,3 +1337,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     default font, though Android's has them. Workaround: the backspace, shift, caps lock and
     globe are `icon`s drawn from SVG paths. *Would help:* a fallback font for symbols in the
     desktop's text system, as Android's has, or a set of common key icons in `Icons`.
+
+171. **`Kpui.settings` forgets in a second process (W10).** The keyboard runs in `:keyboard`;
+    kpui finds the preferences through `KpuiInitProvider`, which Android starts in the main
+    process only. There `Kpui.settings` silently fell back to memory whenever it was read
+    before the first `KpuiView` was made (the keyboard's settings screen did), and kept that
+    for the whole process: learned words, language and height were gone after a restart.
+    Workaround: the keyboard sets `Kpui.settingsHost = AndroidSettingsHost(context)` itself.
+    *Would help:* a warning (or an exception) when `settingsHost` falls back to memory on
+    Android, and not caching that fallback, so a later `KpuiView` or `Kpui.init(context)`
+    still brings the real preferences.

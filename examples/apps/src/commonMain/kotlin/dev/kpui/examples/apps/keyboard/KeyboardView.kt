@@ -216,7 +216,7 @@ class KeyboardView(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val PREVIEW = 56f
         const val GAP = 6f
         const val STRIP = 40f

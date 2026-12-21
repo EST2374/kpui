@@ -1887,6 +1887,27 @@ among what replaces Samsung's apps; this builds it.
   the `:keyboard` process. The keyboard's process opens no connection itself; the rule holds once
   it is a package of its own (with R4 of UPDATES-ROADMAP.md, or before it as a small APK of its
   own if the maintainer wants that sooner).
+- **Next words, the editor's row and the settings** (2026-12-21, sprint 3). After a space the
+  strip offers the words the user typed after the word before (`NextWords`, up to 1,000 pairs
+  in the keyboard's settings, learned only where words are learned; LatinIME's word lists have
+  no pairs, so none come with the keyboard). A short word is corrected only close by (three
+  letters for one cheap slip, four for one slip, longer words as before), the first
+  candidate within that reach wins rather than the most frequent, and an abbreviation in
+  capitals is never a correction; `EverydayWords` adds what the top 50,000 lack (`WiFi`,
+  `WhatsApp`, `Emoji`, `WLAN`, `Akku`, `login` ...), so `wifu` becomes `WiFi`, not `with`. In
+  kpui's editor (`TextKind.Code`, which the service reads as multi-line web text without
+  auto-correct) the strip makes room for Esc, Tab, Ctrl, the four arrows (repeating when held)
+  and `(){}[]`, sent as key events (Ctrl with a letter as `META_CTRL_ON`), and nothing is
+  corrected. The globe held, the input method's settings link and kpui Settings > Keyboard
+  open `KeyboardSettingsView`: the keys' height (40 to 64) with a preview of the keys, and the
+  learned words, each forgotten with one tap or all at once after a confirmation. The settings
+  activity runs in `:keyboard` beside the service and shares its model, so neither overwrites
+  the other's words; there kpui's preferences need `Kpui.settingsHost` set by hand
+  (FEEDBACK 171). `KeyboardTest` has 29 tests. Checked on the emulator: `see you` offered
+  after `see`, the settings from the globe, a lower keyboard after the slider, forgetting one
+  word and all, kept after the app was stopped, and the code row in the editor (arrows,
+  brackets, Tab). The editor shows its own row of the same keys above any keyboard; with
+  kpui's both are there, which the editor could skip once it knows the keyboard has one.
 
 ### W11 · Log viewer and database client
 
