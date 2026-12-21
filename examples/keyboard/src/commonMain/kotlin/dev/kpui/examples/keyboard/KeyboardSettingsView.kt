@@ -1,12 +1,6 @@
-package dev.kpui.examples.apps.keyboard
+package dev.kpui.examples.keyboard
 
 import dev.kpui.*
-import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.Confirmation
-import dev.kpui.examples.apps.confirmDialog
-import dev.kpui.examples.apps.counted
-import dev.kpui.examples.apps.drop
-import dev.kpui.examples.apps.kpuiThemes
 
 /**
  * The keyboard's settings (W10): how tall its keys are, with the keys shown at that height, and
@@ -16,10 +10,10 @@ import dev.kpui.examples.apps.kpuiThemes
  */
 class KeyboardSettingsView(
     private val model: KeyboardModel,
-    private val themes: Themes = kpuiThemes(),
+    private val themes: Themes = keyboardThemes(),
     private val onClose: () -> Unit = {},
 ) : View() {
-    private var asking: Confirmation? by state(null)
+    private var askingToForget by state(false)
 
     override fun render(): Element = surface(themes) {
         val palette = theme.palette
@@ -31,7 +25,7 @@ class KeyboardSettingsView(
                 label("Back")
                 active { bg(palette.surfacePressed) }
                 onClick { onClose() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+                icon(SettingsIcons.Back) { size(22.px); stroke(2f) }
             }
             text("Keyboard") { flex1(); size(22.px); weight(FontWeight.Medium) }
         }
@@ -53,7 +47,23 @@ class KeyboardSettingsView(
             heading("Learned words")
             learned(palette)
         }
-        confirmDialog(asking) { asking = null }
+        // Asked first, as every app asks before it deletes, so that a stray tap loses nothing.
+        dialog(askingToForget, onClose = { askingToForget = false }, title = "Forget everything learned?") {
+            text("The keyboard offers only its own word lists again, and no next words until you type more.") {
+                color(theme.palette.textMuted)
+            }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { id("confirm-cancel"); onClick { askingToForget = false } }
+                button("Forget", ButtonVariant.Danger) {
+                    id("confirm-delete")
+                    onClick {
+                        askingToForget = false
+                        model.forgetAll()
+                    }
+                }
+            }
+        }
     }
 
     /** The letters as the keyboard shows them, at the height chosen, so the change is seen at once. */
@@ -109,7 +119,7 @@ class KeyboardSettingsView(
                     label("Forget $word"); role(Role.Button)
                     active { bg(palette.surfacePressed) }
                     onClick { model.forget(word) }
-                    icon(AppIcons.Close) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+                    icon(SettingsIcons.Close) { size(18.px); stroke(1.8f); color(palette.textMuted) }
                 }
             }
         }
@@ -121,11 +131,7 @@ class KeyboardSettingsView(
             button("Forget all", ButtonVariant.Danger) {
                 id("forget-all")
                 onClick {
-                    asking = Confirmation(
-                        "Forget everything learned?",
-                        "The keyboard offers only its own word lists again, and no next words until you type more.",
-                        action = "Forget",
-                    ) { model.forgetAll() }
+                    askingToForget = true
                 }
             }
         }

@@ -1,4 +1,4 @@
-package dev.kpui.examples.apps.keyboard
+package dev.kpui.examples.keyboard
 
 /** What a key does. */
 enum class KeyKind {

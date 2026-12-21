@@ -1881,7 +1881,7 @@ among what replaces Samsung's apps; this builds it.
   action, so Done closes the keyboard in other apps' fields as their `TextView` does it, and in
   kpui's since `fix/android-done-hides-keyboard`. The word lists add 560 KB to the APK (1.3 MB
   unpacked); the README and `assets/keyboard/NOTICE.txt` name LatinIME and its licence.
-  `KeyboardTest` has 24 tests. **Open:** the rule "no `INTERNET` in its manifest" is not met:
+  `KeyboardTest` has 24 tests. **Open** (met since, see below): the rule "no `INTERNET` in its manifest" is not met:
   the keyboard is a service of the one test APK, which asks for `INTERNET` for the apps that
   go online (the weather among them), and a permission belongs to the whole package, not to
   the `:keyboard` process. The keyboard's process opens no connection itself; the rule holds once
@@ -1908,6 +1908,26 @@ among what replaces Samsung's apps; this builds it.
   word and all, kept after the app was stopped, and the code row in the editor (arrows,
   brackets, Tab). The editor shows its own row of the same keys above any keyboard; with
   kpui's both are there, which the editor could skip once it knows the keyboard has one.
+- **An app of its own, without any permission** (2026-12-21, sprint 3; the maintainer chose it
+  so that nothing typed can ever reach the network). The model, keys, word lists and settings
+  moved from `examples/apps/keyboard/` into the module `examples/keyboard` (package
+  `dev.kpui.examples.keyboard`, only kpui-components below it; the few pieces of the apps' look
+  it uses are copied in `Look.kt`), and the service, its settings activity, the word lists and
+  their `NOTICE.txt` into the app `examples/keyboard-android`, id `dev.kpui.keyboard` after R1 of
+  UPDATES-ROADMAP.md, with the same development key and versionCode rule as the gallery APK
+  (`gradle/android-dev-app.gradle.kts`, shared by both). Its manifest asks for nothing, and
+  `checkDebugPermissions` / `checkReleasePermissions` read the merged manifest that goes into
+  the APK and fail the build on any `uses-permission`, so a library cannot bring INTERNET in
+  unnoticed (`verify` runs both; `aapt2 dump permissions` on the built APKs lists none). The
+  gallery APK no longer has a keyboard; kpui Settings > Keyboard opens the keyboard app's
+  settings, or Android's list of keyboards where it is not installed. The service and its
+  settings now share the package's main process, so kpui's preferences work without the
+  workaround of FEEDBACK 171. The release APK is 2.2 MB (debug 3.0 MB); the gallery APK lost
+  0.36 MB. Following R4, the released keyboard starts empty: the learned words and the height
+  kept in the development APK do not move over (a day of testing on the S24), and the keyboard
+  has to be turned on again in Android's settings once. Checked on the emulator: install, turn
+  on, `hsus` becoming `Haus`, the globe held opening the settings, and kpui Settings' row
+  opening them across the packages.
 
 ### W11 · Log viewer and database client
 

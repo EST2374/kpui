@@ -653,9 +653,10 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
             PhoneSetting.Battery -> listOf(Intent(Intent.ACTION_POWER_USAGE_SUMMARY), Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
             PhoneSetting.Storage -> listOf(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
             PhoneSetting.Language -> listOf(Intent(Settings.ACTION_LOCALE_SETTINGS))
-            // kpui's keyboard's own settings, else the system's list of keyboards.
+            // kpui's keyboard's own settings (its app, examples/keyboard-android, has no network
+            // permission and so is not part of this APK), else the system's list of keyboards.
             PhoneSetting.Keyboard -> listOf(
-                Intent().setClassName(context.packageName, "dev.kpui.examples.android.KeyboardSettingsActivity"),
+                Intent().setClassName("dev.kpui.keyboard", "dev.kpui.examples.keyboard.android.KeyboardSettingsActivity"),
                 Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
             )
             PhoneSetting.DateAndTime -> listOf(Intent(Settings.ACTION_DATE_SETTINGS))

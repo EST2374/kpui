@@ -1,8 +1,6 @@
-package dev.kpui.examples.apps.keyboard
+package dev.kpui.examples.keyboard
 
 import dev.kpui.*
-import dev.kpui.examples.apps.drop
-import dev.kpui.examples.apps.kpuiThemes
 
 /**
  * The keyboard's keys (W10), drawn with kpui in an input method's window (K15). Above the keys
@@ -12,7 +10,7 @@ import dev.kpui.examples.apps.kpuiThemes
  */
 class KeyboardView(
     private val model: KeyboardModel,
-    private val themes: Themes = kpuiThemes(),
+    private val themes: Themes = keyboardThemes(),
 ) : View() {
     // Where the keys held by each finger are, for their previews: from the touch's own event.
     private var keyBounds by state(emptyMap<Int, Rect>())

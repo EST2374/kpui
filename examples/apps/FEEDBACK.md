@@ -1347,3 +1347,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     *Would help:* a warning (or an exception) when `settingsHost` falls back to memory on
     Android, and not caching that fallback, so a later `KpuiView` or `Kpui.init(context)`
     still brings the real preferences.
+    The keyboard has since become an app of its own whose main process it runs in, and the
+    workaround went with it; the trap stays for any app with a second process.
+
+172. **A second app module copies the apps' look (W10).** The keyboard became a module of its
+    own so that its APK carries no other app; `drop`, `kpuiThemes` and the delete confirmation
+    live in `examples/apps`, which would bring every app along. Workaround: `Look.kt` in
+    `examples/keyboard` copies the few lines. *Would help:* kpui's drop corner as a styling
+    call (`theme.metrics.dropCorner` exists, the shape does not) and a confirmation dialog in
+    kpui-components, so that apps need no shared module of their own for them.

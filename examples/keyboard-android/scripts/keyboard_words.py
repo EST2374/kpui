@@ -6,8 +6,8 @@ LatinIME's `dictionaries/<lang>_wordlist.combined.gz` are under the Apache Licen
 offensive or as non-words, and writes them as `word<TAB>frequency` lines, most frequent first,
 to `src/main/assets/keyboard/<lang>.txt`, which `KeyboardService` loads.
 
-    python3 examples/android/scripts/keyboard_words.py path/to/de_wordlist.combined.gz de
-    python3 examples/android/scripts/keyboard_words.py path/to/en_wordlist.combined.gz en
+    python3 examples/keyboard-android/scripts/keyboard_words.py path/to/de_wordlist.combined.gz de
+    python3 examples/keyboard-android/scripts/keyboard_words.py path/to/en_wordlist.combined.gz en
 
 The lists come from
 https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/heads/main/dictionaries/

@@ -1,4 +1,4 @@
-package dev.kpui.examples.apps.keyboard
+package dev.kpui.examples.keyboard
 
 import dev.kpui.SettingsStore
 import kotlin.math.abs
@@ -8,7 +8,7 @@ import kotlin.math.sqrt
 /**
  * The words of a language with how often they are used (0 to 255, LatinIME's scale), for
  * suggestions and corrections. Parsed from `word<TAB>frequency` lines, most frequent first, as
- * `examples/android/scripts/keyboard_words.py` writes them from AOSP LatinIME's lists.
+ * `examples/keyboard-android/scripts/keyboard_words.py` writes them from AOSP LatinIME's lists.
  */
 class WordList(entries: List<Pair<String, Int>>) {
     private val words = Array(entries.size) { entries[it].first }
