@@ -2,7 +2,7 @@ package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
 import dev.kpui.examples.apps.counted
-import dev.kpui.examples.apps.phone.drop
+import dev.kpui.examples.apps.drop
 
 /** A triangle with an exclamation mark: a warning. */
 internal const val WARNING_ICON = "M12 3.5 2.5 20h19zM12 9.5v5M12 17.2v.6"
