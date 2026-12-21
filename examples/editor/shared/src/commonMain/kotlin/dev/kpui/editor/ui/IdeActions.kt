@@ -146,6 +146,7 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.FoldAll -> "Collapse all"
             EditCommand.UnfoldAll -> "Expand all"
             EditCommand.Reformat -> "Reformat code"
+            EditCommand.ShowActions -> "Show context actions"
         }
 }
 
@@ -212,6 +213,7 @@ object IdeKeys {
             bind("primary-shift-=", EditAction(EditCommand.UnfoldAll))
             bind("primary-shift-+", EditAction(EditCommand.UnfoldAll))
             bind("primary-alt-l", EditAction(EditCommand.Reformat))
+            bind("alt-enter", EditAction(EditCommand.ShowActions))
         }
     }
 }

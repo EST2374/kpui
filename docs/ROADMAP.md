@@ -2797,6 +2797,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     lines that go on with `.`, `?:`, `&&` or `||` one level more, lines up the `*` of block
     comments and drops spaces at line ends, leaving strings over several lines alone
     (`Reformat`). One step for undo either way.
+  - [x] Context actions: Alt+Enter lists what the language server offers at the caret or for
+    the selection (`textDocument/codeAction`, with the problems there and what the server put
+    in them), the preferred fix first, then the other fixes and the refactorings; Enter or a
+    click makes the chosen one, its edits in every file it names, asking the server first
+    when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
+    server a note says there is nothing. Picture `ide-code-actions`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

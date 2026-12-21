@@ -49,4 +49,7 @@ enum class EditCommand(
 
     /** Ctrl+Alt+L: the file, or the lines of the selection, indented and tidied. */
     Reformat,
+
+    /** Alt+Enter: what the language server offers to do at the caret, fixes first. */
+    ShowActions,
 }
