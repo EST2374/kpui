@@ -165,9 +165,14 @@ private const val DOT_GAP = 10f
 internal class DirectionsPanels(val model: MapsModel) {
     private val directions get() = model.directions
 
-    /** How far the map's buttons move up, out of the sheet's way. */
-    fun lift(width: Float, height: Float): Float = if (width >= WIDE || directions.editing != null) 0f else sheetHeight(height)
+    // The sheet along the bottom on a phone, a view of its own: while a finger drags it, it
+    // renders again and the rest of the directions does not.
+    private val drag = SheetDrag()
+    private val sheet = RoutesSheet()
 
+    /** How far the map's buttons move up, out of the sheet's way. */
+    fun lift(width: Float, height: Float): Float =
+        if (width >= WIDE || directions.editing != null) 0f else shownSheet(height, directions.collapsed)
 
     fun Div.panels(width: Float, height: Float) {
         if (width >= WIDE) {
@@ -182,9 +187,8 @@ internal class DirectionsPanels(val model: MapsModel) {
                 }
             }
         } else {
-            val sheet = sheetHeight(height)
             // The credit's plate lies on the sheet's edge, the buttons along the right.
-            model.cover(0f, TOP_CARD + 12f, sheet + CREDIT, BUTTONS)
+            model.cover(0f, TOP_CARD + 12f, shownSheet(height, directions.collapsed) + CREDIT, BUTTONS)
             div {
                 id("directions"); absolute(); left(12.px); right(12.px); top(12.px); col(); gap(8.px)
                 animate(1f, PANEL_IN, from = 0f) { t -> opacity(t); translate(0.px, ((t - 1f) * 12f).px) }
@@ -196,15 +200,7 @@ internal class DirectionsPanels(val model: MapsModel) {
                     }
                 }
             }
-            if (directions.editing == null) {
-                div {
-                    id("routes-sheet"); absolute(); left(0.px); right(0.px); bottom(0.px); h(sheet.px); col()
-                    rounded(18.px, 18.px, 0.px, 0.px); bg(theme.palette.surface); shadowLg(); overflowHidden()
-                    animate(1f, PANEL_IN, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
-                    div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); bg(theme.palette.borderStrong) }
-                    routes()
-                }
-            }
+            if (directions.editing == null) child(sheet)
         }
         timeDialog()
     }
@@ -313,7 +309,79 @@ internal class DirectionsPanels(val model: MapsModel) {
 
     private fun Div.routes() {
         val chosen = directions.chosen?.let(directions.options::getOrNull)
-        if (chosen != null) details(chosen) else list()
+        div { h(6.px); flexNone() }
+        if (chosen != null) {
+            detailsHeader(chosen)
+            details(chosen)
+        } else {
+            listHeader()
+            list()
+        }
+    }
+
+    /**
+     * The routes' sheet on a phone, along the bottom: dragged by its handle and header, it goes
+     * down to its header ([Directions.collapsed]) and from there off the map, which closes the
+     * directions; a tap on the header while it is down brings it up again. It moves by
+     * translation, so that the list inside keeps its layout while it does.
+     */
+    private inner class RoutesSheet : View() {
+        override fun render(): Element = div {
+            val height = mapBox().height
+            val full = sheetHeight(height)
+            val rest = if (directions.collapsed) full - PEEK else 0f
+            val offset = (rest + drag.pull).coerceIn(0f, full)
+            absolute(); left(0.px); right(0.px); bottom(0.px); h(full.px); col()
+            // Under the finger at once; glides to where it was let go, and slides up when it
+            // appears. On a box with nothing of its own to paint: an animated translation moves
+            // an element's children but not its own background (FEEDBACK.md, 197).
+            animate(offset, if (drag.dragging) 0 else SNAP, from = offset + 24f) { y -> translate(0.px, y.px) }
+            animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
+            div { sheet(full, rest) }
+        }
+
+        private fun Div.sheet(full: Float, rest: Float) {
+            val palette = theme.palette
+            val collapsed = directions.collapsed
+            id("routes-sheet"); flex1(); minH(0.px); col()
+            rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
+            val chosen = directions.chosen?.let(directions.options::getOrNull)
+            div {
+                id("routes-sheet-top"); col(); flexNone()
+                role(Role.Button); label(if (collapsed) "Show the routes" else "Routes")
+                drag.dragZone(this) { pull, velocity -> letGo(full, rest + pull, velocity) }
+                onClick { if (!drag.wasDrag && directions.collapsed) directions.expand() }
+                div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); mb(2.px); bg(palette.borderStrong) }
+                if (chosen != null) detailsHeader(chosen) else listHeader()
+            }
+            if (chosen != null) details(chosen) else list()
+        }
+
+        // Where the finger let the sheet go, [at] pixels below its top: up, down to its header,
+        // or away. A flick goes one step the way it went; else the nearest of the three.
+        private fun letGo(full: Float, at: Float, velocity: Float) {
+            val peek = full - PEEK
+            when {
+                velocity > SheetDrag.FLING -> if (directions.collapsed) directions.close() else directions.collapse()
+                velocity < -SheetDrag.FLING -> directions.expand()
+                at > full - PEEK / 2f -> directions.close()
+                at > peek / 2f -> directions.collapse()
+                else -> directions.expand()
+            }
+        }
+    }
+
+    // The list's header: what it is, and the way out of the directions.
+    private fun Div.listHeader() = div {
+        val palette = theme.palette
+        row(); itemsCenter(); gap(4.px); pl(16.px); pr(6.px); pb(6.px); flexNone(); borderB(1.px); borderColor(palette.border)
+        val count = directions.options.size
+        text(if (count == 0) "Routes" else if (count == 1) "1 route" else "$count routes") { flex1(); size(16.px); weight(FontWeight.Medium) }
+        closeButton()
+    }
+
+    private fun Div.closeButton() {
+        iconTap("routes-close", AppIcons.Close, "Close the directions") { if (!drag.wasDrag) directions.close() }
     }
 
     private fun Div.list() = div {
@@ -418,27 +486,31 @@ internal class DirectionsPanels(val model: MapsModel) {
 
     // ---- one route in detail ----
 
+    // One route's header: back to the list, its times, the way onto it and the way out.
+    private fun Div.detailsHeader(route: Itinerary) = div {
+        val palette = theme.palette
+        row(); itemsCenter(); gap(4.px); px(6.px); pb(6.px); flexNone(); borderB(1.px); borderColor(palette.border)
+        iconTap("route-back", AppIcons.Back, "Back to the routes") { if (!drag.wasDrag) directions.unchoose() }
+        div {
+            col(); flex1(); minW(0.px)
+            text("${directions.clockTime(route.start)} – ${directions.clockTime(route.end)}") { size(16.px); weight(FontWeight.Medium) }
+            val changes = if (route.direct) "" else if (route.transfers == 0) " · no change" else if (route.transfers == 1) " · 1 change" else " · ${route.transfers} changes"
+            text(Directions.duration(route.duration) + changes) { size(12.px); color(palette.textMuted) }
+        }
+        // Travelling it: the map follows the phone along the route, a leg at a time.
+        button(variant = ButtonVariant.Primary) {
+            id("route-start"); flexNone(); pl(10.px); pr(14.px)
+            role(Role.Button); label("Start")
+            onClick { if (!drag.wasDrag) directions.startJourney() }
+            icon(RouteIcons.Go) { size(17.px); stroke(2f); color(theme.palette.onAccent) }
+            text("Start")
+        }
+        closeButton()
+    }
+
     private fun Div.details(route: Itinerary) = div {
         val palette = theme.palette
         id("route-details"); col(); flex1(); minH(0.px)
-        div {
-            row(); itemsCenter(); gap(4.px); px(6.px); py(6.px); flexNone(); borderB(1.px); borderColor(palette.border)
-            iconTap("route-back", AppIcons.Back, "Back to the routes") { directions.unchoose() }
-            div {
-                col(); flex1(); minW(0.px)
-                text("${directions.clockTime(route.start)} – ${directions.clockTime(route.end)}") { size(16.px); weight(FontWeight.Medium) }
-                val changes = if (route.direct) "" else if (route.transfers == 0) " · no change" else if (route.transfers == 1) " · 1 change" else " · ${route.transfers} changes"
-                text(Directions.duration(route.duration) + changes) { size(12.px); color(palette.textMuted) }
-            }
-            // Travelling it: the map follows the phone along the route, a leg at a time.
-            button(variant = ButtonVariant.Primary) {
-                id("route-start"); mr(6.px); pl(10.px); pr(14.px)
-                role(Role.Button); label("Start")
-                onClick { directions.startJourney() }
-                icon(RouteIcons.Go) { size(17.px); stroke(2f); color(theme.palette.onAccent) }
-                text("Start")
-            }
-        }
         div {
             id("route-legs"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); py(10.px)
             for ((index, leg) in route.legs.withIndex()) {
@@ -592,6 +664,12 @@ internal class DirectionsPanels(val model: MapsModel) {
         /** How tall the sheet of routes is on a phone [height] pixels tall. */
         fun sheetHeight(height: Float): Float = (height * 0.46f).coerceAtLeast(240f)
 
+        /** How much of the map the sheet of routes covers: all of it, or its header when [collapsed]. */
+        fun shownSheet(height: Float, collapsed: Boolean): Float = if (collapsed) PEEK else sheetHeight(height)
+
+        /** How tall the sheet is when it is down to its handle and header. */
+        const val PEEK = 72f
+
         /** About how tall the card with the ends is, for fitting routes under it. */
         const val TOP_CARD = 196f
 
@@ -602,6 +680,7 @@ internal class DirectionsPanels(val model: MapsModel) {
         const val CREDIT = 32f
 
         private const val PANEL_IN = 200
+        private const val SNAP = 220
         private const val TIME_WIDTH = 44f
     }
 }

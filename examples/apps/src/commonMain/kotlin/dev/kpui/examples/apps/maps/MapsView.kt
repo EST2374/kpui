@@ -129,7 +129,7 @@ internal class MapSurface(val model: MapsModel) : View() {
             bottom = when {
                 wide -> 10f
                 journeying -> JourneyPanels.BAR + 10f
-                routing && model.directions.editing == null -> DirectionsPanels.sheetHeight(size.height) + 10f
+                routing && model.directions.editing == null -> DirectionsPanels.shownSheet(size.height, model.directions.collapsed) + 10f
                 else -> 10f
             },
         )
@@ -244,9 +244,11 @@ internal class MapSurface(val model: MapsModel) : View() {
             if (event.clickCount == 2 && event.pointer == PointerKind.Mouse) {
                 closer(event)
             } else {
-                // A tap on the map ends the search for now: its panel and the keyboard go.
+                // A tap on the map ends the search for now: its panel and the keyboard go. The
+                // routes' sheet goes down to its header, so that the map shows past it.
                 event.window.blur()
                 model.closeSearch()
+                model.directions.collapse()
             }
         }
         onLongPress { event -> model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds)) }
@@ -291,6 +293,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     // The place the card last showed: it stays on the card while the card fades away.
     private var carded: MapPlace? = null
+
+    // A finger on the place's card: dragged down far enough, it takes the card away.
+    private val cardDrag = SheetDrag()
 
     // And what the search's panel last showed, for the same reason.
     private class Paneled(val searching: Boolean, val note: String?, val results: List<MapPlace>?, val recents: List<MapPlace>, val credit: String?)
@@ -521,14 +526,32 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // The card of the place shown, along the bottom edge. It slides up and fades in, and out
     // again; on its way out it shows what it showed and takes no presses.
     private fun Div.placeCard(open: Boolean) {
-        val palette = theme.palette
         val place = model.place ?: carded
         if (model.place != null) carded = model.place
         if (place == null) return
+        // The card slides on a box of its own: an animated translation moves an element's
+        // children but not its own background (FEEDBACK.md, 197).
         div {
-            id("place-card"); absolute(); left(0.px); right(0.px); bottom(0.px); h(CARD_HEIGHT.px); col(); gap(4.px)
-            p(16.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
+            absolute(); left(0.px); right(0.px); bottom(0.px); h(CARD_HEIGHT.px); col()
             animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
+            // Under the finger at once, and back down where it rests when let go short.
+            animate(cardDrag.pull.coerceAtLeast(0f), if (cardDrag.dragging) 0 else CARD_IN) { y -> bottom((-y).px) }
+            placeCardBody(place, open)
+        }
+    }
+
+    private fun Div.placeCardBody(place: MapPlace, open: Boolean) {
+        val palette = theme.palette
+        div {
+            id("place-card"); flex1(); col(); gap(4.px)
+            p(16.px); pt(8.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
+            if (open) {
+                cardDrag.dragZone(this) { pull, velocity ->
+                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) model.closePlace()
+                }
+            }
+            // Its handle says that it can be dragged away.
+            div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
             div {
                 row(); itemsCenter(); gap(8.px)
                 text(place.name) { flex1(); size(18.px); weight(FontWeight.Medium); ellipsis() }
@@ -537,7 +560,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                         id("place-close"); size(36.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
                         role(Role.Button); label("Close")
                         active { bg(palette.surfacePressed) }
-                        onClick { model.closePlace() }
+                        onClick { if (!cardDrag.wasDrag) model.closePlace() }
                         icon(AppIcons.Close) { size(18.px); stroke(1.9f); color(palette.textMuted) }
                     }
                 }
@@ -551,12 +574,12 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     row(); justifyEnd(); gap(8.px)
                     if (model.canOpenElsewhere) {
                         button("Open in another app") {
-                            id("place-elsewhere"); onClick { model.openElsewhere() }
+                            id("place-elsewhere"); onClick { if (!cardDrag.wasDrag) model.openElsewhere() }
                         }
                     }
                     if (model.routes != null) {
                         button("Directions", ButtonVariant.Primary) {
-                            id("place-directions"); onClick { model.directionsTo(place) }
+                            id("place-directions"); onClick { if (!cardDrag.wasDrag) model.directionsTo(place) }
                         }
                     }
                 }
@@ -640,6 +663,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private companion object {
         const val CARD_HEIGHT = 144f
+
+        // How much of its height the card is dragged down to go.
+        const val CARD_AWAY = 0.35f
 
         // What the search bar takes of the map's top, with its room.
         const val SEARCH_BAR = 68f

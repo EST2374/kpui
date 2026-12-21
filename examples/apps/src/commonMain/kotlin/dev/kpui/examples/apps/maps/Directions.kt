@@ -122,6 +122,13 @@ class Directions internal constructor(
     var chosen: Int? by state(null)
         private set
 
+    /**
+     * Whether the sheet of routes is down to its header, so that the map shows past it: a tap on
+     * the map or a drag puts it there, a tap on its header or a drag up brings it back.
+     */
+    var collapsed: Boolean by state(false)
+        private set
+
     /** The legs whose stops in between are shown, by their index in the chosen route. */
     var expanded: Set<Int> by state(emptySet())
         private set
@@ -152,6 +159,7 @@ class Directions internal constructor(
      */
     fun start(destination: MapPlace? = null) {
         open = true
+        collapsed = false
         chosen = null
         expanded = emptySet()
         if (destination != null) setEnd(RouteEnd.To, destination)
@@ -169,6 +177,7 @@ class Directions internal constructor(
     /** Closes the directions; the ends stay for the next time. */
     fun close() {
         open = false
+        collapsed = false
         editing = null
         timeOpen = false
         chosen = null
@@ -481,6 +490,7 @@ class Directions internal constructor(
     fun choose(index: Int) {
         val route = options.getOrNull(index) ?: return
         chosen = index
+        collapsed = false
         expanded = emptySet()
         route.box?.let(maps::fitRoute)
     }
@@ -495,6 +505,16 @@ class Directions internal constructor(
             ?: route.legs.last().to.name.takeIf { it.isNotEmpty() && it != "END" }
             ?: "Destination"
         maps.journey.start(route, name, asked)
+    }
+
+    /** Lowers the sheet of routes to its header; only while it shows, not while an end is typed. */
+    fun collapse() {
+        if (open && editing == null && !maps.journey.active) collapsed = true
+    }
+
+    /** Raises the sheet of routes again. */
+    fun expand() {
+        collapsed = false
     }
 
     /** Back from a route's details to the list. */

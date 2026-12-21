@@ -1398,3 +1398,21 @@ to press, and the `VirtualClock` let a test wait out the long press.
     then where from), and a no-break space in "Platform 1". *Would help:* `shows` matching the
     whole text of a `text(...)` across its lines, and a word-joining helper or a note in the
     text docs that `\u00A0` keeps words together.
+196. **A sheet that is not modal has to follow the finger by itself (W8).** The routes' sheet
+    and the place's card lie over the map and leave it usable, so `sheet(...)`, a modal popover
+    with a scrim, does not fit; they have a handle that did nothing, and EST could not close
+    them. Dragging them by hand (`SheetDrag`) works with `onMouseDown`/`Move`/`Up` and
+    `holdPress()`, but the release still clicks the button the finger started on: the
+    `claimPress()` that the popover's sheet uses to take that click away is internal. Every
+    button in the header checks `wasDrag` first. *Would help:* `claimPress()` public, or a
+    `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
+    a peek height, as Material's bottom sheet and Google Maps have.
+197. **An animated `translate` leaves the element's own background behind (W8).** The routes'
+    sheet slid down with `animate(offset) { y -> translate(0.px, y.px) }`: its header and list
+    went down, its white box stayed where it was and covered the map's buttons. `Div.paint`
+    takes its own box from the declared `style` (`boundsAt`), its children's origin from the
+    resolved `node.style`, where `animate`, `hover` and `active` write; so a translation from
+    those moves only the children. The place card's slide-in had the same fault, 24 px of it.
+    Workaround: the translation on a wrapper that paints nothing, the background on its child.
+    *Would help:* `boundsAt` reading `node.style` (a fix in kpui-core, with a test that an
+    animated translation moves the element's own quad and hitbox).

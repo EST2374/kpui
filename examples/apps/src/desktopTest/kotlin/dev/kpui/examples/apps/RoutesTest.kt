@@ -621,6 +621,120 @@ class RoutesTest {
         assertEquals(Transitous.SERVER, model.routeServer)
     }
 
+    // A finger on [key] dragged [dy] pixels down (up when negative), unhurried, and lifted.
+    private fun HeadlessWindow.drag(key: String, dy: Float) {
+        drag(key, 0f, dy)
+        settle()
+    }
+
+    @Test
+    fun theRoutesSheetClosesWithItsButtonGoesDownAndAwayWhenDraggedAndOnBack() {
+        val (window, model) = open().let { it.window to it.model }
+        val directions = model.directions
+        fun routes() {
+            model.directionsTo(harbour)
+            directions.pick(RouteEnd.From, museum)
+            window.answered()
+            assertTrue(directions.open)
+            assertFalse(directions.collapsed)
+        }
+        routes()
+        assertTrue(window.shows("3 routes"))
+        // The cross closes the directions: the plain map, its search, and no route on it.
+        window.click("routes-close")
+        window.settle()
+        assertFalse(directions.open)
+        assertNull(directions.shown)
+        assertTrue(window.find { it.key == "route" }.isEmpty())
+        assertTrue(window.find { it.key == "search-field" }.isNotEmpty())
+
+        // Dragged down by its header, the sheet goes down to it; the cross under the finger is not tapped.
+        routes()
+        val up = window.boundsOf("routes-sheet-top").y
+        window.drag("routes-close", 200f)
+        assertTrue(directions.open, "a drag is not a tap on the cross")
+        assertTrue(directions.collapsed)
+        val down = window.boundsOf("routes-sheet-top").y
+        assertTrue(down > up + 250f, "down to its header: $up -> $down")
+        assertTrue(down > 800f - 80f, "its header at the bottom: $down")
+        assertTrue(window.shows("3 routes"), "the header still shows")
+        // A tap on the header brings it up again, and so does a drag up.
+        window.click("routes-sheet-top")
+        window.settle()
+        assertFalse(directions.collapsed)
+        assertEquals(up, window.boundsOf("routes-sheet-top").y)
+        window.drag("routes-sheet-top", 200f)
+        assertTrue(directions.collapsed)
+        window.drag("routes-sheet-top", -200f)
+        assertFalse(directions.collapsed)
+        // A drag short of half the way glides back up.
+        window.drag("routes-sheet-top", 60f)
+        assertFalse(directions.collapsed)
+        assertEquals(up, window.boundsOf("routes-sheet-top").y)
+
+        // A tap on the map lowers it to its header and does not close it.
+        val middle = window.boundsOf("map").center
+        window.window.mouseDown(middle.x, middle.y - 60f)
+        window.window.mouseUp(middle.x, middle.y - 60f)
+        window.settle()
+        assertTrue(directions.open)
+        assertTrue(directions.collapsed)
+        // The map's buttons came down with it, and the room the sheet left is the map's.
+        val zoomIn = window.boundsOf("zoom-in")
+        assertTrue(zoomIn.y > up, "the zoom where the sheet was: ${zoomIn.y}")
+        val zoom = model.camera.zoom
+        window.click("zoom-in")
+        window.settle()
+        assertTrue(model.camera.zoom > zoom, "the zoom button is pressed, not the sheet")
+        // From there, a drag further down takes it off the map: the directions close.
+        window.drag("routes-sheet-top", 120f)
+        assertFalse(directions.open)
+        assertNull(directions.shown)
+        assertTrue(window.find { it.key == "routes-sheet" }.isEmpty())
+
+        // A flick goes one step: down to the header, then away.
+        routes()
+        window.swipe("routes-sheet-top", 0f, 120f)
+        window.settle()
+        assertTrue(directions.collapsed)
+        window.swipe("routes-sheet-top", 0f, 60f)
+        window.settle()
+        assertFalse(directions.open)
+
+        // A route's details have the cross too, beside "Start".
+        routes()
+        window.click("route-0")
+        window.settle()
+        assertEquals(0, directions.chosen)
+        window.click("routes-close")
+        window.settle()
+        assertFalse(directions.open)
+
+        // Back closes the sheet lowered to its header as well.
+        routes()
+        directions.collapse()
+        window.settle()
+        assertTrue(model.back())
+        window.settle()
+        assertFalse(directions.open)
+        assertFalse(directions.collapsed, "the next directions open with the sheet up")
+    }
+
+    @Test
+    fun thePlacesCardGoesWhenDraggedDown() {
+        val (window, model) = open().let { it.window to it.model }
+        model.choose(harbour)
+        window.settle()
+        // A short drag lets it glide back, and the button it started on is not tapped.
+        window.drag("place-directions", 30f)
+        assertEquals("Harbour", model.place?.name)
+        assertFalse(model.directions.open)
+        // Far enough down, the card goes, and the marker with it.
+        window.drag("place-card", 90f)
+        assertNull(model.place)
+        assertTrue(window.find { it.key == "marker" }.isEmpty())
+    }
+
     @Test
     fun aWideWindowShowsTheDirectionsInAColumn() {
         val (window, model) = open(width = 1100, height = 700).let { it.window to it.model }
