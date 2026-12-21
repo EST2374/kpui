@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.ClockAlign
+import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.WidgetSpot
@@ -995,6 +996,50 @@ class LauncherTest {
         assertTrue(window.back())
         host.renderPng()
         assertNull(model.openFolder, "back closes it")
+    }
+
+    /** A launcher whose first page holds a folder of [count] sample apps and, beside it, Terminal. */
+    private fun withFolderOf(count: Int): String {
+        val ids = catalog.apps().map { it.id }
+        val inside = ids.filter { it != "sample.terminal" }.take(count)
+        val layout = LauncherLayout(
+            dock = emptyList(),
+            pages = listOf(listOf<String?>("folder:full", "sample.terminal")),
+            folders = listOf(LauncherFolder("folder:full", "Full", inside)),
+        ).write()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout))
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        return "folder:full"
+    }
+
+    @Test
+    fun aFullFolderTakesNoMoreApps() {
+        val folder = withFolderOf(LauncherModel.FOLDER_CAPACITY)
+        lift("sample.terminal")
+        val at = moveTo(folder)
+        assertFalse(model.drag?.over is DropSlot.Folder, "16 apps are as many as a folder holds")
+        liftFinger(at)
+        assertEquals(LauncherModel.FOLDER_CAPACITY, model.folders.getValue(folder).apps.size)
+        assertTrue("sample.terminal" !in model.folders.getValue(folder).apps)
+    }
+
+    @Test
+    fun aFolderFilledBeforeTheLimitScrolls() {
+        val folder = withFolderOf(20)
+        window.click(folder)
+        host.renderPng()
+        val apps = window.boundsOf("folder-apps")
+        assertTrue(apps.height <= 400f, "four rows in sight: ${apps.height}")
+        assertTrue(window.boundsOf("folder-apps").bottom < 800f)
+        // The fifth row is below, reached by scrolling.
+        val last = model.appsOf(model.folders.getValue(folder)).last().id
+        assertTrue(window.boundsOf(last).bottom > apps.bottom, "the fifth row is cut off below")
+        window.scroll(apps.center.x, apps.center.y, 0f, 400f)
+        host.renderPng()
+        assertTrue(window.boundsOf(last).bottom <= apps.bottom + 1f, "and scrolls into sight")
+        assertEquals(folder, model.openFolder, "a scroll keeps it open")
     }
 
     @Test
