@@ -2779,7 +2779,13 @@ renderer. It is where the input track and M7's Android part get their acceptance
     `documentHighlight` would tell a local from a field of the same name, later). Thin lines
     join the levels of indentation and go on through blank lines inside a block. Pictures
     `editor-usages-light` and `editor-usages-dark`.
-  - [ ] Folding of blocks and comments in the gutter (Ctrl+Minus, Ctrl+Plus).
+  - [x] Folding: blocks in brackets that span lines, block comments and runs of imports fold
+    with Ctrl+Minus (again, the block around), open with Ctrl+Plus or Ctrl+=, all of them
+    with Shift, or with the arrows in the gutter and a click on the placeholder
+    (`fun add() {...}`). Carets step over a fold and an edit or a caret inside opens it
+    (`Folding`, `FoldRows`, folds kept in `Document`). The font size moved to IntelliJ's
+    Alt+Shift+Period and Alt+Shift+Comma. Pictures `editor-folding-light` and
+    `editor-folding-dark`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
