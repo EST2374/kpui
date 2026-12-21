@@ -152,7 +152,7 @@ Items that already exist:
   focus (`keepFocus()`) finds the last word in the value.
 - **I5 · Touch text selection:** copying a part of a message or a number (S3 starts with "Copy"
   in the menu instead).
-- **K4 · Haptics** (launcher): the dial pad, a long press, answering a call.
+- **K4 · Haptics** (launcher; done 2026-12-21, see [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)): the dial pad, a long press, answering a call.
 - **K5 · Picking and sharing files** (messenger): sharing photos (G5), attaching them (S4), and
   receiving `ACTION_SEND` from other apps.
 - **K6 · System notifications** (messenger, done on Android, see ROADMAP.md): new messages
@@ -1115,7 +1115,7 @@ the RCS messages it saw in notifications.
   the app's first tab, `AndroidLine` in the Android example. The number is formatted by the
   system's as-you-type formatter (`PhoneNumberFormattingTextWatcher`). Without `CALL_PHONE`
   and for emergency numbers the system's dialer opens with the number. The haptics use
-  `View.performHapticFeedback` until K4. Checked on the S24: formatting in Austria (`0650 42`),
+  `Window.performHaptic(Haptic.KeyPress)` since K4 (2026-12-21). Checked on the S24: formatting in Austria (`0650 42`),
   holding `0` and the backspace, the suggestions, the permission dialog, and opening Samsung's
   dialer after a refusal. No real call was placed; the role's `placeCall` path waits for T3.
 

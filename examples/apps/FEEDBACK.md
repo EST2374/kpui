@@ -311,7 +311,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
    ends anywhere or becomes a scroll.
 7. **Haptics go around kpui.** The dial pad's tick calls `View.performHapticFeedback` on the
    activity's `KpuiView`, reached through the app's own `PhoneLine`, because K4 is not built
-   yet. *Would help:* K4 (`Window.performHaptic(kind)`).
+   yet. *Would help:* K4 (`Window.performHaptic(kind)`). *Done:* K4 (2026-12-21); the dial pad
+   calls `event.window.performHaptic(Haptic.KeyPress)`, the line only plays the tone.
 8. **`id()` inside `text { }` points at the wrong element.** A `Text` has no `id`, so the
    call resolves to the enclosing `div`'s, and `@KpuiDsl` rejects it with "cannot be called in
    this context with an implicit receiver". The message does not say that `Text` lacks `id`.

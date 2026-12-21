@@ -2118,12 +2118,23 @@ class LauncherView(
         val dx = p.last.x - p.start.x
         val turn = pageWidth * PAGE_TURN
         when (p.gesture) {
-            Gesture.Drag, Gesture.WidgetDrag -> if (cancelled) model.cancelDrag() else model.drop()
+            Gesture.Drag, Gesture.WidgetDrag -> if (cancelled) {
+                model.cancelDrag()
+            } else {
+                // Felt where it lands, as the lift was by the long press (K4); a drop on no
+                // place goes back and is not.
+                val lands = model.drag?.over != null || model.widgetDrag?.let { it.over != null || it.removing } == true
+                model.drop()
+                if (lands) p.window.performHaptic(Haptic.Drop)
+            }
             Gesture.PageSwipe -> {
+                val before = model.page
                 if (!cancelled) when {
                     dx < -turn -> model.showPage(model.page + 1)
                     dx > turn -> model.showPage(model.page - 1)
                 }
+                // The launcher turns its pages itself, not with a pager: the snap ticks here.
+                if (model.page != before) p.window.performHaptic(Haptic.Tick)
                 swiping = false
                 swipe = 0f
             }

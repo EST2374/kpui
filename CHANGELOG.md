@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
+  `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
+  with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
+  `HeadlessWindow.haptics` records them. A long press that is taken and a pager's snap to
+  another page are felt by themselves. `View.performHaptic(Haptic)` plays one from code with no
+  event at hand. The launcher example feels a drop that lands and a page it turns.
 - The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
   furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
   or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay

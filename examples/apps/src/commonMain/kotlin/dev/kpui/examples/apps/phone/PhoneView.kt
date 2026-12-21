@@ -180,7 +180,11 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         val palette = theme.palette
         id("key-$key"); flex1(); h(56.px); col(); center(); cursorPointer()
         drop(palette.surface, 16f); active { opacity(0.6f) }
-        onMouseDown { dial.press(key) }
+        onMouseDown { event ->
+            // The tick of the key, as the phone's own dial pad has it (K4); the line plays the tone.
+            event.window.performHaptic(Haptic.KeyPress)
+            dial.press(key)
+        }
         val digitSize = if (key == '*' || key == '#') 22.px else 24.px
         text(key.toString()) { size(digitSize) }
         val letters = T9.letters(key)
