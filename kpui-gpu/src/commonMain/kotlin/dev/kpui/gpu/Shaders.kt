@@ -28,6 +28,16 @@ object Shaders {
     const val TRIANGLE_VERTEX = "triangle_vertex"
     const val TRIANGLE_FRAGMENT = "triangle_fragment"
 
+    /**
+     * The fragment shader of [GpuFrame.DRAW_DEPTH_TRIANGLES], with [TRIANGLE_VERTEX]: as
+     * [TRIANGLE_FRAGMENT], but a pixel outside the clip writes no depth either. Its pipeline
+     * has a depth buffer of [DEPTH_FORMAT_NAME], compared with `less-equal` and written.
+     */
+    const val DEPTH_TRIANGLE_FRAGMENT = "depth_triangle_fragment"
+
+    /** The depth buffer's format for [DEPTH_TRIANGLE_FRAGMENT]: 32-bit floats, which every WebGPU has. */
+    const val DEPTH_FORMAT_NAME = "depth32float"
+
     val WGSL: String = """
 struct Viewport {
     size: vec2<f32>,
@@ -340,8 +350,10 @@ fn image_fragment(input: Varyings) -> @location(0) vec4<f32> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Triangles: 7 vec4s. Corners 0 and 1, corner 2, a colour per corner, clip, clip radii. Not
-// anti-aliased: the rasteriser covers the pixels whose centres are inside.
+// Triangles: 8 vec4s. Corners 0 and 1, corner 2, a colour per corner, clip, clip radii, the
+// depth of each corner. Not anti-aliased: the rasteriser covers the pixels whose centres are
+// inside. The depths are blended across the triangle on the screen and only matter where the
+// pass has a depth buffer (DRAW_DEPTH_TRIANGLES).
 // ---------------------------------------------------------------------------------------------
 
 struct TriangleVaryings {
@@ -352,7 +364,7 @@ struct TriangleVaryings {
 
 @vertex
 fn triangle_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> TriangleVaryings {
-    let base = i * 7u;
+    let base = i * 8u;
     let k = select(v, 0u, v > 2u);
     var p = instances[base + 1u].xy;
     if (k == 0u) {
@@ -361,8 +373,9 @@ fn triangle_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u3
         p = instances[base].zw;
     }
     let c = instances[base + 2u + k];
+    let z = instances[base + 7u][k];
     var out: TriangleVaryings;
-    out.position = vec4<f32>(p.x / viewport.size.x * 2.0 - 1.0, 1.0 - p.y / viewport.size.y * 2.0, 0.0, 1.0);
+    out.position = vec4<f32>(p.x / viewport.size.x * 2.0 - 1.0, 1.0 - p.y / viewport.size.y * 2.0, z, 1.0);
     out.instance = i;
     // Premultiplied before it is blended across the triangle, as CpuRenderer does it.
     out.color = vec4<f32>(c.rgb * c.a, c.a);
@@ -371,8 +384,18 @@ fn triangle_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u3
 
 @fragment
 fn triangle_fragment(input: TriangleVaryings) -> @location(0) vec4<f32> {
-    let base = input.instance * 7u;
+    let base = input.instance * 8u;
     let clip = clip_coverage(input.position.xy, instances[base + 5u], instances[base + 6u]);
+    return input.color * clip;
+}
+
+@fragment
+fn depth_triangle_fragment(input: TriangleVaryings) -> @location(0) vec4<f32> {
+    let base = input.instance * 8u;
+    let clip = clip_coverage(input.position.xy, instances[base + 5u], instances[base + 6u]);
+    if (clip <= 0.0) {
+        discard;
+    }
     return input.color * clip;
 }
 

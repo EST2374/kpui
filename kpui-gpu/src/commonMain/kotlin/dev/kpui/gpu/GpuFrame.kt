@@ -96,9 +96,9 @@ object ImageInstance {
 
 /**
  * The layout of a triangle instance: three corners, a colour at each, blended across the
- * triangle, and the clip. Drawn without anti-aliasing (the triangles of a mesh meet without
- * seams then): a pixel is covered when its centre is inside, an edge pixel by the rule that
- * GPUs and Skia follow, top and left edges in.
+ * triangle, the clip, and a depth at each corner. Drawn without anti-aliasing (the triangles
+ * of a mesh meet without seams then): a pixel is covered when its centre is inside, an edge
+ * pixel by the rule that GPUs and Skia follow, top and left edges in.
  */
 object TriangleInstance {
     /** x, y of the first corner, then of the second. */
@@ -111,7 +111,13 @@ object TriangleInstance {
     const val COLORS = 8
     const val CLIP_RECT = 20
     const val CLIP_RADII = 24
-    const val SIZE = 28
+
+    /**
+     * The depth of each corner, from 0 (near) to 1 (far), then one unused: only
+     * [GpuFrame.DRAW_DEPTH_TRIANGLES] looks at them.
+     */
+    const val DEPTHS = 28
+    const val SIZE = 32
 }
 
 /** A growing array of instances of [stride] floats each, kept from frame to frame. */
@@ -179,7 +185,7 @@ class GpuFrame {
 
     /**
      * What command [index] does: [DRAW_QUADS], [DRAW_SHADOWS], [DRAW_GLYPHS], [DRAW_IMAGES],
-     * [DRAW_TRIANGLES], [BEGIN_LAYER] or [END_LAYER].
+     * [DRAW_TRIANGLES], [DRAW_DEPTH_TRIANGLES], [BEGIN_LAYER] or [END_LAYER].
      */
     fun kind(index: Int): Int = kinds[index]
 
@@ -271,7 +277,15 @@ class GpuFrame {
         /** Triangles ([TriangleInstance]), as `Scene.triangles` and 3D in a canvas give them. */
         const val DRAW_TRIANGLES = 6
 
+        /**
+         * Triangles with depths ([TriangleInstance.DEPTHS]), all from one `Scene.triangles`:
+         * drawn with a depth buffer of their own, cleared to the furthest before them, so that
+         * a pixel shows the nearest triangle there, the later one of two as near. What is
+         * already in the target stays under them.
+         */
+        const val DRAW_DEPTH_TRIANGLES = 7
+
         /** Whether a command of [kind] is a draw call, not the start or end of a layer. */
-        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES || kind == DRAW_TRIANGLES
+        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES || kind == DRAW_TRIANGLES || kind == DRAW_DEPTH_TRIANGLES
     }
 }

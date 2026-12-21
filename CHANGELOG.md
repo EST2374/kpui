@@ -13,6 +13,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-components`: `navigationBar` is not laid out while the on-screen keyboard is up
   (`SystemAppearance.keyboardHeight` above zero), so it stays behind the keyboard instead of
   riding on top of it, and the page above gets its room.
+- Depths for 3D in a canvas (roadmap K16). `kpui-core`: `Scene.triangles` and
+  `SceneVisitor.triangles` take `depths`, one per corner, and `DrawOp.Triangles` has them;
+  `scene3d` writes them, with each layer in a band of its own, so that its layers keep their
+  order. `kpui-gpu`: `GpuFrame.DRAW_DEPTH_TRIANGLES` and `TriangleInstance.DEPTHS` (an instance
+  is eight `vec4`s now); such triangles are drawn with a depth buffer of their own, so meshes
+  that cut through each other meet where they cross, in `CpuRenderer` and with WebGPU on the
+  JVM, natively and in the browser (`Shaders.DEPTH_TRIANGLE_FRAGMENT`). Skia, Android and
+  WebGL 2 draw them in their sorted order as before.
 - `kpui-components`: `badge(count)`, a count ("99+" past `max`) or, without one, a dot that
   says something new is waiting; nothing at 0. Style rules `badge` and `badge.dot`.
 - `kpui-core`: a button or row that merges what is in it into its label also takes the label of

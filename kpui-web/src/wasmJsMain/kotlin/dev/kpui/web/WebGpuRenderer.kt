@@ -38,6 +38,14 @@ class WebGpuRenderer(
     private val colorGlyphPipeline = pipeline(texturedLayout, Shaders.GLYPH_VERTEX, Shaders.COLOR_GLYPH_FRAGMENT)
     private val imagePipeline = pipeline(texturedLayout, Shaders.IMAGE_VERTEX, Shaders.IMAGE_FRAGMENT)
     private val trianglePipeline = pipeline(plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.TRIANGLE_FRAGMENT)
+    private val depthTrianglePipeline =
+        jsDepthPipeline(device, plainLayout, module, Shaders.TRIANGLE_VERTEX, Shaders.DEPTH_TRIANGLE_FRAGMENT, format)
+
+    // The depth buffer of triangles with depths, as large as the last frame that had them.
+    private var depthTexture: JsAny? = null
+    private var depthView: JsAny? = null
+    private var depthWidth = 0
+    private var depthHeight = 0
     private val layerPipeline = pipeline(texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
 
     private val viewport = jsCreateBuffer(device, 16, BUFFER_UNIFORM or BUFFER_COPY_DST)
@@ -134,6 +142,15 @@ class WebGpuRenderer(
                 }
                 GpuFrame.DRAW_TRIANGLES ->
                     jsDraw(pass, trianglePipeline, triangles.group!!, null, frame.first(c), frame.count(c))
+                GpuFrame.DRAW_DEPTH_TRIANGLES -> {
+                    // A pass of their own onto the same target, with the depth buffer cleared.
+                    val target = targets[targets.size - 1]
+                    jsEnd(pass)
+                    pass = jsBeginDepthPass(encoder, target, depthView(frame.width, frame.height))
+                    jsDraw(pass, depthTrianglePipeline, triangles.group!!, null, frame.first(c), frame.count(c))
+                    jsEnd(pass)
+                    pass = beginPass(encoder, target, null)
+                }
                 GpuFrame.BEGIN_LAYER -> {
                     jsEnd(pass)
                     val texture = layerTexture(targets.size - 1, frame.width, frame.height)
@@ -202,6 +219,19 @@ class WebGpuRenderer(
         atlas.pageSize, atlas.pageSize, if (page.color) "rgba8unorm" else "r8unorm", TEXTURE_BINDING or TEXTURE_COPY_DST,
     )
 
+    /** The view of the depth buffer, made again when the frame's size changes. */
+    private fun depthView(width: Int, height: Int): JsAny {
+        depthView?.let { if (depthWidth == width && depthHeight == height) return it }
+        jsRelease(depthTexture)
+        val texture = jsCreateTexture(device, width, height, "depth32float", TEXTURE_RENDER_ATTACHMENT)
+        val view = jsCreateView(texture)
+        depthTexture = texture
+        depthView = view
+        depthWidth = width
+        depthHeight = height
+        return view
+    }
+
     private fun layerTexture(depth: Int, width: Int, height: Int): Texture {
         val existing = layerTextures.getOrNull(depth)
         if (existing != null && existing.width == width && existing.height == height) return existing
@@ -225,6 +255,7 @@ class WebGpuRenderer(
         for (texture in pageTextures) jsRelease(texture.texture)
         for (texture in layerTextures) jsRelease(texture.texture)
         for (texture in imageTextures) texture?.let { jsRelease(it.texture) }
+        jsRelease(depthTexture)
         for (instances in listOf(quads, shadows, glyphs, pictures, triangles, layerOpacities)) instances.release()
         jsRelease(viewport)
     }
