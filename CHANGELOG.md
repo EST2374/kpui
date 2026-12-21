@@ -6,6 +6,32 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
+  furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
+  or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay
+  2D.
+- `kpui-components`: `navigationBar` is not laid out while the on-screen keyboard is up
+  (`SystemAppearance.keyboardHeight` above zero), so it stays behind the keyboard instead of
+  riding on top of it, and the page above gets its room.
+- Depths for 3D in a canvas (roadmap K16). `kpui-core`: `Scene.triangles` and
+  `SceneVisitor.triangles` take `depths`, one per corner, and `DrawOp.Triangles` has them;
+  `scene3d` writes them, with each layer in a band of its own, so that its layers keep their
+  order. `kpui-gpu`: `GpuFrame.DRAW_DEPTH_TRIANGLES` and `TriangleInstance.DEPTHS` (an instance
+  is eight `vec4`s now); such triangles are drawn with a depth buffer of their own, so meshes
+  that cut through each other meet where they cross, in `CpuRenderer` and with WebGPU on the
+  JVM, natively and in the browser (`Shaders.DEPTH_TRIANGLE_FRAGMENT`). Skia, Android and
+  WebGL 2 draw them in their sorted order as before.
+- `uniformList { stickToBottom() }` shows rows added at its end in the frame that adds them,
+  instead of after a blank frame.
+- `boundsOf(id)` and `click(id)` on an element that is shown but takes no input say so,
+  instead of reporting that there is no such element.
+- `Text.id(...)` exists only to be an error: inside a text's block, `id(...)` used to name the
+  element around the text where that one was in reach; now it says to put the text in a
+  `div { id(...) }` or to find it by what it says.
+- `HeadlessWindow.drag(...)` and `swipe(key, dx, dy)`: a finger's drag in tests, with the clock
+  moving along. A fling no longer stops at a frame drawn at the same time as the one before.
+- `aspectRatio(width / height)` on `Styled` (`Style.aspectRatio`): a box with one side known
+  gets the other from the ratio, as a page, a photo or a video needs.
 - `kpui-web`: a character that no font of the page has (an emoji a person types, a name in
   another script) is drawn in the browser's own fonts, through a 2D canvas, instead of as a
   box. `WebFonts.browserFallback` turns it off.
@@ -39,6 +65,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `datepicker.day.today` and `datepicker.day.selected`. `CalendarDate` counts days in common
   code (`epochDay`, `ofEpochDay`, `dayOfWeek`, `plusDays`, `plusMonths`), `DateNames` holds the
   words, and `Icons.ChevronLeft` joins the icons.
+- `kpui-components`: `navigationBar` is not laid out while the on-screen keyboard is up
+  (`SystemAppearance.keyboardHeight` above zero), so it stays behind the keyboard instead of
+  riding on top of it, and the page above gets its room.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger
@@ -251,8 +280,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the mesh's outline flat on the ground along the sun, opaque inside a layer with the opacity
   of `Lighting.shadows` (`CastShadows(color, groundY)`), so that overlapping shadows are no
   darker; they grow and fade as the sun sinks, vanish below the horizon and fade with the fog.
-  Layers of `mesh` now go from -64 to 63. The gallery's house and tree cast theirs, and the
-  `scene3d` benchmark measures the ring with its shadows.
+  Layers of `mesh` now go from -64 to 63. `CastShadows(softness = ...)` gives them rims that
+  fade outwards, wider the higher the edge that casts them, so they stay sharp where a thing
+  touches the ground. The gallery's house and tree cast theirs, and the `scene3d` benchmark
+  measures the ring with its shadows.
 - The calculator shows its scientific keys upright on request, one group at a time (Trig,
   Powers, Log, More), with "2nd" for the inverse angle functions, "hyp", `log₂`, `nCr`, `nPr`,
   `mod` and "Rand", and has a programmer's mode: 64-bit whole numbers in hexadecimal,

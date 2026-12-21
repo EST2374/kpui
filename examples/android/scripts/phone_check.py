@@ -217,6 +217,10 @@ def build_and_install(phone, debug, report):
         sys.exit("the installed app is signed with another key. Build with the key that signed it:\n"
                  "  KPUI_DEV_KEYSTORE=/path/to/that.keystore (docs/UPDATES-ROADMAP.md, R0).\n"
                  "Do not uninstall: that loses the launcher's layout, the settings and the roles.")
+    if "INSTALL_FAILED_VERSION_DOWNGRADE" in output:
+        # The versionCode follows kpui.version: this checkout is older than what is installed.
+        sys.exit("the installed app is a newer version than this checkout (kpui.version in\n"
+                 "gradle.properties). Build a current branch; do not uninstall.")
     report.check("install -r", "Success" in output, output.strip().splitlines()[-1])
 
 

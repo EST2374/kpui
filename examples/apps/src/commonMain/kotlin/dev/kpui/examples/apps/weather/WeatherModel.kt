@@ -37,6 +37,9 @@ fun interface WeatherPlatform {
  * fetches anew what is older than [STALE_MILLIS]. Where the phone is needs the coarse location
  * ([LOCATION]), which the app asks for only when the user taps "Use my location"; without an
  * [asker] (the desktop) it is not offered.
+ *
+ * Warnings come from [warningService], for the places it covers, fetched and kept with the
+ * forecasts; [warningsFor] gives those not over yet.
  */
 class WeatherModel(
     val service: WeatherService,
@@ -44,6 +47,8 @@ class WeatherModel(
     private val platform: WeatherPlatform = WeatherPlatform { null },
     private val asker: PlatformAsker? = null,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Where the warnings come from; Open-Meteo has none. */
+    val warningService: WarningService = WarningService.None,
 ) : Entity() {
     /** The screens, [WeatherScreen.Home] at the bottom. */
     val nav = Nav<WeatherScreen>(WeatherScreen.Home)
@@ -92,6 +97,10 @@ class WeatherModel(
     var forecasts: Map<String, Forecast> by state(emptyMap())
         private set
 
+    /** The warnings by [Place.id], fresh or kept, also those that are over by now. */
+    var warnings: Map<String, List<WeatherWarning>> by state(emptyMap())
+        private set
+
     /** The places whose forecast is on its way. */
     var loading: Set<String> by state(emptySet())
         private set
@@ -137,7 +146,21 @@ class WeatherModel(
             readKept(place)?.let { kept[place.id] = it }
         }
         forecasts = kept
+        val keptWarnings = HashMap<String, List<WeatherWarning>>()
+        for (place in listOfNotNull(here) + places) {
+            readKeptWarnings(place)?.let { keptWarnings[place.id] = it }
+        }
+        warnings = keptWarnings
     }
+
+    /**
+     * The warnings for [place] that are in force or still to come at [now], the most severe
+     * first, then the soonest.
+     */
+    fun warningsFor(place: Place): List<WeatherWarning> =
+        warnings[place.id].orEmpty()
+            .filter { it.activeOrComing(now) }
+            .sortedWith(compareByDescending<WeatherWarning> { it.level }.thenBy { it.start })
 
     /** The phone's place (when known) and then the added places: what the app shows. */
     val shown: List<Place> get() = listOfNotNull(here) + places
@@ -224,6 +247,7 @@ class WeatherModel(
                     settings[KEPT + place.id] = "$fetched\n$text"
                     forecasts = forecasts + (place.id to forecast)
                     offline = false
+                    fetchWarnings(place)
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     offline = true
@@ -232,6 +256,20 @@ class WeatherModel(
                     now = clock()
                 }
             }
+        }
+    }
+
+    // The warnings come after the forecast: a place without a forecast has nowhere to show
+    // them, and a failure keeps the ones kept, which say until when they hold.
+    private suspend fun fetchWarnings(place: Place) {
+        if (!warningService.covers(place)) return
+        try {
+            val text = warningService.fetch(place)
+            val read = warningService.read(text)
+            settings[KEPT_WARNINGS + place.id] = text
+            warnings = warnings + (place.id to read)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
         }
     }
 
@@ -302,7 +340,9 @@ class WeatherModel(
         places = places.filter { it.id != place.id }
         settings.setLines(PLACES, places.map { it.line() })
         settings.remove(KEPT + place.id)
+        settings.remove(KEPT_WARNINGS + place.id)
         forecasts = forecasts - place.id
+        warnings = warnings - place.id
         if (selected == place.id) {
             selected = shown.firstOrNull()?.id ?: Place.HERE
             settings[SELECTED] = selected
@@ -331,6 +371,16 @@ class WeatherModel(
         }
     }
 
+    private fun readKeptWarnings(place: Place): List<WeatherWarning>? {
+        if (!warningService.covers(place)) return null
+        val kept = settings[KEPT_WARNINGS + place.id] ?: return null
+        return try {
+            warningService.read(kept)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     companion object {
         /** Android's coarse location: a few kilometres are enough for the weather. */
         const val LOCATION = "android.permission.ACCESS_COARSE_LOCATION"
@@ -346,5 +396,6 @@ class WeatherModel(
         private const val SELECTED = "selected"
         private const val UNITS = "units"
         private const val KEPT = "forecast-"
+        private const val KEPT_WARNINGS = "warnings-"
     }
 }

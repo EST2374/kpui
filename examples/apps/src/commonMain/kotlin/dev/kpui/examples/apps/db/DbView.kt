@@ -22,7 +22,9 @@ internal object DbIcons {
  * Run button (or Ctrl+Enter), and what it gave as a grid whose rows are built only in view, with
  * the whole of the cell looked at below it. A click on a column's name sorts by it. The cell
  * looked at is copied with its button or Ctrl+C, and in a table's own rows it is edited where it
- * stands: a double click, Enter or the Edit button starts, Enter saves, Escape gives up.
+ * stands: a double click, Enter or the Edit button starts, Enter saves, Escape gives up. The
+ * arrow keys, Home and End (with Ctrl the first and last row too), Page Up and Page Down move
+ * the cell looked at, and the grid scrolls to keep it in view.
  */
 class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
     private val compact: Boolean get() = windowSizeClass() == SizeClass.Compact
@@ -30,6 +32,12 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
 
     // The cell whose Copy button says "Copied" for a moment, so that a press is seen to have worked.
     private var copied by state<Pair<Int, Int>?>(null)
+
+    // The rows scroll up and down in their list, the whole grid sideways.
+    private val rowsScroll = ScrollHandle()
+    private val sideways = ScrollHandle()
+    private val down = Asked { rowsScroll.scrollY }
+    private val across = Asked { sideways.scrollX }
 
     override fun render(): Element = surface(themes) {
         val palette = theme.palette
@@ -206,22 +214,41 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
         val sort = model.sort
         val editable = model.editable
         div {
-            id("grid"); col(); flex1(); minH(0.px); overflowXScroll()
+            id("grid"); col(); flex1(); minH(0.px); overflowXScroll(); trackScroll(sideways)
             fontFamily("monospace"); textSize(12.5.px)
             // Keys for the cell looked at come here, once a press in the grid gave it the focus;
             // while a cell is edited its field has the focus, and only what it leaves arrives.
             focusable()
             onKeyDown { event ->
                 val cell = model.cell
+                val far = Int.MAX_VALUE
+                val move = when (event.key) {
+                    Keys.Up -> -1 to 0
+                    Keys.Down -> 1 to 0
+                    Keys.Left -> 0 to -1
+                    Keys.Right -> 0 to 1
+                    Keys.PageUp -> -page(result.rows.size) to 0
+                    Keys.PageDown -> page(result.rows.size) to 0
+                    // As in a spreadsheet: Home and End go along the row, with Ctrl to the first and last cell.
+                    Keys.Home -> (if (event.modifiers.primary) -far else 0) to -far
+                    Keys.End -> (if (event.modifiers.primary) far else 0) to far
+                    else -> null
+                }
                 when {
                     model.editing != null && event.key == Keys.Escape -> model.cancelEdit()
-                    model.editing != null || cell == null -> event.propagate()
+                    model.editing != null -> event.propagate()
+                    move != null -> model.moveCell(move.first, move.second)?.let { (position, column) -> reveal(position, column, widths, numbers, result.rows.size) }
+                    cell == null -> event.propagate()
                     event.key == "c" && event.modifiers.primary -> copy(event.window, cell)
                     (event.key == Keys.Enter || event.key == "f2") && editable -> model.edit(cell.first, cell.second)
                     event.key == Keys.Escape -> model.select(null)
                     else -> event.propagate()
                 }
             }
+            // Once an edit ended, the keys are the grid's again: the field that had the focus is
+            // gone, and an element cannot be focused by its key from here (FEEDBACK 134). A new
+            // key for every edit, so that it takes the focus once after each.
+            if (editing == null && model.edits > 0 && selected != null) div { id("keys-${model.edits}"); size(0.px); autoFocus() }
             // The column names stay above while the rows scroll.
             div {
                 row(); itemsCenter(); h(ROW.px); w(total.px); flexNone(); borderB(1.px); borderColor(palette.border)
@@ -243,7 +270,7 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
                     }
                 }
             }
-            uniformList(result.rows.size, ROW.px, block = { id("rows"); flex1(); w(total.px) }) { position ->
+            uniformList(result.rows.size, ROW.px, block = { id("rows"); flex1(); w(total.px); trackScroll(rowsScroll) }) { position ->
                 val r = model.rowAt(position)
                 val values = result.rows[r]
                 row(); itemsCenter()
@@ -284,6 +311,52 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
                     }
                 }
             }
+        }
+    }
+
+    // The height of the rows' list as of its last paint: what is to scroll beyond it, taken from all of it.
+    private fun rowsHeight(count: Int): Float = count * ROW - rowsScroll.maxScrollY
+
+    // The rows a page key moves: those in view, less one that stays for orientation.
+    private fun page(count: Int): Int = maxOf(1, (rowsHeight(count) / ROW).toInt() - 1)
+
+    // Scrolls as little as it takes to show the cell at [position] and [column] whole.
+    private fun reveal(position: Int, column: Int, widths: FloatArray, numbers: Float, count: Int) {
+        val top = position * ROW
+        val height = rowsHeight(count)
+        val y = down.now
+        if (top < y) down.ask(top) { rowsScroll.scrollToY(it) }
+        else if (top + ROW > y + height) down.ask(top + ROW - height) { rowsScroll.scrollToY(it) }
+        var left = numbers
+        for (c in 0 until column) left += widths[c]
+        val right = left + widths[column]
+        val width = numbers + widths.sum() - sideways.maxScrollX
+        val x = across.now
+        // The first column brings the row numbers along.
+        val to = when {
+            column == 0 -> 0f
+            left < x -> left
+            right > x + width -> right - width
+            else -> return
+        }
+        across.ask(to) { sideways.scrollTo(it, 0f) }
+    }
+
+    /**
+     * A scroll asked of a handle, which moves when the list is painted next: a second key
+     * before that starts from where the first asked to go, not from where the list still is.
+     */
+    private class Asked(private val position: () -> Float) {
+        private var to = Float.NaN
+        private var from = Float.NaN
+
+        /** Where the list stands, or is about to. */
+        val now: Float get() = if (!to.isNaN() && position() == from) to else position()
+
+        fun ask(value: Float, scroll: (Float) -> Unit) {
+            from = position()
+            to = value
+            scroll(value)
         }
     }
 

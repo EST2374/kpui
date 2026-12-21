@@ -9,6 +9,7 @@ import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
 import org.jetbrains.skia.Paint
+import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
 import kotlin.math.ceil
 import kotlin.math.max
@@ -42,6 +43,10 @@ private fun draw(document: SamplePdf, page: Int, width: Int, height: Int, detail
     canvas.clear(0xFFFFFFFF.toInt())
     canvas.scale(w / size.width, h / size.height)
     val ink = Paint().apply { color = 0xFF1B1B1B.toInt() }
+    // Links in a link's blue and underlined, as documents mostly set them.
+    val links = document.pageLinks(page).flatMap { it.boxes }
+    val linkInk = Paint().apply { color = 0xFF1A56C4.toInt() }
+    for (box in links) canvas.drawRect(Rect.makeXYWH(box.x, box.y + box.height * 0.9f, box.width, 0.8f), linkInk)
     for (line in document.lines(page)) {
         val font = Font(typeface, line.size)
         line.text.forEachIndexed { index, letter ->
@@ -49,7 +54,9 @@ private fun draw(document: SamplePdf, page: Int, width: Int, height: Int, detail
             val text = letter.toString()
             // In the middle of its cell, whatever the font's own widths are.
             val x = line.x + index * line.advance + (line.advance - font.measureTextWidth(text)) / 2f
-            canvas.drawString(text, x, line.y + line.size, font, ink)
+            val middle = line.x + (index + 0.5f) * line.advance
+            val inLink = links.any { middle >= it.x && middle <= it.x + it.width && line.y + 1f >= it.y && line.y + 1f <= it.y + it.height }
+            canvas.drawString(text, x, line.y + line.size, font, if (inLink) linkInk else ink)
         }
     }
     return Image(w, h, surface.makeImageSnapshot())

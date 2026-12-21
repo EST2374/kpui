@@ -364,7 +364,8 @@ class PipelinesTest {
 
     /**
      * Shadows cast (K16): the same scene with the cube and the lathe throwing their outlines
-     * on the floor, opaque in a layer that is not, which the GPU draws into a texture of its own.
+     * on the floor, opaque in a layer that is not, which the GPU draws into a texture of its own,
+     * with soft rims that fade outwards.
      */
     @Test
     fun castShadows() {
@@ -392,6 +393,7 @@ class PipelinesTest {
                     ambient = rgb(0x6A6F7A),
                     points = listOf(dev.kpui.PointLight(dev.kpui.Point3D(1.5f, 1.2f, 1.5f), rgb(0xFFC070), 3f)),
                     fog = dev.kpui.Fog(rgb(0xE8F1FA), 6f, 14f),
+                    shadows = dev.kpui.CastShadows(softness = if (cast) 0.3f else 0f),
                 )
                 scene3d(camera, lighting) {
                     ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))
@@ -443,8 +445,10 @@ class PipelinesTest {
             // part in the other theme (D3) is one more: its boxes come after text above them.
             // The design pass (DR7) added a few more of those: the segmented theme switch, the
             // rings of the accent swatches and the progress row, and the balanced columns
-            // bring the 3D card into the first screen (25 draw calls before, 32 after).
-            assertTrue(frame.drawCalls <= 32, "$name: ${frame.drawCalls} draw calls")
+            // bring the 3D card into the first screen (25 draw calls before, 32 after). Its
+            // triangles carry depths, and each such operation has a depth buffer and so a draw
+            // call of its own: one more.
+            assertTrue(frame.drawCalls <= 33, "$name: ${frame.drawCalls} draw calls")
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System

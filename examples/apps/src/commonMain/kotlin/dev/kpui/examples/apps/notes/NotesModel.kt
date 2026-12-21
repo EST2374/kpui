@@ -402,34 +402,37 @@ class NotesModel(
     private var exportMessageJob: Job? = null
 
     /**
-     * Exports the notes: the platform asks for a folder, and every note goes into it as its
-     * own file, under its own name, replacing what an earlier export wrote there. The trash
-     * is not part of it. Without notes no folder is asked for; while an export runs, another
-     * one does not start. The files are written off the UI thread, and a failure, of the
-     * picker or of a write, ends the export with a message instead of the app.
+     * Exports the notes: the platform asks for a folder, and every note goes into it as a
+     * Markdown file named after its title ([ExportNames]), replacing what an earlier export
+     * wrote there; with [only], the note of that name alone, under the name it gets among all
+     * of them. The trash is not part of it. Without notes no folder is asked for; while an
+     * export runs, another one does not start. The files are written off the UI thread, and a
+     * failure, of the picker or of a write, ends the export with a message instead of the app.
      */
-    fun export() {
+    fun export(only: String? = null) {
         if (exporting) return
         saveNow()
-        if (notes.isEmpty()) {
+        if (notes.isEmpty() || (only != null && notes.none { it.name == only })) {
             showExported(ExportResult(0, 0))
             return
         }
         exporting = true
         launch {
             var written = 0
-            var total = notes.size
+            var total = if (only != null) 1 else notes.size
             try {
                 val folder = platform.pickExportFolder() ?: return@launch
                 // What was typed while the picker was up is part of it; the files are written
                 // from the notes in memory, so the store's own writes need not be waited for.
                 saveNow()
                 val all = notes
-                total = all.size
+                val names = ExportNames.of(all)
+                val chosen = if (only != null) all.filter { it.name == only } else all
+                total = chosen.size
                 withContext(io) {
-                    for (note in all) {
+                    for (note in chosen) {
                         ensureActive()
-                        folder.write(note.name, note.text)
+                        folder.write(names.getValue(note.name), note.text)
                         written++
                     }
                 }

@@ -372,9 +372,10 @@ void main() {
 """
 
     // -----------------------------------------------------------------------------------------
-    // Triangles: 7 vec4s. Corners 0 and 1, corner 2, a colour per corner, clip, clip radii. Not
-    // anti-aliased: the rasteriser covers the pixels whose centres are inside. Drawn with three
-    // vertices an instance, not six with three that cover nothing.
+    // Triangles: 8 vec4s. Corners 0 and 1, corner 2, a colour per corner, clip, clip radii, the
+    // depths of the corners, which WebGL does not use: it draws triangles with depths in their
+    // order, as Skia does. Not anti-aliased: the rasteriser covers the pixels whose centres are
+    // inside. Drawn with three vertices an instance, not six with three that cover nothing.
     // -----------------------------------------------------------------------------------------
 
     const val TRIANGLE_VERTEX = VERTEX + """
@@ -382,7 +383,7 @@ out vec4 v_color;
 
 void main() {
     int i = gl_InstanceID + u_first;
-    int base = i * 7;
+    int base = i * 8;
     int k = gl_VertexID;
     vec2 p = at(base + 1).xy;
     if (k == 0) {
@@ -402,7 +403,7 @@ void main() {
 in vec4 v_color;
 
 void main() {
-    int base = v_instance * 7;
+    int base = v_instance * 8;
     float clip = clip_coverage(pixel(), at(base + 5), at(base + 6));
     frag_color = v_color * clip;
 }
