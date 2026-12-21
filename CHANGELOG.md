@@ -31,6 +31,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `datepicker.day.today` and `datepicker.day.selected`. `CalendarDate` counts days in common
   code (`epochDay`, `ofEpochDay`, `dayOfWeek`, `plusDays`, `plusMonths`), `DateNames` holds the
   words, and `Icons.ChevronLeft` joins the icons.
+- `kpui-components`: `navigationBar` is not laid out while the on-screen keyboard is up
+  (`SystemAppearance.keyboardHeight` above zero), so it stays behind the keyboard instead of
+  riding on top of it, and the page above gets its room.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger
@@ -243,8 +246,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the mesh's outline flat on the ground along the sun, opaque inside a layer with the opacity
   of `Lighting.shadows` (`CastShadows(color, groundY)`), so that overlapping shadows are no
   darker; they grow and fade as the sun sinks, vanish below the horizon and fade with the fog.
-  Layers of `mesh` now go from -64 to 63. The gallery's house and tree cast theirs, and the
-  `scene3d` benchmark measures the ring with its shadows.
+  Layers of `mesh` now go from -64 to 63. `CastShadows(softness = ...)` gives them rims that
+  fade outwards, wider the higher the edge that casts them, so they stay sharp where a thing
+  touches the ground. The gallery's house and tree cast theirs, and the `scene3d` benchmark
+  measures the ring with its shadows.
 - The calculator shows its scientific keys upright on request, one group at a time (Trig,
   Powers, Log, More), with "2nd" for the inverse angle functions, "hyp", `log₂`, `nCr`, `nPr`,
   `mod` and "Rand", and has a programmer's mode: 64-bit whole numbers in hexadecimal,

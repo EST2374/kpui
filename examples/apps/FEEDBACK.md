@@ -1129,3 +1129,28 @@ to press, and the `VirtualClock` let a test wait out the long press.
     desktop; no test or picture looked at the composer with the focus. `shadowNone()` is what
     replaces them. *Would help:* a word in `shadow`'s KDoc that it adds, or a way to style a text
     field as bare (no box, no ring) instead of undoing `fieldLook` piece by piece.
+144. **The navigation bar rode on top of the keyboard (T2, phone search).** On the S24 the
+    phone app's tabs slid up over the on-screen keyboard while its search was being typed:
+    `surface { }` pads by `SystemAppearance.safeArea`, which grows by the keyboard, and the bar
+    is the last child of the column, so it sat on the keyboard's edge, taking 56 px from the
+    results and offering taps that make no sense while typing. Every app with a
+    `navigationBar` had it (phone, clock, music, gallery). *Done:* `navigationBar` is no longer
+    laid out while `SystemAppearance.keyboardHeight` is above zero, as the phone's own apps
+    keep it behind the keyboard. A test sets the safe area and the keyboard height by hand,
+    which works, but nothing in `HeadlessWindow` says it can: *would help:* a
+    `HeadlessWindow.showKeyboard(height)` that does both and undoes them on `dispose`.
+145. **Half the contact editor was German (T7).** On a German phone the editor's labels
+    ("Mobil", "Privat", "Arbeit") came from Android's `Phone.getTypeLabel`, in the system's
+    language, while every text the app writes itself is English; `AndroidDates` had already
+    met the same thing for day names and pinned `Locale.ENGLISH`. The labels are now named by
+    `ContactLabels` in common code, by Android's type numbers, and Samsung's own accounts
+    ("vnd.sec.contact.phone") are called "This phone" and "SIM". The system's permission
+    dialog stays in the phone's language. *Would help:* the roadmap's languages item (texts
+    per language, chosen from the system's), so that an app follows the phone instead of
+    pinning every platform name to English one by one.
+146. **A snackbar does not know what is at the bottom (W3 export).** The export's message
+    over an open note sat on the note's own bottom bar ("Checklist" and the time of the last
+    edit) at the list's `bottom(28.px)`; it needed `bottom(64.px)` in the editor and
+    `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
+    showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
+    bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has.
