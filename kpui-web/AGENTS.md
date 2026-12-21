@@ -44,5 +44,10 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   has WebGPU on Linux); CI runs Chrome only, so check Firefox by hand after a change to the host
   or the renderer. Firefox throws where Chrome forgives (`setPointerCapture` for a pointer that
   is up) and answers `onSubmittedWorkDone` only every 100 ms: never wait for the GPU per frame.
+- Touch has no gesture logic of its own here: `BrowserWindow` hands each touch pointer to
+  `Window.touchDown/Move/Up/Cancel` under a small id it reuses (as the SDL host does), and the
+  common `TouchRecognizer` does the rest. A pointer event's `timeStamp` is the touch's time; a
+  synthetic event in a test gets the time it is made, so a test that wants a fling moves the
+  finger over several frames, and one that wants none rests the finger first.
 - `./gradlew :kpui-web:bench` measures a gallery frame in a browser window (`GalleryBenchTest`,
   which returns at once in the ordinary run); a headless Chrome for Testing gets SwiftShader.

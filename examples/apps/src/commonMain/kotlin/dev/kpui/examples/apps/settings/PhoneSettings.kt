@@ -258,6 +258,54 @@ interface PhoneSettings {
      * keys) while the app is shown, until the returned function is called.
      */
     fun watch(changed: () -> Unit): () -> Unit = {}
+
+    /**
+     * Whether [setting]'s page has a list this phone can fill: the Wi-Fi networks, the
+     * Bluetooth devices, the notifications' kinds, the permissions, the apps.
+     */
+    fun hasList(setting: PhoneSetting): Boolean = false
+
+    /** The Wi-Fi networks in reach; with [scan], after asking the radio to look again. */
+    suspend fun wifiNetworks(scan: Boolean): WifiScan = WifiScan.Off
+
+    /** The paired Bluetooth devices, or [Devices.NeedsPermission]. */
+    suspend fun pairedDevices(): Devices = Devices.NeedsPermission
+
+    /**
+     * Searches for Bluetooth devices nearby and calls [found] for each, until the returned
+     * function is called; `null` when no search can start.
+     */
+    fun searchDevices(found: (BluetoothThing) -> Unit): (() -> Unit)? = null
+
+    /** Asks to pair with [device], which the system confirms in a dialog of its own. */
+    fun pair(device: BluetoothThing): Boolean = false
+
+    /** Whether the kpui apps may post notifications, and the kinds they post. */
+    suspend fun notifications(): NotificationsState = NotificationsState(null, emptyList())
+
+    /** Shows the system's page for one kind of notification, the narrowest there is. */
+    fun openChannel(channel: Channel): Boolean = false
+
+    /** The permissions of [group] this package declares; the others are not asked for. */
+    fun declared(group: PermissionGroup): List<String> = group.permissions
+
+    /**
+     * Gives [permissions] back. Android lets an app do this only for itself and only once its
+     * process ends (an update, a restart of the phone); until then they stay granted.
+     */
+    fun giveBack(permissions: List<String>): Boolean = false
+
+    /** The apps on the phone that can be started, by label. */
+    suspend fun apps(): List<InstalledApp> = emptyList()
+
+    /** Starts [app]. */
+    fun launch(app: InstalledApp): Boolean = false
+
+    /** Asks the system to uninstall [app]; it asks the user first. */
+    fun uninstall(app: InstalledApp): Boolean = false
+
+    /** Shows the system's page about [app]: its storage, permissions, turning it off. */
+    fun openApp(app: InstalledApp): Boolean = false
 }
 
 /**
@@ -492,7 +540,109 @@ class SamplePhoneSettings(
     /** Whether someone watches now. */
     val watched: Boolean get() = watcher != null
 
+    /** The networks [wifiNetworks] answers, and whether location may and can be used. */
+    var networks: List<WifiNetwork> = sampleNetworks
+    var locationAllowed: Boolean = true
+
+    /** The paired devices, those a search finds, and whether "Nearby devices" is allowed. */
+    var paired: List<BluetoothThing> = samplePaired
+    var nearby: List<BluetoothThing> = sampleNearby
+    var nearbyAllowed: Boolean = true
+    val pairing = ArrayList<BluetoothThing>()
+
+    /** Whether a search for devices runs. */
+    var searching: Boolean = false
+        private set
+
+    var notifying: NotificationsState = NotificationsState(true, sampleChannels)
+    val openedChannels = ArrayList<Channel>()
+    val givenBack = ArrayList<String>()
+
+    var installed: List<InstalledApp> = sampleApps
+    val launched = ArrayList<InstalledApp>()
+    val uninstalled = ArrayList<InstalledApp>()
+    val openedApps = ArrayList<InstalledApp>()
+
+    override fun hasList(setting: PhoneSetting): Boolean = setting in listed
+
+    override suspend fun wifiNetworks(scan: Boolean): WifiScan = when {
+        now.wifi != true -> WifiScan.Off
+        !locationAllowed -> WifiScan.NeedsLocation
+        now.location != true -> WifiScan.LocationOff
+        else -> WifiScan.Found(networks)
+    }
+
+    override suspend fun pairedDevices(): Devices = if (nearbyAllowed) Devices.Found(paired) else Devices.NeedsPermission
+
+    override fun searchDevices(found: (BluetoothThing) -> Unit): (() -> Unit)? {
+        if (!nearbyAllowed || now.bluetooth != true) return null
+        searching = true
+        for (device in nearby) found(device)
+        return { searching = false }
+    }
+
+    override fun pair(device: BluetoothThing): Boolean {
+        pairing.add(device)
+        return true
+    }
+
+    override suspend fun notifications(): NotificationsState = notifying
+
+    override fun openChannel(channel: Channel): Boolean {
+        openedChannels.add(channel)
+        return true
+    }
+
+    override fun giveBack(permissions: List<String>): Boolean {
+        givenBack.addAll(permissions)
+        return true
+    }
+
+    override suspend fun apps(): List<InstalledApp> = installed.sortedBy { it.label.lowercase() }
+
+    override fun launch(app: InstalledApp): Boolean = launched.add(app)
+
+    override fun uninstall(app: InstalledApp): Boolean = !app.system && uninstalled.add(app)
+
+    override fun openApp(app: InstalledApp): Boolean = openedApps.add(app)
+
     companion object {
+        /** The pages with lists on the made-up phone: all of them. */
+        private val listed = setOf(PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions, PhoneSetting.AllApps)
+
+        val sampleNetworks = listOf(
+            WifiNetwork("Home", 4, secured = true, connected = true),
+            WifiNetwork("Bakery guests", 3, secured = false),
+            WifiNetwork("FRITZ!Box 7590 KQ", 2, secured = true),
+            WifiNetwork("Linz AG WLAN", 1, secured = false),
+        )
+
+        val samplePaired = listOf(
+            BluetoothThing("00:11:22:33:44:01", "Galaxy Buds3 Pro", DeviceKind.Headphones, paired = true),
+            BluetoothThing("00:11:22:33:44:02", "Car audio", DeviceKind.Car, paired = true),
+        )
+
+        val sampleNearby = listOf(
+            BluetoothThing("00:11:22:33:44:10", "JBL Flip 6", DeviceKind.Speaker),
+            BluetoothThing("00:11:22:33:44:11", "Pixel Watch", DeviceKind.Watch),
+        )
+
+        val sampleChannels = listOf(
+            Channel("messages", "Messages", ChannelState.On, "Messages"),
+            Channel("calls", "Incoming calls", ChannelState.On, "Phone"),
+            Channel("missed", "Missed calls", ChannelState.Silent, "Phone"),
+            Channel("alarms", "Alarms", ChannelState.On, "Clock"),
+            Channel("weather", "Weather warnings", ChannelState.Off, "Weather"),
+        )
+
+        val sampleApps = listOf(
+            InstalledApp("com.example.maps", "Maps", "11.140", "2025-03-02", "2026-12-18", system = true),
+            InstalledApp("org.mozilla.firefox", "Firefox", "146.0", "2024-11-20", "2026-12-15"),
+            InstalledApp("dev.kpui.examples.gallery", "kpui", "0.9.0", "2026-11-28", "2026-12-21"),
+            InstalledApp("com.whatsapp", "WhatsApp", "2.26.24", "2024-06-01", "2026-12-19"),
+            InstalledApp("de.bahn.navigator", "DB Navigator", "25.12", "2025-08-14", "2026-12-10"),
+        )
+
         /** A phone in the evening: on the Wi-Fi at home, the screen dark, the battery charging. */
         val sample = PhoneState(
             wifi = true,

@@ -188,6 +188,44 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
         return WorkspaceEdit.from(rpc.request("textDocument/rename", at(uri, position) + ("newName" to newName)))
     }
 
+    /**
+     * What the server offers to do at [range] of the document at [uri], with the [diagnostics]
+     * there, which its fixes refer to; fixes first. Empty when it offers nothing.
+     */
+    suspend fun codeActions(uri: String, range: LspRange, diagnostics: List<Diagnostic>): List<CodeAction> {
+        if (!capabilities.codeActions) return emptyList()
+        val answer = rpc.request("textDocument/codeAction", mapOf(
+            "textDocument" to mapOf("uri" to uri),
+            "range" to range.toJson(),
+            "context" to mapOf("diagnostics" to diagnostics.map { it.toJson() }, "triggerKind" to 1),
+        ))
+        return CodeAction.list(answer)
+    }
+
+    /** [action] with its edit filled in by the server, when it leaves that until an action is chosen. */
+    suspend fun resolve(action: CodeAction): CodeAction {
+        if (!action.needsResolve || !capabilities.resolveCodeActions || action.json == null) return action
+        return CodeAction.from(rpc.request("codeAction/resolve", action.json)) ?: action
+    }
+
+    /**
+     * The edits that format the document at [uri] in the server's style, with tabs [tabSize]
+     * columns wide and spaces for them if [insertSpaces]; only the lines of [range] if it is
+     * given. `null` when the server does not format (that much).
+     */
+    suspend fun formatting(uri: String, tabSize: Int, insertSpaces: Boolean, range: LspRange? = null): List<TextEdit>? {
+        val options = mapOf("tabSize" to tabSize, "insertSpaces" to insertSpaces, "trimTrailingWhitespace" to true)
+        val textDocument = mapOf("uri" to uri)
+        val answer = when {
+            range != null && capabilities.rangeFormatting ->
+                rpc.request("textDocument/rangeFormatting", mapOf("textDocument" to textDocument, "range" to range.toJson(), "options" to options))
+            range == null && capabilities.formatting ->
+                rpc.request("textDocument/formatting", mapOf("textDocument" to textDocument, "options" to options))
+            else -> return null
+        }
+        return answer.asList()?.mapNotNull { TextEdit.from(it) } ?: emptyList()
+    }
+
     /** The server's colouring of the whole document at [uri], or `null` when it does not colour. */
     suspend fun semanticTokens(uri: String): SemanticTokens? {
         val types = capabilities.semanticTokenTypes ?: return null
@@ -233,6 +271,17 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                     "contextSupport" to false,
                 ),
                 "rename" to mapOf("prepareSupport" to true),
+                "formatting" to emptyMap<String, Any?>(),
+                "codeAction" to mapOf(
+                    "codeActionLiteralSupport" to mapOf("codeActionKind" to mapOf("valueSet" to listOf(
+                        "", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports",
+                    ))),
+                    "isPreferredSupport" to true,
+                    "disabledSupport" to true,
+                    "dataSupport" to true,
+                    "resolveSupport" to mapOf("properties" to listOf("edit")),
+                ),
+                "rangeFormatting" to emptyMap<String, Any?>(),
                 "semanticTokens" to mapOf(
                     "requests" to mapOf("full" to true),
                     "tokenTypes" to SemanticTokens.TYPES,

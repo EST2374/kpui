@@ -99,6 +99,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         val before = rope
         rope = text
         saved = text
+        folds = emptyList()
         selections = listOf(Selection(0))
         primaryIndex = 0
         undoStack.clear()
@@ -555,21 +556,22 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
                 Motion.DocumentStart -> 0
                 Motion.DocumentEnd -> rope.length
                 Motion.Up, Motion.Down, Motion.PageUp, Motion.PageDown -> {
-                    goal = if (sel.goalColumn >= 0) sel.goalColumn else columnOf(h)
+                    goal = if (sel.goalColumn >= 0) sel.goalColumn else rowColumn(h)
                     val lines = when (motion) {
                         Motion.Up -> -1
                         Motion.Down -> 1
                         Motion.PageUp -> -pageLines
                         else -> pageLines
                     }
-                    val line = rope.lineOf(h) + lines
+                    // Folded lines are rows of their own no more: the caret steps over them.
+                    val row = rowOf(h) + lines
                     when {
-                        line < 0 -> 0
-                        line >= rope.lineCount -> rope.length
-                        else -> offsetAtColumn(line, goal)
+                        row < 0 -> 0
+                        row >= rowCount -> rope.length
+                        else -> offsetAtRowColumn(row, goal)
                     }
                 }
-            }
+            }.let { if (folds.isEmpty()) it else outOfFolds(it, forward = it > h) }
             if (extend) Selection(sel.anchor, target, goal) else Selection(target, target, goal)
         }
         putSelections(moved, primaryIndex)
@@ -809,8 +811,10 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     private fun restore(text: Rope, selections: List<Selection>, primary: Int, fromOffset: Int) {
         val before = rope
         rope = text
+        moveFolds(before, null)
         this.selections = selections
         primaryIndex = primary
+        openFoldsAtSelections()
         version++
         onEdit?.invoke(before, null)
         onTextChange?.invoke(rope, rope.lineOf(min(fromOffset, rope.length)))
@@ -1029,6 +1033,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         rope = applyEdits(rope, edits)
         selections = after
         composing = next
+        moveFolds(before, edits)
         version++
         onEdit?.invoke(before, edits)
         onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
@@ -1048,6 +1053,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         rope = composeBefore
         selections = composeBeforeSelections
         primaryIndex = composeBeforePrimary
+        moveFolds(before, null)
         version++
         onEdit?.invoke(before, null)
         onTextChange?.invoke(rope, rope.lineOf(min(ranges[0], rope.length)))
@@ -1107,6 +1113,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         rope = applyEdits(rope, edits)
         composing = IntArray(ranges.size) { mapThrough(ranges[it], edits) }
         selections = moved
+        moveFolds(beforeRope, edits)
         version++
         onEdit?.invoke(beforeRope, edits)
         onTextChange?.invoke(rope, rope.lineOf(edits[0].start))
@@ -1118,6 +1125,236 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         composing = null
         if (rope === composeBefore) return
         record(composeBefore, composeBeforeSelections, composeBeforePrimary, Group.Typing, ranges[0])
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Folding
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The folded stretches (IntelliJ's code folding), in the order of the text; nested ones
+     * stay folded inside an outer one. An edit that touches one, or a caret or selection end
+     * put inside one, unfolds it; edits elsewhere move them along.
+     */
+    var folds: List<Fold> = emptyList()
+        private set
+
+    private var rowsFor: Rope? = null
+    private var rowsOfFolds: List<Fold>? = null
+    private var foldRows: FoldRows? = null
+
+    /** How the lines fall into rows with [folds] hiding some of them. */
+    val rows: FoldRows
+        get() {
+            val kept = foldRows
+            if (kept != null && rowsFor === rope && rowsOfFolds === folds) return kept
+            return FoldRows(rope, folds).also { foldRows = it; rowsFor = rope; rowsOfFolds = folds }
+        }
+
+    /** How many rows the editor shows: the lines, less the ones folded away. */
+    val rowCount: Int get() = if (folds.isEmpty()) rope.lineCount else rows.count
+
+    /** The row that shows [offset]. */
+    fun rowOf(offset: Int): Int {
+        val line = rope.lineOf(offset.coerceIn(0, rope.length))
+        return if (folds.isEmpty()) line else rows.rowOf(line)
+    }
+
+    /** The first line of [row]. */
+    fun lineAtRow(row: Int): Int = if (folds.isEmpty()) row else rows.lineAt(row)
+
+    /** The pieces of text a row with folds in it shows, see [FoldRows.segments]; null for a plain line. */
+    fun rowSegments(row: Int): IntArray? = if (folds.isEmpty()) null else rows.segments(row)
+
+    /** What [row] shows, tabs as spaces, with [Folding.PLACEHOLDER] for each fold in it. */
+    fun rowText(row: Int): String {
+        val segments = rowSegments(row)
+        val out = StringBuilder()
+        if (segments == null) {
+            val line = lineAtRow(row)
+            expandInto(rope.lineStart(line), rope.lineEnd(line), 0, out)
+            return out.toString()
+        }
+        var column = 0
+        var i = 0
+        while (i < segments.size) {
+            column = expandInto(segments[i], segments[i + 1], column, out)
+            i += 2
+            if (i < segments.size) {
+                out.append(Folding.PLACEHOLDER)
+                column += Folding.PLACEHOLDER.length
+            }
+        }
+        return out.toString()
+    }
+
+    /** The column of [offset] in the text of its row ([rowText]); inside a fold, its placeholder's start. */
+    fun rowColumn(offset: Int): Int {
+        if (folds.isEmpty()) return columnOf(offset)
+        val segments = rows.segments(rows.rowOf(rope.lineOf(offset))) ?: return columnOf(offset)
+        var column = 0
+        var i = 0
+        while (i < segments.size) {
+            val start = segments[i]
+            val end = segments[i + 1]
+            if (offset <= end || i + 2 >= segments.size) return columnAfter(start, min(max(offset, start), end), column)
+            column = columnAfter(start, end, column)
+            i += 2
+            if (offset < segments[i]) return column
+            column += Folding.PLACEHOLDER.length
+        }
+        return column
+    }
+
+    /** The offset in [row] nearest to [column] of its [rowText]; on a placeholder, the side of it nearer to [column]. */
+    fun offsetAtRowColumn(row: Int, column: Int): Int {
+        val segments = rowSegments(row) ?: return offsetAtColumn(lineAtRow(row), column)
+        var col = 0
+        var i = 0
+        while (i < segments.size) {
+            var at = segments[i]
+            val end = segments[i + 1]
+            while (at < end) {
+                val next = if (rope[at] == '\t') (col / tabSize + 1) * tabSize else col + 1
+                if (next > column) return if (column - col > next - column) at + 1 else at
+                col = next
+                at++
+            }
+            i += 2
+            if (i >= segments.size) return end
+            val past = col + Folding.PLACEHOLDER.length
+            if (column < past) return if (column - col <= (past - col) / 2) end else segments[i]
+            col = past
+        }
+        return rope.length
+    }
+
+    /** The fold whose placeholder covers [column] of [row], or null. */
+    fun foldAtRowColumn(row: Int, column: Int): Fold? {
+        val segments = rowSegments(row) ?: return null
+        var col = 0
+        var i = 0
+        while (i + 2 < segments.size) {
+            col = columnAfter(segments[i], segments[i + 1], col)
+            if (column >= col && column < col + Folding.PLACEHOLDER.length) return rows.outer.firstOrNull { it.start == segments[i + 1] }
+            col += Folding.PLACEHOLDER.length
+            i += 2
+        }
+        return null
+    }
+
+    /** Folds [region]: carets and selection ends inside it go to its start. */
+    fun fold(region: Fold): Boolean = fold(listOf(region))
+
+    /** Folds every one of [regions], as [fold] does one. */
+    fun fold(regions: List<Fold>): Boolean {
+        finishComposition()
+        val valid = regions.filter { it.start in 0..it.end && it.end <= rope.length && rope.lineOf(it.start) < rope.lineOf(it.end) && it !in folds }
+        if (valid.isEmpty()) return false
+        val next = (folds + valid).sortedWith(compareBy({ it.start }, { -it.end }))
+        val moved = selections.map { sel ->
+            fun out(p: Int): Int {
+                for (f in valid) if (p > f.start && p < f.end) return f.start
+                return p
+            }
+            Selection(out(sel.anchor), out(sel.head))
+        }
+        folds = next
+        putSelections(moved, primaryIndex)
+        return true
+    }
+
+    /** Unfolds the outermost fold that [offset] is in or at either side of; whether there was one. */
+    fun unfoldAt(offset: Int): Boolean {
+        val shown = rows.outer.lastOrNull { it.start <= offset && offset <= it.end } ?: return false
+        return unfold(shown)
+    }
+
+    /** Unfolds [region]; whether it was folded. */
+    fun unfold(region: Fold): Boolean {
+        if (region !in folds) return false
+        folds = folds - region
+        version++
+        return true
+    }
+
+    /** Unfolds everything. */
+    fun unfoldAll(): Boolean {
+        if (folds.isEmpty()) return false
+        folds = emptyList()
+        version++
+        return true
+    }
+
+    // Moves the folds along with [edits] made in [before] (null: the text was replaced at once,
+    // as undo does, and the change is where the two texts differ); a fold that an edit touches
+    // unfolds.
+    private fun moveFolds(before: Rope, edits: List<Edit>?) {
+        if (folds.isEmpty()) return
+        val starts: IntArray
+        val ends: IntArray
+        val lengths: IntArray
+        if (edits != null) {
+            starts = IntArray(edits.size) { edits[it].start }
+            ends = IntArray(edits.size) { edits[it].end }
+            lengths = IntArray(edits.size) { edits[it].text.length }
+        } else {
+            val shared = before.sharedEnds(rope)
+            val prefix = (shared ushr 32).toInt()
+            val suffix = (shared and 0xFFFFFFFFL).toInt()
+            starts = intArrayOf(prefix)
+            ends = intArrayOf(before.length - suffix)
+            lengths = intArrayOf(rope.length - suffix - prefix)
+        }
+        val kept = ArrayList<Fold>(folds.size)
+        for (f in folds) {
+            var delta = 0
+            var touched = false
+            for (i in starts.indices) {
+                if (starts[i] <= f.end && ends[i] >= f.start) { touched = true; break }
+                if (ends[i] < f.start) delta += lengths[i] - (ends[i] - starts[i])
+            }
+            if (touched) continue
+            val moved = Fold(f.start + delta, f.end + delta)
+            if (moved.end <= rope.length && rope.lineOf(moved.start) < rope.lineOf(moved.end)) kept.add(moved)
+        }
+        folds = kept
+    }
+
+    // A caret or a selection end inside a fold unfolds it, as moving there in IntelliJ does.
+    private fun openFoldsAtSelections() {
+        if (folds.isEmpty()) return
+        val open = folds.filter { f -> selections.any { (it.anchor > f.start && it.anchor < f.end) || (it.head > f.start && it.head < f.end) } }
+        if (open.isNotEmpty()) folds = folds - open.toSet()
+    }
+
+    // Where a motion that ended at [offset] stops: not inside a fold, but past it the way it went.
+    private fun outOfFolds(offset: Int, forward: Boolean): Int {
+        val f = rows.around(offset) ?: return offset
+        return if (forward) f.end else f.start
+    }
+
+    // Appends the text from [start] to [end] with tabs as spaces, from [column]; the column after it.
+    private fun expandInto(start: Int, end: Int, column: Int, out: StringBuilder): Int {
+        var col = column
+        for (i in start until end) {
+            val c = rope[i]
+            if (c == '\t') {
+                val spaces = tabSize - col % tabSize
+                repeat(spaces) { out.append(' ') }
+                col += spaces
+            } else {
+                out.append(c)
+                col++
+            }
+        }
+        return col
+    }
+
+    private fun columnAfter(start: Int, end: Int, column: Int): Int {
+        var col = column
+        for (i in start until end) col = if (rope[i] == '\t') (col / tabSize + 1) * tabSize else col + 1
+        return col
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1252,6 +1489,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         val beforeSelections = selections
         val beforePrimary = primaryIndex
         rope = applyEdits(rope, changes)
+        moveFolds(before, changes)
         putSelections(after, primary)
         lastEditOffset = selections[primaryIndex].head
         lastEditTime = clock()
@@ -1302,6 +1540,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         }
         selections = merged.ifEmpty { listOf(Selection(0)) }
         primaryIndex = newPrimary.coerceIn(0, selections.size - 1)
+        openFoldsAtSelections()
         version++
     }
 

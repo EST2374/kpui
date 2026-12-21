@@ -274,6 +274,8 @@ internal class TouchRecognizer(private val window: Window) {
             if (left <= 0) {
                 longPressDeadline = -1L
                 if (window.dispatchLongPress(downX, downY)) {
+                    // Felt as on the rest of the phone: the press was taken.
+                    window.performHaptic(Haptic.LongPress)
                     mode = Mode.LongPressed
                     // What follows is a drag of what was long pressed, never a scroll.
                     window.holdPress()
