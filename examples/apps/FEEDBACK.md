@@ -1337,13 +1337,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     default font, though Android's has them. Workaround: the backspace, shift, caps lock and
     globe are `icon`s drawn from SVG paths. *Would help:* a fallback font for symbols in the
     desktop's text system, as Android's has, or a set of common key icons in `Icons`.
-171. **A `canvas` cannot be named (W8).** The route on the map is a `canvas`, but `Canvas` is
+174. **A `canvas` cannot be named (W8).** The route on the map is a `canvas`, but `Canvas` is
     `Styled` and not a `Div`: `id`, `role` and `label` do not exist on it, and the compiler's
     complaint ("cannot be called in this context with an implicit receiver") named the outer
     element's `id`, not the missing one. Workaround: a `Div` with the id, the role and the
     label, and the canvas inside it. *Would help:* `id`, `role` and `label` on `Canvas`, as
     everything drawn wants a name for screen readers and tests.
-172. **An element of no height is "an element that takes no input" (W8).** The suggestions
+175. **An element of no height is "an element that takes no input" (W8).** The suggestions
     under the directions' fields had `flex1()` in a column whose height came from its content,
     so they were laid out 0 pixels tall and nothing of them was shown; `click("suggest-here")`
     failed with "takes no input, so lookups do not see it", though the row had an `onClick`,
@@ -1352,7 +1352,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     apart ("has a hitbox, but is laid out 0 × 0" or "is clipped away by `route-suggestions`").
     Related: `shows` looks at one line of text, so a sentence that wraps is not found whole;
     the KDoc says "a line", which was read only after the test failed.
-173. **What a panel covers is a guess (W8).** A route is fitted into the part of the map that
+176. **What a panel covers is a guess (W8).** A route is fitted into the part of the map that
     the directions' card, sheet and the map's buttons leave free, so the model needs their
     sizes. A sheet's height is the view's own number, but the card's comes from its content,
     and kpui has no way to hear an element's laid-out size. Workaround: the card's height as a
