@@ -21,6 +21,7 @@ object SiteDemos {
         "command-palette" to ::CommandPaletteDemo,
         "panes" to ::PanesDemo,
         "navigation" to ::NavigationDemo,
+        "styles" to ::StylesDemo,
         "hero" to ::HeroDemo,
     )
 
@@ -385,6 +386,65 @@ private class NavigationDemo : View() {
                         drawerOpen = false
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The palette, the type scale and the drop shape of the theme the page is in. On a phone's
+ * page, whose canvas is too small for three columns, it leaves the type scale out and lays the
+ * palette out in two columns.
+ */
+private class StylesDemo : View() {
+    override fun render() = demoPage {
+        val palette = theme.palette
+        val drop = theme.metrics.dropCorner
+        val narrow = windowSize().width < 560f
+        val roles = listOf(
+            "accent" to palette.accent, "danger" to palette.danger, "text" to palette.text,
+            "textMuted" to palette.textMuted, "surface" to palette.surface, "border" to palette.border,
+            "track" to palette.track,
+        )
+        div {
+            row(); gap(if (narrow) 6 else 10); itemsStart()
+            div {
+                col(); gap(2)
+                caption("Palette")
+                div {
+                    if (narrow) { row(); wrap(); w(200.px); gap(2) } else { col(); gap(2) }
+                    for ((name, colour) in roles) {
+                        div {
+                            row(); itemsCenter(); gap(2)
+                            if (narrow) w(92.px)
+                            div { w(20.px); h(20.px); bg(colour); border(1.px, palette.border); rounded(6.px, 2.px, 6.px, 6.px) }
+                            text(name) { textSize(13.px) }
+                        }
+                    }
+                }
+            }
+            if (!narrow) {
+                div {
+                    col(); gap(2)
+                    caption("Type")
+                    heading("Heading 1")
+                    heading("Heading 2", level = 2)
+                    heading("Heading 3", level = 3)
+                    text("Body text, 14 px")
+                    caption("Caption, 12 px, muted")
+                }
+            }
+            div {
+                col(); gap(2)
+                caption("Shape")
+                div {
+                    col(); gap(1); w(if (narrow) 120.px else 150.px); p(3)
+                    bg(palette.surface); border(1.px, palette.border)
+                    rounded(16.px, drop, 16.px, 16.px)
+                    text("The drop") { semibold() }
+                    if (!narrow) caption("Three round corners, the top right one nearly square")
+                }
+                button("Primary", ButtonVariant.Primary)
             }
         }
     }

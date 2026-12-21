@@ -160,6 +160,22 @@ class Notice(private val saved: Int, private val files: Int, private val openGui
     }
 }
 
+// --- Colour, type, spacing and shape (site/docs/styles.html) ------------------------------------
+
+class OrderCard : View() {
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        heading("Order 4711", level = 2)
+        div {
+            col(); gap(1); p(4)
+            bg(theme.palette.surface); border(theme.metrics.borderWidth, theme.palette.border)
+            rounded(16.px, theme.metrics.dropCorner, 16.px, 16.px)
+            text("Ships today") { medium() }
+            caption("Two parcels, from Vienna")
+        }
+    }
+}
+
 // --- Components and theming (site/docs/theming.html) ----------------------------------------
 
 class Settings : View() {
@@ -902,7 +918,7 @@ class GuideSamplesTest {
     fun theOtherSamplesDraw() {
         for (root in listOf<() -> View>(
             { Toolbar() }, { Names(List(1000) { "Name $it" }) }, { Settings() }, { DarkPanel() },
-            { Adaptive() },
+            { Adaptive() }, { OrderCard() },
         )) {
             val window = HeadlessWindow(400, 400, root = root)
             window.renderFrame()
