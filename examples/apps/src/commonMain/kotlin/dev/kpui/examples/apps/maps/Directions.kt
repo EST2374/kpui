@@ -485,6 +485,18 @@ class Directions internal constructor(
         route.box?.let(maps::fitRoute)
     }
 
+    /** Starts travelling the route shown in detail: the map follows the phone along it ([Journey]). */
+    fun startJourney() {
+        val route = chosen?.let(options::getOrNull) ?: return
+        editing = null
+        timeOpen = false
+        val end = to
+        val name = end?.name?.takeIf { end.kind != PlaceKind.Here }
+            ?: route.legs.last().to.name.takeIf { it.isNotEmpty() && it != "END" }
+            ?: "Destination"
+        maps.journey.start(route, name, asked)
+    }
+
     /** Back from a route's details to the list. */
     fun unchoose() {
         chosen = null

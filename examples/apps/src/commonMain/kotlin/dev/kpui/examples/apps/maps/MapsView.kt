@@ -4,8 +4,11 @@ import dev.kpui.*
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.log2
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** The maps app's accent: the green of a park on a printed map. */
 private val mapsAccent = rgb(0x1F7A4D)
@@ -32,6 +35,17 @@ fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
     },
     mode = mode,
 )
+
+/**
+ * The map's box: the window less the system's bars and the keyboard, which the app's surface
+ * keeps clear. [windowSize] is all of the window, bars and all; on a phone that drawn edge to
+ * edge it is taller than the map by both bars, and what is laid out by it slides under them.
+ */
+internal fun mapBox(): Size {
+    val size = windowSize()
+    val safe = SystemAppearance.safeArea
+    return Size((size.width - safe.horizontal).coerceAtLeast(0f), (size.height - safe.vertical).coerceAtLeast(0f))
+}
 
 /** The maps app's own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object MapsIcons {
@@ -60,7 +74,7 @@ internal class MapSurface(val model: MapsModel) : View() {
         val accent = theme.palette.accent
         // The box is never larger than the window, and the tiles that the window's size asks
         // for beyond the box are the ones next to it.
-        val size = windowSize()
+        val size = mapBox()
         model.viewport(size.width, size.height)
         val camera = model.camera
         val tiles = model.tiles
@@ -101,17 +115,23 @@ internal class MapSurface(val model: MapsModel) : View() {
                     }
                 }
             }
-            model.directions.shown?.let { routeOnMap(camera, size.width, size.height, it) }
+            (model.journey.route ?: model.directions.shown)?.let { routeOnMap(camera, size.width, size.height, it) }
             model.fix?.let { here(camera, it) }
             model.place?.let { marker(camera, it, accent) }
         }
-        // The scale moves out from under the directions' column or sheet.
+        // The scale moves out from under the directions' column or sheet, or the journey's.
+        val journeying = model.journey.active
         val routing = model.directions.open
         val wide = size.width >= DirectionsPanels.WIDE
         scale(
             camera,
-            left = if (routing && wide) DirectionsPanels.PANEL_WIDTH + 36f else 12f,
-            bottom = if (routing && !wide) DirectionsPanels.sheetHeight(size.height) + 10f else 10f,
+            left = if ((routing || journeying) && wide) DirectionsPanels.PANEL_WIDTH + 36f else 12f,
+            bottom = when {
+                wide -> 10f
+                journeying -> JourneyPanels.BAR + 10f
+                routing && model.directions.editing == null -> DirectionsPanels.sheetHeight(size.height) + 10f
+                else -> 10f
+            },
         )
     }
 
@@ -124,6 +144,21 @@ internal class MapSurface(val model: MapsModel) : View() {
             div {
                 id("here-accuracy"); absolute(); left((x - radius).px); top((y - radius).px); size((radius * 2).px)
                 roundedFull(); bg(hereBlue.withAlpha(0.14f)); border(1.px, hereBlue.withAlpha(0.35f))
+            }
+        }
+        // Where it is heading, while it moves: a wedge in front of the dot.
+        fix.bearing?.let { bearing ->
+            val turn = bearing * PI.toFloat() / 180f
+            val box = Div()
+            box.apply { id("here-heading"); absolute(); left((x - HEADING).px); top((y - HEADING).px); size((HEADING * 2).px) }
+            add(box)
+            box.canvas({ size((HEADING * 2).px) }) {
+                // Clockwise from north, with y growing downwards.
+                fun at(angle: Float, radius: Float) = (HEADING + sin(angle) * radius) to (HEADING - cos(angle) * radius)
+                val (tipX, tipY) = at(turn, HEADING - 1f)
+                val (leftX, leftY) = at(turn - 0.7f, DOT + 1f)
+                val (rightX, rightY) = at(turn + 0.7f, DOT + 1f)
+                path(Path().moveTo(leftX, leftY).lineTo(tipX, tipY).lineTo(rightX, rightY).close(), fill = hereBlue.withAlpha(0.8f))
             }
         }
         div {
@@ -230,6 +265,7 @@ internal class MapSurface(val model: MapsModel) : View() {
 
     private companion object {
         const val DOT = 9f
+        const val HEADING = 22f
         const val HEAD = 26f
         const val STEM = 12f
 
@@ -251,6 +287,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private val feedback = FeedbackButton("Maps")
     private val surface = MapSurface(model)
     private val panels = DirectionsPanels(model)
+    private val travel = JourneyPanels(model)
 
     // The place the card last showed: it stays on the card while the card fades away.
     private var carded: MapPlace? = null
@@ -282,23 +319,37 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.map() = div {
         id("map-area"); relative(); flex1(); col(); minH(0.px); overflowHidden()
         child(surface)
-        val routing = model.directions.open
-        val open = model.place != null && !routing
-        val size = windowSize()
+        val journeying = model.journey.active
+        val routing = model.directions.open && !journeying
+        val open = model.place != null && !routing && !journeying
+        val size = mapBox()
+        val wide = size.width >= DirectionsPanels.WIDE
         // The buttons and the credit make room for the card or the routes' sheet instead of
         // lying under it.
         val lift = when {
+            journeying -> travel.lift(size.width)
             routing -> panels.lift(size.width, size.height)
             open -> CARD_HEIGHT
             else -> 0f
         }
+        // And they stay clear of what hangs from the top: on a short phone the zoom, which two
+        // fingers do as well, gives way first.
+        val above = when {
+            wide && (routing || journeying) -> 0f
+            journeying -> JourneyPanels.CARD + 12f
+            routing -> DirectionsPanels.TOP_CARD + 12f
+            else -> SEARCH_BAR
+        }
+        val room = size.height - lift - above
         div {
             absolute(); right(0.px); bottom(0.px); col(); itemsEnd(); gap(10.px); p(12.px)
             animate(lift, if (lift > 0f) CARD_IN else CARD_OUT) { t -> translate(0.px, (-t).px) }
-            buttons()
+            buttons(zoom = room >= ALL_BUTTONS, locate = room >= LOCATE_BUTTON)
             credit()
         }
-        if (routing) {
+        if (journeying) {
+            with(travel) { panels(size.width) }
+        } else if (routing) {
             with(panels) { panels(size.width, size.height) }
         } else {
             model.cover(0f, 0f, 0f)
@@ -395,16 +446,18 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         }
     }
 
-    private fun Div.buttons() = div {
+    private fun Div.buttons(zoom: Boolean, locate: Boolean) = div {
         val palette = theme.palette
         col(); gap(10.px); itemsEnd()
-        div {
-            col(); drop(14f); bg(palette.surface); shadowMd(); overflowHidden()
-            mapButton("zoom-in", AppIcons.Plus, "Zoom in") { model.zoomStep(1) }
-            div { h(1.px); bg(palette.border) }
-            mapButton("zoom-out", MapsIcons.Minus, "Zoom out") { model.zoomStep(-1) }
+        if (zoom) {
+            div {
+                col(); drop(14f); bg(palette.surface); shadowMd(); overflowHidden()
+                mapButton("zoom-in", AppIcons.Plus, "Zoom in") { model.zoomStep(1) }
+                div { h(1.px); bg(palette.border) }
+                mapButton("zoom-out", MapsIcons.Minus, "Zoom out") { model.zoomStep(-1) }
+            }
         }
-        if (model.canLocate) {
+        if (model.canLocate && locate) {
             val refused = model.location == PermissionState.DeniedForGood
             div {
                 drop(14f); bg(palette.surface); shadowMd(); overflowHidden()
@@ -587,6 +640,14 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private companion object {
         const val CARD_HEIGHT = 144f
+
+        // What the search bar takes of the map's top, with its room.
+        const val SEARCH_BAR = 68f
+
+        // The height the column of buttons and the credit needs: with the zoom, and with the
+        // crosshair alone; its padding and room to spare included.
+        const val ALL_BUTTONS = 214f
+        const val LOCATE_BUTTON = 110f
 
         // The card is a small sheet; the panel hangs from its field like a menu (docs/LOOK.md, Motion).
         const val CARD_IN = 200

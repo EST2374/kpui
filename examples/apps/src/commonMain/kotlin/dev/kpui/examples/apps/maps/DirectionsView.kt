@@ -14,6 +14,7 @@ internal object RouteIcons {
     const val Bike = "M5.5 13.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM18.5 13.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM5.5 17l4-7.5h6l3 7.5M9.5 9.5 8 6.5H5.5M15.5 9.5 14 5.5h2.5M12 17l3.5-7.5"
     const val Car = "M4.5 16.5v-4l2-5.5h11l2 5.5v4zM4.5 16.5V19M19.5 16.5V19M4.5 12.5h15M7.5 14.5h.01M16.5 14.5h.01"
     const val Start = "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"
+    const val Go = "M12 3.5 19 20l-7-3.8L5 20z"
 }
 
 /** The icon for a way of travelling. */
@@ -30,6 +31,18 @@ internal fun LegMode.icon(): String = when (this) {
     LegMode.Bike -> RouteIcons.Bike
     LegMode.Car -> RouteIcons.Car
     else -> RouteIcons.Transit
+}
+
+/** A line's badge: its kind's icon and its short name, in its own colours; [large] for a journey's card. */
+internal fun Div.lineBadge(leg: RouteLeg, large: Boolean = false) = div {
+    row(); itemsCenter(); flexNone(); gap(if (large) 5.px else 3.px); rounded(if (large) 8.px else 5.px); bg(leg.color)
+    if (large) {
+        px(9.px); py(5.px)
+    } else {
+        px(6.px); py(2.px)
+    }
+    icon(leg.mode.icon()) { size((if (large) 18 else 13).px); stroke(2f); color(leg.textColor) }
+    text(leg.line ?: leg.mode.label) { size((if (large) 16 else 12).px); weight(FontWeight.Medium); color(leg.textColor) }
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -187,7 +200,6 @@ internal class DirectionsPanels(val model: MapsModel) {
                 div {
                     id("routes-sheet"); absolute(); left(0.px); right(0.px); bottom(0.px); h(sheet.px); col()
                     rounded(18.px, 18.px, 0.px, 0.px); bg(theme.palette.surface); shadowLg(); overflowHidden()
-                    pb(SystemAppearance.safeArea.bottom.px)
                     animate(1f, PANEL_IN, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
                     div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mt(8.px); bg(theme.palette.borderStrong) }
                     routes()
@@ -396,12 +408,6 @@ internal class DirectionsPanels(val model: MapsModel) {
         if (route.cancelled) text("A part of this route is cancelled") { size(12.px); color(palette.danger) }
     }
 
-    private fun Div.lineBadge(leg: RouteLeg) = div {
-        row(); itemsCenter(); gap(3.px); px(6.px); py(2.px); rounded(5.px); bg(leg.color)
-        icon(leg.mode.icon()) { size(13.px); stroke(2f); color(leg.textColor) }
-        text(leg.line ?: leg.mode.label) { size(12.px); weight(FontWeight.Medium); color(leg.textColor) }
-    }
-
     private fun Div.credit() = div {
         val palette = theme.palette
         id("route-credit"); px(16.px); py(10.px); cursorPointer()
@@ -423,6 +429,14 @@ internal class DirectionsPanels(val model: MapsModel) {
                 text("${directions.clockTime(route.start)} – ${directions.clockTime(route.end)}") { size(16.px); weight(FontWeight.Medium) }
                 val changes = if (route.direct) "" else if (route.transfers == 0) " · no change" else if (route.transfers == 1) " · 1 change" else " · ${route.transfers} changes"
                 text(Directions.duration(route.duration) + changes) { size(12.px); color(palette.textMuted) }
+            }
+            // Travelling it: the map follows the phone along the route, a leg at a time.
+            button(variant = ButtonVariant.Primary) {
+                id("route-start"); mr(6.px); pl(10.px); pr(14.px)
+                role(Role.Button); label("Start")
+                onClick { directions.startJourney() }
+                icon(RouteIcons.Go) { size(17.px); stroke(2f); color(theme.palette.onAccent) }
+                text("Start")
             }
         }
         div {

@@ -25,8 +25,12 @@ enum class MapsScreen {
     Settings,
 }
 
-/** Where the phone is, and to how many metres the phone is sure of it (0 when it does not say). */
-class MapFix(val point: GeoPoint, val accuracy: Float = 0f)
+/**
+ * Where the phone is, to how many metres the phone is sure of it (0 when it does not say), and
+ * the way it is moving in degrees clockwise from north, where it says ([bearing], `null` while
+ * it stands still or does not know).
+ */
+class MapFix(val point: GeoPoint, val accuracy: Float = 0f, val bearing: Float? = null)
 
 /** What only the platform can do for the maps app. */
 interface MapsPlatform {
@@ -45,6 +49,9 @@ interface MapsPlatform {
      * the map dims its light tiles instead. Called off the UI thread.
      */
     val darkTiles: ((ByteArray) -> Image?)? get() = null
+
+    /** Keeps the screen on while [on], as a journey asks ([Journey]); does nothing by default. */
+    fun keepScreenOn(on: Boolean) {}
 }
 
 /**
@@ -127,6 +134,7 @@ class MapsModel(
     // The route the map was last fitted to, until the user moves the map themselves: the panels
     // may be laid out only after the route came, and it is fitted again then.
     private var fitted: GeoBox? = null
+    private var fittedZoom = MapCamera.MAX_ZOOM
 
     // ---- search ----
 
@@ -189,6 +197,9 @@ class MapsModel(
 
     /** The way from one place to another; open with [Directions.start]. */
     val directions = Directions(this, clock, zone)
+
+    /** A route being travelled; started from a route's details with [Journey.start]. */
+    val journey = Journey(this, clock)
 
     /** The search the directions' fields use: the map's own. */
     internal val placeSearch: MapSearch? get() = search
@@ -395,19 +406,82 @@ class MapsModel(
         coverTop = top
         coverBottom = bottom
         coverRight = right
-        fitted?.let(::fitRoute)
+        val known = fix
+        if (journey.active && following && known != null) {
+            centreOn(known.point, camera.zoom)
+        } else {
+            fitted?.let { box ->
+                // Fitting again is the panels' doing, not a choice to stop following.
+                val keep = following
+                fitRoute(box, fittedZoom)
+                following = keep
+            }
+        }
     }
 
     /** Shows all of [box], a route, in the part of the map the directions' panels leave free. */
-    internal fun fitRoute(box: GeoBox) {
+    internal fun fitRoute(box: GeoBox, maxZoom: Float = MapCamera.MAX_ZOOM) {
         press()
         following = false
         backdrop = null
-        val free = MapCamera.fitting(box, (width - coverLeft - coverRight).coerceAtLeast(64f), (height - coverTop - coverBottom).coerceAtLeast(64f))
+        val fitting = MapCamera.fitting(box, (width - coverLeft - coverRight).coerceAtLeast(64f), (height - coverTop - coverBottom).coerceAtLeast(64f))
+        val free = if (fitting.zoom > maxZoom) MapCamera(fitting.center, maxZoom) else fitting
         // The route's middle goes to the middle of the free part, not of the whole box.
         camera = free.moved((coverLeft - coverRight) / 2f, (coverTop - coverBottom) / 2f)
         settle()
         fitted = box
+        fittedZoom = maxZoom
+    }
+
+    // [point] in the middle of the part of the map the panels leave free. The buttons along
+    // the right edge are no panel to move away from: on a phone the dot stays in the middle.
+    private fun centreOn(point: GeoPoint, zoom: Float) {
+        val dx = if (coverLeft > 0f) (coverLeft - coverRight) / 2f else 0f
+        camera = MapCamera(point, zoom).moved(dx, (coverTop - coverBottom) / 2f)
+    }
+
+    // ---- the journey ----
+
+    /** A journey began: the screen stays on, and the map follows the phone, close in, or shows the first leg. */
+    internal fun journeyStarted() {
+        platform?.keepScreenOn(true)
+        press()
+        place = null
+        val known = fix
+        if (locating && known != null) {
+            following = true
+            backdrop = null
+            centreOn(known.point, JOURNEY_ZOOM)
+            settle()
+        } else {
+            showLeg()
+            // Asks for the location as the crosshair does, and the map follows once it is
+            // there; a refusal for good is left alone instead of opening the settings.
+            if (location != PermissionState.DeniedForGood) locate()
+        }
+    }
+
+    /** The journey moved on to another leg: without the phone's place, the map shows that leg. */
+    internal fun journeyMoved() {
+        if (!following || fix == null) showLeg()
+    }
+
+    /** The journey ended: the screen may go dark again, and the route's details show. */
+    internal fun journeyEnded() {
+        platform?.keepScreenOn(false)
+        directions.shown?.box?.let(::fitRoute)
+    }
+
+    private fun showLeg() {
+        val leg = journey.current ?: return
+        val points = leg.path + listOf(leg.from.point, leg.to.point)
+        val keep = following
+        fitRoute(
+            GeoBox(points.minOf { it.latitude }, points.maxOf { it.latitude }, points.minOf { it.longitude }, points.maxOf { it.longitude }),
+            maxZoom = JOURNEY_ZOOM,
+        )
+        // The map follows the phone again as soon as it says where it is.
+        following = keep
     }
 
     /** Keeps [chosen], a place found by name, among the last places. */
@@ -547,7 +621,7 @@ class MapsModel(
         if (locating && known != null) {
             following = true
             backdrop = null
-            camera = MapCamera(known.point, max(camera.zoom, FIX_ZOOM))
+            centreOn(known.point, max(camera.zoom, if (journey.active) JOURNEY_ZOOM else FIX_ZOOM))
             settle()
             return
         }
@@ -587,9 +661,11 @@ class MapsModel(
             val first = fix == null
             fix = found
             directions.placeKnown()
+            journey.moved(found)
             if (following) {
                 backdrop = null
-                camera = MapCamera(found.point, if (first) max(camera.zoom, FIX_ZOOM) else camera.zoom)
+                val close = if (journey.active) JOURNEY_ZOOM else FIX_ZOOM
+                centreOn(found.point, if (first) max(camera.zoom, close) else camera.zoom)
                 if (first) settle()
             }
         }
@@ -687,6 +763,10 @@ class MapsModel(
     /** One step back: the directions' steps, the search's panel, then the place's card, then the screen; `false` at the map itself. */
     fun back(): Boolean {
         if (nav.top == MapsScreen.Map) {
+            if (journey.active) {
+                journey.end()
+                return true
+            }
             if (directions.back()) return true
             if (searchOpen) {
                 searchOpen = false
@@ -701,6 +781,8 @@ class MapsModel(
     }
 
     override fun release() {
+        if (journey.active) platform?.keepScreenOn(false)
+        journey.release()
         directions.release()
         updates?.close()
         updates = null
@@ -721,6 +803,9 @@ class MapsModel(
 
         /** How close the map shows the phone's place when it was further out. */
         const val FIX_ZOOM = 16f
+
+        /** How close the map follows the phone on a journey. */
+        const val JOURNEY_ZOOM = 17f
 
         /** How long failed tiles wait for their next try while the map is moved. */
         const val RETRY_MILLIS = 5_000L
