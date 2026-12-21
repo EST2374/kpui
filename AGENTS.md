@@ -47,6 +47,9 @@ new contributors.
 | Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Regression check on an attached phone or emulator (build, install, launcher, every activity) | `python3 examples/android/scripts/phone_check.py` |
+| Tests of the keyboard (W10: model, keys, word lists, settings) | `./gradlew :examples:keyboard:desktopTest` |
+| Build the keyboard's own APK (`dev.kpui.keyboard`, no permissions; the build fails if its manifest asks for one) | `./gradlew :examples:keyboard-android:assembleRelease` (or `assembleDebug`) |
+| Install and turn on the keyboard on a phone or emulator | `adb install -r examples/keyboard-android/build/outputs/apk/release/keyboard-android-release.apk`, then `adb shell ime enable dev.kpui.keyboard/dev.kpui.examples.keyboard.android.KeyboardService` and `adb shell ime set ...` with the same name |
 | API reference with Dokka (HTML in `build/dokka/html/`, published under `/api/` on the site) | `./gradlew :dokkaGenerate` |
 | Frame benchmarks (under half a minute, JSON in `benchmarks/build/results/`) | `./gradlew :benchmarks:run` |
 | The same scenarios in Compose Desktop, beside kpui's (results in `benchmarks/build/results/compose/`) | `./gradlew :benchmarks:run :benchmarks:compose:run` |
@@ -84,6 +87,9 @@ examples/apps/     a chat app, a music player and a home-screen launcher (KMP; F
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery, the chat, the music player
                    and the launcher
+examples/keyboard/ the soft keyboard's model, keys, word lists and settings (KMP; W10)
+examples/keyboard-android/  the keyboard as an Android app of its own (`dev.kpui.keyboard`), apart
+                   from the gallery APK so that it can go without any permission, INTERNET above all
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),

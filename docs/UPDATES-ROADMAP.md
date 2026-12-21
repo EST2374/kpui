@@ -148,6 +148,11 @@ These cannot be changed once a build is out, so they are made before the first o
   Android and the desktop instead of a fixed "0.1.0". `phone_check.py` explains
   `INSTALL_FAILED_VERSION_DOWNGRADE` (a checkout older than the install) instead of leaving an
   uninstall as the way out.
+- The keyboard (APPS-ROADMAP.md, W10) is the first app with an id of its own,
+  `dev.kpui.keyboard`, in its own module `examples/keyboard-android`: a permission belongs to a
+  whole package, and the keyboard must have none. It still builds with the development key; the
+  versionCode rule and that key are shared with the gallery APK in
+  `gradle/android-dev-app.gradle.kts`, where the release config of this item can join them.
 
 ### R2 · Release builds from CI
 

@@ -35,6 +35,8 @@ internal object SettingsIcons {
     const val Storage = "M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.5M7 15.5h.5"
     const val Globe = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"
     const val Info = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5V8"
+    /** A keyboard: its outline, two rows of keys and the space bar. */
+    const val Keyboard = "M3 6h18v12H3zM6.5 9.5h1M10 9.5h1M13.5 9.5h1M17 9.5h.5M8 12.5h1M11.5 12.5h1M15 12.5h1M8 15.5h8"
     const val Tiles = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
     const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2.2 2.2 0 0 0 4 0"
     const val Rows = "M4 6h.5M8 6h12M4 12h.5M8 12h12M4 18h.5M8 18h12"
@@ -70,6 +72,7 @@ private fun iconOf(setting: PhoneSetting): String = when (setting) {
     PhoneSetting.Battery -> SettingsIcons.Battery
     PhoneSetting.Storage -> SettingsIcons.Storage
     PhoneSetting.Language -> SettingsIcons.Globe
+    PhoneSetting.Keyboard -> SettingsIcons.Keyboard
     PhoneSetting.DateAndTime -> AppIcons.Clock
     PhoneSetting.About -> SettingsIcons.Info
     PhoneSetting.DefaultApps -> SettingsIcons.Tiles
