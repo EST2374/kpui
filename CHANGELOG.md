@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: on Android, `KpuiView.isOverlay` for a view in a window over other apps (a
+  service's `WindowManager` window): it no longer writes its own edges into the safe area that
+  the app's activities read.
 - `kpui-core`: a `translate` inside `animate { }`, `hover { }` and the other state styles moves
   the box itself (background, clip, hitbox) and not only what is in it.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
