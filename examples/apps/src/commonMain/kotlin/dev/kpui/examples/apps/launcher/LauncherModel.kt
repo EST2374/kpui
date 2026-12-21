@@ -693,6 +693,9 @@ class LauncherModel(
      */
     var wallpaperTone by state(WallpaperTone.Dark)
 
+    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade. */
+    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen
+
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.
     private val drawerMotion = DrawerMotion()
@@ -701,6 +704,9 @@ class LauncherModel(
     var drawerOpen: Boolean
         get() = drawerMotion.open
         private set(value) { drawerMotion.open = value }
+
+    /** Runs [onChange] when the drawer opens or closes, which observing this model does not tell. */
+    fun observeDrawer(onChange: () -> Unit): Subscription = drawerMotion.observe(onChange)
 
     /**
      * Whether the drawer is gliding in or out: then the home screen and the drawer are both

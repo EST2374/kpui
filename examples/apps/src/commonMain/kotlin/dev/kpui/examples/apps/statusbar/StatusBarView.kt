@@ -23,23 +23,49 @@ private const val BAR_GLYPHS = 4
 /** The widest the panel's content gets: a phone on its side, a tablet. */
 private const val PANEL_WIDTH = 560f
 
+/** How dark the shade behind white signs on the wallpaper is, at the screen's edge. */
+private const val SHADE = 0.32f
+
+/** How long the bar takes to let the wallpaper through. */
+private const val FADE_MILLIS = 180
+
 /** The space between the screen's edge and the bar's first and last sign. */
 private const val BAR_SIDE = 18f
 
 /**
  * kpui's status bar: the time and the notifications' icons at the left, the network and the
  * battery at the right, on the window colour. It is opaque because the phone's own bar is
- * still there below it. A finger that pulls down on it pulls the panel ([ShadePanelView]) after
+ * still there below it, but for the home screen, which hides that one: there the wallpaper
+ * shows through, and the signs take the colour that can be read on it. A finger that pulls down on it pulls the panel ([ShadePanelView]) after
  * it, over whatever window the platform shows that in.
  */
 class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpuiThemes()) : View() {
     private var downY = 0f
     private var pulling = false
 
-    override fun render(): Element = themed(themes) {
+    // On a wallpaper the signs follow it, not the phone's light or dark mode.
+    private val onLight = kpuiThemes(ThemeMode.Light)
+    private val onDark = kpuiThemes(ThemeMode.Dark)
+
+    // The colour it had when it was last opaque.
+    private var solid: Color? = null
+
+    override fun render(): Element = themed(model.backdrop.let { if (it == null) themes else if (it.light) onLight else onDark }) {
         id("status-bar")
         row(); w(100.percent); h(model.barHeight.px); flexNone()
-        bg(theme.palette.window); textColor(theme.palette.text)
+        // At once when the phone's own bar comes back below, and out of the same colour when
+        // that one has gone.
+        val clear = model.backdrop != null
+        if (!clear) solid = theme.palette.window
+        val window = solid ?: Color.Transparent
+        val shade = if (model.backdrop?.light == false) SHADE else 0f
+        animate(if (clear) 0f else 1f, if (clear) FADE_MILLIS else 0) { t ->
+            // White signs get a shade behind them that fades out downwards: a dark wallpaper can
+            // still have a bright sky.
+            if (t > 0f) bg(window.withAlpha(t)) else bg(linearGradient(90f, Color.Black.withAlpha(shade), Color.Black.withAlpha(0f)))
+        }
+        textColor(theme.palette.text)
+        if (model.backdrop?.light == false) textShadow(Color.Black.withAlpha(0.45f), 4.px, offsetY = 1.px)
         role(Role.Button); label("Status bar, ${model.status.time}")
         onAccessibilityAction(AccessibilityAction.Default) { model.openPanel() }
         onMouseDown { event -> downY = event.position.y; pulling = false }

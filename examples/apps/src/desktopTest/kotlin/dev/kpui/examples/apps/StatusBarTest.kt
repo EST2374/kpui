@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
+import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.BarNotification
 import dev.kpui.examples.apps.statusbar.BarStatus
 import dev.kpui.examples.apps.statusbar.Cutout
@@ -79,6 +80,38 @@ class StatusBarTest {
 
     private fun HeadlessWindow.settle() {
         renderFrame(); advance(400); renderPng()
+    }
+
+    @Test
+    fun overTheHomeScreenTheWallpaperShowsThroughAndTheSignsFollowIt() {
+        val (model, window) = open()
+        fun shot(name: String): java.awt.image.BufferedImage {
+            window.settle()
+            val file = File("build/statusbar/$name.png")
+            window.screenshot(file)
+            return javax.imageio.ImageIO.read(file)
+        }
+        // Between the clock and the cutout there is only the bar itself.
+        fun java.awt.image.BufferedImage.luminance(x: Int, y: Int): Int =
+            getRGB(x, y).let { ((it shr 16 and 0xFF) + (it shr 8 and 0xFF) + (it and 0xFF)) / 3 }
+        fun java.awt.image.BufferedImage.clock(): List<Int> =
+            (36 until 110).flatMap { x -> (0 until (model.barHeight * 2).toInt()).map { y -> luminance(x, y) } }
+        val behind = (0x7A + 0x8F + 0x86) / 3
+
+        assertTrue(shot("bar-app").luminance(300, 6) < 40)
+
+        model.backdrop = Backdrop(light = true)
+        val light = shot("bar-light-wallpaper")
+        assertEquals(behind, light.luminance(300, 6))
+        assertTrue(light.clock().min() < 60, "dark signs on a light wallpaper")
+        assertTrue(light.clock().max() <= behind + 2)
+
+        model.backdrop = Backdrop(light = false)
+        assertTrue(shot("bar-dark-wallpaper").clock().max() > 200, "white signs on a dark wallpaper")
+
+        model.backdrop = null
+        window.renderFrame()
+        assertTrue(shot("bar-app").luminance(300, 6) < 40)
     }
 
     @Test

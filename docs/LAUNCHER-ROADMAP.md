@@ -626,8 +626,15 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
 - **It steps aside** on the lock screen and in apps that hide the status bar. A window above
   the bar is told nothing about the latter, so the display is asked every 700 ms while the
   screen is on.
-- **What Android does not allow.** The bar is opaque, for the system's is still drawn below.
-  Wi-Fi, Bluetooth and mobile data are only switched on the system's own pages.
+- **On the home screen the wallpaper shows through.** The launcher hides the system's bar there
+  itself. The signs are dark or white after the strip of the wallpaper behind them; Android
+  shows an app that picture only with the access to all files, without it the tone of the
+  whole picture decides, and white signs lie on a soft shade. Android brings a hidden bar in
+  with every swipe from the edge, so from the finger on the bar to the end of the panel the
+  bar is opaque with the system's below it, as in apps.
+- **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
+  drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
+  data are only switched on the system's own pages.
 - **What it leaves out.** A notification with a layout of its own (a timer) stands under its
   app's name, without what it draws; buttons that ask for a typed answer are not shown.
 - **On the S24 (2026-12-21).** Pull, flick, buttons and the camera in full screen work with
@@ -635,9 +642,9 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
   0.03 s with it off, the 700 ms check included. The panel ends above the navigation buttons,
   and One UI's second posting of the playing music is left out.
 - **Open.** The cost over a whole day on battery; icons for media buttons, whose words are cut
-  off; answers typed into a notification; groups of notifications; a bar that is see-through
-  over the launcher, which could hide the system's there itself.
-- Tests: `StatusBarTest` (pull, flick, back, tiles, notifications, the switch).
+  off; answers typed into a notification; groups of notifications.
+- Tests: `StatusBarTest` (the wallpaper behind the bar, pull, flick, back, tiles, notifications,
+  the switch).
 
 ## How each item is checked
 

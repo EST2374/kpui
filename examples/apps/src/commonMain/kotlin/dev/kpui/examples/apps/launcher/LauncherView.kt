@@ -275,7 +275,7 @@ class LauncherView(
         val drawerShown = model.drawerOpen || model.drawerMoving || pull >= 0f
         // The drawer darkens the wallpaper, so it always has light text; the home screen
         // follows the wallpaper.
-        val darkInk = lightWallpaper && !model.drawerOpen
+        val darkInk = model.darkSigns
         if (systemWallpaper) {
             bg(Color.Transparent)
             // The wallpaper is behind the bars too: their icons follow it, as the text does.

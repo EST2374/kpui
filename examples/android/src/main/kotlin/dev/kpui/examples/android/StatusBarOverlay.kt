@@ -27,6 +27,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import android.telephony.SignalStrength
@@ -46,6 +47,7 @@ import dev.kpui.Image
 import dev.kpui.PlatformRequest
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.BarNotification
 import dev.kpui.examples.apps.statusbar.BarStatus
 import dev.kpui.examples.apps.statusbar.Cutout
@@ -88,6 +90,10 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
     private var immersive = false
     private var held = false
 
+    // The home screen in front, which hides the system's bar for this one to be see-through.
+    private var home: Backdrop? = null
+    private var homeChanged = 0L
+
     // Where the panel's window goes: all of the screen but the navigation buttons.
     private var panelX = 0
     private var panelWidth = WindowManager.LayoutParams.MATCH_PARENT
@@ -117,14 +123,19 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downY = event.y
+                    cover(true)
                     hold(true)
                 }
-                MotionEvent.ACTION_UP -> hold(false)
+                MotionEvent.ACTION_UP -> {
+                    hold(false)
+                    main.post(::uncover)
+                }
                 MotionEvent.ACTION_CANCEL -> {
                     hold(false)
                     // A flick can be faster than the focus. The finger is with the system's shade
                     // now: that goes, and the panel comes by itself.
                     if (event.y > downY + ViewConfiguration.get(context).scaledTouchSlop) main.post(::takeOver)
+                    main.post(::uncover)
                 }
             }
             return super.dispatchTouchEvent(event)
@@ -158,7 +169,10 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             if (closed || locked || Build.VERSION.SDK_INT < 30) return
             val hidden = quiet { !windows.maximumWindowMetrics.windowInsets.isVisible(WindowInsets.Type.statusBars()) } ?: false
             // The panel takes the focus, and with it the say about the bars, as the bar does under a finger.
-            if (panel == null && !held && hidden != immersive) {
+            // The home screen hides the system's bar for this one, and an app that comes in front
+            // of it takes a moment to bring it back.
+            val settled = home == null && SystemClock.uptimeMillis() - homeChanged > HOME_SETTLES_MILLIS
+            if (panel == null && !held && settled && hidden != immersive) {
                 immersive = hidden
                 stepAside()
             }
@@ -175,6 +189,8 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
     fun close() {
         if (closed) return
         closed = true
+        if (current === this) current = null
+        main.removeCallbacks(clear)
         main.removeCallbacks(watchImmersive)
         BadgeListener.onPosted = null
         model.hideNow()
@@ -187,6 +203,53 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
 
     fun openPanel() {
         if (!locked) model.openPanel()
+    }
+
+    private val clear = Runnable { if (!closed && !covering) model.backdrop = home }
+
+    /**
+     * Whether the bar is opaque over the home screen too, from the finger on it to the end of
+     * the panel. Android brings a hidden status bar in with every swipe from the edge, below this
+     * one; so the home screen shows it for as long, and hides it before this one clears again.
+     */
+    var covering = false
+        private set
+
+    private fun cover(on: Boolean) {
+        if (closed || covering == on || on && home == null) return
+        covering = on
+        main.removeCallbacks(clear)
+        if (on) model.backdrop = null else main.postDelayed(clear, SYSTEM_BAR_FADES_MILLIS)
+        onCurrent?.invoke()
+    }
+
+    /** The finger is gone: unless it left the panel open, the wallpaper shows again. */
+    private fun uncover() {
+        if (panel == null) cover(false)
+    }
+
+    /**
+     * The home screen is in front over [backdrop] with the system's bar hidden, so this one lets
+     * the wallpaper through; `null` when it is left.
+     */
+    fun homeInFront(backdrop: Backdrop?) {
+        if (closed || home == backdrop) return
+        val came = home == null
+        home = backdrop
+        homeChanged = SystemClock.uptimeMillis()
+        if (backdrop != null && immersive) {
+            immersive = false
+            stepAside()
+        }
+        when {
+            backdrop == null -> {
+                main.removeCallbacks(clear)
+                model.backdrop = null
+            }
+            // Not before the system's bar has faded away below.
+            came -> main.postDelayed(clear, SYSTEM_BAR_FADES_MILLIS)
+            model.backdrop != null -> clear.run()
+        }
     }
 
     /** The phone was turned, or its display or font size changed. */
@@ -299,6 +362,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         val old = panel
         panel = null
         if (old != null) quiet { windows.removeView(old) }
+        cover(shown)
         if (!shown || closed) return
         // A new one each time: at its top, and rolled up.
         val view = KpuiView(service).apply { isOverlay = true }
@@ -635,11 +699,22 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
     }
 
     companion object {
+        /** The bar that is on the screen, for the launcher, which runs in the same process. */
+        var current: StatusBarOverlay? = null
+            private set(value) {
+                field = value
+                onCurrent?.invoke()
+            }
+
+        /** Told on the main thread that the bar came or went, or whether it is [covering]. */
+        var onCurrent: (() -> Unit)? = null
+
         /** Puts the bar on the screen; `null` where the system refuses its window. */
         fun open(service: AccessibilityService): StatusBarOverlay? {
             val overlay = StatusBarOverlay(service)
             return try {
                 overlay.start()
+                current = overlay
                 overlay
             } catch (e: RuntimeException) {
                 // It runs in the launcher's process: the home screen must not end with it.
@@ -651,6 +726,8 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
 
         private const val TAG = "KpuiStatusBar"
         private const val IMMERSIVE_CHECK_MILLIS = 700L
+        private const val HOME_SETTLES_MILLIS = 1500L
+        private const val SYSTEM_BAR_FADES_MILLIS = 550L
         private const val GLYPH_SIDE = 18
         private const val PICTURE_SIDE = 40
 
@@ -688,4 +765,17 @@ private inline fun <T> quiet(read: () -> T?): T? = try {
     read()
 } catch (e: Exception) {
     null
+}
+
+/**
+ * Hides the system's status bar while the window of [view] has the say about it, or shows it.
+ * With [ownSwipes] a swipe from the edge does not open the system's shade there, nor bring its
+ * bar back for good: it is how kpui's panel is pulled.
+ */
+internal fun hideSystemBar(view: AndroidView, hidden: Boolean, ownSwipes: Boolean) {
+    if (Build.VERSION.SDK_INT < 30) return
+    val controller = view.windowInsetsController ?: return
+    controller.systemBarsBehavior =
+        if (ownSwipes) WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE else WindowInsetsController.BEHAVIOR_DEFAULT
+    if (hidden) controller.hide(WindowInsets.Type.statusBars()) else controller.show(WindowInsets.Type.statusBars())
 }

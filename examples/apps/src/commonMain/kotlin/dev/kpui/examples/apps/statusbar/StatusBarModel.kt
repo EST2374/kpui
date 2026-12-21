@@ -93,6 +93,9 @@ enum class QuickTile(val title: String) {
     Rotate("Auto-rotate"),
 }
 
+/** What the bar lies over where it is see-through; [light] asks for dark signs. */
+data class Backdrop(val light: Boolean)
+
 /** The one switch of the status bar, off until the user turns it on in the launcher's settings. */
 object StatusBarSwitch {
     /** The settings store the launcher and the overlay share. */
@@ -125,6 +128,12 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
 
     /** Whether the flashlight is on; `null` on a phone without one. */
     var torch: Boolean? by state(null)
+
+    /**
+     * The wallpaper the bar shows through to, on the home screen; `null` elsewhere, where the
+     * phone's own bar is still drawn below it and the bar covers it in the theme's colour.
+     */
+    var backdrop: Backdrop? by state(null)
 
     /** Where the cutout is, or `null`. */
     var cutout: Cutout? by state(null)
