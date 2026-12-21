@@ -530,7 +530,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         if (model.place != null) carded = model.place
         if (place == null) return
         // The card slides on a box of its own: an animated translation moves an element's
-        // children but not its own background (FEEDBACK.md, 197).
+        // children but not its own background (FEEDBACK.md, 186).
         div {
             absolute(); left(0.px); right(0.px); bottom(0.px); h(CARD_HEIGHT.px); col()
             animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }

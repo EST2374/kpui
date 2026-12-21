@@ -334,7 +334,7 @@ internal class DirectionsPanels(val model: MapsModel) {
             absolute(); left(0.px); right(0.px); bottom(0.px); h(full.px); col()
             // Under the finger at once; glides to where it was let go, and slides up when it
             // appears. On a box with nothing of its own to paint: an animated translation moves
-            // an element's children but not its own background (FEEDBACK.md, 197).
+            // an element's children but not its own background (FEEDBACK.md, 186).
             animate(offset, if (drag.dragging) 0 else SNAP, from = offset + 24f) { y -> translate(0.px, y.px) }
             animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
             div { sheet(full, rest) }
