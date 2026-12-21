@@ -57,6 +57,7 @@ fun main(args: Array<String>) {
     DesktopStorage.install("kpui-examples")
     // The apps' feedback buttons open their issue in the browser.
     dev.kpui.examples.apps.Feedback.platform = System.getProperty("os.name") + " " + System.getProperty("os.version") + ", Java " + System.getProperty("java.version")
+    System.getProperty("kpui.version")?.let { dev.kpui.examples.apps.Feedback.version = it }
     dev.kpui.examples.apps.Feedback.open = { address ->
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
     }
