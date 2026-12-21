@@ -45,12 +45,17 @@ interface PdfDocument {
     /** Whether [search] can find anything: the platform gives the text. */
     val searchable: Boolean
 
+    /** Page [page] as a picture, drawn at the size it is shown at. */
+    fun picture(page: Int): ImageRequest = tile(page, WHOLE_PAGE)
+
     /**
-     * Page [page] as a picture. It is drawn at the size it is shown at, times [detail]: 1 for
-     * the page as it stands on the screen, more for a page zoomed into, which is a picture of
-     * its own (a key of its own), shown over the first once it has come.
+     * The part [region] of page [page] as a picture of its own, drawn at the size it is shown
+     * at; [region] is in fractions of the page's width and height from its top left corner. A
+     * page zoomed into is a grid of these over its [picture], each as sharp as the zoom, of
+     * which only those in sight are drawn: one picture of the whole page that sharp would not
+     * fit in memory.
      */
-    fun picture(page: Int, detail: Int = 1): ImageRequest
+    fun tile(page: Int, region: Rect): ImageRequest
 
     /** Every place [text] stands at, in reading order; capitals do not matter. */
     suspend fun search(text: String): List<PdfMatch>
@@ -61,6 +66,9 @@ interface PdfDocument {
     /** Gives back what the platform holds for it. Its pictures can no longer be drawn then. */
     fun close() {}
 }
+
+/** The [PdfDocument.tile] that is the whole page. */
+val WHOLE_PAGE = Rect(0f, 0f, 1f, 1f)
 
 /** What opening a document came to. */
 sealed interface PdfOpening {
@@ -86,8 +94,8 @@ fun interface PdfPicker {
 
 /**
  * A made-up document for the desktop, the screenshots and the tests: a handbook of a dozen
- * upright pages and one lying on its side, each a few lines of text. [pictures] draws a page
- * (the desktop does with Skia, from [lines]); the tests leave the paper empty.
+ * upright pages and one lying on its side, each a few lines of text. [pictures] draws a part of
+ * a page (the desktop does with Skia, from [lines]); the tests leave the paper empty.
  *
  * Its text is set in cells [Line.advance] wide, whatever the letter, so that the place of a
  * word is known without a font: [search] and whoever draws the page agree on it.
@@ -96,7 +104,7 @@ class SamplePdf(
     override val name: String = "kpui handbook.pdf",
     val pageCount: Int = 12,
     override val searchable: Boolean = true,
-    private val pictures: (SamplePdf, Int, Int) -> ImageRequest = { document, page, detail -> NoPicture(document.id, page, detail) },
+    private val pictures: (SamplePdf, Int, Rect) -> ImageRequest = { document, page, region -> NoPicture(document.id, page, region) },
 ) : PdfDocument {
     /** A line of a page: [text] from [x], [y] (its top left corner) in letters [size] points high. */
     data class Line(val text: String, val x: Float, val y: Float, val size: Float) {
@@ -114,7 +122,7 @@ class SamplePdf(
     /** The searches asked for, for the tests. */
     val searched = ArrayList<String>()
 
-    override fun picture(page: Int, detail: Int): ImageRequest = pictures(this, page, detail)
+    override fun tile(page: Int, region: Rect): ImageRequest = pictures(this, page, region)
 
     /** The text of [page]: a heading, paragraphs, and the page's number at its foot. */
     fun lines(page: Int): List<Line> {
@@ -192,8 +200,8 @@ class SamplePdf(
     }
 
     /** A page without a picture: the reader shows its paper. */
-    private class NoPicture(id: String, page: Int, detail: Int) : ImageRequest() {
-        override val key: Any = Triple(id, page, detail)
+    private class NoPicture(id: String, page: Int, region: Rect) : ImageRequest() {
+        override val key: Any = Triple(id, page, region)
         override suspend fun load(width: Int, height: Int): Image? = null
     }
 

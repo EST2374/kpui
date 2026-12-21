@@ -1624,9 +1624,8 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   needs and a locked document says that it is locked. `runPdf` on the desktop; fourteen
   cases in `PdfTest`, five screenshots. Left: the check on the S24 (above all whether the
   places `PdfRenderer` finds are in the page's points from its top left, as the marks
-  assume), tiles at the zoom's resolution in place of one picture capped at ten million
-  pixels (so a page is sharp to about four times and soft beyond), and reading by scrolling
-  down a list of pages (FEEDBACK.md, apps 125).
+  assume) and reading by scrolling down a list of pages (FEEDBACK.md, apps 125); tiles at the
+  zoom's resolution, in place of one picture capped at ten million pixels, are below.
 - **Links** (2026-12-20, built, not yet checked on a phone). `PdfDocument.links` gives a page's
   links in its points: to a page of the document, or to an address. Android reads them from
   `PdfRenderer` from version 15 on (`getLinkContents`, `getGotoLinks`); below, a page has none
@@ -1636,6 +1635,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a file or an `intent:` is not followed). The sample handbook's first page lists its
   chapters as links and the project's site; `PdfTest` taps them, screenshot `pdf-link`.
   Left: links for screen readers and a hand cursor over them (FEEDBACK 152).
+- **Tiles at the zoom's resolution** (2026-12-21, built, not yet checked on a phone). A zoom
+  that settles lays a grid of tiles over the page's own picture, each about 256 logical
+  pixels at its zoom step, so a page is sharp up to the reader's zoom of six.
+  `PdfDocument.tile` gives a part of a page in fractions of it, drawn at the size it is shown
+  at (`PdfRenderer` with a matrix on Android, Skia on the desktop). Only the tiles in the
+  window are drawn and so loaded, and none while a zoom still glides towards its step: a
+  phone's page at a zoom of 3 is 35 tiles, of which fewer than half load. `PdfTest` double taps
+  a page and counts them, screenshot `pdf-zoom`. Left: the check on the S24, above all how fast
+  tiles come while panning at six times (FEEDBACK 157).
 
 ### W8 · Maps (maybe)
 
