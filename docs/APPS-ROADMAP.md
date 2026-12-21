@@ -250,11 +250,12 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     does is split by its maker, and the KDoc says so.
   - *Shadows.* First a soft blob under each object (`PaintScope.soft`), then the silhouette
     projected on the ground along the light, blurred.
-    *Done* except the blur: `softShadow`, and `mesh(m, t, castsShadow = true)`, whose outline
-    is laid on the ground along the sun and drawn opaque in a layer with the shadows' opacity
+    *Done:* `softShadow`, and `mesh(m, t, castsShadow = true)`, whose outline is laid on the
+    ground along the sun and drawn opaque in a layer with the shadows' opacity
     (`Lighting.shadows`, `CastShadows`), so overlaps are no darker; longer and fainter as the
-    sun sinks, gone below the horizon, faded by the fog. Their edges are sharp until a layer
-    can be blurred.
+    sun sinks, gone below the horizon, faded by the fog. Instead of a blur, `softness` gives
+    them rims that fade outwards, wider the higher the edge that casts them, built along the
+    outline the sun sees.
   - *Later, the GPU only.* A depth buffer for the 3D part (drawn into its own texture and laid
     into the frame) for large or intersecting meshes; the other renderers keep the sort.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
@@ -265,6 +266,13 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
     the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather
     stay as they are.
+    *Done* (`DayStage`): the house cut open like a doll's house (bed, table, desk with a
+    laptop, armchair, a cat), the person with jointed limbs who sleeps, stretches, sips, types,
+    reads and runs, the train past a town whose windows light up at night, and the park with
+    its lamp post; lit by the sun or the moon on its arc, a lamp in the room or the park at
+    night, fog in the colour of the far hills, and soft shadows that follow the hour. The
+    camera frames the house as wide as the 2D one was. The whole page paints in about 0.7 ms
+    on the laptop with it (`WeatherTest`). Not yet looked at on a phone.
 
 ## Shared groundwork
 
@@ -1621,7 +1629,7 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   this link?" with the address first, and only web and mail addresses are offered (a link to
   a file or an `intent:` is not followed). The sample handbook's first page lists its
   chapters as links and the project's site; `PdfTest` taps them, screenshot `pdf-link`.
-  Left: links for screen readers and a hand cursor over them (FEEDBACK 149).
+  Left: links for screen readers and a hand cursor over them (FEEDBACK 152).
 
 ### W8 · Maps (maybe)
 

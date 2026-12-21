@@ -5,6 +5,7 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -162,6 +163,15 @@ class Mesh {
     var triangleCount = 0
         private set
 
+    // Changes whenever the shape does, so that what is worked out from it (its edges) is kept
+    // until then.
+    private var edition = 0
+    private var edgesEdition = -1
+    private var edgeList = IntArray(0)
+    private var edgeTotal = 0
+    private var weldVertices = IntArray(0)
+    private var weldTotal = 0
+
     /**
      * Adds a vertex at ([x], [y], [z]) whose surface faces ([nx], [ny], [nz]), in [color], and
      * returns its index for [triangle]. Only the normal's direction counts; it is kept with a
@@ -175,7 +185,28 @@ class Mesh {
         val k = if (l > 0f) 1f / l else 0f
         normals[at] = nx * k; normals[at + 1] = ny * k; normals[at + 2] = nz * k
         colors[vertexCount] = color.argb
+        edition++
         return vertexCount++
+    }
+
+    /** [vertex] facing up, for a frame's own meshes: no normal to scale, no colour to box. */
+    internal fun upVertex(x: Float, y: Float, z: Float, argb: Int): Int {
+        if (vertexCount == colors.size) grow(vertexCount + 1, 0)
+        val at = vertexCount * 3
+        positions[at] = x; positions[at + 1] = y; positions[at + 2] = z
+        normals[at] = 0f; normals[at + 1] = 1f; normals[at + 2] = 0f
+        colors[vertexCount] = argb
+        edition++
+        return vertexCount++
+    }
+
+    /** [triangle] of vertices known to exist, for a frame's own meshes. */
+    internal fun knownTriangle(a: Int, b: Int, c: Int) {
+        if (triangleCount * 3 + 3 > indices.size) grow(0, triangleCount + 1)
+        val at = triangleCount * 3
+        indices[at] = a; indices[at + 1] = b; indices[at + 2] = c
+        triangleCount++
+        edition++
     }
 
     /** Adds a triangle of the vertices [a], [b] and [c], anticlockwise seen from its front. */
@@ -187,6 +218,7 @@ class Mesh {
         val at = triangleCount * 3
         indices[at] = a; indices[at + 1] = b; indices[at + 2] = c
         triangleCount++
+        edition++
     }
 
     /** Adds the vertices and triangles of [other], placed by [transform]. */
@@ -227,6 +259,7 @@ class Mesh {
         }
         vertexCount += other.vertexCount
         triangleCount += other.triangleCount
+        edition++
     }
 
     /** Gives every vertex [color]; returns the mesh. */
@@ -236,6 +269,69 @@ class Mesh {
     fun clear(): Mesh = apply {
         vertexCount = 0
         triangleCount = 0
+        edition++
+    }
+
+    /**
+     * The edges between the mesh's triangles, four numbers each: the two ends as places (see
+     * [weldCount]), in the order the first triangle goes round them, that triangle, and the
+     * other one or -1 at an open rim; [edgeCount] of them. Vertices at the same place are one
+     * end, though a sharp edge gives each face vertices of its own. Worked out when first
+     * asked for after the shape changed, which allocates.
+     */
+    internal fun edges(): IntArray {
+        if (edgesEdition != edition) findEdges()
+        return edgeList
+    }
+
+    /** How many entries [edges] has. */
+    internal val edgeCount: Int get() { edges(); return edgeTotal }
+
+    /** How many places [edges] knows, the vertices at one place counted once. */
+    internal val weldCount: Int get() { edges(); return weldTotal }
+
+    /** A vertex at place [weld] of [edges]. */
+    internal fun weldVertex(weld: Int): Int = weldVertices[weld]
+
+    private fun findEdges() {
+        // Places to a ten-thousandth, so that corners computed along different faces meet.
+        val places = HashMap<Triple<Int, Int, Int>, Int>()
+        val weldOf = IntArray(vertexCount)
+        weldVertices = IntArray(vertexCount)
+        weldTotal = 0
+        for (v in 0 until vertexCount) {
+            val key = Triple(
+                (positions[v * 3] * 1e4f).roundToInt(),
+                (positions[v * 3 + 1] * 1e4f).roundToInt(),
+                (positions[v * 3 + 2] * 1e4f).roundToInt(),
+            )
+            val weld = places.getOrPut(key) { weldVertices[weldTotal] = v; weldTotal++ }
+            weldOf[v] = weld
+        }
+        val byEnds = HashMap<Long, Int>()
+        val list = IntArray(4 * 3 * triangleCount)
+        var count = 0
+        for (t in 0 until triangleCount) {
+            for (corner in 0 until 3) {
+                val a = weldOf[indices[t * 3 + corner]]
+                val b = weldOf[indices[t * 3 + (corner + 1) % 3]]
+                if (a == b) continue
+                val key = (min(a, b).toLong() shl 32) or max(a, b).toLong()
+                val known = byEnds[key]
+                if (known == null) {
+                    byEnds[key] = count
+                    list[count * 4] = a; list[count * 4 + 1] = b
+                    list[count * 4 + 2] = t; list[count * 4 + 3] = -1
+                    count++
+                } else if (list[known * 4 + 3] == -1 && list[known * 4 + 2] != t) {
+                    // A third triangle on one edge is left out: such a mesh is not closed anyway.
+                    list[known * 4 + 3] = t
+                }
+            }
+        }
+        edgeList = list
+        edgeTotal = count
+        edgesEdition = edition
     }
 
     /** The position of vertex [index]. */
