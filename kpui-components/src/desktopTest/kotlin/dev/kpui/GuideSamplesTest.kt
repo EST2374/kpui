@@ -461,6 +461,19 @@ class TextFieldSample : View() {
     }
 }
 
+class SearchFieldSample : View() {
+    private var query by state("")
+    private var searched by state("")
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        searchField(query, placeholder = "Search apps", onSubmit = { searched = query }, style = { w(280.px) }) {
+            query = it
+        }
+        caption(if (searched.isEmpty()) "Enter searches" else "Searched for $searched")
+    }
+}
+
 class NotesSample : View() {
     private var notes by state("")
 
@@ -755,6 +768,19 @@ class GuideSamplesTest {
         window.clickText("45")
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
+        window.dispose()
+    }
+
+    @Test
+    fun theSearchFieldSampleSearchesOnEnter() {
+        val window = HeadlessWindow(400, 200) { SearchFieldSample() }
+        window.renderFrame()
+        window.clickText("Search apps")
+        window.renderFrame()
+        window.window.textInput("mail")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        assertTrue(window.shows("Searched for mail"))
         window.dispose()
     }
 

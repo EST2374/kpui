@@ -120,6 +120,22 @@
     <tr><td><code>selectabletext, selectabletext.handle, selectabletext.magnifier</code></td><td>selectable text and its touch selection</td></tr>
   </tbody>
 </table>
+<h2 id="search-field">Search field</h2>
+<p><code>searchField(query) { query = it }</code> is a text field to search with: rounded, with a magnifying glass at its start and, while something is typed, a button at its end that clears it (the focus stays in the field). Escape clears it too, and with nothing typed Escape goes on to what is around it, a search page that closes, say. <code>onSubmit</code> runs on Enter. <code>style</code> sets the width of the whole; <code>field</code> styles the text field inside.</p>
+<pre class="code"><code class="language-kotlin">class SearchFieldSample : View() {
+    private var query by state(&quot;&quot;)
+    private var searched by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        searchField(query, placeholder = &quot;Search apps&quot;, onSubmit = { searched = query }, style = { w(280.px) }) {
+            query = it
+        }
+        caption(if (searched.isEmpty()) &quot;Enter searches&quot; else &quot;Searched for $searched&quot;)
+    }
+}</code></pre>
+<p>Style selectors: <code>searchfield</code> on the whole, then those of the text field and <code>searchfield.input</code> on the field inside.</p>
+
 
 <h2 id="text-area">Text area</h2>
 <p><code>textArea(value, placeholder, minLines)</code> is a text field of several lines: Enter breaks the line. It is <code>minLines</code> tall and grows with its text; give it a height or a maximum height in <code>style</code> and it scrolls. Everything else works as in the text field, with the same style rules, then <code>textarea</code>.</p>
