@@ -1391,9 +1391,10 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   keyboard, Escape or back to end; on Android the bars hide and the screen stays on. The
   cards show text without its marks. Six cases more in `NotesTest`, four screenshots. Checked
   on the S24 (release build) with a real study note: formatting, tables, the slides, swipe and
-  back. Left: the title field of the editor shows the end of a long title instead of its
-  start; inline marks are drawn word by word (FEEDBACK.md, apps 84); inserting at the caret
-  (apps 51).
+  back. Left: inline marks are drawn word by word (FEEDBACK.md, apps 84); inserting at the
+  caret (apps 51). Done since (2026-12-21): the title field showed the end of a long title
+  instead of its start; it now breaks into lines as the text does, and Enter in it goes on to
+  the text below (`NotesTitleTest`, screenshot `notes-long-title`, FEEDBACK.md, apps 165).
 - Third part in (the maintainer's ideas of 2026-12-15, Notion's blocks as the model): the
   editor's **tables are grids**. `NoteText.blocks` cuts a table into a block of its own, so a
   table from the file shows as a grid of small fields (the header row over the rows, each cell

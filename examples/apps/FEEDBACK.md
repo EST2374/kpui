@@ -1300,6 +1300,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     screen. *Would help:* a `topBar(title, onBack)` among the components, the 60 px header of
     `docs/LOOK.md`; and a `Nav` saver that takes one table of screens and their words, so that
     `encode` and `decode` cannot disagree.
+165. **A one-line field shows the end of a long text until it is touched (W3 title).** An
+    open note's title was a `textInput`; with a title wider than the phone, the field showed its
+    end, cut at the left. The field's caret starts after the last character, and painting
+    scrolls the caret into view whether or not the field has the focus (`TextInput.paint`), so
+    an unfocused field shows the end; Android's `EditText` and a browser's `<input>` show the
+    start until the user goes in. No call sets the caret or the scroll from outside either.
+    Workaround: the title is a `textArea` that wraps, with `onEnter { it.window.focusNext() }`
+    so that Enter goes on to the text and the title stays one line; a long title is then read
+    whole, which suits a note. *Would help:* an unfocused one-line
+    field showing the start of its text, and the caret starting where a tap puts it.
 168. **`surface` cannot be see-through (W10).** The keyboard's room above the keys, where a
     key's preview pops up, must let the app below show, but `surface(themes)` fills the whole
     window with the window colour and pads it by the safe area, which the keyboard pads itself
