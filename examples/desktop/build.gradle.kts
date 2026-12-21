@@ -38,6 +38,8 @@ application {
         "--enable-native-access=ALL-UNNAMED",
         "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
         "--add-exports=java.desktop/$awtPeers=ALL-UNNAMED",
+        // For the apps' feedback reports, which name the version they came from.
+        "-Dkpui.version=${project.version}",
     )
 }
 

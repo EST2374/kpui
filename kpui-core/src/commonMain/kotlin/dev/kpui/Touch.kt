@@ -357,6 +357,12 @@ internal class TouchRecognizer(private val window: Window) {
             return
         }
         val dt = ((timeNanos - flingLast) / 1e9f).coerceIn(0f, 0.05f)
+        if (dt == 0f) {
+            // A second frame at the same time (a test drawing twice): nothing moved, which is
+            // no reason to stop.
+            window.scheduleFrame()
+            return
+        }
         flingLast = timeNanos
         val k = window.touchSettings.flingFriction
         val decay = exp(-k * dt)

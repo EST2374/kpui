@@ -1,0 +1,198 @@
+package dev.kpui.backend
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/** A request to the server: [path] starts with `/` and carries its query. */
+class HttpRequest(val method: String, val path: String, val body: String? = null, val token: String? = null)
+
+/** The server's answer. */
+class HttpResponse(val status: Int, val body: String)
+
+/**
+ * How the client reaches a server: [UrlTransport] over the network, a fake server in the tests.
+ * Both calls throw an [IOException] when the server cannot be reached.
+ */
+interface HttpTransport {
+    /** Sends [request] and waits for the whole answer. */
+    suspend fun send(request: HttpRequest): HttpResponse
+
+    /**
+     * Opens the Server-Sent Events stream at [path] and calls [onEvent] with each event's name
+     * and data until the stream ends (returns) or the coroutine is cancelled. An answer other
+     * than 200 throws a [ProblemException].
+     */
+    suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit)
+}
+
+/**
+ * HTTP through `java.net`, which the desktop and Android both have, to the server at [baseUrl]
+ * (`https://kpui.example.org`, or `http://localhost:8080` for one on this machine).
+ */
+class UrlTransport(baseUrl: String, private val timeoutMillis: Int = 20_000) : HttpTransport {
+    private val base = baseUrl.trimEnd('/')
+
+    override suspend fun send(request: HttpRequest): HttpResponse = withContext(Dispatchers.IO) {
+        val connection = open(request.path, request.token)
+        try {
+            connection.requestMethod = request.method
+            connection.connectTimeout = timeoutMillis
+            connection.readTimeout = timeoutMillis
+            if (request.body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(request.body.toByteArray()) }
+            }
+            val status = connection.responseCode
+            val stream = if (status >= 400) connection.errorStream else connection.inputStream
+            HttpResponse(status, stream?.use { it.readBytes().decodeToString() } ?: "")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    override suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit) = withContext(Dispatchers.IO) {
+        val connection = open(path, token)
+        try {
+            connection.connectTimeout = timeoutMillis
+            // The server writes a comment every 25 seconds: a minute of silence is a dead line.
+            connection.readTimeout = 60_000
+            connection.setRequestProperty("Accept", "text/event-stream")
+            val status = connection.responseCode
+            if (status != 200) throw problemOf(status, connection.errorStream?.use { it.readBytes().decodeToString() } ?: "")
+            connection.inputStream.bufferedReader().use { reader ->
+                var name = "message"
+                val data = StringBuilder()
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val line = reader.readLine() ?: break
+                    when {
+                        line.isEmpty() -> {
+                            if (data.isNotEmpty()) onEvent(name, data.toString())
+                            name = "message"
+                            data.clear()
+                        }
+                        line.startsWith(":") -> {}
+                        line.startsWith("event:") -> name = line.substringAfter(':').trim()
+                        line.startsWith("data:") -> {
+                            if (data.isNotEmpty()) data.append('\n')
+                            data.append(line.substringAfter(':').removePrefix(" "))
+                        }
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun open(path: String, token: String?): HttpURLConnection {
+        val connection = URL(base + path).openConnection() as HttpURLConnection
+        connection.setRequestProperty("Accept", "application/json, application/problem+json")
+        if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+        return connection
+    }
+}
+
+internal fun problemOf(status: Int, body: String): ProblemException {
+    val parsed = runCatching { Problem.of(Json.parseObject(body)) }.getOrNull()
+    return ProblemException(
+        if (parsed != null && parsed.code != "unknown") parsed.copy(status = status)
+        else Problem(status, "http.$status", body.take(200).ifBlank { "HTTP $status" }),
+    )
+}
+
+/**
+ * The contract's calls, one function each: the requests and answers as Kotlin values, an error
+ * of the server's as a [ProblemException], no network as an [IOException]. It keeps nothing:
+ * [Backend] holds the tokens and renews them.
+ */
+class BackendApi(private val transport: HttpTransport) {
+    private suspend fun call(method: String, path: String, body: Any? = null, token: String? = null): HttpResponse {
+        val response = transport.send(HttpRequest(method, path, body?.let(Json::write), token))
+        if (response.status >= 400) throw problemOf(response.status, response.body)
+        return response
+    }
+
+    private suspend fun obj(method: String, path: String, body: Any? = null, token: String? = null): Map<String, Any?> =
+        Json.parseObject(call(method, path, body, token).body)
+
+    /** `login`: signs this device in. */
+    suspend fun login(username: String, password: String, device: DeviceInfo): Session =
+        Session.of(obj("POST", "/api/v1/auth/login", mapOf("username" to username, "password" to password, "device" to device.json())))
+
+    /** `register`: makes an account with an invite token and signs this device in. */
+    suspend fun register(inviteToken: String, username: String, displayName: String, password: String, device: DeviceInfo): Session =
+        Session.of(
+            obj(
+                "POST", "/api/v1/auth/register",
+                mapOf(
+                    "invite_token" to inviteToken, "username" to username, "display_name" to displayName,
+                    "password" to password, "device" to device.json(),
+                ),
+            ),
+        )
+
+    /** `refreshSession`: new tokens for the refresh token, which this uses up. */
+    suspend fun refresh(refreshToken: String): Session =
+        Session.of(obj("POST", "/api/v1/auth/refresh", mapOf("refresh_token" to refreshToken)))
+
+    /** `logout`: ends this device's session. */
+    suspend fun logout(token: String) {
+        call("POST", "/api/v1/auth/logout", token = token)
+    }
+
+    /** `getAccount`. */
+    suspend fun account(token: String): Account = Account.of(obj("GET", "/api/v1/account", token = token))
+
+    /** `listDevices`, every page of it. */
+    suspend fun devices(token: String): List<Device> {
+        val all = ArrayList<Device>()
+        var cursor: String? = null
+        do {
+            val query = if (cursor == null) "" else "?cursor=" + enc(cursor)
+            val page = obj("GET", "/api/v1/devices$query", token = token)
+            page.list("items").forEach { item -> (item as? Map<*, *>)?.let { @Suppress("UNCHECKED_CAST") all.add(Device.of(it as Map<String, Any?>)) } }
+            cursor = page.str("next_cursor")
+        } while (cursor != null)
+        return all
+    }
+
+    /** `revokeDevice`: signs the device [id] out at once. */
+    suspend fun revokeDevice(token: String, id: String) {
+        call("DELETE", "/api/v1/devices/${enc(id)}", token = token)
+    }
+
+    /** `pullChanges`: the changes since [syncToken] (everything without one) in [collections]. */
+    suspend fun pull(token: String, syncToken: String?, collections: Collection<String>, limit: Int = 500): ChangeBatch {
+        val query = buildList {
+            if (syncToken != null) add("token=" + enc(syncToken))
+            if (collections.isNotEmpty()) add("collections=" + collections.joinToString(",") { enc(it) })
+            add("limit=$limit")
+        }.joinToString("&")
+        val m = obj("GET", "/api/v1/sync/changes?$query", token = token)
+        @Suppress("UNCHECKED_CAST")
+        val changes = m.list("changes").map { ServerEntity.of(it as Map<String, Any?>) }
+        return ChangeBatch(changes, m.need("token"), m["has_more"] == true, m["reset"] == true)
+    }
+
+    /** `pushChanges`: one result per mutation, in their order. */
+    suspend fun push(token: String, mutations: List<Mutation>): List<MutationResult> {
+        val m = obj("POST", "/api/v1/sync/push", mapOf("mutations" to mutations.map { it.json() }), token)
+        @Suppress("UNCHECKED_CAST")
+        return m.list("results").map { MutationResult.of(it as Map<String, Any?>) }
+    }
+
+    /** `streamEvents`: calls [onChanged] for every `changed` or `spaces` event until the stream ends. */
+    suspend fun events(token: String, onChanged: () -> Unit) {
+        transport.events("/api/v1/events", token) { name, _ -> if (name == "changed" || name == "spaces") onChanged() }
+    }
+
+    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+}

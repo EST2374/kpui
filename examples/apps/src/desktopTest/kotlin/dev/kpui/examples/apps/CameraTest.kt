@@ -455,19 +455,9 @@ class CameraTest {
         assertEquals(Facing.Front, model.facing)
     }
 
-    private fun swipe(window: HeadlessWindow, fromX: Float, fromY: Float, toX: Float, toY: Float) {
-        var time = 1_000_000L + window.window.nowNanos() / 1_000_000
-        window.window.touchDown(0, fromX, fromY, time)
-        for (step in 1..10) {
-            time += 16
-            window.window.touchMove(0, fromX + (toX - fromX) * step / 10, fromY + (toY - fromY) * step / 10, time)
-        }
-        // A pause before lifting: a swipe by its length, not by its speed.
-        time += 300
-        window.window.touchMove(0, toX, toY, time)
-        window.window.touchUp(0, toX, toY, time)
-        window.renderFrame()
-    }
+    // A pause before lifting: a swipe by its length, not by its speed.
+    private fun swipe(window: HeadlessWindow, fromX: Float, fromY: Float, toX: Float, toY: Float) =
+        window.drag(fromX, fromY, toX, toY, millis = 160, holdMillis = 300)
 
     @Test
     fun theExposureSliderFollowsTheFocusRing() {

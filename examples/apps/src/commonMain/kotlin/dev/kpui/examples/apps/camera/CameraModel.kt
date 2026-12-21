@@ -192,14 +192,14 @@ class CameraModel(
     var timer: SelfTimer by state(SelfTimer.entries.firstOrNull { it.name == settings[TIMER] } ?: SelfTimer.Off)
         private set
 
-    var grid: Boolean by state(settings.boolean(GRID) ?: false)
+    var grid: Boolean by saved(GRID, false, settings)
         private set
 
     /**
      * Whether a photo makes the shutter's sound: the owner's choice, kept. Where the law wants
      * the sound ([CameraHardware.soundRequired]) it sounds anyway.
      */
-    var sound: Boolean by state(settings.boolean(SOUND) ?: true)
+    var sound: Boolean by saved(SOUND, true, settings)
         private set
 
     /** Whether the next photo will sound: the setting, or the law. */
@@ -281,6 +281,11 @@ class CameraModel(
      */
     var scanning: Boolean by state(settings.boolean(SCAN) ?: true)
         private set
+
+    init {
+        // The settings app (W9) may switch it while the camera is open; the camera follows.
+        own(settings.observe(SCAN) { scan(it?.toBooleanStrictOrNull() ?: true) })
+    }
 
     /** The QR code in the preview now, for the chip over it; `null` once none was seen for a moment. */
     var code: ScannedCode? by state(null)
@@ -444,15 +449,22 @@ class CameraModel(
 
     /** Turns looking for QR codes off or on. */
     fun toggleScanning() {
-        scanning = !scanning
-        settings[SCAN] = scanning
-        if (!scanning) {
+        scan(!scanning)
+        say(if (scanning) "Scanning QR codes" else "QR codes are not scanned")
+    }
+
+    // Looks for QR codes or stops, kept for the next start: from the camera's button, or from the
+    // settings app, whose write comes back here and finds it done.
+    private fun scan(on: Boolean) {
+        if (scanning == on) return
+        scanning = on
+        settings[SCAN] = on
+        if (!on) {
             codeJob?.cancel()
             codeJob = null
             code = null
         }
-        if (status is CameraState.Ready) hardware.scanCodes(scanning)
-        say(if (scanning) "Scanning QR codes" else "QR codes are not scanned")
+        if (status is CameraState.Ready) hardware.scanCodes(on)
     }
 
     override fun captureFailed() {
@@ -599,14 +611,12 @@ class CameraModel(
             return
         }
         sound = !sound
-        settings[SOUND] = sound
         say(if (sound) "Shutter sound on" else "Shutter sound off")
     }
 
     /** Shows or hides the grid of thirds over the preview. */
     fun toggleGrid() {
         grid = !grid
-        settings[GRID] = grid
     }
 
     /** Sets the zoom to [ratio], kept within what the camera can. */

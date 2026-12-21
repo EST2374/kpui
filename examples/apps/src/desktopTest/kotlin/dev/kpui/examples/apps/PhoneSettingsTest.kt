@@ -12,12 +12,21 @@ import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.settings.AppRole
 import dev.kpui.examples.apps.settings.AppSwitch
+import dev.kpui.examples.apps.settings.BrightnessCurve
+import dev.kpui.examples.apps.settings.Control
+import dev.kpui.examples.apps.settings.Grant
+import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneState
+import dev.kpui.examples.apps.settings.Quiet
+import dev.kpui.examples.apps.settings.RingerMode
+import dev.kpui.examples.apps.settings.SECURE_SETTINGS_COMMAND
+import dev.kpui.examples.apps.settings.SettingsScreen
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
 import dev.kpui.examples.apps.settings.describe
+import dev.kpui.examples.apps.settings.facts
 import dev.kpui.examples.apps.settings.settingsThemes
 import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files
@@ -88,6 +97,15 @@ class PhoneSettingsTest {
 
     private fun HeadlessWindow.settle() {
         advance(0)
+        renderFrame()
+    }
+
+    // Whether a line starting with [start] shows: for texts that wrap.
+    private fun HeadlessWindow.showsStart(start: String): Boolean = find { it.text?.startsWith(start) == true }.isNotEmpty()
+
+    // Past the slide of a screen pushed or popped, so that only the new one shows.
+    private fun HeadlessWindow.slideDone() {
+        advance(1000)
         renderFrame()
     }
 
@@ -241,6 +259,49 @@ class PhoneSettingsTest {
     }
 
     @Test
+    fun openAppsTakeASwitchOverAtOnce() {
+        val stores = SettingsModel.memoryStores()
+        // The apps are open, as on a phone where they stay in the back, and show their values.
+        val calculator = CalculatorModel(stores("calculator"))
+        val camera = CameraModel(SampleCamera(), stores("camera"))
+        val root = Files.createTempDirectory("kpui-settings").toFile()
+        try {
+            val files = FilesModel(DiskFiles(root, io = Dispatchers.Unconfined), stores("files"))
+            val notes = NotesModel(MemoryNoteStore(), stores("notes"))
+            assertFalse(calculator.degrees)
+            assertTrue(camera.sound)
+            assertFalse(camera.grid)
+            assertTrue(camera.scanning)
+            assertFalse(files.showHidden)
+            assertFalse(notes.reading)
+
+            val (window, model) = open(stores = stores)
+            window.click("toggle-calculator-degrees")
+            window.click("toggle-camera-sound")
+            window.click("toggle-camera-grid")
+            window.click("toggle-camera-scan")
+            window.click("toggle-files-hidden")
+            window.click("toggle-notes-reading")
+            window.settle()
+            assertTrue(calculator.degrees, "no restart needed")
+            assertFalse(camera.sound)
+            assertTrue(camera.grid)
+            assertFalse(camera.scanning)
+            assertTrue(files.showHidden)
+            assertTrue(notes.reading)
+
+            // And the other way: the camera's own button shows here without coming back.
+            camera.toggleGrid()
+            window.settle()
+            assertFalse(model.isOn(switch("camera", "grid")))
+            camera.toggleScanning()
+            assertTrue(model.isOn(switch("camera", "scan")))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun switchesShowWhatTheAppsChoseMeanwhile() {
         val stores = SettingsModel.memoryStores()
         val (window, model) = open(stores = stores)
@@ -292,6 +353,219 @@ class PhoneSettingsTest {
         model.resume()
         window.settle()
         assertTrue(window.shows("Another app. Tap to use kpui Messages"))
+    }
+
+    @Test
+    fun aSettingWithAPageOpensItInKpuiAndItsKnobsChangeThePhone() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        window.click("setting-Volume")
+        window.slideDone()
+        assertEquals(SettingsScreen.Page(PhoneSetting.Volume), model.nav.top)
+        assertTrue(phone.opened.isEmpty(), "nothing opened in the system")
+        for (title in listOf("Ring", "Notifications", "Media", "Alarms", "Calls")) assertTrue(window.shows(title), title)
+        assertTrue(window.shows("35 %"), "the media volume")
+
+        // A slider moved: the screen follows at once, the phone right after.
+        model.change(Knob.MediaVolume, 70)
+        window.settle()
+        assertTrue(window.shows("70 %"))
+        assertEquals(70, phone.now.mediaVolume)
+
+        // The way out is there and says where it goes.
+        window.clickText("More in Android's settings")
+        assertEquals(listOf(PhoneSetting.Volume), phone.opened)
+        window.click("settings-back")
+        window.slideDone()
+        assertEquals(SettingsScreen.List, model.nav.top)
+        assertTrue(window.shows("Ring 60 %"))
+    }
+
+    @Test
+    fun choicesAreChangedHereAndTheListShowsThem() {
+        val phone = SamplePhoneSettings()
+        val (window, _) = open(phone)
+        window.click("setting-Sound")
+        window.slideDone()
+        window.click("choice-Ringer-0")
+        window.settle()
+        assertEquals(RingerMode.Sound, phone.now.ringer)
+        window.click("settings-back")
+        window.slideDone()
+        assertTrue(window.shows("Rings"))
+    }
+
+    @Test
+    fun aKnobThatNeedsAGrantSaysSoAndLeadsToIt() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        assertEquals(Control.After(Grant.WriteSettings), model.control(Knob.Brightness))
+        window.click("setting-Brightness")
+        window.slideDone()
+        assertTrue(window.shows("Change this here"))
+        assertTrue(window.shows("Needs modify system settings, once"))
+        // A switch that waits for the grant does nothing.
+        window.click("toggle-AdaptiveBrightness")
+        window.settle()
+        assertEquals(true, phone.now.adaptiveBrightness)
+
+        window.click("needs-WriteSettings")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.WriteSettings), model.nav.top)
+        window.clickText("Open Android's page")
+        assertEquals(listOf(Grant.WriteSettings), phone.unlocked)
+
+        // The user allowed it there and came back.
+        phone.granted.add(Grant.WriteSettings)
+        model.resume()
+        window.settle()
+        assertTrue(window.showsStart("Granted."), "the text wraps; its first line is enough")
+        window.click("unlock-back")
+        window.slideDone()
+        assertFalse(window.shows("Change this here"))
+        window.click("toggle-AdaptiveBrightness")
+        window.settle()
+        assertEquals(false, phone.now.adaptiveBrightness)
+        window.click("choice-ScreenTimeout-3")
+        window.settle()
+        assertEquals(120_000L, phone.now.screenTimeout)
+        assertTrue(phone.opened.isEmpty())
+    }
+
+    @Test
+    fun silentWantsDoNotDisturbAccessAndChangesNothingWithout() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        window.click("setting-Sound")
+        window.slideDone()
+        window.click("choice-Ringer-${RingerMode.Silent.ordinal}")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.DoNotDisturb), model.nav.top)
+        assertEquals(RingerMode.Vibrate, phone.now.ringer)
+        assertEquals(RingerMode.Vibrate, model.phone.ringer, "the screen went back to what the phone has")
+    }
+
+    @Test
+    fun doNotDisturbHasASwitchInItsRowOnceGranted() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, _) = open(phone)
+        window.click("row-toggle-DoNotDisturb")
+        window.settle()
+        assertEquals(Quiet.Priority, phone.now.quiet)
+        assertTrue(window.shows("Priority only"))
+        window.click("row-toggle-DoNotDisturb")
+        window.settle()
+        assertEquals(Quiet.Off, phone.now.quiet)
+    }
+
+    @Test
+    fun whatOnlyAComputerUnlocksShowsTheCommand() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        assertTrue(window.find { it.id?.key == "row-toggle-Location" }.isEmpty(), "no switch that cannot switch")
+        window.click("setting-Location")
+        window.slideDone()
+        window.click("needs-SecureSettings")
+        window.slideDone()
+        assertTrue(window.showsStart("adb shell pm grant"))
+        window.clickText("Copy the command")
+        assertEquals(SECURE_SETTINGS_COMMAND, window.window.clipboardText)
+        assertTrue(phone.unlocked.isEmpty(), "there is no page that gives it")
+
+        phone.granted.add(Grant.SecureSettings)
+        model.resume()
+        window.settle()
+        model.nav.pop()
+        window.slideDone()
+        window.click("toggle-LocationOn")
+        window.settle()
+        assertEquals(false, phone.now.location)
+        model.nav.pop()
+        window.slideDone()
+        window.click("row-toggle-Location")
+        window.settle()
+        assertEquals(true, phone.now.location)
+    }
+
+    @Test
+    fun bluetoothTurnsOnHereAndOffInTheSystemsPage() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        window.click("row-toggle-Bluetooth")
+        window.settle()
+        assertEquals(true, phone.now.bluetooth)
+        window.click("row-toggle-Bluetooth")
+        window.settle()
+        assertEquals(listOf(PhoneSetting.Bluetooth), phone.opened)
+        assertEquals(true, model.phone.bluetooth, "the switch does not claim what did not happen")
+    }
+
+    @Test
+    fun aPhoneThatLetsNothingBeChangedKeepsTheSystemsPages() {
+        val phone = SamplePhoneSettings(knobs = emptySet())
+        val (window, model) = open(phone)
+        assertEquals(Control.Elsewhere, model.control(Knob.RingVolume))
+        window.click("setting-Volume")
+        window.settle()
+        assertEquals(listOf(PhoneSetting.Volume), phone.opened)
+        // Facts alone still make a page.
+        window.click("setting-Battery")
+        window.slideDone()
+        assertEquals(SettingsScreen.Page(PhoneSetting.Battery), model.nav.top)
+    }
+
+    @Test
+    fun pagesShowWhatCanOnlyBeRead() {
+        val (window, _) = open()
+        window.click("setting-Battery")
+        window.slideDone()
+        assertTrue(window.shows("31.5 °C"))
+        assertTrue(window.shows("4.21 V"))
+        assertTrue(window.shows("212"))
+        assertTrue(window.shows("Good"))
+        window.click("settings-back")
+        window.slideDone()
+        window.click("setting-About")
+        window.slideDone()
+        assertTrue(window.shows("One UI 8.0"))
+        assertTrue(window.shows("2026-11-01"))
+        assertEquals(listOf("Free" to "1.2 GB", "Used" to "800 MB", "In all" to "2 GB"),
+            PhoneState(storageFree = 1_200_000_000, storageTotal = 2_000_000_000).facts(PhoneSetting.Storage))
+    }
+
+    @Test
+    fun changesMadeElsewhereArriveWhileTheAppIsShown() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        assertTrue(phone.watched)
+        // The volume keys, held: one read once they rest.
+        phone.changeElsewhere(phone.now.copy(volume = 30))
+        phone.changeElsewhere(phone.now.copy(volume = 20))
+        window.advance(SettingsModel.REFRESH_DELAY_MILLIS + 10)
+        window.renderFrame()
+        assertTrue(window.shows("Ring 20 %"))
+        model.pause()
+        assertFalse(phone.watched)
+        model.resume()
+        assertTrue(phone.watched)
+    }
+
+    @Test
+    fun theBrightnessCurveIsTheSystemSlidersOne() {
+        assertEquals(0, BrightnessCurve.toSlider(1))
+        assertEquals(100, BrightnessCurve.toSlider(255))
+        assertEquals(1, BrightnessCurve.toSetting(0))
+        assertEquals(255, BrightnessCurve.toSetting(100))
+        // Half way along the slider is far less than half the light.
+        assertTrue(BrightnessCurve.toSetting(50) < 40)
+        var last = 0
+        for (slider in 0..100) {
+            val setting = BrightnessCurve.toSetting(slider)
+            assertTrue(setting >= last, "never darker further along")
+            last = setting
+            // At the dark end several places share one setting, the smallest step there is.
+            if (slider >= 20) assertTrue(kotlin.math.abs(BrightnessCurve.toSlider(setting) - slider) <= 1, "there and back at $slider")
+        }
     }
 
     private fun switch(store: String, key: String): AppSwitch = AppSwitch.all.first { it.store == store && it.key == key }

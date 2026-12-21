@@ -25,6 +25,21 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   `jsGlRead` for read-backs). A canvas has one kind of context for good: never ask one for
   `webgl2` to probe. A context can be lost at any time; what a renderer keeps on the GPU must
   be rebuildable from the atlas and the image store.
+- The hidden textarea holds the focused field's text (`TextMirror.kt`; the mirror is plain
+  Kotlin against `MirrorField`, so `TextMirrorTest` runs it without a page). Never write to
+  the textarea outside `TextMirror.sync`, and never while the browser composes: a write
+  restarts the input method. What a keyboard did is the difference between the old and the new
+  text, not what the event says; a test that plays a keyboard must change the textarea first
+  and dispatch the event after, as browsers do (`type`, `compose`, `commit` in
+  `BrowserWindowTest`). Chrome on Android makes "no suggestions" of `autocomplete="off"`, so
+  only a password's textarea carries it. After a change here, drive the built page through
+  Chromium's input method with the DevTools protocol (`Input.imeSetComposition`,
+  `Input.insertText`), and count the writes to the textarea: typing and composing make none.
+- A character no registered face has comes from the browser's fonts (`BrowserFonts.kt`): font
+  ids from `BrowserFonts.FIRST` on have no `WebFonts.Face`, so whatever takes a `FontId` in this
+  module asks `fonts.isBrowser(font)` before `fonts.face(font)`. Tests that hold pictures
+  against the JVM's screenshots stay exact only while the machine's fonts have every character;
+  `WebFonts.browserFallback = false` shows the page's own boxes instead.
 - `-Pkpui.webBrowser=firefox` runs the tests in the Firefox that `FIREFOX_BIN` names (Nightly
   has WebGPU on Linux); CI runs Chrome only, so check Firefox by hand after a change to the host
   or the renderer. Firefox throws where Chrome forgives (`setPointerCapture` for a pointer that

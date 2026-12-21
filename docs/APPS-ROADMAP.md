@@ -258,6 +258,12 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     outline the sun sees.
   - *Later, the GPU only.* A depth buffer for the 3D part (drawn into its own texture and laid
     into the frame) for large or intersecting meshes; the other renderers keep the sort.
+    *Done* for WebGPU (on the JVM, natively and in the browser) and the CPU reference: the
+    triangles of `scene3d` carry depths, and each such operation is drawn in a pass of its
+    own with a depth buffer onto the target itself, so no texture is laid in. Layers are bands
+    of depth and keep their order. WebGL 2, Skia and Android keep the sort. The scene still
+    sorts, for them; leaving the sort out where the renderer has depths would be the next
+    saving for very large meshes.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
@@ -1691,9 +1697,21 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   drawn there that asks nobody, which the tests and the screenshots use too (`SampleMapServer`
   answers as a tile server and as Nominatim would). Twenty-five cases in `MapsTest`, seven
   screenshots. Left: the check on the S24 and one look at the real servers (which the cloud
-  cannot reach), tiles at the screen's density (a phone shows 256 pixels on 256 dp, readable
-  but soft; vector tiles would be the real answer), a dark map, turning the map, and what
-  the item itself leaves for later.
+  cannot reach), sharper tiles from OpenStreetMap's own server (vector tiles would be the
+  real answer), turning the map, and what the item itself leaves for later.
+- **A dark map, and tiles at the screen's density where a server has them.** In the dark
+  theme the tiles go dark without a server of dark tiles: `DarkMap` inverts each colour and
+  turns its hue back, so water stays blue, parks green, land a dark grey and names light, and
+  the platform draws each tile once through that colour matrix as it is decoded
+  (`MapsPlatform.darkTiles`: Skia's colour filter on the desktop, `ColorMatrixColorFilter`
+  on Android). A dark tile is a picture of its own beside the light one, so switching the
+  theme asks the server for nothing. A platform without a filter gets its light tiles dimmed
+  under a dark layer; the ground and the credit's plate follow the dark map. A tile template
+  with `{r}` names a server that has tiles of twice the pixels (`@2x`): on a screen of one
+  and a half pixels a point and more those are fetched instead, still one picture a tile.
+  OpenStreetMap's own server has one size, and fetching the next level's four tiles in its
+  place would ask it four times as much as the map shows, which its policy asks apps not to
+  do; there the tiles stay as they are, drawn larger. Four cases in `MapsTest`.
 
 ### W9 · Settings (maybe)
 
@@ -1717,15 +1735,24 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   with `AndroidPhoneSettings`: public API only, `ACCESS_WIFI_STATE` and
   `ACCESS_NETWORK_STATE` as the two new permissions (neither asks), a `Settings.Panel` over
   the app where Android 10 has one (Wi-Fi, internet, NFC, volume) and the page otherwise.
-  `runSettings` on the desktop with a made-up phone; ten cases in `PhoneSettingsTest`, four
+  `runSettings` on the desktop with a made-up phone; eleven cases in `PhoneSettingsTest`, four
   screenshots. Left: the check on the S24 (which pages One UI answers, above all Do not
   disturb and Dark mode, whose actions have no public name), brightness and volume as
-  numbers one can trust (Android gives the brightness in a unit of its own), and an open app
-  taking over a switch changed here without a restart (FEEDBACK.md, apps 122).
+  numbers one can trust (Android gives the brightness in a unit of its own).
+- **Switches take effect at once.** An open app takes over a switch changed here without a
+  restart: the apps' switches are `saved` properties, which follow their store since
+  `SettingsStore.observe` (FEEDBACK.md, apps 122), and the camera's QR scanning observes its key
+  to start or stop the hardware. The other way too: the camera's own buttons show here while
+  both are open. `openAppsTakeASwitchOverAtOnce` in `PhoneSettingsTest`.
 - **Changing settings in kpui instead of Samsung's app** (the maintainer's wish of
   2026-12-20): [SETTINGS-ROADMAP.md](SETTINGS-ROADMAP.md) sorts each page that jumps today by
   what kpui needs to change it itself (public API, an access granted once, an unlock from a
   computer, system apps only) and plans the steps SE0 to SE6.
+- **Pages of kpui's own** (2026-12-21, SE1 to SE4 of that roadmap): volume, sound, Bluetooth,
+  location, Do not disturb, brightness, battery, storage, language, date and time and about
+  phone open a page in kpui that changes what Android lets an app change, after the grant it
+  needs ("Modify system settings", Do not disturb access, or `WRITE_SECURE_SETTINGS` from a
+  computer); the rest keep opening the system's page, which an arrow on the row announces.
 
 ### W10 · Keyboard
 
@@ -1826,8 +1853,14 @@ database clients)". The editor is track E; these are the other two, small, to sh
     million lines from a file: 280 MB of heap before (77 MB of them the made-up text the
     bench holds), now 18 MB; kept in memory as logcat's, about 100 MB. Looking for words in
     blocks also made the filter faster: on the same busy machine the list was right 142 ms
-    after the last letter (307 before) and 15 ms after a level (88). Open: a jump of 20 000
-    lines reads the lines it shows one at a time (p95 9.7 ms from a file against 5.1 before).
+    after the last letter (307 before) and 15 ms after a level (88). A jump of 20 000
+    lines read the lines it shows one at a time; now (2026-12-21) it reads them in one go,
+    with a few lines above them, 16 KB from the file, which brought the reading and taking
+    apart of a screen of 45 rows from about 80 to 60 µs of the thread's time. The rest of such
+    a frame, about 3 ms of the thread's time with 200 000 lines, is laying out and painting the
+    45 rows that are new, which a log in memory costs alike. So the gap of 9.7 ms against 5.1 at
+    the 95th percentile did not come from reading the file, which takes under a tenth of a
+    millisecond; the machine was busy for those runs.
   - **Keys in the grid** (2026-12-20). The arrow keys move the cell looked at, Home and End
     along its row (with Ctrl to the first and last cell), Page Up and Page Down by the rows in
     view less one, all by the rows as the grid shows them, sorted or not; the grid scrolls

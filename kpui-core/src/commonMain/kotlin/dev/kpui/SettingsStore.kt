@@ -1,5 +1,7 @@
 package dev.kpui
 
+import kotlin.concurrent.Volatile
+
 /**
  * A few named values an app keeps between runs: a choice in its settings, the columns of a
  * grid, the page it was on, a short history. Values are strings, read and written by key, with
@@ -11,7 +13,9 @@ package dev.kpui
  * Kpui.settings["columns"] = 4
  * ```
  *
- * In an entity, [Entity.saved] keeps a `state` property in the settings without any of this.
+ * In an entity, [Entity.saved] keeps a `state` property in the settings without any of this,
+ * and follows what another screen writes there. Anything else that shows a value can follow it
+ * with [observe].
  *
  * The values are read once, on first use, and every change is written at once (in the
  * background where the platform can): settings change by a tap or a key, not in every frame.
@@ -28,6 +32,10 @@ class SettingsStore(val name: String, private val host: SettingsHost) {
     private val lock = ThreadLock()
     private var values: HashMap<String, String>? = null
 
+    // Who follows which key. Replaced under the lock, never changed in place, so that a change
+    // runs the list it found while another thread adds to it.
+    @Volatile private var observers: Map<String, List<(String?) -> Unit>> = emptyMap()
+
     private inline fun <T> withValues(block: (HashMap<String, String>) -> T): T = lock.locked {
         @OptIn(ExperimentalKpuiApi::class)
         val loaded = values ?: HashMap(host.read(name)).also { values = it }
@@ -41,10 +49,37 @@ class SettingsStore(val name: String, private val host: SettingsHost) {
     operator fun set(key: String, value: String?) {
         // Written while the lock is held, so two threads' writes reach the host in the order
         // the values were set. Hosts write fast (Android's apply goes on in the background).
-        withValues {
+        val changed = withValues {
             val old = if (value == null) it.remove(key) else it.put(key, value)
             @OptIn(ExperimentalKpuiApi::class)
             if (old != value) host.write(name, key, value)
+            old != value
+        }
+        // Outside the lock: an observer may read the store, or write it.
+        if (changed) observers[key]?.forEach { it(value) }
+    }
+
+    /**
+     * Runs [onChange] with the new value (`null` once it is removed) whenever the value under
+     * [key] changes through this store, so that a screen keeps up with a setting another one
+     * changed. It runs on the thread that made the change, once the value is written; writing
+     * the value that is already there runs nothing. [Kpui.settings], and `Kpui.settings(name)` for
+     * each name, are one store for the whole app, so every screen that uses them hears the others.
+     *
+     * Cancel the [Subscription] to stop; [Entity.own] ends it with the entity. An entity's
+     * [Entity.saved] properties follow their key this way by themselves.
+     *
+     * ```
+     * Kpui.settings.observe("units") { units -> model.units = units ?: "metric" }
+     * ```
+     */
+    fun observe(key: String, onChange: (String?) -> Unit): Subscription {
+        lock.locked { observers = observers + (key to (observers[key].orEmpty() + onChange)) }
+        return Subscription {
+            lock.locked {
+                val rest = withoutFirst(observers[key].orEmpty(), onChange)
+                observers = if (rest.isEmpty()) observers - key else observers + (key to rest)
+            }
         }
     }
 

@@ -218,19 +218,30 @@ class Scene {
     /**
      * [count] triangles with their corners at ([x], [y]) plus the points in [xy] (six floats a
      * triangle: x and y of each corner) and a colour per corner in [colors] (three ARGB ints a
-     * triangle), blended across each triangle. They are drawn in order, without anti-aliasing
-     * and without a depth test, so that the triangles of a mesh meet without seams; whatever
-     * should be hidden must come first. [PaintScope.scene3d] writes these.
+     * triangle), blended across each triangle. They are drawn in order, without anti-aliasing,
+     * so that the triangles of a mesh meet without seams; whatever should be hidden must come
+     * first. [PaintScope.scene3d] writes these.
+     *
+     * [depths], if given, holds a depth for each corner (three floats a triangle), from 0 for
+     * the nearest to 1 for the furthest, blended across each triangle on the screen as its
+     * colours are. A renderer with a depth buffer (the GPU renderer) then shows, of the
+     * triangles of this operation that cover a pixel, the nearest there, the later one where
+     * two are as near; triangles that cut through each other meet where they cross. The others
+     * draw them in order, as without [depths]. Other operations are never hidden by these.
      *
      * The scene keeps the arrays, not copies: they must hold the same values until the scene
      * has been drawn and replaced, also for as long as a cached view keeps its picture, which
-     * is until its elements paint again. Whoever writes them keeps one pair per place it draws
+     * is until its elements paint again. Whoever writes them keeps one set per place it draws
      * and only refills it when that place paints again.
      */
-    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) = triangles(xy, colors, count, x, y, null)
+
+    /** [triangles] with a depth for each corner in [depths], or none; see there. */
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) {
         require(count >= 0 && xy.size >= count * 6 && colors.size >= count * 3) {
             "$count triangles need ${count * 6} coordinates and ${count * 3} colours"
         }
+        require(depths == null || depths.size >= count * 3) { "$count triangles need ${count * 3} depths" }
         var left = Float.POSITIVE_INFINITY
         var top = Float.POSITIVE_INFINITY
         var right = Float.NEGATIVE_INFINITY
@@ -247,7 +258,7 @@ class Scene {
             i += 2
         }
         if (count == 0) { left = 0f; top = 0f; right = 0f; bottom = 0f }
-        trianglesWithin(xy, colors, count, x, y, left, top, right, bottom)
+        trianglesWithin(xy, colors, count, x, y, left, top, right, bottom, depths)
     }
 
     /**
@@ -265,6 +276,7 @@ class Scene {
         top: Float,
         right: Float,
         bottom: Float,
+        depths: FloatArray? = null,
     ) {
         val at = begin(TRIANGLES)
         val f = floats
@@ -277,6 +289,7 @@ class Scene {
         ints[intCount++] = count
         objects[objectCount++] = xy
         objects[objectCount++] = colors
+        objects[objectCount++] = depths
     }
 
     /** Restricts drawing to [bounds] until the matching [popClip]. */
@@ -350,7 +363,7 @@ class Scene {
             is DrawOp.PushLayer -> pushLayer(op.opacity, op.scale, op.originX, op.originY)
             DrawOp.PopLayer -> popLayer()
             is DrawOp.PlatformView -> platformView(op.key, op.bounds)
-            is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y)
+            is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y, op.depths)
         }
     }
 
@@ -441,6 +454,7 @@ class Scene {
                 PLATFORM_VIEW -> visitor.platformView(objects[obj]!!, f[at], f[at + 1], f[at + 2], f[at + 3])
                 TRIANGLES -> visitor.triangles(
                     objects[obj] as FloatArray, objects[obj + 1] as IntArray, ints[int], f[at], f[at + 1],
+                    objects[obj + 2] as FloatArray?,
                 )
             }
             at += FLOATS[kind]
@@ -539,8 +553,13 @@ class Scene {
                 override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
                     result.add(DrawOp.PlatformView(key, Rect(x, y, width, height)))
                 }
-                override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
-                    result.add(DrawOp.Triangles(xy.copyOf(count * 6), colors.copyOf(count * 3), count, x, y))
+                override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) =
+                    triangles(xy, colors, count, x, y, null)
+
+                override fun triangles(
+                    xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?,
+                ) {
+                    result.add(DrawOp.Triangles(xy.copyOf(count * 6), colors.copyOf(count * 3), count, x, y, depths?.copyOf(count * 3)))
                 }
             })
             return result
@@ -881,7 +900,7 @@ class Scene {
         /** How many floats, ints and objects an operation of each kind takes. */
         val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 4, 0, 4, 4, 7, 6)
         val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 2)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3)
 
         private const val ON_PIXEL = 0.001f
 
@@ -983,6 +1002,15 @@ interface SceneVisitor {
      * scene: read them during the call, never change or keep them.
      */
     fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float)
+
+    /**
+     * [triangles] with a depth for each corner (`depths[3t + k]`, 0 nearest, 1 furthest), or
+     * none. A renderer with a depth buffer overrides this and shows of the operation's
+     * triangles the nearest at each pixel; the others draw them in order, as [triangles] does,
+     * which is what this does unless overridden.
+     */
+    fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) =
+        triangles(xy, colors, count, x, y)
 }
 
 /**
@@ -1051,9 +1079,20 @@ sealed interface DrawOp {
 
     /**
      * [count] triangles with their corners at ([x], [y]) plus [xy] and a colour per corner in
-     * [colors] ([Scene.triangles]). [Scene.ops] gives copies of the scene's arrays.
+     * [colors] ([Scene.triangles]), and a depth per corner in [depths] or none. [Scene.ops]
+     * gives copies of the scene's arrays.
      */
-    class Triangles(val xy: FloatArray, val colors: IntArray, val count: Int, val x: Float, val y: Float) : DrawOp
+    class Triangles(
+        val xy: FloatArray,
+        val colors: IntArray,
+        val count: Int,
+        val x: Float,
+        val y: Float,
+        val depths: FloatArray?,
+    ) : DrawOp {
+        /** Triangles without depths. */
+        constructor(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) : this(xy, colors, count, x, y, null)
+    }
 }
 
 /** Replays a [Scene] onto a platform canvas. */

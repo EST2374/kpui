@@ -1,0 +1,190 @@
+package dev.kpui.backend
+
+import dev.kpui.*
+import kotlinx.coroutines.CancellationException
+
+/**
+ * The screen of an app's account on kpui-backend, for any app that syncs: signed out, the form
+ * to sign in (the server, a name and a password); signed in, who is signed in, how syncing
+ * stands, and the account's devices, each of which can be signed out from here (a lost phone).
+ * [onBack] adds the back arrow of the app's other screens; [title] names the screen there.
+ */
+class AccountView(
+    private val backend: Backend,
+    private val sync: Sync? = null,
+    private val title: String = "Account",
+    private val onBack: (() -> Unit)? = null,
+    private val now: () -> Long = System::currentTimeMillis,
+) : View() {
+    private var server by state(backend.server)
+    private var username by state("")
+    private var password by state("")
+
+    // The device to sign out, while the question about it shows.
+    private var revoking: Device? by state(null)
+    private var revokeError: String? by state(null)
+
+    init {
+        if (backend.signedIn) launch { backend.loadDevices() }
+        backend.onAccountChange { signedIn -> if (signedIn) launch { backend.loadDevices() } }
+    }
+
+    override fun render(): Element = div {
+        col(); flex1(); minH(0.px)
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
+            val back = onBack
+            if (back != null) {
+                div {
+                    id("account-back"); role(Role.Button); label("Back")
+                    w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                    active { bg(palette.surfacePressed) }
+                    onClick { back() }
+                    icon(BACK) { size(22.px); stroke(2f) }
+                }
+            } else {
+                div { w(8.px); flexNone() }
+            }
+            text(title) { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+        }
+        div {
+            id("account"); col(); flex1(); minH(0.px); overflowYScroll(); gap(20.px); px(24.px); pt(8.px); pb(24.px)
+            backend.signedOutBecause?.let { why ->
+                div {
+                    id("signed-out-note"); row(); itemsCenter(); gap(10.px); p(14.px); rounded(12.px); bg(palette.danger.withAlpha(0.10f))
+                    text(why) { flex1(); size(14.px) }
+                    button("OK", ButtonVariant.Ghost) { id("signed-out-ok"); onClick { backend.dismissSignedOut() } }
+                }
+            }
+            val account = backend.account
+            if (account == null) signInForm() else signedIn(account)
+        }
+    }
+
+    private fun Div.signInForm() {
+        val palette = theme.palette
+        text(
+            "Sign in to your own kpui server to keep this app's data in step on all your devices. " +
+                "Without an account everything stays on this device, as before.",
+        ) { size(14.px); color(palette.textMuted) }
+        div {
+            col(); gap(10.px)
+            field("Server", server, "https://kpui.example.org", "account-server") { server = it }
+            field("Name", username, "Your name on the server", "account-name") { username = it }
+            text("Password") { size(13.px); color(palette.textMuted) }
+            textField(password, placeholder = "Password", enabled = !backend.signingIn, style = {
+                id("account-password"); password(); minW(0.px)
+                onSubmit { signIn() }
+            }) { password = it }
+        }
+        backend.signInError?.let { text(it) { size(13.px); color(palette.danger) } }
+        button(if (backend.signingIn) "Signing in…" else "Sign in", ButtonVariant.Primary, enabled = !backend.signingIn && canSignIn()) {
+            id("sign-in"); selfStart(); onClick { signIn() }
+        }
+        text("A new account needs an invite from the server's admin.") { size(13.px); color(palette.textMuted) }
+    }
+
+    private fun Div.field(name: String, value: String, hint: String, key: String, onChange: (String) -> Unit) {
+        text(name) { size(13.px); color(theme.palette.textMuted) }
+        textField(value, placeholder = hint, enabled = !backend.signingIn, style = { id(key); minW(0.px) }, onChange = onChange)
+    }
+
+    private fun canSignIn() = server.isNotBlank() && username.isNotBlank() && password.isNotEmpty()
+
+    private fun signIn() {
+        if (!canSignIn() || backend.signingIn) return
+        launch {
+            if (backend.signIn(server, username, password)) {
+                password = ""
+                server = backend.server
+            }
+        }
+    }
+
+    private fun Div.signedIn(account: Account) {
+        val palette = theme.palette
+        div {
+            id("account-who"); col(); gap(4.px); p(14.px); rounded(12.px); bg(palette.surface)
+            text(account.displayName) { size(16.px); weight(FontWeight.SemiBold) }
+            text("${account.username} on ${backend.server.removePrefix("https://")}") { size(13.px); color(palette.textMuted) }
+            sync?.let { text(describe(it.status)) { size(13.px); color(palette.textMuted) } }
+        }
+        div {
+            row(); gap(10.px); wrap()
+            if (sync != null) button("Sync now", ButtonVariant.Default) { id("sync-now"); onClick { launch { sync.syncNow() } } }
+            button("Sign out", ButtonVariant.Default) { id("sign-out"); onClick { launch { backend.signOut() } } }
+        }
+        div {
+            col(); gap(8.px)
+            text("Devices") { size(16.px); weight(FontWeight.SemiBold) }
+            text("Signing a device out ends its access at once. Its data stays on it, but no longer syncs.") {
+                size(13.px); color(palette.textMuted)
+            }
+            for (device in backend.devices.sortedWith(compareByDescending<Device> { it.current }.thenBy { it.name })) deviceRow(device)
+            revokeError?.let { text(it) { size(13.px); color(palette.danger) } }
+        }
+    }
+
+    private fun Div.deviceRow(device: Device) {
+        val palette = theme.palette
+        div {
+            id("device-${device.id}"); row(); itemsCenter(); gap(12.px); py(8.px)
+            div {
+                col(); flex1(); minW(0.px); gap(2.px)
+                text(if (device.current) "${device.name} (this device)" else device.name) { size(15.px); ellipsis() }
+                text("${platformName(device.platform)} · last seen ${device.lastSeenOn}") { size(13.px); color(palette.textMuted) }
+            }
+            if (revoking == device) {
+                button("Cancel", ButtonVariant.Ghost) { id("revoke-cancel"); onClick { revoking = null } }
+                button("Sign out", ButtonVariant.Danger) {
+                    id("revoke-confirm")
+                    onClick {
+                        revoking = null
+                        launch {
+                            revokeError = try {
+                                backend.revoke(device); null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                "${device.name} could not be signed out: ${e.message ?: "no connection"}"
+                            }
+                        }
+                    }
+                }
+            } else if (!device.current) {
+                button("Sign out", ButtonVariant.Ghost) { id("revoke-${device.id}"); onClick { revoking = device } }
+            }
+        }
+    }
+
+    private fun describe(status: SyncStatus): String = when (status) {
+        SyncStatus.Off -> "Not syncing."
+        SyncStatus.Syncing -> "Syncing…"
+        is SyncStatus.Synced -> "Synced ${ago(status.at)}."
+        is SyncStatus.Offline -> "Offline: changes go up once the server can be reached."
+        is SyncStatus.Failed -> "Not everything synced: ${status.message}"
+    }
+
+    private fun ago(at: Long): String {
+        val minutes = ((now() - at) / 60_000L).coerceAtLeast(0)
+        return when {
+            minutes < 1 -> "just now"
+            minutes < 60 -> "$minutes min ago"
+            else -> "${minutes / 60} h ago"
+        }
+    }
+
+    private fun platformName(platform: String) = when (platform) {
+        "android" -> "Android"
+        "linux" -> "Linux"
+        "windows" -> "Windows"
+        "macos" -> "macOS"
+        "web" -> "Browser"
+        else -> "Other"
+    }
+
+    private companion object {
+        const val BACK = "M15 5l-7 7 7 7"
+    }
+}

@@ -209,6 +209,14 @@ class LogModel(
     private val cacheIndex = IntArray(CACHE) { -1 }
     private val cacheLine = arrayOfNulls<LogLine>(CACHE)
     private var lineBuffer = ByteArray(1024)
+
+    // The bytes of some whole lines read lately in one go, from `windowStart` to `windowEnd` of
+    // `windowOf`: a list that jumped asks for the rows in view one after another, and reading
+    // each from the file was a call into the system per row.
+    private var window = ByteArray(0)
+    private var windowOf: LogBytes? = null
+    private var windowStart = 0L
+    private var windowEnd = 0L
     private var blockBuffer = ByteArray(0)
 
     // How many words of the filter each line of a block holds.
@@ -564,6 +572,7 @@ class LogModel(
         selected = -1
         cacheIndex.fill(-1)
         cacheLine.fill(null)
+        windowOf = null
     }
 
     private fun remember(index: Int, line: LogLine) {
@@ -574,7 +583,48 @@ class LogModel(
 
     private fun startOf(index: Int): Long = if (index == 0) origin else ends[index - 1]
 
-    private fun textOf(index: Int): String = read(startOf(index), ends[index])
+    // A line's text from the window when it lies there; else the window moves to it, taking a
+    // few lines before it (a list scrolled upwards asks for them next) and as many after it as
+    // fit in WINDOW.
+    private fun textOf(index: Int): String {
+        val start = startOf(index)
+        val end = ends[index]
+        if (windowOf !== bytes || start < windowStart || end > windowEnd) {
+            if (end - start > WINDOW) return read(start, end)
+            val from = startOf(maxOf(0, index - BEFORE))
+            var last = index
+            var low = index + 1
+            var high = count - 1
+            // The last line that still ends within WINDOW of `from`.
+            while (low <= high) {
+                val middle = (low + high) ushr 1
+                if (ends[middle] - from <= WINDOW) {
+                    last = middle
+                    low = middle + 1
+                } else {
+                    high = middle - 1
+                }
+            }
+            if (!fill(from, ends[last])) return read(start, end)
+        }
+        return decode(window, (start - windowStart).toInt(), (end - windowStart).toInt())
+    }
+
+    // Reads the bytes from [start] to [end] into the window; false where they could not be read.
+    private fun fill(start: Long, end: Long): Boolean {
+        val length = (end - start).toInt()
+        if (window.size < length) window = ByteArray(maxOf(length, WINDOW.toInt()))
+        windowOf = null
+        try {
+            bytes.read(start, window, length)
+        } catch (e: IOException) {
+            return false
+        }
+        windowOf = bytes
+        windowStart = start
+        windowEnd = end
+        return true
+    }
 
     private fun read(start: Long, end: Long): String {
         val length = (end - start).toInt()
@@ -771,6 +821,10 @@ class LogModel(
 
         /** The lines read and taken apart that are kept, a power of two. */
         const val CACHE = 512
+
+        /** How much of the log is read at a time for the lines shown, and how many lines before the one asked for. */
+        const val WINDOW = 16L * 1024
+        const val BEFORE = 8
 
         /** How much of the log a filter reads at a time. */
         const val BLOCK = 512 * 1024

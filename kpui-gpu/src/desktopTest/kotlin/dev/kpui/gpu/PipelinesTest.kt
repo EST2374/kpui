@@ -445,8 +445,12 @@ class PipelinesTest {
             // part in the other theme (D3) is one more: its boxes come after text above them.
             // The design pass (DR7) added a few more of those: the segmented theme switch, the
             // rings of the accent swatches and the progress row, and the balanced columns
-            // bring the 3D card into the first screen (25 draw calls before, 32 after).
-            assertTrue(frame.drawCalls <= 32, "$name: ${frame.drawCalls} draw calls")
+            // bring the 3D card into the first screen (25 draw calls before, 32 after). Its
+            // triangles carry depths, and each such operation has a depth buffer and so a draw
+            // call of its own: one more. The theme card's "Right to left" row is two more, as
+            // every row of a label and a switch is: the switch's boxes come after the label's
+            // text, and the next row's text after them.
+            assertTrue(frame.drawCalls <= 35, "$name: ${frame.drawCalls} draw calls")
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System
