@@ -1438,7 +1438,9 @@ private fun appShots(shot: Shot) {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
         }
-        val model = dev.kpui.examples.apps.maps.MapsModel(server, null, settings, phone, user)
+        // A fixed morning in Vienna, so that the routes' times stay the same from run to run.
+        val morning = java.time.Instant.parse("2026-12-21T07:45:00Z").toEpochMilli()
+        val model = dev.kpui.examples.apps.maps.MapsModel(server, null, settings, phone, user, clock = { morning }, zone = java.time.ZoneId.of("Europe/Vienna"))
         shot(name, width, height, mode, { dev.kpui.examples.apps.maps.MapsView(model, dev.kpui.examples.apps.maps.mapsThemes(it)) }) { window ->
             step(model, window)
             // The tiles are drawn off the UI thread: wait until none is on its way.
@@ -1474,6 +1476,40 @@ private fun appShots(shot: Shot) {
         window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
     }
     maps("maps-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f)
+    // The directions (W8): from the museum to the harbour by the island's tram and bus, the
+    // list with the route on the map, one route in detail with its stops, the time dialog, and
+    // the column of a wide window.
+    fun route(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
+        val museum = dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Canvas Museum" }
+        val harbour = dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" }
+        model.directionsTo(harbour)
+        model.directions.pick(dev.kpui.examples.apps.maps.RouteEnd.From, museum)
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+    }
+    maps("maps-route", ThemeMode.Light) { model, window -> route(model, window) }
+    maps("maps-route-dark", ThemeMode.Dark) { model, window -> route(model, window) }
+    maps("maps-route-details", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        model.directions.toggleStops(3)
+    }
+    maps("maps-route-details-dark", ThemeMode.Dark) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+    }
+    maps("maps-route-time", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.openTime()
+        model.directions.chooseTimeMode(dev.kpui.examples.apps.maps.TimeMode.DepartAt)
+    }
+    maps("maps-route-from", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
+    }
+    maps("maps-route-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f) { model, window -> route(model, window) }
     maps("maps-far", ThemeMode.Light, zoom = 5f)
 
     // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the

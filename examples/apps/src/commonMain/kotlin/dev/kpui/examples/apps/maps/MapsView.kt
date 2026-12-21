@@ -101,10 +101,18 @@ internal class MapSurface(val model: MapsModel) : View() {
                     }
                 }
             }
+            model.directions.shown?.let { routeOnMap(camera, size.width, size.height, it) }
             model.fix?.let { here(camera, it) }
             model.place?.let { marker(camera, it, accent) }
         }
-        scale(camera)
+        // The scale moves out from under the directions' column or sheet.
+        val routing = model.directions.open
+        val wide = size.width >= DirectionsPanels.WIDE
+        scale(
+            camera,
+            left = if (routing && wide) DirectionsPanels.PANEL_WIDTH + 36f else 12f,
+            bottom = if (routing && !wide) DirectionsPanels.sheetHeight(size.height) + 10f else 10f,
+        )
     }
 
     private fun Div.here(camera: MapCamera, fix: MapFix) {
@@ -138,12 +146,12 @@ internal class MapSurface(val model: MapsModel) : View() {
         }
     }
 
-    private fun Div.scale(camera: MapCamera) {
+    private fun Div.scale(camera: MapCamera, left: Float, bottom: Float) {
         val bar = ScaleBar.fitting(camera.center.latitude, camera.zoom)
         // Ink of the map's names, light on the dark map.
         val ink = if (theme.isDark) rgb(0xC9CDD0) else rgb(0x30363A)
         div {
-            id("scale"); absolute(); left(12.px); bottom(10.px); col(); gap(2.px)
+            id("scale"); absolute(); left(left.px); bottom(bottom.px); col(); gap(2.px)
             text(bar.label) { size(11.px); color(ink) }
             div { h(4.px); w(bar.pixels.px); borderB(2.px); borderL(2.px); borderR(2.px); borderColor(ink) }
         }
@@ -240,6 +248,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Maps")
     private val surface = MapSurface(model)
+    private val panels = DirectionsPanels(model)
 
     // The place the card last showed: it stays on the card while the card fades away.
     private var carded: MapPlace? = null
@@ -252,6 +261,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // What the settings' fields hold until "Use these" takes them.
     private var tileField by state(model.tileServer)
     private var searchField by state(model.searchServer)
+    private var routeField by state(model.routeServer)
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
@@ -270,17 +280,30 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.map() = div {
         id("map-area"); relative(); flex1(); col(); minH(0.px); overflowHidden()
         child(surface)
-        val open = model.place != null
-        // The buttons and the credit make room for the card instead of lying under it.
+        val routing = model.directions.open
+        val open = model.place != null && !routing
+        val size = windowSize()
+        // The buttons and the credit make room for the card or the routes' sheet instead of
+        // lying under it.
+        val lift = when {
+            routing -> panels.lift(size.width, size.height)
+            open -> CARD_HEIGHT
+            else -> 0f
+        }
         div {
             absolute(); right(0.px); bottom(0.px); col(); itemsEnd(); gap(10.px); p(12.px)
-            animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT) { t -> translate(0.px, (-t * CARD_HEIGHT).px) }
+            animate(lift, if (lift > 0f) CARD_IN else CARD_OUT) { t -> translate(0.px, (-t).px) }
             buttons()
             credit()
         }
-        placeCard(open)
-        searchPanel()
-        searchBar()
+        if (routing) {
+            with(panels) { panels(size.width, size.height) }
+        } else {
+            model.cover(0f, 0f, 0f)
+            placeCard(open)
+            searchPanel()
+            searchBar()
+        }
     }
 
     private fun Div.searchBar() = div {
@@ -295,6 +318,10 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             // The keyboard makes room for what the search finds.
             event.window.blur()
             model.submit()
+        }
+        roundButton("directions-open", RouteIcons.Directions, "Directions") { event ->
+            event.window.blur()
+            model.directionsTo(null)
         }
         roundButton("settings", MapsIcons.Settings, "Map settings") { _ -> model.openSettings() }
     }
@@ -464,11 +491,18 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             // A place with a name also says where it is; a pin's detail already does.
             if (place.kind == PlaceKind.Found) text(place.point.label()) { size(12.px); color(palette.textMuted) }
             div { flex1() }
-            if (open && model.canOpenElsewhere) {
+            if (open) {
                 div {
-                    row(); justifyEnd()
-                    button("Open in another app", ButtonVariant.Primary) {
-                        id("place-elsewhere"); onClick { model.openElsewhere() }
+                    row(); justifyEnd(); gap(8.px)
+                    if (model.canOpenElsewhere) {
+                        button("Open in another app") {
+                            id("place-elsewhere"); onClick { model.openElsewhere() }
+                        }
+                    }
+                    if (model.routes != null) {
+                        button("Directions", ButtonVariant.Primary) {
+                            id("place-directions"); onClick { model.directionsTo(place) }
+                        }
                     }
                 }
             }
@@ -505,19 +539,23 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             section("Search", "The address of a Nominatim server. The search asks it only when you send a search off. Empty for no search.") {
                 textField(searchField, placeholder = MapDefaults.SEARCH, style = { id("search-server-field"); w(100.percent) }) { searchField = it }
             }
+            section("Routes", "The address of a MOTIS route server, which finds ways by public transport, on foot, by bike and by car. The directions ask it only when you choose the places, the way or the time. Empty for no directions.") {
+                textField(routeField, placeholder = MapDefaults.ROUTES, style = { id("route-server-field"); w(100.percent) }) { routeField = it }
+            }
             div {
                 row(); gap(8.px); justifyEnd()
-                button("OpenStreetMap's servers") {
+                button("Default servers") {
                     id("servers-reset")
                     onClick {
                         model.resetServers()
                         tileField = model.tileServer
                         searchField = model.searchServer
+                        routeField = model.routeServer
                     }
                 }
-                val changed = tileField.trim() != model.tileServer || searchField.trim() != model.searchServer
+                val changed = tileField.trim() != model.tileServer || searchField.trim() != model.searchServer || routeField.trim() != model.routeServer
                 button("Use these", ButtonVariant.Primary, enabled = changed && (tileField.isBlank() || model.usableTiles(tileField))) {
-                    id("servers-use"); onClick { model.setServers(tileField, searchField) }
+                    id("servers-use"); onClick { model.setServers(tileField, searchField, routeField) }
                 }
             }
             section("About the map", "The map is made by the people of OpenStreetMap and free to use under the Open Database License. Tiles you have looked at are kept on this device, so that they are not fetched twice.") {
@@ -525,6 +563,13 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     row(); gap(8.px); wrap()
                     button("Licence") { id("about-licence"); onClick { model.openLicence() } }
                     button("Report a mistake on the map") { id("about-report"); onClick { model.reportMapIssue() } }
+                }
+            }
+            section("About the routes", "Transitous, run by volunteers, finds the routes from the timetables that transport operators publish, and from OpenStreetMap for the walks. It is free for apps like this one, which are open source and sell nothing.") {
+                div {
+                    row(); gap(8.px); wrap()
+                    button("Timetables' sources") { id("about-route-sources"); onClick { model.openPage(Transitous.SOURCES) } }
+                    button("Donate to Transitous") { id("about-route-donate"); onClick { model.openPage(Transitous.DONATE) } }
                 }
             }
         }

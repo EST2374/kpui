@@ -1,0 +1,580 @@
+package dev.kpui.examples.apps
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.maps.Directions
+import dev.kpui.examples.apps.maps.GeoPoint
+import dev.kpui.examples.apps.maps.HttpAnswer
+import dev.kpui.examples.apps.maps.LegMode
+import dev.kpui.examples.apps.maps.MapFix
+import dev.kpui.examples.apps.maps.MapHttp
+import dev.kpui.examples.apps.maps.MapPlace
+import dev.kpui.examples.apps.maps.MapsModel
+import dev.kpui.examples.apps.maps.MapsPlatform
+import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.PlaceKind
+import dev.kpui.examples.apps.maps.Polyline
+import dev.kpui.examples.apps.maps.RouteEnd
+import dev.kpui.examples.apps.maps.RouteException
+import dev.kpui.examples.apps.maps.RouteRequest
+import dev.kpui.examples.apps.maps.SampleMapServer
+import dev.kpui.examples.apps.maps.SampleTown
+import dev.kpui.examples.apps.maps.TimeMode
+import dev.kpui.examples.apps.maps.Transitous
+import dev.kpui.examples.apps.maps.TravelMode
+import dev.kpui.examples.apps.maps.mapsThemes
+import kotlinx.coroutines.runBlocking
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Base64
+import kotlin.math.abs
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The maps app's directions (W8): Transitous's answers read as they come (three answers
+ * recorded from the real server once, by hand, in `resources/transitous/`), what the app asks
+ * and how often, the list, a route's details, the route on the map, swapping the ends, the
+ * times, and what the user sees when no answer comes. The screens run against
+ * [SampleMapServer], whose island has a tram and a bus; nothing here asks a real server.
+ *
+ * The recorded answers are Transitous's own, with its debug output and the walking
+ * instructions (`steps`, which the app does not read) left out to keep them small:
+ *
+ * - `graz-wien.json`: Graz Hauptbahnhof to Wien Hauptbahnhof on 22 December 2026 at 09:00, the
+ *   first route (a direct train) and the fifth (tram 6, a FlixBus coach and tram 18).
+ * - `stephansplatz-schoenbrunn.json`: Vienna's Stephansplatz to Schönbrunn, the same morning.
+ * - `munich-realtime.json`: Munich's Hauptbahnhof to Marienplatz on 21 December at 22:08,
+ *   with live data: the S2 left three minutes late.
+ */
+class RoutesTest {
+    private val staleReads = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+
+    private val pixel = Base64.getDecoder().decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    )
+
+    private val vienna: ZoneId = ZoneId.of("Europe/Vienna")
+
+    // Monday, 21 December 2026, 21:00 in Vienna.
+    private var now = Instant.parse("2026-12-21T20:00:00Z").toEpochMilli()
+
+    @BeforeTest
+    fun start() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+        Kpui.images.clear()
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    private fun recorded(name: String): String =
+        RoutesTest::class.java.getResource("/transitous/$name")!!.readText(Charsets.UTF_8)
+
+    private fun clock(millis: Long): String = java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(millis).atZone(vienna))
+
+    // -----------------------------------------------------------------------------------------
+    // Reading Transitous's answers
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun polylinesDecodeAtTheirPrecision() {
+        // Google's own example, at a precision of 5.
+        val points = Polyline.decode("_p~iF~ps|U_ulLnnqC_mqNvxq`@", 5)
+        assertEquals(listOf(GeoPoint(38.5, -120.2), GeoPoint(40.7, -120.95), GeoPoint(43.252, -126.453)), points)
+        assertEquals("_p~iF~ps|U_ulLnnqC_mqNvxq`@", Polyline.encode(points, 5))
+        // And back again at MOTIS's 6, with negative steps.
+        val path = listOf(GeoPoint(47.072601, 15.416601), GeoPoint(47.0716, 15.418674), GeoPoint(-0.000001, -0.5))
+        assertEquals(path, Polyline.decode(Polyline.encode(path)))
+    }
+
+    @Test
+    fun aRecordedAnswerFromGrazToViennaIsRead() {
+        val plan = Transitous.read(recorded("graz-wien.json"))
+        assertEquals(2, plan.transit.size)
+        assertEquals(emptyList(), plan.direct, "too far to walk")
+
+        val train = plan.transit[0]
+        assertEquals(listOf(LegMode.Walk, LegMode.RegionalRail, LegMode.Walk), train.legs.map { it.mode })
+        assertEquals("09:14", clock(train.start))
+        assertEquals("11:48", clock(train.end))
+        assertEquals(0, train.transfers)
+        val ride = train.rides.single()
+        assertEquals("WB 1002", ride.line)
+        assertEquals("Graz Hauptbahnhof", ride.from.name)
+        assertTrue(ride.to.name.startsWith("Wien"), ride.to.name)
+        assertFalse(ride.realTime)
+        assertEquals(0, ride.delayMinutes)
+        // The line's way: thousands of points at a precision of 6, from Graz to Vienna.
+        assertTrue(ride.path.size > 1000, "${ride.path.size} points")
+        assertTrue(abs(ride.path.first().latitude - 47.07) < 0.01 && abs(ride.path.first().longitude - 15.42) < 0.01, "${ride.path.first()}")
+        assertTrue(abs(ride.path.last().latitude - 48.18) < 0.02 && abs(ride.path.last().longitude - 16.38) < 0.02, "${ride.path.last()}")
+        // The route's box holds both cities.
+        val box = assertNotNull(train.box)
+        assertTrue(box.south < 47.08 && box.north > 48.18 && box.west < 15.42 && box.east > 16.37, "$box")
+
+        val coach = plan.transit[1]
+        assertEquals(2, coach.transfers)
+        assertEquals(listOf("6", "FlixBus 096", "18"), coach.rides.map { it.line })
+        assertEquals(listOf(LegMode.Tram, LegMode.Coach, LegMode.Tram), coach.rides.map { it.mode })
+        assertEquals(rgb(0x939300), coach.rides[0].color)
+        assertEquals(rgb(0x73D700), coach.rides[1].color)
+        // A line that names no colour gets its kind's.
+        assertEquals(LegMode.Tram.color, coach.rides[2].color)
+        assertEquals("A", coach.rides[0].from.track)
+        assertEquals("Schulzentrum St. Peter", coach.rides[0].headsign)
+        assertEquals("Graz Jakominiplatz", coach.rides[0].to.name)
+        assertTrue(coach.walkMinutes > 0)
+    }
+
+    @Test
+    fun aRecordedAnswerInViennaHasLinesColoursAndStops() {
+        val plan = Transitous.read(recorded("stephansplatz-schoenbrunn.json"))
+        assertEquals(3, plan.transit.size)
+        val change = plan.transit[0]
+        assertEquals(listOf("U1", "U4"), change.rides.map { it.line })
+        assertEquals(rgb(0xE3000F), change.rides[0].color)
+        assertEquals(rgb(0x319F49), change.rides[1].color)
+        assertEquals(Color.White, change.rides[1].textColor)
+        assertEquals("Wien Hütteldorf", change.rides[1].headsign)
+        assertEquals("Wiener Linien GmbH & Co KG", change.rides[1].agency)
+        val u4 = change.rides[1]
+        assertEquals("Wien Karlsplatz", u4.from.name)
+        assertEquals("2", u4.from.track)
+        assertEquals("Wien Schönbrunn", u4.to.name)
+        assertEquals(5, u4.stops.size)
+        assertEquals("Wien Kettenbrückengasse", u4.stops.first().name)
+        assertEquals("09:14", clock(u4.stops.first().departure!!))
+        assertEquals(1, change.transfers)
+        assertEquals("33 min", Directions.duration(change.duration))
+
+        // The third goes by the U3 and tram 60, which names no colour.
+        assertEquals(listOf(LegMode.Subway, LegMode.Tram), plan.transit[2].rides.map { it.mode })
+    }
+
+    @Test
+    fun liveDataShowsAsDelays() {
+        val plan = Transitous.read(recorded("munich-realtime.json"))
+        val s2 = plan.transit[0].rides.single()
+        assertEquals("S2", s2.line)
+        assertEquals(LegMode.Suburban, s2.mode)
+        assertTrue(s2.realTime)
+        assertEquals(3, s2.delayMinutes)
+        assertEquals("22:09", clock(s2.scheduledStart))
+        assertEquals("22:12", clock(s2.start))
+        assertTrue(plan.transit[0].realTime)
+        // Walking all the way is offered beside the trains, as MOTIS's `direct`.
+        val walk = plan.direct.single()
+        assertTrue(walk.direct)
+        assertEquals(LegMode.Walk, walk.legs.single().mode)
+        // 1062 seconds as MOTIS's whole minutes have it.
+        assertEquals("17 min", Directions.duration(walk.duration))
+        assertEquals(3, plan.all.size)
+    }
+
+    @Test
+    fun whatIsNotAnAnswerSaysSo() {
+        assertFailsWith<RouteException> { Transitous.read("<html>busy</html>") }
+        assertFailsWith<RouteException> { Transitous.read("{\"error\":\"x\"}") }
+        val empty = Transitous.read("{\"itineraries\":[],\"direct\":[]}")
+        assertEquals(0, empty.all.size)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // What the app asks Transitous, and how often
+    // -----------------------------------------------------------------------------------------
+
+    private class Recorder(var answer: HttpAnswer = HttpAnswer(200, "{\"itineraries\":[],\"direct\":[]}".toByteArray())) : MapHttp {
+        val asked = ArrayList<String>()
+        var offline = false
+
+        override suspend fun get(url: String, headers: Map<String, String>): HttpAnswer {
+            asked.add(url)
+            if (offline) throw IOException("No connection")
+            return answer
+        }
+    }
+
+    @Test
+    fun theRequestNamesThePlacesTheTimeAndTheWay() {
+        val transitous = Transitous("https://api.transitous.org/", Recorder(), "de", clock = { now })
+        val graz = GeoPoint(47.0726, 15.4166)
+        val vienna = GeoPoint(48.1851, 16.3762)
+        val at = Instant.parse("2026-12-22T08:00:30Z").toEpochMilli()
+        assertEquals(
+            "https://api.transitous.org/api/v5/plan?fromPlace=47.072600,15.416600&toPlace=48.185100,16.376200" +
+                "&time=2026-12-22T08%3A00%3A00Z&transitModes=TRANSIT&directModes=WALK&language=de",
+            transitous.address(RouteRequest(graz, vienna, at)),
+        )
+        val arrive = transitous.address(RouteRequest(graz, vienna, at, TimeMode.ArriveBy))
+        assertTrue("&arriveBy=true" in arrive, arrive)
+        // A way without transit asks for no transit, and a longer way than a walk to a stop.
+        val car = transitous.address(RouteRequest(graz, vienna, at, travel = TravelMode.Car))
+        assertTrue("&transitModes=&directModes=CAR&maxDirectTime=3600" in car, car)
+        assertTrue("directModes=BIKE" in transitous.address(RouteRequest(graz, vienna, at, travel = TravelMode.Bike)))
+    }
+
+    @Test
+    fun theSameQuestionIsAnsweredFromMemoryAndRequestsKeepTheirDistance(): Unit = runBlocking {
+        val http = Recorder(HttpAnswer(200, recorded("munich-realtime.json").toByteArray()))
+        val waits = ArrayList<Long>()
+        val transitous = Transitous(Transitous.SERVER, http, "en", clock = { now }, wait = { waits.add(it); now += it })
+        val request = RouteRequest(GeoPoint(48.1402, 11.56), GeoPoint(48.1374, 11.5755), now)
+        transitous.plan(request)
+        transitous.plan(request)
+        assertEquals(1, transitous.requests)
+        assertEquals(emptyList(), waits)
+        // Another question at once waits for the gap.
+        transitous.plan(request.copy(travel = TravelMode.Walk))
+        assertEquals(2, transitous.requests)
+        assertEquals(listOf(Transitous.GAP_MILLIS), waits)
+        // A minute later the first answer is no longer taken.
+        now += Transitous.KEEP_MILLIS
+        transitous.plan(request)
+        assertEquals(3, transitous.requests)
+    }
+
+    @Test
+    fun refusalsAreReadOut(): Unit = runBlocking {
+        val http = Recorder(HttpAnswer(400, "{\"error\":\"toPlace not found\"}".toByteArray()))
+        val transitous = Transitous(Transitous.SERVER, http, "en", clock = { now }, wait = { now += it })
+        val request = RouteRequest(GeoPoint(48.0, 11.0), GeoPoint(48.1, 11.1), now)
+        assertEquals("The route server said: toPlace not found", assertFailsWith<RouteException> { transitous.plan(request) }.message)
+        http.answer = HttpAnswer(429, ByteArray(0))
+        assertEquals("The route server is busy. Try again in a minute.", assertFailsWith<RouteException> { transitous.plan(request) }.message)
+        http.answer = HttpAnswer(503, ByteArray(0))
+        assertEquals("The route server answered 503.", assertFailsWith<RouteException> { transitous.plan(request) }.message)
+        http.offline = true
+        assertFailsWith<IOException> { transitous.plan(request) }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The screens
+    // -----------------------------------------------------------------------------------------
+
+    private class Phone(val at: GeoPoint? = null) : MapsPlatform {
+        var onFix: ((MapFix) -> Unit)? = null
+        val opened = ArrayList<String>()
+
+        override fun follow(onFix: (MapFix) -> Unit): AutoCloseable {
+            this.onFix = onFix
+            return AutoCloseable { this.onFix = null }
+        }
+
+        /** The phone says where it is. */
+        fun report() {
+            onFix?.invoke(MapFix(at!!, 20f))
+        }
+
+        override fun open(link: String): Boolean {
+            opened.add(link)
+            return true
+        }
+    }
+
+    private class Allowing : PlatformAsker {
+        @Suppress("UNCHECKED_CAST")
+        override suspend fun <A> ask(request: PlatformRequest<A>): A {
+            request as PermissionRequest
+            return PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
+        }
+
+        override suspend fun openSettings() {}
+    }
+
+    private class Opened(val window: HeadlessWindow, val model: MapsModel, val server: SampleMapServer, val phone: Phone?)
+
+    private fun open(phone: Phone? = null, width: Int = 390, height: Int = 800, settings: SettingsStore = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t15.0"))): Opened {
+        val server = SampleMapServer { pixel }
+        val model = MapsModel(server, null, settings, phone, phone?.let { Allowing() }, clock = { now }, language = "en", zone = vienna)
+        val view = MapsView(model, mapsThemes(ThemeMode.Light))
+        val window = HeadlessWindow(width, height, clock = VirtualClock()) { view }
+        host = window
+        window.settle()
+        return Opened(window, model, server, phone)
+    }
+
+    // Past the coroutines and the panels' motion.
+    private fun HeadlessWindow.settle() {
+        repeat(3) {
+            advance(0)
+            renderFrame()
+        }
+        advance(MOTION)
+        renderFrame()
+    }
+
+    // Past the gap a second request waits for, and the panels' motion.
+    private fun HeadlessWindow.answered() {
+        advance(Transitous.GAP_MILLIS + 300)
+        renderFrame()
+        settle()
+    }
+
+    private val museum get() = SampleTown.places.first { it.name == "Canvas Museum" }
+    private val harbour get() = SampleTown.places.first { it.name == "Harbour" }
+
+    @Test
+    fun directionsFromAPlaceListTheRoutesAndShowOneInDetail() {
+        val (window, model, server) = open().let { Triple(it.window, it.model, it.server) }
+        model.choose(harbour)
+        window.settle()
+        window.click("place-directions")
+        window.settle()
+        val directions = model.directions
+        assertTrue(directions.open)
+        assertEquals("Harbour", directions.to?.name)
+        // Without a way to know the phone's place, the start is typed first.
+        assertNull(directions.from)
+        assertEquals(RouteEnd.From, directions.editing)
+        assertEquals(emptyList(), server.plansAsked, "nothing to ask with one end")
+
+        directions.type(RouteEnd.From, "museum")
+        window.settle()
+        assertEquals(emptyList(), server.searchesAsked, "typing asks nobody")
+        directions.submit(RouteEnd.From)
+        window.settle()
+        assertTrue(window.shows("Canvas Museum"))
+        window.click("suggest-0")
+        window.answered()
+        assertEquals("Canvas Museum", directions.from?.name)
+        assertEquals(1, server.plansAsked.size)
+        val asked = server.plansAsked.single()
+        assertTrue("fromPlace=${museum.point.latitude.fmt()},${museum.point.longitude.fmt()}" in asked, asked)
+        assertTrue("toPlace=${harbour.point.latitude.fmt()},${harbour.point.longitude.fmt()}" in asked, asked)
+        assertTrue("time=2026-12-21T20%3A00%3A00Z" in asked, asked)
+
+        // Two ways by tram and bus, and the walk, since the places are close.
+        assertEquals(3, directions.options.size)
+        val first = directions.options[0]
+        assertTrue(window.shows("${clock(first.start)} – ${clock(first.end)}"), "the first route's times")
+        assertEquals("21:00", clock(first.start))
+        assertTrue(window.shows("1 change"))
+        assertTrue(window.shows("+3"), "the tram's delay")
+        assertTrue(window.shows("Routes by Transitous, from the timetables of its sources · Sources"))
+        // The map draws the first route and fits itself around it, above the sheet.
+        assertEquals(directions.options[0], directions.shown)
+        assertTrue(window.find { it.key == "route" }.isNotEmpty())
+        val box = directions.options[0].box!!
+        for (corner in listOf(GeoPoint(box.south, box.west), GeoPoint(box.north, box.east))) {
+            val x = model.camera.offsetX(corner)
+            val y = model.camera.offsetY(corner)
+            assertTrue(abs(x) < 195f, "x $x")
+            // Between the card at the top and the sheet at the bottom.
+            assertTrue(y > -400f + 196f && y < 400f - 368f, "y $y")
+        }
+
+        window.click("route-0")
+        window.settle()
+        assertEquals(0, directions.chosen)
+        assertTrue(window.shows("Platform 1"))
+        assertTrue(window.shows("→ Central Station") || window.shows("→ Lighthouse"))
+        assertTrue(window.shows("Null Island Transport"))
+        assertTrue(window.shows("Canvas Museum"), "the start's own name, not MOTIS's START")
+        assertTrue(window.shows("Harbour"))
+        val stops = directions.options[0].rides[1].stops
+        assertTrue(stops.isNotEmpty())
+        assertFalse(window.shows(stops.first().name))
+        // The bus is further down the sheet.
+        val legs = window.boundsOf("route-legs")
+        window.window.scroll(legs.x + legs.width / 2f, legs.y + legs.height / 2f, 0f, 400f)
+        window.settle()
+        window.click("stops-3")
+        window.settle()
+        assertTrue(window.shows(stops.first().name), "the bus's stops in between")
+        assertEquals(1, server.plansAsked.size, "the details ask nobody")
+
+        // Back: the list, then the map with its search.
+        assertTrue(model.back())
+        window.settle()
+        assertNull(directions.chosen)
+        assertTrue(model.back())
+        window.settle()
+        assertFalse(directions.open)
+        assertNull(directions.shown)
+        assertTrue(window.find { it.key == "search-field" }.isNotEmpty())
+    }
+
+    @Test
+    fun swappingTheEndsAsksTheOtherWay() {
+        val (window, model, server) = open().let { Triple(it.window, it.model, it.server) }
+        val directions = model.directions
+        model.directionsTo(harbour)
+        directions.pick(RouteEnd.From, museum)
+        window.answered()
+        window.click("route-swap")
+        window.answered()
+        assertEquals("Harbour", directions.from?.name)
+        assertEquals("Canvas Museum", directions.to?.name)
+        assertEquals("Harbour", directions.fromText)
+        assertEquals(2, server.plansAsked.size)
+        assertTrue("fromPlace=${harbour.point.latitude.fmt()}" in server.plansAsked.last())
+    }
+
+    @Test
+    fun theTimeCanBeADepartureOrAnArrivalTodayOrTomorrow() {
+        val (window, model, server) = open().let { Triple(it.window, it.model, it.server) }
+        val directions = model.directions
+        model.directionsTo(harbour)
+        directions.pick(RouteEnd.From, museum)
+        window.answered()
+        assertTrue(window.shows("Leave now"))
+
+        window.click("route-time")
+        window.settle()
+        assertTrue(directions.timeOpen)
+        // The dialog starts at the next five minutes.
+        assertEquals(21, directions.hour)
+        assertEquals(0, directions.minute)
+        directions.chooseTimeMode(TimeMode.ArriveBy)
+        window.settle()
+        window.click("day-tomorrow")
+        directions.chooseTime(9, 30)
+        window.settle()
+        assertEquals(1, server.plansAsked.size, "nothing is asked while the dialog is open")
+        window.click("time-done")
+        window.answered()
+        assertFalse(directions.timeOpen)
+        assertEquals("Arrive by 09:30 tomorrow", directions.timeLabel)
+        assertTrue(window.shows("Arrive by 09:30 tomorrow"))
+        val asked = server.plansAsked.last()
+        // 09:30 in Vienna is 08:30 in UTC.
+        assertTrue("time=2026-12-22T08%3A30%3A00Z" in asked && "arriveBy=true" in asked, asked)
+        // The routes arrive by then.
+        assertTrue(directions.options.filter { !it.direct }.all { it.end <= Instant.parse("2026-12-22T08:30:00Z").toEpochMilli() })
+
+        directions.chooseTravel(TravelMode.Bike)
+        window.answered()
+        assertTrue("transitModes=&directModes=BIKE" in server.plansAsked.last())
+        assertEquals(listOf(LegMode.Bike), directions.options.single().legs.map { it.mode })
+    }
+
+    @Test
+    fun withoutAnAnswerTheLastRoutesStayAndSaySo() {
+        val (window, model, server) = open().let { Triple(it.window, it.model, it.server) }
+        val directions = model.directions
+        model.directionsTo(harbour)
+        directions.pick(RouteEnd.From, museum)
+        window.answered()
+        val found = directions.options
+        assertEquals(3, found.size)
+
+        server.offline = true
+        now += 5 * 60_000L
+        directions.chooseTravel(TravelMode.Walk)
+        window.answered()
+        assertEquals("No connection to the route server.", directions.note)
+        assertEquals(found, directions.options, "the routes found before stay")
+        assertTrue(window.shows("No connection to the route server."))
+        assertTrue(window.shows("Showing the routes found at 21:00."))
+
+        // A server that finds nothing says so plainly, and nothing older is shown as its answer.
+        server.offline = false
+        server.planAnswer = "{\"itineraries\":[],\"direct\":[]}"
+        directions.chooseTravel(TravelMode.Transit)
+        window.answered()
+        assertEquals(0, directions.options.size)
+        assertNull(directions.keptAt)
+        assertTrue(window.shows("No connection found at this time."))
+
+        server.planAnswer = "Service Unavailable"
+        directions.chooseTravel(TravelMode.Car)
+        window.answered()
+        assertTrue(window.shows("The route server's answer was not readable."))
+    }
+
+    @Test
+    fun theStartIsThePhonesPlaceAndAPressOnTheMapIsAnEnd() {
+        val here = SampleTown.point(-1200.0, 300.0)
+        val opened = open(Phone(here))
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        val directions = model.directions
+        window.click("directions-open")
+        window.settle()
+        assertEquals(PlaceKind.Here, directions.from?.kind)
+        assertEquals("Your location", directions.fromText)
+        assertEquals(RouteEnd.To, directions.editing)
+        // A press on the map while the destination is typed is the destination.
+        model.dropPin(40f, 60f)
+        window.settle()
+        assertEquals("Point on the map", directions.to?.name)
+        // The phone did not say where it is yet: the route waits for it.
+        assertTrue(directions.waiting)
+        assertTrue(window.shows("Waiting for the phone to say where it is..."))
+        assertEquals(emptyList(), server.plansAsked)
+        opened.phone!!.report()
+        window.answered()
+        assertFalse(directions.waiting)
+        assertEquals(1, server.plansAsked.size)
+        assertTrue("fromPlace=${here.latitude.fmt()},${here.longitude.fmt()}" in server.plansAsked.single(), server.plansAsked.single())
+        assertTrue(directions.options.isNotEmpty())
+
+        // The phone's place is offered for an end typed in.
+        window.click("route-to")
+        window.settle()
+        assertTrue(window.shows("Your location"))
+        window.click("suggest-here")
+        window.answered()
+        assertEquals(PlaceKind.Here, directions.to?.kind)
+    }
+
+    @Test
+    fun theSourcesAreCreditedAndTheServerIsASetting() {
+        val opened = open(Phone())
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        model.directionsTo(harbour)
+        model.directions.pick(RouteEnd.From, museum)
+        window.answered()
+        window.click("route-credit")
+        assertEquals(listOf(Transitous.SOURCES), opened.phone!!.opened)
+        model.directions.close()
+
+        model.setServers(model.tileServer, model.searchServer, "")
+        window.settle()
+        assertNull(model.routes)
+        model.choose(harbour)
+        window.settle()
+        assertEquals(emptyList(), window.find { it.key == "place-directions" }, "no directions without a server")
+        model.directionsTo(harbour)
+        model.directions.pick(RouteEnd.From, museum)
+        window.settle()
+        assertEquals("Routes are switched off in the settings.", model.directions.note)
+        assertEquals(1, server.plansAsked.size)
+        model.resetServers()
+        assertEquals(Transitous.SERVER, model.routeServer)
+    }
+
+    @Test
+    fun aWideWindowShowsTheDirectionsInAColumn() {
+        val (window, model) = open(width = 1100, height = 700).let { it.window to it.model }
+        model.directionsTo(harbour)
+        model.directions.pick(RouteEnd.From, museum)
+        window.answered()
+        val column = window.boundsOf("route-list")
+        assertTrue(column.x < 20f && column.width <= 380f && column.height > 300f, "$column")
+        assertTrue(window.find { it.key == "routes-sheet" }.isEmpty())
+        // The route is fitted to the right of the column.
+        val box = model.directions.options[0].box!!
+        val west = model.camera.offsetX(GeoPoint(box.south, box.west))
+        assertTrue(west > -550f + 404f, "west $west")
+    }
+
+    private companion object {
+        const val MOTION = 260L
+    }
+
+    private fun Double.fmt() = String.format(java.util.Locale.US, "%.6f", this)
+}

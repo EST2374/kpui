@@ -1,0 +1,479 @@
+package dev.kpui.examples.apps.maps
+
+import dev.kpui.Entity
+import dev.kpui.TimePart
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import java.io.IOException
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** The two ends of a route. */
+enum class RouteEnd { From, To }
+
+/**
+ * The maps app's directions: from one place to another, by public transport first (W8 in
+ * APPS-ROADMAP.md). The ends are places of the search, the phone's place or a point pressed on
+ * the map; the routes come from [MapsModel.routes] (Transitous unless the settings say
+ * otherwise). Routes are asked for only when something the user did changes the question,
+ * never per key: the ends, the way of travelling, the time.
+ *
+ * What the user sees, in order: the two ends and how and when ([from], [to], [travel],
+ * [timeMode]); the ways found ([plan], [options]); one of them in detail ([chosen]). The map
+ * draws the one [shown] and fits itself around it. When a new question finds no answer, the
+ * last routes stay with a [note] that says why and [keptAt] that says from when.
+ */
+class Directions internal constructor(
+    private val maps: MapsModel,
+    private val clock: () -> Long,
+    private val zone: ZoneId,
+) : Entity() {
+    /** Whether the directions are shown instead of the search. */
+    var open: Boolean by state(false)
+        private set
+
+    /** Where the route starts; `null` until chosen. A place of [PlaceKind.Here] is wherever the phone is. */
+    var from: MapPlace? by state(null)
+        private set
+
+    /** Where it ends. */
+    var to: MapPlace? by state(null)
+        private set
+
+    /** The words in the start's field. */
+    var fromText: String by state("")
+        private set
+
+    /** The words in the end's field. */
+    var toText: String by state("")
+        private set
+
+    /** The field being typed in, whose suggestions show; `null` for none. */
+    var editing: RouteEnd? by state(null)
+        private set
+
+    /** Whether the search for an end is on its way. */
+    var searching: Boolean by state(false)
+        private set
+
+    /** What the search for the field found; `null` before it was sent off. */
+    var results: List<MapPlace>? by state(null)
+        private set
+
+    /** Why the search found nothing, in words. */
+    var searchNote: String? by state(null)
+        private set
+
+    /** How the route may go. */
+    var travel: TravelMode by state(TravelMode.Transit)
+        private set
+
+    /** What [hour] and [minute] mean, or that the route leaves now. */
+    var timeMode: TimeMode by state(TimeMode.Now)
+        private set
+
+    /** Today (0) or tomorrow (1), for a chosen time. */
+    var day: Int by state(0)
+        private set
+
+    /** The hour of a chosen time, in [zone]. */
+    var hour: Int by state(8)
+        private set
+
+    /** The minute of a chosen time. */
+    var minute: Int by state(0)
+        private set
+
+    /** Whether the dialog for the time is open. */
+    var timeOpen: Boolean by state(false)
+        private set
+
+    /** What the time dialog's dial shows. */
+    var timePart: TimePart by state(TimePart.Hours)
+        private set
+
+    /** Whether routes are being asked for. */
+    var planning: Boolean by state(false)
+        private set
+
+    /** Whether the route waits for the phone to say where it is. */
+    var waiting: Boolean by state(false)
+        private set
+
+    /** The routes found last; kept when a newer question finds no answer. */
+    var plan: RoutePlan? by state(null)
+        private set
+
+    /** What went wrong, or that nothing was found, in plain words; `null` when all is well. */
+    var note: String? by state(null)
+        private set
+
+    /** When [plan] came, while it answers an older question than the one asked last; `null` while it is the answer. */
+    var keptAt: Long? by state(null)
+        private set
+
+    /** The route shown in detail, as an index into [options]; `null` for the list. */
+    var chosen: Int? by state(null)
+        private set
+
+    /** The legs whose stops in between are shown, by their index in the chosen route. */
+    var expanded: Set<Int> by state(emptySet())
+        private set
+
+    /** The ways found, transit first, then walking all the way or the drive. */
+    val options: List<Itinerary> get() = plan?.all.orEmpty()
+
+    /** The route the map draws: the one in detail, else the first of the list. */
+    val shown: Itinerary? get() = if (!open) null else options.getOrNull(chosen ?: 0)
+
+    /** Whom the routes are owed to. */
+    val credit: String? get() = maps.routes?.credit
+
+    private var planJob: Job? = null
+    private var searchJob: Job? = null
+    private var answeredAt = 0L
+
+    // -----------------------------------------------------------------------------------------
+    // The ends
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Opens the directions to [destination] (the place on the card), or with no end chosen. The
+     * start is the phone's place where the app may know it; the field left empty is the one
+     * typed in first.
+     */
+    fun start(destination: MapPlace? = null) {
+        open = true
+        chosen = null
+        expanded = emptySet()
+        if (destination != null) setEnd(RouteEnd.To, destination)
+        if (from == null && maps.canLocate) setEnd(RouteEnd.From, HERE)
+        editing = when {
+            from == null -> RouteEnd.From
+            to == null -> RouteEnd.To
+            else -> null
+        }
+        results = null
+        searchNote = null
+        plan()
+    }
+
+    /** Closes the directions; the ends stay for the next time. */
+    fun close() {
+        open = false
+        editing = null
+        timeOpen = false
+        chosen = null
+        planJob?.cancel()
+        searchJob?.cancel()
+        planning = false
+        searching = false
+        waiting = false
+    }
+
+    /** The field of [end] took the focus: its suggestions show. */
+    fun edit(end: RouteEnd) {
+        if (editing == end) return
+        editing = end
+        results = null
+        searchNote = null
+        searchJob?.cancel()
+        searching = false
+    }
+
+    /** Leaves the fields: the suggestions go. */
+    fun stopEditing() {
+        editing = null
+        searchJob?.cancel()
+        searching = false
+    }
+
+    /** The words of [end]'s field changed to [text]; the place chosen there goes when they no longer name it. */
+    fun type(end: RouteEnd, text: String) {
+        val place = if (end == RouteEnd.From) from else to
+        if (end == RouteEnd.From) fromText = text else toText = text
+        if (place != null && text != place.name) {
+            if (end == RouteEnd.From) from = null else to = null
+        }
+        editing = end
+        results = null
+        searchNote = null
+        searchJob?.cancel()
+        searching = false
+    }
+
+    /** Searches for what [end]'s field says, as the map's search does: only when sent off. */
+    fun submit(end: RouteEnd) {
+        val words = (if (end == RouteEnd.From) fromText else toText).trim()
+        if (words.isEmpty()) return
+        editing = end
+        GeoLink.parse("geo:$words")?.point?.let { point ->
+            pick(end, MapPlace("Coordinates", point.label(), point, kind = PlaceKind.Pin))
+            return
+        }
+        val search = maps.placeSearch
+        if (search == null) {
+            results = null
+            searchNote = "The search is switched off in the settings."
+            return
+        }
+        searchJob?.cancel()
+        searching = true
+        searchNote = null
+        searchJob = launch {
+            try {
+                val found = search.search(words)
+                results = found
+                searchNote = if (found.isEmpty()) "Nothing found for \"$words\"." else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                results = null
+                searchNote = "The search did not answer."
+            }
+            searching = false
+        }
+    }
+
+    /** Takes [place] as [end] and looks for routes once both ends are there. */
+    fun pick(end: RouteEnd, place: MapPlace) {
+        setEnd(end, place)
+        if (place.kind == PlaceKind.Found) maps.remember(place)
+        editing = null
+        results = null
+        searchNote = null
+        searching = false
+        searchJob?.cancel()
+        plan()
+    }
+
+    /** The phone's place as [end]. */
+    fun useHere(end: RouteEnd) = pick(end, HERE)
+
+    /** A point pressed on the map as the end being typed, or as the destination. */
+    fun pickOnMap(point: GeoPoint) = pick(editing ?: RouteEnd.To, MapPlace("Point on the map", point.label(), point, kind = PlaceKind.Pin))
+
+    /** The start becomes the end and the other way round. */
+    fun swap() {
+        val start = from
+        val startText = fromText
+        from = to
+        fromText = toText
+        to = start
+        toText = startText
+        editing = null
+        plan()
+    }
+
+    private fun setEnd(end: RouteEnd, place: MapPlace) {
+        if (end == RouteEnd.From) {
+            from = place
+            fromText = place.name
+        } else {
+            to = place
+            toText = place.name
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // How and when
+    // -----------------------------------------------------------------------------------------
+
+    /** Routes by [mode] from now on. */
+    fun chooseTravel(mode: TravelMode) {
+        if (mode == travel) return
+        travel = mode
+        plan()
+    }
+
+    /** Opens the dialog for the time, at the time chosen or at the next five minutes from now. */
+    fun openTime() {
+        if (timeMode == TimeMode.Now) {
+            val now = Instant.ofEpochMilli(clock()).atZone(zone).toLocalTime()
+            val minutes = (now.hour * 60 + now.minute + 4) / 5 * 5
+            hour = minutes / 60 % 24
+            minute = minutes % 60
+            day = if (minutes >= 24 * 60) 1 else 0
+        }
+        timePart = TimePart.Hours
+        timeOpen = true
+    }
+
+    /** Closes the time dialog and looks for routes at the time it shows. */
+    fun closeTime() {
+        if (!timeOpen) return
+        timeOpen = false
+        plan()
+    }
+
+    /** The time dialog's choice between leaving now, departing at and arriving by. */
+    fun chooseTimeMode(mode: TimeMode) {
+        timeMode = mode
+    }
+
+    /** The day of a chosen time: 0 today, 1 tomorrow. */
+    fun chooseDay(day: Int) {
+        this.day = day.coerceIn(0, 1)
+    }
+
+    /** The time of day the dial shows. */
+    fun chooseTime(hour: Int, minute: Int) {
+        this.hour = hour
+        this.minute = minute
+    }
+
+    /** What the dial shows. */
+    fun choosePart(part: TimePart) {
+        timePart = part
+    }
+
+    /** "Leave now", "Depart 09:15", "Arrive by 18:00 tomorrow": what the time's button says. */
+    val timeLabel: String
+        get() {
+            val at = String.format(java.util.Locale.US, "%02d:%02d", hour, minute) + if (day == 1) " tomorrow" else ""
+            return when (timeMode) {
+                TimeMode.Now -> "Leave now"
+                TimeMode.DepartAt -> "Depart $at"
+                TimeMode.ArriveBy -> "Arrive by $at"
+            }
+        }
+
+    // The moment the question is about, in milliseconds.
+    private fun moment(): Long {
+        if (timeMode == TimeMode.Now) return clock()
+        val today = Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate()
+        return today.plusDays(day.toLong()).atTime(LocalTime.of(hour, minute)).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    /** [millis] as the clock in [zone] shows it ("09:45"). */
+    fun clockTime(millis: Long): String = TIME.format(Instant.ofEpochMilli(millis).atZone(zone))
+
+    // -----------------------------------------------------------------------------------------
+    // The routes
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Asks for the routes the ends, the way and the time name, once both ends are there. A
+     * start or an end at the phone's place waits for the phone to say where it is.
+     */
+    fun plan() {
+        if (!open) return
+        val start = from ?: return
+        val end = to ?: return
+        val source = maps.routes
+        if (source == null) {
+            note = "Routes are switched off in the settings."
+            return
+        }
+        val here = maps.fix?.point
+        if ((start.kind == PlaceKind.Here || end.kind == PlaceKind.Here) && here == null) {
+            waiting = true
+            note = null
+            maps.locate()
+            return
+        }
+        waiting = false
+        val request = RouteRequest(
+            if (start.kind == PlaceKind.Here) here!! else start.point,
+            if (end.kind == PlaceKind.Here) here!! else end.point,
+            moment(), timeMode, travel,
+        )
+        planJob?.cancel()
+        planning = true
+        note = null
+        planJob = launch {
+            try {
+                val found = source.plan(request)
+                plan = found
+                answeredAt = clock()
+                keptAt = null
+                chosen = null
+                expanded = emptySet()
+                note = if (found.all.isEmpty()) nothingFound() else null
+                found.all.firstOrNull()?.box?.let(maps::fitRoute)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RouteException) {
+                failed(e.message ?: "The route server refused.")
+            } catch (e: IOException) {
+                failed("No connection to the route server.")
+            }
+            planning = false
+        }
+    }
+
+    private fun nothingFound(): String = when (travel) {
+        TravelMode.Transit -> "No connection found at this time. Try another time, or check that both places are where trains or buses go."
+        else -> "No ${travel.label.lowercase()} route found within an hour."
+    }
+
+    // A failure keeps what was found before: better an older answer than none, saying so.
+    private fun failed(message: String) {
+        note = message
+        if (plan != null && keptAt == null) keptAt = answeredAt
+    }
+
+    /** The phone said where it is: a route that waited for it is looked for now. */
+    internal fun placeKnown() {
+        if (waiting) plan()
+    }
+
+    /** Shows the route at [index] of [options] in detail, the map around it. */
+    fun choose(index: Int) {
+        val route = options.getOrNull(index) ?: return
+        chosen = index
+        expanded = emptySet()
+        route.box?.let(maps::fitRoute)
+    }
+
+    /** Back from a route's details to the list. */
+    fun unchoose() {
+        chosen = null
+    }
+
+    /** Shows or hides the stops in between of the leg at [leg] of the chosen route. */
+    fun toggleStops(leg: Int) {
+        expanded = if (leg in expanded) expanded - leg else expanded + leg
+    }
+
+    /** Opens the page that names the timetables, as Transitous asks apps to link it. */
+    fun openSources() {
+        maps.routes?.sources?.let(maps::openPage)
+    }
+
+    /** One step back: the time dialog, the suggestions, a route's details, then the directions themselves. */
+    fun back(): Boolean {
+        when {
+            timeOpen -> closeTime()
+            editing != null -> stopEditing()
+            chosen != null -> unchoose()
+            open -> close()
+            else -> return false
+        }
+        return true
+    }
+
+    companion object {
+        /** The start or end that is wherever the phone is. */
+        val HERE = MapPlace("Your location", "", GeoPoint(0.0, 0.0), kind = PlaceKind.Here)
+
+        private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+        /** "2 h 42 min", "33 min", "under a minute". */
+        fun duration(millis: Long): String {
+            val minutes = ((millis + 30_000L) / 60_000L).toInt()
+            return when {
+                minutes < 1 -> "under a minute"
+                minutes < 60 -> "$minutes min"
+                minutes % 60 == 0 -> "${minutes / 60} h"
+                else -> "${minutes / 60} h ${minutes % 60} min"
+            }
+        }
+
+        /** "256 m", "7.2 km". */
+        fun distance(metres: Double): String =
+            if (metres < 1000) "${(metres / 10).toInt() * 10} m" else "%.1f km".format(java.util.Locale.US, metres / 1000)
+    }
+}

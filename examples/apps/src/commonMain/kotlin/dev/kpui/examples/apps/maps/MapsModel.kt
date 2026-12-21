@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.PlatformAsker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.max
@@ -66,6 +67,7 @@ class MapsModel(
     private val asker: PlatformAsker? = null,
     private val clock: () -> Long = System::currentTimeMillis,
     private val language: String = Locale.getDefault().language,
+    zone: ZoneId = ZoneId.systemDefault(),
 ) : Entity() {
     /** The screens, [MapsScreen.Map] at the bottom. */
     val nav = Nav(MapsScreen.Map)
@@ -80,6 +82,14 @@ class MapsModel(
 
     /** The search server's address; empty for none. */
     var searchServer: String by state(settings[SEARCH] ?: MapDefaults.SEARCH)
+        private set
+
+    /** The route server's address (MOTIS, as Transitous runs it); empty for none. */
+    var routeServer: String by state(settings[ROUTES] ?: MapDefaults.ROUTES)
+        private set
+
+    /** Where routes come from; `null` when the settings name no server. */
+    var routes: RouteSource? by state(null)
         private set
 
     /** Where the pictures come from; `null` when the settings name no usable server. */
@@ -107,6 +117,16 @@ class MapsModel(
     // The map's box, as the view last laid it out: what a place's box is fitted into.
     private var width = 390f
     private var height = 700f
+
+    // What the directions' panels cover of the map's box, from its left, top and bottom edges.
+    private var coverLeft = 0f
+    private var coverTop = 0f
+    private var coverBottom = 0f
+    private var coverRight = 0f
+
+    // The route the map was last fitted to, until the user moves the map themselves: the panels
+    // may be laid out only after the route came, and it is fitted again then.
+    private var fitted: GeoBox? = null
 
     // ---- search ----
 
@@ -167,6 +187,12 @@ class MapsModel(
     /** Whether places can be handed to other apps. */
     val canOpenElsewhere: Boolean get() = platform != null
 
+    /** The way from one place to another; open with [Directions.start]. */
+    val directions = Directions(this, clock, zone)
+
+    /** The search the directions' fields use: the map's own. */
+    internal val placeSearch: MapSearch? get() = search
+
     private var wanted = settings.boolean(LOCATING) ?: false
     private var updates: AutoCloseable? = null
     private var motion: Job? = null
@@ -194,6 +220,7 @@ class MapsModel(
     fun press() {
         motion?.cancel()
         motion = null
+        fitted = null
     }
 
     /** The map is dragged by [dx] and [dy] pixels. */
@@ -336,10 +363,62 @@ class MapsModel(
         settle()
     }
 
-    /** Puts a pin where the user pressed, [dx] and [dy] pixels from the box's middle. */
+    /**
+     * Puts a pin where the user pressed, [dx] and [dy] pixels from the box's middle; with the
+     * directions open, the point is the end being typed, or the destination.
+     */
     fun dropPin(dx: Float, dy: Float) {
         val point = camera.pointAt(dx, dy)
+        if (directions.open) {
+            directions.pickOnMap(point)
+            return
+        }
         place = MapPlace("Dropped pin", point.label(), point, kind = PlaceKind.Pin)
+    }
+
+    /** Opens the directions to the place on the card, or with no end chosen when there is none. */
+    fun directionsTo(destination: MapPlace? = place) {
+        nav.popTo { it == MapsScreen.Map }
+        closeSearch()
+        place = null
+        directions.start(destination)
+    }
+
+    /**
+     * The directions' panels and the map's buttons cover [left], [top], [bottom] and [right]
+     * pixels of the map's box: a route is fitted into what is left. The view says so when it
+     * lays them out.
+     */
+    fun cover(left: Float, top: Float, bottom: Float, right: Float = 0f) {
+        if (left == coverLeft && top == coverTop && bottom == coverBottom && right == coverRight) return
+        coverLeft = left
+        coverTop = top
+        coverBottom = bottom
+        coverRight = right
+        fitted?.let(::fitRoute)
+    }
+
+    /** Shows all of [box], a route, in the part of the map the directions' panels leave free. */
+    internal fun fitRoute(box: GeoBox) {
+        press()
+        following = false
+        backdrop = null
+        val free = MapCamera.fitting(box, (width - coverLeft - coverRight).coerceAtLeast(64f), (height - coverTop - coverBottom).coerceAtLeast(64f))
+        // The route's middle goes to the middle of the free part, not of the whole box.
+        camera = free.moved((coverLeft - coverRight) / 2f, (coverTop - coverBottom) / 2f)
+        settle()
+        fitted = box
+    }
+
+    /** Keeps [chosen], a place found by name, among the last places. */
+    internal fun remember(chosen: MapPlace) {
+        recents = (listOf(chosen) + recents.filter { it.point != chosen.point }).take(MAX_RECENTS)
+        settings.setLines(RECENTS, recents.map { it.line() })
+    }
+
+    /** Opens a web page in the system's browser. */
+    internal fun openPage(link: String) {
+        platform?.open(link)
     }
 
     /** Takes the marker and the card away. */
@@ -431,10 +510,7 @@ class MapsModel(
 
     /** Shows [chosen], one of the results or of the last places, and closes the panel. */
     fun choose(chosen: MapPlace, remember: Boolean = true) {
-        if (remember) {
-            recents = (listOf(chosen) + recents.filter { it.point != chosen.point }).take(MAX_RECENTS)
-            settings.setLines(RECENTS, recents.map { it.line() })
-        }
+        if (remember) remember(chosen)
         searchOpen = false
         show(chosen)
     }
@@ -510,6 +586,7 @@ class MapsModel(
         updates = platform.follow { found ->
             val first = fix == null
             fix = found
+            directions.placeKnown()
             if (following) {
                 backdrop = null
                 camera = MapCamera(found.point, if (first) max(camera.zoom, FIX_ZOOM) else camera.zoom)
@@ -548,17 +625,22 @@ class MapsModel(
             listOf("{z}", "{x}", "{y}").all { it in address }
     }
 
-    /** Takes the tiles from [tileServer] and the search from [searchServer] from now on; an empty one switches its part off. */
-    fun setServers(tileServer: String, searchServer: String) {
+    /**
+     * Takes the tiles from [tileServer], the search from [searchServer] and the routes from
+     * [routeServer] from now on; an empty one switches its part off.
+     */
+    fun setServers(tileServer: String, searchServer: String, routeServer: String = this.routeServer) {
         this.tileServer = tileServer.trim()
         this.searchServer = searchServer.trim()
+        this.routeServer = routeServer.trim()
         settings[TILES] = this.tileServer
         settings[SEARCH] = this.searchServer
+        settings[ROUTES] = this.routeServer
         connect()
     }
 
-    /** Back to OpenStreetMap's own servers. */
-    fun resetServers() = setServers(MapDefaults.TILES, MapDefaults.SEARCH)
+    /** Back to OpenStreetMap's own servers, and Transitous for the routes. */
+    fun resetServers() = setServers(MapDefaults.TILES, MapDefaults.SEARCH, MapDefaults.ROUTES)
 
     private fun connect() {
         trouble = null
@@ -566,6 +648,11 @@ class MapsModel(
         tiles = if (usableTiles(tileServer)) WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }, darken = platform?.darkTiles) else null
         search = if (searchServer.startsWith("https://") || searchServer.startsWith("http://")) {
             Nominatim(searchServer, http, language, clock)
+        } else {
+            null
+        }
+        routes = if (routeServer.startsWith("https://") || routeServer.startsWith("http://")) {
+            Transitous(routeServer, http, language, clock)
         } else {
             null
         }
@@ -597,9 +684,10 @@ class MapsModel(
         )
     }
 
-    /** One step back: the search's panel closes, then the place's card, then the screen; `false` at the map itself. */
+    /** One step back: the directions' steps, the search's panel, then the place's card, then the screen; `false` at the map itself. */
     fun back(): Boolean {
         if (nav.top == MapsScreen.Map) {
+            if (directions.back()) return true
             if (searchOpen) {
                 searchOpen = false
                 return true
@@ -613,6 +701,7 @@ class MapsModel(
     }
 
     override fun release() {
+        directions.release()
         updates?.close()
         updates = null
         super.release()
@@ -645,6 +734,7 @@ class MapsModel(
         private const val CAMERA = "camera"
         private const val TILES = "tiles"
         private const val SEARCH = "search"
+        private const val ROUTES = "routes"
         private const val RECENTS = "recents"
         private const val LOCATING = "locating"
     }

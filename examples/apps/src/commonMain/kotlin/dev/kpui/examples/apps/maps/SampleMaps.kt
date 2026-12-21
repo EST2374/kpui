@@ -2,6 +2,10 @@ package dev.kpui.examples.apps.maps
 
 import java.io.IOException
 import java.net.URLDecoder
+import java.time.Instant
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.roundToLong
 
 /**
  * A town that is not there, for the desktop's sample and the tests: it lies on Null Island,
@@ -137,6 +141,17 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray?) : MapHttp {
     /** The search addresses among [asked]. */
     val searchesAsked: List<String> get() = synchronized(this) { asked.filter { "/search?" in it } }
 
+    /** The route addresses among [asked]. */
+    val plansAsked: List<String> get() = synchronized(this) { asked.filter { "/plan?" in it } }
+
+    /** An answer every route request gets instead of the island's routes (a recorded one, in the tests). */
+    @Volatile
+    var planAnswer: String? = null
+
+    /** How many minutes late the island's trams run, by their live data; 0 for none. */
+    @Volatile
+    var tramDelay = 3
+
     override suspend fun get(url: String, headers: Map<String, String>): HttpAnswer {
         synchronized(this) {
             asked.add(url)
@@ -145,6 +160,10 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray?) : MapHttp {
         if (offline) throw IOException("No connection")
         if (refusal != 0) return HttpAnswer(refusal, ByteArray(0))
         if ("/search?" in url) return search(url)
+        if ("/plan?" in url) {
+            val answer = planAnswer ?: SampleRoutes.plan(url, tramDelay)
+            return HttpAnswer(200, answer.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
+        }
         val tile = tile(url) ?: return HttpAnswer(404, ByteArray(0))
         val etag = "\"$version-${tile.level}-${tile.x}-${tile.y}\""
         val about = HashMap<String, String>()
@@ -175,4 +194,199 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray?) : MapHttp {
     private companion object {
         val TILE = Regex("/(\\d+)/(\\d+)/(\\d+)\\.png")
     }
+}
+
+/**
+ * The island's public transport, answering as MOTIS would (Transitous's `plan`): tram 1 along
+ * Element Avenue from west to east, bus 7 along View Street from north to south, every ten
+ * minutes, a stop every 300 metres. A route walks to the tram at the start's column, rides to
+ * the Town Hall, changes to the bus and rides to the end's row, then walks; a second one leaves
+ * ten minutes later; a walk all the way is offered when the places are less than three
+ * kilometres apart. The tram's departures carry [SampleMapServer.tramDelay] minutes of live
+ * delay, so that the list and the details show what a late line looks like.
+ */
+internal object SampleRoutes {
+    private const val STOP_EVERY = 300.0
+    private const val WALK_SPEED = 1.3
+    private const val RIDE_SPEED = 8.0
+
+    fun plan(url: String, delay: Int): String {
+        val query = url.substringAfter('?').split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
+        val from = point(query["fromPlace"]) ?: return "{\"error\":\"fromPlace missing\"}"
+        val to = point(query["toPlace"]) ?: return "{\"error\":\"toPlace missing\"}"
+        val time = query["time"]?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: System.currentTimeMillis()
+        val arriveBy = query["arriveBy"] == "true"
+        val direct = query["directModes"] ?: "WALK"
+        val transit = query["transitModes"] != ""
+        val a = metres(from)
+        val b = metres(to)
+        val itineraries = ArrayList<String>()
+        if (transit) {
+            for (wave in 0..1) itineraries.add(ride(from, to, a, b, time, arriveBy, wave, delay))
+        }
+        val directs = ArrayList<String>()
+        val straight = hypot(b.first - a.first, b.second - a.second)
+        val speed = when (direct) {
+            "BIKE" -> 4.5
+            "CAR" -> 11.0
+            else -> WALK_SPEED
+        }
+        if (!transit || straight < 3000) {
+            val seconds = (straight * 1.25 / speed).roundToLong()
+            val start = if (arriveBy) time - seconds * 1000 else time
+            val mode = if (!transit) direct else "WALK"
+            val leg = leg(mode, place("START", from), place("END", to), start, start + seconds * 1000, listOf(from, to), distance = straight * 1.25)
+            directs.add(itinerary(listOf(leg), start, start + seconds * 1000, 0))
+        }
+        return "{\"requestParameters\":{},\"debugOutput\":{},\"from\":${place("START", from)},\"to\":${place("END", to)}," +
+            "\"direct\":[${directs.joinToString(",")}],\"itineraries\":[${itineraries.joinToString(",")}],\"previousPageCursor\":\"\",\"nextPageCursor\":\"\"}"
+    }
+
+    // Walk to the tram, tram to the Town Hall, bus to the end's row, walk to the end.
+    private fun ride(from: GeoPoint, to: GeoPoint, a: Pair<Double, Double>, b: Pair<Double, Double>, time: Long, arriveBy: Boolean, wave: Int, delay: Int): String {
+        val boardX = snap(a.first)
+        val alightY = snap(b.second)
+        val board = SampleTown.point(boardX, 0.0)
+        val hall = SampleTown.point(0.0, 0.0)
+        val alight = SampleTown.point(0.0, alightY)
+        val walkIn = (abs(a.first - boardX) + abs(a.second)) / WALK_SPEED
+        val tram = abs(boardX) / RIDE_SPEED
+        val bus = abs(alightY) / RIDE_SPEED
+        val walkOut = (abs(b.first) + abs(b.second - alightY)) / WALK_SPEED
+        val total = walkIn + tram + 120 + bus + walkOut
+        // Departures every ten minutes, the first after the time asked for.
+        // A few minutes to spare for the waits at the stops.
+        val base = if (arriveBy) time - (total * 1000).roundToLong() - 240_000L - 600_000L * (1 - wave) else time + 600_000L * wave
+        val t = (base / 60_000L) * 60_000L
+        val walk1End = t + (walkIn * 1000).roundToLong()
+        val tramStart = ((walk1End + 59_999L) / 60_000L) * 60_000L
+        val tramEnd = tramStart + (tram * 1000).roundToLong().coerceAtLeast(60_000L)
+        val late = delay * 60_000L
+        // The bus waits for nobody: the change is planned after the tram as it runs today.
+        val busStart = ((tramEnd + late + 120_000L + 59_999L) / 60_000L) * 60_000L
+        val busEnd = busStart + (bus * 1000).roundToLong().coerceAtLeast(60_000L)
+        val end = busEnd + (walkOut * 1000).roundToLong()
+        val boardStop = stopName(boardX, 0.0)
+        val alightStop = stopName(0.0, alightY)
+        val legs = listOf(
+            leg("WALK", place("START", from), place(boardStop, board, departure = tramStart + late, scheduledDeparture = tramStart, track = "1"), t, walk1End, listOf(from, SampleTown.point(boardX, a.second), board), distance = walkIn * WALK_SPEED),
+            leg(
+                "TRAM", place(boardStop, board, departure = tramStart + late, scheduledDeparture = tramStart, track = "1"),
+                place("Town Hall", hall, arrival = tramEnd + late, scheduledArrival = tramEnd, track = "2"),
+                tramStart + late, tramEnd + late, line(boardX, 0.0, 0.0, 0.0), scheduledStart = tramStart, scheduledEnd = tramEnd,
+                realTime = delay > 0, line = "1", color = "c0392b", headsign = if (boardX < 0) "Lighthouse" else "Central Station",
+                stops = between(boardX, 0.0, 0.0, 0.0, tramStart + late, tramEnd + late),
+            ),
+            leg("WALK", place("Town Hall", hall, arrival = tramEnd + late, track = "2"), place("Town Hall", hall, departure = busStart, track = "4"), tramEnd + late, busStart, listOf(hall, hall), distance = 40.0),
+            leg(
+                "BUS", place("Town Hall", hall, departure = busStart, track = "4"), place(alightStop, alight, arrival = busEnd),
+                busStart, busEnd, line(0.0, 0.0, 0.0, alightY), line = "7", color = "6a3d9a",
+                headsign = if (alightY < 0) "Harbour" else "Hitbox Stadium", stops = between(0.0, 0.0, 0.0, alightY, busStart, busEnd),
+            ),
+            leg("WALK", place(alightStop, alight, arrival = busEnd), place("END", to), busEnd, end, listOf(alight, SampleTown.point(b.first, alightY), to), distance = walkOut * WALK_SPEED),
+        )
+        return itinerary(legs, t, end, 1)
+    }
+
+    private fun snap(metres: Double): Double = Math.round(metres / STOP_EVERY) * STOP_EVERY
+
+    private fun stopName(east: Double, north: Double): String {
+        val near = SampleTown.places.filter { it.name != SampleTown.NAME }.minByOrNull { hypot(metres(it.point).first - east, metres(it.point).second - north) }
+        if (near != null && hypot(metres(near.point).first - east, metres(near.point).second - north) < 250) return near.name
+        return if (north == 0.0) "Element Avenue ${(east / STOP_EVERY).toInt()}" else "View Street ${(north / STOP_EVERY).toInt()}"
+    }
+
+    private fun line(x1: Double, y1: Double, x2: Double, y2: Double): List<GeoPoint> {
+        val steps = (hypot(x2 - x1, y2 - y1) / 50.0).toInt().coerceAtLeast(1)
+        return (0..steps).map { SampleTown.point(x1 + (x2 - x1) * it / steps, y1 + (y2 - y1) * it / steps) }
+    }
+
+    // The stops a line passes, without the first and the last.
+    private fun between(x1: Double, y1: Double, x2: Double, y2: Double, start: Long, end: Long): List<String> {
+        val count = (hypot(x2 - x1, y2 - y1) / STOP_EVERY).toInt()
+        return (1 until count).map { i ->
+            val f = i.toDouble() / count
+            val x = x1 + (x2 - x1) * f
+            val y = y1 + (y2 - y1) * f
+            val at = start + ((end - start) * f).roundToLong() / 60_000L * 60_000L
+            place(stopName(x, y), SampleTown.point(x, y), arrival = at, departure = at)
+        }
+    }
+
+    private fun metres(point: GeoPoint): Pair<Double, Double> = Pair(point.longitude * 111_320.0, point.latitude * 111_320.0)
+
+    private fun point(text: String?): GeoPoint? {
+        val parts = text?.split(',') ?: return null
+        val latitude = parts.getOrNull(0)?.toDoubleOrNull() ?: return null
+        val longitude = parts.getOrNull(1)?.toDoubleOrNull() ?: return null
+        return GeoPoint(latitude, longitude)
+    }
+
+    private fun time(millis: Long?): String? = millis?.let { "\"${Instant.ofEpochMilli(it)}\"" }
+
+    private fun place(
+        name: String,
+        at: GeoPoint,
+        arrival: Long? = null,
+        scheduledArrival: Long? = arrival,
+        departure: Long? = null,
+        scheduledDeparture: Long? = departure,
+        track: String? = null,
+    ): String {
+        val fields = ArrayList<String>()
+        fields.add("\"name\":\"$name\"")
+        fields.add("\"lat\":${at.latitude}")
+        fields.add("\"lon\":${at.longitude}")
+        time(arrival)?.let { fields.add("\"arrival\":$it") }
+        time(scheduledArrival)?.let { fields.add("\"scheduledArrival\":$it") }
+        time(departure)?.let { fields.add("\"departure\":$it") }
+        time(scheduledDeparture)?.let { fields.add("\"scheduledDeparture\":$it") }
+        track?.let {
+            fields.add("\"track\":\"$it\"")
+            fields.add("\"scheduledTrack\":\"$it\"")
+        }
+        return fields.joinToString(",", "{", "}")
+    }
+
+    private fun leg(
+        mode: String,
+        from: String,
+        to: String,
+        start: Long,
+        end: Long,
+        path: List<GeoPoint>,
+        scheduledStart: Long = start,
+        scheduledEnd: Long = end,
+        realTime: Boolean = false,
+        line: String? = null,
+        color: String? = null,
+        headsign: String? = null,
+        stops: List<String> = emptyList(),
+        distance: Double? = null,
+    ): String {
+        val fields = ArrayList<String>()
+        fields.add("\"mode\":\"$mode\"")
+        fields.add("\"from\":$from")
+        fields.add("\"to\":$to")
+        fields.add("\"duration\":${(end - start) / 1000}")
+        fields.add("\"startTime\":${time(start)}")
+        fields.add("\"endTime\":${time(end)}")
+        fields.add("\"scheduledStartTime\":${time(scheduledStart)}")
+        fields.add("\"scheduledEndTime\":${time(scheduledEnd)}")
+        fields.add("\"realTime\":$realTime")
+        fields.add("\"scheduled\":${line != null}")
+        distance?.let { fields.add("\"distance\":${Math.round(it)}") }
+        fields.add("\"legGeometry\":{\"points\":\"${Polyline.encode(path).replace("\\", "\\\\")}\",\"precision\":6,\"length\":${path.size}}")
+        if (line != null) {
+            fields.add("\"routeShortName\":\"$line\"")
+            fields.add("\"agencyName\":\"Null Island Transport\"")
+            color?.let { fields.add("\"routeColor\":\"$it\",\"routeTextColor\":\"ffffff\"") }
+            headsign?.let { fields.add("\"headsign\":\"$it\"") }
+            fields.add("\"intermediateStops\":[${stops.joinToString(",")}]")
+        }
+        return fields.joinToString(",", "{", "}")
+    }
+
+    private fun itinerary(legs: List<String>, start: Long, end: Long, transfers: Int): String =
+        "{\"duration\":${(end - start) / 1000},\"startTime\":${time(start)},\"endTime\":${time(end)},\"transfers\":$transfers,\"legs\":[${legs.joinToString(",")}]}"
 }
