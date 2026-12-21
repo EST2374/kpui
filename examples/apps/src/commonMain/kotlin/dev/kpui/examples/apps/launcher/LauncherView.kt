@@ -90,6 +90,11 @@ private const val SHIFT_MILLIS = 260
 
 /** How many apps an open folder shows in a row. */
 private const val FOLDER_COLUMNS = 4
+private const val FOLDER_ROWS = 4
+// An app with its label (78) and the gap below it (16), in the folder's panel.
+private const val FOLDER_ROW_HEIGHT = 94
+// How much of a fifth row shows below four, so that a fuller folder looks like it scrolls.
+private const val FOLDER_PEEK = 28
 
 /** How long a page takes to settle after a swipe. */
 private const val SETTLE_MILLIS = 280
@@ -1876,9 +1881,15 @@ class LauncherView(
                 textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
                 textSize(18.px); fontWeight(FontWeight.Medium)
             }) { model.renameFolder(folder.id, it) }
-            for (row in apps.chunked(FOLDER_COLUMNS)) div {
-                row()
-                for (app in row) appIcon(app, DragSource.Folder, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
+            // Four rows in sight and the top of a fifth; a folder filled before there was a
+            // limit scrolls.
+            div {
+                id("folder-apps")
+                col(); gap(16.px); minH(0.px); maxH((FOLDER_ROWS * FOLDER_ROW_HEIGHT - 16 + FOLDER_PEEK).px); overflowYScroll()
+                for (row in apps.chunked(FOLDER_COLUMNS)) div {
+                    row(); flexNone()
+                    for (app in row) appIcon(app, DragSource.Folder, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
+                }
             }
         }
     }
