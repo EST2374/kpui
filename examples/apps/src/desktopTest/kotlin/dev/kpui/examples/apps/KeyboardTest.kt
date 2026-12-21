@@ -232,6 +232,69 @@ class KeyboardTest {
     }
 
     @Test
+    fun theSpaceBarHeldOffersTheLanguages() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("ab")
+        model.down(0, key("key-space"), 200f, 0)
+        clock.advance(400)
+        val shown = assertNotNull(model.alternates, "the languages come up")
+        assertEquals(listOf("Deutsch", "English"), shown.choices)
+        assertEquals(0, shown.chosen, "the one in use first")
+        model.move(0, 200f + 100f, 0f)
+        assertEquals(1, model.alternates?.chosen)
+        model.up(0)
+        assertNull(model.alternates)
+        assertEquals(KeyboardLanguage.English, model.language)
+        assertEquals("ab", field.value, "no space, and the caret stays")
+        assertEquals(2, field.caret)
+
+        model.down(0, key("key-space"), 200f, 0)
+        clock.advance(400)
+        model.up(0)
+        assertEquals(KeyboardLanguage.English, model.language, "lifted where it began, nothing changes")
+        assertEquals("ab", field.value)
+
+        model.down(0, key("key-space"), 200f, 0)
+        model.move(0, 160f, 0f)
+        clock.advance(400)
+        assertNull(model.alternates, "a slide is the caret's, the languages do not come up")
+        model.up(0)
+        assertEquals(1, field.caret)
+    }
+
+    @Test
+    fun theLanguagesShowAboveTheSpaceBarInTheWindow() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
+        host.renderFrame()
+        val space = host.boundsOf("key-space")
+        host.window.touchDown(0, space.x + space.width / 2, space.y + space.height / 2, 0)
+        host.advance(400)
+        host.renderFrame()
+        val english = host.find { it.text == "English" }.single()
+        assertTrue(english.bounds.y < space.y, "above the bar")
+        assertTrue(english.bounds.x >= 0f && english.bounds.x + english.bounds.width <= 390f, "within the keyboard")
+        host.window.touchUp(0, space.x + space.width / 2 + 100f, space.y + space.height / 2, 450)
+        assertEquals(KeyboardLanguage.English, model.language)
+        assertEquals("", field.value)
+    }
+
+    @Test
+    fun aSlideEndsTheWordAndItsSuggestions() {
+        val field = FakeField()
+        startWithWords(field)
+        type("sch")
+        assertTrue(model.suggestions.isNotEmpty())
+        model.down(0, key("key-space"), 200f, 0)
+        model.move(0, 160f, 0f)
+        model.up(0)
+        assertTrue(model.suggestions.isEmpty(), "nothing offered for a word that is left behind")
+        assertEquals("", model.composing)
+    }
+
+    @Test
     fun theFieldDecidesTheKeys() {
         val field = FakeField()
         model.start(KeyboardField(kind = FieldKind.Number, action = ActionKey.Done), field)

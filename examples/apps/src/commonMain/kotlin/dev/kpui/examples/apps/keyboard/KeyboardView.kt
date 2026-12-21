@@ -75,6 +75,8 @@ class KeyboardView(
                 }
                 TouchPhase.Move -> model.move(event.pointerId, event.position.x, event.position.y)
                 TouchPhase.Up -> {
+                    // Where the finger lifts counts, as the last move before it.
+                    model.move(event.pointerId, event.position.x, event.position.y)
                     model.up(event.pointerId)
                     keyBounds = keyBounds - event.pointerId
                 }
@@ -159,12 +161,13 @@ class KeyboardView(
         for ((pointer, key) in model.held) {
             val bounds = keyBounds[pointer] ?: continue
             if (alternates != null && alternates.pointer == pointer) {
-                val width = ALTERNATE * alternates.choices.size
-                // The hinted alternate, which a long press chooses first, above the finger;
-                // the whole row within the keyboard.
+                val step = alternates.width
+                val width = step * alternates.choices.size
+                // The alternate a long press chooses first (the one hinted on the key, or the
+                // language in use) above the finger; the whole row within the keyboard.
                 val centre = bounds.x + bounds.width / 2
                 val most = (windowSize().width - width - 4f).coerceAtLeast(4f)
-                val left = (centre - (alternates.choices.lastIndex + 0.5f) * ALTERNATE).coerceIn(4f, most)
+                val left = (centre - (alternates.start + 0.5f) * step).coerceIn(4f, most)
                 div {
                     id("alternates")
                     absolute(); left(left.px); top((bounds.y - PREVIEW + 4f).px)
@@ -172,9 +175,12 @@ class KeyboardView(
                     drop(palette.surface, 12f); border(1.px, palette.border)
                     alternates.choices.forEachIndexed { i, choice ->
                         div {
-                            w(ALTERNATE.px); hFull(); col(); center()
+                            w(step.px); hFull(); col(); center()
                             if (i == alternates.chosen) drop(palette.accent, 10f)
-                            text(choice) { size(22.px); textColor(if (i == alternates.chosen) palette.onAccent else palette.text) }
+                            text(choice) {
+                                size(if (choice.length > 1) 16.px else 22.px)
+                                textColor(if (i == alternates.chosen) palette.onAccent else palette.text)
+                            }
                         }
                     }
                 }
@@ -193,7 +199,6 @@ class KeyboardView(
     private companion object {
         const val PREVIEW = 56f
         const val GAP = 6f
-        const val ALTERNATE = 36f
         const val STRIP = 40f
         // Which suggestion each slot shows, left to right: the best in the middle.
         val SLOTS = intArrayOf(1, 0, 2)

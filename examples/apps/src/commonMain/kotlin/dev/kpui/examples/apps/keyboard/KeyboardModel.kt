@@ -83,14 +83,34 @@ data class KeyboardField(
 /** The state of the shift key. */
 enum class ShiftState { Off, Once, Locked }
 
-/** The alternates of a long-pressed key, with the one the finger is on. */
 /**
  * A word offered above the keys. [corrects] marks the one a space puts in place of the typed
  * word; [typed] the typed word itself, offered to keep it.
  */
 data class Suggestion(val word: String, val corrects: Boolean = false, val typed: Boolean = false)
 
-data class Alternates(val pointer: Int, val key: Key, val choices: List<String>, val chosen: Int)
+/**
+ * The alternates of a long-pressed key, with the one the finger is on: a letter's accents, or
+ * the space bar's languages. [start] is the one chosen while the finger has not moved, [width]
+ * how far it moves from one to the next.
+ */
+data class Alternates(
+    val pointer: Int,
+    val key: Key,
+    val choices: List<String>,
+    val chosen: Int,
+    val start: Int = choices.lastIndex,
+    val width: Float = LETTER_WIDTH,
+) {
+    /** How wide alternates are and how far apart, in logical pixels. */
+    companion object {
+        /** A letter's accents. */
+        const val LETTER_WIDTH = 36f
+
+        /** The space bar's languages, which show their names. */
+        const val LANGUAGE_WIDTH = 96f
+    }
+}
 
 /**
  * The soft keyboard (APPS-ROADMAP.md, W10): what each key does when a finger goes down, moves
@@ -272,7 +292,17 @@ class KeyboardModel(
                 languageName = all[(all.indexOf(language) + 1) % all.size].name
                 suggest()
             }
-            KeyKind.Space, KeyKind.Action -> Unit
+            KeyKind.Space -> {
+                // Held without sliding, the space bar offers the languages; the finger slides to
+                // one and lifts (a slide along the bar is the caret's, so no swipe switches them).
+                press.job = launch {
+                    delay(LONG_PRESS_MILLIS)
+                    val all = KeyboardLanguage.entries
+                    val current = all.indexOf(language)
+                    alternates = Alternates(pointer, key, all.map { it.label }, current, current, Alternates.LANGUAGE_WIDTH)
+                }
+            }
+            KeyKind.Action -> Unit
         }
     }
 
@@ -283,8 +313,8 @@ class KeyboardModel(
         val shown = alternates
         if (shown != null && shown.pointer == pointer) {
             // The last, hinted on the key, is chosen first; the finger moves from there.
-            val steps = kotlin.math.floor(dx / ALTERNATE_WIDTH + 0.5f).toInt()
-            val chosen = (shown.choices.lastIndex + steps).coerceIn(0, shown.choices.lastIndex)
+            val steps = kotlin.math.floor(dx / shown.width + 0.5f).toInt()
+            val chosen = (shown.start + steps).coerceIn(0, shown.choices.lastIndex)
             if (chosen != shown.chosen) alternates = shown.copy(chosen = chosen)
             return
         }
@@ -294,11 +324,16 @@ class KeyboardModel(
             if (press.typed != "slid" && (abs(dx) < SLIDE_START || abs(dx) < 2f * abs(y - press.downY))) return
             val steps = if (abs(dx) < SLIDE_START) 0
             else ((abs(dx) - SLIDE_START) / SLIDE_STEP + 1f).toInt() * (if (dx < 0f) -1 else 1)
+            // A slide, not a hold: the languages do not come up.
+            press.job?.cancel()
+            press.job = null
             if (steps != press.slid) {
                 val target = target ?: return
                 if (composing.isNotEmpty()) {
                     target.finishComposing()
                     composing = ""
+                    lastCorrection = null
+                    suggest()
                 }
                 target.moveCaret(steps - press.slid)
                 press.slid = steps
@@ -317,7 +352,14 @@ class KeyboardModel(
         val shown = alternates
         if (shown != null && shown.pointer == pointer) {
             alternates = null
-            replaceTyped(press.typed, shown.choices[shown.chosen])
+            if (press.key.kind == KeyKind.Space) {
+                if (shown.chosen != shown.start) {
+                    languageName = KeyboardLanguage.entries[shown.chosen].name
+                    suggest()
+                }
+            } else {
+                replaceTyped(press.typed, shown.choices[shown.chosen])
+            }
             return
         }
         when (press.key.kind) {
@@ -557,7 +599,6 @@ class KeyboardModel(
         const val WORD_LOOKBACK = 64
         const val SLIDE_START = 28f
         const val SLIDE_STEP = 14f
-        const val ALTERNATE_WIDTH = 36f
         const val TAP_POINTER = -100
         // A correction rarer than this (LatinIME's 0 to 255) is offered, never made by a space.
         const val MIN_CORRECTION_FREQUENCY = 40

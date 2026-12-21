@@ -1872,6 +1872,21 @@ among what replaces Samsung's apps; this builds it.
   thumb goes up more than along. A word of three letters is corrected for one slip only (on
   the emulator `hsu` became `neu`). Done not closing the keyboard was kpui's field, fixed
   apart in `fix/android-done-hides-keyboard`.
+- **The space bar's languages and what was checked** (2026-12-21, sprint 3). A slide along
+  the bar moves the caret, so no swipe on it can switch the language too: held still for
+  350 ms the bar offers the languages in a row above it, the one in use chosen, and the finger
+  slides to another and lifts (as Gboard's long press on the bar). The globe key still
+  switches with a tap. A slide now also ends the word's suggestions, and where a finger lifts
+  counts as its last move. The action key sends `performEditorAction` with the field's own
+  action, so Done closes the keyboard in other apps' fields as their `TextView` does it, and in
+  kpui's since `fix/android-done-hides-keyboard`. The word lists add 560 KB to the APK (1.3 MB
+  unpacked); the README and `assets/keyboard/NOTICE.txt` name LatinIME and its licence.
+  `KeyboardTest` has 24 tests. **Open:** the rule "no `INTERNET` in its manifest" is not met:
+  the keyboard is a service of the one test APK, which asks for `INTERNET` for the apps that
+  go online (the weather among them), and a permission belongs to the whole package, not to
+  the `:keyboard` process. The keyboard's process opens no connection itself; the rule holds once
+  it is a package of its own (with R4 of UPDATES-ROADMAP.md, or before it as a small APK of its
+  own if the maintainer wants that sooner).
 
 ### W11 · Log viewer and database client
 
