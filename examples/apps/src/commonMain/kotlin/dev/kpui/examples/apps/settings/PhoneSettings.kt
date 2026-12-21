@@ -145,6 +145,11 @@ enum class Grant(val title: String, val why: String) {
         "Lets kpui Settings turn Do not disturb on and off and put the phone on silent. " +
             "Android grants it on a page of its own; switch it on there for kpui and come back.",
     ),
+    UsageAccess(
+        "Usage access",
+        "Lets kpui Settings show how much space each app takes and how long it was used today and this week. " +
+            "Android grants it on a page of its own; switch it on there for kpui and come back.",
+    ),
     SecureSettings(
         "Unlock from a computer",
         "Lets kpui Settings switch location, power saving and the automatic time. Android grants this only " +
@@ -306,6 +311,18 @@ interface PhoneSettings {
 
     /** Shows the system's page about [app]: its storage, permissions, turning it off. */
     fun openApp(app: InstalledApp): Boolean = false
+
+    /**
+     * What each of [apps] takes and how long it was used, by [InstalledApp.id]; empty without
+     * [Grant.UsageAccess].
+     */
+    suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> = emptyMap()
+
+    /**
+     * Whether this phone has [grant] to give at all. Usage access is offered only where
+     * [usage] reads it, so a phone that cannot does not ask for it.
+     */
+    fun offers(grant: Grant): Boolean = grant != Grant.UsageAccess
 }
 
 /**
@@ -606,9 +623,30 @@ class SamplePhoneSettings(
 
     override fun openApp(app: InstalledApp): Boolean = openedApps.add(app)
 
+    /** What [usage] answers once usage access is granted. */
+    var used: Map<String, AppUsage> = sampleUsage
+
+    override fun offers(grant: Grant): Boolean = true
+
+    override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> =
+        if (Grant.UsageAccess in granted) used.filterKeys { id -> apps.any { it.id == id } } else emptyMap()
+
     companion object {
         /** The pages with lists on the made-up phone: all of them. */
-        private val listed = setOf(PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions, PhoneSetting.AllApps)
+        private val listed = setOf(
+            PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions,
+            PhoneSetting.AllApps, PhoneSetting.Storage,
+        )
+
+        private const val MB = 1024L * 1024L
+
+        val sampleUsage = mapOf(
+            "com.example.maps" to AppUsage(310 * MB, 95 * MB, 140 * MB, 25 * 60_000L, 3 * 3_600_000L),
+            "org.mozilla.firefox" to AppUsage(260 * MB, 820 * MB, 410 * MB, 95 * 60_000L, 11 * 3_600_000L),
+            "dev.kpui.examples.gallery" to AppUsage(48 * MB, 36 * MB, 12 * MB, 3 * 3_600_000L + 40 * 60_000L, 26 * 3_600_000L),
+            "com.whatsapp" to AppUsage(150 * MB, 3_900 * MB, 230 * MB, 50 * 60_000L, 6 * 3_600_000L),
+            "de.bahn.navigator" to AppUsage(120 * MB, 40 * MB, 30 * MB, 0, 20 * 60_000L),
+        )
 
         val sampleNetworks = listOf(
             WifiNetwork("Home", 4, secured = true, connected = true),
