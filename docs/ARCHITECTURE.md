@@ -1265,7 +1265,10 @@ change it there and in the text above together.
   its own onto the same target, with a `depth32float` buffer cleared to the furthest and
   compared `less-equal`, so of two triangles as near the later wins, as in the sort. Breaking
   the pass costs less than giving every pipeline a depth attachment and clearing the buffer
-  with a draw; WebGL 2 has no such pass yet and draws them in their order.
+  with a draw. WebGL 2's canvas has no depth buffer (asking for one costs every page), so
+  there the triangles go into a texture of the frame's size with a 24-bit depth buffer of its
+  own, cleared for each operation, and that texture is laid onto the target as a layer of
+  full opacity is.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach
