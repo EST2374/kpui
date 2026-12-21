@@ -3,6 +3,8 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.EditorSettings
+import dev.kpui.editor.model.CSharpCode
+import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.FileIndex
 import dev.kpui.editor.model.FileMatch
 import dev.kpui.editor.model.FileSearch
@@ -380,6 +382,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.otherFiles = { otherTexts(editor) }
+                editor.code.projectClasses = { projectClasses() }
                 apply(settings, editor)
                 editor.open(path)
             }
@@ -1493,6 +1496,30 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     // The texts of the open files but [editor]'s, whose names its completion proposes.
+    // The C# classes of the project, for Generate: open files as they are in their editors,
+    // the others as on disk.
+    private suspend fun projectClasses(): List<CsClass> {
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            index.scan()
+        }
+        val sources = index.files.filter { it.path.endsWith(".cs") }.take(MAX_GENERATE_FILES)
+        val out = ArrayList<CsClass>()
+        for (file in sources) {
+            val rope = open[file.path] ?: try {
+                Rope.of(fs.read(file.path))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                continue
+            }
+            out += withContext(Dispatchers.Default) { CSharpCode.classes(rope) }
+        }
+        return out
+    }
+
     private fun otherTexts(editor: EditorView): List<Rope> =
         editors.values.mapNotNull { if (it === editor || it.loading) null else it.code.document.rope }
 
@@ -1800,6 +1827,9 @@ enum class BottomTool { Problems, Usages, Find }
 
 // How long Find in Files waits for typing to rest before it looks.
 private const val FIND_DELAY_MILLIS = 150L
+
+// The most C# files Generate reads for base classes and entities.
+private const val MAX_GENERATE_FILES = 2000
 
 /** What Find usages found: the [name] looked for, its [locations], and the line of code at each, where it could be read. */
 class Usages(val name: String, val locations: List<LspLocation>, val lines: Map<LspLocation, String> = emptyMap())

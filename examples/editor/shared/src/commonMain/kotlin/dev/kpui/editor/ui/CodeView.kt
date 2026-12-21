@@ -9,7 +9,14 @@ import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Motion
 import dev.kpui.editor.model.ExtendSelection
 import dev.kpui.editor.model.PlainTokenizer
+import dev.kpui.editor.model.CSharpCode
+import dev.kpui.editor.model.CSharpTokenizer
+import dev.kpui.editor.model.CsClass
+import dev.kpui.editor.model.Generate
+import dev.kpui.editor.model.Generated
 import dev.kpui.editor.model.Reformat
+import dev.kpui.editor.model.Template
+import dev.kpui.editor.model.Templates
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
@@ -274,6 +281,37 @@ class CodeView : View() {
     private class Actions(val at: Point, val items: List<CodeAction>, val selected: Int)
 
     private var actions: Actions? by state(null)
+
+    /**
+     * The classes of the project, for what Generate needs from other files: the constructor
+     * of a base class, the entities of a DbContext. The IDE reads them; without it only this
+     * file's are known.
+     */
+    var projectClasses: suspend () -> List<CsClass> = { CSharpCode.classes(document.rope) }
+
+    // A list to pick from over the code: Generate's menu (one row, [checks] null) or the
+    // members to generate with (a box each). [done] gets the row, or the rows ticked.
+    private class Picker(
+        val at: Point,
+        val title: String,
+        val rows: List<String>,
+        val checks: List<Boolean>?,
+        val selected: Int,
+        val done: (List<Int>) -> Unit,
+    ) {
+        fun select(index: Int) = Picker(at, title, rows, checks, index, done)
+        fun toggle(index: Int) = Picker(at, title, rows, checks?.mapIndexed { i, c -> if (i == index) !c else c }, selected, done)
+        fun all(on: Boolean) = Picker(at, title, rows, checks?.map { on }, selected, done)
+    }
+
+    private var picker: Picker? by state(null)
+
+    // A live template being filled in: its stops left to visit, where the caret ends, and the
+    // length of the text when the caret came to the current stop, so that what is typed in it
+    // moves the stops after it.
+    private class Snippet(val stops: MutableList<IntRange>, var index: Int, var end: Int, var length: Int)
+
+    private var snippet: Snippet? = null
     private var actionsJob: Job? = null
     private var newName by state("")
     private var hoverJob: Job? = null
@@ -420,6 +458,7 @@ class CodeView : View() {
             EditCommand.JoinLines -> doc.joinLines()
             EditCommand.ToggleCase -> doc.toggleCase()
             EditCommand.LineComment -> doc.toggleLineComment(tokenizer.lineComment ?: return)
+            EditCommand.Generate -> showGenerate()
             EditCommand.BlockComment -> {
                 val (open, close) = tokenizer.blockComment ?: return
                 doc.toggleBlockComment(open, close)
@@ -625,6 +664,7 @@ class CodeView : View() {
         val proposals = completion
         val rename = renaming
         val actionList = actions
+        val picking = picker
         val semantic = semanticTokens
         val overlaid = Tokens()
 
@@ -701,6 +741,9 @@ class CodeView : View() {
             // Focus stays in the code, which takes the list's keys itself (see onKey).
             popover(proposals != null, onClose = { closeCompletion() }, placement = Placement.BelowStart, at = proposals?.at, takesFocus = false, gap = 2f) {
                 if (proposals != null) completionBox(this, proposals, colors)
+            }
+            popover(picking != null, onClose = { picker = null }, placement = Placement.BelowStart, at = picking?.at, takesFocus = false, gap = 2f) {
+                if (picking != null) pickerBox(this, picking)
             }
             popover(actionList != null, onClose = { closeActions() }, placement = Placement.BelowStart, at = actionList?.at, takesFocus = false, gap = 2f) {
                 if (actionList != null) actionsBox(this, actionList, colors)
@@ -1237,7 +1280,14 @@ class CodeView : View() {
         val containing = if (prefix.isEmpty()) emptyList() else list.all.filter {
             !it.filterText.startsWith(prefix, ignoreCase = true) && it.filterText.contains(prefix, ignoreCase = true)
         }
-        val shown = starting + containing
+        // The live templates whose abbreviation starts with what is typed, from its second
+        // letter on: after the other proposals, first only when typed in full, so that `t`
+        // still lists names and `prop` takes the template, as in IntelliJ.
+        val templates = if (prefix.length < 2) emptyList() else Templates.of(tokenizer).filter { it.abbreviation.startsWith(prefix) }.map {
+            CompletionItem(it.abbreviation, it.description, SNIPPET_KIND, it.abbreviation, null, TEMPLATE_SORT, it.abbreviation)
+        }
+        val (exact, others) = templates.partition { it.label == prefix }
+        val shown = exact + starting + containing + others
         // Nothing but what is typed already, as a name written before is once it is typed in
         // full: Enter then breaks the line instead of choosing it again, as in IntelliJ.
         if (shown.isEmpty() || shown.all { it.filterText == prefix }) return null
@@ -1317,6 +1367,10 @@ class CodeView : View() {
         // it does not put the word back over the proposal.
         if (document.isComposing) lastWindow?.endComposition()
         closeCompletion()
+        if (item.kind == SNIPPET_KIND && item.sortText == TEMPLATE_SORT) {
+            Templates.find(tokenizer, item.label)?.let { expand(it, list.start, document.primary.head) }
+            return
+        }
         val rope = document.rope
         val caret = document.primary.head
         val edit = item.edit
@@ -1436,6 +1490,252 @@ class CodeView : View() {
         val apply = onWorkspaceEdit ?: return true.also { edit.changes[lsp.uri]?.let { document.applyEdits(it) } }
         return apply(edit)
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Generate (Alt+Insert) and live templates
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether Generate's menu, or its list of members, is open. */
+    val pickerOpen: Boolean get() = picker != null
+
+    /** The rows of Generate's menu or list, with a tick before each ticked member (`[x] Name`). */
+    fun pickerRows(): List<String> = picker?.let { p -> p.rows.mapIndexed { i, row -> p.checks?.let { (if (it[i]) "[x] " else "[ ] ") + row } ?: row } } ?: emptyList()
+
+    /** Takes the picker's row [index], as a click on it does: a menu runs it, a list ticks it. */
+    fun pickRow(index: Int) {
+        val p = picker ?: return
+        if (p.checks == null) {
+            picker = null
+            p.done(listOf(index))
+        } else {
+            picker = p.toggle(index).select(index)
+        }
+    }
+
+    /** Ends the picker as Enter does: the menu's chosen row, or the list's ticked members. */
+    fun confirmPicker() {
+        val p = picker ?: return
+        picker = null
+        p.done(if (p.checks == null) listOf(p.selected) else p.checks.indices.filter { p.checks[it] })
+    }
+
+    /**
+     * Opens Generate's menu for the class at the caret, as Alt+Insert does in IntelliJ and
+     * Rider: a constructor from fields and properties, the protected one EF Core needs,
+     * Equals and GetHashCode, ToString, and in a DbContext its DbSet properties. C# only so
+     * far; elsewhere a note says so.
+     */
+    fun showGenerate() {
+        if (readOnly) return
+        val caret = document.primary.head
+        hideHover()
+        closeCompletion()
+        if (tokenizer !== CSharpTokenizer) {
+            note("Generate knows C# classes so far", caret)
+            return
+        }
+        val cls = CSharpCode.classAt(document.rope, caret)
+        if (cls == null) {
+            note("No class here", caret)
+            return
+        }
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items += "Constructor" to { chooseMembers("Constructor", cls, Generate.preselected(cls.members)) { names -> generateConstructor(names) } }
+        if (cls.constructors.none { it.isEmpty() }) items += "Constructor for EF Core" to { generate { c, rope, at -> Generate.efConstructor(rope, c, document.indentUnit, at) } }
+        items += "Equals and GetHashCode" to {
+            chooseMembers("Equals and GetHashCode", cls, cls.members.map { !it.isStatic }) { names -> generate { c, rope, at -> Generate.equality(rope, c, membersNamed(c, names), document.indentUnit, at) } }
+        }
+        items += "ToString" to {
+            chooseMembers("ToString", cls, cls.members.map { !it.isStatic }) { names -> generate { c, rope, at -> Generate.toStringOf(rope, c, membersNamed(c, names), document.indentUnit, at) } }
+        }
+        if (cls.baseClass == "DbContext") items += "DbSet properties" to { chooseEntities(cls) }
+        picker = Picker(pointAt(caret, below = true), "Generate", items.map { it.first }, null, 0) { picked -> items[picked.first()].second() }
+    }
+
+    // Opens the list of [cls]'s members, [ticked] as given, for [title]; [then] gets the names ticked.
+    private fun chooseMembers(title: String, cls: CsClass, ticked: List<Boolean>, then: (List<String>) -> Unit) {
+        if (cls.members.isEmpty()) {
+            then(emptyList())
+            return
+        }
+        val rows = cls.members.map { "${it.name}: ${it.type}" }
+        picker = Picker(pointAt(document.primary.head, below = true), title, rows, ticked, 0) { picked -> then(picked.map { cls.members[it].name }) }
+    }
+
+    private fun membersNamed(cls: CsClass, names: List<String>) = names.mapNotNull { name -> cls.members.firstOrNull { it.name == name } }
+
+    // A constructor from the members named [names], handing on the base class's parameters:
+    // those of its longest constructor, wherever in the project it is.
+    private fun generateConstructor(names: List<String>) {
+        val baseName = CSharpCode.classAt(document.rope, document.primary.head)?.baseClass
+        launch {
+            val base = if (baseName == null) emptyList() else try {
+                projectClasses().firstOrNull { it.name == baseName }?.constructors?.maxByOrNull { it.size } ?: emptyList()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            generate { c, rope, at -> Generate.constructor(rope, c, membersNamed(c, names), base, document.indentUnit, at) }
+        }
+    }
+
+    // The DbSet properties of a DbContext: every class of the project but those it has a set
+    // of already, the ones with an `Id` ticked.
+    private fun chooseEntities(cls: CsClass) {
+        launch {
+            val classes = try {
+                projectClasses()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            val existing = cls.members.map { it.type }.toSet()
+            val entities = classes.filter { it.name != cls.name && it.baseClass != "DbContext" && "DbSet<${it.name}>" !in existing }
+                .distinctBy { it.name }.sortedBy { it.name }
+            if (entities.isEmpty()) {
+                note("No classes for a DbSet", document.primary.head)
+                return@launch
+            }
+            picker = Picker(
+                pointAt(document.primary.head, below = true), "DbSet properties", entities.map { it.name },
+                entities.map { e -> e.members.any { it.name == "Id" } }, 0,
+            ) { picked -> generate { c, rope, at -> Generate.dbSets(rope, c, picked.map { entities[it].name }, document.indentUnit, at) } }
+        }
+    }
+
+    // Makes what [make] generates for the class at the caret, as the text is now, as one step.
+    private fun generate(make: (CsClass, dev.kpui.editor.model.Rope, Int) -> Generated) {
+        val doc = document
+        val caret = doc.primary.head
+        val cls = CSharpCode.classAt(doc.rope, caret) ?: return
+        val made = make(cls, doc.rope, caret)
+        doc.replaceRanges(listOf(made.start until made.end), listOf(made.text))
+        doc.setCaret(made.start + made.caret)
+        refresh(reveal = true)
+    }
+
+    // The list over the code: the menu's rows, or the members with a box each.
+    private fun pickerBox(box: Div, p: Picker) {
+        val palette = theme.palette
+        box.apply {
+            id("generate")
+            col(); p(4.px); minW(240.px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
+            fontFamily("sans-serif"); textSize(12.px)
+            role(Role.List); label(p.title)
+            text(p.title) { px(6.px); py(4.px); textColor(palette.textMuted); semibold() }
+            for ((i, row) in p.rows.withIndex()) {
+                div {
+                    id("pick-$i")
+                    row(); itemsCenter(); gap(8.px); h(24.px); px(6.px); rounded(4.px); cursorPointer(); keepFocus()
+                    role(Role.MenuItem); label(row)
+                    if (i == p.selected) bg(palette.selection) else hover { bg(palette.surfaceHover) }
+                    val checks = p.checks
+                    if (checks != null) {
+                        div {
+                            w(12.px); h(12.px); rounded(3.px); border(1.px); shrink0()
+                            if (checks[i]) {
+                                bg(palette.accent); borderColor(palette.accent)
+                            } else {
+                                borderColor(palette.textMuted)
+                            }
+                        }
+                    }
+                    text(row) { textColor(palette.text); maxLines(1); shrink0(); if (checks != null) fontFamily(MONOSPACE) }
+                    onClick { pickRow(i) }
+                }
+            }
+            if (p.checks != null) {
+                div {
+                    row(); gap(8.px); px(6.px); pt(6.px); pb(2.px); itemsCenter()
+                    text("Space ticks, Enter makes it") { textColor(palette.textMuted); textSize(11.px) }
+                    spacer()
+                    div {
+                        id("pick-ok"); px(10.px); py(3.px); rounded(4.px); bg(palette.accent); cursorPointer(); keepFocus()
+                        role(Role.Button); label("OK")
+                        text("OK") { textColor(palette.onAccent) }
+                        onClick { confirmPicker() }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes out the live template whose abbreviation is the word before the caret, as Tab
+     * does in IntelliJ, and goes to its first stop; false when there is none.
+     */
+    fun expandTemplate(): Boolean {
+        val doc = document
+        if (readOnly || doc.selections.size > 1 || !doc.primary.isEmpty) return false
+        val caret = doc.primary.head
+        val start = nameStart(caret)
+        if (start >= caret || caret < doc.rope.length && isNamePart(doc.rope[caret])) return false
+        val template = Templates.find(tokenizer, doc.rope.substring(start, caret)) ?: return false
+        expand(template, start, caret)
+        return true
+    }
+
+    // Puts [template] in place of the text from [start] to [end] and starts visiting its stops.
+    private fun expand(template: Template, start: Int, end: Int) {
+        val doc = document
+        val rope = doc.rope
+        val line = rope.lineOf(start)
+        val indent = rope.line(line).takeWhile { it == ' ' || it == '	' }
+        val className = if (tokenizer === CSharpTokenizer) CSharpCode.classAt(rope, start)?.name ?: "Name" else "Name"
+        val expansion = Templates.expand(template, indent, doc.indentUnit, Generate.lineBreakOf(rope), className)
+        doc.replaceRanges(listOf(start until end), listOf(expansion.text))
+        val stops = expansion.stops.map { (start + it.first)..(start + it.last) }.toMutableList()
+        if (stops.isEmpty()) {
+            snippet = null
+            doc.setCaret(start + expansion.end)
+        } else {
+            snippet = Snippet(stops, 0, start + expansion.end, doc.rope.length)
+            selectStop(stops[0])
+        }
+        refresh(reveal = true)
+    }
+
+    private fun selectStop(stop: IntRange) = document.select(stop.first, stop.last + 1)
+
+    // Tab in a template: to its next stop, or the one before with Shift; past the last, to
+    // where the caret ends. What was typed in the stop the caret is in moves the ones after
+    // it. False when no template is being filled in, or the caret has left its stop.
+    private fun nextStop(back: Boolean): Boolean {
+        val s = snippet ?: return false
+        val doc = document
+        val delta = doc.rope.length - s.length
+        val current = s.stops[s.index]
+        val grown = current.first..(current.last + delta)
+        val caret = doc.primary.head
+        if (doc.selections.size > 1 || caret < grown.first || caret > grown.last + 1) {
+            snippet = null
+            return false
+        }
+        s.stops[s.index] = grown
+        for (i in s.index + 1 until s.stops.size) s.stops[i] = (s.stops[i].first + delta)..(s.stops[i].last + delta)
+        s.end += delta
+        s.length = doc.rope.length
+        val next = if (back) s.index - 1 else s.index + 1
+        when {
+            next < 0 -> return true
+            next >= s.stops.size -> {
+                snippet = null
+                doc.setCaret(s.end)
+            }
+            else -> {
+                s.index = next
+                selectStop(s.stops[next])
+            }
+        }
+        refresh(reveal = true)
+        return true
+    }
+
+    /** Whether a live template is being filled in, so that Tab goes to its next stop. */
+    val inTemplate: Boolean get() = snippet != null
 
     /** Whether the list of code actions (Alt+Enter) is open. */
     val actionsOpen: Boolean get() = actions != null
@@ -1802,6 +2102,7 @@ class CodeView : View() {
     // -----------------------------------------------------------------------------------------
 
     private fun typed(text: String) {
+        if (picker != null) return
         val swallowed = swallowText
         swallowText = null
         if (swallowed != null && text.lowercase() == swallowed) return
@@ -2008,6 +2309,20 @@ class CodeView : View() {
         val page = max(1, (viewportHeight / lineHeight).toInt() - 1)
         val editable = !readOnly
         hideHover()
+        // Generate's menu and list take every key while open; typing does not reach the code.
+        val picking = picker
+        if (picking != null) {
+            val n = picking.rows.size
+            when {
+                event.key == Keys.Up -> picker = picking.select((picking.selected - 1 + n) % n)
+                event.key == Keys.Down -> picker = picking.select((picking.selected + 1) % n)
+                event.key == Keys.Space && picking.checks != null -> picker = picking.toggle(picking.selected)
+                event.key == "a" && word && picking.checks != null -> picker = picking.all(picking.checks.any { !it })
+                event.key == Keys.Enter -> confirmPicker()
+                event.key == Keys.Escape -> picker = null
+            }
+            return
+        }
         // The list of code actions, likewise; any other key closes it.
         val listed = actions
         if (listed != null) {
@@ -2082,6 +2397,9 @@ class CodeView : View() {
                 return
             }
             event.key == Keys.Enter && editable && !word -> doc.newline()
+            event.key == Keys.Tab && editable && !word && snippet != null && nextStop(back = shift) -> return
+            event.key == Keys.Tab && editable && !word && !shift && expandTemplate() -> return
+            event.key == Keys.Escape && snippet != null -> snippet = null
             event.key == Keys.Tab && editable && !word -> if (shift) doc.outdent() else doc.indent()
             m.primary && event.key == "a" && !shift -> doc.selectAll()
             m.primary && event.key == "c" && !shift -> event.window.clipboardText = doc.copy()
@@ -2115,6 +2433,10 @@ class CodeView : View() {
             }
             m.primary && event.key == "w" && !m.alt -> {
                 edit(if (shift) EditCommand.ShrinkSelection else EditCommand.ExtendSelection)
+                return
+            }
+            m.alt && event.key == "insert" && !shift && !word && editable -> {
+                showGenerate()
                 return
             }
             m.primary && m.alt && !shift && event.key == "l" -> {
@@ -2474,6 +2796,10 @@ class CodeView : View() {
         // The protocol's kinds of a completion proposal for a word of the text and a keyword.
         const val TEXT_KIND = 1
         const val KEYWORD_KIND = 14
+        const val SNIPPET_KIND = 15
+
+        // The sort text that marks a proposal as a live template of the editor's own.
+        const val TEMPLATE_SORT = "\u0000template"
         val SEVERITIES = Severity.entries.toTypedArray()
         const val CHARACTER = 0
         const val WORD = 1

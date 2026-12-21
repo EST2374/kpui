@@ -2941,6 +2941,18 @@ renderer. It is where the input track and M7's Android part get their acceptance
     click makes the chosen one, its edits in every file it names, asking the server first
     when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
     server a note says there is nothing. Picture `ide-code-actions`.
+  - [x] Generate and live templates for C#: Alt+Insert offers, for the class at the caret, a
+    constructor from the fields and properties ticked in a list (the key, foreign keys beside
+    their navigation property and collections unticked), handing the base class's parameters
+    on with `: base(...)` from wherever in the project it is; the protected parameterless
+    constructor EF Core needs, between the pragmas `TreatWarningsAsErrors` asks for; Equals
+    and GetHashCode; ToString; and in a DbContext the DbSet properties of the project's
+    classes (`CSharpCode`, `Generate`). Live templates expand with Tab, or from the completion
+    list where they come first, and Tab visits their stops: `prop`, `propg`, `ctor`, `efctor`,
+    `class`, `record`, `fact`, `throws`, `foreach`, `try` and the like, and EF Core's `unique`,
+    `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
+    Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
+    with warnings as errors and its grading tests pass. Picture `ide-generate`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
