@@ -45,6 +45,7 @@ class FakeLanguageServer(
         "referencesProvider" to true,
         "completionProvider" to mapOf("triggerCharacters" to listOf(".")),
         "renameProvider" to mapOf("prepareProvider" to true),
+        "documentFormattingProvider" to true,
         "semanticTokensProvider" to mapOf(
             "legend" to mapOf("tokenTypes" to listOf("class", "property", "parameter", "function", "variable"), "tokenModifiers" to emptyList<String>()),
             "full" to true,

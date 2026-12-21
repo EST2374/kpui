@@ -260,6 +260,12 @@ class ServerCapabilities internal constructor(json: Any?) {
     val references: Boolean = enabled(json["referencesProvider"])
     val rename: Boolean = enabled(json["renameProvider"])
 
+    /** Whether the server formats a whole document (`textDocument/formatting`). */
+    val formatting: Boolean = enabled(json["documentFormattingProvider"])
+
+    /** Whether the server formats a part of one (`textDocument/rangeFormatting`). */
+    val rangeFormatting: Boolean = enabled(json["documentRangeFormattingProvider"])
+
     /** Whether the server says before a rename what may be renamed (`prepareRename`). */
     val prepareRename: Boolean = json["renameProvider"]["prepareProvider"].asBoolean() ?: false
     val completion: Boolean = json["completionProvider"] != null

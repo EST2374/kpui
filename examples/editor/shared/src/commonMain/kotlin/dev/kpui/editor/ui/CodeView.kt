@@ -9,6 +9,7 @@ import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Motion
 import dev.kpui.editor.model.ExtendSelection
 import dev.kpui.editor.model.PlainTokenizer
+import dev.kpui.editor.model.Reformat
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
@@ -422,6 +423,7 @@ class CodeView : View() {
             EditCommand.Unfold -> unfoldAtCaret()
             EditCommand.FoldAll -> doc.fold(Folding.all(doc.rope, currentHighlighter()))
             EditCommand.UnfoldAll -> doc.unfoldAll()
+            EditCommand.Reformat -> reformat()
         }
         refresh(reveal = true)
     }
@@ -436,6 +438,49 @@ class CodeView : View() {
             highlighter.rope = doc.rope
         }
         return highlighter
+    }
+
+    // Ctrl+Alt+L: the language server's formatting where it has some, else Reformat's
+    // indentation; the lines of the selection only, if there is one.
+    private fun reformat() {
+        val doc = document
+        val rope = doc.rope
+        val sel = doc.primary
+        val whole = sel.isEmpty || doc.selections.size > 1
+        val fromLine = if (whole) 0 else rope.lineOf(sel.start)
+        // A selection that ends at the start of a line ends with the line before.
+        val toLine = when {
+            whole -> rope.lineCount - 1
+            sel.end > sel.start && sel.end == rope.lineStart(rope.lineOf(sel.end)) -> rope.lineOf(sel.end) - 1
+            else -> rope.lineOf(sel.end)
+        }
+        val lsp = language?.takeIf { it.isReady }
+        val caps = lsp?.capabilities
+        if (lsp == null || caps == null || !(if (whole) caps.formatting else caps.rangeFormatting)) {
+            reformatHere(fromLine, toLine)
+            return
+        }
+        val before = rope
+        launch {
+            val edits = try {
+                if (whole) lsp.format(tabSize, doc.indentUnit != "\t")
+                else lsp.format(tabSize, doc.indentUnit != "\t", rope.lineStart(fromLine), rope.lineEnd(toLine))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                null
+            }
+            // Typed on meanwhile: the edits are for a text that is gone.
+            if (doc.rope !== before) return@launch
+            if (edits == null) reformatHere(fromLine, toLine) else doc.applyEdits(edits)
+            refresh()
+        }
+    }
+
+    private fun reformatHere(fromLine: Int, toLine: Int) {
+        val doc = document
+        val (ranges, texts) = Reformat.edits(doc.rope, currentHighlighter(), doc.indentUnit, fromLine, toLine)
+        if (ranges.isNotEmpty()) doc.replaceRanges(ranges, texts)
     }
 
     // Ctrl+Minus: the block at the caret folds; again, the one around it.
@@ -1937,6 +1982,10 @@ class CodeView : View() {
             }
             m.primary && event.key == "w" && !m.alt -> {
                 edit(if (shift) EditCommand.ShrinkSelection else EditCommand.ExtendSelection)
+                return
+            }
+            m.primary && m.alt && !shift && event.key == "l" -> {
+                edit(EditCommand.Reformat)
                 return
             }
             // IntelliJ's folding keys: Ctrl+Minus and Ctrl+Plus (or Ctrl+=), with Shift for all.

@@ -46,4 +46,7 @@ enum class EditCommand(
 
     /** Ctrl+Shift+Plus: every fold opens. */
     UnfoldAll(readsOnly = true),
+
+    /** Ctrl+Alt+L: the file, or the lines of the selection, indented and tidied. */
+    Reformat,
 }
