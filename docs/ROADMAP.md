@@ -1943,6 +1943,7 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 [APPS-ROADMAP.md](APPS-ROADMAP.md) K8 to K13 and K15; each moves here when it starts.
 
 - [x] K2 Platform views
+- [x] K4 Haptics (Android; the desktop, the browser and the native desktop feel nothing)
 - [x] K5 Picking and sharing files (the browser open) ([#223](https://github.com/EST2374/kpui/issues/223))
 - [x] K6 System notifications (the desktop's part open) ([#224](https://github.com/EST2374/kpui/issues/224))
 - [x] K7 Secrets and a key-value store for settings (the native desktop, the browser, Windows and macOS open) ([#225](https://github.com/EST2374/kpui/issues/225))
@@ -1951,6 +1952,20 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K10 Asking the platform and waiting for its answer
 - [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
+
+**K4 · Haptics** (for the launcher, the dial pad and the keyboard W10).
+- `Window.performHaptic(kind)`, which a host maps to `View.performHapticFeedback` and which
+  does nothing on the desktop. A long press, a drop and a page snap should be felt.
+- **Done** (2026-12-21). `Haptic` names the kinds the platform knows: `KeyPress`,
+  `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`; `WindowHost.performHaptic`
+  defaults to nothing. `KpuiView` maps them to `HapticFeedbackConstants` (`SEGMENT_TICK`,
+  `CONFIRM`, `REJECT`, `GESTURE_END` where the phone has them, an older constant where not),
+  and Android leaves them out while touch feedback is off in the settings. The window plays
+  `LongPress` when a long press is taken, `pager` plays `Tick` when a release snaps it to
+  another page; the launcher's drop and the dial pad's keys call it themselves.
+  `HeadlessWindow.haptics` records what a finger would have felt (`TouchTest`, `PagerTest`,
+  `LauncherTest`). Not done: the browser's `navigator.vibrate`, and a check on the S24 of
+  how each kind feels.
 
 **K14 · Terminal grid** (for the launcher's terminal page H13c, and the editor's terminal).
 - An element that draws a grid of monospace cells (character, foreground, background, bold,
@@ -2856,14 +2871,37 @@ renderer. It is where the input track and M7's Android part get their acceptance
     bar's options (regular expression, case, words); the matches are listed by file in the tool
     window under the editors, each with its line and the match marked, and Enter opens one
     with the match selected (`ProjectSearch`; binary files are left out, 2000 matches at
-    most). Picture `ide-find-in-files`. Replace in files is left for later.
+    most). Picture `ide-find-in-files`.
+  - [x] Replace in Files: Ctrl+Shift+R opens the same tool window with a field for what
+    replaces each match (`$1` and the like for a regular expression's groups); the list shows
+    what each match becomes, and Replace all changes the open files in their editors, as one
+    step undo takes back, and the others on disk, as IntelliJ does
+    (`ProjectSearch.replaceIn`). Picture `ide-replace-in-files`.
   - [x] Usages at the caret and indent guides: with a lone caret in a name, every appearance
     of that name in view is marked, names only, not the same word in strings and comments
     (from the tokens, so in every language the editor colours; a language server's
     `documentHighlight` would tell a local from a field of the same name, later). Thin lines
     join the levels of indentation and go on through blank lines inside a block. Pictures
     `editor-usages-light` and `editor-usages-dark`.
-  - [ ] Folding of blocks and comments in the gutter (Ctrl+Minus, Ctrl+Plus).
+  - [x] Folding: blocks in brackets that span lines, block comments and runs of imports fold
+    with Ctrl+Minus (again, the block around), open with Ctrl+Plus or Ctrl+=, all of them
+    with Shift, or with the arrows in the gutter and a click on the placeholder
+    (`fun add() {...}`). Carets step over a fold and an edit or a caret inside opens it
+    (`Folding`, `FoldRows`, folds kept in `Document`). The font size moved to IntelliJ's
+    Alt+Shift+Period and Alt+Shift+Comma. Pictures `editor-folding-light` and
+    `editor-folding-dark`.
+  - [x] Reformat Code: Ctrl+Alt+L formats the file with the language server's
+    `textDocument/formatting`, or the lines of a selection with `rangeFormatting`; where the
+    server cannot, or there is none, the editor indents each line by the brackets it is in,
+    lines that go on with `.`, `?:`, `&&` or `||` one level more, lines up the `*` of block
+    comments and drops spaces at line ends, leaving strings over several lines alone
+    (`Reformat`). One step for undo either way.
+  - [x] Context actions: Alt+Enter lists what the language server offers at the caret or for
+    the selection (`textDocument/codeAction`, with the problems there and what the server put
+    in them), the preferred fix first, then the other fixes and the refactorings; Enter or a
+    click makes the chosen one, its edits in every file it names, asking the server first
+    when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
+    server a note says there is nothing. Picture `ide-code-actions`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

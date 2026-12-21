@@ -815,6 +815,7 @@ class LauncherTest {
     @Test
     fun aLongPressAndAMoveDragsAnAppToAnotherCellAndTheOthersMakeRoom() {
         lift("sample.maps")
+        assertEquals(listOf(Haptic.LongPress), host.haptics, "the lift is felt")
         assertEquals(DragSource.Home, model.drag?.source)
         assertNull(model.menu, "the menu closes as the app is lifted")
         // Over Gallery's cell, beside its icon: Gallery and the two after it move on to the next
@@ -829,6 +830,7 @@ class LauncherTest {
         assertEquals(HomeCell.Widget(LauncherModel.CLOCK, 2), model.pageCells(0)[0], "the clock keeps its rows")
         liftFinger(at)
         assertNull(model.drag)
+        assertEquals(listOf(Haptic.LongPress, Haptic.Drop), host.haptics, "and so is the drop")
         val expected = home(
             "sample.mail", "sample.calendar", null, "sample.notes", "sample.weather",
             "sample.maps", "sample.gallery", "sample.clock", "sample.settings",
@@ -1391,6 +1393,45 @@ class LauncherTest {
     }
 
     @Test
+    fun aLongPressADropAndAPageTurnAreFelt() {
+        // A long press on an app opens its menu, and is felt.
+        val mail = centerOf("sample.mail")
+        fingerDown(mail.x, mail.y)
+        holdFinger()
+        assertEquals(listOf(Haptic.LongPress), host.haptics)
+        // Moving on lifts it; put down on a free cell, it is felt again.
+        val free = centerOf("cell-0-${LauncherModel.PAGE_SIZE - 1}")
+        fingerMove(mail.x + 30f, mail.y + 30f)
+        host.renderPng()
+        fingerMove(free.x, free.y)
+        host.renderPng()
+        host.advance(400)
+        host.renderPng()
+        fingerUp(free.x, free.y)
+        host.renderPng()
+        assertEquals(listOf(Haptic.LongPress, Haptic.Drop), host.haptics)
+        model.stopEditing()
+        settle()
+
+        // A page that snaps into place ticks; a swipe too short to turn one does not.
+        model.addPage()
+        model.showPage(0)
+        settle()
+        host.haptics.clear()
+        val page = model.page
+        fingerDown(300f, 600f)
+        for (step in 1..8) {
+            host.advance(16)
+            fingerMove(300f - step * 30f, 600f)
+            host.renderFrame()
+        }
+        fingerUp(60f, 600f)
+        settle()
+        assertEquals(page + 1, model.page)
+        assertEquals(listOf(Haptic.Tick), host.haptics)
+    }
+
+    @Test
     fun aDoubleTapOnAFreePlaceLocksTheScreenWhereTheSettingsSaySo() {
         tap(300f, 600f)
         tap(300f, 600f)
@@ -1433,14 +1474,29 @@ class LauncherTest {
     }
 
     @Test
-    fun withoutLockAccessTheSettingsAskForItAndADoubleTapDoesNothing() {
+    fun withoutLockAccessADoubleTapSaysSoAndTheSettingsAskForIt() {
         catalog.lockAccess = false
         model.checkNotificationAccess()
         model.changeSettings { it.copy(doubleTapLock = true) }
         host.renderPng()
         tap(300f, 600f)
         tap(300f, 600f)
+        host.renderFrame()
         assertEquals(emptyList(), catalog.launched)
+        // Not silence: a hint says why, and goes by itself.
+        assertTrue(window.shows("Double tap can't lock"))
+        host.advance(LauncherModel.LOCK_HINT_MILLIS + LauncherModel.LOCK_HINT_FADE_MILLIS + 50)
+        host.renderPng()
+        assertFalse(window.shows("Double tap can't lock"), "it goes after a while")
+        // A tap on it opens the setting.
+        tap(300f, 600f)
+        tap(300f, 600f)
+        host.renderPng()
+        window.click("lock-hint")
+        assertEquals(listOf("lock-access"), catalog.launched)
+        host.renderPng()
+        assertFalse(window.shows("Double tap can't lock"))
+        catalog.launched.clear()
 
         model.startEditing()
         model.openSettings()

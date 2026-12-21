@@ -152,7 +152,7 @@ Items that already exist:
   focus (`keepFocus()`) finds the last word in the value.
 - **I5 · Touch text selection:** copying a part of a message or a number (S3 starts with "Copy"
   in the menu instead).
-- **K4 · Haptics** (launcher): the dial pad, a long press, answering a call.
+- **K4 · Haptics** (launcher; done 2026-12-21, see [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)): the dial pad, a long press, answering a call.
 - **K5 · Picking and sharing files** (messenger): sharing photos (G5), attaching them (S4), and
   receiving `ACTION_SEND` from other apps.
 - **K6 · System notifications** (messenger, done on Android, see ROADMAP.md): new messages
@@ -1116,7 +1116,7 @@ the RCS messages it saw in notifications.
   the app's first tab, `AndroidLine` in the Android example. The number is formatted by the
   system's as-you-type formatter (`PhoneNumberFormattingTextWatcher`). Without `CALL_PHONE`
   and for emergency numbers the system's dialer opens with the number. The haptics use
-  `View.performHapticFeedback` until K4. Checked on the S24: formatting in Austria (`0650 42`),
+  `Window.performHaptic(Haptic.KeyPress)` since K4 (2026-12-21). Checked on the S24: formatting in Austria (`0650 42`),
   holding `0` and the backspace, the suggestions, the permission dialog, and opening Samsung's
   dialer after a refusal. No real call was placed; the role's `placeCall` path waits for T3.
 
@@ -1636,6 +1636,24 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a file or an `intent:` is not followed). The sample handbook's first page lists its
   chapters as links and the project's site; `PdfTest` taps them, screenshot `pdf-link`.
   Left: links for screen readers and a hand cursor over them (FEEDBACK 152).
+- **Links to pages read from the file** (2026-12-21, checked on an emulator with Android 17,
+  not yet on the S24). On the S24 a document's links to its own pages did nothing, web links
+  worked. `PdfRenderer.getGotoLinks` gives a link to a page only when it is a GoTo action to
+  an `/XYZ` view: of the twelve ways a PDF writes one
+  (`examples/android/scripts/pdf_links.py` writes them all) it gave three, and none of
+  LibreOffice's, which puts `/Dest [page /XYZ ...]` straight on the link; pdfLaTeX's hyperref
+  (a GoTo action to a named `/XYZ` destination) was among the three. `PdfLinkReader` (common
+  code) therefore reads a page's link annotations from the file itself: classic and compressed
+  cross-references (object streams, PNG predictors), incremental updates, explicit and named
+  destinations (`/Names` tree and the catalog's `/Dests`) on the link or in a GoTo action, the
+  crop box and `/Rotate`. It reads the file through a second descriptor at the places it
+  needs, decompressing with the platform's zlib. The pages' links come from it; the
+  addresses from `PdfRenderer` from Android 15 on, below from it too, so links now work
+  below Android 15 as well. An encrypted or damaged file, or one whose page count differs
+  from the renderer's, falls back to `getGotoLinks`. Five cases in `PdfLinkReaderTest`, among
+  them a tap through the model; on the emulator every one of the twelve forms and a
+  LibreOffice document led to their pages. Left: the check on the S24 with the document of
+  the report, and links below Android 15 (no emulator of that here).
 - **Tiles at the zoom's resolution** (2026-12-21, built, not yet checked on a phone). A zoom
   that settles lays a grid of tiles over the page's own picture, each about 256 logical
   pixels at its zoom step, so a page is sharp up to the reader's zoom of six.

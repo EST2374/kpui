@@ -441,6 +441,13 @@ class DesktopWindow internal constructor(
         in KeyEvent.VK_0..KeyEvent.VK_9 -> ('0' + (code - KeyEvent.VK_0)).toString()
         // X11 turns Ctrl+/ into a control character, so the key is named by its code.
         KeyEvent.VK_SLASH, KeyEvent.VK_DIVIDE -> "/"
+        // Named by their codes too, so that Shift does not turn a key into another one:
+        // Ctrl+Shift+Minus is "-" with Shift, not "_", on every layout.
+        KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> "-"
+        KeyEvent.VK_EQUALS -> "="
+        KeyEvent.VK_PLUS, KeyEvent.VK_ADD -> "+"
+        KeyEvent.VK_PERIOD -> "."
+        KeyEvent.VK_COMMA -> ","
         KeyEvent.VK_SHIFT, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_META, KeyEvent.VK_ALT_GRAPH -> null
         else -> {
             val char = e.keyChar

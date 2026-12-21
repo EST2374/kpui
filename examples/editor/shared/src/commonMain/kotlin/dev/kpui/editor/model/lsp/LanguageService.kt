@@ -340,6 +340,33 @@ class LspDocument internal constructor(
         return range to (target.placeholder ?: rope.substring(range.first, range.last + 1))
     }
 
+    /**
+     * What the server offers to do from [start] to [end] (the caret, or a selection), with the
+     * problems found there; fixes first.
+     */
+    suspend fun codeActions(start: Int, end: Int = start): List<CodeAction> {
+        if (!isReady || !capabilities.codeActions) return emptyList()
+        val rope = document.rope
+        val here = diagnostics.filter {
+            val range = rope.offsetsOf(it.range)
+            start <= maxOf(range.first, range.last + 1) && end >= range.first
+        }
+        return server.client?.codeActions(uri, LspRange(position(start), position(end)), here) ?: emptyList()
+    }
+
+    /** [action] with what it does filled in, for a server that says so only once it is chosen. */
+    suspend fun resolve(action: CodeAction): CodeAction = server.client?.resolve(action) ?: action
+
+    /**
+     * The server's edits that format this file, or the lines from [start] to [end] when they
+     * are given; `null` when the server does not format (that much).
+     */
+    suspend fun format(tabSize: Int, insertSpaces: Boolean, start: Int = -1, end: Int = -1): List<TextEdit>? {
+        if (!isReady) return null
+        val range = if (start < 0) null else LspRange(position(start), position(end))
+        return server.client?.formatting(uri, tabSize, insertSpaces, range)
+    }
+
     /** The edits that rename what is at [offset] to [newName], or `null` when the server cannot. */
     suspend fun rename(offset: Int, newName: String): WorkspaceEdit? =
         if (!isReady) null else server.client?.rename(uri, position(offset), newName)

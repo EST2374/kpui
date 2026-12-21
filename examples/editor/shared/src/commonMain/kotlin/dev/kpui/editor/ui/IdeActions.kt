@@ -119,7 +119,13 @@ object FindInFilesAction : Action {
     override val label: String get() = "Find in files"
 }
 
-/** One of the code's line and selection commands ([EditCommand]), for the keymap and the command palette. */
+/** Replaces a text in every file of the project, from the Find tool window (IntelliJ's Ctrl+Shift+R). */
+object ReplaceInFilesAction : Action {
+    override val name: String get() = "ReplaceInFiles"
+    override val label: String get() = "Replace in files"
+}
+
+/** One of the code's line, selection and folding commands ([EditCommand]), for the keymap and the command palette. */
 data class EditAction(val command: EditCommand) : Action {
     override val name: String get() = command.name
 
@@ -135,6 +141,12 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.BlockComment -> "Comment with block comment"
             EditCommand.ExtendSelection -> "Extend selection"
             EditCommand.ShrinkSelection -> "Shrink selection"
+            EditCommand.Fold -> "Collapse"
+            EditCommand.Unfold -> "Expand"
+            EditCommand.FoldAll -> "Collapse all"
+            EditCommand.UnfoldAll -> "Expand all"
+            EditCommand.Reformat -> "Reformat code"
+            EditCommand.ShowActions -> "Show context actions"
         }
 }
 
@@ -166,8 +178,9 @@ object IdeKeys {
             bind("primary-shift-a", ToggleCommandPalette)
             bind("alt-1", ToggleProjectTool)
             bind("primary-alt-s", OpenSettings)
-            bind("primary-=", ZoomIn)
-            bind("primary--", ZoomOut)
+            // IntelliJ's keys for the font size; Ctrl+Plus and Ctrl+Minus fold.
+            bind("alt-shift-.", ZoomIn)
+            bind("alt-shift-,", ZoomOut)
             bind("primary-\\", SplitRight)
             bind("alt-6", ToggleProblems)
             bind("alt-f7", FindUsages)
@@ -180,6 +193,7 @@ object IdeKeys {
             bind("ctrl-alt-right", NavigateForward)
             bind("primary-shift-backspace", LastEditLocation)
             bind("primary-shift-f", FindInFilesAction)
+            bind("primary-shift-r", ReplaceInFilesAction)
             // The code takes these keys itself while it has focus; bound here, the palette lists
             // them with their keys and runs them on the file in front.
             bind("primary-d", EditAction(EditCommand.Duplicate))
@@ -192,6 +206,14 @@ object IdeKeys {
             bind("primary-shift-/", EditAction(EditCommand.BlockComment))
             bind("primary-w", EditAction(EditCommand.ExtendSelection))
             bind("primary-shift-w", EditAction(EditCommand.ShrinkSelection))
+            bind("primary--", EditAction(EditCommand.Fold))
+            bind("primary-=", EditAction(EditCommand.Unfold))
+            bind("primary-+", EditAction(EditCommand.Unfold))
+            bind("primary-shift--", EditAction(EditCommand.FoldAll))
+            bind("primary-shift-=", EditAction(EditCommand.UnfoldAll))
+            bind("primary-shift-+", EditAction(EditCommand.UnfoldAll))
+            bind("primary-alt-l", EditAction(EditCommand.Reformat))
+            bind("alt-enter", EditAction(EditCommand.ShowActions))
         }
     }
 }
