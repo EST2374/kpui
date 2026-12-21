@@ -2964,6 +2964,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     hashCode and toString, and C++'s constructor, getters and setters, equality operators and
     `operator<<`, and imports what the generated code uses; C and C++ files are highlighted
     and have live templates. Picture `ide-imports`.
+  - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
+    caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
+    splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
+    problem of the file, round past the end, and show it.
+  - [x] Parameter info: typing `(` or `,` (the server's trigger characters), Ctrl+P, or taking
+    a proposal that takes arguments shows the signatures of the call over the line
+    (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
+    at the caret in bold, with the first line of its documentation. It follows the caret
+    along the call and closes outside it or with Escape. Picture `ide-parameter-info`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
