@@ -65,6 +65,17 @@ class FakeField(initial: String = "") : TextTarget {
     }
 
     override fun keyFeedback() { ticks++ }
+
+    /** Keys pressed whole, as a hardware keyboard sends them: "Tab", "Ctrl+Left", "Ctrl+s". */
+    val pressed = ArrayList<String>()
+
+    override fun press(key: EditKey, control: Boolean) {
+        pressed += (if (control) "Ctrl+" else "") + key.name
+        if (key == EditKey.Left) moveCaret(-1)
+        if (key == EditKey.Right) moveCaret(1)
+    }
+
+    override fun pressWithControl(letter: Char) { pressed += "Ctrl+$letter" }
 }
 
 /** W10 of APPS-ROADMAP.md: the soft keyboard, its model by itself and its keys in a window. */
@@ -84,7 +95,7 @@ class KeyboardTest {
     private val model = KeyboardModel()
     private var pointerTime = 0L
 
-    private fun key(id: String): Key = model.rows.flatten().first { it.id == id }
+    private fun key(id: String): Key = (model.rows.flatten() + codeRow).first { it.id == id }
 
     /** A finger taps [id]: down and up, a little later. */
     private fun tap(id: String, pointer: Int = 0) {
@@ -503,6 +514,36 @@ class KeyboardTest {
         keyboard.start(KeyboardField(capitals = Capitals.None), field)
         typeInto("guten ")
         assertEquals(listOf("morgen"), keyboard.suggestions.map { it.word }, "and learns nothing")
+    }
+
+    @Test
+    fun codeGetsItsRowAndNoCorrections() {
+        val field = FakeField()
+        startWithWords(field, KeyboardField(kind = FieldKind.Code, action = ActionKey.Enter, capitals = Capitals.None))
+        val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
+        host.renderFrame()
+        assertTrue(host.find { it.key == "suggestions" }.isEmpty(), "no suggestions in code")
+        val esc = host.boundsOf("key-escape")
+        assertTrue(esc.y + esc.height <= host.boundsOf("key-1").y, "the code row above the keys")
+        type("hsus ")
+        assertEquals("hsus ", field.value, "nothing corrected, nothing composed")
+        assertEquals(-1, field.composingStart)
+        host.click("key-tab")
+        host.click("key-(")
+        assertEquals("hsus (", field.value)
+        assertEquals(listOf("Tab"), field.pressed)
+        tap("key-control")
+        assertTrue(model.control)
+        tap("key-s")
+        assertEquals("hsus (", field.value, "Ctrl+S is a shortcut, not a letter")
+        assertEquals("Ctrl+s", field.pressed.last())
+        assertTrue(!model.control, "Ctrl holds for one key")
+        model.down(0, codeRow.first { it.id == "key-left" }, 0f, 0)
+        clock.advance(400 + 60 * 3)
+        model.up(0)
+        clock.advance(1000)
+        assertEquals(1, field.caret, "held, the arrow repeats: once down, then every 60 ms after 400")
+        assertEquals(listOf("Tab", "Ctrl+s", "Left", "Left", "Left", "Left", "Left"), field.pressed)
     }
 
     @Test

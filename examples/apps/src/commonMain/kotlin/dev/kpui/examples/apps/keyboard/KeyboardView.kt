@@ -28,7 +28,15 @@ class KeyboardView(
             pb((6f + SystemAppearance.safeArea.bottom).px)
             bg(palette.window)
             inputMethodArea()
-            if (model.field.corrects) suggestionStrip(palette)
+            if (model.field.corrects) {
+                suggestionStrip(palette)
+            } else if (model.field.codeKeys) {
+                // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
+                div {
+                    id("code-keys"); row(); gap(4.px); h(STRIP.px); itemsCenter()
+                    for (key in codeRow) key(key, palette, STRIP - 4f)
+                }
+            }
             for (row in model.rows) div {
                 row(); gap(GAP.px)
                 for (key in row) key(key, palette)
@@ -37,14 +45,15 @@ class KeyboardView(
         popups(palette)
     }
 
-    private fun ParentElement.key(key: Key, palette: Palette) = div {
+    private fun ParentElement.key(key: Key, palette: Palette, height: Float = model.rowHeight) = div {
         id(key.id)
-        h(model.rowHeight.px); flex1(); grow(key.width); col(); center()
+        h(height.px); flex1(); grow(key.width); col(); center()
         val pressed = model.held.values.any { it.id == key.id }
         val (fill, ink) = when (key.kind) {
             KeyKind.Action -> palette.accent to palette.onAccent
             KeyKind.Char, KeyKind.Space -> (if (pressed) palette.surfacePressed else palette.surface) to palette.text
             KeyKind.Shift -> (if (model.shift != ShiftState.Off) palette.surfacePressed else palette.surfaceHover) to palette.text
+            KeyKind.Control -> if (model.control) palette.accent to palette.onAccent else (if (pressed) palette.surfacePressed else palette.surfaceHover) to palette.text
             else -> (if (pressed) palette.surfacePressed else palette.surfaceHover) to palette.text
         }
         drop(fill, 8f)
@@ -142,6 +151,7 @@ class KeyboardView(
         KeyKind.Action -> model.field.action.label
         KeyKind.Layer -> key.label
         KeyKind.Language -> key.label
+        KeyKind.Edit, KeyKind.Control -> key.label
     }
 
     /** What a screen reader says for [key]. */
@@ -153,6 +163,16 @@ class KeyboardView(
         KeyKind.Action -> if (model.field.action == ActionKey.Enter) "Enter" else model.field.action.label
         KeyKind.Layer -> if (key.layer == Layer.Letters) "Letters" else "Symbols"
         KeyKind.Language -> "Next language"
+        KeyKind.Edit -> when (key.edit) {
+            EditKey.Tab -> "Tab"
+            EditKey.Escape -> "Escape"
+            EditKey.Left -> "Left"
+            EditKey.Up -> "Up"
+            EditKey.Down -> "Down"
+            EditKey.Right -> "Right"
+            null -> key.label
+        }
+        KeyKind.Control -> if (model.control) "Control, on" else "Control"
     }
 
     /** The previews above held letters, and a long press's alternates. */

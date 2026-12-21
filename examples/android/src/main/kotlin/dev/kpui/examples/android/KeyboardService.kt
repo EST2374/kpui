@@ -12,6 +12,7 @@ import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.keyboard.ActionKey
 import dev.kpui.examples.apps.keyboard.Capitals
+import dev.kpui.examples.apps.keyboard.EditKey
 import dev.kpui.examples.apps.keyboard.FieldKind
 import dev.kpui.examples.apps.keyboard.KeyboardField
 import dev.kpui.examples.apps.keyboard.KeyboardLanguage
@@ -90,6 +91,10 @@ class KeyboardService : InputMethodService() {
         val kind = when (type and InputType.TYPE_MASK_CLASS) {
             InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_DATETIME -> FieldKind.Number
             InputType.TYPE_CLASS_PHONE -> FieldKind.Phone
+            // Code, as kpui's editor describes it (TextKind.Code): several lines of web text that
+            // asks for no corrections. Other apps' code fields look like any text.
+            InputType.TYPE_CLASS_TEXT if variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT &&
+                type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 && type and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT == 0 -> FieldKind.Code
             InputType.TYPE_CLASS_TEXT -> when (variation) {
                 InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> FieldKind.Email
                 InputType.TYPE_TEXT_VARIATION_URI -> FieldKind.Url
@@ -167,6 +172,32 @@ class KeyboardService : InputMethodService() {
             } else {
                 currentInputConnection?.performEditorAction(info.imeOptions and EditorInfo.IME_MASK_ACTION)
             }
+        }
+
+        override fun press(key: EditKey, control: Boolean) {
+            val code = when (key) {
+                EditKey.Tab -> KeyEvent.KEYCODE_TAB
+                EditKey.Escape -> KeyEvent.KEYCODE_ESCAPE
+                EditKey.Left -> KeyEvent.KEYCODE_DPAD_LEFT
+                EditKey.Up -> KeyEvent.KEYCODE_DPAD_UP
+                EditKey.Down -> KeyEvent.KEYCODE_DPAD_DOWN
+                EditKey.Right -> KeyEvent.KEYCODE_DPAD_RIGHT
+            }
+            sendKey(code, if (control) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0)
+            measured()
+        }
+
+        override fun pressWithControl(letter: Char) {
+            if (letter !in 'a'..'z') return
+            sendKey(KeyEvent.KEYCODE_A + (letter - 'a'), KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
+        }
+
+        /** A key down and up with [meta] held, as a hardware keyboard sends it. */
+        private fun sendKey(code: Int, meta: Int) {
+            val connection = currentInputConnection ?: return
+            val now = SystemClock.uptimeMillis()
+            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
+            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
         }
 
         override fun keyFeedback() {

@@ -43,6 +43,12 @@ interface TextTarget {
 
     /** The tick of a key, as the phone's settings want it (K4's haptics). */
     fun keyFeedback() {}
+
+    /** Presses [key] as a hardware keyboard would, with Ctrl held when [control]. */
+    fun press(key: EditKey, control: Boolean = false) {}
+
+    /** Ctrl and [letter] together, as a hardware keyboard sends a shortcut (Ctrl+S). */
+    fun pressWithControl(letter: Char) {}
 }
 
 /** What kind of text a field takes; each kind gets its own keys. */
@@ -73,6 +79,9 @@ data class KeyboardField(
     val learns: Boolean = true,
     val suggests: Boolean = true,
 ) {
+    /** Whether the code row shows above the keys, in the suggestions' place. */
+    val codeKeys: Boolean get() = kind == FieldKind.Code
+
     /** Whether letters are composed into words (later: suggested and corrected). */
     val composes: Boolean get() = kind == FieldKind.Text || kind == FieldKind.Email || kind == FieldKind.Url
 
@@ -155,6 +164,10 @@ class KeyboardModel(
     /** The keys of the layer shown. */
     val rows: Rows get() = keyRows(layer, language, this.field)
 
+    /** Whether Ctrl of the code row holds for the next key. */
+    var control: Boolean by state(false)
+        private set
+
     /** The keys fingers hold now, by pointer, for their previews. */
     var held: Map<Int, Key> by state(emptyMap())
         private set
@@ -214,6 +227,7 @@ class KeyboardModel(
             else -> Layer.Letters
         }
         shift = ShiftState.Off
+        control = false
         updateAutoShift()
     }
 
@@ -252,7 +266,12 @@ class KeyboardModel(
         held = held + (pointer to key)
         target.keyFeedback()
         when (key.kind) {
-            KeyKind.Char -> {
+            KeyKind.Char -> if (control && key.text.length == 1 && key.text[0].isLetter()) {
+                // Ctrl and a letter is a shortcut, not the letter.
+                control = false
+                target.pressWithControl(key.text[0].lowercaseChar())
+            } else {
+                if (control) control = false
                 press.typed = type(key)
                 if (key.alternates.isNotEmpty()) {
                     // As the letter was typed: shift has gone by the time the alternates show.
@@ -304,6 +323,23 @@ class KeyboardModel(
                     alternates = Alternates(pointer, key, all.map { it.label }, current, current, Alternates.LANGUAGE_WIDTH)
                 }
             }
+            KeyKind.Edit -> {
+                val edit = key.edit ?: return
+                val withControl = control
+                if (control) control = false
+                target.press(edit, withControl)
+                // Arrows repeat while held, as the backspace does.
+                if (edit == EditKey.Left || edit == EditKey.Right || edit == EditKey.Up || edit == EditKey.Down) {
+                    press.job = launch {
+                        delay(REPEAT_START_MILLIS)
+                        while (true) {
+                            this@KeyboardModel.target?.press(edit, withControl)
+                            delay(REPEAT_MILLIS)
+                        }
+                    }
+                }
+            }
+            KeyKind.Control -> control = !control
             KeyKind.Action -> Unit
         }
     }
