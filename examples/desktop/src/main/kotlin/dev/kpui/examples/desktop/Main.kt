@@ -169,12 +169,15 @@ fun main(args: Array<String>) {
         }
         "weather" -> application {
             // Open-Meteo for real, or made-up weather with `--sample`; the desktop cannot tell where it is.
-            val service = if ("--sample" in args) {
-                SampleWeather(System::currentTimeMillis)
+            val sample = "--sample" in args
+            val get: suspend (String) -> String = { url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readText() } }
+            val service = if (sample) SampleWeather(System::currentTimeMillis) else OpenMeteo(get)
+            val warnings = if (sample) {
+                dev.kpui.examples.apps.weather.SampleWarnings(System::currentTimeMillis)
             } else {
-                OpenMeteo({ url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readText() } })
+                dev.kpui.examples.apps.weather.GeoSphereWarnings(get)
             }
-            val model = WeatherModel(service, Kpui.settings("weather"))
+            val model = WeatherModel(service, Kpui.settings("weather"), warningService = warnings)
             window(title = "Weather", width = 420, height = 820) { WeatherView(model) }
             model.resume()
         }

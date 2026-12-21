@@ -266,6 +266,13 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
     the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather
     stay as they are.
+    *Done* (`DayStage`): the house cut open like a doll's house (bed, table, desk with a
+    laptop, armchair, a cat), the person with jointed limbs who sleeps, stretches, sips, types,
+    reads and runs, the train past a town whose windows light up at night, and the park with
+    its lamp post; lit by the sun or the moon on its arc, a lamp in the room or the park at
+    night, fog in the colour of the far hills, and soft shadows that follow the hour. The
+    camera frames the house as wide as the 2D one was. The whole page paints in about 0.7 ms
+    on the laptop with it (`WeatherTest`). Not yet looked at on a phone.
 
 ## Shared groundwork
 
@@ -1487,7 +1494,19 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   m/s, mph or knots, rain and snow in mm or inches, kept in the settings and used by the
   widgets too (`WeatherUnits`); the forecasts stay kept in metric, so a change shows at once,
   also offline. A case in `WeatherTest`, screenshots `weather-fahrenheit` and `weather-units`.
-  Left: warnings, rain radar, and a forecast for the next hour by the minute.
+  Left: rain radar, and a forecast for the next hour by the minute.
+  **Warnings** (2026-12-20): Open-Meteo has none, so they come from
+  [GeoSphere Austria](https://www.geosphere.at)'s open warning API (`GeoSphereWarnings`): no
+  account or key, CC BY 4.0 (credited under them), the municipality's warnings for a place by
+  its position, in English as the app's other texts. It covers Austria only, so places outside
+  it are not asked about; MeteoAlarm would cover Europe, but by warning regions that need their
+  outlines to find a place in. Wind, rain, snow, black ice, thunderstorms, heat and cold in
+  yellow, orange and red: a card under the weather now with each warning's level colour (the
+  sun's amber, the theme's danger, and between them), when it holds on the place's clock
+  ("Until 07:00 tomorrow") and its text, a tap showing what to expect and what to do; the most
+  severe also as a line under the temperature. Fetched after the forecast and kept with it,
+  so they show offline until they are over. Two cases in `WeatherTest`, pictures in
+  `examples/apps/build/weather/`. Not yet checked on a phone.
   The home page now sits on an animated scene in the manner of Samsung's weather (the
   maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
   clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the

@@ -10,6 +10,7 @@ import android.os.Bundle
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.weather.GeoSphereWarnings
 import dev.kpui.examples.apps.weather.OpenMeteo
 import dev.kpui.examples.apps.weather.Place
 import dev.kpui.examples.apps.weather.WeatherModel
@@ -37,6 +38,7 @@ class WeatherActivity : Activity() {
             Kpui.settings("weather"),
             AndroidLocation(applicationContext),
             AndroidAsker(this) { view },
+            warningService = weatherWarnings(),
         )
     }
 
@@ -121,6 +123,9 @@ private class AndroidLocation(private val context: Context) : WeatherPlatform {
 
 /** The weather's service as the app and its widgets use it: Open-Meteo in the phone's language. */
 internal fun weatherService(): OpenMeteo = OpenMeteo(::weatherGet, Locale.getDefault().language)
+
+/** The warnings beside the forecast: GeoSphere Austria's, for places in Austria. */
+internal fun weatherWarnings(): GeoSphereWarnings = GeoSphereWarnings(::weatherGet)
 
 private suspend fun weatherGet(url: String): String = withContext(Dispatchers.IO) {
     val connection = URL(url).openConnection() as HttpURLConnection
