@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `scene3d` keeps what each call of `mesh`, `ground` and `softShadow` worked out
+  and copies it in the next frame while the call, its mesh, the camera and the light are the
+  same, so only what moves is lit again (roadmap K16); a canvas that is the root of its view
+  now keeps its scene between frames as well. Make meshes once, outside the block.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
