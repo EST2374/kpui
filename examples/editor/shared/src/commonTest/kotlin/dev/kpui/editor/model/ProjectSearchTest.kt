@@ -60,4 +60,16 @@ class ProjectSearchTest {
         assertTrue(hit.preview.length <= ProjectSearch.PREVIEW + 6, "${hit.preview.length}")
         assertEquals("needle", hit.preview.substring(hit.previewStart, hit.previewStart + 6))
     }
+
+    @Test
+    fun replaceInReplacesEveryMatchWithGroups() {
+        val (text, count) = ProjectSearch.replaceIn("val a = 1\nval b = 2\n", SearchQuery("val (\\w)", regex = true), "var $1")
+        assertEquals("var a = 1\nvar b = 2\n", text)
+        assertEquals(2, count)
+        assertEquals("x" to 0, ProjectSearch.replaceIn("x", SearchQuery("y"), "z"))
+        val rope = Rope.of("let value = old(1)")
+        val query = SearchQuery("old\\((\\d)\\)", regex = true)
+        val hit = ProjectSearch.hitAt(rope, 12, 6)
+        assertEquals("new(1)", ProjectSearch.replacementOf(hit, query, "new($1)"))
+    }
 }

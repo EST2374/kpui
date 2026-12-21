@@ -119,6 +119,12 @@ object FindInFilesAction : Action {
     override val label: String get() = "Find in files"
 }
 
+/** Replaces a text in every file of the project, from the Find tool window (IntelliJ's Ctrl+Shift+R). */
+object ReplaceInFilesAction : Action {
+    override val name: String get() = "ReplaceInFiles"
+    override val label: String get() = "Replace in files"
+}
+
 /** One of the code's line, selection and folding commands ([EditCommand]), for the keymap and the command palette. */
 data class EditAction(val command: EditCommand) : Action {
     override val name: String get() = command.name
@@ -185,6 +191,7 @@ object IdeKeys {
             bind("ctrl-alt-right", NavigateForward)
             bind("primary-shift-backspace", LastEditLocation)
             bind("primary-shift-f", FindInFilesAction)
+            bind("primary-shift-r", ReplaceInFilesAction)
             // The code takes these keys itself while it has focus; bound here, the palette lists
             // them with their keys and runs them on the file in front.
             bind("primary-d", EditAction(EditCommand.Duplicate))
