@@ -881,6 +881,37 @@ class ToolsTest {
     }
 
     @Test
+    fun aJumpReadsTheLinesItShowsInOneGo() {
+        val file = kotlin.io.path.createTempFile("kpui-jump", ".log").toFile()
+        file.deleteOnExit()
+        file.writeText(SampleLogs.text(20_000))
+        val model = LogModel("big.log", io = Dispatchers.Unconfined)
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        var reads = 0
+        model.openFile(file.name) {
+            val channel = java.nio.channels.FileChannel.open(file.toPath())
+            LogFile.Seekable(object : java.nio.channels.SeekableByteChannel by channel {
+                override fun read(dst: java.nio.ByteBuffer): Int {
+                    reads++
+                    return channel.read(dst)
+                }
+            })
+        }
+        window.advance(0)
+        assertFalse(model.reading)
+        val expected = file.readLines()
+        assertEquals(expected.size, model.total)
+
+        // Far from the lines read last: a screen of rows downwards, then a few upwards.
+        val at = expected.size / 2
+        reads = 0
+        for (i in at until at + 40) assertEquals(expected[i].replace("\t", "    "), model.line(i).raw, "line $i")
+        for (i in at - 1 downTo at - 8) assertEquals(expected[i].replace("\t", "    "), model.line(i).raw, "line $i")
+        assertEquals(1, reads, "one read for the screen and the lines just above it")
+    }
+
+    @Test
     fun aFollowedFileIsReadAsItGrows() {
         val file = kotlin.io.path.createTempFile("kpui-follow", ".log").toFile()
         file.deleteOnExit()
