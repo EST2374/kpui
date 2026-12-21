@@ -489,6 +489,22 @@
             </intent-filter>
         </activity>
 
+        <!-- The showcase launcher: opened from its icon like any app. It is no HOME activity, so it
+             never stands beside kpui's everyday launcher in the choice of home apps. -->
+        <activity
+            android:name=".IsleActivity"
+            android:icon="@mipmap/ic_isle"
+            android:label="@string/isle_name"
+            android:taskAffinity="dev.kpui.examples.isle"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <!-- The maps app (W8): an icon of its own, and the app that takes geo: links. -->
         <activity
             android:name=".MapsActivity"

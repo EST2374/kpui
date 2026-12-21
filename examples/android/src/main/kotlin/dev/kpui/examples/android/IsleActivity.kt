@@ -1,0 +1,178 @@
+package dev.kpui.examples.android
+
+import android.app.Activity
+import android.app.ActivityOptions
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Process
+import android.provider.AlarmClock
+import android.provider.MediaStore
+import android.text.format.DateFormat
+import dev.kpui.CalendarDate
+import dev.kpui.Image
+import dev.kpui.Kpui
+import dev.kpui.Rect
+import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.isle.AppPixels
+import dev.kpui.examples.apps.isle.IsleModel
+import dev.kpui.examples.apps.isle.IsleView
+import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.AppShortcut
+import dev.kpui.examples.apps.launcher.LauncherApp
+import dev.kpui.examples.apps.launcher.LauncherClock
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/**
+ * The showcase launcher: the phone's apps on a ring about an island in 3D. An app like any
+ * other, not a home app: [LauncherActivity] stays the one for every day, and the two share no
+ * settings.
+ */
+class IsleActivity : Activity() {
+    private val model by lazy {
+        val now = Calendar.getInstance()
+        IsleModel(
+            IsleCatalog(this), clock(),
+            minuteNow = { Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) } },
+            today = CalendarDate(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH)),
+            settings = Kpui.settings("isle"),
+            pixels = IconPixels,
+        )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setKpuiContent { IsleView(model) }
+        // The page draws behind the navigation buttons itself.
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+    }
+
+    // Apps may have come or gone meanwhile, and the time has moved on.
+    override fun onStart() {
+        super.onStart()
+        model.refresh()
+        model.tick()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) model.release()
+        super.onDestroy()
+    }
+
+    private fun clock() = LauncherClock {
+        val now = Date()
+        val pattern = DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM")
+        DateFormat.getTimeFormat(this).format(now) to DateFormat.format(pattern, now).toString()
+    }
+}
+
+/** An icon's colours for its tile, averaged down from the picture the rest of the page shows. */
+private object IconPixels : AppPixels {
+    override fun of(app: LauncherApp, side: Int): IntArray? {
+        val icon = app.icon?.platformImage as? Bitmap ?: return null
+        val small = Bitmap.createScaledBitmap(icon, side, side, true)
+        val pixels = IntArray(side * side)
+        small.getPixels(pixels, 0, side, 0, 0, side, side)
+        return pixels
+    }
+}
+
+/** The installed apps, for looking at and opening: what [IsleActivity] needs of an [AppCatalog]. */
+private class IsleCatalog(private val activity: Activity) : AppCatalog {
+    private val launcherApps = activity.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+    private val user = Process.myUserHandle()
+    private val density = activity.resources.displayMetrics.density
+    private val icons = HashMap<String, Image>()
+
+    override fun apps(): List<LauncherApp> = launcherApps.getActivityList(null, user)
+        .filter { it.name != IsleActivity::class.java.name }
+        .map { info ->
+            val id = info.componentName.flattenToString()
+            LauncherApp(
+                id = id, label = info.label.toString(), hue = (id.hashCode() and 0xFFFF) % 360f,
+                icon = icons.getOrPut(id) { info.getBadgedIcon(0).toImage((56 * density).toInt()) },
+            )
+        }
+
+    /** The app's window opens out of its tile or icon at [from]. */
+    override fun launch(app: LauncherApp, from: Rect?) {
+        val component = ComponentName.unflattenFromString(app.id) ?: return
+        val bounds = from?.let {
+            android.graphics.Rect((it.left * density).toInt(), (it.top * density).toInt(), (it.right * density).toInt(), (it.bottom * density).toInt())
+        }
+        val options = bounds?.let {
+            ActivityOptions.makeClipRevealAnimation(activity.window.decorView, it.left, it.top, it.width(), it.height()).toBundle()
+        }
+        // Removed or disabled since the list was read: the tap does nothing.
+        quietly { launcherApps.startMainActivity(component, user, bounds, options) }
+    }
+
+    override fun showDetails(app: LauncherApp) {
+        val component = ComponentName.unflattenFromString(app.id) ?: return
+        quietly { launcherApps.startAppDetailsActivity(component, user, null, null) }
+    }
+
+    /** Android shows shortcuts to the home app only; without that role there are none. */
+    override fun shortcuts(app: LauncherApp): List<AppShortcut> {
+        if (Build.VERSION.SDK_INT < 25 || !launcherApps.hasShortcutHostPermission()) return emptyList()
+        val component = ComponentName.unflattenFromString(app.id) ?: return emptyList()
+        val query = LauncherApps.ShortcutQuery().setPackage(component.packageName).setActivity(component)
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC)
+        var found = emptyList<AppShortcut>()
+        quietly {
+            found = launcherApps.getShortcuts(query, user).orEmpty().filter { it.isEnabled }.sortedBy { it.rank }
+                .map { AppShortcut(it.id, (it.shortLabel ?: it.longLabel ?: it.id).toString()) }
+        }
+        return found
+    }
+
+    override fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {
+        if (Build.VERSION.SDK_INT < 25) return
+        val component = ComponentName.unflattenFromString(app.id) ?: return
+        quietly { launcherApps.startShortcut(component.packageName, shortcut.id, null, null, user) }
+    }
+
+    override fun showClock() = quietly {
+        activity.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).setClass(activity, ClockActivity::class.java))
+    }
+
+    override fun showCalendar() = quietly {
+        activity.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
+    }
+
+    /** The apps that answer a call, a message, a web page and a photo. */
+    override fun defaultDock(): List<String> {
+        val all = launcherApps.getActivityList(null, user).map { it.componentName }
+        return listOf(
+            Intent(Intent.ACTION_DIAL),
+            Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
+            Intent(MediaStore.ACTION_IMAGE_CAPTURE),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY),
+        ).mapNotNull { intent ->
+            val pkg = activity.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
+            all.firstOrNull { it.packageName == pkg }?.flattenToString()
+        }.distinct()
+    }
+
+    /** Runs [action]; an app that is gone or a right taken away is no reason to fall over. */
+    private inline fun quietly(action: () -> Unit) {
+        try {
+            action()
+        } catch (e: ActivityNotFoundException) {
+            android.util.Log.w("kpui-isle", "nothing opens it", e)
+        } catch (e: SecurityException) {
+            android.util.Log.w("kpui-isle", "not allowed", e)
+        } catch (e: IllegalStateException) {
+            android.util.Log.w("kpui-isle", "not available", e)
+        }
+    }
+}
