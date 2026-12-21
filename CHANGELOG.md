@@ -6,6 +6,26 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
+  `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
+  with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
+  `HeadlessWindow.haptics` records them. A long press that is taken and a pager's snap to
+  another page are felt by themselves. `View.performHaptic(Haptic)` plays one from code with no
+  event at hand. The launcher example feels a drop that lands and a page it turns.
+- `kpui-web`: the WebGL 2 renderer draws triangles with depths (3D in a canvas, K16) with a
+  depth buffer too, so meshes that cut through each other meet where they cross without
+  WebGPU as well; they go into a texture with a depth buffer of its own and onto the frame.
+- `kpui-web`: touches in a page go to the window's common gestures (roadmap I4), as on
+  Android: long press, double tap, two-finger pinch and touch text selection work in the
+  browser too, and a fling decays as on the phone. Before, the page knew only taps and
+  one-finger scrolling.
+- `kpui-core`: soft keyboards drawn with kpui (roadmap K15). `Div.onTouch` takes each finger
+  that comes down on an element by itself (`TouchEvent`, `TouchPhase`), several at once and
+  without gestures; `Div.inputMethodArea()` and `Window.inputMethodArea()` name the part of a
+  keyboard that covers the app; `Window.contentHeight(width)` measures the content's own
+  height. On Android, `KpuiView.isInputMethod` makes the view work in an
+  `InputMethodService` (no focus, no keyboard of its own, the height of its content) and
+  `KpuiView.computeInsets` reports its keys from `onComputeInsets`.
 - The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
   furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
   or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay

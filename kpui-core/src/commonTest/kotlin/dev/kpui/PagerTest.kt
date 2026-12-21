@@ -162,6 +162,25 @@ class PagerTest {
     }
 
     @Test
+    fun aReleaseToAnotherPageIsFeltAndGoingBackIsNot() {
+        val (window, view, host) = window { view ->
+            pager(count = 6, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index ->
+                text("Page $index")
+            }
+        }
+        window.redraw()
+        window.mouseDown(100f, 100f)
+        window.mouseMove(60f, 100f)
+        window.mouseUp(60f, 100f)
+        window.redraw(200L)
+        assertEquals(emptyList(), host.haptics, "back to the same page")
+        window.mouseDown(150f, 100f)
+        window.mouseMove(40f, 100f)
+        window.mouseUp(40f, 100f)
+        assertEquals(listOf(Haptic.Tick), host.haptics)
+    }
+
+    @Test
     fun aDragPastHalfTurnsThePageWhenTheCallerTakesIt() {
         val (window, view, _) = window { view ->
             pager(count = 6, page = view.page, onPageChange = { view.take(it) }, block = { h(200.px) }) { index ->

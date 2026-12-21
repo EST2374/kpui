@@ -3,10 +3,13 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.Brackets
 import dev.kpui.editor.model.Document
+import dev.kpui.editor.model.Fold
+import dev.kpui.editor.model.Folding
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Motion
 import dev.kpui.editor.model.ExtendSelection
 import dev.kpui.editor.model.PlainTokenizer
+import dev.kpui.editor.model.Reformat
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
@@ -23,6 +26,7 @@ import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.TextEdit
+import dev.kpui.editor.model.lsp.CodeAction
 import dev.kpui.editor.model.lsp.WorkspaceEdit
 import dev.kpui.editor.model.lsp.applyEdits
 import dev.kpui.editor.model.lsp.offsetOf
@@ -67,6 +71,8 @@ class CodeColors(
     val occurrence: Color = Color(0x263B7FC4),
     /** The thin lines that join the levels of indentation. */
     val indentGuide: Color = Color(0x18000000),
+    /** Behind the placeholder of folded code. */
+    val fold: Color = Color(0x1A000000),
     /** The wavy line under an error, and its line number. */
     val error: Color = rgb(0xD1453B),
     /** The same for a warning. */
@@ -114,7 +120,8 @@ class CodeColors(
             comment = rgb(0x7D838C), annotation = rgb(0xD4BE6A), punctuation = rgb(0x9AA0A8),
             property = rgb(0xC6A2E0), parameter = rgb(0xB8C4CF),
             selection = Color(0x506CC894), currentLine = Color(0x0CFFFFFF), bracket = Color(0x406CC894),
-            match = Color(0x50D9A866), occurrence = Color(0x40A3B4E8), indentGuide = Color(0x1CFFFFFF), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
+            match = Color(0x50D9A866), occurrence = Color(0x40A3B4E8), indentGuide = Color(0x1CFFFFFF),
+            fold = Color(0x26FFFFFF), error = rgb(0xF0766C), warning = rgb(0xE0B050), information = rgb(0x7CB0E8),
         )
 
         /** [Dark] for a dark theme, else [Light]. */
@@ -210,10 +217,10 @@ class CodeView : View() {
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
 
     /**
-     * Makes the edits of a rename, which may reach into other files; returns whether it could.
-     * Without a handler only the edits of this file are made.
+     * Makes the edits of a rename or a code action, which may reach into other files; returns
+     * whether it could. Without a handler only the edits of this file are made.
      */
-    var onRename: (suspend (WorkspaceEdit) -> Boolean)? = null
+    var onWorkspaceEdit: (suspend (WorkspaceEdit) -> Boolean)? = null
 
     /**
      * Opens a declaration found in another file; returns whether it could. The IDE opens the
@@ -262,6 +269,12 @@ class CodeView : View() {
     private class Renaming(val at: Point, val offset: Int, val range: IntRange, val old: String)
 
     private var renaming: Renaming? by state(null)
+
+    // The code actions Alt+Enter listed: where, which, and the one Enter takes.
+    private class Actions(val at: Point, val items: List<CodeAction>, val selected: Int)
+
+    private var actions: Actions? by state(null)
+    private var actionsJob: Job? = null
     private var newName by state("")
     private var hoverJob: Job? = null
     private var hoverRange: IntRange? = null
@@ -396,7 +409,7 @@ class CodeView : View() {
      * read-only view or for a comment the language does not have.
      */
     fun edit(command: EditCommand) {
-        if (readOnly && command != EditCommand.ExtendSelection && command != EditCommand.ShrinkSelection) return
+        if (readOnly && !command.readsOnly) return
         closeCompletion()
         val doc = document
         when (command) {
@@ -413,8 +426,103 @@ class CodeView : View() {
             }
             EditCommand.ExtendSelection -> extendSelection()
             EditCommand.ShrinkSelection -> shrinkSelection()
+            EditCommand.Fold -> foldAtCaret()
+            EditCommand.Unfold -> unfoldAtCaret()
+            EditCommand.FoldAll -> doc.fold(Folding.all(doc.rope, currentHighlighter()))
+            EditCommand.UnfoldAll -> doc.unfoldAll()
+            EditCommand.Reformat -> reformat()
+            EditCommand.ShowActions -> showActions()
         }
         refresh(reveal = true)
+    }
+
+    // The highlighter of the text as it is now, for what reads tokens outside render.
+    private fun currentHighlighter(): Highlighter {
+        val doc = document
+        if (highlighterFor !== tokenizer) {
+            highlighter = Highlighter(doc.rope, tokenizer)
+            highlighterFor = tokenizer
+        } else if (highlighter.rope !== doc.rope) {
+            highlighter.rope = doc.rope
+        }
+        return highlighter
+    }
+
+    // Ctrl+Alt+L: the language server's formatting where it has some, else Reformat's
+    // indentation; the lines of the selection only, if there is one.
+    private fun reformat() {
+        val doc = document
+        val rope = doc.rope
+        val sel = doc.primary
+        val whole = sel.isEmpty || doc.selections.size > 1
+        val fromLine = if (whole) 0 else rope.lineOf(sel.start)
+        // A selection that ends at the start of a line ends with the line before.
+        val toLine = when {
+            whole -> rope.lineCount - 1
+            sel.end > sel.start && sel.end == rope.lineStart(rope.lineOf(sel.end)) -> rope.lineOf(sel.end) - 1
+            else -> rope.lineOf(sel.end)
+        }
+        val lsp = language?.takeIf { it.isReady }
+        val caps = lsp?.capabilities
+        if (lsp == null || caps == null || !(if (whole) caps.formatting else caps.rangeFormatting)) {
+            reformatHere(fromLine, toLine)
+            return
+        }
+        val before = rope
+        launch {
+            val edits = try {
+                if (whole) lsp.format(tabSize, doc.indentUnit != "\t")
+                else lsp.format(tabSize, doc.indentUnit != "\t", rope.lineStart(fromLine), rope.lineEnd(toLine))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                null
+            }
+            // Typed on meanwhile: the edits are for a text that is gone.
+            if (doc.rope !== before) return@launch
+            if (edits == null) reformatHere(fromLine, toLine) else doc.applyEdits(edits)
+            refresh()
+        }
+    }
+
+    private fun reformatHere(fromLine: Int, toLine: Int) {
+        val doc = document
+        val (ranges, texts) = Reformat.edits(doc.rope, currentHighlighter(), doc.indentUnit, fromLine, toLine)
+        if (ranges.isNotEmpty()) doc.replaceRanges(ranges, texts)
+    }
+
+    // Ctrl+Minus: the block at the caret folds; again, the one around it.
+    private fun foldAtCaret() {
+        val doc = document
+        val lines = currentHighlighter()
+        var region = Folding.around(doc.rope, lines, doc.primary.head) ?: return
+        // Already folded: the next block out.
+        var guard = 0
+        while (region in doc.folds && guard++ < 64) {
+            region = Folding.around(doc.rope, lines, region.start - 1)?.takeIf { it != region } ?: return
+        }
+        doc.fold(region)
+    }
+
+    // Ctrl+Plus: the fold at the caret opens, else the one whose block the caret is in.
+    private fun unfoldAtCaret() {
+        val doc = document
+        if (doc.unfoldAt(doc.primary.head)) return
+        val region = Folding.around(doc.rope, currentHighlighter(), doc.primary.head) ?: return
+        for (f in doc.folds) if (f.start >= region.start && f.end <= region.end) doc.unfold(f)
+    }
+
+    // The gutter's arrow of [line]: folds the block that starts there, or opens the folds of its row.
+    private fun toggleFold(line: Int) {
+        val doc = document
+        val row = doc.rowOf(doc.rope.lineStart(line))
+        val segments = doc.rowSegments(row)
+        if (segments != null && doc.lineAtRow(row) == line) {
+            doc.unfoldAt(segments[1])
+        } else {
+            doc.fold(Folding.regionAt(doc.rope, currentHighlighter(), line) ?: return)
+        }
+        refresh()
     }
 
     // What Ctrl+W selected step by step, for Ctrl+Shift+W to go back through, and the version
@@ -493,7 +601,7 @@ class CodeView : View() {
         // Wide enough for the largest number, plus room on both sides; a digit of a monospace
         // font is about 0.6 em wide.
         val digits = text.lineCount.toString().length
-        val gutter = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING * 2
+        val gutter = ceil(digits * size * DIGIT_WIDTH) + GUTTER_PADDING + NUMBER_GAP + FOLD_WIDTH
         gutterWidth = gutter
         val tokens = Tokens()
         val pieces = StringBuilder()
@@ -504,6 +612,10 @@ class CodeView : View() {
         val bracket = if (hasFocus && primary.isEmpty) Brackets.match(text, primary.head, lines, limit = BRACKET_SCAN) else null
         val found = searchMatches()
         val primaryLine = text.lineOf(primary.head)
+        val primaryRow = doc.rowOf(primary.head)
+        val folded = doc.folds.isNotEmpty()
+        val columns: ((Int) -> Int)? = if (folded) doc::rowColumn else null
+        val more = Tokens()
         // The name at a lone caret: IntelliJ marks where else it appears, so a reader sees at
         // a glance where a variable is used.
         val named = if (hasFocus && primary.isEmpty && selections.size == 1) nameAt(text, lines, primary.head, primaryLine) else null
@@ -512,6 +624,7 @@ class CodeView : View() {
         val card = hoverCard
         val proposals = completion
         val rename = renaming
+        val actionList = actions
         val semantic = semanticTokens
         val overlaid = Tokens()
 
@@ -525,9 +638,12 @@ class CodeView : View() {
             val document = div { id(key); col(); flex1(); minW(0.px) }
             // Long lines scroll sideways; `itemsStart` makes each row as wide as its text, which
             // is what gives the list something to scroll (FEEDBACK.md 3 and 4).
-            document.uniformList(count = text.lineCount, itemHeight = rowHeight.px, block = { codeArea(this) }) { line ->
+            document.uniformList(count = doc.rowCount, itemHeight = rowHeight.px, block = { codeArea(this) }) { row ->
                 // At least as wide as the list, so that the current line's colour spans it.
                 row(); itemsCenter(); h(rowHeight.px); minW(full)
+                // A row is a line, or with folds a line followed by the ends of its folds.
+                val line = if (folded) doc.lineAtRow(row) else row
+                val segments = if (folded) doc.rowSegments(row) else null
                 val content = lines.tokens(line, tokens)
                 val coloured = if (semantic.count == 0) tokens else overlaid.also { semantic.overlay(line, tokens, it) }
                 val lineStart = text.lineStart(line)
@@ -535,27 +651,49 @@ class CodeView : View() {
                 val lineProblems = if (problems.isEmpty()) null else problems[line]?.let { lineProblems(it, lineStart, content.length) }
                 val uses = if (named == null) null else usesIn(content, tokens, named)
                 val indent = indentColumns(text, line, content, tab)
+                val rowEnd = if (segments == null) lineEnd else segments[segments.size - 1]
                 val marks = LineMarks.collect(
-                    lineStart, lineEnd, content, tab, selections, primary, composition, bracket, found, lineProblems,
+                    lineStart, rowEnd, content, tab, selections, primary, composition, bracket, found, lineProblems,
                     uses = uses, guides = guideColumns(indent, indentStep),
+                    columns = if (segments == null) null else columns, placeholders = placeholderColumns(segments),
                 )
                 if (hasFocus && marks.carets.isNotEmpty()) bg(colors.currentLine)
                 // The worst problem of the line colours its number, as the gutter's marker.
                 val worst = if (lineProblems == null) -1 else worstSeverity(lineProblems)
                 text("${line + 1}") {
-                    w(gutter.px); shrink0(); pr(GUTTER_PADDING.px); textEnd()
+                    w((gutter - FOLD_WIDTH).px); shrink0(); pr(NUMBER_GAP.px); textEnd()
                     color(
                         when {
                             worst >= 0 -> colors.of(SEVERITIES[worst])
-                            line == primaryLine && hasFocus -> colors.text
+                            row == primaryRow && hasFocus -> colors.text
                             else -> colors.gutter
                         },
                     )
                     if (worst == Severity.Error.ordinal) semibold()
                 }
+                // The arrow that folds the block opening on the line, or opens the row's folds.
+                val foldable = segments != null || Folding.opensAt(text, lines, line, content, tokens) >= 0
+                foldMarker(this, line, foldable, segments != null, colors)
                 val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px) }
-                if (!marks.isEmpty) code.add(marksCanvas(marks, expandLine(content, tab), colors, hasFocus, line == primaryLine))
-                addPieces(code, content, coloured, colors, tab, pieces)
+                val shown = if (segments == null) expandLine(content, tab) else doc.rowText(row)
+                if (!marks.isEmpty) code.add(marksCanvas(marks, shown, colors, hasFocus, row == primaryRow))
+                if (segments == null) {
+                    addPieces(code, content, coloured, colors, tab, pieces)
+                } else {
+                    var column = 0
+                    var i = 0
+                    while (i < segments.size) {
+                        val at = text.lineOf(segments[i])
+                        val start = text.lineStart(at)
+                        val piece = if (at == line) content else lines.tokens(at, more)
+                        column = addPieces(code, piece, if (at == line) coloured else more, colors, tab, pieces, segments[i] - start, segments[i + 1] - start, column)
+                        i += 2
+                        if (i < segments.size) {
+                            code.add(Text(Folding.PLACEHOLDER).also { it.singleLine(); it.shrink0(); it.color(colors.gutter) })
+                            column += Folding.PLACEHOLDER.length
+                        }
+                    }
+                }
             }
             popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, at = card?.at, takesFocus = false, gap = 2f) {
                 if (card != null) hoverBox(this, card, colors)
@@ -563,6 +701,9 @@ class CodeView : View() {
             // Focus stays in the code, which takes the list's keys itself (see onKey).
             popover(proposals != null, onClose = { closeCompletion() }, placement = Placement.BelowStart, at = proposals?.at, takesFocus = false, gap = 2f) {
                 if (proposals != null) completionBox(this, proposals, colors)
+            }
+            popover(actionList != null, onClose = { closeActions() }, placement = Placement.BelowStart, at = actionList?.at, takesFocus = false, gap = 2f) {
+                if (actionList != null) actionsBox(this, actionList, colors)
             }
             popover(rename != null, onClose = { renaming = null }, placement = Placement.BelowStart, at = rename?.at, takesFocus = true, gap = 2f) {
                 if (rename != null) renameBox(this, rename)
@@ -667,14 +808,13 @@ class CodeView : View() {
         val window = lastWindow ?: return null
         areaX = bounds.x
         areaY = bounds.y
-        val rope = document.rope
-        val at = offset.coerceIn(0, rope.length)
-        val line = rope.lineOf(at)
-        val content = rope.line(line)
-        val expanded = expandLine(content, tabSize)
-        val column = columnIn(content, at - rope.lineStart(line), tabSize).coerceAtMost(expanded.length)
+        val doc = document
+        val at = offset.coerceIn(0, doc.rope.length)
+        val row = doc.rowOf(at)
+        val expanded = doc.rowText(row)
+        val column = doc.rowColumn(at).coerceAtMost(expanded.length)
         val x = bounds.x + gutterWidth + window.text.layout(expanded, codeStyle()).caretX(column) - scroll.scrollX
-        val y = bounds.y + line * lineHeight - scroll.scrollY
+        val y = bounds.y + row * lineHeight - scroll.scrollY
         if (y + lineHeight <= bounds.y || y >= bounds.y + bounds.height) return null
         if (x < bounds.x + gutterWidth - 1f || x > bounds.x + bounds.width + 1f) return null
         return Rect(x, y, 0f, lineHeight)
@@ -734,12 +874,11 @@ class CodeView : View() {
 
     // The offset nearest to a point in window coordinates, in the area painted last.
     private fun offsetAtPoint(window: Window, x: Float, y: Float): Int {
-        val rope = document.rope
-        val line = ((y - areaY + scroll.scrollY) / lineHeight).toInt().coerceIn(0, rope.lineCount - 1)
+        val doc = document
+        val row = ((y - areaY + scroll.scrollY) / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
         val inLine = x - areaX + scroll.scrollX - gutterWidth
-        val expanded = expandLine(rope.line(line), tabSize)
-        val column = window.text.layout(expanded, codeStyle()).offsetAt(max(0f, inLine), 0f)
-        return document.offsetAtColumn(line, column)
+        val column = window.text.layout(doc.rowText(row), codeStyle()).offsetAt(max(0f, inLine), 0f)
+        return doc.offsetAtRowColumn(row, column)
     }
 
     // Hides the toolbar; typing and keys do, and the handles go with it until the next touch.
@@ -1287,14 +1426,119 @@ class CodeView : View() {
                 note("Nothing to rename", rename.offset)
                 return@launch
             }
-            val apply = onRename
-            if (apply != null) {
-                if (!apply(edit)) note("Could not rename everywhere", rename.offset)
-            } else {
-                edit.changes[lsp.uri]?.let { document.applyEdits(it) }
+            if (!applyWorkspaceEdit(edit, lsp)) note("Could not rename everywhere", rename.offset)
+            refresh(reveal = true)
+        }
+    }
+
+    // Makes [edit] in every file it names, through the IDE, or in this one without it.
+    private suspend fun applyWorkspaceEdit(edit: WorkspaceEdit, lsp: LspDocument): Boolean {
+        val apply = onWorkspaceEdit ?: return true.also { edit.changes[lsp.uri]?.let { document.applyEdits(it) } }
+        return apply(edit)
+    }
+
+    /** Whether the list of code actions (Alt+Enter) is open. */
+    val actionsOpen: Boolean get() = actions != null
+
+    /** The titles of the code actions the list shows, fixes first. */
+    fun actionTitles(): List<String> = actions?.items?.map { it.title } ?: emptyList()
+
+    /**
+     * Asks the server what it can do at the caret, or for the selection, and lists it, as
+     * IntelliJ's Alt+Enter does: fixes for the problems there first, then refactorings. A note
+     * says so when there is nothing.
+     */
+    fun showActions() {
+        val lsp = language
+        val sel = document.primary
+        hideHover()
+        closeCompletion()
+        if (lsp == null || readOnly) {
+            note("No actions here", sel.head)
+            return
+        }
+        actionsJob?.cancel()
+        val before = document.version
+        actionsJob = launch {
+            val found = try {
+                lsp.codeActions(sel.start, sel.end)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            // Moved or typed on meanwhile: the answer is for another place.
+            if (document.version != before || document.primary != sel) return@launch
+            if (found.isEmpty()) note("No actions here", sel.head)
+            else actions = Actions(pointAt(sel.head, below = true), found.take(MAX_ACTIONS), 0)
+        }
+    }
+
+    /** Runs the code action at [index] of the list, as Enter or a click on it does. */
+    fun chooseAction(index: Int) {
+        val list = actions ?: return
+        val action = list.items.getOrNull(index) ?: return
+        actions = null
+        val lsp = language ?: return
+        val at = document.primary.head
+        launch {
+            try {
+                val chosen = if (action.needsResolve) lsp.resolve(action) else action
+                val edit = chosen.edit
+                if (edit != null && !edit.isEmpty && !applyWorkspaceEdit(edit, lsp)) note("Could not change every file", at)
+                // A command's edits come back as the server's own `workspace/applyEdit`.
+                chosen.command?.let { lsp.executeCommand(it) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (refused: LspException) {
+                note(refused.message ?: "Could not ${action.title.lowercase()}", at)
+            } catch (failure: Exception) {
+                note("Could not ${action.title.lowercase()}", at)
             }
             refresh(reveal = true)
         }
+    }
+
+    private fun closeActions() {
+        actionsJob?.cancel()
+        actionsJob = null
+        if (actions != null) actions = null
+    }
+
+    // The list of code actions: a row each, with what kind it is.
+    private fun actionsBox(box: Div, list: Actions, colors: CodeColors) {
+        val palette = theme.palette
+        box.apply {
+            id("actions")
+            col(); p(4.px); minW(260.px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
+            fontFamily("sans-serif"); textSize(12.px)
+            role(Role.List); label("Context actions")
+            for ((i, item) in list.items.withIndex()) {
+                div {
+                    id("action-$i")
+                    row(); itemsCenter(); gap(8.px); h(24.px); px(6.px); rounded(4.px); cursorPointer(); keepFocus()
+                    role(Role.MenuItem); label(item.title)
+                    if (i == list.selected) bg(palette.selection) else hover { bg(palette.surfaceHover) }
+                    text(if (item.isFix) "!" else "\u2192") {
+                        w(14.px); shrink0(); textCenter(); semibold()
+                        color(if (item.isFix) colors.of(Severity.Warning) else colors.gutter)
+                    }
+                    text(item.title) { textColor(palette.text); maxLines(1); shrink0(); if (item.isPreferred) semibold() }
+                    spacer()
+                    kindLabel(item.kind)?.let { text(it) { textColor(palette.textMuted); textSize(11.px); shrink0(); ml(16.px) } }
+                    onClick { chooseAction(i) }
+                }
+            }
+        }
+    }
+
+    private fun kindLabel(kind: String?): String? = when {
+        kind == null -> null
+        kind == "quickfix" || kind.startsWith("quickfix.") -> "Fix"
+        kind.startsWith("refactor") -> "Refactor"
+        kind.startsWith("source") -> "File"
+        else -> null
     }
 
     /** Asks the server where the name at [offset] is used, as Alt+F7 does; see [onUsages]. */
@@ -1367,32 +1611,44 @@ class CodeView : View() {
         }
     }
 
+    // The fold whose placeholder is under the pointer, or null.
+    private fun placeholderUnder(event: MouseEvent): Fold? {
+        val doc = document
+        if (doc.folds.isEmpty()) return null
+        val row = ((event.position.y - event.bounds.y + scroll.scrollY) / lineHeight).toInt()
+        if (row !in 0 until doc.rowCount) return null
+        val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
+        val layout = event.window.text.layout(doc.rowText(row), codeStyle())
+        if (x < 0f || x > layout.width) return null
+        val column = layout.offsetAt(x, 0f).let { if (it > 0 && layout.caretX(it) > x) it - 1 else it }
+        return doc.foldAtRowColumn(row, column)
+    }
+
     // The offset of the character under the pointer, or null where there is none (past a line's end).
     private fun offsetUnderPointer(event: MouseEvent): Int? {
-        val rope = document.rope
+        val doc = document
         val y = event.position.y - event.bounds.y + scroll.scrollY
-        val line = (y / lineHeight).toInt()
-        if (line !in 0 until rope.lineCount) return null
+        val row = (y / lineHeight).toInt()
+        if (row !in 0 until doc.rowCount) return null
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
         if (x < 0f) return null
-        val expanded = expandLine(rope.line(line), tabSize)
-        val layout = event.window.text.layout(expanded, codeStyle())
+        val layout = event.window.text.layout(doc.rowText(row), codeStyle())
         if (x > layout.width) return null
         // The character the pointer is on, not the gap nearest to it.
         val column = layout.offsetAt(x, 0f).let { if (it > 0 && layout.caretX(it) > x) it - 1 else it }
-        return document.offsetAtColumn(line, column)
+        if (doc.foldAtRowColumn(row, column) != null) return null
+        return doc.offsetAtRowColumn(row, column)
     }
 
     // Where the character at [offset] is, in window coordinates: its left edge at the bottom of
     // its line with [below], else at the top.
     private fun pointAt(offset: Int, below: Boolean): Point {
-        val rope = document.rope
-        val line = rope.lineOf(offset)
-        val content = rope.line(line)
-        val expanded = expandLine(content, tabSize)
-        val column = columnIn(content, offset - rope.lineStart(line), tabSize).coerceAtMost(expanded.length)
+        val doc = document
+        val row = doc.rowOf(offset)
+        val expanded = doc.rowText(row)
+        val column = doc.rowColumn(offset).coerceAtMost(expanded.length)
         val x = lastWindow?.text?.layout(expanded, codeStyle())?.caretX(column) ?: (column * fontSize * DIGIT_WIDTH)
-        val top = line * lineHeight - scroll.scrollY
+        val top = row * lineHeight - scroll.scrollY
         return Point(viewportX + gutterWidth + x - scroll.scrollX, viewportY + top + if (below) lineHeight else 0f)
     }
 
@@ -1423,8 +1679,8 @@ class CodeView : View() {
             onDoubleTap { event -> touchSelectWord(event, toolbar = true) }
             onPinch { event -> pinch(event) }
             caretBounds {
-                val line = document.rope.lineOf(document.primary.head)
-                Rect(gutterWidth + primaryCaretX - scroll.scrollX, line * lineHeight - scroll.scrollY, 2f, lineHeight)
+                val row = document.rowOf(document.primary.head)
+                Rect(gutterWidth + primaryCaretX - scroll.scrollX, row * lineHeight - scroll.scrollY, 2f, lineHeight)
             }
             onMouseDown { event -> onPress(event) }
             onMouseMove { event ->
@@ -1474,6 +1730,13 @@ class CodeView : View() {
         if (document.isComposing) event.window.endComposition()
         hideHover()
         closeCompletion()
+        // A click on a fold's placeholder opens it, as in IntelliJ.
+        val placeholder = placeholderUnder(event)
+        if (placeholder != null && event.clickCount == 1) {
+            document.unfold(placeholder)
+            refresh()
+            return
+        }
         val offset = offsetAt(event)
         if (event.modifiers.primary && event.clickCount == 1 && language != null) {
             // Ctrl+click goes to the declaration, as in IntelliJ.
@@ -1657,6 +1920,12 @@ class CodeView : View() {
         hideHover()
         closeCompletion()
         if (document.isComposing) event.window.endComposition()
+        val placeholder = placeholderUnder(event)
+        if (placeholder != null) {
+            document.unfold(placeholder)
+            refresh()
+            return
+        }
         val offset = offsetAt(event)
         val again = touchHandles && document.primary.isEmpty && document.selections.size == 1 && offset == document.primary.head
         document.setCaret(offset)
@@ -1739,6 +2008,18 @@ class CodeView : View() {
         val page = max(1, (viewportHeight / lineHeight).toInt() - 1)
         val editable = !readOnly
         hideHover()
+        // The list of code actions, likewise; any other key closes it.
+        val listed = actions
+        if (listed != null) {
+            val n = listed.items.size
+            when {
+                event.key == Keys.Up && !word && !shift -> actions = Actions(listed.at, listed.items, (listed.selected - 1 + n) % n)
+                event.key == Keys.Down && !word && !shift -> actions = Actions(listed.at, listed.items, (listed.selected + 1) % n)
+                event.key == Keys.Enter && !word && !shift && !m.alt -> chooseAction(listed.selected)
+                else -> closeActions()
+            }
+            if (actions != null || event.key == Keys.Escape || event.key == Keys.Enter && !m.alt) return
+        }
         // While the completion list is open, it takes the keys that move in it and choose.
         val open = completion
         if (open != null) {
@@ -1796,6 +2077,10 @@ class CodeView : View() {
                 completion?.let { completion = filtered(it) }
             }
             event.key == Keys.Delete && editable -> if (word) doc.deleteWordRight() else doc.deleteForward()
+            event.key == Keys.Enter && m.alt && !word && !shift -> {
+                showActions()
+                return
+            }
             event.key == Keys.Enter && editable && !word -> doc.newline()
             event.key == Keys.Tab && editable && !word -> if (shift) doc.outdent() else doc.indent()
             m.primary && event.key == "a" && !shift -> doc.selectAll()
@@ -1830,6 +2115,19 @@ class CodeView : View() {
             }
             m.primary && event.key == "w" && !m.alt -> {
                 edit(if (shift) EditCommand.ShrinkSelection else EditCommand.ExtendSelection)
+                return
+            }
+            m.primary && m.alt && !shift && event.key == "l" -> {
+                edit(EditCommand.Reformat)
+                return
+            }
+            // IntelliJ's folding keys: Ctrl+Minus and Ctrl+Plus (or Ctrl+=), with Shift for all.
+            m.primary && !m.alt && (event.key == "-" || event.key == "_") -> {
+                edit(if (shift) EditCommand.FoldAll else EditCommand.Fold)
+                return
+            }
+            m.primary && !m.alt && (event.key == "+" || event.key == "=") -> {
+                edit(if (shift) EditCommand.UnfoldAll else EditCommand.Unfold)
                 return
             }
             m.primary && shift && event.key == "m" && !m.alt -> {
@@ -1878,22 +2176,21 @@ class CodeView : View() {
 
     /** Scrolls so that the primary caret is in view, with the window of the last event if [using] is null. */
     private fun revealPrimary(using: Window?) {
-        val rope = document.rope
-        val head = document.primary.head
-        val line = rope.lineOf(head)
+        val doc = document
+        val head = doc.primary.head
+        val row = doc.rowOf(head)
         val cx = using ?: lastWindow
         if (cx == null || viewportHeight <= 0f) {
             // Not shown yet (a file opened to show a declaration): a few lines below the top.
-            scroll.scrollTo(0f, max(0f, (line - 5) * lineHeight))
+            scroll.scrollTo(0f, max(0f, (row - 5) * lineHeight))
             return
         }
-        val top = line * lineHeight
+        val top = row * lineHeight
         var y = scroll.scrollY
         if (top < y) y = top else if (top + lineHeight > y + viewportHeight) y = top + lineHeight - viewportHeight
-        val content = rope.line(line)
-        val expanded = expandLine(content, tabSize)
+        val expanded = doc.rowText(row)
         val layout = cx.text.layout(expanded, codeStyle())
-        val caret = gutterWidth + layout.caretX(columnIn(content, head - rope.lineStart(line), tabSize).coerceAtMost(expanded.length))
+        val caret = gutterWidth + layout.caretX(doc.rowColumn(head).coerceAtMost(expanded.length))
         var x = scroll.scrollX
         val margin = fontSize * 2
         if (caret - gutterWidth < x) x = max(0f, caret - gutterWidth - margin)
@@ -1911,9 +2208,14 @@ class CodeView : View() {
         val rope = document.rope
         val tab = tabSize
         val rowHeight = lineHeight
-        val caretLine = rope.lineOf(document.primary.head)
-        var first = (scroll.scrollY / rowHeight).toInt().coerceIn(0, rope.lineCount - 1)
-        var last = ((scroll.scrollY + height) / rowHeight).toInt().coerceIn(first, rope.lineCount - 1)
+        val doc = document
+        val caretLine = rope.lineOf(doc.primary.head)
+        val rows = doc.rowCount
+        val firstRow = (scroll.scrollY / rowHeight).toInt().coerceIn(0, rows - 1)
+        val lastRow = ((scroll.scrollY + height) / rowHeight).toInt().coerceIn(firstRow, rows - 1)
+        // The lines of those rows, folded ones too: a screen reader reads what is folded away.
+        var first = doc.lineAtRow(firstRow)
+        var last = if (lastRow + 1 < rows) doc.lineAtRow(lastRow + 1) - 1 else rope.lineCount - 1
         if (caretLine < first) first = caretLine
         if (caretLine > last) last = caretLine
         shownLines = first..last
@@ -1930,7 +2232,7 @@ class CodeView : View() {
             val index = line - first
             val content = rope.line(line)
             starts[index] = text.length
-            boxes[index * 2] = line * rowHeight - scroll.scrollY
+            boxes[index * 2] = (if (doc.folds.isEmpty()) line else doc.rowOf(rope.lineStart(line))) * rowHeight - scroll.scrollY
             boxes[index * 2 + 1] = rowHeight
             val expanded = expandLine(content, tab)
             val layout = window.text.layout(expanded, style)
@@ -1977,14 +2279,12 @@ class CodeView : View() {
 
     // The offset under the pointer: the row from the height, the column from the line's layout.
     private fun offsetAt(event: MouseEvent): Int {
-        val rope = document.rope
+        val doc = document
         val y = event.position.y - event.bounds.y + scroll.scrollY
-        val line = (y / lineHeight).toInt().coerceIn(0, rope.lineCount - 1)
+        val row = (y / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
         val x = event.position.x - event.bounds.x + scroll.scrollX - gutterWidth
-        val content = rope.line(line)
-        val expanded = expandLine(content, tabSize)
-        val column = event.window.text.layout(expanded, codeStyle()).offsetAt(max(0f, x), 0f)
-        return document.offsetAtColumn(line, column)
+        val column = event.window.text.layout(doc.rowText(row), codeStyle()).offsetAt(max(0f, x), 0f)
+        return doc.offsetAtRowColumn(row, column)
     }
 
     private fun codeStyle() = TextStyle(fontSize = fontSize, fontFamily = MONOSPACE)
@@ -2011,6 +2311,7 @@ class CodeView : View() {
                     i += 2
                 }
             }
+            span(marks.placeholders, colors.fold, 2f, height - 2f)
             span(marks.uses, colors.occurrence, 1f, height - 1f)
             span(marks.matches, colors.match, 1f, height - 1f)
             span(marks.selections, colors.selection, 0f, height)
@@ -2046,21 +2347,80 @@ class CodeView : View() {
         return canvas
     }
 
+    // Start and end columns of each placeholder of a row with [segments].
+    private fun placeholderColumns(segments: IntArray?): IntArray {
+        if (segments == null || segments.size <= 2) return LineMarks.None
+        val out = IntArray(segments.size - 2)
+        var i = 0
+        while (i + 2 < segments.size) {
+            val column = document.rowColumn(segments[i + 1])
+            out[i] = column
+            out[i + 1] = column + Folding.PLACEHOLDER.length
+            i += 2
+        }
+        return out
+    }
+
+    // The gutter's column of arrows: down where a block can fold, right where a row has folds.
+    private fun foldMarker(row: Div, line: Int, foldable: Boolean, folded: Boolean, colors: CodeColors) {
+        val marker = Div()
+        marker.apply {
+            relative(); w(FOLD_WIDTH.px); hFull(); shrink0()
+            if (foldable) {
+                id("fold-$line")
+                keepFocus()
+                // The list would move the caret to the press; the arrow only folds.
+                onMouseDown { }
+                onClick { toggleFold(line) }
+                val arrow = Canvas {
+                    val cx = width / 2f - 1f
+                    val cy = height / 2f
+                    val a = 3f
+                    val path = Path()
+                    if (folded) path.moveTo(cx - a / 2, cy - a).lineTo(cx + a / 2, cy).lineTo(cx - a / 2, cy + a)
+                    else path.moveTo(cx - a, cy - a / 2).lineTo(cx, cy + a / 2).lineTo(cx + a, cy - a / 2)
+                    path(path, stroke = if (folded) colors.text else colors.gutter, strokeWidth = 1.25f)
+                }
+                arrow.absolute(); arrow.inset(0.px)
+                add(arrow)
+            }
+        }
+        row.add(marker)
+    }
+
     /**
      * Adds the tokens of a line as texts, a space after a token in the same text as the token,
-     * so a line of code is a handful of elements and not one per space.
+     * so a line of code is a handful of elements and not one per space. With [from] and [to],
+     * only that part of the line, starting at [startColumn]; returns the column after it.
      */
-    private fun addPieces(row: Div, line: String, tokens: Tokens, colors: CodeColors, tab: Int, scratch: StringBuilder) {
-        var column = 0
+    private fun addPieces(
+        row: Div,
+        line: String,
+        tokens: Tokens,
+        colors: CodeColors,
+        tab: Int,
+        scratch: StringBuilder,
+        from: Int = 0,
+        to: Int = line.length,
+        startColumn: Int = 0,
+    ): Int {
+        var column = startColumn
         var index = 0
         while (index < tokens.count) {
+            val start = max(tokens.start(index), from)
+            val end = min(tokens.end(index), to)
+            if (start >= end) {
+                index++
+                continue
+            }
             scratch.setLength(0)
             val kind = tokens.kind(index)
-            column = expand(line, tokens.start(index), tokens.end(index), column, tab, scratch)
+            column = expand(line, start, end, column, tab, scratch)
             index++
             // Spaces before the first token are a piece of their own; after a token they join it.
             if (kind != TokenKind.Whitespace && index < tokens.count && tokens.kind(index) == TokenKind.Whitespace) {
-                column = expand(line, tokens.start(index), tokens.end(index), column, tab, scratch)
+                val spaceEnd = min(tokens.end(index), to)
+                if (tokens.start(index) < spaceEnd) column = expand(line, tokens.start(index), spaceEnd, column, tab, scratch)
                 index++
             }
             val piece = Text(scratch.toString())
@@ -2072,6 +2432,7 @@ class CodeView : View() {
             piece.color(colors.of(kind))
             row.add(piece)
         }
+        return column
     }
 
     private companion object {
@@ -2079,12 +2440,18 @@ class CodeView : View() {
         const val LINE_SPACING = 1.5f
         const val DIGIT_WIDTH = 0.62f
         const val GUTTER_PADDING = 12f
+        // Between a line's number and the column of fold arrows, and that column's width.
+        const val NUMBER_GAP = 4f
+        const val FOLD_WIDTH = 14f
         const val BRACKET_SCAN = 20_000
         const val HOVER_MILLIS = 500L
         const val LEAVE_MILLIS = 300L
         const val MAX_HOVER_LINES = 40
         const val MAX_PROBLEM_LINES = 200
         const val MAX_COMPLETION_ROWS = 10
+
+        // The most code actions the list shows.
+        const val MAX_ACTIONS = 15
         const val MIN_COMPLETION_WIDTH = 280f
         const val MAX_COMPLETION_WIDTH = 600f
         val CLOSING_KEYS = setOf(Keys.Left, Keys.Right, Keys.Home, Keys.End, Keys.PageUp, Keys.PageDown, Keys.Up, Keys.Down, Keys.Enter, Keys.Tab, Keys.Delete)
@@ -2144,11 +2511,13 @@ internal class LineMarks(
     val uses: IntArray = None,
     /** The columns of the indentation guides, in the line's leading spaces. */
     val guides: IntArray = None,
+    /** Start and end columns of the placeholders of folded code in the row. */
+    val placeholders: IntArray = None,
 ) {
     /** Whether only indentation guides are drawn, which needs no shaped line. */
     val onlyGuides: Boolean
         get() = selections.isEmpty() && carets.isEmpty() && composition.isEmpty() && brackets.isEmpty() && matches.isEmpty() &&
-            problems.isEmpty() && uses.isEmpty()
+            problems.isEmpty() && uses.isEmpty() && placeholders.isEmpty()
 
     val isEmpty: Boolean
         get() = onlyGuides && guides.isEmpty()
@@ -2169,8 +2538,11 @@ internal class LineMarks(
             problems: IntArray? = null,
             uses: IntArray? = null,
             guides: IntArray = None,
+            columns: ((Int) -> Int)? = null,
+            placeholders: IntArray = None,
         ): LineMarks {
-            fun column(offset: Int) = columnIn(content, offset - lineStart, tab)
+            // A row with folds counts its columns through them, see Document.rowColumn.
+            fun column(offset: Int) = if (columns != null) columns(offset) else columnIn(content, offset - lineStart, tab)
             val endColumn = column(lineEnd)
             var selected = None
             var carets = None
@@ -2236,7 +2608,7 @@ internal class LineMarks(
                 used = IntArray(uses.size)
                 for (i in uses.indices) used[i] = columnIn(content, uses[i], tab)
             }
-            return LineMarks(selected, carets, caretPrimary, composed, brackets, found, marked, used, guides)
+            return LineMarks(selected, carets, caretPrimary, composed, brackets, found, marked, used, guides, placeholders)
         }
     }
 }

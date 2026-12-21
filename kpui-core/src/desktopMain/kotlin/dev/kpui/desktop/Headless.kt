@@ -2,6 +2,7 @@ package dev.kpui.desktop
 
 import dev.kpui.Color
 import dev.kpui.Cursor
+import dev.kpui.Haptic
 import dev.kpui.Found
 import dev.kpui.Kpui
 import dev.kpui.PlatformRequest
@@ -108,6 +109,16 @@ class HeadlessWindow(
     override fun requestFrameAfter(delayMillis: Long) {}
     override fun setCursor(cursor: Cursor) { this.cursor = cursor }
     override fun setTextInputActive(active: Boolean) { textInputActive = active }
+
+    /**
+     * The touch feedback the window asked for ([Window.performHaptic]), oldest first, for a
+     * test to check what a finger would have felt. Clear it between the steps of a test.
+     */
+    val haptics = ArrayList<Haptic>()
+
+    override fun performHaptic(kind: Haptic) {
+        haptics.add(kind)
+    }
 
     /**
      * How the window answers what its views and models ask the platform ([Window.ask]): return

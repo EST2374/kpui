@@ -302,6 +302,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun hover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun id (Ljava/lang/Object;)Ldev/kpui/Div;
 	public final fun imeEditable (Ldev/kpui/ImeEditable;)Ldev/kpui/Div;
+	public final fun inputMethodArea ()Ldev/kpui/Div;
 	public final fun keepFocus (Z)Ldev/kpui/Div;
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;)Ldev/kpui/Div;
@@ -333,6 +334,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onPressCancel (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onScrollWheel (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onTextInput (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onTouch (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	protected fun paintOverlay (Ldev/kpui/Rect;Ldev/kpui/Window;)V
 	protected fun prepare (Ldev/kpui/Window;)V
@@ -804,6 +806,19 @@ public final class dev/kpui/Graphemes {
 }
 
 public abstract interface class dev/kpui/GridTrack {
+}
+
+public final class dev/kpui/Haptic : java/lang/Enum {
+	public static final field Confirm Ldev/kpui/Haptic;
+	public static final field Drop Ldev/kpui/Haptic;
+	public static final field KeyPress Ldev/kpui/Haptic;
+	public static final field LongPress Ldev/kpui/Haptic;
+	public static final field Reject Ldev/kpui/Haptic;
+	public static final field TextHandleMove Ldev/kpui/Haptic;
+	public static final field Tick Ldev/kpui/Haptic;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/Haptic;
+	public static fun values ()[Ldev/kpui/Haptic;
 }
 
 public final class dev/kpui/Icon : dev/kpui/Element, dev/kpui/Styled {
@@ -2938,6 +2953,25 @@ public final class dev/kpui/ToggleInspector : dev/kpui/Action {
 	public fun getName ()Ljava/lang/String;
 }
 
+public final class dev/kpui/TouchEvent : dev/kpui/InputEvent {
+	public fun <init> (ILdev/kpui/Point;Ldev/kpui/TouchPhase;J)V
+	public final fun getLocalPosition ()Ldev/kpui/Point;
+	public final fun getPhase ()Ldev/kpui/TouchPhase;
+	public final fun getPointerId ()I
+	public final fun getPosition ()Ldev/kpui/Point;
+	public final fun getTimeMillis ()J
+}
+
+public final class dev/kpui/TouchPhase : java/lang/Enum {
+	public static final field Cancel Ldev/kpui/TouchPhase;
+	public static final field Down Ldev/kpui/TouchPhase;
+	public static final field Move Ldev/kpui/TouchPhase;
+	public static final field Up Ldev/kpui/TouchPhase;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/TouchPhase;
+	public static fun values ()[Ldev/kpui/TouchPhase;
+}
+
 public final class dev/kpui/TouchSettings {
 	public fun <init> ()V
 	public final fun getDoubleTapMillis ()J
@@ -2979,6 +3013,7 @@ public final class dev/kpui/UniformList : dev/kpui/Div {
 public abstract class dev/kpui/View : dev/kpui/Entity {
 	public fun <init> ()V
 	public final fun getCacheable ()Z
+	public final fun performHaptic (Ldev/kpui/Haptic;)V
 	public fun release ()V
 	public abstract fun render ()Ldev/kpui/Element;
 	public final fun setCacheable (Z)V
@@ -3034,6 +3069,7 @@ public final class dev/kpui/Window {
 	public final fun cancelPress ()V
 	public final fun commitComposition (Ljava/lang/String;)Z
 	public static synthetic fun commitComposition$default (Ldev/kpui/Window;Ljava/lang/String;ILjava/lang/Object;)Z
+	public final fun contentHeight (F)F
 	public final fun deleteSurroundingText (IIZ)Z
 	public static synthetic fun deleteSurroundingText$default (Ldev/kpui/Window;IIZILjava/lang/Object;)Z
 	public final fun dispatch (Ldev/kpui/Action;)Z
@@ -3078,6 +3114,7 @@ public final class dev/kpui/Window {
 	public final fun getTouchSettings ()Ldev/kpui/TouchSettings;
 	public final fun getWidth ()F
 	public final fun holdPress ()V
+	public final fun inputMethodArea ()Ldev/kpui/Rect;
 	public final fun invalidate (Ldev/kpui/ElementId;)V
 	public final fun isActionAvailable (Ldev/kpui/Action;)Z
 	public final fun isActionAvailable (Ldev/kpui/Action;Ldev/kpui/ElementId;)Z
@@ -3103,6 +3140,7 @@ public final class dev/kpui/Window {
 	public static synthetic fun mouseUp$default (Ldev/kpui/Window;FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IILjava/lang/Object;)V
 	public final fun nowNanos ()J
 	public final fun performAccessibilityAction (ILdev/kpui/AccessibilityAction;)Z
+	public final fun performHaptic (Ldev/kpui/Haptic;)V
 	public final fun platformViewAt (FF)Ljava/lang/Object;
 	public final fun popClip ()V
 	public final fun popId ()V
@@ -3152,6 +3190,7 @@ public abstract interface class dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public abstract fun getClipboardText ()Ljava/lang/String;
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
+	public fun performHaptic (Ldev/kpui/Haptic;)V
 	public fun placePlatformViews (Ljava/util/List;)V
 	public abstract fun requestFrame ()V
 	public abstract fun requestFrameAfter (J)V
@@ -3166,6 +3205,7 @@ public abstract interface class dev/kpui/WindowHost {
 
 public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public static fun performHaptic (Ldev/kpui/WindowHost;Ldev/kpui/Haptic;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
 	public static fun setHandlesBack (Ldev/kpui/WindowHost;Z)V
@@ -3380,10 +3420,12 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public static synthetic fun addPlatformView$default (Ldev/kpui/android/KpuiView;Ljava/lang/Object;Landroid/view/View;ZILjava/lang/Object;)V
 	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public final fun computeInsets (Landroid/inputmethodservice/InputMethodService$Insets;)V
 	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z
 	public fun getAccessibilityNodeProvider ()Landroid/view/accessibility/AccessibilityNodeProvider;
 	public fun getClipboardText ()Ljava/lang/String;
 	public fun getTextSystem ()Ldev/kpui/TextSystem;
+	public final fun isInputMethod ()Z
 	public final fun keepState (Ljava/lang/String;Ldev/kpui/StateSaver;)V
 	public fun onApplyWindowInsets (Landroid/view/WindowInsets;)Landroid/view/WindowInsets;
 	public fun onCheckIsTextEditor ()Z
@@ -3392,6 +3434,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun onKeyUp (ILandroid/view/KeyEvent;)Z
 	public fun onTouchEvent (Landroid/view/MotionEvent;)Z
 	public fun onWindowFocusChanged (Z)V
+	public fun performHaptic (Ldev/kpui/Haptic;)V
 	public fun placePlatformViews (Ljava/util/List;)V
 	public final fun platformView (Ljava/lang/Object;)Landroid/view/View;
 	public final fun removePlatformView (Ljava/lang/Object;)V
@@ -3403,6 +3446,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public final fun setContent (Ldev/kpui/View;)V
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
+	public final fun setInputMethod (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public fun setTextInputActive (Z)V
 	public fun takePlatformPress (Ljava/lang/Object;)V

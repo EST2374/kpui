@@ -902,9 +902,13 @@ decides by speed as well as distance; a tap, a mouse and a finger that stopped b
 give 0. A finger that stays
 on an element with `onLongPress` fires it when the window draws after the long press time
 (the host's `requestFrameAfter`, no thread); the press is held then, so it drags and its lift
-makes no click. Two taps close in time and place give the second its `clickCount` of 2 and
+makes no click, and the window plays `Haptic.LongPress` through the host
+(`Window.performHaptic`, K4; `View.performHapticFeedback` on Android, nothing elsewhere). Two taps close in time and place give the second its `clickCount` of 2 and
 `onDoubleTap`; a second finger over an element with `onPinch` starts a pinch (`PinchEvent`,
-steps of zoom and pan) and ends the first finger's press. Android's `KpuiView` only translates
+steps of zoom and pan) and ends the first finger's press. A finger that comes down on an
+element with `onTouch` is that element's alone (K15): it gets the finger's every step as a
+`TouchEvent` at once, several fingers at a time, and the gestures never see it, so a soft
+keyboard's next key can go down before the last is up. Android's `KpuiView` only translates
 `MotionEvent`s, their batched history included; the native SDL host does not send fingers yet.
 Text entry goes through a `BaseInputConnection` that forwards committed text and emulates
 composing text with backspaces.
@@ -1265,7 +1269,10 @@ change it there and in the text above together.
   its own onto the same target, with a `depth32float` buffer cleared to the furthest and
   compared `less-equal`, so of two triangles as near the later wins, as in the sort. Breaking
   the pass costs less than giving every pipeline a depth attachment and clearing the buffer
-  with a draw; WebGL 2 has no such pass yet and draws them in their order.
+  with a draw. WebGL 2's canvas has no depth buffer (asking for one costs every page), so
+  there the triangles go into a texture of the frame's size with a 24-bit depth buffer of its
+  own, cleared for each operation, and that texture is laid onto the target as a layer of
+  full opacity is.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach

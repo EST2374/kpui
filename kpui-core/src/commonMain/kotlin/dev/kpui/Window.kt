@@ -52,6 +52,12 @@ interface WindowHost {
     fun setSystemGestureExclusion(areas: List<Rect>) {}
 
     /**
+     * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
+     * to `View.performHapticFeedback`; the desktop and the tests have none and ignore it.
+     */
+    fun performHaptic(kind: Haptic) {}
+
+    /**
      * Where the [PlatformView]s are, after a frame that moved, showed or hid one, in paint order
      * (see [Window.platformViews]). A host with native views places each at its box, clipped to
      * [PlatformViewBox.visible], and hides those that are not [PlatformViewBox.shown] or not
@@ -319,6 +325,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
     // Kept like the elements of any view that does not render again.
     private val rootElement = ViewElement(root)
+
+    // The root's layout node of the last frame, which contentHeight measures again.
+    private var rootNode: LayoutNode? = null
 
     private val clock = TimeSource.Monotonic.markNow()
     private var frame = 0L
@@ -998,6 +1007,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         replacedNodes.clear()
         val node = rootElement.layout(this)
+        rootNode = node
         layoutEngine.compute(node, width, height, replacedNodes)
         replacedNodes.clear()
         val laidOut = if (stats != null) statsNanos() else 0L
@@ -2984,6 +2994,17 @@ class Window(private val host: WindowHost, private val root: View) {
         return -1
     }
 
+    /**
+     * Has the platform confirm what a finger did with a short vibration of [kind] (roadmap K4):
+     * a key of a keyboard, a drop, a refusal. The window plays [Haptic.LongPress] itself when a
+     * long press is taken, and a pager plays [Haptic.Tick] when a release snaps it to another
+     * page. Where there is nothing to feel (the desktop, the tests) it does nothing; on Android
+     * it follows the user's setting for touch feedback.
+     */
+    fun performHaptic(kind: Haptic) {
+        if (!disposed) host.performHaptic(kind)
+    }
+
     // -----------------------------------------------------------------------------------------
     // Asking the platform
     // -----------------------------------------------------------------------------------------
@@ -3484,22 +3505,102 @@ class Window(private val host: WindowHost, private val root: View) {
      * list scrolls it and flings when the finger lifts fast, a finger that stays is a long
      * press ([Div.onLongPress]), two taps are a double tap ([Div.onDoubleTap]) and a second
      * finger a pinch ([Div.onPinch]). Elements see the touch as pointer events with
-     * [PointerKind.Touch], so what works with a mouse works with a finger.
+     * [PointerKind.Touch], so what works with a mouse works with a finger. A finger that comes
+     * down on an element with [Div.onTouch] goes to that element alone, as it is, and takes no
+     * part in the gestures: several of them can be down at once.
      *
      * [sharedWith] is the key of a [PlatformView] whose native view took the touch too, see
      * [mouseDown].
      */
-    fun touchDown(pointerId: Int, x: Float, y: Float, timeMillis: Long, sharedWith: Any? = null) =
+    fun touchDown(pointerId: Int, x: Float, y: Float, timeMillis: Long, sharedWith: Any? = null) {
+        // An element with onTouch takes the finger as it is (K15), before any gesture sees it.
+        if (takeFinger(pointerId, x, y, timeMillis)) return
         touch.down(pointerId, x, y, timeMillis, sharedWith)
+    }
 
     /** Finger [pointerId] moved to ([x], [y]); see [touchDown]. */
-    fun touchMove(pointerId: Int, x: Float, y: Float, timeMillis: Long) = touch.move(pointerId, x, y, timeMillis)
+    fun touchMove(pointerId: Int, x: Float, y: Float, timeMillis: Long) {
+        if (fingers.isNotEmpty() && sendToFinger(pointerId, x, y, TouchPhase.Move, timeMillis)) return
+        touch.move(pointerId, x, y, timeMillis)
+    }
 
     /** Finger [pointerId] left the screen at ([x], [y]); see [touchDown]. */
-    fun touchUp(pointerId: Int, x: Float, y: Float, timeMillis: Long) = touch.up(pointerId, x, y, timeMillis)
+    fun touchUp(pointerId: Int, x: Float, y: Float, timeMillis: Long) {
+        if (fingers.isNotEmpty() && sendToFinger(pointerId, x, y, TouchPhase.Up, timeMillis)) return
+        touch.up(pointerId, x, y, timeMillis)
+    }
 
     /** The system took the touch in progress (a gesture of its own): it ends without effect. */
-    fun touchCancel() = touch.cancel()
+    fun touchCancel() {
+        if (fingers.isNotEmpty()) {
+            for (id in fingers.keys.toList()) {
+                val finger = fingers[id] ?: continue
+                sendToFinger(id, finger.x, finger.y, TouchPhase.Cancel, finger.time)
+            }
+        }
+        touch.cancel()
+    }
+
+    /** A finger an element took with [Div.onTouch]: the element, and where the finger was last. */
+    private class Finger(val id: ElementId, val element: Div, var x: Float, var y: Float, var time: Long)
+
+    // The fingers that elements took with onTouch, by the host's pointer id.
+    private val fingers = HashMap<Int, Finger>()
+
+    /** Offers a finger that came down to the elements under it with [Div.onTouch]; `true` when one took it. */
+    private fun takeFinger(pointerId: Int, x: Float, y: Float, time: Long): Boolean {
+        val point = Point(x, y)
+        val chain = chainAt(point)
+        for (hitbox in chain) {
+            val element = hitbox.element
+            val handler = element.touchHandler ?: continue
+            if (!element.enabled) return false
+            val event = TouchEvent(pointerId, point, TouchPhase.Down, time)
+            event.bounds = hitbox.bounds
+            event.window = this
+            handler(event)
+            if (!event.propagating) {
+                fingers[pointerId] = Finger(hitbox.id, element, x, y, time)
+                return true
+            }
+        }
+        return false
+    }
+
+    /** Hands a step of a finger an element took to that element; `false` for a finger it does not hold. */
+    private fun sendToFinger(pointerId: Int, x: Float, y: Float, phase: TouchPhase, time: Long): Boolean {
+        val finger = fingers[pointerId] ?: return false
+        finger.x = x; finger.y = y; finger.time = time
+        if (phase == TouchPhase.Up || phase == TouchPhase.Cancel) fingers.remove(pointerId)
+        // The element as the last frame painted it: a view rendered again since the finger came
+        // down has a new handler, which sees the state it was rendered with.
+        val current = hitbox(finger.id)
+        val element = current?.element ?: finger.element
+        val handler = element.touchHandler ?: finger.element.touchHandler ?: return true
+        val event = TouchEvent(pointerId, Point(x, y), phase, time)
+        event.bounds = current?.bounds ?: Rect.Zero
+        event.window = this
+        handler(event)
+        return true
+    }
+
+    /**
+     * The part of the window that elements marked with [Div.inputMethodArea] cover, as the last
+     * frame painted them (the smallest rectangle around them all), or `null` when none is
+     * shown. An input method's host reports it to the system as the part of the keyboard that
+     * covers the app (roadmap K15).
+     */
+    fun inputMethodArea(): Rect? = hitboxes.inputMethodArea()
+
+    /**
+     * How tall the content of the window would be at [width] if it decided its own height, as
+     * the last frame laid it out; `NaN` before the first frame. A host whose window takes the
+     * height of its content, as an input method's view does (roadmap K15), measures with it.
+     */
+    fun contentHeight(width: Float): Float {
+        val node = rootNode ?: return Float.NaN
+        return layoutEngine.measureHeight(node, width)
+    }
 
     /**
      * Whether the touch in progress scrolls: a host that sits in scrolling containers of its
