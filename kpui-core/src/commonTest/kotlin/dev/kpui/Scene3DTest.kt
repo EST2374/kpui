@@ -358,6 +358,40 @@ class Scene3DTest {
     }
 
     @Test
+    fun aBoxsEdgesAreFoundAcrossItsSharpCorners() {
+        // Each face has its own four vertices; welded, the box has 8 corners and 18 edges (its
+        // 12 and a diagonal per face), each between two triangles.
+        val box = Mesh.box(1f, 1f, 1f, Color.White)
+        assertEquals(8, box.weldCount)
+        assertEquals(18, box.edgeCount)
+        val edges = box.edges()
+        assertTrue((0 until box.edgeCount).all { edges[it * 4 + 3] >= 0 }, "closed")
+        // A plane's outline is open: four rim edges have one triangle only.
+        val plane = Mesh.plane(1f, 1f, Color.White)
+        assertEquals(4, (0 until plane.edgeCount).count { plane.edges()[it * 4 + 3] == -1 })
+        // Changing the shape finds them again.
+        box.add(Mesh.box(1f, 1f, 1f, Color.White), Transform3D().translate(3f, 0f, 0f))
+        assertEquals(36, box.edgeCount)
+    }
+
+    @Test
+    fun aSoftRimFadesOutwardsAndWidensWithHeight() {
+        // As before, with a rim of 0.2 a unit of height: the top's shadow grows by 0.2 on its
+        // three open sides, and the foot, on the ground, stays sharp.
+        val lighting = Lighting(direction = Point3D(1f, 1f, 0f), shadows = CastShadows(softness = 0.2f))
+        for (transform in listOf(null, Transform3D().scale(-1f, 1f, 1f))) {
+            val shadow = castShadows(ops(above, lighting) { mesh(Mesh.box(1f, 1f, 1f, Color.White), transform, castsShadow = true) })
+            val what = if (transform == null) "plain" else "mirrored"
+            assertNear(41.5f, shadow.xs().min(), 0.01f, "$what: left")
+            assertNear(52.5f, shadow.xs().max(), 0.01f, "$what: right")
+            assertNear(46.5f, shadow.ys().min(), 0.01f, "$what: top")
+            assertNear(53.5f, shadow.ys().max(), 0.01f, "$what: bottom")
+            val alphas = (0 until shadow.count * 3).map { Color(shadow.colors[it]).alpha }.toSet()
+            assertEquals(setOf(0, 255), alphas, "$what: solid inside, clear at the rim's outer edge")
+        }
+    }
+
+    @Test
     fun fogFadesShadowsWithTheGround() {
         val sky = rgb(0x88AAFF)
         val lighting = Lighting(direction = Point3D(1f, 1f, 0f), fog = Fog(sky, 1f, 2f))
@@ -462,7 +496,7 @@ class Scene3DTest {
                 mesh(Mesh.sphere(1f, Color.White, segments = 12), Transform3D().translate(0f, 1f, 0f), castsShadow = true)
             },
             { Camera(Point3D(0f, 3f, 6f)) },
-            { Lighting.Default },
+            { Lighting(shadows = CastShadows(softness = 0.2f)) },
         )
         val window = Window(FakeHost(), view)
         fun arrays(): List<Any> {

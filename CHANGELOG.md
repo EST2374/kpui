@@ -246,8 +246,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the mesh's outline flat on the ground along the sun, opaque inside a layer with the opacity
   of `Lighting.shadows` (`CastShadows(color, groundY)`), so that overlapping shadows are no
   darker; they grow and fade as the sun sinks, vanish below the horizon and fade with the fog.
-  Layers of `mesh` now go from -64 to 63. The gallery's house and tree cast theirs, and the
-  `scene3d` benchmark measures the ring with its shadows.
+  Layers of `mesh` now go from -64 to 63. `CastShadows(softness = ...)` gives them rims that
+  fade outwards, wider the higher the edge that casts them, so they stay sharp where a thing
+  touches the ground. The gallery's house and tree cast theirs, and the `scene3d` benchmark
+  measures the ring with its shadows.
 - The calculator shows its scientific keys upright on request, one group at a time (Trig,
   Powers, Log, More), with "2nd" for the inverse angle functions, "hyp", `log₂`, `nCr`, `nPr`,
   `mod` and "Rand", and has a programmer's mode: 64-bit whole numbers in hexadecimal,
