@@ -1337,28 +1337,28 @@ to press, and the `VirtualClock` let a test wait out the long press.
     default font, though Android's has them. Workaround: the backspace, shift, caps lock and
     globe are `icon`s drawn from SVG paths. *Would help:* a fallback font for symbols in the
     desktop's text system, as Android's has, or a set of common key icons in `Icons`.
-171. **A scroll handler turns a finger's drag into scrolling (isle).** The island turns under a
+178. **A scroll handler turns a finger's drag into scrolling (isle).** The island turns under a
     finger and comes closer with a mouse's wheel. With `onScrollWheel` on it, every touch drag
     was cancelled after its press (`onPressCancel`) and arrived as scroll events instead; the
     everyday launcher's code says the same in a comment. Workaround: the handler is added only
     where the host has a mouse (`IsleView(model, wheel = true)` on the desktop). *Would help:* a
     wheel handler that touches do not go to, or a line in `onScrollWheel`'s KDoc saying that
     it makes the element a scroll container for fingers.
-172. **A pager in a dialog keeps the window's width (isle).** The tour's pages were laid out as
+179. **A pager in a dialog keeps the window's width (isle).** The tour's pages were laid out as
     wide as the window and cut off at the right: the pager guesses that width before its first
     paint, and in the dialog the guess stayed. In a page as wide as the window it does not
     show. Workaround: each page sets its own width (`w(wide.px)`). *Would help:* the pages
     laid out again in a popover once the pager's width is known, with a test.
-173. **3D that lies close together needs layers by hand (isle).** Windows on a wall, a sign on a
+180. **3D that lies close together needs layers by hand (isle).** Windows on a wall, a sign on a
     tile: sorted by the middle of their triangles, what is in front came out behind. Workaround:
     a layer for each such part, up to four per tile, counted from back to front; 14 tiles
     nearly use up the 64 layers above the ground. *Would help:* a mesh drawn "on" another one
     (`mesh(sign, on = plate)`), sorted right after it.
-174. **A mesh cannot be tinted or faded as it is drawn (isle).** The beam of the lighthouse and
+181. **A mesh cannot be tinted or faded as it is drawn (isle).** The beam of the lighthouse and
     the smoke fade, so there are six and eight copies of their meshes in steps of alpha.
     *Would help:* a `color` or `opacity` on `mesh(...)`; `Scene3DScope` has a tint inside
     already, for `softShadow`.
-175. **A picture cannot lie on a 3D face (isle).** The apps' icons on their tiles are mosaics of
+182. **A picture cannot lie on a 3D face (isle).** The apps' icons on their tiles are mosaics of
     24 by 24 coloured squares. It became a look of its own, but it was not a choice. *Would
     help:* an `Image` on a plane in `scene3d`, or at least an image in `PaintScope`, which draws
     text and paths but no pictures.
