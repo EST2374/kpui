@@ -245,6 +245,19 @@ class MessagesWritingTest {
     }
 
     @Test
+    fun theFocusedComposerShowsNoFrameInsideItsRoundField() {
+        val (window, _) = open()
+        window.openConversation(1)
+        window.click("composer")
+        window.advance(0)
+        // The text area's focus ring, with its own corners, inside the round field (#342).
+        val area = window.boundsOf("composer")
+        val rings = window.renderFrame().ops.filterIsInstance<DrawOp.Shadow>()
+            .filter { it.shadow.color.alpha > 0 && it.bounds.bottom > area.y && it.bounds.y < area.bottom && it.bounds.x < area.right }
+        assertTrue(rings.isEmpty(), "no focus ring around the composer: $rings")
+    }
+
+    @Test
     fun theRoundButtonRecordsWhileEmptyAndSendsOnceThereIsText() {
         var started = 0
         val recorder = object : MessageRecorder {

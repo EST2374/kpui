@@ -467,14 +467,168 @@ class TerminalTest {
     }
 
     @Test
-    fun aNarrowerScreenCutsLines() {
-        val (t, _) = terminal(columns = 6, rows = 2)
+    fun aNarrowerScreenWrapsItsLinesAndAWiderOneJoinsThem() {
+        val (t, _) = terminal(columns = 6, rows = 3)
         t.write("abcdef")
+        t.resize(3, 3)
+        assertEquals("abc\ndef\n", t.screenText)
+        // Behind a line that is full the cursor waits to wrap, as after printing it at this width.
+        assertEquals(1, t.cursorRow)
+        assertEquals(2, t.cursorColumn)
+        t.write("g")
+        assertEquals("abc\ndef\ng", t.screenText)
+        t.resize(6, 3)
+        assertEquals("abcdef\ng\n", t.screenText)
+        assertEquals(1, t.cursorRow)
+        assertEquals(1, t.cursorColumn)
+        t.resize(7, 3)
+        assertEquals("abcdefg\n\n", t.screenText)
+    }
+
+    @Test
+    fun linesThatWrapOutOfTheScreenGoIntoTheScrollbackAndComeBack() {
+        val (t, _) = terminal(columns = 6, rows = 2)
+        t.write("abcdef\r\nxy")
         t.resize(3, 2)
-        assertEquals("abc", t.lineText(0))
+        assertEquals("def\nxy", t.screenText)
+        assertEquals(1, t.scrollbackSize)
+        assertEquals(1, t.cursorRow)
         assertEquals(2, t.cursorColumn)
         t.resize(6, 2)
-        assertEquals("abc", t.lineText(0))
+        assertEquals("abcdef\nxy", t.screenText)
+        assertEquals(0, t.scrollbackSize)
+        assertEquals(1, t.cursorRow)
+    }
+
+    @Test
+    fun theCursorStaysOnItsCharacterWhenLinesWrapAnew() {
+        val (t, _) = terminal(columns = 20, rows = 4)
+        t.write("hello world$esc[1;7H")
+        assertEquals("w", t.charAt(t.cursorColumn, t.cursorRow))
+        t.resize(5, 4)
+        assertEquals("hello\n worl\nd\n", t.screenText)
+        assertEquals("w", t.charAt(t.cursorColumn, t.cursorRow))
+        t.resize(8, 4)
+        assertEquals("hello wo\nrld\n\n", t.screenText)
+        assertEquals("w", t.charAt(t.cursorColumn, t.cursorRow))
+    }
+
+    @Test
+    fun aCursorBehindTheTextStaysOnTheScreenWhenItsLineGetsNarrower() {
+        val (t, _) = terminal(columns = 20, rows = 2)
+        t.write("ab$esc[1;15H")
+        t.resize(4, 2)
+        assertEquals("ab\n", t.screenText, "the empty cells up to the cursor make no lines")
+        assertEquals(0, t.cursorRow)
+        assertEquals(3, t.cursorColumn)
+        t.write("c")
+        assertEquals("ab c", t.lineText(0))
+    }
+
+    @Test
+    fun aWideCharacterIsNotCutWhenLinesWrapAnew() {
+        val (t, _) = terminal(columns = 4, rows = 3)
+        t.write("ab\u4e16c")
+        assertEquals("ab\u4e16\nc\n", t.screenText)
+        t.resize(3, 3)
+        assertEquals("ab\n\u4e16c\n", t.screenText, "it goes to the next line whole")
+        assertEquals("\u4e16", t.charAt(0, 1))
+        assertEquals("", t.charAt(1, 1))
+        t.resize(4, 3)
+        assertEquals("ab\u4e16\nc\n", t.screenText, "and the cell it left empty is not text")
+        t.resize(1, 3)
+        t.resize(5, 3)
+        assertEquals("ab c", t.lineText(0), "one column cannot hold it: an empty cell stands for it")
+    }
+
+    @Test
+    fun cellsKeepTheirColoursWhenLinesWrapAnew() {
+        val (t, _) = terminal(columns = 6, rows = 3)
+        t.write("abc$esc[31mdef")
+        t.resize(4, 3)
+        assertEquals("abcd\nef\n", t.screenText)
+        assertEquals(-1, t.cellStyle(2, 0).foregroundIndex)
+        assertEquals(1, t.cellStyle(3, 0).foregroundIndex)
+        assertEquals(1, t.cellStyle(1, 1).foregroundIndex)
+    }
+
+    @Test
+    fun aBackgroundUpToTheEdgeMakesNoLineOfItsOwn() {
+        val (t, _) = terminal(columns = 8, rows = 3)
+        t.write("$esc[44mab$esc[K")
+        t.resize(4, 3)
+        assertEquals("ab\n\n", t.screenText)
+        assertEquals(4, t.cellStyle(3, 0).backgroundIndex)
+        assertEquals(-1, t.cellStyle(0, 1).backgroundIndex)
+        // Also behind a line that had to be wrapped: the background goes as far as there is room.
+        t.write("\r$esc[44mabcdef$esc[K")
+        t.resize(5, 3)
+        assertEquals("abcde\nf\n", t.screenText)
+        assertEquals(4, t.cellStyle(2, 1).backgroundIndex)
+        assertEquals(-1, t.cellStyle(0, 2).backgroundIndex)
+    }
+
+    @Test
+    fun wrappingAnewKeepsTheScrollbackWithinItsLimit() {
+        val (t, _) = terminal(columns = 6, rows = 2, scrollback = 3)
+        t.write("abcdef\r\nghijkl\r\nmnopqr\r\nst")
+        assertEquals(2, t.scrollbackSize)
+        t.resize(2, 2)
+        assertEquals("qr\nst", t.screenText)
+        assertEquals(3, t.scrollbackSize)
+        assertEquals("kl", t.lineAt(0).text(t, 0, 2))
+        assertEquals("op", t.lineAt(2).text(t, 0, 2))
+        // What left the scrollback is gone; the rest comes back together.
+        t.resize(6, 4)
+        assertEquals("kl\nmnopqr\nst\n", t.screenText)
+        assertEquals(0, t.scrollbackSize)
+    }
+
+    @Test
+    fun aTerminalWithoutAScrollbackWrapsItsScreenOnly() {
+        val (t, _) = terminal(columns = 6, rows = 2, scrollback = 0)
+        t.write("abcdef\r\nxy")
+        t.resize(3, 2)
+        assertEquals("def\nxy", t.screenText)
+        assertEquals(0, t.scrollbackSize)
+        t.resize(6, 2)
+        assertEquals("def\nxy", t.screenText)
+    }
+
+    @Test
+    fun theAlternateScreenIsCutAndTheMainOneWrapsBehindIt() {
+        val (t, _) = terminal(columns = 6, rows = 3)
+        t.write("abcdef$esc[?1049h$esc[HXYZXYZ")
+        t.resize(3, 3)
+        assertEquals("XYZ\n\n", t.screenText)
+        t.write("$esc[?1049l")
+        assertEquals("abc\ndef\n", t.screenText)
+        assertEquals(1, t.cursorRow)
+        assertEquals(2, t.cursorColumn)
+    }
+
+    @Test
+    fun aLineThatFitsKeepsItsIdWhenTheWidthChanges() {
+        val (t, _) = terminal(columns = 6, rows = 2)
+        t.write("ab\r\ncdefgh\r\nij\r\nkl")
+        // "ab" and "cdefgh" are in the scrollback now.
+        val kept = t.lineAt(0)
+        val id = kept.id
+        val reflows = t.reflows
+        t.resize(4, 2)
+        assertEquals(reflows + 1, t.reflows)
+        assertTrue(t.lineAt(0) === kept && kept.id == id, "a grid draws it from what it kept")
+        assertEquals(3, t.scrollbackSize, "cdef and gh")
+        t.resize(4, 3)
+        assertEquals(reflows + 1, t.reflows, "another height wraps nothing anew")
+    }
+
+    @Test
+    fun copiedTextJoinsWhatWasWrappedAnew() {
+        val (t, _) = terminal(columns = 8, rows = 3)
+        t.write("abcdefgh\r\nxy")
+        t.resize(4, 3)
+        assertEquals("abcdefgh\nxy", t.textBetween(t.evicted, 0, t.evicted + 2, 2))
     }
 
     @Test

@@ -169,6 +169,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
             grid.terminal = terminal
             grid.forgetRows()
             grid.seenPushed = terminal.pushed
+            grid.seenReflows = terminal.reflows
             grid.scroll = 0
             grid.selection = false
         }
@@ -190,6 +191,15 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         val rows = terminal.rows
         val columns = terminal.columns
         if (grid.rows.size != rows) grid.rows = arrayOfNulls(rows)
+        if (grid.seenReflows != terminal.reflows) {
+            // Another width wrapped the lines anew: the numbers of a selection's lines, and how
+            // many lines came since, are of the lines before.
+            grid.seenReflows = terminal.reflows
+            grid.seenPushed = terminal.pushed
+            grid.selection = false
+            grid.selecting = false
+            grid.forgetRows()
+        }
 
         // Lines that went into the scrollback while it was scrolled back move what is shown down.
         val pushed = terminal.pushed
@@ -622,6 +632,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         // Lines back from the bottom the grid shows; 0 shows the screen.
         var scroll = 0
         var seenPushed = 0L
+        var seenReflows = 0
         var wheel = 0f
 
         var selecting = false

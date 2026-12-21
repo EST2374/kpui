@@ -1,0 +1,2 @@
+kpui-launcher 1
+dock sample.phone sample.maps sample.notes
