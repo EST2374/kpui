@@ -4,10 +4,12 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Log
 import java.io.FileNotFoundException
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.logs.LogFile
 import dev.kpui.examples.apps.logs.LogModel
 import dev.kpui.examples.apps.logs.LogsView
 
@@ -39,10 +41,16 @@ class LogsActivity : Activity() {
         open(intent)
     }
 
-    // The file of an "open with": read through its provider, which granted this activity the one URI.
+    // The file of an "open with": read through its provider, which granted this activity the one
+    // URI. A provider that hands over a file's descriptor (Files, the downloads) lets the viewer
+    // read lines where they lie; a pipe is a stream, kept in memory as it comes.
     private fun open(intent: Intent?) {
         val uri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data ?: return
-        model.open(nameOf(uri)) { contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString()) }
+        model.openFile(nameOf(uri)) {
+            val descriptor = contentResolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException(uri.toString())
+            val input = ParcelFileDescriptor.AutoCloseInputStream(descriptor)
+            if (descriptor.statSize >= 0) LogFile.Seekable(input.channel) else LogFile.Stream(input)
+        }
     }
 
     private fun nameOf(uri: Uri): String {

@@ -83,10 +83,13 @@ class BatchingTest {
         batcher.batch(Scene().apply(build), scale, 400, 300, frame)
     }
 
-    /** The commands as letters: Q, S, G with their instance counts, [ and ] for layers. */
+    /**
+     * The commands as letters: Q, S, G, I, T (triangles), D (triangles with depths) with their
+     * instance counts, [ and ] for layers.
+     */
     private fun commands(): String = (0 until frame.commandCount).joinToString(" ") {
         val kind = frame.kind(it)
-        listOf("Q", "S", "G", "I", "[", "]")[kind] + (if (GpuFrame.isDraw(kind)) "${frame.count(it)}" else "")
+        listOf("Q", "S", "G", "I", "[", "]", "T", "D")[kind] + (if (GpuFrame.isDraw(kind)) "${frame.count(it)}" else "")
     }
 
     @Test
@@ -352,5 +355,33 @@ class BatchingTest {
         // A run that reaches into the frame from just below its edge is drawn.
         batch { glyphs(run(2), 10f, 302f, black) }
         assertEquals(2, rasterizer.requests.size)
+    }
+
+    @Test
+    fun triangleOperationsWithDepthsEachGetADrawCallAndDepthBufferOfTheirOwn() {
+        // Two triangles that cross: the red one leans back to the right, the blue one to the left.
+        val crossing = floatArrayOf(0f, 0f, 80f, 10f, 0f, 60f, 80f, 0f, 80f, 60f, 0f, 30f)
+        val red = rgb(0xD63B30).argb
+        val blue = rgb(0x2F6FEB).argb
+        val colours = intArrayOf(red, red, red, blue, blue, blue)
+        val depths = floatArrayOf(0.1f, 0.9f, 0.1f, 0.1f, 0.1f, 0.9f)
+        batch {
+            triangles(crossing, colours, 2, 10f, 10f, depths)
+            // Beside the first, still a draw call of its own; without depths, it joins the plain ones.
+            triangles(crossing, colours, 2, 200f, 10f, depths)
+            triangles(crossing, colours, 2, 10f, 100f)
+            triangles(crossing, colours, 2, 200f, 100f)
+        }
+        assertEquals("D2 D2 T4", commands())
+        assertEquals(0.9f, frame.triangles.data[TriangleInstance.DEPTHS + 1])
+
+        // On the CPU, each shows where it is nearer: the red at the left, the blue at the right.
+        val pixels = IntArray(400 * 300)
+        CpuRenderer(atlas, images).render(frame, pixels)
+        fun at(x: Int, y: Int) = pixels[y * 400 + x] and 0xFFFFFF
+        assertEquals(red and 0xFFFFFF, at(10 + 20, 10 + 30))
+        assertEquals(blue and 0xFFFFFF, at(10 + 60, 10 + 30))
+        // Without depths the later one covers the earlier one wherever they overlap.
+        assertEquals(blue and 0xFFFFFF, at(10 + 20, 100 + 30))
     }
 }

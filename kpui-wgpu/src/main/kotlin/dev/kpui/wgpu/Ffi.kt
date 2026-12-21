@@ -194,6 +194,12 @@ internal object Structs {
         "nextInChain" to PTR, "module" to PTR, "entryPoint" to StringView, "constantCount" to SIZE,
         "constants" to PTR, "targetCount" to SIZE, "targets" to PTR,
     )
+    val StencilFaceState = CStruct("compare" to ENUM, "failOp" to ENUM, "depthFailOp" to ENUM, "passOp" to ENUM)
+    val DepthStencilState = CStruct(
+        "nextInChain" to PTR, "format" to ENUM, "depthWriteEnabled" to ENUM, "depthCompare" to ENUM,
+        "stencilFront" to StencilFaceState, "stencilBack" to StencilFaceState, "stencilReadMask" to U32,
+        "stencilWriteMask" to U32, "depthBias" to U32, "depthBiasSlopeScale" to F32, "depthBiasClamp" to F32,
+    )
     val RenderPipelineDescriptor = CStruct(
         "nextInChain" to PTR, "label" to StringView, "layout" to PTR, "vertex" to VertexState,
         "primitive" to PrimitiveState, "depthStencil" to PTR, "multisample" to MultisampleState,
@@ -212,6 +218,11 @@ internal object Structs {
     val RenderPassColorAttachment = CStruct(
         "nextInChain" to PTR, "view" to PTR, "depthSlice" to U32, "resolveTarget" to PTR, "loadOp" to ENUM,
         "storeOp" to ENUM, "clearValue" to Color,
+    )
+    val RenderPassDepthStencilAttachment = CStruct(
+        "nextInChain" to PTR, "view" to PTR, "depthLoadOp" to ENUM, "depthStoreOp" to ENUM,
+        "depthClearValue" to F32, "depthReadOnly" to BOOL, "stencilLoadOp" to ENUM, "stencilStoreOp" to ENUM,
+        "stencilClearValue" to U32, "stencilReadOnly" to BOOL,
     )
     val RenderPassDescriptor = CStruct(
         "nextInChain" to PTR, "label" to StringView, "colorAttachmentCount" to SIZE, "colorAttachments" to PTR,
@@ -273,6 +284,7 @@ internal object Enums {
     const val TextureAspect_All = 1
     const val TextureFormat_R8Unorm = 0x01
     const val TextureFormat_RGBA8Unorm = 0x16
+    const val TextureFormat_Depth32Float = 0x30
 
     const val BufferBindingType_Uniform = 2
     const val BufferBindingType_ReadOnlyStorage = 4
@@ -289,6 +301,12 @@ internal object Enums {
     const val LoadOp_Load = 1
     const val LoadOp_Clear = 2
     const val StoreOp_Store = 1
+    const val StoreOp_Discard = 2
+
+    const val OptionalBool_True = 1
+    const val CompareFunction_LessEqual = 4
+    const val CompareFunction_Always = 8
+    const val StencilOperation_Keep = 1
 
     const val SType_SurfaceSourceWindowsHWND = 5
     const val SType_SurfaceSourceXlibWindow = 6

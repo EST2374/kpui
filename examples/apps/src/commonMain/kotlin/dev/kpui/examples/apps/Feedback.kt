@@ -25,8 +25,8 @@ object Feedback {
     /** The platform and its version, as the report names them: "Android 17 (SM-S928B)". */
     var platform: String = "unknown"
 
-    /** kpui's version, from the build. */
-    var version: String = "0.1.0"
+    /** kpui's version, which the host sets from its build ("0.3.0-SNAPSHOT"); "unknown" until then. */
+    var version: String = "unknown"
 
     /**
      * Where [FeedbackButton] sends a report: the address of a new issue with [kind], [text]

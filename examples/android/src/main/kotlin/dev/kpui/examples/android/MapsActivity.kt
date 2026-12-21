@@ -4,15 +4,23 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
+import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.maps.DarkMap
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.MapFix
 import dev.kpui.examples.apps.maps.MapsModel
@@ -131,6 +139,24 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         } catch (e: ActivityNotFoundException) {
             false
         }
+    }
+
+    // The dark map: each tile decoded and drawn once through the colour matrix, into a bitmap
+    // the frames draw as any other.
+    override val darkTiles: (ByteArray) -> Image? = { bytes ->
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { light ->
+            val dark = Bitmap.createBitmap(light.width, light.height, Bitmap.Config.ARGB_8888)
+            Canvas(dark).drawBitmap(light, 0f, 0f, darkPaint)
+            light.recycle()
+            Image(dark.width, dark.height, dark)
+        }
+    }
+
+    private val darkPaint = Paint().apply {
+        // Android's matrix has its offsets in 0..255, the shared one in 0..1.
+        val matrix = DarkMap.matrix.copyOf()
+        for (row in 0 until 4) matrix[row * 5 + 4] *= 255f
+        colorFilter = ColorMatrixColorFilter(ColorMatrix(matrix))
     }
 
     private companion object {

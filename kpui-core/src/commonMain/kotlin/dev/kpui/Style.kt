@@ -155,6 +155,11 @@ data class Style(
     var translateY: Float = 0f,
     /** Which way paragraphs of text run; a text property, so `null` means "inherit". */
     var textDirection: TextDirection? = null,
+    /**
+     * Width divided by height ([aspectRatio]): when only one of the two is known, by a size of
+     * its own, a stretch or its parent, the other follows from it. NaN for none.
+     */
+    var aspectRatio: Float = Float.NaN,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||

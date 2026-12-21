@@ -38,6 +38,7 @@
       </ul>
       <p>Styles</p>
       <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
         <li><a href="../docs/theming.html">Themes and the three layers</a></li>
       </ul>
       <p>Components</p>
@@ -51,6 +52,8 @@
         <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
       </ul>
       <p>Reference</p>
       <ul>
@@ -59,7 +62,7 @@
       </ul>
     </nav>
     <main class="docs-main">
-<p class="eyebrow">Component · <code>textField</code></p>
+<p class="eyebrow">Component · <code>textField</code>, <code>textArea</code>, <code>selectableText</code>, <code>textToolbar</code></p>
 <h1>Text field</h1>
 <p class="lead">A single-line text input with a caret, selection, copy and paste, undo, input methods (composition in place, also on phones) and, on touch screens, handles and a toolbar. It is controlled: it shows <code>value</code> and reports each edit.</p>
 <figure class="demo">
@@ -73,7 +76,8 @@
 
 <h2 id="use">When to use</h2>
 <ul>
-  <li>For short free text. Multi-line editing is on the roadmap.</li>
+  <li>A text field for short free text on one line; a <a href="#text-area">text area</a> for notes and messages, where Enter starts a new line.</li>
+  <li><a href="#selectable-text">Selectable text</a> for what users copy but do not change: an address, an order number.</li>
   <li>Give it a placeholder that says what goes in, not a label's replacement for long forms.</li>
 </ul>
 
@@ -112,8 +116,35 @@
     <tr><td><code>textfield</code></td><td>the field</td></tr>
     <tr><td><code>textfield.handle, textfield.magnifier</code></td><td>touch selection</td></tr>
     <tr><td><code>textfield.toolbar, textfield.toolbar.item</code></td><td>the cut/copy/paste toolbar on touch</td></tr>
+    <tr><td><code>textarea</code></td><td>a text area, after the rules of <code>textfield</code></td></tr>
+    <tr><td><code>selectabletext, selectabletext.handle, selectabletext.magnifier</code></td><td>selectable text and its touch selection</td></tr>
   </tbody>
 </table>
+
+<h2 id="text-area">Text area</h2>
+<p><code>textArea(value, placeholder, minLines)</code> is a text field of several lines: Enter breaks the line. It is <code>minLines</code> tall and grows with its text; give it a height or a maximum height in <code>style</code> and it scrolls. Everything else works as in the text field, with the same style rules, then <code>textarea</code>.</p>
+<h2 id="selectable-text">Selectable text</h2>
+<p><code>selectableText(text)</code> can be selected and copied but not edited. It wraps like a text and takes the colour around it; a mouse selects by dragging or a double click, and on a phone a long press selects a word, with the handles, the magnifier and the toolbar of the text field.</p>
+<pre class="code"><code class="language-kotlin">class NotesSample : View() {
+    private var notes by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4); w(320.px)
+        textArea(notes, placeholder = &quot;Notes&quot;, minLines = 3, style = { maxH(160.px) }) { notes = it }
+        selectableText(&quot;Order 4711 ships today&quot;) { semibold() }
+    }
+}</code></pre>
+<h2 id="text-toolbar">Text toolbar</h2>
+<p><code>textToolbar(actions)</code> is the toolbar a text field shows over a finger's selection, for an editor of your own that selects by touch as well (the code view of kpui's editor does). Each <code>TextAction</code> is an entry in a row with the raised look of a menu, and choosing one keeps the focus where it is. Put it in a popover above the selection, with <code>takesFocus = false</code>.</p>
+<pre class="code"><code class="language-kotlin">class ToolbarSample : View() {
+    private var copied by state(0)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        text(&quot;Copied $copied times&quot;)
+        textToolbar(listOf(TextAction(&quot;copy&quot;, &quot;Copy&quot;) { copied++ }, TextAction(&quot;selectAll&quot;, &quot;Select all&quot;) { }))
+    }
+}</code></pre>
 <p class="next">Next: <a href="containers.html">Surface, card and type</a></p>
     </main>
   </div>

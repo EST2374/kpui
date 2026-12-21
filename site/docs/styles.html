@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Colour, type, spacing and shape · kpui</title>
+  <meta name="description" content="The palette, type scale, spacing steps and corner shapes of kpui's themes.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/" aria-current="true">Docs</a>
+        <a class="keep" href="../components/">Components</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+    </nav>
+    <main class="docs-main">
+<h1>Colour, type, spacing and shape</h1>
+<p class="lead">What every component draws with comes from the theme: the colours of its
+<code>palette</code>, the sizes of its <code>metrics</code> and the way popups move in its
+<code>motion</code>. Use the same values in views of your own (<code>theme.palette.accent</code>,
+<code>gap(2)</code>), and they follow the light or dark theme and whatever a theme changes.</p>
+<figure class="demo">
+  <picture>
+    <source srcset="../components/images/styles-dark.png" media="(prefers-color-scheme: dark)">
+    <img src="../components/images/styles-light.png" width="640" height="320" alt="The palette, type scale and drop shape of the theme">
+  </picture>
+  <canvas data-kpui-demo="styles" aria-label="Interactive demo"></canvas>
+  <figcaption>Live: drawn by kpui in this page, in the theme your system asks for. Where it cannot run you see a picture of it.</figcaption>
+</figure>
+
+<h2 id="palette">Palette</h2>
+<p>Components ask for a colour by its role, never by its value, so a theme recolours all of
+them at once. <code>Theme.light()</code> and <code>Theme.dark()</code> are the neutral
+defaults below; <code>withAccent(colour)</code> gives a copy around another accent, with the
+focus ring and the text selection to match. Text and muted text on the window and on surfaces,
+and the text on accent and danger, reach a contrast of 4.5:1 (WCAG AA); that is why the dark
+theme puts dark text on its accent.</p>
+<div class="wide-table">
+<table>
+  <thead><tr><th>Role</th><th>What it is for</th><th>Light</th><th>Dark</th></tr></thead>
+  <tbody>
+    <tr><td><code>window</code></td><td>Background of the window.</td><td><span class="swatch" style="background: #f4f5f7"></span>#F4F5F7</td><td><span class="swatch" style="background: #1c1d21"></span>#1C1D21</td></tr>
+    <tr><td><code>surface</code></td><td>Background of raised areas: cards, inputs, default buttons.</td><td><span class="swatch" style="background: #ffffff"></span>#FFFFFF</td><td><span class="swatch" style="background: #26282d"></span>#26282D</td></tr>
+    <tr><td><code>surfaceHover</code></td><td>Background of a surface under the pointer.</td><td><span class="swatch" style="background: #f0f1f3"></span>#F0F1F3</td><td><span class="swatch" style="background: #30333a"></span>#30333A</td></tr>
+    <tr><td><code>surfacePressed</code></td><td>Background of a surface while pressed.</td><td><span class="swatch" style="background: #e4e6ea"></span>#E4E6EA</td><td><span class="swatch" style="background: #3a3d45"></span>#3A3D45</td></tr>
+    <tr><td><code>text</code></td><td>Text and icons.</td><td><span class="swatch" style="background: #1b1d21"></span>#1B1D21</td><td><span class="swatch" style="background: #e3e5ea"></span>#E3E5EA</td></tr>
+    <tr><td><code>textMuted</code></td><td>Captions, hints, secondary text.</td><td><span class="swatch" style="background: #6a707c"></span>#6A707C</td><td><span class="swatch" style="background: #9a9fab"></span>#9A9FAB</td></tr>
+    <tr><td><code>border</code></td><td>Lines around controls and between areas.</td><td><span class="swatch" style="background: #d5d8de"></span>#D5D8DE</td><td><span class="swatch" style="background: #3b3e46"></span>#3B3E46</td></tr>
+    <tr><td><code>borderStrong</code></td><td>Border of a control under the pointer.</td><td><span class="swatch" style="background: #b4b9c2"></span>#B4B9C2</td><td><span class="swatch" style="background: #555a65"></span>#555A65</td></tr>
+    <tr><td><code>accent</code></td><td>The highlight colour: primary buttons, checked boxes, focus.</td><td><span class="swatch" style="background: #2f6feb"></span>#2F6FEB</td><td><span class="swatch" style="background: #4c8dff"></span>#4C8DFF</td></tr>
+    <tr><td><code>onAccent</code></td><td>Text and icons on top of <code>accent</code>.</td><td><span class="swatch" style="background: #ffffff"></span>#FFFFFF</td><td><span class="swatch" style="background: #0f1218"></span>#0F1218</td></tr>
+    <tr><td><code>danger</code></td><td>What deletes or went wrong: danger buttons, errors.</td><td><span class="swatch" style="background: #d63b30"></span>#D63B30</td><td><span class="swatch" style="background: #e5584d"></span>#E5584D</td></tr>
+    <tr><td><code>onDanger</code></td><td>Text and icons on top of <code>danger</code>.</td><td><span class="swatch" style="background: #ffffff"></span>#FFFFFF</td><td><span class="swatch" style="background: #150a0a"></span>#150A0A</td></tr>
+    <tr><td><code>focusRing</code></td><td>Halo around the focused control.</td><td><span class="swatch" style="background: rgba(47, 111, 235, 0.35)"></span>#2F6FEB, 35&nbsp;%</td><td><span class="swatch" style="background: rgba(76, 141, 255, 0.45)"></span>#4C8DFF, 45&nbsp;%</td></tr>
+    <tr><td><code>selection</code></td><td>Background of selected text.</td><td><span class="swatch" style="background: rgba(47, 111, 235, 0.28)"></span>#2F6FEB, 28&nbsp;%</td><td><span class="swatch" style="background: rgba(76, 141, 255, 0.35)"></span>#4C8DFF, 35&nbsp;%</td></tr>
+    <tr><td><code>track</code></td><td>Unfilled part of sliders, progress bars and switches.</td><td><span class="swatch" style="background: #dde0e5"></span>#DDE0E5</td><td><span class="swatch" style="background: #34373f"></span>#34373F</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="type">Type</h2>
+<p>Text is drawn in the platform's UI font unless <code>metrics.fontFamily</code> names one
+(this site and the web gallery bring Inter). The look is light rather than heavy: body text in
+the normal weight, titles in <code>medium()</code> or <code>semibold()</code>, no bold display
+numbers and no titles in capitals.</p>
+<div class="wide-table">
+<table>
+  <thead><tr><th>Call</th><th>Size</th><th>For</th></tr></thead>
+  <tbody>
+    <tr><td><code>heading(text)</code></td><td>24 px, semibold</td><td>the title of a screen or page</td></tr>
+    <tr><td><code>heading(text, level = 2)</code></td><td>18 px, semibold</td><td>a section or a card</td></tr>
+    <tr><td><code>heading(text, level = 3)</code></td><td>15 px, semibold</td><td>a group inside a section</td></tr>
+    <tr><td><code>text(text)</code></td><td>14 px (<code>metrics.fontSize</code>)</td><td>body text, labels</td></tr>
+    <tr><td><code>caption(text)</code></td><td>12 px, <code>textMuted</code></td><td>hints, times, secondary information</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Any text takes <code>textSize(…)</code>, <code>medium()</code>, <code>semibold()</code>,
+<code>bold()</code> and <code>color(…)</code> in its block. Headings are announced as such to
+screen readers. Numbers that change while one looks at them (a timer, a percentage) should not
+make the text beside them move: give them a minimum width.</p>
+
+<h2 id="spacing">Spacing and sizes</h2>
+<p>Whole numbers are steps of <code>metrics.spacingUnit</code>, 4 px as in Tailwind:
+<code>gap(2)</code> is 8 px, <code>p(4)</code> 16 px, <code>w(10)</code> 40 px. A value with a
+unit stays what it says: <code>gap(8.px)</code>. Keep to the steps and a screen lines up by
+itself; a theme with another unit makes everything denser or roomier at once.</p>
+<table>
+  <thead><tr><th>Metric</th><th>Default</th><th>What uses it</th></tr></thead>
+  <tbody>
+    <tr><td><code>spacingUnit</code></td><td>4 px</td><td>every whole-number <code>gap</code>, <code>p</code>, <code>m</code>, <code>w</code>, <code>h</code>, <code>rounded</code></td></tr>
+    <tr><td><code>controlHeight</code></td><td>32 px</td><td>buttons and text fields</td></tr>
+    <tr><td><code>radius</code></td><td>6 px</td><td>the corners of the components</td></tr>
+    <tr><td><code>borderWidth</code></td><td>1 px</td><td>outlines and dividers</td></tr>
+    <tr><td><code>fontSize</code></td><td>14 px</td><td>body text</td></tr>
+    <tr><td><code>dropCorner</code></td><td>4 px</td><td>the nearly square corner of the drop shape</td></tr>
+  </tbody>
+</table>
+<p>On a phone, give a control a touch area of at least 44 px, even where it is drawn smaller.</p>
+
+<h2 id="shape">Shape</h2>
+<p><code>rounded(radius)</code> rounds all corners, <code>rounded(topLeft, topRight,
+bottomRight, bottomLeft)</code> each its own, <code>roundedT</code> and <code>roundedB</code>
+the top or bottom ones, as a sheet along the bottom edge has, and <code>roundedFull()</code>
+makes a pill or a circle. kpui's own apps give their surfaces the drop: three round corners and
+a nearly square top-right one, from <code>metrics.dropCorner</code>, so that one app does not
+mix two of them. Round things stay round where that means something: avatars, radio buttons,
+the thumb of a switch.</p>
+<pre class="code"><code class="language-kotlin">class OrderCard : View() {
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        heading(&quot;Order 4711&quot;, level = 2)
+        div {
+            col(); gap(1); p(4)
+            bg(theme.palette.surface); border(theme.metrics.borderWidth, theme.palette.border)
+            rounded(16.px, theme.metrics.dropCorner, 16.px, 16.px)
+            text(&quot;Ships today&quot;) { medium() }
+            caption(&quot;Two parcels, from Vienna&quot;)
+        }
+    }
+}</code></pre>
+<p>Depth comes from steps of tone (<code>window</code> under <code>surface</code>) and from
+thin borders rather than soft shadows. Popups are the exception: menus, dialogs and sheets are
+raised with a shadow, and <code>shadowSm()</code>, <code>shadowMd()</code> and
+<code>shadowLg()</code> are there for your own.</p>
+
+<h2 id="motion">Motion</h2>
+<p>Nothing that pops up just appears or vanishes: <code>theme.motion</code> says how menus,
+tooltips, dialogs, sheets and drawers come in and go out, and the system's wish for less motion
+is applied on top. How to make it slower, quicker or turn it off is under
+<a href="theming.html#motion">Themes and the three layers</a>.</p>
+<p class="next">Next: <a href="theming.html">Themes and the three layers</a></p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+  <script src="../gallery/kpui-gallery.js" defer></script>
+</body>
+</html>

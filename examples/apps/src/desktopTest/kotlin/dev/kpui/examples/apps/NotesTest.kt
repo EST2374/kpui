@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.notes.DocumentTree
 import dev.kpui.examples.apps.notes.DocumentTreeFolder
 import dev.kpui.examples.apps.notes.ExportFolderMemory
+import dev.kpui.examples.apps.notes.ExportNames
 import dev.kpui.examples.apps.notes.ExportResult
 import dev.kpui.examples.apps.notes.FolderGrants
 import dev.kpui.examples.apps.notes.FolderNoteStore
@@ -871,8 +872,10 @@ class NotesTest {
         }
         val (window, model) = open(platform = ExportPlatform { watched }, io = io)
         window.export()
-        // Every note as its Markdown file, the trash not among them, each written on `io`.
-        assertEquals(SampleNotes.notes.associate { it.name to it.text }, folder.files)
+        // Every note as a Markdown file named after it, the trash not among them, each
+        // written on `io`.
+        assertEquals(SampleNotes.notes.associate { ExportNames.of(SampleNotes.notes).getValue(it.name) to it.text }, folder.files)
+        assertEquals("Pumpkin soup", folder.files["Pumpkin soup.md"]?.lines()?.first()?.removePrefix("# "))
         assertEquals(List(SampleNotes.notes.size) { true }, writesOnIo)
         assertEquals(ExportResult(SampleNotes.notes.size, SampleNotes.notes.size), model.exported)
         assertFalse(model.exporting)
@@ -938,8 +941,74 @@ class NotesTest {
         val folder = MapFolder()
         answer.complete(folder)
         window.advance(0)
-        assertEquals("# Door code\n\nGate 1234", folder.files["door-code.md"])
+        assertEquals("# Door code\n\nGate 1234", folder.files["Door code.md"])
         assertFalse(model.exporting)
+    }
+
+    @Test
+    fun exportNamesAreTheTitlesMadeSafeAndUnique() {
+        fun note(name: String, text: String) = Note(name, text, 0L)
+        val notes = listOf(
+            note("1765022400000.md", "# Pumpkin soup\n\nRoast it first."),
+            note("1765022400001.md", "# pumpkin SOUP\n\nThe second one."),
+            note("1765022400002.md", "# Pumpkin soup\n\nA third."),
+            note("1765022400003.md", "Ideas: a bench? <maybe> a/b \"pond\"|\tmore..."),
+            note("1765022400004.md", "- [ ] Milk\n- [x] Eggs"),
+            note("1765022400005.md", "# ...\n\n"),
+            note("1765022400006.md", "# CON"),
+            note("1765022400007.md", "# " + "Wörter ".repeat(30)),
+            note("1765022400008.md", "# \uD83C\uDF83 Halloween. "),
+            note("old.txt", "Plain text from by hand"),
+        )
+        val names = ExportNames.of(notes)
+        assertEquals(
+            listOf(
+                "Pumpkin soup.md", "pumpkin SOUP (2).md", "Pumpkin soup (3).md",
+                "Ideas a bench maybe a b pond more.md", "Milk.md", "1765022400005.md", "CON_.md",
+            ),
+            notes.take(7).map { names.getValue(it.name) },
+            "case is no difference, a title of marks falls back to the file's own name",
+        )
+        val long = names.getValue("1765022400007.md")
+        assertTrue(long.removeSuffix(".md").encodeToByteArray().size <= ExportNames.MAX_BYTES, long)
+        assertTrue(long.startsWith("Wörter Wörter") && long.endsWith("Wörter.md"), "cut at a word: $long")
+        assertEquals("\uD83C\uDF83 Halloween.md", names.getValue("1765022400008.md"))
+        assertEquals("Plain text from by hand.md", names.getValue("old.txt"), "a .txt note goes out as Markdown")
+        // The same notes in another order, or exported again, keep their names.
+        assertEquals(names, ExportNames.of(notes.reversed()))
+        assertEquals(10, names.values.map { it.lowercase() }.toSet().size)
+    }
+
+    @Test
+    fun aSingleNoteIsExportedFromItsMenuUnderTheNameItHasAmongAll() {
+        val folder = MapFolder()
+        val platform = ExportPlatform { folder }
+        val (window, model) = open(platform = platform)
+        model.open(model.notes.first { it.name == "soup.md" })
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.click("note-menu")
+        window.advance(0)
+        window.renderFrame()
+        java.io.File("build/notes").mkdirs()
+        window.screenshot(java.io.File("build/notes/notes-export-one-menu.png"))
+        window.click("note-export")
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(1, platform.asked)
+        assertEquals(mapOf("Pumpkin soup.md" to SampleNotes.notes.first { it.name == "soup.md" }.text), folder.files)
+        assertEquals(ExportResult(1, 1), model.exported)
+        assertTrue(window.shows("1 note exported"), "the message shows over the open note")
+        window.screenshot(java.io.File("build/notes/notes-export-one-done.png"))
+        // In the reading view too, and a second time into the same file.
+        model.readMode(true)
+        window.advance(NotesModel.EXPORT_MESSAGE_MILLIS)
+        window.click("note-menu")
+        window.advance(0)
+        window.click("note-export")
+        window.advance(0)
+        window.renderFrame()
+        assertEquals(listOf("Pumpkin soup.md"), folder.files.keys.toList())
+        assertTrue(window.shows("1 note exported"))
     }
 
     /** A provider's folder in memory: documents by id, and what was asked of it. */
@@ -979,6 +1048,10 @@ class NotesTest {
         again.write("books.md", "books 2")
         assertEquals(mapOf("soup.md" to "soup 2", "photo.jpg" to "jpeg", "books.md" to "books 2"), tree.byName())
         assertEquals(3, tree.documents.size)
+        // The phone's storage does not tell cases apart: "Soup.md" is the file "soup.md".
+        DocumentTreeFolder(tree).write("Soup.md", "soup 3")
+        assertEquals(3, tree.documents.size)
+        assertEquals("soup 3", tree.documents.getValue("id-soup.md").second)
     }
 
     @Test
