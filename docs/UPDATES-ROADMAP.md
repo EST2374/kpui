@@ -88,12 +88,17 @@ These cannot be changed once a build is out, so they are made before the first o
   in `examples/apps`) does not tie them together: an app is released when its own changes are
   ready, with whatever kpui `main` holds then. F-Droid keeps versions per app too. Tags of this
   form do not match the libraries' `v*` trigger. The development APK keeps `kpui.version`.
-- **Which apps go first.** Proposal, after the risk order of APPS-ROADMAP.md: launcher,
-  calculator, clock, photos; messages and phone once they have been the maintainer's defaults
-  for some weeks without a lost message or call.
-- **Where the release key lives.** Proposal: one key for all apps (it lets them trust each other
-  with signature permissions later), a keystore with a strong password, kept offline in two
-  places and as a CI secret. Losing it means no update ever again for everyone who installed.
+- **Which apps go first.** Decided on 2026-12-21, after the risk order of APPS-ROADMAP.md:
+  launcher, calculator, clock, photos; messages and phone once they have been the maintainer's
+  defaults for some weeks without a lost message or call.
+- **Where the release key lives.** Decided on 2026-12-21: there is none yet; the maintainer
+  makes it once on their own machine, never in a cloud session or CI. One key for all apps (it
+  lets them trust each other with signature permissions later), in a PKCS12 keystore with a
+  strong password kept in a password manager. The keystore file is kept offline in two places
+  (an encrypted USB stick and a second, separate backup) and as the CI secrets
+  `ANDROID_RELEASE_KEYSTORE` (base64) and `ANDROID_RELEASE_KEYSTORE_PASSWORD` once R2's release
+  workflow needs them. Its certificate's SHA-256 goes into the repository (R2 checks every
+  release against it). Losing it means no update ever again for everyone who installed.
 
 ## Items
 
