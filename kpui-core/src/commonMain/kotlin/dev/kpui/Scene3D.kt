@@ -2,8 +2,12 @@ package dev.kpui
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
@@ -51,8 +55,16 @@ class Fog(val color: Color, val start: Float, val end: Float)
  * them. As the sun sinks they grow (to at most [MAX_LENGTH] times the height of what casts
  * them) and fade, and with the sun below the horizon there are none. Fog fades them with the
  * ground under them.
+ *
+ * [softness] gives them a soft rim that fades outwards, as wide as [softness] times the height
+ * of the edge that casts it: sharp where a thing touches the ground and softer the further
+ * its shadow falls, as in daylight. 0 leaves the rims sharp. The rim follows the outline the
+ * sun sees, edge by edge, each fading outwards: where an edge of that outline lies within the
+ * shadow near its border (the eaves of a roof over a wall the sun shines on), a little of its
+ * rim reaches past the border, which looks like the dark seam where a wall meets the ground.
+ * A mesh's edges are found once, when it is first drawn with a rim after it changed.
  */
-class CastShadows(val color: Color = Color(0x4D000000), val groundY: Float = 0f) {
+class CastShadows(val color: Color = Color(0x4D000000), val groundY: Float = 0f, val softness: Float = 0f) {
     companion object {
         /** How many times longer than its height a shadow gets with the sun low at most. */
         const val MAX_LENGTH = 8f
@@ -147,6 +159,19 @@ class Scene3DScope internal constructor() {
     private var shadowG = 0f
     private var shadowB = 0f
     private var shadowOpacity = 0f
+    private var shadowSoftness = 0f
+
+    // The soft rims of shadows: per mesh, its points in the world, which of its triangles face
+    // the sun, and per place of its outline the way out and the width of the edge that leaves
+    // it (stamped with the mesh's turn, so that nothing is cleared); the rim built from them.
+    private var world = FloatArray(0)
+    private var sunward = BooleanArray(0)
+    private var outX = FloatArray(0)
+    private var outZ = FloatArray(0)
+    private var outStamp = IntArray(0)
+    private var stamp = 0
+    private val rim = Mesh()
+    private var rimEdges = IntArray(0)
 
     // Per mesh: model to view, and its normals' matrix.
     private val modelView = FloatArray(16)
@@ -205,7 +230,10 @@ class Scene3DScope internal constructor() {
      */
     fun mesh(mesh: Mesh, transform: Transform3D? = null, lit: Boolean = true, layer: Int = 0, castsShadow: Boolean = false) {
         add(mesh, transform?.m, lit, levelOf(layer), 0xFFFFFFFF.toInt(), shadow = false)
-        if (castsShadow && shadowOpacity > 0f) add(mesh, transform?.m, false, CAST_LEVEL, 0, shadow = true)
+        if (castsShadow && shadowOpacity > 0f) {
+            add(mesh, transform?.m, false, CAST_LEVEL, 0, shadow = true)
+            if (shadowSoftness > 0f) addRim(mesh, transform?.m)
+        }
     }
 
     /** Draws [mesh] under everything else in the scene, [GROUND_LAYER]: a floor, a road, a lawn. */
@@ -315,6 +343,7 @@ class Scene3DScope internal constructor() {
             shadowG = shadows.color.green / 255f
             shadowB = shadows.color.blue / 255f
             shadowOpacity = shadows.color.alpha / 255f * min(1f, dy / SHADOW_FADE_RISE)
+            shadowSoftness = max(0f, shadows.softness)
         }
         lightR = lighting.color.red / 255f
         lightG = lighting.color.green / 255f
@@ -353,7 +382,7 @@ class Scene3DScope internal constructor() {
      * [level]. As a [shadow] it is laid flat on the ground first, away from the sun, and takes
      * the shadows' colour.
      */
-    private fun add(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, shadow: Boolean) {
+    private fun add(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, shadow: Boolean, rim: Boolean = false) {
         val nv = mesh.vertexCount
         if (nv == 0 || mesh.triangleCount == 0) return
         val v = view
@@ -447,7 +476,8 @@ class Scene3DScope internal constructor() {
             val e1x = vx[b] - ax; val e1y = vy[b] - ay; val e1z = bz - az
             val e2x = vx[c] - ax; val e2y = vy[c] - ay; val e2z = cz - az
             val facing = (e1y * e2z - e1z * e2y) * ax + (e1z * e2x - e1x * e2z) * ay + (e1x * e2y - e1y * e2x) * az
-            if (if (mirrored) facing <= 0f else facing >= 0f) continue
+            // A rim lies flat on the ground and is seen from above; its corners go either way.
+            if (!rim && (if (mirrored) facing <= 0f else facing >= 0f)) continue
             used[a] = true; used[b] = true; used[c] = true
             if (aIn && bIn && cIn) {
                 keep(a, b, c, level)
@@ -458,7 +488,7 @@ class Scene3DScope internal constructor() {
             }
         }
 
-        if (shadow) shadeShadow(nv, base) else shade(mesh, base, lit, tint)
+        if (shadow || rim) shadeShadow(nv, base, if (rim) mesh.colors else null) else shade(mesh, base, lit, tint)
 
         for (j in 0 until crossing) {
             val a = crossings[j * 3]; val b = crossings[j * 3 + 1]; val c = crossings[j * 3 + 2]
@@ -469,9 +499,10 @@ class Scene3DScope internal constructor() {
     /**
      * Colours the [count] vertices of a shadow, added from [base] on, that a triangle kept
      * uses: the shadows' colour, opaque, since their layer lays them on; towards the fog's with
-     * distance, so that where the ground has faded into the fog its shadow has too.
+     * distance, so that where the ground has faded into the fog its shadow has too. A rim
+     * takes its alpha from the [alphas] of its own vertices.
      */
-    private fun shadeShadow(count: Int, base: Int) {
+    private fun shadeShadow(count: Int, base: Int, alphas: IntArray?) {
         val vx = vx; val vy = vy; val vz = vz; val vc = vc; val used = used
         val fog = hasFog
         val fogFrom = fogStart
@@ -489,8 +520,156 @@ class Scene3DScope internal constructor() {
                 g += (fogG - g) * t
                 b += (fogB - b) * t
             }
-            vc[k] = argb(r, g, b, 1f)
+            vc[k] = argb(r, g, b, if (alphas == null) 1f else (alphas[k - base] ushr 24) / 255f)
         }
+    }
+
+    /**
+     * Adds the soft rim of [mesh]'s shadow, placed by [model]: along each edge of its outline as
+     * the sun sees it (an edge between a face turned to the sun and one turned away), a band on
+     * the ground that fades outwards, and at each corner that turns outwards a fan that joins
+     * the bands. Drawn in the shadows' layer, the bands only show beyond the shadow itself.
+     */
+    private fun addRim(mesh: Mesh, model: FloatArray?) {
+        val edges = mesh.edges()
+        val edgeCount = mesh.edgeCount
+        val places = mesh.weldCount
+        val nv = mesh.vertexCount
+        val nt = mesh.triangleCount
+        if (world.size < nv * 3) world = FloatArray(max(nv * 3, world.size * 2))
+        if (sunward.size < nt) sunward = BooleanArray(max(nt, sunward.size * 2))
+        if (outStamp.size < places) {
+            val size = max(places, outStamp.size * 2)
+            outX = FloatArray(size); outZ = FloatArray(size); outStamp = IntArray(size)
+        }
+        stamp++
+        val m = modelView
+        if (model == null) Transform3D.identity(m) else model.copyInto(m)
+        val mirrored = Mesh.determinant3(m) < 0f
+        rimMirrored = mirrored
+        val positions = mesh.positions
+        val w = world
+        for (i in 0 until nv) {
+            val at = i * 3
+            val x = positions[at]; val y = positions[at + 1]; val z = positions[at + 2]
+            w[at] = m[0] * x + m[4] * y + m[8] * z + m[12]
+            w[at + 1] = m[1] * x + m[5] * y + m[9] * z + m[13]
+            w[at + 2] = m[2] * x + m[6] * y + m[10] * z + m[14]
+        }
+        // Which faces the sun sees: their normal, from their corners in the world, against
+        // the way to the sun, which is (shadowX, 1, shadowZ) before it is scaled.
+        val indices = mesh.indices
+        val sx = shadowX; val sz = shadowZ
+        for (t in 0 until nt) {
+            val a = indices[t * 3] * 3; val b = indices[t * 3 + 1] * 3; val c = indices[t * 3 + 2] * 3
+            val e1x = w[b] - w[a]; val e1y = w[b + 1] - w[a + 1]; val e1z = w[b + 2] - w[a + 2]
+            val e2x = w[c] - w[a]; val e2y = w[c + 1] - w[a + 1]; val e2z = w[c + 2] - w[a + 2]
+            val toSun = (e1y * e2z - e1z * e2y) * sx + (e1z * e2x - e1x * e2z) + (e1x * e2y - e1y * e2x) * sz
+            sunward[t] = if (mirrored) toSun < 0f else toSun > 0f
+        }
+        // The outline's edges go round what the sun sees anticlockwise from above, so their
+        // outside is on their right; each place notes the way out of the edge that leaves it.
+        // Edges not on the outline are marked by a from of -1 for the second pass.
+        if (rimEdges.size < edgeCount * 2) rimEdges = IntArray(max(edgeCount * 2, rimEdges.size * 2))
+        val outline = rimEdges
+        for (e in 0 until edgeCount) {
+            outline[e * 2] = -1
+            val from = outlineFrom(edges, e)
+            if (from < 0) continue
+            val to = if (from == edges[e * 4]) edges[e * 4 + 1] else edges[e * 4]
+            if (!flatten(mesh.weldVertex(from))) continue
+            val fx = flatX; val fz = flatZ
+            if (!flatten(mesh.weldVertex(to))) continue
+            var nx = -(flatZ - fz)
+            var nz = flatX - fx
+            val l = sqrt(nx * nx + nz * nz)
+            if (l < 1e-6f) continue
+            nx /= l; nz /= l
+            outX[from] = nx; outZ[from] = nz; outStamp[from] = stamp
+            outline[e * 2] = from; outline[e * 2 + 1] = to
+        }
+        // The bands, and the fans where the outline turns outwards.
+        val r = rim.clear()
+        val ground = shadowY
+        val solid = 0xFF000000.toInt()
+        for (e in 0 until edgeCount) {
+            val from = outline[e * 2]
+            if (from < 0 || outStamp[from] != stamp) continue
+            val to = outline[e * 2 + 1]
+            val nx = outX[from]; val nz = outZ[from]
+            flatten(mesh.weldVertex(from))
+            val ax = flatX; val az = flatZ; val aw = flatWidth
+            flatten(mesh.weldVertex(to))
+            val bx = flatX; val bz = flatZ; val bw = flatWidth
+            if (aw <= 0f && bw <= 0f) continue
+            val a = r.upVertex(ax, ground, az, solid)
+            val b = r.upVertex(bx, ground, bz, solid)
+            val b2 = r.upVertex(bx + nx * bw, ground, bz + nz * bw, 0)
+            val a2 = r.upVertex(ax + nx * aw, ground, az + nz * aw, 0)
+            r.knownTriangle(a, b, b2)
+            r.knownTriangle(a, b2, a2)
+            // At its end, the next edge's way out: where the outline turns inwards there, the
+            // two bands overlap and need nothing more.
+            if (outStamp[to] != stamp || bw <= 0f) continue
+            val mx = outX[to]; val mz = outZ[to]
+            val dx = bx - ax; val dz = bz - az
+            if (mx * dx + mz * dz <= 0f) continue
+            var turn = nx * mx + nz * mz
+            if (turn > 1f) turn = 1f else if (turn < -1f) turn = -1f
+            val angle = acos(turn)
+            val steps = max(1, ceil(angle / FAN_STEP).toInt())
+            if (steps == 1) {
+                r.knownTriangle(b, b2, r.upVertex(bx + mx * bw, ground, bz + mz * bw, 0))
+                continue
+            }
+            // Turn from n towards m in their plane, a few degrees at a time.
+            var px = mx - nx * turn
+            var pz = mz - nz * turn
+            val pl = sqrt(px * px + pz * pz)
+            if (pl < 1e-6f) continue
+            px /= pl; pz /= pl
+            var previous = b2
+            for (k in 1..steps) {
+                val phi = angle * k / steps
+                val c = cos(phi)
+                val s = sin(phi)
+                val next = r.upVertex(bx + (nx * c + px * s) * bw, ground, bz + (nz * c + pz * s) * bw, 0)
+                r.knownTriangle(b, previous, next)
+                previous = next
+            }
+        }
+        if (r.triangleCount > 0) add(r, null, false, CAST_LEVEL, 0, shadow = false, rim = true)
+    }
+
+    /**
+     * The place at which edge [e] of [edges] starts as part of the outline the sun sees, going
+     * round its sunward side anticlockwise, or -1 when it is not on the outline.
+     */
+    private fun outlineFrom(edges: IntArray, e: Int): Int {
+        val first = sunward[edges[e * 4 + 2]]
+        val other = edges[e * 4 + 3]
+        val second = other >= 0 && sunward[other]
+        if (first == second) return -1
+        // The first triangle goes round from the first end to the second, the other way
+        // round in a mirror.
+        return if (first != rimMirrored) edges[e * 4] else edges[e * 4 + 1]
+    }
+
+    private var rimMirrored = false
+
+    // Where flatten put a vertex: on the ground, and the width of the rim there.
+    private var flatX = 0f
+    private var flatZ = 0f
+    private var flatWidth = 0f
+
+    /** Lays vertex [index] of the mesh in [world] on the ground along the sun; false if not finite. */
+    private fun flatten(index: Int): Boolean {
+        val at = index * 3
+        val above = max(0f, world[at + 1] - shadowY)
+        flatX = world[at] - shadowX * above
+        flatZ = world[at + 2] - shadowZ * above
+        flatWidth = shadowSoftness * above
+        return flatX.isFinite() && flatZ.isFinite()
     }
 
     /** Lights the vertices of [mesh], added from [base] on, that a triangle kept uses. */
@@ -786,6 +965,9 @@ class Scene3DScope internal constructor() {
 
         // How high the sun stands (the sine of its height) when shadows begin to fade, about 12°.
         private const val SHADOW_FADE_RISE = 0.2f
+
+        // The angle a fan of a shadow's rim turns by at most per triangle: 30°.
+        private const val FAN_STEP = (PI / 6).toFloat()
 
         private val EMPTY_FLOATS = FloatArray(0)
         private val EMPTY_INTS = IntArray(0)
