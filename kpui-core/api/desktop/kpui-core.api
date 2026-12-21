@@ -302,6 +302,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun hover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun id (Ljava/lang/Object;)Ldev/kpui/Div;
 	public final fun imeEditable (Ldev/kpui/ImeEditable;)Ldev/kpui/Div;
+	public final fun inputMethodArea ()Ldev/kpui/Div;
 	public final fun keepFocus (Z)Ldev/kpui/Div;
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;)Ldev/kpui/Div;
@@ -333,6 +334,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onPressCancel (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onScrollWheel (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onTextInput (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onTouch (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	protected fun paintOverlay (Ldev/kpui/Rect;Ldev/kpui/Window;)V
 	protected fun prepare (Ldev/kpui/Window;)V
@@ -2951,6 +2953,25 @@ public final class dev/kpui/ToggleInspector : dev/kpui/Action {
 	public fun getName ()Ljava/lang/String;
 }
 
+public final class dev/kpui/TouchEvent : dev/kpui/InputEvent {
+	public fun <init> (ILdev/kpui/Point;Ldev/kpui/TouchPhase;J)V
+	public final fun getLocalPosition ()Ldev/kpui/Point;
+	public final fun getPhase ()Ldev/kpui/TouchPhase;
+	public final fun getPointerId ()I
+	public final fun getPosition ()Ldev/kpui/Point;
+	public final fun getTimeMillis ()J
+}
+
+public final class dev/kpui/TouchPhase : java/lang/Enum {
+	public static final field Cancel Ldev/kpui/TouchPhase;
+	public static final field Down Ldev/kpui/TouchPhase;
+	public static final field Move Ldev/kpui/TouchPhase;
+	public static final field Up Ldev/kpui/TouchPhase;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/TouchPhase;
+	public static fun values ()[Ldev/kpui/TouchPhase;
+}
+
 public final class dev/kpui/TouchSettings {
 	public fun <init> ()V
 	public final fun getDoubleTapMillis ()J
@@ -3048,6 +3069,7 @@ public final class dev/kpui/Window {
 	public final fun cancelPress ()V
 	public final fun commitComposition (Ljava/lang/String;)Z
 	public static synthetic fun commitComposition$default (Ldev/kpui/Window;Ljava/lang/String;ILjava/lang/Object;)Z
+	public final fun contentHeight (F)F
 	public final fun deleteSurroundingText (IIZ)Z
 	public static synthetic fun deleteSurroundingText$default (Ldev/kpui/Window;IIZILjava/lang/Object;)Z
 	public final fun dispatch (Ldev/kpui/Action;)Z
@@ -3092,6 +3114,7 @@ public final class dev/kpui/Window {
 	public final fun getTouchSettings ()Ldev/kpui/TouchSettings;
 	public final fun getWidth ()F
 	public final fun holdPress ()V
+	public final fun inputMethodArea ()Ldev/kpui/Rect;
 	public final fun invalidate (Ldev/kpui/ElementId;)V
 	public final fun isActionAvailable (Ldev/kpui/Action;)Z
 	public final fun isActionAvailable (Ldev/kpui/Action;Ldev/kpui/ElementId;)Z

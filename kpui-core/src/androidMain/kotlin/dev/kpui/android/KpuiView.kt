@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
+import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.provider.Settings
 import android.util.AttributeSet
@@ -145,6 +146,51 @@ class KpuiView @JvmOverloads constructor(
         AndroidNotifications.installIfNone(context)
     }
 
+    /**
+     * Whether the view is an input method's, a soft keyboard's (roadmap K15): made in
+     * `InputMethodService.onCreateInputView` and set before [setContent]. Such a view never
+     * takes focus or asks for a keyboard (it would ask for itself), takes the height of its
+     * content ([Window.contentHeight]) instead of what its parent offers, and tells the system
+     * which part of it covers the app through [computeInsets]. Its keys take their fingers with
+     * `onTouch`, so that several can be down at once and a key acts within the frame its touch
+     * came in.
+     *
+     * The safe area ([SystemAppearance.safeArea], the navigation bar under the keys) and the
+     * light or dark mode come from the input method's window as for an activity. The safe area
+     * is one for the whole process, so a keyboard runs in a process of its own
+     * (`android:process` on its service): an activity of the same process would otherwise
+     * share it, and its own memory would count towards the keyboard's, which the system ends
+     * first when memory runs short.
+     */
+    var isInputMethod: Boolean = false
+        set(value) {
+            field = value
+            isFocusable = !value
+            isFocusableInTouchMode = !value
+            requestLayout()
+        }
+
+    /**
+     * Tells an input method's system which part of the view covers the app, from the elements
+     * marked with `inputMethodArea()` (all of the view when none is): call it from
+     * `InputMethodService.onComputeInsets`. The app is laid out above that part, and touches
+     * outside it go through to the app, so a key's preview drawn above the top row neither
+     * pushes the app up nor takes its touches.
+     */
+    fun computeInsets(outInsets: InputMethodService.Insets) {
+        val location = IntArray(2)
+        getLocationInWindow(location)
+        val area = window?.inputMethodArea()
+        val left = location[0] + ((area?.x ?: 0f) * density).toInt()
+        val top = location[1] + ((area?.y ?: 0f) * density).toInt()
+        val right = if (area == null) location[0] + width else location[0] + ((area.x + area.width) * density).toInt()
+        val bottom = if (area == null) location[1] + height else location[1] + ((area.y + area.height) * density).toInt()
+        outInsets.contentTopInsets = top
+        outInsets.visibleTopInsets = top
+        outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(left, top, right, bottom)
+    }
+
     /** Sets the root view. Replaces whatever was shown before. */
     fun setContent(root: KpuiRootView) {
         window?.dispose()
@@ -272,7 +318,9 @@ class KpuiView @JvmOverloads constructor(
         // The safe area is one for the whole process, so only the view in front writes it: a
         // view behind another activity would otherwise leave its keyboard's room there.
         val area = safeAreaOf(insets)
-        if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area, keyboardOf(insets))
+        // An input method's window never has focus; it is the only view of its process.
+        if (isInputMethod) claimSafeArea(area, 0f)
+        else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area, keyboardOf(insets))
         return insets
     }
 
@@ -327,6 +375,9 @@ class KpuiView @JvmOverloads constructor(
         renderer.render(canvas, scene)
         canvas.restore()
         applySystemBars(current)
+        // A keyboard whose content changed height (another layout, a taller row) is measured
+        // again; its first frame at the new height is the next one.
+        if (isInputMethod && kotlin.math.abs(current.contentHeight(width / density) * density - height) >= 1f) requestLayout()
         // The frame may have replaced the field's text, or moved its caret.
         inputConnection?.sync(external = true)
     }
@@ -494,10 +545,29 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // Native views get their size from their box when they are placed, in onLayout.
-        setMeasuredDimension(
-            getDefaultSize(suggestedMinimumWidth, widthMeasureSpec),
-            getDefaultSize(suggestedMinimumHeight, heightMeasureSpec),
-        )
+        val width = getDefaultSize(suggestedMinimumWidth, widthMeasureSpec)
+        val height = if (isInputMethod && MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) {
+            inputMethodHeight(width, heightMeasureSpec)
+        } else {
+            getDefaultSize(suggestedMinimumHeight, heightMeasureSpec)
+        }
+        setMeasuredDimension(width, height)
+    }
+
+    /** The height of an input method's content at [width] pixels, within what [spec] allows. */
+    private fun inputMethodHeight(width: Int, spec: Int): Int {
+        val current = window ?: return 0
+        val logicalWidth = width / density
+        var wanted = current.contentHeight(logicalWidth)
+        if (wanted.isNaN()) {
+            // Before the first frame there is no layout to ask: one is made, at the most the
+            // parent allows, and never shown.
+            val most = if (MeasureSpec.getMode(spec) == MeasureSpec.UNSPECIFIED) resources.displayMetrics.heightPixels else MeasureSpec.getSize(spec)
+            current.draw(logicalWidth, most / density, density)
+            wanted = current.contentHeight(logicalWidth)
+        }
+        val pixels = kotlin.math.ceil(wanted * density).toInt()
+        return if (MeasureSpec.getMode(spec) == MeasureSpec.AT_MOST) minOf(pixels, MeasureSpec.getSize(spec)) else pixels
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -582,6 +652,8 @@ class KpuiView @JvmOverloads constructor(
     override fun setCursor(cursor: Cursor) {}
 
     override fun setTextInputActive(active: Boolean) {
+        // A keyboard's own field (a search among emoji) gets its text from the keyboard.
+        if (isInputMethod) return
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         if (active) {
             requestFocus()
@@ -594,6 +666,7 @@ class KpuiView @JvmOverloads constructor(
 
     /** The window inserted what the keyboard composed: it starts over with the field as it is now. */
     override fun resetInputMethod() {
+        if (isInputMethod) return
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         inputConnection?.active = false
         inputConnection = null
@@ -729,7 +802,7 @@ class KpuiView @JvmOverloads constructor(
         val time = event.eventTime
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                requestFocus()
+                if (!isInputMethod) requestFocus()
                 current.touchDown(event.getPointerId(0), event.x / density, event.y / density, time, sharedWith = touchTargetKey)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -831,13 +904,13 @@ class KpuiView @JvmOverloads constructor(
         return handled || super.onKeyUp(keyCode, event)
     }
 
-    override fun onCheckIsTextEditor(): Boolean = window?.acceptsTextInput == true
+    override fun onCheckIsTextEditor(): Boolean = !isInputMethod && window?.acceptsTextInput == true
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         inputConnection?.active = false
         inputConnection = null
         val current = window ?: return null
-        if (!current.acceptsTextInput) return null
+        if (isInputMethod || !current.acceptsTextInput) return null
         // A real connection (roadmap M7, part 2): the keyboard composes in the field and reads
         // the text around the caret, see KpuiInputConnection.
         val connection = KpuiInputConnection(this, current, density)

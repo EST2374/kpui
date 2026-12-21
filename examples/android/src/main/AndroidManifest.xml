@@ -183,6 +183,20 @@
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="false" />
 
+        <!-- K15's check: a soft keyboard drawn with kpui, in a process of its own. Turned on in
+             the system's settings (or `adb shell ime enable`), never by itself. -->
+        <service
+            android:name=".KeyboardService"
+            android:label="kpui keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:process=":keyboard"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/keyboard_method" />
+        </service>
+
         <!-- Telecom binds it for every call while kpui is the default phone app (T3). -->
         <service
             android:name=".KpuiInCallService"

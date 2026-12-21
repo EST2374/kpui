@@ -1958,6 +1958,39 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K10 Asking the platform and waiting for its answer
 - [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
+- [x] K15 A view in an input method's window
+
+**K15 · A view in an input method's window** (for the keyboard W10).
+- A keyboard is an `InputMethodService`, not an activity: its view comes from
+  `onCreateInputView`, lives in the system's input method window at the bottom of whatever
+  app has focus, and stays alive across apps for hours. `KpuiView` must work there: never take
+  focus or ask for a keyboard itself, report the height it wants and the part that covers the
+  app (`onComputeInsets`), follow the system's light or dark mode and its insets, hold several
+  fingers at once without I4's gestures taking them for a pinch, and get a touch to
+  `commitText` within the frame it came in, with little memory. Tests drive a window of
+  keyboard size with a fake `InputConnection`; the PR measures touch-to-commit.
+- **Done** (2026-12-21). `Div.onTouch { }` takes the fingers that come down on an element one
+  by one, as `TouchEvent`s (`Down`, `Move`, `Up`, `Cancel`, with the host's pointer id), at the
+  moment the host reports them: several at once, each staying with its element wherever it
+  moves, none of them a click, a scroll or part of a pinch. A handler that calls `propagate()`
+  on `Down` passes the finger on, in the end to the window's gestures. `Div.inputMethodArea()`
+  marks the keys, `Window.inputMethodArea()` gives the rectangle around them, and
+  `Window.contentHeight(width)` how tall the content wants to be. `KpuiView.isInputMethod`
+  makes the view an input method's: not focusable, no keyboard of its own, no input
+  connection, measured to its content (a first frame is laid out in `onMeasure`, a change of
+  height measures again after the frame), the safe area from the input method's window; and
+  `KpuiView.computeInsets` fills `InputMethodService.Insets` from the marked area, so a key's
+  preview above it neither pushes the app up nor takes its touches. `InputMethodViewTest`
+  drives a keyboard of two rows with a fake connection: a key writes within its touch before
+  any frame, overlapping fingers write in order and start no pinch, a finger stays with its
+  key, a cancel reaches every finger, a passed-on finger clicks.
+  `examples/android`'s `KeyboardService` is the check (letters, space, backspace, a preview
+  above the finger), in a process of its own (`:keyboard`) since the safe area is one per
+  process. On the emulator (Android 16, kpui's Settings search): touch to `commitText` 1 ms
+  (5 to 7 ms for the first and after a pause), 44 MB PSS for the keyboard's process; the app
+  stays where it is while a preview shows. Not done: a measurement on the S24, and a light
+  look of its own for the navigation bar under the keys (the system draws it over the
+  keyboard's padding).
 
 **K4 · Haptics** (for the launcher, the dial pad and the keyboard W10).
 - `Window.performHaptic(kind)`, which a host maps to `View.performHapticFeedback` and which

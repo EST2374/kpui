@@ -214,7 +214,8 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   and that the proximity wake lock (`PROXIMITY_SCREEN_OFF_WAKE_LOCK`) turns off and on, must
   keep drawing and keep its input right. The item is to check this, fix what breaks in
   `KpuiView`, and say in its KDoc what an app sets.
-- **K15 · A view in an input method's window** (for W10, added 2026-12-12). A keyboard is an
+- **K15 · A view in an input method's window** (for W10, added 2026-12-12; done 2026-12-21, see
+  [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)). A keyboard is an
   `InputMethodService`, not an activity: its view comes from `onCreateInputView`, lives in the
   system's input method window at the bottom of whatever app has focus, and stays alive across
   apps for hours. `KpuiView` must work there: never take focus or ask for a keyboard itself
