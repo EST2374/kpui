@@ -684,6 +684,7 @@ private fun appShots(shot: Shot) {
         blockedList: Boolean = false,
         sims: Boolean = false,
         spam: Boolean = false,
+        archived: Boolean = false,
         // S8: "page" for the page about chat messages, anything else for the app beside the
         // phone's own messages app, with chats seen in its notifications.
         chats: String? = null,
@@ -697,6 +698,8 @@ private fun appShots(shot: Shot) {
             pictures["lake"] = lake()
             // The parcel service's message and the stranger's code reported as spam (S6).
             if (spam) spamThreads += listOf(4L, 5L)
+            // Jonas's conversation and the parcel service's archived (S1), as of now.
+            if (archived) for (thread in listOf(2L, 4L)) archivedThreads[thread] = dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON
         }
         // Two pictures from the photo picker (S4), the same one twice under two keys.
         val photos = object : dev.kpui.examples.apps.messages.MessagePictures {
@@ -863,6 +866,13 @@ private fun appShots(shot: Shot) {
                 window.renderFrame()
                 window.advance(0)
             }
+            if (archived) {
+                // The archived folder (S1).
+                model.showArchived()
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                window.advance(0)
+            }
             if (blockedList) {
                 // The phone's blocked numbers (S6).
                 model.showBlocked()
@@ -908,6 +918,7 @@ private fun appShots(shot: Shot) {
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
     messages("messages-sims", ThemeMode.Light, 2, isDefault = true, sims = true)
     messages("messages-spam", ThemeMode.Light, null, isDefault = true, spam = true)
+    messages("messages-archived-dark", ThemeMode.Dark, null, archived = true)
     messages("messages-chats", ThemeMode.Light, null, chats = "list")
     messages("messages-chat-answer-dark", ThemeMode.Dark, null, chats = "answer")
     messages("messages-chat-group", ThemeMode.Light, -2, chats = "group")

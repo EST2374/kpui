@@ -691,6 +691,13 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   the system's can read or send them. Switching the default turns RCS off on the S24, and the
   people writing to this phone get SMS instead. The roadmap says so plainly. S8 shows those
   chats as far as the system app's notifications allow, while that app stays the default.
+- Archived (2026-12-21): "Archive" in a conversation's menu takes it out of the list into the
+  "Archived" folder of the list's menu, where it opens as from the list and "Unarchive" gives
+  it back; as in Google's Messages, a new message in it brings it back by itself.
+  The mark is the app's own, kept in its settings with the time of the conversation's latest
+  message (`MessageStore.archived`); the phone's messages are not changed. On Android the
+  `messages` preferences hold it as "thread:millis". `MessagesArchiveTest`; screenshot
+  `messages-archived-dark`. Not tried on the S24 yet.
 - Tests: made-up conversations, sorting by the last message, a thread with SMS and MMS.
 - On the phone: the conversation list matches Samsung's Messages, conversation by
   conversation.

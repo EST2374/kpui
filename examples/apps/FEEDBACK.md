@@ -1290,6 +1290,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     drawing the same rows, and the switch between them at 40 is a guess about screen heights.
     *Would help:* `stickToBottom()` (or an `alignEnd()` of its own) putting rows that do not
     fill the list at its bottom, as `reverseLayout` does in Compose's `LazyColumn`.
+162. **A folder screen is four edits and a header written again (S1 archived).** The archived
+    folder is a screen of the app's `Nav`: a case of the sealed `MessagesScreen`, a branch in
+    the view's `navHost`, and a word each in the saver's `encode` and `decode`, which only the
+    compiler's exhaustive `when` in `encode` reminds of (a missed `decode` drops the screen
+    after Android recreates the activity, silently). Its header, a 44 px back button and a
+    title, is the fifth copy in `MessagesView` (backup, chats, spam, blocked, archived), as the
+    components have no top bar with a back button. Workaround: copied the spam folder's
+    screen. *Would help:* a `topBar(title, onBack)` among the components, the 60 px header of
+    `docs/LOOK.md`; and a `Nav` saver that takes one table of screens and their words, so that
+    `encode` and `decode` cannot disagree.
 168. **`surface` cannot be see-through (W10).** The keyboard's room above the keys, where a
     key's preview pops up, must let the app below show, but `surface(themes)` fills the whole
     window with the window colour and pads it by the safe area, which the keyboard pads itself

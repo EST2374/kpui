@@ -61,6 +61,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 MessagesScreen.Backup -> backupScreen()
                 MessagesScreen.Blocked -> blockedScreen()
                 MessagesScreen.Spam -> spamScreen()
+                MessagesScreen.Archived -> archivedScreen()
                 MessagesScreen.Chats -> chatsScreen()
             }
         }
@@ -88,6 +89,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 more.menu(listMenuOpen, onClose = { listMenuOpen = false }, placement = Placement.BelowEnd) {
                     if (model.canBackUp) item("Back up and restore") { model.showBackup() }
                     if (model.canBlock) item("Blocked numbers") { model.showBlocked() }
+                    val archivedCount = model.archivedConversations.size
+                    item(if (archivedCount == 0) "Archived" else "Archived ($archivedCount)") { model.showArchived() }
                     item(if (model.spam.isEmpty()) "Spam" else "Spam (${model.spam.size})") { model.showSpam() }
                     if (model.canShowChats) item("Chat messages (RCS)") { model.showChats() }
                 }
@@ -281,6 +284,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     if (model.isBlocked(conversation)) item("Unblock number") { model.unblock(conversation.people.first().number) }
                     else item("Block number") { model.block(conversation) }
                 }
+                // Archiving is kpui's own mark: the phone's messages stay as they are (S1).
+                if (model.isArchived(conversation)) item("Unarchive") { model.unarchive(conversation) }
+                else item("Archive") { model.archive(conversation) }
                 if (model.isSpam(conversation)) item("Not spam") { model.notSpam(conversation) }
                 else item("Report spam") { model.reportSpam(conversation) }
             }
@@ -957,6 +963,34 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         list(count = spam.size, key = { spam[it].id }, estimatedHeight = 76.px, block = { id("spam"); flex1() }) { index ->
             conversationRow(spam[index])
+        }
+    }
+
+    /** The archived conversations (S1); one opens as from the list, and a new message brings it back there. */
+    private fun Div.archivedScreen() {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
+            div {
+                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { model.nav.pop() }
+                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            }
+            text("Archived") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
+        }
+        val archived = model.archivedConversations
+        if (archived.isEmpty()) {
+            div {
+                id("no-archived"); col(); flex1(); center(); px(32.px)
+                text("Nothing archived. A conversation you archive waits here until a new message brings it back.") {
+                    color(palette.textMuted); textCenter()
+                }
+            }
+            return
+        }
+        list(count = archived.size, key = { archived[it].id }, estimatedHeight = 76.px, block = { id("archived"); flex1() }) { index ->
+            conversationRow(archived[index])
         }
     }
 
