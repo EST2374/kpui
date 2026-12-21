@@ -91,14 +91,17 @@ These cannot be changed once a build is out, so they are made before the first o
 - **Which apps go first.** Decided on 2026-12-21, after the risk order of APPS-ROADMAP.md:
   launcher, calculator, clock, photos; messages and phone once they have been the maintainer's
   defaults for some weeks without a lost message or call.
-- **Where the release key lives.** Decided on 2026-12-21: there is none yet; the maintainer
-  makes it once on their own machine, never in a cloud session or CI. One key for all apps (it
-  lets them trust each other with signature permissions later), in a PKCS12 keystore with a
-  strong password kept in a password manager. The keystore file is kept offline in two places
-  (an encrypted USB stick and a second, separate backup) and as the CI secrets
-  `ANDROID_RELEASE_KEYSTORE` (base64) and `ANDROID_RELEASE_KEYSTORE_PASSWORD` once R2's release
-  workflow needs them. Its certificate's SHA-256 goes into the repository (R2 checks every
-  release against it). Losing it means no update ever again for everyone who installed.
+- **Where the release key lives.** Decided and done on 2026-12-21: the maintainer made it once
+  on their own machine, never in a cloud session or CI. One key for all apps (it lets them trust
+  each other with signature permissions later): a PKCS12 keystore, alias `kpui-release`, RSA
+  4096, valid 10,000 days. Its password is in the maintainer's password manager, the keystore
+  file is attached to the same entry and kept in an offline copy, and CI gets both as the
+  secrets `ANDROID_RELEASE_KEYSTORE` (base64) and `ANDROID_RELEASE_KEYSTORE_PASSWORD` once R2's
+  release workflow needs them. Every release is checked against the certificate's SHA-256:
+
+  `B8:5C:51:BB:24:56:3E:F5:2A:8D:2D:7F:50:AF:46:0B:38:7C:CD:FD:A4:1F:F9:E4:15:B7:7C:F1:16:81:5A:21`
+
+  Losing the key means no update ever again for everyone who installed.
 
 ## Items
 
