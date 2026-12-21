@@ -317,8 +317,9 @@ class IdeTest {
         window.click("Project (Alt+1)")
         settle(window)
         assertTrue(ide.projectToolOpen)
-        window.key("=", ctrl)
-        window.key("=", ctrl)
+        // Alt+Shift+Period, as in IntelliJ: Ctrl+Plus folds.
+        window.key(".", Modifiers(alt = true, shift = true))
+        window.key(".", Modifiers(alt = true, shift = true))
         assertEquals(15f, ide.editorOf("/work/kpui/README.md")!!.code.fontSize)
         ide.open("/work/kpui/build.gradle.kts")
         settle(window)
