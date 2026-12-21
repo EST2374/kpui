@@ -192,7 +192,9 @@ internal class MapSurface(val model: MapsModel) : View() {
                 GesturePhase.End -> model.settle()
             }
         }
-        onScrollWheel { event ->
+        // Only for wheels: as a scroll handler for fingers too, it made every swipe of one finger a
+        // scroll, which zoomed the map instead of moving it. Fingers zoom with two of them.
+        onScrollWheel(fingers = false) { event ->
             model.press()
             model.zoomBy(-event.deltaY / WHEEL_LEVEL, focusX(event.position, event.bounds), focusY(event.position, event.bounds))
             model.rest()

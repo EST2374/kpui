@@ -146,7 +146,8 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    the new drawer's grid. Desktop tests cannot see this, since `HeadlessWindow` has no touch
    gestures. Workaround: no wheel on the home screen. *Would help:* `ScrollEvent` saying whether
    a wheel or a finger made it (or `onScrollWheel` reaching only wheels), and a touch scroll
-   staying with the element it started on.
+   staying with the element it started on. *Fixed in the framework* after it struck again in
+   Maps (177): `onScrollWheel(fingers = false) { }` reaches only wheels and touchpads.
 3. **No drag or swipe gesture.** The swipe up is `onMouseDown`/`onMouseMove`/`onMouseUp` with
    the start point in a field of the view. It works, but every app rewrites it, without
    velocity (a fast short flick does not count). *Would help:* `onDrag { start, delta, velocity }`
@@ -1360,3 +1361,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the route fitted again when that changes, since the route can come before the panels are
     laid out. *Would help:* an `onLayout { bounds -> }` (GPUI's `on_layout`-like prepaint
     callback, Compose's `onGloballyPositioned`) for overlays that other parts must keep clear of.
+177. **The map zoomed under one finger (W8).** On the phone a one-finger swipe zoomed the map
+    instead of moving it; on the desktop, with the mouse, all was well. Same cause as launcher 2:
+    the map's `onScrollWheel` (the wheel zooms) made `Window.canScroll` count the map as
+    scrollable, so the touch recognizer turned every swipe into scroll events, which the handler
+    read as wheel turns, and the map's drag handlers never saw the finger. The tests drove the
+    map with `mouseDown`/`mouseMove` and could not see it. *Fixed in the framework:*
+    `onScrollWheel(fingers = false) { }` hears only wheels and touchpads, so a finger's drag
+    over the element stays a drag; MapsTest now drives the map with `touchDown`/`touchMove`.
+    Lesson for tests: drive what a finger does with the window's touch calls, not the mouse's.
