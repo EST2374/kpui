@@ -1310,6 +1310,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     so that Enter goes on to the text and the title stays one line; a long title is then read
     whole, which suits a note. *Would help:* an unfocused one-line
     field showing the start of its text, and the caret starting where a tap puts it.
+167. **A tab that is not shown loses its place (G4).** Switching from the albums to the photos
+    and back put the albums at their top again, and the photos too: the page not shown is not
+    built, and its lists' element state goes after two frames. Closing an album had the same
+    gap until `navHost` began keeping the screens below in hidden boxes (a592d369); the
+    gallery's two tabs are not screens of the `Nav`, so nothing kept them. The way out was in
+    `Navigation.kt`: a hidden element holds the state of what was inside it, so the tab not
+    shown is an empty `hidden()` box under the id its page has. Workaround: two boxes,
+    `page-photos` and `page-albums`, one of them hidden. *Would help:* a `pages(selected)` (or a
+    `keep` on `navigationBar`) that keeps each tab's page as `navHost` keeps screens, and a
+    line in the guide that `hidden()` keeps the state inside it; it was found by reading code.
 168. **`surface` cannot be see-through (W10).** The keyboard's room above the keys, where a
     key's preview pops up, must let the app below show, but `surface(themes)` fills the whole
     window with the window colour and pads it by the safe area, which the keyboard pads itself

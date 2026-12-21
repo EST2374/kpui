@@ -112,7 +112,18 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             why = "The app shows the photos and videos on this phone. Nothing leaves the phone.",
             icon = AppIcons.Photo,
         ) {
-            if (model.tab == GalleryTab.Albums) albumList() else grid()
+            // Each tab's page keeps its place while the other one shows, as Samsung's Gallery
+            // does: the page not shown is an empty hidden box under its id, which holds the
+            // element state of what was in it (the lists' scroll positions).
+            val albums = model.tab == GalleryTab.Albums
+            div {
+                id("page-photos")
+                if (albums) hidden() else { col(); flex1(); minH(0.px); grid() }
+            }
+            div {
+                id("page-albums")
+                if (!albums) hidden() else { col(); flex1(); minH(0.px); albumList() }
+            }
         }
         if (model.selecting) selectionActions() else tabBar()
     }
