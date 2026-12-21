@@ -1433,14 +1433,29 @@ class LauncherTest {
     }
 
     @Test
-    fun withoutLockAccessTheSettingsAskForItAndADoubleTapDoesNothing() {
+    fun withoutLockAccessADoubleTapSaysSoAndTheSettingsAskForIt() {
         catalog.lockAccess = false
         model.checkNotificationAccess()
         model.changeSettings { it.copy(doubleTapLock = true) }
         host.renderPng()
         tap(300f, 600f)
         tap(300f, 600f)
+        host.renderFrame()
         assertEquals(emptyList(), catalog.launched)
+        // Not silence: a hint says why, and goes by itself.
+        assertTrue(window.shows("Double tap can't lock"))
+        host.advance(LauncherModel.LOCK_HINT_MILLIS + LauncherModel.LOCK_HINT_FADE_MILLIS + 50)
+        host.renderPng()
+        assertFalse(window.shows("Double tap can't lock"), "it goes after a while")
+        // A tap on it opens the setting.
+        tap(300f, 600f)
+        tap(300f, 600f)
+        host.renderPng()
+        window.click("lock-hint")
+        assertEquals(listOf("lock-access"), catalog.launched)
+        host.renderPng()
+        assertFalse(window.shows("Double tap can't lock"))
+        catalog.launched.clear()
 
         model.startEditing()
         model.openSettings()
