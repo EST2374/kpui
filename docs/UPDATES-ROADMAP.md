@@ -79,15 +79,29 @@ These cannot be changed once a build is out, so they are made before the first o
   `dev.kpui.photos`, `dev.kpui.messages`, `dev.kpui.phone`, `dev.kpui.clock`, ... (the code's
   package, short). The alternative was `io.github.est2374.kpui.<app>`, the Maven namespace.
   `dev.kpui.examples.gallery` stays the development APK with every app inside.
-- **One version per app or one for all.** Proposal: per app (`launcher-v1.2.0`), since the
-  apps move at different speeds and F-Droid keeps versions per app. Tags of this form do not
-  match the libraries' `v*` trigger.
-- **Which apps go first.** Proposal, after the risk order of APPS-ROADMAP.md: launcher,
-  calculator, clock, photos; messages and phone once they have been the maintainer's defaults
-  for some weeks without a lost message or call.
-- **Where the release key lives.** Proposal: one key for all apps (it lets them trust each other
-  with signature permissions later), a keystore with a strong password, kept offline in two
-  places and as a CI secret. Losing it means no update ever again for everyone who installed.
+- **One version per app or one for all.** Decided on 2026-12-21: one version per app
+  (`launcher-v1.2.0`), by the maintainer's rule: one version for apps that depend on each other
+  and change together, one per app for apps that are used on their own, grow at different
+  speeds or are released on different cycles. The kpui apps are installed one by one (X1), each
+  has its own roadmap and pace, and the messages and phone apps are released later and more
+  carefully than the launcher (APPS-ROADMAP.md's risk order). What they share (kpui, the code
+  in `examples/apps`) does not tie them together: an app is released when its own changes are
+  ready, with whatever kpui `main` holds then. F-Droid keeps versions per app too. Tags of this
+  form do not match the libraries' `v*` trigger. The development APK keeps `kpui.version`.
+- **Which apps go first.** Decided on 2026-12-21, after the risk order of APPS-ROADMAP.md:
+  launcher, calculator, clock, photos; messages and phone once they have been the maintainer's
+  defaults for some weeks without a lost message or call.
+- **Where the release key lives.** Decided and done on 2026-12-21: the maintainer made it once
+  on their own machine, never in a cloud session or CI. One key for all apps (it lets them trust
+  each other with signature permissions later): a PKCS12 keystore, alias `kpui-release`, RSA
+  4096, valid 10,000 days. Its password is in the maintainer's password manager, the keystore
+  file is attached to the same entry and kept in an offline copy, and CI gets both as the
+  secrets `ANDROID_RELEASE_KEYSTORE` (base64) and `ANDROID_RELEASE_KEYSTORE_PASSWORD` once R2's
+  release workflow needs them. Every release is checked against the certificate's SHA-256:
+
+  `B8:5C:51:BB:24:56:3E:F5:2A:8D:2D:7F:50:AF:46:0B:38:7C:CD:FD:A4:1F:F9:E4:15:B7:7C:F1:16:81:5A:21`
+
+  Losing the key means no update ever again for everyone who installed.
 
 ## Items
 

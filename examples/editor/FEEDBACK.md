@@ -324,3 +324,14 @@ and what would have helped. When a framework change resolves a point, mark it *D
     `Window.focus` takes an `ElementId`, which the IDE does not know for its code views), so
     Ctrl+Alt+Left folds the list's row instead of going back. *Would help:* a handle that an
     element can be given and code can focus, as `ScrollHandle` does for scrolling.
+59. **Punctuation keys change with Shift.** Folding wants Ctrl+Minus and Ctrl+Shift+Minus, the
+    font size Alt+Shift+Period; AWT named those keys by their character, so Shift made them `_`
+    and `>` on a US keyboard and `:` on a German one. *Done:* minus, equals, plus, period and
+    comma are named by their code on the JVM, like the slash (point 53). The native and the
+    Android hosts were not checked. *Would help:* one rule for every host: a key is named by
+    the key, and Shift is a modifier.
+60. **A row of several texts reads as one line to tests.** A folded line is its pieces and a
+    `...` placeholder; `clickText("...")` cannot find the placeholder, since the window
+    reads the row's texts as one line, and the test clicks at a place computed from the
+    advance of a monospace font, as `EditingTest` already does. *Would help:* a lookup for a
+    piece of a line, `clickText(line, piece)`.

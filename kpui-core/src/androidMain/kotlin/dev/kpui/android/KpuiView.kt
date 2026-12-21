@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.AttributeSet
 import android.util.TypedValue
+import android.view.HapticFeedbackConstants
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.os.Bundle
@@ -31,6 +32,7 @@ import android.window.OnBackInvokedDispatcher
 import dev.kpui.BackEdge
 import dev.kpui.Color
 import dev.kpui.Cursor
+import dev.kpui.Haptic
 import dev.kpui.Edges
 import dev.kpui.FontScale
 import dev.kpui.Modifiers
@@ -615,6 +617,24 @@ class KpuiView @JvmOverloads constructor(
     override fun setHandlesBack(handles: Boolean) {
         takesBack = handles
         updateBackCallback()
+    }
+
+    // The constants of each kind as the system's own apps use them; where one is newer than the
+    // phone, the nearest older one. performHapticFeedback leaves them out while the user has
+    // touch feedback turned off.
+    override fun performHaptic(kind: Haptic) {
+        val sdk = Build.VERSION.SDK_INT
+        val constant = when (kind) {
+            Haptic.KeyPress -> HapticFeedbackConstants.KEYBOARD_TAP
+            Haptic.LongPress -> HapticFeedbackConstants.LONG_PRESS
+            Haptic.Tick -> if (sdk >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK
+            Haptic.Drop -> if (sdk >= 30) HapticFeedbackConstants.GESTURE_END else HapticFeedbackConstants.VIRTUAL_KEY
+            Haptic.Confirm -> if (sdk >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+            Haptic.Reject -> if (sdk >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+            Haptic.TextHandleMove ->
+                if (sdk >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK
+        }
+        performHapticFeedback(constant)
     }
 
     // From Android 10 on, gesture navigation takes swipes from the left and right edge as back;

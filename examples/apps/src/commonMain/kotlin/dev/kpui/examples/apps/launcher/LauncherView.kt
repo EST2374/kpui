@@ -334,6 +334,7 @@ class LauncherView(
         model.widgetDrag?.let { draggedWidget(it) }
         settingsSheet()
         if (model.widgetPickerOpen) widgetPicker()
+        if (model.lockHintShown) lockHint()
         model.pendingRemoval?.let { removalQuestion(it) }
         if (model.kids.setupOpen) kidsSetup()
         if (model.kids.pad != PinPad.Closed) pinPad()
@@ -1589,12 +1590,32 @@ class LauncherView(
                 row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
                 bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
                 onClick { model.requestLockAccess() }
-                text("Only an accessibility service may lock the screen. Turn on kpui Launcher's…") { size(13.px); flex1() }
+                // On but stopped looks the same from here: after an update Android stops the
+                // service until it is turned off and on again.
+                text("Only an accessibility service may lock the screen. Turn on kpui Launcher's, or off and on again after an update…") { size(13.px); flex1() }
             }
         }
         settingRow("Kids mode") {
             choice("kids-setup-open", "Set up…", false) { model.openKidsSetup() }
         }
+    }
+
+    /**
+     * Over the dock, for a few seconds: a double tap could not lock the screen, and a tap here
+     * opens the setting that lets it.
+     */
+    private fun ParentElement.lockHint() = div {
+        id("lock-hint")
+        absolute(); left(16.px); right(16.px); bottom((150f + SystemAppearance.safeArea.bottom).px)
+        row(); itemsCenter(); gap(10.px); p(12.px, 16.px); drop(16f); cursorPointer()
+        bg(LauncherColors.Folder.withAlpha(0.96f)); textColor(Color.White)
+        shadow(Color.Black.withAlpha(0.4f), 16.px)
+        val fade = LauncherModel.LOCK_HINT_FADE_MILLIS.toInt()
+        animate(if (model.lockHint) 1f else 0f, fade, Easing.EaseOut, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 12f).px) }
+        control()
+        active { opacity(0.6f) }
+        onClick { model.fixLockAccess() }
+        text("Double tap can't lock: the lock service isn't running. Tap to turn it on.") { size(13.px); flex1() }
     }
 
     /** A sheet over the edit mode that lists the widgets there are; a tap adds one to the page shown. */
@@ -2097,12 +2118,23 @@ class LauncherView(
         val dx = p.last.x - p.start.x
         val turn = pageWidth * PAGE_TURN
         when (p.gesture) {
-            Gesture.Drag, Gesture.WidgetDrag -> if (cancelled) model.cancelDrag() else model.drop()
+            Gesture.Drag, Gesture.WidgetDrag -> if (cancelled) {
+                model.cancelDrag()
+            } else {
+                // Felt where it lands, as the lift was by the long press (K4); a drop on no
+                // place goes back and is not.
+                val lands = model.drag?.over != null || model.widgetDrag?.let { it.over != null || it.removing } == true
+                model.drop()
+                if (lands) p.window.performHaptic(Haptic.Drop)
+            }
             Gesture.PageSwipe -> {
+                val before = model.page
                 if (!cancelled) when {
                     dx < -turn -> model.showPage(model.page + 1)
                     dx > turn -> model.showPage(model.page - 1)
                 }
+                // The launcher turns its pages itself, not with a pager: the snap ticks here.
+                if (model.page != before) p.window.performHaptic(Haptic.Tick)
                 swiping = false
                 swipe = 0f
             }

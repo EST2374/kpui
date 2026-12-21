@@ -137,6 +137,22 @@ final enum class dev.kpui/GesturePhase : kotlin/Enum<dev.kpui/GesturePhase> { //
     final fun values(): kotlin/Array<dev.kpui/GesturePhase> // dev.kpui/GesturePhase.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/Haptic : kotlin/Enum<dev.kpui/Haptic> { // dev.kpui/Haptic|null[0]
+    enum entry Confirm // dev.kpui/Haptic.Confirm|null[0]
+    enum entry Drop // dev.kpui/Haptic.Drop|null[0]
+    enum entry KeyPress // dev.kpui/Haptic.KeyPress|null[0]
+    enum entry LongPress // dev.kpui/Haptic.LongPress|null[0]
+    enum entry Reject // dev.kpui/Haptic.Reject|null[0]
+    enum entry TextHandleMove // dev.kpui/Haptic.TextHandleMove|null[0]
+    enum entry Tick // dev.kpui/Haptic.Tick|null[0]
+
+    final val entries // dev.kpui/Haptic.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/Haptic> // dev.kpui/Haptic.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/Haptic // dev.kpui/Haptic.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/Haptic> // dev.kpui/Haptic.values|values#static(){}[0]
+}
+
 final enum class dev.kpui/Justify : kotlin/Enum<dev.kpui/Justify> { // dev.kpui/Justify|null[0]
     enum entry Center // dev.kpui/Justify.Center|null[0]
     enum entry End // dev.kpui/Justify.End|null[0]
@@ -531,6 +547,7 @@ abstract interface dev.kpui/WindowHost { // dev.kpui/WindowHost|null[0]
     abstract fun setCursor(dev.kpui/Cursor) // dev.kpui/WindowHost.setCursor|setCursor(dev.kpui.Cursor){}[0]
     abstract fun setTextInputActive(kotlin/Boolean) // dev.kpui/WindowHost.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
     open fun ask(dev.kpui/PlatformRequest<*>, kotlin/Function1<kotlin/Any?, kotlin/Unit>) // dev.kpui/WindowHost.ask|ask(dev.kpui.PlatformRequest<*>;kotlin.Function1<kotlin.Any?,kotlin.Unit>){}[0]
+    open fun performHaptic(dev.kpui/Haptic) // dev.kpui/WindowHost.performHaptic|performHaptic(dev.kpui.Haptic){}[0]
     open fun placePlatformViews(kotlin.collections/List<dev.kpui/PlatformViewBox>) // dev.kpui/WindowHost.placePlatformViews|placePlatformViews(kotlin.collections.List<dev.kpui.PlatformViewBox>){}[0]
     open fun resetInputMethod() // dev.kpui/WindowHost.resetInputMethod|resetInputMethod(){}[0]
     open fun setHandlesBack(kotlin/Boolean) // dev.kpui/WindowHost.setHandlesBack|setHandlesBack(kotlin.Boolean){}[0]
@@ -758,6 +775,7 @@ abstract class dev.kpui/View : dev.kpui/Entity { // dev.kpui/View|null[0]
         final fun <set-cacheable>(kotlin/Boolean) // dev.kpui/View.cacheable.<set-cacheable>|<set-cacheable>(kotlin.Boolean){}[0]
 
     abstract fun render(): dev.kpui/Element // dev.kpui/View.render|render(){}[0]
+    final fun performHaptic(dev.kpui/Haptic) // dev.kpui/View.performHaptic|performHaptic(dev.kpui.Haptic){}[0]
     open fun release() // dev.kpui/View.release|release(){}[0]
 }
 
@@ -3196,6 +3214,7 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun mouseUp(kotlin/Float, kotlin/Float, dev.kpui/MouseButton = ..., dev.kpui/Modifiers = ..., kotlin/Int = ...) // dev.kpui/Window.mouseUp|mouseUp(kotlin.Float;kotlin.Float;dev.kpui.MouseButton;dev.kpui.Modifiers;kotlin.Int){}[0]
     final fun nowNanos(): kotlin/Long // dev.kpui/Window.nowNanos|nowNanos(){}[0]
     final fun performAccessibilityAction(kotlin/Int, dev.kpui/AccessibilityAction): kotlin/Boolean // dev.kpui/Window.performAccessibilityAction|performAccessibilityAction(kotlin.Int;dev.kpui.AccessibilityAction){}[0]
+    final fun performHaptic(dev.kpui/Haptic) // dev.kpui/Window.performHaptic|performHaptic(dev.kpui.Haptic){}[0]
     final fun platformViewAt(kotlin/Float, kotlin/Float): kotlin/Any? // dev.kpui/Window.platformViewAt|platformViewAt(kotlin.Float;kotlin.Float){}[0]
     final fun popClip() // dev.kpui/Window.popClip|popClip(){}[0]
     final fun popId() // dev.kpui/Window.popId|popId(){}[0]

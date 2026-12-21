@@ -1,7 +1,10 @@
 package dev.kpui.editor.ui
 
-/** The line and selection commands of [CodeView.edit], each with IntelliJ's key. */
-enum class EditCommand {
+/** The line, selection and folding commands of [CodeView.edit], each with IntelliJ's key. */
+enum class EditCommand(
+    /** Whether the command changes no text, so a read-only view runs it too. */
+    val readsOnly: Boolean = false,
+) {
     /** Ctrl+D: the line, or the selection, once more. */
     Duplicate,
 
@@ -27,8 +30,26 @@ enum class EditCommand {
     BlockComment,
 
     /** Ctrl+W: the next larger piece of code around the selection. */
-    ExtendSelection,
+    ExtendSelection(readsOnly = true),
 
     /** Ctrl+Shift+W: back to what was selected before the last Ctrl+W. */
-    ShrinkSelection,
+    ShrinkSelection(readsOnly = true),
+
+    /** Ctrl+Minus: the block at the caret folds; again, the block around it. */
+    Fold(readsOnly = true),
+
+    /** Ctrl+Plus: the fold at the caret opens. */
+    Unfold(readsOnly = true),
+
+    /** Ctrl+Shift+Minus: every block, comment and run of imports folds. */
+    FoldAll(readsOnly = true),
+
+    /** Ctrl+Shift+Plus: every fold opens. */
+    UnfoldAll(readsOnly = true),
+
+    /** Ctrl+Alt+L: the file, or the lines of the selection, indented and tidied. */
+    Reformat,
+
+    /** Alt+Enter: what the language server offers to do at the caret, fixes first. */
+    ShowActions,
 }

@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
+  `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
+  with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
+  `HeadlessWindow.haptics` records them. A long press that is taken and a pager's snap to
+  another page are felt by themselves. `View.performHaptic(Haptic)` plays one from code with no
+  event at hand. The launcher example feels a drop that lands and a page it turns.
+- `kpui-web`: the WebGL 2 renderer draws triangles with depths (3D in a canvas, K16) with a
+  depth buffer too, so meshes that cut through each other meet where they cross without
+  WebGPU as well; they go into a texture with a depth buffer of its own and onto the frame.
 - `kpui-web`: touches in a page go to the window's common gestures (roadmap I4), as on
   Android: long press, double tap, two-finger pinch and touch text selection work in the
   browser too, and a fling decays as on the phone. Before, the page knew only taps and
