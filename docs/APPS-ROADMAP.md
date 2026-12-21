@@ -1867,6 +1867,11 @@ among what replaces Samsung's apps; this builds it.
   German list (`mussen` → `müssen`, `nivht` → `nicht`). Checked on the emulator in kpui's
   and Android's settings: `hsus` becomes `Haus`, as with Gboard. Not yet: the next word
   after a space, a screen to forget learned words, the editor's words.
+- **From the first test on the S24** (2026-12-21): the space bar's slide was too eager; it
+  now starts after 28 px along the bar (not 16), moves the caret every 14 px, and not when the
+  thumb goes up more than along. A word of three letters is corrected for one slip only (on
+  the emulator `hsu` became `neu`). Done not closing the keyboard was kpui's field, fixed
+  apart in `fix/android-done-hides-keyboard`.
 
 ### W11 · Log viewer and database client
 

@@ -216,13 +216,19 @@ class KeyboardTest {
         model.start(KeyboardField(capitals = Capitals.None), field)
         type("abc")
         model.down(0, key("key-space"), 200f, 0)
-        model.move(0, 190f, 0f)
-        assertEquals(3, field.caret, "not yet a slide")
-        model.move(0, 175f, 0f)
-        assertEquals(1, field.caret, "two steps to the left")
+        model.move(0, 180f, 0f)
+        assertEquals(3, field.caret, "a thumb that rolls 20 px as it taps does not slide")
+        model.move(0, 160f, 0f)
+        assertEquals(2, field.caret, "one step to the left")
+        model.move(0, 146f, 0f)
+        assertEquals(1, field.caret, "two steps")
         model.up(0)
         assertEquals("abc", field.value)
         assertEquals(-1, field.composingStart, "the word was kept before the caret moved")
+        model.down(0, key("key-space"), 200f, 0)
+        model.move(0, 160f, -60f)
+        model.up(0)
+        assertEquals("a bc", field.value, "a thumb on its way up to the keys taps the space, at the caret")
     }
 
     @Test
@@ -447,6 +453,15 @@ class KeyboardTest {
         val keys = KeyNeighbours.of(KeyboardLanguage.German)
         fun best(typed: String) = list.corrections(typed, keys, 1).firstOrNull()?.word
         assertEquals("müssen", best("mussen"))
+        val short = KeyboardModel()
+        short.wordLists = mapOf(KeyboardLanguage.German to list)
+        val field = FakeField()
+        short.start(KeyboardField(capitals = Capitals.None), field)
+        for (c in "hsu ") {
+            val key = short.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+            short.down(0, key, 0f, 0); short.up(0)
+        }
+        assertEquals("hsu ", field.value, "two slips in three letters are not corrected (it was 'neu')")
         assertEquals("nicht", best("nivht"))
         assertEquals("heute", best("hrute"))
         assertEquals(listOf("Deutschland"), list.completions("deutschl", 1))

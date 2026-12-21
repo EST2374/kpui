@@ -70,7 +70,7 @@ class KeyboardView(
         onTouch { event ->
             when (event.phase) {
                 TouchPhase.Down -> {
-                    model.down(event.pointerId, key, event.position.x, event.timeMillis)
+                    model.down(event.pointerId, key, event.position.x, event.timeMillis, event.position.y)
                     keyBounds = keyBounds + (event.pointerId to event.bounds)
                 }
                 TouchPhase.Move -> model.move(event.pointerId, event.position.x, event.position.y)

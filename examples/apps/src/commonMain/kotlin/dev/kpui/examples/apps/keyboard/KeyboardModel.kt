@@ -166,7 +166,7 @@ class KeyboardModel(
     private var lastCorrection: Pair<String, String>? = null
 
     // A finger on a key: where it came down, and what its key did since.
-    private class Press(val key: Key, val downX: Float) {
+    private class Press(val key: Key, val downX: Float, val downY: Float) {
         var job: Job? = null
         var slid = 0
         var typed = ""
@@ -221,11 +221,11 @@ class KeyboardModel(
         updateAutoShift()
     }
 
-    /** A finger [pointer] came down on [key] at [x] (window coordinates) at [timeMillis]. */
-    fun down(pointer: Int, key: Key, x: Float, timeMillis: Long) {
+    /** A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis]. */
+    fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f) {
         val target = target ?: return
         presses.remove(pointer)?.job?.cancel()
-        val press = Press(key, x)
+        val press = Press(key, x, y)
         presses[pointer] = press
         held = held + (pointer to key)
         target.keyFeedback()
@@ -289,8 +289,11 @@ class KeyboardModel(
             return
         }
         if (press.key.kind == KeyKind.Space) {
-            if (press.slid == 0 && abs(dx) < SLIDE_START) return
-            val steps = (dx / SLIDE_STEP).toInt()
+            // A slide starts well along the bar, not with a thumb that rolls as it taps, nor
+            // with one on its way up to the keys.
+            if (press.typed != "slid" && (abs(dx) < SLIDE_START || abs(dx) < 2f * abs(y - press.downY))) return
+            val steps = if (abs(dx) < SLIDE_START) 0
+            else ((abs(dx) - SLIDE_START) / SLIDE_STEP + 1f).toInt() * (if (dx < 0f) -1 else 1)
             if (steps != press.slid) {
                 val target = target ?: return
                 if (composing.isNotEmpty()) {
@@ -457,7 +460,9 @@ class KeyboardModel(
             val corrections = list.corrections(typed, neighbours, 2)
             val best = corrections.firstOrNull()
             // The first is what a space does: the correction, or the typed word for a rare one.
-            if (best != null && best.frequency >= MIN_CORRECTION_FREQUENCY) offer(best.word, corrects = true)
+            // A short word has few letters to go wrong in: one slip at most is corrected there.
+            val most = if (typed.length <= 3) 0.5f else WordList.MAX_COST
+            if (best != null && best.frequency >= MIN_CORRECTION_FREQUENCY && best.cost <= most) offer(best.word, corrects = true)
             offer(typed, isTyped = true)
             corrections.forEach { offer(it.word) }
         }
@@ -550,8 +555,8 @@ class KeyboardModel(
         const val REPEAT_MILLIS = 60L
         const val WORDS_AFTER = 15
         const val WORD_LOOKBACK = 64
-        const val SLIDE_START = 16f
-        const val SLIDE_STEP = 12f
+        const val SLIDE_START = 28f
+        const val SLIDE_STEP = 14f
         const val ALTERNATE_WIDTH = 36f
         const val TAP_POINTER = -100
         // A correction rarer than this (LatinIME's 0 to 255) is offered, never made by a space.
