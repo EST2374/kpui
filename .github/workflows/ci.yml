@@ -86,6 +86,26 @@ jobs:
           name: test-reports
           path: "**/build/reports/tests/"
 
+  # The Android APK built twice, in two places, must come out the same (docs/UPDATES-ROADMAP.md,
+  # R2): F-Droid ships the project's signed APK only when its own build from the source matches.
+  android-reproducible:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Two release builds, compared
+        run: python3 examples/android/scripts/reproducible_check.py
+
   # 64-bit ARM Linux (roadmap M11): cross-compiled on this x86-64 runner against Debian's arm64
   # libraries (fetched by the build, kept in a cache), the tests run under qemu-aarch64.
   linux-arm64:

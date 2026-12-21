@@ -356,7 +356,11 @@ class ChatCapture(private val file: ChatFile = MemoryChatFile()) {
             }
         }
         for (kept in messages.values) kept.sortBy { it.at }
-        if (stale > STALE_LINES) {
+        // A file that a newer app began (another version on its first line) holds lines this one
+        // skips; writing it afresh would drop them, so it is only added to (UPDATES-ROADMAP.md,
+        // rule 5). Lines of this version are ones a newer app reads too.
+        val foreign = lines.isNotEmpty() && lines.first() != HEADER
+        if (stale > STALE_LINES && !foreign) {
             stale = 0
             // Only a message of the last days can still meet its copy: the oldest are let go.
             val recent = repeated.toList().takeLast(REPEATED_KEPT)

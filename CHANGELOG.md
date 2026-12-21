@@ -6,6 +6,31 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `badge(count)`, a count ("99+" past `max`) or, without one, a dot that
+  says something new is waiting; nothing at 0. Style rules `badge` and `badge.dot`.
+- `kpui-core`: a button or row that merges what is in it into its label also takes the label of
+  an element in it that only shows (no click, no focus), such as a badge's "3 unread".
+- `kpui-components`: `progressCircle(progress)`, progress as a ring, and `progressCircle()`, an
+  arc that turns while the time is unknown; `size`, `thickness`, style rule `progresscircle`.
+- `kpui-core`: `PaintScope.frameTimeNanos` and `PaintScope.nextFrame()`, for a canvas that
+  moves by itself: it paints again in the next frame without its view rendering again.
+- `kpui-components`: `select(options, selected, open, onOpenChange) { option -> }`, one choice
+  out of a list in a field that opens a menu with the chosen option checked; `label`,
+  `placeholder` and `name`. Enter, Space or Alt+Down open it, Up and Down change the choice
+  without opening it. Style rules `select` and `select.option.selected`.
+- `kpui-core`: a popover that takes focus moves it to an element in it marked `autoFocus()`,
+  before the first one that takes focus.
+- `kpui-components`: `segmentedButton(options, selected) { option -> }`, one choice out of a
+  few as segments of one rounded bar, all as wide as the widest or sharing the bar's width;
+  `label` and `icon` per option. Left, Right, Home and End choose, and a screen reader hears
+  radio buttons. Style rules `segmented`, `segmented.segment` and `segmented.segment.selected`.
+- `kpui-components`: `datePicker(value, month, onMonthChange) { day -> }`, a day chosen on a
+  month's calendar, with `today`, `min`, `max`, `firstDayOfWeek` and `names`; arrows, Page Up
+  and Down, Home and End move the day, and a screen reader hears each day by its date. Style
+  rules `datepicker`, `datepicker.header`, `datepicker.weekday`, `datepicker.day`,
+  `datepicker.day.today` and `datepicker.day.selected`. `CalendarDate` counts days in common
+  code (`epochDay`, `ofEpochDay`, `dayOfWeek`, `plusDays`, `plusMonths`), `DateNames` holds the
+  words, and `Icons.ChevronLeft` joins the icons.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger
@@ -214,6 +239,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   now implements), drawn by Skia and Android with `drawVertices` and by the GPU renderer with
   a triangle pipeline (`GpuFrame.DRAW_TRIANGLES`, `TriangleInstance`, `Shaders.TRIANGLE_*`).
   A `scene3d` benchmark turns 5000 lit triangles; the gallery has a 3D section.
+- `kpui-core`: shadows cast in 3D (roadmap K16). `mesh(m, transform, castsShadow = true)` lays
+  the mesh's outline flat on the ground along the sun, opaque inside a layer with the opacity
+  of `Lighting.shadows` (`CastShadows(color, groundY)`), so that overlapping shadows are no
+  darker; they grow and fade as the sun sinks, vanish below the horizon and fade with the fog.
+  Layers of `mesh` now go from -64 to 63. The gallery's house and tree cast theirs, and the
+  `scene3d` benchmark measures the ring with its shadows.
 - The calculator shows its scientific keys upright on request, one group at a time (Trig,
   Powers, Log, More), with "2nd" for the inverse angle functions, "hyp", `log₂`, `nCr`, `nPr`,
   `mod` and "Rand", and has a programmer's mode: 64-bit whole numbers in hexadecimal,

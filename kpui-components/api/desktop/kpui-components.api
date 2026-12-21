@@ -1,3 +1,10 @@
+public final class dev/kpui/BadgeKt {
+	public static final fun badge (Ldev/kpui/ParentElement;Ljava/lang/Integer;ILjava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun badge (Ljava/lang/Integer;ILjava/lang/String;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun badge$default (Ldev/kpui/ParentElement;Ljava/lang/Integer;ILjava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun badge$default (Ljava/lang/Integer;ILjava/lang/String;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/ButtonVariant : java/lang/Enum {
 	public static final field Danger Ldev/kpui/ButtonVariant;
 	public static final field Default Ldev/kpui/ButtonVariant;
@@ -6,6 +13,33 @@ public final class dev/kpui/ButtonVariant : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/ButtonVariant;
 	public static fun values ()[Ldev/kpui/ButtonVariant;
+}
+
+public final class dev/kpui/CalendarDate : java/lang/Comparable {
+	public static final field Companion Ldev/kpui/CalendarDate$Companion;
+	public fun <init> (III)V
+	public fun compareTo (Ldev/kpui/CalendarDate;)I
+	public synthetic fun compareTo (Ljava/lang/Object;)I
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDay ()I
+	public final fun getDayOfWeek ()I
+	public final fun getEpochDay ()J
+	public final fun getFirstOfMonth ()Ldev/kpui/CalendarDate;
+	public final fun getLengthOfMonth ()I
+	public final fun getMonth ()I
+	public final fun getYear ()I
+	public fun hashCode ()I
+	public final fun plusDays (I)Ldev/kpui/CalendarDate;
+	public final fun plusDays (J)Ldev/kpui/CalendarDate;
+	public final fun plusMonths (I)Ldev/kpui/CalendarDate;
+	public final fun sameMonth (Ldev/kpui/CalendarDate;)Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/CalendarDate$Companion {
+	public final fun isLeapYear (I)Z
+	public final fun lengthOfMonth (II)I
+	public final fun ofEpochDay (J)Ldev/kpui/CalendarDate;
 }
 
 public final class dev/kpui/CommandPaletteKt {
@@ -86,9 +120,34 @@ public final class dev/kpui/ComponentsKt {
 	public static synthetic fun textToolbar$default (Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
+public final class dev/kpui/DateNames {
+	public static final field Companion Ldev/kpui/DateNames$Companion;
+	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getMonths ()Ljava/util/List;
+	public final fun getNextMonth ()Ljava/lang/String;
+	public final fun getPreviousMonth ()Ljava/lang/String;
+	public final fun getShortWeekdays ()Ljava/util/List;
+	public final fun getWeekdays ()Ljava/util/List;
+	public final fun month (Ldev/kpui/CalendarDate;)Ljava/lang/String;
+	public final fun spoken (Ldev/kpui/CalendarDate;)Ljava/lang/String;
+}
+
+public final class dev/kpui/DateNames$Companion {
+	public final fun getEnglish ()Ldev/kpui/DateNames;
+}
+
+public final class dev/kpui/DatePickerKt {
+	public static final fun datePicker (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun datePicker (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun datePicker$default (Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun datePicker$default (Ldev/kpui/ParentElement;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Lkotlin/jvm/functions/Function1;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;Ldev/kpui/CalendarDate;ILdev/kpui/DateNames;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/Icons {
 	public static final field Check Ljava/lang/String;
 	public static final field ChevronDown Ljava/lang/String;
+	public static final field ChevronLeft Ljava/lang/String;
 	public static final field ChevronRight Ljava/lang/String;
 	public static final field Close Ljava/lang/String;
 	public static final field INSTANCE Ldev/kpui/Icons;
@@ -293,6 +352,27 @@ public final class dev/kpui/PopoversKt {
 	public static synthetic fun sheet$default (ZLkotlin/jvm/functions/Function0;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
 	public static final fun tooltip (Ldev/kpui/Div;Ljava/lang/String;JLdev/kpui/Placement;)Ldev/kpui/Div;
 	public static synthetic fun tooltip$default (Ldev/kpui/Div;Ljava/lang/String;JLdev/kpui/Placement;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
+public final class dev/kpui/ProgressCircleKt {
+	public static final fun progressCircle-C81Q2t4 (Ldev/kpui/ParentElement;Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun progressCircle-C81Q2t4$default (Ldev/kpui/ParentElement;Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static final fun progressCircle-P0N4vsg (Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun progressCircle-P0N4vsg$default (Ljava/lang/Float;FFLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
+public final class dev/kpui/SegmentedButtonKt {
+	public static final fun segmentedButton (Ldev/kpui/ParentElement;Ljava/util/List;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun segmentedButton (Ljava/util/List;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun segmentedButton$default (Ldev/kpui/ParentElement;Ljava/util/List;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun segmentedButton$default (Ljava/util/List;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
+public final class dev/kpui/SelectKt {
+	public static final fun select (Ldev/kpui/ParentElement;Ljava/util/List;Ljava/lang/Object;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun select (Ljava/util/List;Ljava/lang/Object;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun select$default (Ldev/kpui/ParentElement;Ljava/util/List;Ljava/lang/Object;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun select$default (Ljava/util/List;Ljava/lang/Object;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
 public final class dev/kpui/SnackbarKt {
