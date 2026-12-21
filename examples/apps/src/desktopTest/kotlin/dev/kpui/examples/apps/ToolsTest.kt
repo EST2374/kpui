@@ -11,7 +11,9 @@ import dev.kpui.examples.apps.db.SampleDatabase
 import dev.kpui.examples.apps.db.SqliteEdits
 import dev.kpui.examples.apps.db.TableInfo
 import dev.kpui.examples.apps.db.dbThemes
+import dev.kpui.examples.apps.logs.LogFile
 import dev.kpui.examples.apps.logs.LogLevel
+import dev.kpui.examples.apps.logs.LogLine
 import dev.kpui.examples.apps.logs.LogModel
 import dev.kpui.examples.apps.logs.LogParser
 import dev.kpui.examples.apps.logs.LogsView
@@ -720,6 +722,100 @@ class ToolsTest {
         assertTrue(model.total in 1 until 20_000, "two pieces of it: ${model.total}")
         assertEquals("Only the first ${model.total} lines fit in memory", model.notice)
         assertTrue(window.window.shows("Only the first ${model.total} lines fit in memory"))
+    }
+
+    @Test
+    fun aLogFileIsReadWhereItLies() {
+        val file = kotlin.io.path.createTempFile("kpui-log", ".log").toFile()
+        file.deleteOnExit()
+        // Longer than a piece, with stack traces and letters of two bytes, and a last line without a break.
+        file.writeText(SampleLogs.text(4000) + "2026-12-18 12:00:00 WARN übung - Größe äöü\n\tat a.B(C.kt:1)\nthe last line")
+        val model = LogModel("logcat", io = Dispatchers.Unconfined)
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        var closed = false
+        model.openFile(file.name) {
+            val channel = java.nio.channels.FileChannel.open(file.toPath())
+            LogFile.Seekable(object : java.nio.channels.SeekableByteChannel by channel {
+                override fun close() {
+                    closed = true
+                    channel.close()
+                }
+            })
+        }
+        window.advance(0)
+        window.renderFrame()
+        assertFalse(model.reading)
+        assertNull(model.notice)
+        val expected = file.readLines()
+        assertEquals(expected.size, model.total)
+        // Each line as the parser makes it with the line before, also read backwards, past what was read lately.
+        val parsed = ArrayList<LogLine>()
+        for ((i, text) in expected.withIndex()) parsed.add(LogParser.parse(text, i + 1, parsed.lastOrNull()))
+        for (i in expected.indices.reversed()) {
+            val want = parsed[i]
+            val got = model.line(i)
+            assertEquals(listOf(want.number, want.raw, want.time, want.level, want.source, want.message, want.continued),
+                listOf(got.number, got.raw, got.time, got.level, got.source, got.message, got.continued), "line $i")
+        }
+        assertTrue(model.line(model.total - 2).continued && model.line(model.total - 2).level == LogLevel.Warn)
+        assertEquals(parsed.filter { !it.continued }.count { it.level == LogLevel.Error }, model.counts[LogLevel.Error.ordinal])
+
+        // A filter reads the file in blocks: in ASCII on its bytes, other letters as text.
+        model.filter("CONNECTION closed")
+        assertEquals(parsed.indices.filter { "connection closed" in parsed[it].raw.lowercase() }, model.shown.toList())
+        model.filter("GRÖSSE")
+        assertEquals(emptyList(), model.shown.toList(), "ß is not SS here, as String.contains has it")
+        model.filter("größe")
+        assertEquals(listOf(expected.size - 3), model.shown.toList())
+        model.filter("")
+        model.showFrom(LogLevel.Warn)
+        assertEquals(parsed.indices.filter { parsed[it].level >= LogLevel.Warn }, model.shown.toList())
+
+        // The file stays open while its lines are shown, and is closed when another replaces it.
+        assertFalse(closed)
+        model.open("other.log") { "one line\n".byteInputStream() }
+        window.advance(0)
+        assertTrue(closed)
+        assertEquals("one line", model.line(0).raw)
+    }
+
+    @Test
+    fun aFollowedFileIsReadAsItGrows() {
+        val file = kotlin.io.path.createTempFile("kpui-follow", ".log").toFile()
+        file.deleteOnExit()
+        file.writeText("2026-12-18 10:00:00 INFO a - one\n")
+        val model = LogModel("server.log", io = Dispatchers.Unconfined)
+        val window = HeadlessWindow(1000, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+        host = window
+        model.openFile(file.name, follow = true) { LogFile.Seekable(java.nio.channels.FileChannel.open(file.toPath())) }
+        window.advance(0)
+        window.renderFrame()
+        assertTrue(model.reading, "a followed file is never through")
+        assertEquals(listOf("one"), (0 until model.total).map { model.line(it).message })
+        file.appendText("2026-12-18 10:00:01 ERROR b - two\n2026-12-18 10:00:02 INFO c - par")
+        window.advance(600)
+        assertEquals(listOf("one", "two"), (0 until model.total).map { model.line(it).message }, "half a line waits for its break")
+        file.appendText("t three\n")
+        window.advance(600)
+        assertEquals(listOf("one", "two", "part three"), (0 until model.total).map { model.line(it).message })
+        assertEquals(1, model.counts[LogLevel.Error.ordinal])
+
+        // Cleared, the log goes on with what is written next.
+        model.clear()
+        file.appendText("2026-12-18 10:00:03 INFO d - four\n")
+        window.advance(600)
+        assertEquals(listOf("four"), (0 until model.total).map { model.line(it).message })
+
+        // A file that became shorter was rotated, and is read again from its start.
+        file.writeText("2026-12-18 11:00:00 WARN e - new\n")
+        window.advance(600)
+        window.renderFrame()
+        assertEquals(listOf("new"), (0 until model.total).map { model.line(it).message })
+        assertTrue(window.window.shows("new"))
+        model.open("done.log") { "".byteInputStream() }
+        window.advance(0)
+        assertFalse(model.reading)
     }
 
     @Test

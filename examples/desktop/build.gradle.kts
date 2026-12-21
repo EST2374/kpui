@@ -87,13 +87,18 @@ tasks.register<JavaExec>("appImages") {
 }
 
 // What the log viewer costs on a log of a million lines (roadmap W11): a Markdown table on the
-// console and in build/results/logs-bench.md. `-Plines=200000` measures a smaller log.
+// console and in build/results/logs-bench.md. `-Plines=200000` measures a smaller log,
+// `-Psource=memory` one handed over as logcat's lines are, in place of a file.
 tasks.register<JavaExec>("logsBench") {
     group = "verification"
     description = "Measures the log viewer on a log of a million lines against the frame budget."
     classpath = sourceSets["main"].runtimeClasspath
     mainClass.set("dev.kpui.examples.desktop.LogsBenchKt")
-    args(layout.buildDirectory.file("results/logs-bench.md").get().asFile.absolutePath, providers.gradleProperty("lines").orNull ?: "1000000")
+    args(
+        layout.buildDirectory.file("results/logs-bench.md").get().asFile.absolutePath,
+        providers.gradleProperty("lines").orNull ?: "1000000",
+        providers.gradleProperty("source").orNull ?: "file",
+    )
     systemProperty("java.awt.headless", "true")
     maxHeapSize = "2g"
 }

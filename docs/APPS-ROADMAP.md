@@ -1787,9 +1787,18 @@ database clients)". The editor is track E; these are the other two, small, to sh
     between frames (the list is right about 125 ms after the last letter), and lines that
     arrive go behind the rows shown instead of copying them. Scrolling, jumping, following
     500 new lines a frame and looking at a line stay under 8.3 ms at the 95th percentile on
-    the development machine. Open: the lines are kept in memory, taken apart (280 MB for a
-    million), which a phone's heap does not have; keeping an index and reading the text from
-    the file is the next step there, with moving the cell looked at by the arrow keys.
+    the development machine.
+  - **An index, not the lines** (2026-12-20). The viewer keeps where each line ends and its
+    level, nine bytes a line, and reads a line's text when it is shown (the last 512 taken
+    apart are kept) and the filter's in blocks of 512 KB, looking for words in ASCII in the
+    bytes. A file opened (`LogFile.Seekable`: the desktop's `--file`, which is followed as it
+    grows and read again when it was rotated, and on Android a provider's file descriptor) is
+    read where it lies; logcat, a pipe and the picker's bytes stay in memory as bytes. A
+    million lines from a file: 280 MB of heap before (77 MB of them the made-up text the
+    bench holds), now 18 MB; kept in memory as logcat's, about 100 MB. Looking for words in
+    blocks also made the filter faster: on the same busy machine the list was right 142 ms
+    after the last letter (307 before) and 15 ms after a level (88). Open: a jump of 20 000
+    lines reads the lines it shows one at a time (p95 9.7 ms from a file against 5.1 before).
 
 Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `logs-copy`,
 `database`, `database-query-dark`, `database-phone`, `database-sorted`, `database-edit-dark`,
