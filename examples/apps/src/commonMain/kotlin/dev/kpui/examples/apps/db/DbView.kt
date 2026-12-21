@@ -35,10 +35,10 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
         val palette = theme.palette
         col(); bg(palette.window); textColor(palette.text)
         div {
-            row(); itemsCenter(); h(56.px); pl(20.px); pr(8.px); gap(4.px); flexNone()
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); gap(4.px); flexNone()
             div {
                 col(); flex1(); minW(0.px)
-                text(model.database.name) { size(22.px); weight(FontWeight.Normal); ellipsis() }
+                text(model.database.name) { size(22.px); weight(FontWeight.Medium); ellipsis() }
                 model.database.note?.let { note -> text(note) { size(12.px); color(palette.textMuted); ellipsis() } }
             }
             if (model.canPick) {

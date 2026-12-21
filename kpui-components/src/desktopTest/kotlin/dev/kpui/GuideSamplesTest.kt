@@ -332,6 +332,29 @@ class ChipsSample : View() {
     }
 }
 
+class SegmentedSample : View() {
+    private var range by state("Week")
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        segmentedButton(listOf("Day", "Week", "Month"), range) { range = it }
+        caption("Showing a $range".lowercase())
+    }
+}
+
+class SelectSample : View() {
+    private var language by state("English")
+    private var open by state(false)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        select(listOf("English", "German", "Italian"), language, open, onOpenChange = { open = it }, name = "Language") {
+            language = it
+        }
+        caption("Writing in $language")
+    }
+}
+
 class NavigationBarSample : View() {
     private var page by state("Alarms")
 
@@ -341,6 +364,21 @@ class NavigationBarSample : View() {
         navigationBar {
             navigationItem("Alarms", BELL, selected = page == "Alarms") { page = "Alarms" }
             navigationItem("Timer", HOURGLASS, selected = page == "Timer") { page = "Timer" }
+        }
+    }
+}
+
+class BadgeSample : View() {
+    private var unread by state(3)
+
+    override fun render() = surface {
+        col()
+        div { col(); flex1(); center(); text("$unread unread") }
+        navigationBar {
+            navigationItem("Inbox", BELL, selected = true, style = {
+                badge(unread, label = "$unread unread") { absolute(); top(6.px); left(50.percent); ml(4.px) }
+            }) { unread = 0 }
+            navigationItem("Timer", HOURGLASS, selected = false) {}
         }
     }
 }
@@ -362,6 +400,16 @@ class SlidersSample : View() {
     }
 }
 
+class ProgressCircleSample : View() {
+    private var loading by state(true)
+
+    override fun render() = surface {
+        row(); gap(3); p(4); itemsCenter()
+        if (loading) progressCircle() else progressCircle(1f)
+        button(if (loading) "Stop" else "Load again") { onClick { loading = !loading } }
+    }
+}
+
 class TimePickerSample : View() {
     private var hour by state(7)
     private var minute by state(30)
@@ -371,6 +419,17 @@ class TimePickerSample : View() {
         col(); gap(3); p(4)
         timePicker(hour, minute, part, onPartChange = { part = it }) { h, m -> hour = h; minute = m }
         caption("Rings at $hour:${minute.toString().padStart(2, '0')}")
+    }
+}
+
+class DatePickerSample : View() {
+    private var day by state(CalendarDate(2026, 12, 20))
+    private var shown by state(day)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        datePicker(day, shown, onMonthChange = { shown = it }) { day = it }
+        caption("Booked for ${DateNames.English.spoken(day)}")
     }
 }
 
@@ -701,6 +760,18 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theBadgeSampleGoesAwayWhenTheInboxIsRead() {
+        val window = HeadlessWindow(400, 300) { BadgeSample() }
+        window.renderFrame()
+        assertTrue(window.shows("3"))
+        window.clickText("Inbox")
+        window.renderFrame()
+        assertTrue(window.shows("0 unread"))
+        assertTrue(window.find { it.text == "3" }.isEmpty(), "the badge is gone")
+        window.dispose()
+    }
+
+    @Test
     fun theDrawerSwitchesTheFolder() {
         val window = HeadlessWindow(400, 480, clock = VirtualClock()) { FoldersSample() }
         window.advance(0)
@@ -714,10 +785,58 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theProgressCircleSampleStops() {
+        val window = HeadlessWindow(400, 200, clock = VirtualClock()) { ProgressCircleSample() }
+        window.renderFrame()
+        window.clickText("Stop")
+        window.renderFrame()
+        assertTrue(window.shows("Load again"))
+        window.dispose()
+    }
+
+    @Test
     fun theToolbarRunsItsActions() {
         val window = HeadlessWindow(400, 200) { ToolbarSample() }
         window.clickText("Copy")
         assertTrue(window.shows("Copied 1 times"))
+        window.dispose()
+    }
+
+    @Test
+    fun theSelectSampleChoosesALanguage() {
+        val window = HeadlessWindow(400, 300) { SelectSample() }
+        window.renderFrame()
+        assertTrue(window.shows("Writing in English"))
+        window.clickText("English")
+        window.renderFrame()
+        window.renderFrame()
+        window.clickText("Italian")
+        window.renderFrame()
+        assertTrue(window.shows("Writing in Italian"))
+        window.dispose()
+    }
+
+    @Test
+    fun theSegmentedSampleChoosesARange() {
+        val window = HeadlessWindow(400, 200) { SegmentedSample() }
+        window.renderFrame()
+        assertTrue(window.shows("showing a week"))
+        window.clickText("Month")
+        window.renderFrame()
+        assertTrue(window.shows("showing a month"))
+        window.dispose()
+    }
+
+    @Test
+    fun theDatePickerSampleBooksADay() {
+        val window = HeadlessWindow(400, 520) { DatePickerSample() }
+        window.renderFrame()
+        assertTrue(window.shows("Booked for Sunday, 20 December 2026"))
+        window.click("next-month")
+        window.renderFrame()
+        window.clickText("8")
+        window.renderFrame()
+        assertTrue(window.shows("Booked for Friday, 8 January 2027"))
         window.dispose()
     }
 

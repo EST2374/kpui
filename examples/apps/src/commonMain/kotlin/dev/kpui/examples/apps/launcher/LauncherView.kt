@@ -201,6 +201,10 @@ class LauncherView(
     private val shownAt = HashMap<String, IntArray>()
     private val dockShownAt = HashMap<String, IntArray>()
     private val drawerShownAt = HashMap<String, IntArray>()
+    // The same for widgets: page, row and column as last shown, then the row and column they
+    // glide from, so that a widget another one pushes aside glides like an app (FEEDBACK.md,
+    // launcher: widgets jumped while apps glided).
+    private val widgetShownAt = HashMap<String, IntArray>()
     // Counts the times the glides above ended and their old cells were forgotten: the icons are
     // built again then, without a glide, so that building them anew later starts none. An entity
     // of its own, read by the views that show icons: one of the launcher view's would build them
@@ -669,8 +673,7 @@ class LauncherView(
                 inBand.isEmpty() -> gridRow(index, row, cells, split)
                 single != null -> when (val id = single.first) {
                     null -> widgetLanding(index, row, end - row, cells, split)
-                    LauncherModel.CLOCK -> clockWidget(ink).grow((end - row).toFloat()).basis(Px.Zero)
-                    else -> hostedWidget(id).grow((end - row).toFloat()).basis(Px.Zero)
+                    else -> placedWidget(id, index, single.second, ink).grow((end - row).toFloat()).basis(Px.Zero)
                 }
                 else -> widgetBand(index, row, end, inBand, cells, ink, split)
             }
@@ -738,8 +741,7 @@ class LauncherView(
                     // Only an outline: the cells under it keep taking the finger.
                     div { id("widget-landing"); flex1(); mx(8.px); rounded(24.px); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f)) }
                 }
-                LauncherModel.CLOCK -> box.clockWidget(ink).flex1()
-                else -> box.hostedWidget(id).flex1()
+                else -> box.placedWidget(id, page, spot, ink).flex1()
             }
             add(box)
         }
@@ -896,6 +898,10 @@ class LauncherView(
             for (shown in arrayOf(shownAt, dockShownAt, drawerShownAt)) {
                 for (record in shown.values) record[2] = record[1]
             }
+            for (record in widgetShownAt.values) {
+                record[3] = record[1]
+                record[4] = record[2]
+            }
             glidesEnded.count++
         }
     }
@@ -994,6 +1000,48 @@ class LauncherView(
         if (model.editing) {
             removeBadge("remove-clock") { model.askRemoval(Removal.Widget(LauncherModel.CLOCK, "Clock")) }.absolute().top(6.px).left(6.px)
         }
+    }
+
+    /**
+     * Widget [widgetId] at [spot] of page [page]: the clock or a hosted widget, in a box that
+     * fills the place its parent gives it. When the widget stood elsewhere on the same page in
+     * the last frame (another widget pushed it aside), it glides over from there, as
+     * [shifting] moves an app; the offset is in parts of its own size, so it needs no
+     * measurement.
+     */
+    private fun ParentElement.placedWidget(widgetId: String, page: Int, spot: WidgetSpot, ink: Color) = div {
+        // The dragged widget lands where the finger leaves it, not from where it started.
+        model.widgetDrag?.let { widgetShownAt.remove(it.id) }
+        var record = widgetShownAt[widgetId]
+        if (record == null || record[0] != page || record[1] != spot.row || record[2] != spot.col) {
+            val samePage = record != null && record[0] == page
+            val placed = intArrayOf(
+                page, spot.row, spot.col,
+                if (samePage) record!![1] else spot.row, if (samePage) record!![2] else spot.col,
+            )
+            widgetShownAt[widgetId] = placed
+            record = placed
+            if (placed[3] != spot.row || placed[4] != spot.col) forgetGlidesLater()
+        }
+        // Read, so that the widgets are built again once the glides are over.
+        glidesEnded.count
+        val dy = (record[3] - spot.row).toFloat() / spot.rows
+        val dx = (record[4] - spot.col).toFloat() / spot.cols
+        col(); relative(); minH(0.px)
+        val inner = Div()
+        inner.apply {
+            // A new id for every move, so that the glide starts over from the old place.
+            id("at-${record[3]}-${record[4]}")
+            absolute(); top(0.px); bottom(0.px); left(0.px); right(0.px); col()
+            if (dx != 0f || dy != 0f) {
+                animate(0f, SHIFT_MILLIS, Easing.EaseOut, from = 1f) { t ->
+                    left(Fraction(dx * t)); right(Fraction(-dx * t))
+                    top(Fraction(dy * t)); bottom(Fraction(-dy * t))
+                }
+            }
+        }
+        if (widgetId == LauncherModel.CLOCK) inner.clockWidget(ink).flex1() else inner.hostedWidget(widgetId).flex1()
+        add(inner)
     }
 
     /** The widget under the finger while it is dragged: the clock, or what stands for another. */

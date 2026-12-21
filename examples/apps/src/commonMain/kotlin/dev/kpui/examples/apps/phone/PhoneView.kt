@@ -208,7 +208,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
         div {
             row(); px(16.px); pb(8.px)
             textField(contacts.query, placeholder = "Search contacts", style = {
-                includeComposition(); id("contact-search"); flex1(); h(40.px); rounded(14.px, 4.px, 14.px, 14.px); px(14.px)
+                includeComposition(); id("contact-search"); flex1(); h(40.px); drop(14f); px(14.px)
             }) { contacts.query = it }
         }
         val shown = contacts.shown
@@ -449,7 +449,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             div {
                 id("editor-page"); col(); flex1(); minH(0.px); overflowYScroll(); gap(10.px); px(16.px); pt(4.px); pb(32.px)
                 textField(editor.name, placeholder = "Name", style = {
-                    id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); rounded(14.px, 4.px, 14.px, 14.px)
+                    id("editor-name"); includeComposition(); h(56.px); px(16.px); textSize(18.px); drop(14f)
                     // A new contact starts at its name; one made from a call already has its number.
                     if (editor.id == null) autoFocus()
                 }) { editor.name = it }
@@ -671,7 +671,7 @@ class PhoneView(val model: PhoneModel, val themes: Themes = phoneThemes()) : Vie
             div {
                 row(); itemsCenter(); gap(8.px); px(16.px); pb(8.px); flexNone()
                 textField(calls.query, placeholder = "Search calls", style = {
-                    includeComposition(); id("call-search"); flex1(); minW(0.px); h(40.px); rounded(14.px, 4.px, 14.px, 14.px); px(14.px)
+                    includeComposition(); id("call-search"); flex1(); minW(0.px); h(40.px); drop(14f); px(14.px)
                 }) { calls.query = it }
                 div {
                     id("calls-missed"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); flexNone(); cursorPointer()
