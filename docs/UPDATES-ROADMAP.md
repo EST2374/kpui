@@ -79,9 +79,15 @@ These cannot be changed once a build is out, so they are made before the first o
   `dev.kpui.photos`, `dev.kpui.messages`, `dev.kpui.phone`, `dev.kpui.clock`, ... (the code's
   package, short). The alternative was `io.github.est2374.kpui.<app>`, the Maven namespace.
   `dev.kpui.examples.gallery` stays the development APK with every app inside.
-- **One version per app or one for all.** Proposal: per app (`launcher-v1.2.0`), since the
-  apps move at different speeds and F-Droid keeps versions per app. Tags of this form do not
-  match the libraries' `v*` trigger.
+- **One version per app or one for all.** Decided on 2026-12-21: one version per app
+  (`launcher-v1.2.0`), by the maintainer's rule: one version for apps that depend on each other
+  and change together, one per app for apps that are used on their own, grow at different
+  speeds or are released on different cycles. The kpui apps are installed one by one (X1), each
+  has its own roadmap and pace, and the messages and phone apps are released later and more
+  carefully than the launcher (APPS-ROADMAP.md's risk order). What they share (kpui, the code
+  in `examples/apps`) does not tie them together: an app is released when its own changes are
+  ready, with whatever kpui `main` holds then. F-Droid keeps versions per app too. Tags of this
+  form do not match the libraries' `v*` trigger. The development APK keeps `kpui.version`.
 - **Which apps go first.** Proposal, after the risk order of APPS-ROADMAP.md: launcher,
   calculator, clock, photos; messages and phone once they have been the maintainer's defaults
   for some weeks without a lost message or call.
