@@ -1235,3 +1235,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     A second, smaller trap: a screen reader's activation goes straight to `onClick`, without
     the press that resets a launcher's "swallow the click after a swipe" flag, so the first
     activation after a drag did nothing; `onAccessibilityAction(Default)` now bypasses it.
+155. **A text cannot carry an id, and the error points elsewhere (W9).** `text("…") { id("refused") }`
+    fails with "'fun id(key: Any): Div' cannot be called in this context with an implicit
+    receiver": `Text` has no `id`, so the call reaches for the `Div` around it, which
+    `@KpuiDsl` forbids. The message names the outer div, not the missing function on `Text`.
+    Workaround: no id on texts; the tests find them by what they say. *Would help:* `id` on
+    `Text` (a test wants to find a notice without matching its words), or at least a `Text.id`
+    that is deprecated with a message saying texts are found by `shows`.

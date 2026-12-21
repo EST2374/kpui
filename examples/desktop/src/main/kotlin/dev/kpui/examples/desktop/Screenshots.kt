@@ -1258,9 +1258,19 @@ private fun appShots(shot: Shot) {
     }
 
     // The settings (W9): a made-up phone with the kpui launcher as its home screen, the list
-    // from its top and from its end, and a search.
-    fun settings(name: String, mode: ThemeMode, height: Int = 800, query: String = "", dark: Boolean = false, end: Boolean = false) {
-        val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings()
+    // from its top and from its end, a search, and pages of kpui's own (SETTINGS-ROADMAP.md):
+    // one that changes the phone, one waiting for a grant, one of facts and what a computer unlocks.
+    fun settings(
+        name: String,
+        mode: ThemeMode,
+        height: Int = 800,
+        query: String = "",
+        dark: Boolean = false,
+        end: Boolean = false,
+        granted: Set<dev.kpui.examples.apps.settings.Grant> = emptySet(),
+        screen: dev.kpui.examples.apps.settings.SettingsScreen? = null,
+    ) {
+        val phone = dev.kpui.examples.apps.settings.SamplePhoneSettings(granted = granted.toMutableSet())
         if (dark) phone.now = phone.now.copy(darkMode = true, bluetooth = true, doNotDisturb = true, charging = false, battery = 37, powerSaving = true)
         val asker = object : dev.kpui.examples.apps.PlatformAsker {
             @Suppress("UNCHECKED_CAST")
@@ -1273,6 +1283,10 @@ private fun appShots(shot: Shot) {
             model.resume()
             model.query = query
             if (end) model.set(model.switches.first(), true)
+            if (screen != null) {
+                model.nav.push(screen)
+                window.advance(1000)
+            }
             window.advance(0)
             window.renderFrame()
             if (end) {
@@ -1285,6 +1299,15 @@ private fun appShots(shot: Shot) {
     settings("settings-dark", ThemeMode.Dark, dark = true)
     settings("settings-apps", ThemeMode.Light, end = true)
     settings("settings-search-dark", ThemeMode.Dark, query = "de", dark = true)
+    settings("settings-volume", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Volume))
+    settings("settings-brightness-locked", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Brightness))
+    settings(
+        "settings-brightness-dark", ThemeMode.Dark, dark = true,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.WriteSettings),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Brightness),
+    )
+    settings("settings-battery", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Battery))
+    settings("settings-unlock-dark", ThemeMode.Dark, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.SecureSettings))
 
     // The PDF reader (W7): a made-up handbook whose pages the desktop draws itself; a page, a
     // search with its marks, all pages small, and a locked document.
