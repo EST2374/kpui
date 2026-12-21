@@ -1309,6 +1309,20 @@ private fun appShots(shot: Shot) {
         }
     }
     pdf("pdf", ThemeMode.Light) { model, _ -> model.show(1) }
+    // A double tap near a page's top left corner: the tiles in view, as sharp as the zoom.
+    pdf("pdf-zoom", ThemeMode.Light) { model, window ->
+        model.show(1)
+        window.advance(0)
+        repeat(2) {
+            window.renderFrame()
+            val t = window.timeNanos / 1_000_000L
+            window.window.touchDown(0, 110f, 200f, t)
+            window.window.touchUp(0, 110f, 200f, t + 40)
+            window.advance(50)
+        }
+        window.renderFrame()
+        window.advance(1000)
+    }
     pdf("pdf-search-dark", ThemeMode.Dark) { model, window ->
         model.openSearch()
         model.search("list")

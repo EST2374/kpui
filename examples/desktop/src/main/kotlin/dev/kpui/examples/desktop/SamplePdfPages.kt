@@ -20,28 +20,32 @@ import kotlin.math.sqrt
  * with Skia from the document's lines, each letter in its cell, so that what a search marks
  * lies on the words. The desktop has no PDF library and gets none for an example.
  */
-internal fun samplePdfPicture(document: SamplePdf, page: Int, detail: Int): ImageRequest = object : ImageRequest() {
-    override val key: Any = Triple(document.id, page, detail)
+internal fun samplePdfPicture(document: SamplePdf, page: Int, region: dev.kpui.Rect): ImageRequest = object : ImageRequest() {
+    override val key: Any = Triple(document.id, page, region)
 
-    override suspend fun load(width: Int, height: Int): Image? = withContext(Dispatchers.Default) { draw(document, page, width, height, detail) }
+    override suspend fun load(width: Int, height: Int): Image? = withContext(Dispatchers.Default) { draw(document, page, region, width, height) }
 }
 
 private val typeface by lazy {
     FontMgr.default.matchFamilyStyle("monospace", FontStyle.NORMAL) ?: FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL)
 }
 
-private fun draw(document: SamplePdf, page: Int, width: Int, height: Int, detail: Int): Image {
+private fun draw(document: SamplePdf, page: Int, region: dev.kpui.Rect, width: Int, height: Int): Image {
     val size = document.pages[page]
-    // Covers what was asked for, times the zoom's detail, within what one picture should hold.
-    var scale = max(width / size.width, height / size.height) * detail
-    val pixels = size.width * scale * size.height * scale
+    // The part of the page asked for, in points, covering what was asked for within what one
+    // picture should hold.
+    val partWidth = size.width * region.width
+    val partHeight = size.height * region.height
+    var scale = max(width / partWidth, height / partHeight)
+    val pixels = partWidth * scale * partHeight * scale
     if (pixels > MAX_PIXELS) scale *= sqrt(MAX_PIXELS / pixels)
-    val w = max(1, ceil(size.width * scale).toInt())
-    val h = max(1, ceil(size.height * scale).toInt())
+    val w = max(1, ceil(partWidth * scale).toInt())
+    val h = max(1, ceil(partHeight * scale).toInt())
     val surface = Surface.makeRasterN32Premul(w, h)
     val canvas = surface.canvas
     canvas.clear(0xFFFFFFFF.toInt())
-    canvas.scale(w / size.width, h / size.height)
+    canvas.scale(w / partWidth, h / partHeight)
+    canvas.translate(-size.width * region.x, -size.height * region.y)
     val ink = Paint().apply { color = 0xFF1B1B1B.toInt() }
     // Links in a link's blue and underlined, as documents mostly set them.
     val links = document.pageLinks(page).flatMap { it.boxes }

@@ -12,8 +12,10 @@ import dev.kpui.examples.apps.pdf.PdfSource
 import dev.kpui.examples.apps.pdf.PdfStatus
 import dev.kpui.examples.apps.pdf.PdfView
 import dev.kpui.examples.apps.pdf.SamplePdf
+import dev.kpui.examples.apps.pdf.WHOLE_PAGE
 import dev.kpui.examples.apps.pdf.fitted
 import dev.kpui.examples.apps.pdf.pdfThemes
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -366,39 +368,73 @@ class PdfTest {
         assertTrue(second.closed)
     }
 
+    // Lets the pictures asked for load: the loader works off the UI thread.
+    private fun HeadlessWindow.loaded() {
+        for (attempt in 0 until 200) {
+            renderFrame()
+            if (Kpui.images.pendingCount == 0) break
+            Thread.sleep(5)
+        }
+        renderFrame()
+    }
+
+    // Two taps of a finger, as a phone sends them, and the zoom they start glided to its end.
+    private fun HeadlessWindow.doubleTap(x: Float, y: Float) {
+        repeat(2) {
+            renderFrame()
+            val t = timeNanos / 1_000_000L
+            window.touchDown(0, x, y, t)
+            window.touchUp(0, x, y, t + 40)
+            advance(50)
+        }
+        renderFrame()
+        advance(1000)
+    }
+
     @Test
-    fun aZoomedPageAsksForASharperPicture() {
-        val asked = ArrayList<Pair<Int, Int>>()
-        val sample = SamplePdf(pictures = { document, page, detail ->
-            asked.add(page to detail)
+    fun aZoomedPageIsTiledWhereItIsSeen() {
+        val asked = ArrayList<Pair<Int, Rect>>()
+        // What is drawn, not what is made: a tile out of view is an element, but loads nothing.
+        Kpui.images.clear()
+        val sample = SamplePdf(name = "tiles.pdf", pictures = { document, page, region ->
             object : ImageRequest() {
-                override val key: Any = Triple(document.id, page, detail)
-                override suspend fun load(width: Int, height: Int): Image? = null
+                override val key: Any = Triple(document.id, page, region)
+                override suspend fun load(width: Int, height: Int): Image? {
+                    asked.add(page to region)
+                    return null
+                }
             }
         })
         val opened = open(PdfSource { PdfOpening.Opened(sample) })
-        assertTrue(0 to 1 in asked)
-        assertTrue(asked.none { it.second > 1 }, "at the screen's size one picture is enough")
+        val window = opened.window
+        window.loaded()
+        assertTrue(0 to WHOLE_PAGE in asked, "the page's picture: $asked")
+        assertTrue(asked.all { it.second == WHOLE_PAGE }, "at the screen's size one picture is enough")
 
+        // A double tap near the page's top left corner zooms there; the tiles in view are asked
+        // for, the rest of the page is not.
         asked.clear()
-        opened.view.sharpen(0, 2.4f)
-        opened.window.settle()
-        assertTrue(0 to 1 in asked, "the first picture stays under the sharper one")
-        assertTrue(0 to 3 in asked)
+        val page = window.boundsOf("pager")
+        val x = page.x + page.width * 0.25f
+        val y = page.y + page.height * 0.2f
+        window.doubleTap(x, y)
+        window.loaded()
+        val tiles = asked.filter { it.second != WHOLE_PAGE }
+        assertTrue(tiles.isNotEmpty(), "tiles in view: $asked")
+        assertTrue(tiles.all { it.first == 0 }, "$tiles")
+        // The zoom is 2.5, so tiles for 3: five columns of seven rows on this phone's page.
+        assertTrue(tiles.all { abs(it.second.width - 1f / 5) < 1e-4f && abs(it.second.height - 1f / 7) < 1e-4f }, "$tiles")
+        assertTrue(tiles.size < 35 / 2, "only the tiles in view, not ${tiles.size} of 35")
+        assertTrue(tiles.all { it.second.x < 0.6f && it.second.y < 0.6f }, "around the tap: $tiles")
 
-        // A little more zoom is the same step, the page's own size needs none, and no zoom
-        // asks past the cap.
+        // A little more zoom is the same step; back at the page's size there are no tiles.
         asked.clear()
         opened.view.sharpen(0, 2.9f)
-        opened.window.settle()
-        assertEquals(emptyList<Pair<Int, Int>>(), asked, "nothing changed, nothing is rendered again")
-        opened.view.sharpen(0, 6f)
-        opened.window.settle()
-        assertTrue(0 to PdfView.MAX_DETAIL in asked)
-        asked.clear()
-        opened.view.sharpen(0, 1f)
-        opened.window.settle()
-        assertTrue(asked.none { it.second > 1 })
+        window.loaded()
+        assertTrue(asked.none { it.second.width != 1f / 5 && it.second != WHOLE_PAGE }, "the same tiles: $asked")
+        window.doubleTap(x, y)
+        window.renderFrame()
+        assertTrue(runCatching { window.boundsOf("tiles") }.isFailure, "no tiles at the page's size")
     }
 
     @Test

@@ -199,7 +199,7 @@ private class AndroidPdfDocument(
     // PdfRenderer gives a page's text from Android 15 on.
     override val searchable: Boolean get() = Build.VERSION.SDK_INT >= 35
 
-    override fun picture(page: Int, detail: Int): ImageRequest = PagePicture(page, detail)
+    override fun tile(page: Int, region: dev.kpui.Rect): ImageRequest = PagePicture(page, region)
 
     override suspend fun search(text: String): List<PdfMatch> = withContext(Dispatchers.IO) {
         val found = ArrayList<PdfMatch>()
@@ -257,27 +257,32 @@ private class AndroidPdfDocument(
         }
     }
 
-    private inner class PagePicture(private val page: Int, private val detail: Int) : ImageRequest() {
-        override val key: Any = Triple(id, page, detail)
+    private inner class PagePicture(private val page: Int, private val region: dev.kpui.Rect) : ImageRequest() {
+        override val key: Any = Triple(id, page, region)
 
         override suspend fun load(width: Int, height: Int): Image? = withContext(Dispatchers.IO) {
             synchronized(lock) {
                 if (closed) return@withContext null
                 val opened = renderer.openPage(page)
                 try {
-                    // Large enough to cover what was asked for (rounded up, or the loader
-                    // would take the picture for all there is), times the zoom's detail, but
-                    // never more pixels than a bitmap should hold.
-                    var scale = max(width / opened.width.toFloat(), height / opened.height.toFloat()) * detail
-                    val pixels = opened.width * scale * opened.height * scale
-                    val most = if (detail > 1) MAX_DETAIL_PIXELS else MAX_PIXELS
-                    if (pixels > most) scale *= sqrt(most / pixels)
-                    val w = max(1, ceil(opened.width * scale).toInt())
-                    val h = max(1, ceil(opened.height * scale).toInt())
+                    // The part of the page asked for, in points: the whole page, or a tile of
+                    // one zoomed into. Large enough to cover what was asked for (rounded up, or
+                    // the loader would take the picture for all there is), but never more
+                    // pixels than a bitmap should hold.
+                    val partWidth = opened.width * region.width
+                    val partHeight = opened.height * region.height
+                    var scale = max(width / partWidth, height / partHeight)
+                    val pixels = partWidth * scale * partHeight * scale
+                    if (pixels > MAX_PIXELS) scale *= sqrt(MAX_PIXELS / pixels)
+                    val w = max(1, ceil(partWidth * scale).toInt())
+                    val h = max(1, ceil(partHeight * scale).toInt())
                     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     // A page leaves its paper out; without this it would be drawn on nothing.
                     bitmap.eraseColor(Color.WHITE)
-                    val matrix = Matrix().apply { setScale(w / opened.width.toFloat(), h / opened.height.toFloat()) }
+                    val matrix = Matrix().apply {
+                        setTranslate(-opened.width * region.x, -opened.height * region.y)
+                        postScale(w / partWidth, h / partHeight)
+                    }
                     opened.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     Image(w, h, bitmap)
                 } finally {
@@ -288,8 +293,7 @@ private class AndroidPdfDocument(
     }
 
     private companion object {
-        /** The most pixels of a page at the screen's size (a tablet's screen fits), and of a zoomed one. */
+        /** The most pixels of a picture: a page at a tablet's screen fits; a tile is far less. */
         const val MAX_PIXELS = 8_000_000f
-        const val MAX_DETAIL_PIXELS = 10_000_000f
     }
 }
