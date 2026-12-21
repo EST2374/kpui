@@ -97,6 +97,9 @@ public final class dev/kpui/gpu/GpuFrame {
 	public final fun getTriangles ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getWidth ()I
 	public final fun kind (I)I
+	public final fun layerOriginX (I)F
+	public final fun layerOriginY (I)F
+	public final fun layerScale (I)F
 	public final fun opacity (I)F
 	public final fun texture (I)I
 }

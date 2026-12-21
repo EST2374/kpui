@@ -170,6 +170,8 @@ class GpuFrame {
     private var firsts = IntArray(64)
     private var counts = IntArray(64)
     private var opacities = FloatArray(64)
+    // For a layer: how large it is drawn and around which point, three floats a command.
+    private var growths = FloatArray(3 * 64)
 
     /** Number of commands. */
     var commandCount = 0
@@ -196,6 +198,19 @@ class GpuFrame {
     /** For [BEGIN_LAYER]: the opacity the layer is drawn with onto what is below it. */
     fun opacity(index: Int): Float = opacities[index]
 
+    /**
+     * For [BEGIN_LAYER]: how many times its size the layer is drawn onto what is below it,
+     * around the point ([layerOriginX], [layerOriginY]), which stays where it is. 1 for most:
+     * a popup that grows into place has less while it does.
+     */
+    fun layerScale(index: Int): Float = growths[3 * index]
+
+    /** For [BEGIN_LAYER]: the point a layer drawn at another size grows around, in pixels of the target. */
+    fun layerOriginX(index: Int): Float = growths[3 * index + 1]
+
+    /** See [layerOriginX]. */
+    fun layerOriginY(index: Int): Float = growths[3 * index + 2]
+
     /** Number of draw calls, the measure of how well a scene was batched. */
     val drawCalls: Int
         get() {
@@ -216,7 +231,13 @@ class GpuFrame {
         commandCount = 0
     }
 
-    internal fun addCommand(kind: Int, texture: Int, first: Int, count: Int, opacity: Float) {
+    internal fun addCommand(kind: Int, texture: Int, first: Int, count: Int, opacity: Float) =
+        addCommand(kind, texture, first, count, opacity, 1f, 0f, 0f)
+
+    internal fun addCommand(
+        kind: Int, texture: Int, first: Int, count: Int, opacity: Float,
+        layerScale: Float, layerOriginX: Float, layerOriginY: Float,
+    ) {
         if (commandCount == kinds.size) {
             val size = commandCount * 2
             kinds = kinds.copyOf(size)
@@ -224,12 +245,16 @@ class GpuFrame {
             firsts = firsts.copyOf(size)
             counts = counts.copyOf(size)
             opacities = opacities.copyOf(size)
+            growths = growths.copyOf(3 * size)
         }
         kinds[commandCount] = kind
         textures[commandCount] = texture
         firsts[commandCount] = first
         counts[commandCount] = count
         opacities[commandCount] = opacity
+        growths[3 * commandCount] = layerScale
+        growths[3 * commandCount + 1] = layerOriginX
+        growths[3 * commandCount + 2] = layerOriginY
         commandCount++
     }
 
