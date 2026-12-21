@@ -98,6 +98,10 @@ class Directions internal constructor(
     var planning: Boolean by state(false)
         private set
 
+    /** Whether earlier or later connections are being asked for: [RouteEnd.From] for earlier, [RouteEnd.To] for later. */
+    var paging: RouteEnd? by state(null)
+        private set
+
     /** Whether the route waits for the phone to say where it is. */
     var waiting: Boolean by state(false)
         private set
@@ -131,6 +135,8 @@ class Directions internal constructor(
     /** Whom the routes are owed to. */
     val credit: String? get() = maps.routes?.credit
 
+    // The question the routes shown answer, to ask for the page before or after it.
+    private var asked: RouteRequest? = null
     private var planJob: Job? = null
     private var searchJob: Job? = null
     private var answeredAt = 0L
@@ -382,10 +388,12 @@ class Directions internal constructor(
         )
         planJob?.cancel()
         planning = true
+        paging = null
         note = null
         planJob = launch {
             try {
                 val found = source.plan(request)
+                asked = request
                 plan = found
                 answeredAt = clock()
                 keptAt = null
@@ -419,6 +427,55 @@ class Directions internal constructor(
     internal fun placeKnown() {
         if (waiting) plan()
     }
+
+    /** Whether there are connections before the ones listed to ask for. */
+    val canPageEarlier: Boolean get() = plan?.earlier != null && plan?.transit?.isNotEmpty() == true && keptAt == null
+
+    /** Whether there are connections after the ones listed to ask for. */
+    val canPageLater: Boolean get() = plan?.later != null && plan?.transit?.isNotEmpty() == true && keptAt == null
+
+    /** Asks for the connections before the ones listed and puts them in front: one request a tap. */
+    fun earlier() = page(RouteEnd.From)
+
+    /** Asks for the connections after the ones listed and puts them behind. */
+    fun later() = page(RouteEnd.To)
+
+    private fun page(side: RouteEnd) {
+        val shown = plan ?: return
+        val question = asked ?: return
+        val source = maps.routes ?: return
+        val cursor = (if (side == RouteEnd.From) shown.earlier else shown.later) ?: return
+        if (planning || paging != null) return
+        paging = side
+        note = null
+        planJob = launch {
+            try {
+                val found = source.plan(question.copy(cursor = cursor))
+                val current = plan ?: shown
+                // The pages may overlap at their edges: a connection already listed stays once.
+                val known = current.transit.map(::sameness).toHashSet()
+                val fresh = found.transit.filter { sameness(it) !in known }
+                plan = if (side == RouteEnd.From) {
+                    RoutePlan(fresh + current.transit, current.direct, found.earlier, current.later)
+                } else {
+                    RoutePlan(current.transit + fresh, current.direct, current.earlier, found.later)
+                }
+                // What is shown in detail keeps its place in the longer list.
+                chosen?.let { if (side == RouteEnd.From) chosen = it + fresh.size }
+                if (fresh.isEmpty()) note = if (side == RouteEnd.From) "No earlier connections found." else "No later connections found."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RouteException) {
+                note = e.message ?: "The route server refused."
+            } catch (e: IOException) {
+                note = "No connection to the route server."
+            }
+            paging = null
+        }
+    }
+
+    // When a connection leaves and arrives, and by which lines: what tells two pages' copies of it apart from others.
+    private fun sameness(route: Itinerary): String = "${route.start}-${route.end}-${route.rides.joinToString(",") { it.line.orEmpty() }}"
 
     /** Shows the route at [index] of [options] in detail, the map around it. */
     fun choose(index: Int) {

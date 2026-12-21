@@ -214,8 +214,15 @@ internal object SampleRoutes {
         val query = url.substringAfter('?').split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
         val from = point(query["fromPlace"]) ?: return "{\"error\":\"fromPlace missing\"}"
         val to = point(query["toPlace"]) ?: return "{\"error\":\"toPlace missing\"}"
-        val time = query["time"]?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: System.currentTimeMillis()
-        val arriveBy = query["arriveBy"] == "true"
+        // A page before or after an earlier answer: MOTIS's cursors name a moment in seconds.
+        val cursor = query["pageCursor"]?.takeIf { it.isNotEmpty() }
+        val turn = cursor?.substringAfter('|')?.toLongOrNull()?.times(1000)
+        val time = when {
+            turn != null && cursor.startsWith("EARLIER") -> turn - 1_200_000L
+            turn != null -> turn
+            else -> query["time"]?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: System.currentTimeMillis()
+        }
+        val arriveBy = cursor == null && query["arriveBy"] == "true"
         val direct = query["directModes"] ?: "WALK"
         val transit = query["transitModes"] != ""
         val a = metres(from)
@@ -231,15 +238,19 @@ internal object SampleRoutes {
             "CAR" -> 11.0
             else -> WALK_SPEED
         }
-        if (!transit || straight < 3000) {
+        if (cursor == null && (!transit || straight < 3000)) {
             val seconds = (straight * 1.25 / speed).roundToLong()
             val start = if (arriveBy) time - seconds * 1000 else time
             val mode = if (!transit) direct else "WALK"
             val leg = leg(mode, place("START", from), place("END", to), start, start + seconds * 1000, listOf(from, to), distance = straight * 1.25)
             directs.add(itinerary(listOf(leg), start, start + seconds * 1000, 0))
         }
+        // The page before ends where this one starts; the next starts ten minutes after its last.
+        val first = if (arriveBy) time - 1_200_000L else time
+        val earlier = if (transit) "EARLIER|${first / 1000}" else ""
+        val later = if (transit) "LATER|${(first + 1_200_000L) / 1000}" else ""
         return "{\"requestParameters\":{},\"debugOutput\":{},\"from\":${place("START", from)},\"to\":${place("END", to)}," +
-            "\"direct\":[${directs.joinToString(",")}],\"itineraries\":[${itineraries.joinToString(",")}],\"previousPageCursor\":\"\",\"nextPageCursor\":\"\"}"
+            "\"direct\":[${directs.joinToString(",")}],\"itineraries\":[${itineraries.joinToString(",")}],\"previousPageCursor\":\"$earlier\",\"nextPageCursor\":\"$later\"}"
     }
 
     // Walk to the tram, tram to the Town Hall, bus to the end's row, walk to the end.

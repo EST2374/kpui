@@ -201,19 +201,32 @@ class Itinerary(val legs: List<RouteLeg>, val start: Long, val end: Long, val tr
         }
 }
 
-/** What a route server found: the ways by [transit] and the ones without it ([direct]: walking all the way, a drive). */
-class RoutePlan(val transit: List<Itinerary>, val direct: List<Itinerary>) {
+/**
+ * What a route server found: the ways by [transit] and the ones without it ([direct]: walking
+ * all the way, a drive). [earlier] and [later] are the server's cursors for the page of
+ * connections before and after these; `null` where it gave none.
+ */
+class RoutePlan(
+    val transit: List<Itinerary>,
+    val direct: List<Itinerary>,
+    val earlier: String? = null,
+    val later: String? = null,
+) {
     /** All of them, as the list shows them. */
     val all: List<Itinerary> get() = transit + direct
 }
 
-/** A route to look for: from [from] to [to], at [time] (milliseconds) as [timeMode] says, by [travel]. */
+/**
+ * A route to look for: from [from] to [to], at [time] (milliseconds) as [timeMode] says, by
+ * [travel]; with a [cursor] from an earlier answer, the page before or after it instead.
+ */
 data class RouteRequest(
     val from: GeoPoint,
     val to: GeoPoint,
     val time: Long,
     val timeMode: TimeMode = TimeMode.Now,
     val travel: TravelMode = TravelMode.Transit,
+    val cursor: String? = null,
 )
 
 /** A route server's answer was a refusal or not an answer: [message] says it in words for the user. */
@@ -287,6 +300,7 @@ class Transitous(
             TravelMode.Car -> query.append("&transitModes=&directModes=CAR&maxDirectTime=").append(MAX_DIRECT_SECONDS)
         }
         query.append("&language=").append(URLEncoder.encode(language, "UTF-8"))
+        request.cursor?.let { query.append("&pageCursor=").append(URLEncoder.encode(it, "UTF-8")) }
         return query.toString()
     }
 
@@ -349,7 +363,12 @@ class Transitous(
                 null
             } ?: throw RouteException("The route server's answer was not readable.")
             val itineraries = answer["itineraries"] as? List<*> ?: throw RouteException("The route server's answer was not readable.")
-            return RoutePlan(itineraries.mapNotNull(::itinerary), (answer["direct"] as? List<*>).orEmpty().mapNotNull(::itinerary))
+            return RoutePlan(
+                itineraries.mapNotNull(::itinerary),
+                (answer["direct"] as? List<*>).orEmpty().mapNotNull(::itinerary),
+                earlier = text(answer["previousPageCursor"]),
+                later = text(answer["nextPageCursor"]),
+            )
         }
 
         private fun itinerary(value: Any?): Itinerary? {

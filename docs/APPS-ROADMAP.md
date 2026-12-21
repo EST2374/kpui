@@ -1753,7 +1753,8 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   in the line's colour, walks as dots, and fits itself into what the card and the sheet leave
   free; in a window wider than 720 pixels the same is a column on the left. When no answer
   comes, the last routes stay with a line that says why and from when; no routes and refusals
-  are said plainly. The routes come from [Transitous](https://transitous.org), the
+  are said plainly. "Earlier" and "Later" around the list ask for the page of connections
+  before or after with the answer's `pageCursor`, one request a tap. The routes come from [Transitous](https://transitous.org), the
   community's MOTIS server over Europe's timetables (`Routes.kt`), whose
   [usage policy](https://transitous.org/api/) is kept in code: free and open-source apps that
   sell nothing (kpui is under the Apache licence), the app's User-Agent with a contact,
@@ -1763,13 +1764,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   in the settings, where the server can also be changed or switched off. Walking, cycling and
   driving go to the same server (`directModes`, up to an hour), which the policy allows. The
   model is common code (`Directions.kt`); the island of the sample has a tram and a bus that
-  `SampleMapServer` answers for as MOTIS would. Fifteen cases in `RoutesTest`, three of them
+  `SampleMapServer` answers for as MOTIS would. Sixteen cases in `RoutesTest`, three of them
   reading answers recorded once from the real server (Graz to Vienna, Stephansplatz to
   Schönbrunn, and Munich with live delays), seven screenshots (`maps-route*`). Left: the
   check on the S24 against the real server; tickets and fares (MOTIS has `withFares`, few
   feeds carry them); live data is only where the operators publish it (Munich's S-Bahn had
   it, Vienna's Wiener Linien and Graz had none on 21 December); car routes are OpenStreetMap's
-  streets without traffic; more routes earlier or later (`pageCursor`); and an app with many
+  streets without traffic; and an app with many
   users would have to talk to Transitous first, as its policy asks above 720 routes a day.
 
 ### W9 · Settings (maybe)

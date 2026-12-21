@@ -322,8 +322,24 @@ internal class DirectionsPanels(val model: MapsModel) {
             }
         }
         if (directions.planning && directions.plan != null) text("Looking for routes...") { px(16.px); pt(10.px); size(12.px); color(palette.textMuted) }
+        // Both in one row above the list, so that a phone's short sheet shows them without scrolling.
+        if (directions.canPageEarlier || directions.canPageLater) {
+            div {
+                row(); justifyBetween(); px(8.px); py(2.px); flexNone(); borderB(1.px); borderColor(palette.border)
+                if (directions.canPageEarlier) pageButton("route-earlier", "‹ Earlier", RouteEnd.From) { directions.earlier() } else div {}
+                if (directions.canPageLater) pageButton("route-later", "Later ›", RouteEnd.To) { directions.later() }
+            }
+        }
         for ((index, route) in directions.options.withIndex()) routeRow(index, route)
         if (directions.options.isNotEmpty()) credit()
+    }
+
+    // Earlier or later connections: one request a tap, the button busy while it is on its way.
+    private fun Div.pageButton(key: String, label: String, side: RouteEnd, onTap: () -> Unit) {
+        val busy = directions.paging == side
+        button(if (busy) "Looking..." else label, ButtonVariant.Ghost, enabled = directions.paging == null && !directions.planning) {
+            id(key); onClick { onTap() }
+        }
     }
 
     private fun Div.message(words: String) {

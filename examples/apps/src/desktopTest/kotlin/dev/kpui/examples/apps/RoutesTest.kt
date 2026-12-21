@@ -183,6 +183,9 @@ class RoutesTest {
         // 1062 seconds as MOTIS's whole minutes have it.
         assertEquals("17 min", Directions.duration(walk.duration))
         assertEquals(3, plan.all.size)
+        // The cursors for the connections before and after, as MOTIS writes them.
+        assertEquals("EARLIER|1797887160", plan.earlier)
+        assertEquals("LATER|1797888120", plan.later)
     }
 
     @Test
@@ -225,6 +228,9 @@ class RoutesTest {
         val car = transitous.address(RouteRequest(graz, vienna, at, travel = TravelMode.Car))
         assertTrue("&transitModes=&directModes=CAR&maxDirectTime=3600" in car, car)
         assertTrue("directModes=BIKE" in transitous.address(RouteRequest(graz, vienna, at, travel = TravelMode.Bike)))
+        // A page before or after: the same question with the answer's cursor.
+        val later = transitous.address(RouteRequest(graz, vienna, at, cursor = "LATER|1797932760"))
+        assertTrue(later.endsWith("&pageCursor=LATER%7C1797932760"), later)
     }
 
     @Test
@@ -317,6 +323,13 @@ class RoutesTest {
         renderFrame()
     }
 
+    // Scrolls the list [key] down by a sheet's height.
+    private fun HeadlessWindow.scrollDown(key: String) {
+        val box = boundsOf(key)
+        window.scroll(box.x + box.width / 2f, box.y + box.height / 2f, 0f, 400f)
+        settle()
+    }
+
     // Past the gap a second request waits for, and the panels' motion.
     private fun HeadlessWindow.answered() {
         advance(Transitous.GAP_MILLIS + 300)
@@ -364,6 +377,7 @@ class RoutesTest {
         assertEquals("21:00", clock(first.start))
         assertTrue(window.shows("1 change"))
         assertTrue(window.shows("+3"), "the tram's delay")
+        window.scrollDown("route-list")
         assertTrue(window.shows("Routes by Transitous, from the timetables of its sources · Sources"))
         // The map draws the first route and fits itself around it, above the sheet.
         assertEquals(directions.options[0], directions.shown)
@@ -389,9 +403,7 @@ class RoutesTest {
         assertTrue(stops.isNotEmpty())
         assertFalse(window.shows(stops.first().name))
         // The bus is further down the sheet.
-        val legs = window.boundsOf("route-legs")
-        window.window.scroll(legs.x + legs.width / 2f, legs.y + legs.height / 2f, 0f, 400f)
-        window.settle()
+        window.scrollDown("route-legs")
         window.click("stops-3")
         window.settle()
         assertTrue(window.shows(stops.first().name), "the bus's stops in between")
@@ -406,6 +418,57 @@ class RoutesTest {
         assertFalse(directions.open)
         assertNull(directions.shown)
         assertTrue(window.find { it.key == "search-field" }.isNotEmpty())
+    }
+
+    @Test
+    fun earlierAndLaterConnectionsComeAPageATap() {
+        val (window, model, server) = open().let { Triple(it.window, it.model, it.server) }
+        val directions = model.directions
+        model.directionsTo(harbour)
+        directions.pick(RouteEnd.From, museum)
+        window.answered()
+        assertEquals(2, directions.plan!!.transit.size)
+        val first = directions.plan!!.transit.map { it.start }
+        assertTrue(directions.canPageEarlier && directions.canPageLater)
+
+        window.click("route-later")
+        window.answered()
+        assertEquals(2, server.plansAsked.size, "one request a tap")
+        assertTrue("pageCursor=LATER%7C" in server.plansAsked.last(), server.plansAsked.last())
+        val transit = directions.plan!!.transit
+        assertEquals(4, transit.size)
+        assertEquals(first, transit.take(2).map { it.start }, "the later ones come behind")
+        assertEquals(transit.map { it.start }.sorted(), transit.map { it.start })
+        // The walk all the way stays at the end of the list.
+        assertTrue(directions.options.last().direct)
+
+        // Earlier ones come in front; the details keep showing the route they showed.
+        window.click("route-1")
+        window.settle()
+        val shown = directions.shown
+        directions.earlier()
+        window.answered()
+        assertEquals(3, server.plansAsked.size)
+        assertTrue("pageCursor=EARLIER%7C" in server.plansAsked.last())
+        assertEquals(6, directions.plan!!.transit.size)
+        assertTrue(directions.plan!!.transit.first().start < first.first())
+        assertEquals(shown, directions.shown)
+        directions.unchoose()
+        window.settle()
+        assertTrue(window.shows("Earlier") && window.shows("Later"))
+
+        // The same question again within a minute costs no request.
+        directions.chooseTravel(TravelMode.Walk)
+        window.answered()
+        directions.chooseTravel(TravelMode.Transit)
+        window.answered()
+        assertEquals(4, server.plansAsked.size, "the transit routes came from memory")
+        assertEquals(2, directions.plan!!.transit.size)
+        // A walk has no pages.
+        directions.chooseTravel(TravelMode.Walk)
+        window.answered()
+        assertFalse(directions.canPageLater)
+        assertEquals(emptyList(), window.find { it.key == "route-later" })
     }
 
     @Test
@@ -538,6 +601,7 @@ class RoutesTest {
         model.directionsTo(harbour)
         model.directions.pick(RouteEnd.From, museum)
         window.answered()
+        window.scrollDown("route-list")
         window.click("route-credit")
         assertEquals(listOf(Transitous.SOURCES), opened.phone!!.opened)
         model.directions.close()
