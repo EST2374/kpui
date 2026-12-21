@@ -17,6 +17,10 @@ package dev.kpui
  * Which page shows is the caller's state; the bar only draws it and reports the taps. On a wide
  * window the same pages usually move into a sidebar, which is the caller's choice too. A screen
  * reader hears a list of tabs. Style rule: `navigationbar`.
+ *
+ * While the on-screen keyboard is up ([SystemAppearance.keyboardHeight]), the bar is not laid
+ * out, as in the phone's own apps: it stays behind the keyboard instead of riding on top of it
+ * (the [surface]'s safe area ends at the keyboard), and the page gets its room.
  */
 fun navigationBar(style: Div.() -> Unit = {}, block: Div.() -> Unit): Div = buildNavigationBar(style, block)
 
@@ -35,6 +39,8 @@ private fun buildNavigationBar(style: Div.() -> Unit, block: Div.() -> Unit): Di
         block()
         current.styles.apply(this, "navigationbar")
         style()
+        // Read in the caller's `render`, so the view is drawn again when the keyboard comes or goes.
+        if (SystemAppearance.keyboardHeight > 0f) hidden()
     }
     return bar
 }

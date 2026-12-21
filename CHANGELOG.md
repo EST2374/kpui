@@ -31,6 +31,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `datepicker.day.today` and `datepicker.day.selected`. `CalendarDate` counts days in common
   code (`epochDay`, `ofEpochDay`, `dayOfWeek`, `plusDays`, `plusMonths`), `DateNames` holds the
   words, and `Icons.ChevronLeft` joins the icons.
+- `kpui-components`: `navigationBar` is not laid out while the on-screen keyboard is up
+  (`SystemAppearance.keyboardHeight` above zero), so it stays behind the keyboard instead of
+  riding on top of it, and the page above gets its room.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger
