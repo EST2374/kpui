@@ -891,6 +891,8 @@ private fun appShots(shot: Shot) {
     messages("messages-default", ThemeMode.Light, null, becomeDefault = true)
     messages("messages-thread-dark", ThemeMode.Dark, 1)
     messages("messages-group", ThemeMode.Light, 3)
+    // A conversation of one message, at the bottom above the bar (S1).
+    messages("messages-short-dark", ThemeMode.Dark, 4)
     messages("messages-writing", ThemeMode.Light, 2, writing = true)
     messages("messages-sheet-dark", ThemeMode.Dark, 2, chosen = true)
     messages("messages-reply-dark", ThemeMode.Dark, 1, isDefault = true)

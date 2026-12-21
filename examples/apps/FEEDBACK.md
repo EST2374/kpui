@@ -1268,3 +1268,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `Element.kt` and `ImageLoading.kt`. *Would help:* `img` loading only what is in the clip, or
     a tiled picture element (`tiledImg(width, height) { region -> request }`) that does what
     the gallery's large photos (G2) need as well; and `onZoomChange` giving the visible part.
+160. **A list cannot sit at its bottom while it is short (S1).** Google's Messages shows a
+    conversation of one or two messages right above the composer; `list { stickToBottom() }`
+    starts at the end of a long one, but rows that do not fill the list start at its top, and
+    the list places its rows itself, so `justifyEnd()` does nothing to it. Nothing tells the
+    view how tall the rows are against the list either, to push them down with padding.
+    Workaround: up to 40 rows a conversation is a plain scrolling column whose inner column is
+    at least as tall as the space (`minH(Fraction(1f))`) and `justifyEnd()`; longer ones stay
+    the list, as does one that a search jumps into, which needs the `ListHandle`. Two ways of
+    drawing the same rows, and the switch between them at 40 is a guess about screen heights.
+    *Would help:* `stickToBottom()` (or an `alignEnd()` of its own) putting rows that do not
+    fill the list at its bottom, as `reverseLayout` does in Compose's `LazyColumn`.

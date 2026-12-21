@@ -699,6 +699,11 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   time, the latest 500. MMS pictures are decoded only when their row is shown, at most 720
   pixels a side, 40 kept. `Dates` moved to the apps' common code for this, and phone numbers
   of the phone's own country are now shown in national form, as the system's apps show them.
+- A short conversation (2026-12-21) sits at the bottom, right above the composer or the bar
+  that says why there is none, as in Google's Messages, not under the header; a long one still
+  starts at its end. Up to 40 rows a conversation is a plain column at the bottom of its
+  space, longer ones the list that builds only what is in view (FEEDBACK.md, apps 160).
+  `MessagesShortThreadTest`; screenshot `messages-short-dark`.
 - Checked on the S24 against Google Messages, which is the default SMS app there, not Samsung's:
   - The conversations, their order, names and numbers are the same.
   - A conversation whose last messages were RCS chats has a later date in the threads table

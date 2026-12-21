@@ -302,18 +302,22 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 messagesHandle.scrollToItem(maxOf(0, at - 1))
             }
         }
-        list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
-            estimatedHeight = 56.px, handle = messagesHandle, block = { id("messages"); flex1(); py(8.px); stickToBottom() }) { index ->
-            when (val row = rows[index]) {
-                is Message -> {
-                    val next = rows.getOrNull(index + 1) as? Message
-                    val previous = rows.getOrNull(index - 1) as? Message
-                    bubble(row, conversation, firstOfRun = !sameRun(previous, row), lastOfRun = !sameRun(row, next))
+        if (rows.size <= SHORT_THREAD_ROWS && target == null) {
+            // A short conversation sits at the bottom, above the composer, as in Google's
+            // Messages, not under the header: a column at least as tall as the space puts its
+            // rows at its end. The list cannot (FEEDBACK.md, apps 160), so a short one is a
+            // plain column; a search's jump still needs the list's handle.
+            div {
+                id("messages"); flex1(); minH(0.px); overflowYScroll(); stickToBottom()
+                div {
+                    id("short-thread"); col(); justifyEnd(); minH(Fraction(1f)); py(8.px)
+                    for (index in rows.indices) div { messageRow(rows, index, conversation) }
                 }
-                else -> div {
-                    row(); justifyCenter(); pt(16.px); pb(8.px)
-                    text(dayLabel(row as Long)) { size(12.px); weight(FontWeight.SemiBold); color(palette.textMuted) }
-                }
+            }
+        } else {
+            list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
+                estimatedHeight = 56.px, handle = messagesHandle, block = { id("messages"); flex1(); py(8.px); stickToBottom() }) { index ->
+                messageRow(rows, index, conversation)
             }
         }
         // The list says something came later, but it is not here: an RCS chat.
@@ -996,6 +1000,21 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
     }
 
+    /** Row [index] of a conversation: a message, or the header of the day that the next ones are of. */
+    private fun Div.messageRow(rows: List<Any>, index: Int, conversation: Conversation) {
+        when (val row = rows[index]) {
+            is Message -> {
+                val next = rows.getOrNull(index + 1) as? Message
+                val previous = rows.getOrNull(index - 1) as? Message
+                bubble(row, conversation, firstOfRun = !sameRun(previous, row), lastOfRun = !sameRun(row, next))
+            }
+            else -> div {
+                row(); justifyCenter(); pt(16.px); pb(8.px)
+                text(dayLabel(row as Long)) { size(12.px); weight(FontWeight.SemiBold); color(theme.palette.textMuted) }
+            }
+        }
+    }
+
     private fun sameRun(a: Message?, b: Message?): Boolean =
         a != null && b != null && a.outgoing == b.outgoing && a.from == b.from &&
             b.at - a.at < RUN_MILLIS && model.dates.day(a.at) == model.dates.day(b.at)
@@ -1242,3 +1261,10 @@ private const val EXCERPT_LEAD = 24
 
 /** About how many characters of a hit's text its line shows on a phone. */
 private const val EXCERPT_SHOWN = 36
+
+/**
+ * Up to this many rows (messages and day headers) a conversation is a plain column that sits at
+ * the bottom while it is shorter than the screen; longer ones are a list that builds only what
+ * is in view. Forty rows fill a phone several times, and a desktop window about twice.
+ */
+private const val SHORT_THREAD_ROWS = 40
