@@ -2,8 +2,11 @@ package dev.kpui.examples.apps.keyboard
 
 import dev.kpui.Entity
 import dev.kpui.SettingsStore
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /**
@@ -68,15 +71,25 @@ data class KeyboardField(
     val action: ActionKey = ActionKey.Enter,
     val capitals: Capitals = Capitals.Sentences,
     val learns: Boolean = true,
+    val suggests: Boolean = true,
 ) {
     /** Whether letters are composed into words (later: suggested and corrected). */
     val composes: Boolean get() = kind == FieldKind.Text || kind == FieldKind.Email || kind == FieldKind.Url
+
+    /** Whether words are suggested and corrected: in text, not in addresses or passwords. */
+    val corrects: Boolean get() = kind == FieldKind.Text && suggests
 }
 
 /** The state of the shift key. */
 enum class ShiftState { Off, Once, Locked }
 
 /** The alternates of a long-pressed key, with the one the finger is on. */
+/**
+ * A word offered above the keys. [corrects] marks the one a space puts in place of the typed
+ * word; [typed] the typed word itself, offered to keep it.
+ */
+data class Suggestion(val word: String, val corrects: Boolean = false, val typed: Boolean = false)
+
 data class Alternates(val pointer: Int, val key: Key, val choices: List<String>, val chosen: Int)
 
 /**
@@ -89,7 +102,11 @@ data class Alternates(val pointer: Int, val key: Key, val choices: List<String>,
  * Fingers are told apart by the host's pointer id, so the next key may go down before the last
  * is up.
  */
-class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory()) : Entity() {
+class KeyboardModel(
+    private val settings: SettingsStore = SettingsStore.inMemory(),
+    private val loadWords: (KeyboardLanguage) -> WordList? = { null },
+    private val background: CoroutineDispatcher = Dispatchers.Default,
+) : Entity() {
     /** Where text goes; set by the host for each field ([start]). */
     var target: TextTarget? = null
         private set
@@ -130,6 +147,24 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
     var composing: String = ""
         private set
 
+    /**
+     * The word lists by language: loaded with `loadWords` away from the UI thread the first time
+     * a language is typed in (they are large), or set by a test.
+     */
+    var wordLists: Map<KeyboardLanguage, WordList> by state(emptyMap())
+
+    private val loading = HashSet<KeyboardLanguage>()
+
+    /** The words offered for the one being typed, the best first; shown in the middle. */
+    var suggestions: List<Suggestion> by state(emptyList())
+        private set
+
+    private val learned = LearnedWords(settings)
+    private var neighbours = KeyNeighbours.of(KeyboardLanguage.German)
+
+    // The last correction a space made, which a backspace right after takes back.
+    private var lastCorrection: Pair<String, String>? = null
+
     // A finger on a key: where it came down, and what its key did since.
     private class Press(val key: Key, val downX: Float) {
         var job: Job? = null
@@ -149,6 +184,9 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
         this.field = field
         cancelAll()
         composing = ""
+        lastCorrection = null
+        suggestions = emptyList()
+        if (field.corrects && language !in wordLists) load(language)
         layer = when (field.kind) {
             FieldKind.Number -> Layer.Numbers
             FieldKind.Phone -> Layer.Phone
@@ -163,6 +201,7 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
         cancelAll()
         if (composing.isNotEmpty()) target?.finishComposing()
         composing = ""
+        suggestions = emptyList()
         target = null
     }
 
@@ -171,9 +210,13 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
      * being typed is kept where it is, and the shift follows the new place.
      */
     fun selectionMoved() {
+        // The caret the correction's own space moved keeps it; a caret moved elsewhere does not.
+        val corrected = lastCorrection
+        if (corrected != null && target?.textBefore(corrected.second.length + 1) != corrected.second + " ") lastCorrection = null
         if (composing.isNotEmpty()) {
             target?.finishComposing()
             composing = ""
+            suggest()
         }
         updateAutoShift()
     }
@@ -227,6 +270,7 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
             KeyKind.Language -> {
                 val all = KeyboardLanguage.entries
                 languageName = all[(all.indexOf(language) + 1) % all.size].name
+                suggest()
             }
             KeyKind.Space, KeyKind.Action -> Unit
         }
@@ -275,7 +319,16 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
         }
         when (press.key.kind) {
             KeyKind.Space -> if (press.typed.isEmpty()) {
-                endWord()
+                val corrected = suggestions.firstOrNull { it.corrects }?.word
+                val typed = composing
+                if (corrected != null && typed.isNotEmpty()) {
+                    composing = corrected
+                    target.compose(corrected)
+                    endWord()
+                    lastCorrection = typed to corrected
+                } else {
+                    endWord()
+                }
                 target.commit(" ")
                 updateAutoShift()
             }
@@ -320,6 +373,7 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
         if (field.composes && letter) {
             composing += text
             target.compose(composing)
+            suggest()
         } else {
             endWord()
             target.commit(text)
@@ -340,6 +394,7 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
             if (field.composes && replacement.all { it.isLetter() }) {
                 composing += replacement
                 target.compose(composing)
+                suggest()
             } else {
                 target.compose(composing)
                 endWord()
@@ -351,18 +406,96 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
         }
     }
 
-    /** Keeps the word being typed as it is. */
+    /** Keeps the word being typed as it is, and learns it where the field allows. */
     private fun endWord() {
         if (composing.isEmpty()) return
         target?.finishComposing()
+        learn(composing, 1)
         composing = ""
+        lastCorrection = null
+        suggest()
+    }
+
+    private fun learn(word: String, times: Int) {
+        if (!field.learns || !field.corrects) return
+        val list = wordLists[language]
+        if (list != null && list.frequency(word) >= 0) return
+        learned.record(word, times)
+    }
+
+    /** Puts [suggestion] in place of the word being typed, with a space after it. */
+    fun pick(suggestion: Suggestion) {
+        val target = target ?: return
+        if (suggestion.typed) learn(suggestion.word, 2)
+        composing = suggestion.word
+        target.compose(suggestion.word)
+        target.finishComposing()
+        composing = ""
+        lastCorrection = null
+        target.commit(" ")
+        suggest()
+        updateAutoShift()
+    }
+
+    /** Works out [suggestions] for the word being typed. */
+    private fun suggest() {
+        val typed = composing
+        val list = wordLists[language]
+        if (list == null && field.corrects) load(language)
+        if (!field.corrects || typed.isEmpty() || list == null) {
+            if (suggestions.isNotEmpty()) suggestions = emptyList()
+            return
+        }
+        if (neighbours !== NEIGHBOURS[language]) neighbours = NEIGHBOURS.getValue(language)
+        val known = list.frequency(typed) >= 0 || learned.knows(typed)
+        val offered = ArrayList<Suggestion>(3)
+        fun offer(word: String, corrects: Boolean = false, isTyped: Boolean = false) {
+            val shown = if (isTyped) word else casedLike(typed, word)
+            if (offered.size < 3 && offered.none { it.word == shown }) offered.add(Suggestion(shown, corrects, isTyped))
+        }
+        if (!known && typed.length >= 2) {
+            val corrections = list.corrections(typed, neighbours, 2)
+            val best = corrections.firstOrNull()
+            // The first is what a space does: the correction, or the typed word for a rare one.
+            if (best != null && best.frequency >= MIN_CORRECTION_FREQUENCY) offer(best.word, corrects = true)
+            offer(typed, isTyped = true)
+            corrections.forEach { offer(it.word) }
+        }
+        if (offered.isEmpty()) offer(typed, isTyped = true)
+        for (word in learned.completions(typed, 2)) offer(word)
+        for (word in list.completions(typed, 3)) offer(word)
+        suggestions = offered
+    }
+
+    private fun load(language: KeyboardLanguage) {
+        if (!loading.add(language)) return
+        launch {
+            val list = withContext(background) { loadWords(language) } ?: return@launch
+            wordLists = wordLists + (language to list)
+            suggest()
+        }
+    }
+
+    /** [word] in the case [typed] was written in: a capital first, or all capitals. */
+    private fun casedLike(typed: String, word: String): String = when {
+        typed.length > 1 && typed == typed.uppercase() && typed != typed.lowercase() -> word.uppercase()
+        typed.first().isUpperCase() -> word.replaceFirstChar { it.uppercaseChar() }
+        else -> word
     }
 
     private fun backspace() {
         val target = target ?: return
+        val undone = lastCorrection
+        lastCorrection = null
         if (composing.isNotEmpty()) {
             composing = composing.dropLastCodePoint()
             target.compose(composing)
+            suggest()
+        } else if (undone != null && target.textBefore(undone.second.length + 1) == undone.second + " ") {
+            // Right after a correction: the typed word comes back, and is kept from then on.
+            target.deleteBefore(undone.second.codePointCount() + 1)
+            target.commit(undone.first)
+            learn(undone.first, 2)
         } else {
             target.deleteBefore(1)
         }
@@ -375,6 +508,7 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
         if (composing.isNotEmpty()) {
             composing = ""
             target.compose("")
+            suggest()
             updateAutoShift()
             return
         }
@@ -420,6 +554,9 @@ class KeyboardModel(private val settings: SettingsStore = SettingsStore.inMemory
         const val SLIDE_STEP = 12f
         const val ALTERNATE_WIDTH = 36f
         const val TAP_POINTER = -100
+        // A correction rarer than this (LatinIME's 0 to 255) is offered, never made by a space.
+        const val MIN_CORRECTION_FREQUENCY = 40
+        val NEIGHBOURS = KeyboardLanguage.entries.associateWith { KeyNeighbours.of(it) }
     }
 }
 

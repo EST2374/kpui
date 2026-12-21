@@ -1850,6 +1850,23 @@ among what replaces Samsung's apps; this builds it.
   symbols, the action key, the previews; 0 to 2 ms from a key's press to the field. Not yet:
   suggestions and autocorrection (the word lists, the strip above the keys), the editor's row
   for code, the height setting's screen, emoji, and the S24 (after the sprint's merge).
+- **Suggestions and corrections** (2026-12-21, on the first version). `Suggestions.kt`:
+  `WordList` (the 50,000 most frequent words of AOSP LatinIME's German and English lists,
+  Apache 2.0, made into `examples/android/src/main/assets/keyboard/` by
+  `scripts/keyboard_words.py` without the words LatinIME marks offensive; completions by
+  prefix, corrections by first letter and length), `KeyNeighbours` (a weighted edit distance:
+  a neighbouring key 0.45, an umlaut without its dots 0.2, two letters swapped 0.6, a letter
+  more or less 0.8) and `LearnedWords` (words the list lacks, offered once typed twice, kept
+  in the keyboard's settings on the phone, never from a password field or one that sets
+  `IME_FLAG_NO_PERSONALIZED_LEARNING`). A strip above the keys offers three words, the best
+  in the middle; a space puts a correction in place of a mistyped word, and a backspace right
+  after takes it back and learns the typed word. Only in text fields that allow suggestions:
+  not in addresses, passwords, names or filters. The list loads away from the UI thread the
+  first time a field is typed in (480 ms on the emulator), and the keyboard's process then
+  holds 49 MB instead of 44. `KeyboardTest` has eight tests more, one of them on the real
+  German list (`mussen` → `müssen`, `nivht` → `nicht`). Checked on the emulator in kpui's
+  and Android's settings: `hsus` becomes `Haus`, as with Gboard. Not yet: the next word
+  after a space, a screen to forget learned words, the editor's words.
 
 ### W11 · Log viewer and database client
 

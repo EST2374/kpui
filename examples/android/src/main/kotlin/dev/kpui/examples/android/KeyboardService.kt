@@ -14,6 +14,8 @@ import dev.kpui.examples.apps.keyboard.ActionKey
 import dev.kpui.examples.apps.keyboard.Capitals
 import dev.kpui.examples.apps.keyboard.FieldKind
 import dev.kpui.examples.apps.keyboard.KeyboardField
+import dev.kpui.examples.apps.keyboard.KeyboardLanguage
+import dev.kpui.examples.apps.keyboard.WordList
 import dev.kpui.examples.apps.keyboard.KeyboardModel
 import dev.kpui.examples.apps.keyboard.KeyboardView
 import dev.kpui.examples.apps.keyboard.TextTarget
@@ -28,7 +30,16 @@ import dev.kpui.examples.apps.keyboard.TextTarget
  * to the field, without the key.
  */
 class KeyboardService : InputMethodService() {
-    private val model by lazy { KeyboardModel(Kpui.settings("keyboard")) }
+    private val model by lazy {
+        KeyboardModel(Kpui.settings("keyboard"), loadWords = { language ->
+            // Made by scripts/keyboard_words.py from AOSP LatinIME's lists (Apache 2.0).
+            val name = if (language == KeyboardLanguage.German) "de" else "en"
+            val started = SystemClock.uptimeMillis()
+            val list = assets.open("keyboard/$name.txt").use { WordList.parse(it.readBytes().decodeToString()) }
+            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$name words loaded in ${SystemClock.uptimeMillis() - started} ms")
+            list
+        })
+    }
     private var view: KpuiView? = null
 
     override fun onCreateInputView(): AndroidView {
@@ -111,7 +122,9 @@ class KeyboardService : InputMethodService() {
             else -> Capitals.None
         }
         val learns = kind != FieldKind.Password && options and IME_FLAG_NO_PERSONALIZED_LEARNING == 0
-        return KeyboardField(kind, action, capitals, learns)
+        val suggests = type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0 &&
+            variation != InputType.TYPE_TEXT_VARIATION_FILTER && variation != InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+        return KeyboardField(kind, action, capitals, learns, suggests)
     }
 
     /** The focused field, through the connection the system gives the keyboard for it. */

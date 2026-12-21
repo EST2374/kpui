@@ -28,6 +28,7 @@ class KeyboardView(
             pb((6f + SystemAppearance.safeArea.bottom).px)
             bg(palette.window)
             inputMethodArea()
+            if (model.field.corrects) suggestionStrip(palette)
             for (row in model.rows) div {
                 row(); gap(GAP.px)
                 for (key in row) key(key, palette)
@@ -85,6 +86,33 @@ class KeyboardView(
         }
         // The mouse on the desktop, and screen readers, press a key whole.
         onClick { model.tap(key, 0L) }
+    }
+
+    /**
+     * The words offered for the one being typed, the best in the middle, as phone keyboards
+     * place it. Always there in a text field, so that the keys do not jump as it fills.
+     */
+    private fun ParentElement.suggestionStrip(palette: Palette) = div {
+        id("suggestions"); row(); h(STRIP.px); itemsCenter()
+        val shown = model.suggestions
+        val corrected = shown.any { it.corrects }
+        for (slot in SLOTS) {
+            if (slot != SLOTS.first()) div { w(1.px); h(20.px); bg(palette.border) }
+            val suggestion = shown.getOrNull(slot)
+            div {
+                flex1(); hFull(); col(); center()
+                if (suggestion != null) {
+                    id("suggestion-$slot")
+                    val word = if (suggestion.typed && corrected) "\u201C${suggestion.word}\u201D" else suggestion.word
+                    text(word) {
+                        size(17.px)
+                        if (suggestion.corrects) semibold() else textColor(if (suggestion.typed) palette.textMuted else palette.text)
+                    }
+                    label(suggestion.word); role(Role.Button)
+                    onClick { model.pick(suggestion) }
+                }
+            }
+        }
     }
 
     /** The icon of [key], with whether it is drawn as a line, or `null` for a key with a label. */
@@ -166,6 +194,9 @@ class KeyboardView(
         const val PREVIEW = 56f
         const val GAP = 6f
         const val ALTERNATE = 36f
+        const val STRIP = 40f
+        // Which suggestion each slot shows, left to right: the best in the middle.
+        val SLOTS = intArrayOf(1, 0, 2)
         const val BACKSPACE = "M9 5H21V19H9L2 12Z M12 9L18 15 M18 9L12 15"
         const val SHIFT = "M12 3L3 12H8V20H16V12H21Z"
         const val CAPS_LOCK = "M12 2L3 11H8V16H16V11H21Z M8 18.5H16V21H8Z"
