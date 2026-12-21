@@ -125,7 +125,9 @@ class WebGlRenderer(
                     val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
                     draw(imageProgram, pictures, texture, c)
                 }
-                GpuFrame.DRAW_TRIANGLES -> draw(triangleProgram, triangles, null, c, vertices = 3)
+                // Without a depth buffer here, triangles with depths are drawn in their order,
+                // which a 3D scene sorts back to front.
+                GpuFrame.DRAW_TRIANGLES, GpuFrame.DRAW_DEPTH_TRIANGLES -> draw(triangleProgram, triangles, null, c, vertices = 3)
                 GpuFrame.BEGIN_LAYER -> {
                     val made = layer(targets.size - 1, frame.width, frame.height)
                     targets.add(made.framebuffer)

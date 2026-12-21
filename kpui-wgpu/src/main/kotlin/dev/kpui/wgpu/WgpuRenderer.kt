@@ -13,7 +13,8 @@ import kotlin.math.max
  * Draws [GpuFrame]s with WebGPU: one pipeline per kind of instance, the atlas pages and the
  * images as textures, and a texture per open layer. Instances go to the GPU as they are, in
  * storage buffers, and each draw command of the frame becomes one draw call of six vertices per
- * instance.
+ * instance. Triangles with depths get a pass of their own with a depth buffer, cleared for each
+ * such command, onto the same target.
  *
  * [format] is the format of the textures it draws into (RGBA8 for offscreen targets). [images]
  * has the pixels of the frames' images; the [dev.kpui.gpu.SceneBatcher] must use the same.
@@ -42,6 +43,7 @@ class WgpuRenderer(
     private val colorGlyphPipeline: MemorySegment
     private val imagePipeline: MemorySegment
     private val trianglePipeline: MemorySegment
+    private val depthTrianglePipeline: MemorySegment
     private val layerPipeline: MemorySegment
 
     private val viewport = buffer(16, Enums.BufferUsage_Uniform or Enums.BufferUsage_CopyDst)
@@ -80,6 +82,12 @@ class WgpuRenderer(
     private val pageTextures = ArrayList<Texture>()
     private val imageTextures = ArrayList<Texture?>()
     private val layerTextures = ArrayList<Texture>()
+
+    // The depth buffer of triangles with depths, as large as the last frame that had them.
+    private var depthTexture: MemorySegment = MemorySegment.NULL
+    private var depthView: MemorySegment = MemorySegment.NULL
+    private var depthWidth = 0
+    private var depthHeight = 0
 
     private class Texture(
         val texture: MemorySegment,
@@ -125,6 +133,8 @@ class WgpuRenderer(
             colorGlyphPipeline = pipeline(scope, texturedLayout, Shaders.GLYPH_VERTEX, Shaders.COLOR_GLYPH_FRAGMENT)
             imagePipeline = pipeline(scope, texturedLayout, Shaders.IMAGE_VERTEX, Shaders.IMAGE_FRAGMENT)
             trianglePipeline = pipeline(scope, plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.TRIANGLE_FRAGMENT)
+            depthTrianglePipeline =
+                pipeline(scope, plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.DEPTH_TRIANGLE_FRAGMENT, depth = true)
             layerPipeline = pipeline(scope, texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
         }
         context.checkErrors()
@@ -181,6 +191,15 @@ class WgpuRenderer(
                     }
                     GpuFrame.DRAW_TRIANGLES ->
                         draw(pass, trianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
+                    GpuFrame.DRAW_DEPTH_TRIANGLES -> {
+                        // A pass of their own onto the same target, with the depth buffer cleared.
+                        val view = targets[targets.size - 1]
+                        endPass(pass)
+                        pass = beginPass(scope, encoder, view, null, depthView(frame.width, frame.height))
+                        draw(pass, depthTrianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
+                        endPass(pass)
+                        pass = beginPass(scope, encoder, view, null)
+                    }
                     GpuFrame.BEGIN_LAYER -> {
                         endPass(pass)
                         val texture = layerTexture(targets.size - 1, frame.width, frame.height)
@@ -224,6 +243,7 @@ class WgpuRenderer(
         encoder: MemorySegment,
         view: MemorySegment,
         clear: FloatArray?,
+        depth: MemorySegment? = null,
     ): MemorySegment {
         val attachment = Structs.RenderPassColorAttachment.allocate(scope)
         val w = Structs.RenderPassColorAttachment.write(attachment).ptr("view", view)
@@ -237,6 +257,14 @@ class WgpuRenderer(
         val descriptor = Structs.RenderPassDescriptor.allocate(scope)
         Structs.RenderPassDescriptor.write(descriptor)
             .long("colorAttachmentCount", 1).ptr("colorAttachments", attachment)
+        if (depth != null) {
+            // Cleared to the furthest; no stencil in the format, so its operations stay unset.
+            val depthAttachment = Structs.RenderPassDepthStencilAttachment.allocate(scope)
+            Structs.RenderPassDepthStencilAttachment.write(depthAttachment).ptr("view", depth)
+                .int("depthLoadOp", Enums.LoadOp_Clear).int("depthStoreOp", Enums.StoreOp_Discard)
+                .float("depthClearValue", 1f)
+            Structs.RenderPassDescriptor.write(descriptor).ptr("depthStencilAttachment", depthAttachment)
+        }
         return lib.commandEncoderBeginRenderPass.invoke(encoder, descriptor) as MemorySegment
     }
 
@@ -323,6 +351,28 @@ class WgpuRenderer(
         Enums.TextureUsage_TextureBinding or Enums.TextureUsage_CopyDst,
     )
 
+    /** The view of the depth buffer, made again when the frame's size changes. */
+    private fun depthView(width: Int, height: Int): MemorySegment {
+        if (depthView != MemorySegment.NULL && depthWidth == width && depthHeight == height) return depthView
+        releaseDepth()
+        val (texture, view) = createTexture(
+            context, width, height, Enums.TextureFormat_Depth32Float, Enums.TextureUsage_RenderAttachment,
+        )
+        depthTexture = texture
+        depthView = view
+        depthWidth = width
+        depthHeight = height
+        return view
+    }
+
+    private fun releaseDepth() {
+        if (depthView == MemorySegment.NULL) return
+        lib.textureViewRelease.invoke(depthView)
+        lib.textureRelease.invoke(depthTexture)
+        depthView = MemorySegment.NULL
+        depthTexture = MemorySegment.NULL
+    }
+
     private fun layerTexture(depth: Int, width: Int, height: Int): Texture {
         val existing = layerTextures.getOrNull(depth)
         if (existing != null && existing.width == width && existing.height == height) return existing
@@ -383,7 +433,13 @@ class WgpuRenderer(
         return lib.deviceCreatePipelineLayout.invoke(device, descriptor) as MemorySegment
     }
 
-    private fun pipeline(scope: Arena, layout: MemorySegment, vertex: String, fragment: String): MemorySegment {
+    private fun pipeline(
+        scope: Arena,
+        layout: MemorySegment,
+        vertex: String,
+        fragment: String,
+        depth: Boolean = false,
+    ): MemorySegment {
         val blend = Structs.BlendState.allocate(scope)
         Structs.BlendState.write(blend)
             .int("color.operation", Enums.BlendOperation_Add).int("color.srcFactor", Enums.BlendFactor_One)
@@ -403,6 +459,18 @@ class WgpuRenderer(
             .int("primitive.frontFace", Enums.FrontFace_CCW).int("primitive.cullMode", Enums.CullMode_None)
             .int("multisample.count", 1).int("multisample.mask", -1)
             .ptr("fragment", fragmentState)
+        if (depth) {
+            // The nearest wins, the later of two as near; stencil is left alone.
+            val state = Structs.DepthStencilState.allocate(scope)
+            val w = Structs.DepthStencilState.write(state).int("format", Enums.TextureFormat_Depth32Float)
+                .int("depthWriteEnabled", Enums.OptionalBool_True).int("depthCompare", Enums.CompareFunction_LessEqual)
+                .int("stencilReadMask", -1).int("stencilWriteMask", -1)
+            for (face in listOf("stencilFront", "stencilBack")) {
+                w.int("$face.compare", Enums.CompareFunction_Always).int("$face.failOp", Enums.StencilOperation_Keep)
+                    .int("$face.depthFailOp", Enums.StencilOperation_Keep).int("$face.passOp", Enums.StencilOperation_Keep)
+            }
+            Structs.RenderPipelineDescriptor.write(descriptor).ptr("depthStencil", state)
+        }
         return lib.deviceCreateRenderPipeline.invoke(device, descriptor) as MemorySegment
     }
 
@@ -432,6 +500,7 @@ class WgpuRenderer(
         for (texture in pageTextures) release(texture)
         for (texture in layerTextures) release(texture)
         for (texture in imageTextures) texture?.let { release(it) }
+        releaseDepth()
         for (instances in listOf(quads, shadows, glyphs, pictures, triangles, layerOpacities)) {
             if (instances.buffer != MemorySegment.NULL) {
                 lib.bindGroupRelease.invoke(instances.group)
@@ -440,7 +509,8 @@ class WgpuRenderer(
         }
         lib.bufferRelease.invoke(viewport)
         val pipelines = listOf(
-            quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, imagePipeline, trianglePipeline, layerPipeline,
+            quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, imagePipeline, trianglePipeline,
+            depthTrianglePipeline, layerPipeline,
         )
         for (pipeline in pipelines) {
             lib.renderPipelineRelease.invoke(pipeline)
