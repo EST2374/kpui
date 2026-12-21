@@ -12,6 +12,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `HeadlessWindow.haptics` records them. A long press that is taken and a pager's snap to
   another page are felt by themselves. `View.performHaptic(Haptic)` plays one from code with no
   event at hand. The launcher example feels a drop that lands and a page it turns.
+- `kpui-web`: the WebGL 2 renderer draws triangles with depths (3D in a canvas, K16) with a
+  depth buffer too, so meshes that cut through each other meet where they cross without
+  WebGPU as well; they go into a texture with a depth buffer of its own and onto the frame.
 - The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
   furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
   or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay

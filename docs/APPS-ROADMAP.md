@@ -258,12 +258,13 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     outline the sun sees.
   - *Later, the GPU only.* A depth buffer for the 3D part (drawn into its own texture and laid
     into the frame) for large or intersecting meshes; the other renderers keep the sort.
-    *Done* for WebGPU (on the JVM, natively and in the browser) and the CPU reference: the
-    triangles of `scene3d` carry depths, and each such operation is drawn in a pass of its
-    own with a depth buffer onto the target itself, so no texture is laid in. Layers are bands
-    of depth and keep their order. WebGL 2, Skia and Android keep the sort. The scene still
-    sorts, for them; leaving the sort out where the renderer has depths would be the next
-    saving for very large meshes.
+    *Done* for WebGPU (on the JVM, natively and in the browser), WebGL 2 and the CPU
+    reference: the triangles of `scene3d` carry depths, and each such operation is drawn in a
+    pass of its own with a depth buffer onto the target itself, so no texture is laid in.
+    WebGL 2 has no depth buffer on its canvas, so there each operation is drawn into a texture
+    with one and laid onto the target. Layers are bands of depth and keep their order. Skia
+    and Android keep the sort. The scene still sorts, for them; leaving the sort out where the
+    renderer has depths would be the next saving for very large meshes.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
