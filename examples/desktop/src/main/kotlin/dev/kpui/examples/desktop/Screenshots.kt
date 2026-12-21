@@ -1342,6 +1342,8 @@ private fun appShots(shot: Shot) {
             }
 
             override fun open(link: String) = true
+
+            override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
         }
         val user = object : dev.kpui.examples.apps.PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
