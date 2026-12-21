@@ -373,12 +373,14 @@ void main() {
 
     // -----------------------------------------------------------------------------------------
     // Triangles: 8 vec4s. Corners 0 and 1, corner 2, a colour per corner, clip, clip radii, the
-    // depths of the corners, which WebGL does not use: it draws triangles with depths in their
-    // order, as Skia does. Not anti-aliased: the rasteriser covers the pixels whose centres are
-    // inside. Drawn with three vertices an instance, not six with three that cover nothing.
+    // depths of the corners. Not anti-aliased: the rasteriser covers the pixels whose centres
+    // are inside. Drawn with three vertices an instance, not six with three that cover nothing.
+    // With depths (DRAW_DEPTH_TRIANGLES) a corner's depth, from 0 to 1, goes to WebGL's -1 to 1,
+    // a hair inside so that the nearest corner is not clipped, and a pixel outside the clip
+    // writes no depth.
     // -----------------------------------------------------------------------------------------
 
-    const val TRIANGLE_VERTEX = VERTEX + """
+    private const val TRIANGLE_MAIN = """
 out vec4 v_color;
 
 void main() {
@@ -393,11 +395,17 @@ void main() {
     }
     vec4 c = at(base + 2 + k);
     gl_Position = clip_space(p);
+    if (DEPTH) gl_Position.z = (at(base + 7)[k] * 2.0 - 1.0) * 0.9999;
     v_instance = i;
     // Premultiplied before it is blended across the triangle, as CpuRenderer does it.
     v_color = vec4(c.rgb * c.a, c.a);
 }
 """
+
+    const val TRIANGLE_VERTEX = VERTEX + "const bool DEPTH = false;\n" + TRIANGLE_MAIN
+
+    /** [TRIANGLE_VERTEX] that places each corner at its depth, for [DEPTH_TRIANGLE_FRAGMENT]. */
+    const val DEPTH_TRIANGLE_VERTEX = VERTEX + "const bool DEPTH = true;\n" + TRIANGLE_MAIN
 
     const val TRIANGLE_FRAGMENT = FRAGMENT + """
 in vec4 v_color;
@@ -405,6 +413,17 @@ in vec4 v_color;
 void main() {
     int base = v_instance * 8;
     float clip = clip_coverage(pixel(), at(base + 5), at(base + 6));
+    frag_color = v_color * clip;
+}
+"""
+
+    const val DEPTH_TRIANGLE_FRAGMENT = FRAGMENT + """
+in vec4 v_color;
+
+void main() {
+    int base = v_instance * 8;
+    float clip = clip_coverage(pixel(), at(base + 5), at(base + 6));
+    if (clip <= 0.0) discard;
     frag_color = v_color * clip;
 }
 """

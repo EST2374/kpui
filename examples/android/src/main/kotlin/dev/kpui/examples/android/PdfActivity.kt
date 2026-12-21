@@ -24,8 +24,10 @@ import dev.kpui.android.ActivityResultRequest
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.pdf.PdfBytes
 import dev.kpui.examples.apps.pdf.PdfDocument
 import dev.kpui.examples.apps.pdf.PdfLink
+import dev.kpui.examples.apps.pdf.PdfLinkReader
 import dev.kpui.examples.apps.pdf.PdfMatch
 import dev.kpui.examples.apps.pdf.PdfModel
 import dev.kpui.examples.apps.pdf.PdfOpening
@@ -36,8 +38,14 @@ import dev.kpui.examples.apps.pdf.PdfView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.util.zip.DataFormatException
+import java.util.zip.Inflater
 import kotlin.concurrent.thread
 import kotlin.math.ceil
 import kotlin.math.max
@@ -103,6 +111,13 @@ private class AndroidPdfSource(private val context: Context, private val uri: Ur
         } catch (e: SecurityException) {
             null
         } ?: return@withContext PdfOpening.Failed("It could not be read.")
+        // A second descriptor of the file for reading its links (PdfLinkReader), since
+        // PdfRenderer leaves most of them out; the renderer owns and closes the first.
+        val linkFile = try {
+            descriptor.dup()
+        } catch (e: IOException) {
+            null
+        }
         try {
             val renderer = if (password != null && Build.VERSION.SDK_INT >= 35) {
                 PdfRenderer(descriptor, LoadParams.Builder().setPassword(password).build())
@@ -110,17 +125,20 @@ private class AndroidPdfSource(private val context: Context, private val uri: Ur
                 PdfRenderer(descriptor)
             }
             val (name, size) = nameAndSize()
-            PdfOpening.Opened(AndroidPdfDocument("$name:$size", name, renderer))
+            PdfOpening.Opened(AndroidPdfDocument("$name:$size", name, renderer, linkFile))
         } catch (e: SecurityException) {
             // What PdfRenderer says to a locked document, and to a wrong password.
             closeQuietly(descriptor)
+            linkFile?.let(::closeQuietly)
             if (Build.VERSION.SDK_INT >= 35) PdfOpening.Locked
             else PdfOpening.Failed("It is locked with a password, which Android takes only from version 15 on.")
         } catch (e: IOException) {
             closeQuietly(descriptor)
+            linkFile?.let(::closeQuietly)
             PdfOpening.Failed("It is not a PDF, or it is damaged.")
         } catch (e: RuntimeException) {
             closeQuietly(descriptor)
+            linkFile?.let(::closeQuietly)
             PdfOpening.Failed("It is not a PDF, or it is damaged.")
         }
     }
@@ -177,14 +195,24 @@ private class AndroidPdfSource(private val context: Context, private val uri: Ur
  * An open `PdfRenderer` as the reader's document. The renderer holds one page open at a time
  * and is not made for several threads, so every use of it goes through [lock]: a page being
  * drawn, a search reading the next page, and the close.
+ *
+ * The links to pages are read from [linkFile] by [PdfLinkReader]: `PdfRenderer.getGotoLinks`
+ * gives only GoTo actions to an `/XYZ` view, not the `/Dest` LibreOffice writes nor a
+ * destination that fits the page. Where the reader cannot read the file (encrypted, damaged),
+ * the renderer's own links are taken.
  */
 private class AndroidPdfDocument(
     override val id: String,
     override val name: String,
     private val renderer: PdfRenderer,
+    private val linkFile: ParcelFileDescriptor?,
 ) : PdfDocument {
     private val lock = Any()
-    private var closed = false
+    @Volatile private var closed = false
+
+    // Its own lock: reading links need not wait for a page being drawn.
+    private val linkLock = Any()
+    private val linkReader = linkFile?.let { PdfLinkReader(DescriptorBytes(it), ::inflate) }
 
     // Read once, while opening (off the UI thread): the reader lays every page out by its shape.
     override val pages: List<PdfPage> = List(renderer.pageCount) { index ->
@@ -223,10 +251,20 @@ private class AndroidPdfDocument(
         found
     }
 
-    // PdfRenderer gives a page's links from Android 15 on; below, a page has none.
+    // The links to pages come from the file (PdfLinkReader), unless it cannot be read or
+    // counts other pages than the renderer. Addresses come from PdfRenderer from Android 15 on,
+    // which also finds those written out in the text; below, from the file too.
     override suspend fun links(page: Int): List<PdfLink> = withContext(Dispatchers.IO) {
         val found = ArrayList<PdfLink>()
-        if (Build.VERSION.SDK_INT < 35) return@withContext found
+        val read = synchronized(linkLock) {
+            if (closed) return@withContext found
+            linkReader?.takeIf { it.pageCount == pages.size }?.links(page)
+        }
+        read?.filterIsInstance<PdfLink.ToPage>()?.filterTo(found) { it.page in pages.indices }
+        if (Build.VERSION.SDK_INT < 35) {
+            read?.filterIsInstance<PdfLink.ToAddress>()?.let(found::addAll)
+            return@withContext found
+        }
         synchronized(lock) {
             if (closed) return@withContext found
             val opened = renderer.openPage(page)
@@ -234,9 +272,11 @@ private class AndroidPdfDocument(
                 for (link in opened.linkContents) {
                     found.add(PdfLink.ToAddress(link.bounds.map { Rect(it.left, it.top, it.width(), it.height()) }, link.uri.toString()))
                 }
-                for (link in opened.gotoLinks) {
-                    val target = link.destination.pageNumber
-                    if (target in pages.indices) found.add(PdfLink.ToPage(link.bounds.map { Rect(it.left, it.top, it.width(), it.height()) }, target))
+                if (read == null) {
+                    for (link in opened.gotoLinks) {
+                        val target = link.destination.pageNumber
+                        if (target in pages.indices) found.add(PdfLink.ToPage(link.bounds.map { Rect(it.left, it.top, it.width(), it.height()) }, target))
+                    }
                 }
             } finally {
                 opened.close()
@@ -252,6 +292,13 @@ private class AndroidPdfDocument(
                 if (!closed) {
                     closed = true
                     renderer.close()
+                }
+            }
+            synchronized(linkLock) {
+                try {
+                    linkFile?.close()
+                } catch (e: IOException) {
+                    // Closed already.
                 }
             }
         }
@@ -295,5 +342,45 @@ private class AndroidPdfDocument(
     private companion object {
         /** The most pixels of a picture: a page at a tablet's screen fits; a tile is far less. */
         const val MAX_PIXELS = 8_000_000f
+    }
+}
+
+/** A file behind a descriptor, read at a place without moving anyone's position in it. */
+private class DescriptorBytes(descriptor: ParcelFileDescriptor) : PdfBytes {
+    private val channel: FileChannel = FileInputStream(descriptor.fileDescriptor).channel
+    override val size: Long = try {
+        channel.size()
+    } catch (e: IOException) {
+        0L
+    }
+
+    override fun read(at: Long, length: Int): ByteArray {
+        val buffer = ByteBuffer.allocate(length.coerceAtMost((size - at).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()))
+        while (buffer.hasRemaining()) {
+            val n = channel.read(buffer, at + buffer.position())
+            if (n <= 0) break
+        }
+        return buffer.array().copyOf(buffer.position())
+    }
+}
+
+/** zlib's inflate, for the streams of a PDF; what a damaged stream held up to its damage. */
+private fun inflate(data: ByteArray): ByteArray? {
+    val inflater = Inflater()
+    return try {
+        inflater.setInput(data)
+        val out = ByteArrayOutputStream(data.size * 4)
+        val buffer = ByteArray(16 * 1024)
+        while (!inflater.finished()) {
+            val n = inflater.inflate(buffer)
+            if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) break
+            out.write(buffer, 0, n)
+            if (out.size() > 64 * 1024 * 1024) return null
+        }
+        out.toByteArray()
+    } catch (e: DataFormatException) {
+        null
+    } finally {
+        inflater.end()
     }
 }

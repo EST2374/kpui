@@ -461,6 +461,8 @@ open class Div : Element(), Styled, ParentElement {
     internal var longPressHandler: ((MouseEvent) -> Unit)? = null
     internal var doubleTapHandler: ((MouseEvent) -> Unit)? = null
     internal var pinchHandler: ((PinchEvent) -> Unit)? = null
+    internal var touchHandler: ((TouchEvent) -> Unit)? = null
+    internal var isInputMethodArea = false
     internal var showsPopoverOnHover = false
     internal var excludesSystemGestures = false
 
@@ -577,9 +579,11 @@ open class Div : Element(), Styled, ParentElement {
             "onFocus" to focusHandler, "onBack" to backHandler, "onBackProgress" to backProgressHandler,
             "onContextMenu" to contextMenuHandler,
             "onLongPress" to longPressHandler, "onDoubleTap" to doubleTapHandler, "onPinch" to pinchHandler,
+            "onTouch" to touchHandler,
         )
         for ((name, handler) in handlers) if (handler != null) into.add(name)
         if (excludesSystemGestures) into.add("systemGestureExclusion")
+        if (isInputMethodArea) into.add("inputMethodArea")
     }
 
     private fun describeRefinement(name: String, block: (StyleScope.() -> Unit)?, into: MutableList<String>) {
@@ -743,6 +747,32 @@ open class Div : Element(), Styled, ParentElement {
      * element takes changes nothing, and the first finger goes on as it was.
      */
     fun onPinch(handler: (PinchEvent) -> Unit): Div = apply { pinchHandler = handler }
+
+    /**
+     * Takes the fingers that come down on the element one by one, as they are: down, every
+     * move and up of each ([TouchEvent]), several at once, at the moment the host reports
+     * them, with no gesture made of them. For a soft keyboard's keys (roadmap K15), where the
+     * next key goes down before the last is up and a key acts in the frame its touch came in,
+     * or a drawing pad.
+     *
+     * A finger the handler takes on [TouchPhase.Down] stays its own until it lifts, wherever it
+     * moves, and no other element sees it: no click, no hover or active style, no scroll, long
+     * press or pinch; [Window.touchDown] and its kin go to the window's gestures only for
+     * fingers no such element took. A handler that calls [InputEvent.propagate] on
+     * [TouchPhase.Down] passes the finger on to the next element out with [onTouch], and from
+     * the outermost to the window's gestures, as if it had no handler. The mouse does not reach
+     * it: add [onMouseDown] for the desktop, and [onClick] for screen readers, which click.
+     */
+    fun onTouch(handler: (TouchEvent) -> Unit): Div = apply { touchHandler = handler }
+
+    /**
+     * Marks the part of an input method's view that covers the app below it (roadmap K15): the
+     * keys, not the room above them where a key's preview pops up. The host tells the system
+     * the top of this part as the keyboard's height, so that the app is not pushed up by a
+     * preview, and lets touches outside it through to the app (Android's `KpuiView.computeInsets`). Several marked elements cover their bounds together. Outside an input
+     * method it changes nothing. See [Window.inputMethodArea].
+     */
+    fun inputMethodArea(): Div = apply { isInputMethodArea = true }
     fun onKeyDown(handler: (KeyEvent) -> Unit): Div = apply { keyDownHandler = handler }
     fun onKeyUp(handler: (KeyEvent) -> Unit): Div = apply { keyUpHandler = handler }
 
@@ -987,6 +1017,7 @@ open class Div : Element(), Styled, ParentElement {
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
+            touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
             style.cursor != null ||

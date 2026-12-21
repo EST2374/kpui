@@ -52,6 +52,9 @@ open class Entity {
     @Volatile private var windows: List<Window> = emptyList()
     private var windowUses = IntArray(0)
 
+    /** The windows whose last frame shows this entity. */
+    internal val shownIn: List<Window> get() = windows
+
     /** The view cache that recorded a read of this entity last; spares a search for duplicates. */
     internal var trackedBy: Any? = null
 
@@ -316,6 +319,15 @@ fun <T> globalState(initial: T): StateProperty<T> = StateProperty(null, initial)
  * only when, a value differs. [Kpui.staleReadCheck] finds views that read something else.
  */
 abstract class View : Entity() {
+    /**
+     * Plays the device's touch feedback for [kind] in the windows that show this view
+     * ([Window.performHaptic]), from code that has no event at hand, such as a model's change
+     * that a view turns into a page or a drop.
+     */
+    fun performHaptic(kind: Haptic) {
+        for (window in shownIn) window.performHaptic(kind)
+    }
+
     /**
      * Set to `false` for a view that draws data the framework cannot watch: plain fields of
      * other objects, a clock, a global. Such a view renders in every frame its window draws,

@@ -152,7 +152,7 @@ Items that already exist:
   focus (`keepFocus()`) finds the last word in the value.
 - **I5 · Touch text selection:** copying a part of a message or a number (S3 starts with "Copy"
   in the menu instead).
-- **K4 · Haptics** (launcher): the dial pad, a long press, answering a call.
+- **K4 · Haptics** (launcher; done 2026-12-21, see [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)): the dial pad, a long press, answering a call.
 - **K5 · Picking and sharing files** (messenger): sharing photos (G5), attaching them (S4), and
   receiving `ACTION_SEND` from other apps.
 - **K6 · System notifications** (messenger, done on Android, see ROADMAP.md): new messages
@@ -214,7 +214,8 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   and that the proximity wake lock (`PROXIMITY_SCREEN_OFF_WAKE_LOCK`) turns off and on, must
   keep drawing and keep its input right. The item is to check this, fix what breaks in
   `KpuiView`, and say in its KDoc what an app sets.
-- **K15 · A view in an input method's window** (for W10, added 2026-12-12). A keyboard is an
+- **K15 · A view in an input method's window** (for W10, added 2026-12-12; done 2026-12-21, see
+  [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)). A keyboard is an
   `InputMethodService`, not an activity: its view comes from `onCreateInputView`, lives in the
   system's input method window at the bottom of whatever app has focus, and stays alive across
   apps for hours. `KpuiView` must work there: never take focus or ask for a keyboard itself
@@ -258,12 +259,13 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     outline the sun sees.
   - *Later, the GPU only.* A depth buffer for the 3D part (drawn into its own texture and laid
     into the frame) for large or intersecting meshes; the other renderers keep the sort.
-    *Done* for WebGPU (on the JVM, natively and in the browser) and the CPU reference: the
-    triangles of `scene3d` carry depths, and each such operation is drawn in a pass of its
-    own with a depth buffer onto the target itself, so no texture is laid in. Layers are bands
-    of depth and keep their order. WebGL 2, Skia and Android keep the sort. The scene still
-    sorts, for them; leaving the sort out where the renderer has depths would be the next
-    saving for very large meshes.
+    *Done* for WebGPU (on the JVM, natively and in the browser), WebGL 2 and the CPU
+    reference: the triangles of `scene3d` carry depths, and each such operation is drawn in a
+    pass of its own with a depth buffer onto the target itself, so no texture is laid in.
+    WebGL 2 has no depth buffer on its canvas, so there each operation is drawn into a texture
+    with one and laid onto the target. Layers are bands of depth and keep their order. Skia
+    and Android keep the sort. The scene still sorts, for them; leaving the sort out where the
+    renderer has depths would be the next saving for very large meshes.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
@@ -694,6 +696,13 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   the system's can read or send them. Switching the default turns RCS off on the S24, and the
   people writing to this phone get SMS instead. The roadmap says so plainly. S8 shows those
   chats as far as the system app's notifications allow, while that app stays the default.
+- Archived (2026-12-21): "Archive" in a conversation's menu takes it out of the list into the
+  "Archived" folder of the list's menu, where it opens as from the list and "Unarchive" gives
+  it back; as in Google's Messages, a new message in it brings it back by itself.
+  The mark is the app's own, kept in its settings with the time of the conversation's latest
+  message (`MessageStore.archived`); the phone's messages are not changed. On Android the
+  `messages` preferences hold it as "thread:millis". `MessagesArchiveTest`; screenshot
+  `messages-archived-dark`. Not tried on the S24 yet.
 - Tests: made-up conversations, sorting by the last message, a thread with SMS and MMS.
 - On the phone: the conversation list matches Samsung's Messages, conversation by
   conversation.
@@ -704,6 +713,11 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   time, the latest 500. MMS pictures are decoded only when their row is shown, at most 720
   pixels a side, 40 kept. `Dates` moved to the apps' common code for this, and phone numbers
   of the phone's own country are now shown in national form, as the system's apps show them.
+- A short conversation (2026-12-21) sits at the bottom, right above the composer or the bar
+  that says why there is none, as in Google's Messages, not under the header; a long one still
+  starts at its end. Up to 40 rows a conversation is a plain column at the bottom of its
+  space, longer ones the list that builds only what is in view (FEEDBACK.md, apps 160).
+  `MessagesShortThreadTest`; screenshot `messages-short-dark`.
 - Checked on the S24 against Google Messages, which is the default SMS app there, not Samsung's:
   - The conversations, their order, names and numbers are the same.
   - A conversation whose last messages were RCS chats has a later date in the threads table
@@ -716,6 +730,16 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
     screenshot, not by the phone.
 - Left for later, as Google's app has them: search, archived and spam folders, a link preview,
   copying a code from a message, and a thread anchored to the bottom when it is short.
+- Copying a code (2026-12-21): a received message with a one-time code ("Your verification
+  code is 481 516", "G-482913", "Ihre mTAN … lautet 58371294") has a "Copy code" chip under
+  it; a tap puts the digits on the clipboard, without the spaces or dashes that group them,
+  and the chip says "Copied" for a moment. `oneTimeCode` (`messages/OneTimeCode.kt`) takes 4
+  to 8 digits, in one piece or in groups of one length, nearest to a word that names a code
+  (code, PIN, TAN, OTP, password, verification and their German forms), and leaves out phone
+  numbers, dates, times, amounts, years the word does not name directly and numbers inside
+  words or references. `MessagesCodeTest` has 23 real-looking messages with codes, in German
+  and English, and 19 numbers that are none; screenshot `messages-code`. Not checked on the
+  S24 yet (no code arrived there during the work).
 
 ### S2 · Becoming the default SMS app
 
@@ -1120,7 +1144,7 @@ the RCS messages it saw in notifications.
   the app's first tab, `AndroidLine` in the Android example. The number is formatted by the
   system's as-you-type formatter (`PhoneNumberFormattingTextWatcher`). Without `CALL_PHONE`
   and for emergency numbers the system's dialer opens with the number. The haptics use
-  `View.performHapticFeedback` until K4. Checked on the S24: formatting in Austria (`0650 42`),
+  `Window.performHaptic(Haptic.KeyPress)` since K4 (2026-12-21). Checked on the S24: formatting in Austria (`0650 42`),
   holding `0` and the backspace, the suggestions, the permission dialog, and opening Samsung's
   dialer after a refusal. No real call was placed; the role's `placeCall` path waits for T3.
 
@@ -1372,9 +1396,10 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   keyboard, Escape or back to end; on Android the bars hide and the screen stays on. The
   cards show text without its marks. Six cases more in `NotesTest`, four screenshots. Checked
   on the S24 (release build) with a real study note: formatting, tables, the slides, swipe and
-  back. Left: the title field of the editor shows the end of a long title instead of its
-  start; inline marks are drawn word by word (FEEDBACK.md, apps 84); inserting at the caret
-  (apps 51).
+  back. Left: inline marks are drawn word by word (FEEDBACK.md, apps 84); inserting at the
+  caret (apps 51). Done since (2026-12-21): the title field showed the end of a long title
+  instead of its start; it now breaks into lines as the text does, and Enter in it goes on to
+  the text below (`NotesTitleTest`, screenshot `notes-long-title`, FEEDBACK.md, apps 165).
 - Third part in (the maintainer's ideas of 2026-12-15, Notion's blocks as the model): the
   editor's **tables are grids**. `NoteText.blocks` cuts a table into a block of its own, so a
   table from the file shows as a grid of small fields (the header row over the rows, each cell
@@ -1640,6 +1665,24 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   a file or an `intent:` is not followed). The sample handbook's first page lists its
   chapters as links and the project's site; `PdfTest` taps them, screenshot `pdf-link`.
   Left: links for screen readers and a hand cursor over them (FEEDBACK 152).
+- **Links to pages read from the file** (2026-12-21, checked on an emulator with Android 17,
+  not yet on the S24). On the S24 a document's links to its own pages did nothing, web links
+  worked. `PdfRenderer.getGotoLinks` gives a link to a page only when it is a GoTo action to
+  an `/XYZ` view: of the twelve ways a PDF writes one
+  (`examples/android/scripts/pdf_links.py` writes them all) it gave three, and none of
+  LibreOffice's, which puts `/Dest [page /XYZ ...]` straight on the link; pdfLaTeX's hyperref
+  (a GoTo action to a named `/XYZ` destination) was among the three. `PdfLinkReader` (common
+  code) therefore reads a page's link annotations from the file itself: classic and compressed
+  cross-references (object streams, PNG predictors), incremental updates, explicit and named
+  destinations (`/Names` tree and the catalog's `/Dests`) on the link or in a GoTo action, the
+  crop box and `/Rotate`. It reads the file through a second descriptor at the places it
+  needs, decompressing with the platform's zlib. The pages' links come from it; the
+  addresses from `PdfRenderer` from Android 15 on, below from it too, so links now work
+  below Android 15 as well. An encrypted or damaged file, or one whose page count differs
+  from the renderer's, falls back to `getGotoLinks`. Five cases in `PdfLinkReaderTest`, among
+  them a tap through the model; on the emulator every one of the twelve forms and a
+  LibreOffice document led to their pages. Left: the check on the S24 with the document of
+  the report, and links below Android 15 (no emulator of that here).
 - **Tiles at the zoom's resolution** (2026-12-21, built, not yet checked on a phone). A zoom
   that settles lays a grid of tiles over the page's own picture, each about 256 logical
   pixels at its zoom step, so a page is sharp up to the reader's zoom of six.
@@ -1740,6 +1783,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   phone open a page in kpui that changes what Android lets an app change, after the grant it
   needs ("Modify system settings", Do not disturb access, or `WRITE_SECURE_SETTINGS` from a
   computer); the rest keep opening the system's page, which an arrow on the row announces.
+- **Lists of kpui's own** (2026-12-21, the rest of SE2): the Wi-Fi networks around, the paired
+  Bluetooth devices and a search for new ones, the kpui apps' kinds of notification, the
+  permissions kpui holds (asked for or given back there) and all apps with a page each
+  (open, uninstall, Android's page). The system's dark mode stays a jump: Android applies it
+  only for a shell (SE5).
 
 ### W10 · Keyboard
 
@@ -1782,6 +1830,26 @@ among what replaces Samsung's apps; this builds it.
   The maintainer turns the keyboard on in Android's settings and switches to it; Samsung's
   keyboard stays installed and on, so that a broken build never leaves the phone without one.
   Touch-to-commit and the keyboard's memory are measured beside Samsung's.
+- **Started** (2026-12-21, on K15). `examples/apps/keyboard/`: `KeyboardModel` (what each key
+  does as a finger goes down, moves and lifts, by pointer, so two thumbs overlap), `Layouts.kt`
+  (German QWERTZ with ä, ö, ü and a number row, English QWERTY, two layers of symbols, a number
+  pad and a phone pad; the comma becomes `@` in an e-mail field and `/` in a URL),
+  `KeyboardView` (the keys with drop corners, light and dark from the system, a preview above
+  each held letter, a long press's alternates in a row above the key with the hinted one
+  chosen first) and `TextTarget`, which Android's `InputConnection` and the tests' `FakeField`
+  implement. Letters are written as the finger comes down and composed into the word being
+  typed; a space or a sign keeps it. Shift once, locked by a double tap; a capital at a
+  sentence's start from the field (`getCursorCapsMode`); the backspace repeats after 400 ms
+  and deletes whole words after fifteen; a slide along the space bar moves the caret and types
+  no space; the globe key switches the language, which is kept. `KeyboardService` in
+  `examples/android` describes the field from its `EditorInfo` (numbers, phone, e-mail, URL,
+  password, the action key, capitals, `IME_FLAG_NO_PERSONALIZED_LEARNING`), ticks with
+  `KEYBOARD_TAP` and logs, when asked, how long a key took to the field, never the key.
+  `KeyboardTest` (13 tests, the model and the keys in a window, with two thumbs and a long
+  press). Checked on the emulator in kpui's Settings and Android's own: typing, the umlauts,
+  symbols, the action key, the previews; 0 to 2 ms from a key's press to the field. Not yet:
+  suggestions and autocorrection (the word lists, the strip above the keys), the editor's row
+  for code, the height setting's screen, emoji, and the S24 (after the sprint's merge).
 
 ### W11 · Log viewer and database client
 

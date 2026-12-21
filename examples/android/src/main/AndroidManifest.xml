@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- Turning Bluetooth on through the system's dialog needs "Nearby devices" (Android 12). -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Searching for Bluetooth devices to pair with (Android 12); never used for the location. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="31" />
 
     <!-- The launcher's "Uninstall" asks the system to remove an app (it asks the user first). -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
@@ -180,6 +182,20 @@
             android:turnScreenOn="true"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="false" />
+
+        <!-- The keyboard (W10), drawn with kpui (K15), in a process of its own. Turned on in
+             the system's settings (or `adb shell ime enable`), never by itself. -->
+        <service
+            android:name=".KeyboardService"
+            android:label="kpui keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:process=":keyboard"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/keyboard_method" />
+        </service>
 
         <!-- Telecom binds it for every call while kpui is the default phone app (T3). -->
         <service

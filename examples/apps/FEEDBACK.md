@@ -311,7 +311,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
    ends anywhere or becomes a scroll.
 7. **Haptics go around kpui.** The dial pad's tick calls `View.performHapticFeedback` on the
    activity's `KpuiView`, reached through the app's own `PhoneLine`, because K4 is not built
-   yet. *Would help:* K4 (`Window.performHaptic(kind)`).
+   yet. *Would help:* K4 (`Window.performHaptic(kind)`). *Done:* K4 (2026-12-21); the dial pad
+   calls `event.window.performHaptic(Haptic.KeyPress)`, the line only plays the tone.
 8. **`id()` inside `text { }` points at the wrong element.** A `Text` has no `id`, so the
    call resolves to the enclosing `div`'s, and `@KpuiDsl` rejects it with "cannot be called in
    this context with an implicit receiver". The message does not say that `Text` lacks `id`.
@@ -1268,6 +1269,47 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `Element.kt` and `ImageLoading.kt`. *Would help:* `img` loading only what is in the clip, or
     a tiled picture element (`tiledImg(width, height) { region -> request }`) that does what
     the gallery's large photos (G2) need as well; and `onZoomChange` giving the visible part.
+158. **"Copied" is written by hand a third time (S1 codes).** The code's chip under a message
+    says "Copied" for a moment after a tap, as the Copy buttons of the database and log tools
+    do: each keeps a `state` of what was copied last and launches a coroutine that clears it
+    after `delay(COPIED_MILLIS)`, a constant each file declares again. There is no copy icon
+    either (`AppIcons.Copy` is new). And Android 13 and later show their own note of what was
+    copied, so on a phone the chip's word repeats the system's. Workaround: the same state and
+    coroutine as in `LogsView`. *Would help:* a `window.copy(text, label)` that writes the
+    clipboard, says so where the platform does not (desktop, Android 12 and older, a screen
+    reader's announcement) and tells the caller for how long, and a copy glyph among the
+    components' icons.
+160. **A list cannot sit at its bottom while it is short (S1).** Google's Messages shows a
+    conversation of one or two messages right above the composer; `list { stickToBottom() }`
+    starts at the end of a long one, but rows that do not fill the list start at its top, and
+    the list places its rows itself, so `justifyEnd()` does nothing to it. Nothing tells the
+    view how tall the rows are against the list either, to push them down with padding.
+    Workaround: up to 40 rows a conversation is a plain scrolling column whose inner column is
+    at least as tall as the space (`minH(Fraction(1f))`) and `justifyEnd()`; longer ones stay
+    the list, as does one that a search jumps into, which needs the `ListHandle`. Two ways of
+    drawing the same rows, and the switch between them at 40 is a guess about screen heights.
+    *Would help:* `stickToBottom()` (or an `alignEnd()` of its own) putting rows that do not
+    fill the list at its bottom, as `reverseLayout` does in Compose's `LazyColumn`.
+162. **A folder screen is four edits and a header written again (S1 archived).** The archived
+    folder is a screen of the app's `Nav`: a case of the sealed `MessagesScreen`, a branch in
+    the view's `navHost`, and a word each in the saver's `encode` and `decode`, which only the
+    compiler's exhaustive `when` in `encode` reminds of (a missed `decode` drops the screen
+    after Android recreates the activity, silently). Its header, a 44 px back button and a
+    title, is the fifth copy in `MessagesView` (backup, chats, spam, blocked, archived), as the
+    components have no top bar with a back button. Workaround: copied the spam folder's
+    screen. *Would help:* a `topBar(title, onBack)` among the components, the 60 px header of
+    `docs/LOOK.md`; and a `Nav` saver that takes one table of screens and their words, so that
+    `encode` and `decode` cannot disagree.
+165. **A one-line field shows the end of a long text until it is touched (W3 title).** An
+    open note's title was a `textInput`; with a title wider than the phone, the field showed its
+    end, cut at the left. The field's caret starts after the last character, and painting
+    scrolls the caret into view whether or not the field has the focus (`TextInput.paint`), so
+    an unfocused field shows the end; Android's `EditText` and a browser's `<input>` show the
+    start until the user goes in. No call sets the caret or the scroll from outside either.
+    Workaround: the title is a `textArea` that wraps, with `onEnter { it.window.focusNext() }`
+    so that Enter goes on to the text and the title stays one line; a long title is then read
+    whole, which suits a note. *Would help:* an unfocused one-line
+    field showing the start of its text, and the caret starting where a tap puts it.
 167. **A tab that is not shown loses its place (G4).** Switching from the albums to the photos
     and back put the albums at their top again, and the photos too: the page not shown is not
     built, and its lists' element state goes after two frames. Closing an album had the same
@@ -1278,3 +1320,20 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `page-photos` and `page-albums`, one of them hidden. *Would help:* a `pages(selected)` (or a
     `keep` on `navigationBar`) that keeps each tab's page as `navHost` keeps screens, and a
     line in the guide that `hidden()` keeps the state inside it; it was found by reading code.
+168. **`surface` cannot be see-through (W10).** The keyboard's room above the keys, where a
+    key's preview pops up, must let the app below show, but `surface(themes)` fills the whole
+    window with the window colour and pads it by the safe area, which the keyboard pads itself
+    only at the bottom. Workaround: `themed(themes)` and the text colour set by hand, found in
+    `Components.kt`. *Would help:* a `surface` without a background (`surface(themes, fill =
+    false)`), or a line in `surface`'s KDoc naming `themed` for a root that is not a window.
+169. **Keys built in `render` are new objects in every frame (W10).** The model kept the keys
+    fingers hold as `Key` objects and the view compared them with `in` to draw a key pressed;
+    since the rows are built again whenever the layer, the language or the field changes,
+    the comparison failed after a re-render and the pressed look stuck to nothing. Workaround:
+    keys are compared by `id`. Not kpui's fault, but easy to trip over with views that render
+    often. *Would help:* a sentence in the guide's "State" page that values made in `render`
+    are new each time, so identity is for the model's own objects.
+170. **Not every font has the keyboard's signs (W10).** `⌫` and `⇪` are boxes with the desktop's
+    default font, though Android's has them. Workaround: the backspace, shift, caps lock and
+    globe are `icon`s drawn from SVG paths. *Would help:* a fallback font for symbols in the
+    desktop's text system, as Android's has, or a set of common key icons in `Icons`.
