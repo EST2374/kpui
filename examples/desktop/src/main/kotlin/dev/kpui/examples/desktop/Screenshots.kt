@@ -899,6 +899,8 @@ private fun appShots(shot: Shot) {
     messages("messages-recording", ThemeMode.Light, 1, recording = true, isDefault = true)
     messages("messages-backup", ThemeMode.Light, null, isDefault = true, backup = true)
     messages("messages-search", ThemeMode.Light, null, search = "the")
+    // A one-time code with its chip, which copies it (S1).
+    messages("messages-code", ThemeMode.Light, 5)
     messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
     messages("messages-blocked", ThemeMode.Light, 2, isDefault = true, blocked = true)
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)

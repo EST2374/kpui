@@ -33,6 +33,9 @@ object AppIcons {
     const val Repeat = "M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3"
     const val Search = "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM20 20l-4.8-4.8"
     const val Check = "M4.5 12.5 9 17 19.5 6.5"
+
+    /** Two sheets, one over the other: copy. */
+    const val Copy = "M9 9h11v11H9zM15 5V4H4v11h1"
     const val DoubleCheck = "M2 12.5 6.5 17 17 6.5M11.5 16l1 1L23 6.5"
     const val Back = "M15 5l-7 7 7 7"
     const val Plus = "M12 5v14M5 12h14"
