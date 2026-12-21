@@ -1200,3 +1200,15 @@ to press, and the `VirtualClock` let a test wait out the long press.
     for a screen reader. *Would help:* children placed in a picture's coordinates, as an
     `img` with `fit(Contain)` lays out its content box (an overlay that takes the picture's
     fitted rect), or an `aspectRatio` box that a page can be put in.
+154. **A zoomed picture cannot be cut into tiles in view (W7 tiles).** A page zoomed six
+    times is too large for one picture, so it becomes a grid of tiles, each loaded at its size.
+    Three things were missing. `zoomPan` reports the zoom but not where it stands, so a view
+    cannot say which tiles are in view; nothing in a layout is skipped for lying outside the
+    clip, so every `img` of the grid loads; and the paper's place on its stage is known only
+    while painting (no aspect-ratio box, as in 152). Workarounds: the tile is a `Div` subclass
+    whose `paint` asks `boundsAt` whether it is in the window and at its zoom, and skips
+    painting otherwise, which also keeps its picture from loading; the stage's size is kept by
+    the paper's canvas when it paints and read when the zoom settles. Both needed a look into
+    `Element.kt` and `ImageLoading.kt`. *Would help:* `img` loading only what is in the clip, or
+    a tiled picture element (`tiledImg(width, height) { region -> request }`) that does what
+    the gallery's large photos (G2) need as well; and `onZoomChange` giving the visible part.
