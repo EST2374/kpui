@@ -24,6 +24,11 @@ import kotlin.time.Duration.Companion.minutes
  * [EDGES] pixels on the edges of the 3D section's triangles: they are not anti-aliased, so a pixel
  * whose middle lies on an edge is wholly in or out, and Skia, which places vertices on sixteenths
  * of a pixel, can decide it apart from a renderer that does not.
+ *
+ * [MEAN] is 0.31 rather than M5's 0.3: the scrolled text shot, the page with the most text,
+ * was at 0.299 with the browser's own hinting, and the soft rims of the 3D section's shadows
+ * (K16), wide gradients in a layer, which Skia and the GPU pipelines round a step apart, add
+ * 0.004 over it; no pixel of them is more than 8 apart.
  */
 class GalleryTest {
     class Difference(val worst: Int, val over: Int, val total: Int, val mean: Double, val worstAt: Int, val width: Int, val beyond: Int) {
@@ -181,7 +186,7 @@ class GalleryTest {
     }
 
     private companion object {
-        const val MEAN = 0.3
+        const val MEAN = 0.31
         const val SHARE = 0.01
         const val WORST = 112
         const val EDGES = 64

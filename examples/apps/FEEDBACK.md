@@ -1165,3 +1165,19 @@ to press, and the `VirtualClock` let a test wait out the long press.
     element. The line opens the first warning in place instead. *Would help:*
     `ScrollHandle.reveal(key)` or `Window.scrollIntoView(key)` for apps. The test met the same
     wall and scrolls by pixels to read the card's end.
+148. **Framing a 3D scene is trigonometry by hand (W5 scene, K16).** The weather's 3D ground
+    had to stand where the 2D one did: the house about 230 px wide, its foot on the ground
+    line. The camera's distance came from the field of view and the pixels a unit should
+    take, its tilt from two arc tangents. *Would help:* a camera made from what it should
+    show, say `Camera.framing(box, into = rect)`, or at least `Scene3DScope` telling how many
+    pixels a unit is at a distance.
+149. **Layers are the depth order of a scene that moves (W5 scene, K16).** The train passing a
+    town needed its own layers: the town's lit windows (decals, layer 1, see 111) came out in
+    front of the train, which is nearer. So the train went to layer 2 and its windows to 3,
+    its passenger to 4; the house's walls and floor went under everything in the room
+    (layer -1), since their large faces sort badly against a chair by the middle. It works,
+    but the layers are a hand-made depth order. *Would help:* the GPU depth buffer of K16's
+    later part, or a decal that belongs to the mesh it lies on and sorts with it.
+150. **No colour times a number (W5 scene).** The sun's light dims as it sets, so its colour
+    had to be scaled: `Color.mix(Color.Black, 1 - k)` does it, but reads as a blend, and the
+    app wrote a `scaled` of its own. *Would help:* `Color.times(k)` or a `brightness(k)`.
