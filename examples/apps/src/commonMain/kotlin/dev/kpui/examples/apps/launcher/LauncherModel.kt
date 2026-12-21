@@ -1354,14 +1354,49 @@ class LauncherModel(
     fun requestLockAccess() = catalog.requestLockAccess()
 
     /**
+     * Whether a double tap just failed to lock for want of access: a short hint says so, with
+     * the way to the setting, and goes by itself after [LOCK_HINT_MILLIS].
+     */
+    var lockHint by state(false)
+        private set
+
+    /** Whether the hint is on the screen: [lockHint], or on its way out after it. */
+    var lockHintShown by state(false)
+        private set
+    private var lockHintJob: Job? = null
+
+    /**
      * A double tap on a free place of the home screen: locks the screen where the settings say
-     * so and the platform allows it, and does nothing otherwise (the settings explain what is
-     * missing; asking from here would surprise someone who tapped twice by chance).
+     * so and the platform allows it. Without the access it shows [lockHint] instead of doing
+     * nothing: the access goes away unseen (Android stops the service when the launcher is
+     * updated), and a gesture that silently stops working looks broken. A hint that goes by
+     * itself does not surprise someone who tapped twice by chance as a dialog would.
      */
     fun doubleTapped() {
         if (!settings.doubleTapLock || editing || drawerOpen || kids.active) return
         lockAccess = catalog.hasLockAccess()
-        if (lockAccess) catalog.lockScreen()
+        if (lockAccess) {
+            catalog.lockScreen()
+            return
+        }
+        lockHint = true
+        lockHintShown = true
+        lockHintJob?.cancel()
+        lockHintJob = launch {
+            delay(LOCK_HINT_MILLIS)
+            lockHint = false
+            // It fades out instead of vanishing.
+            delay(LOCK_HINT_FADE_MILLIS)
+            lockHintShown = false
+        }
+    }
+
+    /** Opens the system's page for the access the lock needs, from [lockHint]. */
+    fun fixLockAccess() {
+        lockHintJob?.cancel()
+        lockHint = false
+        lockHintShown = false
+        catalog.requestLockAccess()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2047,6 +2082,12 @@ class LauncherModel(
     companion object {
         /** How many apps the dock holds. */
         const val DOCK_SIZE = 5
+
+        /** How long the hint of a double tap that could not lock stays. */
+        const val LOCK_HINT_MILLIS = 4_000L
+
+        /** How long the hint takes to fade in and out. */
+        const val LOCK_HINT_FADE_MILLIS = 180L
 
         /** The most apps a folder holds: four rows of four, as many as its panel shows at once. */
         const val FOLDER_CAPACITY = 16

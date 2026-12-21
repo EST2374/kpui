@@ -15,6 +15,8 @@ import dev.kpui.examples.apps.settings.AppSwitch
 import dev.kpui.examples.apps.settings.BrightnessCurve
 import dev.kpui.examples.apps.settings.Control
 import dev.kpui.examples.apps.settings.Grant
+import dev.kpui.examples.apps.settings.InstalledApp
+import dev.kpui.examples.apps.settings.PermissionGroup
 import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneState
@@ -53,6 +55,14 @@ class PhoneSettingsTest {
     private var userGrants = true
     private val asked = ArrayList<String>()
 
+    /** Where each runtime permission stands, and what the user answers in the system's dialog. */
+    private val permissionStates = HashMap<String, PermissionState>()
+    private var userAnswer = PermissionState.Granted
+    private val askedFor = ArrayList<List<String>>()
+
+    /** What else changes on the phone once the user allows [permissions]. */
+    private var granting: (List<String>) -> Unit = {}
+
     private val asker = object : PlatformAsker {
         @Suppress("UNCHECKED_CAST")
         override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
@@ -62,6 +72,16 @@ class PhoneSettingsTest {
                     if (userGrants) rolesHeld.add(request.role)
                 }
                 (request.role in rolesHeld) as A
+            }
+            is PermissionRequest -> {
+                if (request.ask) {
+                    askedFor.add(request.permissions)
+                    for (name in request.permissions) {
+                        if (permissionStates[name] != PermissionState.Granted) permissionStates[name] = userAnswer
+                    }
+                    if (userAnswer == PermissionState.Granted) granting(request.permissions)
+                }
+                PermissionAnswer(request.permissions.associateWith { permissionStates[it] ?: PermissionState.Denied }) as A
             }
             else -> request.fallback
         }
@@ -141,10 +161,10 @@ class PhoneSettingsTest {
     fun aTapOpensTheSystemsPage() {
         val phone = SamplePhoneSettings()
         val (window, _) = open(phone)
-        window.click("setting-Wifi")
+        window.click("setting-MobileData")
         window.click("setting-DarkMode")
         window.clickText("All settings")
-        assertEquals(listOf(PhoneSetting.Wifi, PhoneSetting.DarkMode, PhoneSetting.Everything), phone.opened)
+        assertEquals(listOf(PhoneSetting.MobileData, PhoneSetting.DarkMode, PhoneSetting.Everything), phone.opened)
         assertFalse(window.shows("This phone has no page for Wi-Fi."))
     }
 
@@ -569,4 +589,219 @@ class PhoneSettingsTest {
     }
 
     private fun switch(store: String, key: String): AppSwitch = AppSwitch.all.first { it.store == store && it.key == key }
+
+    @Test
+    fun theWifiPageListsTheNetworksAndJoiningOneOpensAndroidsPanel() {
+        val phone = SamplePhoneSettings()
+        val (window, _) = open(phone)
+        window.click("setting-Wifi")
+        window.slideDone()
+        assertTrue(window.shows("Networks here"))
+        for (name in listOf("Home", "Bakery guests", "FRITZ!Box 7590 KQ", "Linz AG WLAN")) assertTrue(window.shows(name), name)
+        assertTrue(window.shows("Connected · Secured"))
+        assertTrue(window.shows("Open"))
+        window.click("network-Bakery guests")
+        window.settle()
+        assertEquals(listOf(PhoneSetting.Wifi), phone.opened)
+    }
+
+    @Test
+    fun theWifiPageSaysWhatStandsBeforeTheNetworks() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.SecureSettings))
+        phone.locationAllowed = false
+        granting = { if ("android.permission.ACCESS_FINE_LOCATION" in it) phone.locationAllowed = true }
+        val (window, _) = open(phone)
+        window.click("setting-Wifi")
+        window.slideDone()
+        assertFalse(window.shows("Home"))
+        assertTrue(window.showsStart("Android shows the networks around only"))
+        assertTrue(window.shows("Allow location"))
+        window.click("wifi-location-action")
+        window.settle()
+        assertEquals(PermissionGroup.Location.permissions, askedFor.single())
+        assertTrue(window.shows("Home"), "allowed, the networks show")
+
+        // Location turned off: with the computer's grant it turns on from the note.
+        phone.changeElsewhere(phone.now.copy(location = false))
+        window.advance(SettingsModel.REFRESH_DELAY_MILLIS)
+        window.settle()
+        assertFalse(window.shows("Home"))
+        assertTrue(window.shows("Turn location on"))
+        window.click("wifi-location-off-action")
+        window.settle()
+        assertEquals(true, phone.now.location)
+        assertTrue(window.shows("Home"))
+
+        phone.changeElsewhere(phone.now.copy(wifi = false))
+        window.advance(SettingsModel.REFRESH_DELAY_MILLIS)
+        window.settle()
+        assertTrue(window.showsStart("The Wi-Fi is off"))
+    }
+
+    @Test
+    fun bluetoothListsThePairedAndASearchFindsMoreToPairWith() {
+        val phone = SamplePhoneSettings(SamplePhoneSettings.sample.copy(bluetooth = true))
+        val (window, model) = open(phone)
+        window.click("setting-Bluetooth")
+        window.slideDone()
+        assertTrue(window.shows("Galaxy Buds3 Pro"))
+        assertTrue(window.shows("Headphones"))
+        assertTrue(window.shows("Car audio"))
+        assertFalse(window.shows("JBL Flip 6"))
+        window.click("devices-search")
+        window.settle()
+        assertTrue(phone.searching)
+        assertTrue(window.shows("JBL Flip 6"))
+        assertTrue(window.shows("Pixel Watch"))
+        window.click("found-00:11:22:33:44:10")
+        window.settle()
+        assertEquals("JBL Flip 6", phone.pairing.single().name)
+        assertFalse(phone.searching, "pairing ends the search")
+
+        window.click("devices-search")
+        window.settle()
+        window.advance(12_000)
+        window.settle()
+        assertFalse(phone.searching, "a search ends by itself")
+        assertFalse(model.searching)
+        window.click("devices-search")
+        window.settle()
+        model.pause()
+        assertFalse(phone.searching, "leaving kpui ends it too")
+    }
+
+    @Test
+    fun bluetoothWithoutNearbyDevicesAsksForThem() {
+        val phone = SamplePhoneSettings(SamplePhoneSettings.sample.copy(bluetooth = true))
+        phone.nearbyAllowed = false
+        granting = { phone.nearbyAllowed = true }
+        val (window, _) = open(phone)
+        window.click("setting-Bluetooth")
+        window.slideDone()
+        assertFalse(window.shows("Galaxy Buds3 Pro"))
+        window.click("devices-permission-action")
+        window.settle()
+        assertEquals(PermissionGroup.Nearby.permissions, askedFor.single())
+        assertTrue(window.shows("Galaxy Buds3 Pro"))
+    }
+
+    @Test
+    fun notificationsListTheKindsAndEachOpensItsPage() {
+        val phone = SamplePhoneSettings()
+        val (window, _) = open(phone)
+        window.click("setting-Notifications")
+        window.slideDone()
+        assertTrue(window.showsStart("The kpui apps may show notifications"))
+        assertTrue(window.shows("Missed calls"))
+        assertTrue(window.shows("Phone · Silent"))
+        assertTrue(window.shows("Weather · Off"))
+        window.click("channel-missed")
+        window.settle()
+        assertEquals("missed", phone.openedChannels.single().id)
+    }
+
+    @Test
+    fun notificationsRefusedAreAskedForAndOnceRefusedForGoodLeadToAndroid() {
+        val phone = SamplePhoneSettings()
+        phone.notifying = phone.notifying.copy(allowed = false)
+        userAnswer = PermissionState.DeniedForGood
+        val (window, _) = open(phone)
+        window.click("setting-Notifications")
+        window.slideDone()
+        window.click("notifications-off-action")
+        window.settle()
+        assertEquals(listOf(listOf("android.permission.POST_NOTIFICATIONS")), askedFor)
+        assertEquals(listOf(PhoneSetting.Notifications), phone.opened, "the dialog no longer shows")
+    }
+
+    @Test
+    fun permissionsShowWhatKpuiMayAndAreAskedForOrGivenBack() {
+        val phone = SamplePhoneSettings()
+        permissionStates["android.permission.CAMERA"] = PermissionState.Granted
+        permissionStates["android.permission.RECORD_AUDIO"] = PermissionState.DeniedForGood
+        val (window, _) = open(phone)
+        window.click("setting-Permissions")
+        window.slideDone()
+        for (group in PermissionGroup.entries) assertTrue(window.shows(group.title), group.title)
+        assertTrue(window.shows("Allowed · Camera"))
+        assertTrue(window.shows("Not allowed · Calls and the call log"))
+        assertTrue(askedFor.isEmpty(), "the page only looks")
+
+        window.click("allow-Contacts")
+        window.settle()
+        assertEquals(PermissionGroup.Contacts.permissions, askedFor.single())
+        assertTrue(window.showsStart("Allowed · Phone, Messages"))
+
+        window.click("allow-Microphone")
+        window.settle()
+        assertEquals(1, askedFor.size, "refused for good: no dialog, Android's page")
+        assertEquals(listOf(PhoneSetting.Permissions), phone.opened)
+
+        window.click("give-back-Camera")
+        window.settle()
+        assertEquals(listOf("android.permission.CAMERA"), phone.givenBack)
+        assertTrue(window.shows("Given back at the next start"))
+    }
+
+    @Test
+    fun allAppsAreListedFoundByNameAndEachHasAPage() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        window.click("setting-AllApps")
+        window.slideDone()
+        assertEquals(listOf("DB Navigator", "Firefox", "kpui", "Maps", "WhatsApp"), model.shownApps.map(InstalledApp::label))
+        assertTrue(window.shows("Version 146.0"))
+        model.appQuery = "nav"
+        window.settle()
+        assertEquals(listOf("DB Navigator"), model.shownApps.map(InstalledApp::label))
+        assertFalse(window.shows("Firefox"))
+
+        window.click("app-de.bahn.navigator")
+        window.slideDone()
+        assertTrue(window.shows("2025-08-14"))
+        assertTrue(window.shows("de.bahn.navigator"))
+        window.click("app-open")
+        window.click("app-uninstall")
+        window.click("app-outside")
+        window.settle()
+        assertEquals(listOf("de.bahn.navigator"), phone.launched.map { it.id })
+        assertEquals(listOf("de.bahn.navigator"), phone.uninstalled.map { it.id })
+        assertEquals(listOf("de.bahn.navigator"), phone.openedApps.map { it.id })
+
+        // Uninstalled while away: coming back, the page says so.
+        phone.installed = phone.installed.filter { it.id != "de.bahn.navigator" }
+        model.pause()
+        model.resume()
+        window.settle()
+        assertTrue(window.shows("This app is no longer on the phone."))
+    }
+
+    @Test
+    fun aSystemAppCannotBeUninstalled() {
+        val (window, _) = open()
+        window.click("setting-AllApps")
+        window.slideDone()
+        window.click("app-com.example.maps")
+        window.slideDone()
+        assertTrue(window.shows("Open"))
+        assertFalse(window.shows("Uninstall"))
+    }
+
+    @Test
+    fun anAppsPageComesBackWhenAndroidMadeTheActivityAgain() {
+        val (window, model) = open()
+        model.tap(PhoneSetting.AllApps)
+        window.settle()
+        model.show(SamplePhoneSettings.sampleApps.first())
+        window.slideDone()
+        val saver = model.stateSaver()
+        window.dispose()
+
+        val (again, restored) = open()
+        saver.saveInto(restored.stateSaver())
+        restored.resume()
+        again.slideDone()
+        assertEquals(SettingsScreen.App("com.example.maps"), restored.nav.top)
+        assertTrue(again.shows("11.140"))
+    }
 }

@@ -19,7 +19,6 @@ import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
 import dev.kpui.gpu.SceneBatcher
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
@@ -48,8 +47,9 @@ enum class BrowserRenderer {
  * and where there is neither, on the CPU with the pipelines' reference ([CpuRenderer]) into a
  * 2D canvas, which is far slower. [renderer] says which.
  *
- * Input: the mouse as on the desktop; touches as on Android (a tap clicks, a drag scrolls what
- * is under the finger, and flings); the wheel; keys under kpui's names. Text comes through a
+ * Input: the mouse as on the desktop; touches as on Android, every finger to the window's
+ * gestures ([Window.touchDown]: a tap clicks, a drag scrolls and flings, a finger that stays is
+ * a long press, two fingers pinch); the wheel; keys under kpui's names. Text comes through a
  * hidden `<textarea>` placed at the caret, so that input methods compose in place and phones open
  * their keyboard. It holds the text around the caret of the focused field ([TextMirror]), so
  * that a phone's keyboard corrects, suggests, capitalises and deletes as in a field of the
@@ -214,7 +214,6 @@ class BrowserWindow private constructor(
     internal fun drawFrame() {
         frameScheduled = false
         if (closed) return
-        flingStep()
         val scale = jsPixelRatio().toFloat().takeIf { it > 0f } ?: 1f
         val cssWidth = jsClientWidth(canvas)
         val cssHeight = jsClientHeight(canvas)
@@ -265,32 +264,21 @@ class BrowserWindow private constructor(
     private var lastClickButton = -1
     private var clickCount = 0
 
-    // A touch in progress, as KpuiView follows one on Android.
-    private var downX = 0f
-    private var downY = 0f
-    private var lastX = 0f
-    private var lastY = 0f
-    private var gestureDecided = false
-    private var scrolling = false
-    private var velocityX = 0f
-    private var velocityY = 0f
-    private var lastMoveAt = 0.0
-    private var flingX = 0f
-    private var flingY = 0f
-    private var flingAt = 0.0
+    /** kpui's ids of the fingers on the canvas, by the browser's pointer id: small, reused numbers. */
+    private val fingers = HashMap<Int, Int>()
 
-    private fun pointer(kind: Int, touch: Boolean, x: Double, y: Double, button: Int, mods: Int, time: Double) {
+    private fun pointer(kind: Int, touch: Boolean, id: Int, x: Double, y: Double, button: Int, mods: Int, time: Double) {
         if (closed) return
-        pointerEvent(kind, touch, x, y, button, mods, time)
+        pointerEvent(kind, touch, id, x, y, button, mods, time)
         // A press or a tap moved the caret or the focus: the keyboard hears of it before the
         // frame. A pointer that only moves waits for that.
         if (kind != POINTER_MOVE) mirrorField()
     }
 
-    private fun pointerEvent(kind: Int, touch: Boolean, x: Double, y: Double, button: Int, mods: Int, time: Double) {
+    private fun pointerEvent(kind: Int, touch: Boolean, id: Int, x: Double, y: Double, button: Int, mods: Int, time: Double) {
         val px = x.toFloat()
         val py = y.toFloat()
-        if (touch) return touch(kind, px, py, time)
+        if (touch) return touch(kind, id, px, py, time)
         val modifiers = modifiers(mods)
         when (kind) {
             POINTER_MOVE -> window.mouseMove(px, py, modifiers)
@@ -328,87 +316,26 @@ class BrowserWindow private constructor(
         }
     }
 
-    private fun touch(kind: Int, x: Float, y: Float, time: Double) {
+    // The gestures are told apart in common code (Window.touchDown, roadmap I4), as on Android
+    // and with SDL; this only numbers the fingers. A browser's pointer ids grow with every touch.
+    private fun touch(kind: Int, pointerId: Int, x: Float, y: Float, time: Double) {
+        val millis = time.toLong()
         when (kind) {
             POINTER_DOWN -> {
-                flingX = 0f
-                flingY = 0f
-                downX = x; downY = y; lastX = x; lastY = y
-                velocityX = 0f; velocityY = 0f
-                lastMoveAt = time
-                gestureDecided = false
-                scrolling = false
-                focusInput()
-                window.mouseMove(x, y)
-                // Focus moves when the finger lifts: a touch that turns into a scroll must not
-                // take it from a text field and close the keyboard.
-                window.mouseDown(x, y, touch = true)
+                if (fingers.isEmpty()) focusInput()
+                var id = 0
+                while (fingers.containsValue(id)) id++
+                fingers[pointerId] = id
+                window.touchDown(id, x, y, millis)
             }
-            POINTER_MOVE -> {
-                if (!gestureDecided) {
-                    val dx = downX - x
-                    val dy = downY - y
-                    if (hypot(dx, dy) > TOUCH_SLOP) {
-                        gestureDecided = true
-                        // Only the dominant direction counts, so a sideways drag on a slider in a
-                        // list stays a drag.
-                        val horizontal = abs(dx) > abs(dy)
-                        if (window.canScroll(downX, downY, if (horizontal) dx else 0f, if (horizontal) 0f else dy)) {
-                            scrolling = true
-                            window.cancelPress()
-                            window.mouseExit()
-                        }
-                    }
-                }
-                if (scrolling) {
-                    window.scroll(downX, downY, lastX - x, lastY - y)
-                    val elapsed = (time - lastMoveAt).toFloat().coerceAtLeast(1f)
-                    // Pixels per millisecond, smoothed over the last moves.
-                    velocityX = 0.6f * (lastX - x) / elapsed + 0.4f * velocityX
-                    velocityY = 0.6f * (lastY - y) / elapsed + 0.4f * velocityY
-                } else {
-                    window.mouseMove(x, y)
-                }
-                lastMoveAt = time
-                lastX = x; lastY = y
+            POINTER_MOVE -> fingers[pointerId]?.let { window.touchMove(it, x, y, millis) }
+            POINTER_UP -> fingers.remove(pointerId)?.let { window.touchUp(it, x, y, millis) }
+            POINTER_CANCEL -> if (fingers.remove(pointerId) != null) {
+                // The browser took the touch (a gesture of its own, the page lost the pointer):
+                // the whole gesture ends, as a system's cancel does on Android.
+                fingers.clear()
+                window.touchCancel()
             }
-            POINTER_UP -> {
-                if (scrolling) {
-                    // A finger that rested before lifting does not fling.
-                    if (time - lastMoveAt < 60.0 && hypot(velocityX, velocityY) > MIN_FLING) {
-                        flingX = velocityX
-                        flingY = velocityY
-                        flingAt = time
-                        requestFrame()
-                    }
-                } else {
-                    window.mouseUp(x, y)
-                }
-                // A finger that lifts is no longer hovering; without this hover styles would stick.
-                window.mouseExit()
-            }
-            POINTER_CANCEL -> {
-                window.cancelPress()
-                window.mouseExit()
-            }
-        }
-    }
-
-    /** Moves a fling on by the time since the last frame, slowing as Android's scroller does. */
-    private fun flingStep() {
-        if (flingX == 0f && flingY == 0f) return
-        val now = jsNow()
-        val elapsed = (now - flingAt).toFloat().coerceIn(0f, 50f)
-        flingAt = now
-        val moved = window.scroll(downX, downY, flingX * elapsed, flingY * elapsed)
-        val decay = kotlin.math.exp(-elapsed / FLING_TIME)
-        flingX *= decay
-        flingY *= decay
-        if (!moved || hypot(flingX, flingY) < 0.02f) {
-            flingX = 0f
-            flingY = 0f
-        } else {
-            requestFrame()
         }
     }
 
@@ -527,9 +454,6 @@ class BrowserWindow private constructor(
 
         /** Logical pixels scrolled per wheel notch, as on the JVM. */
         private const val WHEEL_STEP = 48f
-        private const val TOUCH_SLOP = 8f
-        private const val MIN_FLING = 0.3f
-        private const val FLING_TIME = 325f
 
         internal const val POINTER_DOWN = 0
         internal const val POINTER_MOVE = 1
@@ -663,8 +587,6 @@ private fun jsAnimationFrame(callback: () -> Unit) { js("requestAnimationFrame((
 
 private fun jsTimeout(millis: Int, callback: () -> Unit) { js("setTimeout(() => callback(), millis)") }
 
-private fun jsNow(): Double = js("performance.now()")
-
 private fun jsSetCursor(canvas: JsAny, cursor: String) { js("canvas.style.cursor = cursor") }
 
 private fun jsFocus(element: JsAny) { js("element.focus({ preventScroll: true })") }
@@ -761,7 +683,7 @@ private fun jsDetach(canvas: JsAny, area: JsAny) {
 private fun jsAttach(
     canvas: JsAny,
     area: JsAny,
-    onPointer: (Int, Boolean, Double, Double, Int, Int, Double) -> Unit,
+    onPointer: (Int, Boolean, Int, Double, Double, Int, Int, Double) -> Unit,
     onWheel: (Double, Double, Double, Double, Int, Int) -> Boolean,
     onKey: (Boolean, String, String, Int, Boolean) -> Boolean,
     onInput: () -> Unit,
@@ -783,7 +705,7 @@ private fun jsAttach(
         const position = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
         const pointer = (kind, e) => {
             const [x, y] = position(e);
-            onPointer(kind, e.pointerType === 'touch', x, y, e.button, mods(e), e.timeStamp);
+            onPointer(kind, e.pointerType === 'touch', e.pointerId, x, y, e.button, mods(e), e.timeStamp);
         };
         listen(canvas, 'pointerdown', e => {
             // The canvas keeps the pointer while it is down, as a window does outside its edges.

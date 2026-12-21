@@ -288,6 +288,38 @@ class IdeTest {
     }
 
     @Test
+    fun replaceInFilesChangesOpenFilesInTheirEditorsAndOthersOnDisk() {
+        val fs = project()
+        val ide = IdeView(fs, "/work/kpui")
+        val window = open(ide)
+        ide.open("/work/kpui/src/main/App.kt")
+        settle(window)
+        window.clickText("fun main() {")
+        window.key(Keys.Home)
+        window.key("r", Modifiers(control = true, shift = true))
+        assertTrue(ide.replacing)
+        assertEquals("fun", ide.findQuery.text)
+        repeat(4) { settle(window) }
+        window.click("replaceInFiles-1")
+        for (c in "func") window.window.textInput(c.toString())
+        settle(window)
+        assertEquals("func", ide.replaceWith)
+        assertTrue(window.shows("→ func"), "the list shows what each match becomes")
+        window.click("replaceAll")
+        repeat(6) { settle(window) }
+        assertTrue(window.shows("Replaced 2 matches in 2 files"))
+        // It looks again: "fun" is still in "func".
+        assertEquals(2, ide.findResult!!.count)
+        // The open file changed in its editor, unsaved, and undo takes it back; the other on disk.
+        val doc = ide.editorOf("/work/kpui/src/main/App.kt")!!.code.document
+        assertEquals("func main() {\n    println(\"Hello\")\n}\n", doc.rope.toString())
+        assertEquals("fun main() {\n    println(\"Hello\")\n}\n", fs.contents["/work/kpui/src/main/App.kt"])
+        assertEquals("func twice(x: Int) = 2 * x\n", fs.contents["/work/kpui/src/main/Util.kt"])
+        doc.undo()
+        assertEquals("fun main() {\n    println(\"Hello\")\n}\n", doc.rope.toString())
+    }
+
+    @Test
     fun thePaletteRunsTheLineCommandsOnTheFileInFront() {
         val ide = IdeView(project(), "/work/kpui")
         val window = open(ide)
@@ -317,8 +349,9 @@ class IdeTest {
         window.click("Project (Alt+1)")
         settle(window)
         assertTrue(ide.projectToolOpen)
-        window.key("=", ctrl)
-        window.key("=", ctrl)
+        // Alt+Shift+Period, as in IntelliJ: Ctrl+Plus folds.
+        window.key(".", Modifiers(alt = true, shift = true))
+        window.key(".", Modifiers(alt = true, shift = true))
         assertEquals(15f, ide.editorOf("/work/kpui/README.md")!!.code.fontSize)
         ide.open("/work/kpui/build.gradle.kts")
         settle(window)
@@ -388,7 +421,7 @@ class IdeTest {
     @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
-        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark(), "ide-recent-files" to Theme.light(), "ide-go-to-line" to Theme.dark(), "ide-find-in-files" to Theme.dark())) {
+        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark(), "ide-recent-files" to Theme.light(), "ide-go-to-line" to Theme.dark(), "ide-find-in-files" to Theme.dark(), "ide-replace-in-files" to Theme.light())) {
             val ide = IdeView(project(), "/work/kpui")
             val window = open(ide, 1100, 700, theme, scale = 2f)
             ide.toggle("/work/kpui/src")
@@ -418,6 +451,12 @@ class IdeTest {
             if (name == "ide-find-in-files") {
                 ide.findInFiles(dev.kpui.editor.model.SearchQuery("main"))
                 ide.bottomTool = BottomTool.Find
+                repeat(4) { settle(window) }
+            }
+            if (name == "ide-replace-in-files") {
+                ide.openReplaceInFiles()
+                ide.findInFiles(dev.kpui.editor.model.SearchQuery("fun"))
+                ide.replaceWith = "private fun"
                 repeat(4) { settle(window) }
             }
             if (name == "ide-go-to-line") {

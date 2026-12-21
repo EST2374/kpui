@@ -58,6 +58,10 @@ internal class FakeHost : WindowHost {
     override fun resetInputMethod() { inputMethodResets++ }
     override fun setHandlesBack(handles: Boolean) { backTaken = handles }
 
+    /** The touch feedback the window asked for, oldest first. */
+    val haptics = ArrayList<Haptic>()
+    override fun performHaptic(kind: Haptic) { haptics.add(kind) }
+
     /** What the window last said to keep the system's gestures off, and how often it said so. */
     var gestureExclusions: List<Rect> = emptyList()
     var gestureExclusionReports = 0
@@ -2322,6 +2326,21 @@ class WindowTest {
             val other = assertFailsWith<NoSuchElementException> { window.boundsOf(key) }
             assertTrue("No visible element" in other.message!!, other.message)
         }
+    }
+
+    @Test
+    fun hapticsGoToTheHostFromAHandlerAndFromTheView() {
+        val (window, view, host) = window {
+            div {
+                div { id("lift"); h(20.px); onClick { event -> event.window.performHaptic(Haptic.LongPress) } }
+            }
+        }
+        window.click("lift")
+        view.performHaptic(Haptic.Tick)
+        assertEquals(listOf(Haptic.LongPress, Haptic.Tick), host.haptics)
+        window.dispose()
+        window.performHaptic(Haptic.Drop)
+        assertEquals(2, host.haptics.size, "a closed window plays nothing")
     }
 
     @Test

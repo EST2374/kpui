@@ -1,0 +1,94 @@
+package dev.kpui.examples.apps.settings
+
+import dev.kpui.Image
+import dev.kpui.PermissionState
+
+/** A Wi-Fi network in reach. [level] is its signal in five steps, 0 (barely) to 4 (full). */
+data class WifiNetwork(val name: String, val level: Int, val secured: Boolean, val connected: Boolean = false)
+
+/** What the Wi-Fi page can show of the networks around. */
+sealed interface WifiScan {
+    /** Not looked at yet. */
+    data object Unknown : WifiScan
+
+    /** The Wi-Fi is off, so there is nothing to scan. */
+    data object Off : WifiScan
+
+    /** Android shows the networks around only to an app that may know where the phone is. */
+    data object NeedsLocation : WifiScan
+
+    /** The app may, but location is off on the phone, which Android also wants for a scan. */
+    data object LocationOff : WifiScan
+
+    /** The networks found, the one in use first, then by signal. */
+    data class Found(val networks: List<WifiNetwork>) : WifiScan
+}
+
+/** What kind of thing a Bluetooth device is, as far as it says. */
+enum class DeviceKind { Headphones, Speaker, Watch, Phone, Computer, Car, Other }
+
+/** A Bluetooth device: one paired with the phone, or one a search found nearby. */
+data class BluetoothThing(val address: String, val name: String, val kind: DeviceKind = DeviceKind.Other, val paired: Boolean = false)
+
+/** What the Bluetooth page can show of the devices. */
+sealed interface Devices {
+    /** Not looked at yet. */
+    data object Unknown : Devices
+
+    /** Android shows them only to an app allowed to see "Nearby devices". */
+    data object NeedsPermission : Devices
+
+    /** The paired devices, and those a search found that are not paired yet. */
+    data class Found(val paired: List<BluetoothThing>, val nearby: List<BluetoothThing> = emptyList()) : Devices
+}
+
+/** How loud one kind of the kpui apps' notifications is, as the user set it in the system. */
+enum class ChannelState(val title: String) { On("On"), Silent("Silent"), Off("Off") }
+
+/** One kind of notification the kpui apps post (an Android channel), such as "Messages". */
+data class Channel(val id: String, val name: String, val state: ChannelState, val group: String? = null)
+
+/** Whether the kpui apps may post notifications ([allowed], `null` when unknown), and their kinds. */
+data class NotificationsState(val allowed: Boolean?, val channels: List<Channel>)
+
+/**
+ * An app on the phone, as the all-apps page lists it. [id] is the platform's name for it (the
+ * package on Android); [installed] and [updated] are dates in words; a [system] app cannot be
+ * uninstalled, only turned off in the system's page.
+ */
+data class InstalledApp(
+    val id: String,
+    val label: String,
+    val version: String? = null,
+    val installed: String? = null,
+    val updated: String? = null,
+    val system: Boolean = false,
+    val icon: Image? = null,
+)
+
+/**
+ * The permissions the kpui apps ask for, in the groups Android shows them in. [permissions] are
+ * the platform's names; a group counts as granted when all of those the package declares are.
+ */
+enum class PermissionGroup(val title: String, val detail: String, val permissions: List<String>) {
+    Contacts("Contacts", "Phone, Messages, the launcher's search", listOf("android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS")),
+    Phone("Phone", "Calls and the call log", listOf("android.permission.CALL_PHONE", "android.permission.READ_PHONE_STATE", "android.permission.READ_CALL_LOG")),
+    Sms("SMS", "Messages", listOf("android.permission.READ_SMS", "android.permission.SEND_SMS", "android.permission.RECEIVE_SMS", "android.permission.RECEIVE_MMS")),
+    Photos("Photos and videos", "Photos, Files", listOf("android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VIDEO")),
+    Camera("Camera", "Camera", listOf("android.permission.CAMERA")),
+    Microphone("Microphone", "Camera's videos", listOf("android.permission.RECORD_AUDIO")),
+    Location("Location", "Weather, Maps, the Wi-Fi networks here", listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION")),
+    Nearby("Nearby devices", "Bluetooth here", listOf("android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN")),
+    Notifications("Notifications", "Every kpui app", listOf(POST_NOTIFICATIONS)),
+}
+
+/** Android's name of the permission to post notifications (Android 13). */
+const val POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+
+/** Where a [PermissionGroup] stands, from the state of each of its permissions. */
+fun groupState(states: Collection<PermissionState>): PermissionState = when {
+    states.isEmpty() -> PermissionState.Denied
+    states.all { it == PermissionState.Granted } -> PermissionState.Granted
+    states.any { it == PermissionState.DeniedForGood } -> PermissionState.DeniedForGood
+    else -> PermissionState.Denied
+}

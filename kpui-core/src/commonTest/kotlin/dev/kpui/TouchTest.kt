@@ -152,8 +152,10 @@ class TouchTest {
         window.touchDown(0, 50f, 100f, 0)
         window.after(300)
         assertEquals(emptyList(), log, "not yet")
+        assertEquals(emptyList(), host.haptics)
         window.after(150)
         assertEquals(listOf("long Touch"), log)
+        assertEquals(listOf(Haptic.LongPress), host.haptics, "a long press that was taken is felt")
         // What follows is a drag of what was pressed, even over the list that could scroll.
         window.touchMove(0, 50f, 160f, 500)
         assertEquals(0f, handle.scrollY)
@@ -180,6 +182,7 @@ class TouchTest {
         window.after(800)
         window.touchUp(0, 50f, 60f, 1800)
         assertEquals(listOf("click"), log)
+        assertEquals(emptyList(), host.haptics, "nothing to feel where no long press was taken")
     }
 
     @Test

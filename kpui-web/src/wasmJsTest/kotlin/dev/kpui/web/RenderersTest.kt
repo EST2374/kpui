@@ -255,6 +255,41 @@ class RenderersTest {
         }
     }
 
+    /**
+     * Triangles with depths (K16): two that cut through each other meet where they cross, in
+     * a rounded clip and in a layer over a box, with WebGPU and with WebGL 2.
+     */
+    @Test
+    fun depthTriangles() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            // A red triangle leaning back to the right, a blue one leaning back to the left.
+            val crossing = floatArrayOf(0f, 0f, 80f, 10f, 0f, 60f, 80f, 0f, 80f, 60f, 0f, 30f)
+            val colours = intArrayOf(
+                rgb(0xD63B30).argb, rgb(0xE0672B).argb, rgb(0xD63B30).argb,
+                rgb(0x2F6FEB).argb, rgb(0x2F6FEB).argb, rgb(0x0F9D6E).argb,
+            )
+            val depths = floatArrayOf(0.1f, 0.9f, 0.1f, 0.1f, 0.1f, 0.9f)
+            val scene = Scene().apply {
+                triangles(crossing, colours, 2, 10.3f, 10.6f, depths)
+                pushClip(Rect(100f, 10f, 70f, 60f), Corners.all(16f))
+                triangles(crossing, colours, 2, 100f, 10f, depths)
+                popClip()
+                pushLayer(0.6f)
+                quad(Rect(190f, 20f, 60f, 40f), Corners.all(6f), rgb(0x1B1D21))
+                triangles(crossing, colours, 2, 200f, 15f, depths)
+                popLayer()
+            }
+            for (scale in listOf(1f, 1.5f, 2f)) {
+                val width = (290 * scale).toInt()
+                val height = (80 * scale).toInt()
+                check(with, "depth-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 4000)
+            }
+        } finally {
+            with.close()
+        }
+    }
+
     /** A checkerboard of eight pixels, its right quarter half transparent: RGBA, premultiplied. */
     private fun checkerboard(width: Int, height: Int): Image {
         val bytes = ByteArray(width * height * 4)

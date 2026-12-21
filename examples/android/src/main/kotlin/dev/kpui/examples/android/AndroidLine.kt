@@ -15,7 +15,6 @@ import android.telephony.PhoneNumberFormattingTextWatcher
 import android.telephony.TelephonyManager
 import android.text.Selection
 import android.text.SpannableStringBuilder
-import android.view.HapticFeedbackConstants
 import android.view.View
 import dev.kpui.examples.apps.contacts.PhoneNumbers
 import dev.kpui.examples.apps.phone.PhoneLine
@@ -101,7 +100,6 @@ class AndroidLine(private val activity: Activity, private val view: () -> View) 
     }
 
     override fun keyFeedback(key: Char) {
-        view().performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         // Tones as the phone's own dialer plays them: when the setting is on and the phone rings
         // aloud.
         val wanted = Settings.System.getInt(activity.contentResolver, Settings.System.DTMF_TONE_WHEN_DIALING, 1) == 1

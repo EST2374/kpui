@@ -67,7 +67,7 @@ are believed to work but have to be tried on the S24 first (SE0).
 | Sound and vibration | Ring, vibrate (`setRingerMode`); the list of ringtones (`RingtoneManager`) with a preview | Silent (DND access); setting the ringtone, notification and alarm sounds; vibrate while ringing (`WRITE_SETTINGS`, *check* each key) | Samsung's vibration intensities (One UI keys, *check*) | Samsung's sound effects and Dolby Atmos |
 | Do not disturb | State | On and off, priority only, alarms only (`setInterruptionFilter`); kpui's own schedules as `AutomaticZenRule`s | — | The system's and Samsung's own modes (Sleep, Modes and routines) |
 | Brightness | Adaptive or not (read) | Level and adaptive (`SCREEN_BRIGHTNESS`, `SCREEN_BRIGHTNESS_MODE`); screen timeout; auto-rotate; font size (*check* `FONT_SCALE`) | Display size (shell: `wm density`) | One UI's extra brightness, eye comfort, refresh rate |
-| Dark mode | State; the kpui apps can follow a choice of their own (`setApplicationNightMode`, API 31) | — | System-wide (shell: `cmd uimode night`; secure `ui_night_mode`, *check* whether it applies live) | Without B2 (`setNightMode` wants `MODIFY_DAY_NIGHT_MODE`); One UI's schedule |
+| Dark mode | State; the kpui apps can follow a choice of their own (`setApplicationNightMode`, API 31) | — | System-wide only with a shell (`cmd uimode night`): secure `ui_night_mode` does not apply live (emulator, SE0) | Without B2 (`setNightMode` wants `MODIFY_DAY_NIGHT_MODE`); One UI's schedule |
 
 ### Phone
 
@@ -105,16 +105,16 @@ leaves kpui. Today 21 of 21.
 | Today | 21 | all |
 | SE2 (tier A) | 12 | Wi-Fi (as a sheet), mobile data, airplane mode, NFC (as a sheet), location, sound (silent, ringtone), DND, brightness, dark mode, language, date and time, all settings |
 | SE3 (B1) | 8 | Wi-Fi, mobile data, airplane mode, NFC, location, dark mode, language, all settings |
-| SE4 (secure) | 7, maybe 6 | Wi-Fi, mobile data, airplane mode, NFC, dark mode (unless `ui_night_mode` applies live), language, all settings |
+| SE4 (secure) | 7 | Wi-Fi, mobile data, airplane mode, NFC, dark mode (`ui_night_mode` does not apply live), language, all settings |
 | SE5 (shell) | 1 | all settings |
 
 ## Steps
 
 - [ ] SE0 Measure on the S24 · Depends on: — · AOSP checked on the emulator, the S24 still open
 - [x] SE1 Pages, controls and the access model · Depends on: U1, U4
-- [ ] SE2 Everything tier A allows · Depends on: SE1 · volumes, sound, Bluetooth on, battery, storage and about done
+- [ ] SE2 Everything tier A allows · Depends on: SE1 · all but the storage breakdown and the ringtone list done
 - [ ] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` and DND done, usage access open
-- [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode waits for SE0
+- [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode moved to SE5
 - [ ] SE5 A shell: Shizuku (B2, a decision first) · Depends on: SE4
 - [ ] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow and "More in Android's settings" done
 
@@ -143,6 +143,13 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   a change from the shell either; it did not happen again in three more tries. Power saving
   could not be tried: the emulator counts as charging, where Android keeps it off. Everything
   was put back after.
+- **Dark mode (emulator, Android 17, 2026-12-21):** `MODIFY_DAY_NIGHT_MODE` is
+  `signature|privileged|role`, so adb cannot grant it. `settings put secure ui_night_mode 1`
+  is stored but not applied: `cmd uimode night` still answered "yes" and the screen stayed
+  dark (the value was 2 before and was put back). So the system's dark mode needs a shell
+  (`cmd uimode night yes|no`, SE5) and stays a jump until then; the One UI check on the S24 is
+  still open but cannot make it a B1 or B2 setting, since the service ignores the key until
+  the next boot either way.
 
 ### SE1 · Pages, controls and the access model
 
@@ -189,6 +196,27 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   used, in all) and about phone (model, Android, One UI from `ro.build.version.oneui`,
   security patch, build). Left: the storage breakdown and the cache dialog, kpui's
   permissions and notifications, all apps, Bluetooth's devices and Wi-Fi's networks.
+- **The lists built (2026-12-21).** Wi-Fi lists the networks around, the strongest access point
+  of each, with the one connected first and "Scan again"; joining one opens Android's panel.
+  Before the list the page says what stands in the way: the Wi-Fi off, location not allowed
+  (with "Allow location") or off (with "Turn location on" once SE4's grant is there).
+  Bluetooth lists the paired devices with their kind and searches for others for twelve
+  seconds (`BLUETOOTH_SCAN` with `neverForLocation`, asked only then); a tap on one found asks
+  the system to pair. Notifications says whether the kpui apps may notify (asking for it, or
+  Android's page once refused for good) and lists the kinds (channels) with their group and
+  state, each opening Android's page for it. Permissions lists the groups kpui asks for (only
+  those its manifest declares and this Android has at runtime) with "Allow", or "Give back"
+  (`revokeSelfPermissionsOnKill`, Android 13: taken at the next start, as the page says).
+  All apps lists the apps with a launcher entry, found by any word of their name, each with
+  a page of its own: version, installed, updated, package, and "Open", "Uninstall" (not for
+  system apps; Android asks) and Android's page for it. The lists follow changes made
+  elsewhere (the Wi-Fi turned off, a device paired) and are read again when kpui comes back.
+  Eleven new cases in `PhoneSettingsTest`, six new screenshots (`settings-wifi`,
+  `settings-bluetooth-dark`, `settings-notifications`, `settings-permissions`,
+  `settings-all-apps-dark`, `settings-app`). On the emulator: the Wi-Fi list after allowing
+  location, Bluetooth after allowing nearby devices, and its search. Left: the storage
+  breakdown, the cache dialog, the ringtone list, and a network's details (Android gives an
+  app only the current one's).
 
 ### SE3 · The three accesses granted once (B1)
 
@@ -221,7 +249,8 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   build signed with another key (laptop and PC differ): the restore checklist gains one line.
 - **Built.** The manifest declares it, the unlock page shows the command with a button that
   copies it, and location (`location_mode`), power saving (`low_power`) and the automatic
-  time and zone change once it is granted. Dark mode waits for SE0.
+  time and zone change once it is granted. Dark mode does not follow `ui_night_mode` (SE0)
+  and moved to SE5.
 
 ### SE5 · A shell: Shizuku (B2, a decision first)
 
