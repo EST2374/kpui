@@ -932,16 +932,23 @@ to press, and the `VirtualClock` let a test wait out the long press.
     around is not a DSL receiver (the feedback form's `dialog`), the call compiles and quietly
     names the outer element. Workaround: a `div { id(...) }` around the text or the field.
     *Would help:* `id` on every element, or at least on `Text` and `TextInput`.
+    *Done:* `id(...)` in a text's block is now a compile error that says to find the text by
+    what it says or to give the id to a `div` around it, never the outer element's id. A field's
+    `style = { id(...) }` already names the field (`TextInput` is a `Div`).
 114. **Lookups find only what has a handler (W11).** `boundsOf("line-details")` said there was
     no such element though it was on screen: `find` walks the hitboxes, and a `div` without a
     handler has none. Workaround: `shows(...)` by its text. *Would help:* `find` also over
     elements with an explicit id, or the error saying that the id exists but has no hitbox.
+    *Done:* the error now says so. Bounds come only from hitboxes: a cached view is painted
+    from its picture, so its plain elements' own bounds can be old.
 115. **A `uniformList` kept at its end shows its rows a frame late (W11).** The log viewer
     starts following its newest line: the first frame chooses the rows for scroll offset 0,
     `stickToBottom` moves to the end while painting, and the rows down there come in the next
     frame. On screen it is one blank frame; in a test it takes a second `renderFrame`.
     *Would help:* `UniformList.prepare` choosing the rows for the end when it sticks to the
     bottom and was there, as `VirtualList` already does.
+    *Done:* `UniformList.prepare` now chooses the last rows when it sticks to the bottom and
+    was there, so new lines show in the frame that adds them.
 116. **No way to ask where a file goes, and no file to read a piece at a time (S7).** The
     messages' backup writes every SMS and MMS, pictures included, into one file the user
     places. K5 picks files and shares them, but cannot ask for a place to save one
@@ -970,6 +977,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
 119. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
     through `window.window.touchDown`/`touchMove`/`touchUp` with times made up by hand.
     *Would help:* `drag(from, to)` and `swipe(...)` on `HeadlessWindow`, by key like `click`.
+    *Done:* `HeadlessWindow.drag(fromX, fromY, toX, toY, millis, steps, holdMillis)`,
+    `drag(key, dx, dy)` and `swipe(key, dx, dy)` move the clock with the finger; the camera's
+    test uses them. Writing it showed that a fling stopped when two frames had the same time.
 120. **What made W6's videos easy:** `canvas { line(...) }` drew the level in a few lines,
     and a `View` of its own for it kept the many turns a second from rendering the camera's
     whole screen again.
@@ -990,6 +1000,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     help:* `saved` properties that follow their store (`SettingsStore.observe(key)`), and a
     declared setting (`Setting("grid", false)`) that two screens can share instead of a key
     and a default each.
+    *Done (W9):* `SettingsStore.observe(key)`, and `saved` properties follow their key until
+    their entity is released. The calculator, the camera's grid and sound, the files' hidden
+    files and the notes' reading are `saved` now and take a switch over while open; the
+    settings app observes the switches too. The declared setting is still open (156).
 123. **A special access is neither a permission nor a role (S8).** Reading notifications is
     a switch in a page of the system's settings, as are the launcher's badges, the files'
     access to all files and exact alarms. K10 asks for permissions and roles; for these each
@@ -1032,6 +1046,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     works it out again in two canvases. *Would help:* `aspectRatio(width / height)` on
     `Styled`, which would make the page a box of its own that the picture, the paper and the
     marks simply fill.
+    *Done:* `aspectRatio(ratio)` on `Styled`: given one side (its own, a stretch, a parent's
+    percentage), the other follows, within min and max.
 128. **A view cannot ask how large its box is (W8).** Which tiles a map shows follows from
     the size of its box, and `render` does not know it. The map takes `windowSize()`, which
     is never too small, and so asks for a few tiles under the card beside the box; the
@@ -1200,6 +1216,46 @@ to press, and the `VirtualClock` let a test wait out the long press.
     for a screen reader. *Would help:* children placed in a picture's coordinates, as an
     `img` with `fit(Contain)` lays out its content box (an overlay that takes the picture's
     fitted rect), or an `aspectRatio` box that a page can be put in.
+153. **A picture cannot be drawn through a colour filter, and a view does not know the screen's
+    density (W8 dark map).** The dark map needs each tile through a colour matrix; `img` has no
+    filter and `Image` no pixels, so every platform decodes and redraws the tile itself (Skia
+    on the desktop, `Bitmap` and `ColorMatrixColorFilter` on Android) behind a hook of the
+    app's own, with the matrix's offsets in 0..1 for one and 0..255 for the other. Whether a
+    sharper tile is worth fetching depends on the density, which a view cannot read
+    (`windowSize()` has none); the tile's request works it out from the pixels its `load` is
+    asked for against the points the view shows it at, and keeps that out of its key. A test
+    cannot find the dark layer either, as it takes no input (point 99's kin): it reads the
+    screenshot's pixels. *Would help:* `colorFilter(matrix)` on `img` (and in the renderers),
+    `windowDensity()` beside `windowSize()`, and `find` for every element with an `id`.
+154. **A container that takes taps hides everything inside it from screen readers (launcher).**
+    The home screen has an `onClick` (a tap on a free place ends the edit mode), so kpui read it
+    as one button and merged what is inside into its label; the apps, folders and clock inside
+    are nodes of their own, which a merging node drops, so TalkBack saw one unlabelled button
+    on the whole home screen (found with `uiautomator dump` on the S24). The workaround is
+    `role(Role.None)` on the container. Merging nested nodes into the parent is right for a
+    button's text, but losing actionable nodes inside it quietly is not. *Would help:* nodes
+    inside a merging node kept as its children (as Compose does for nested clickables), or a
+    check in tests that warns when a clickable element swallows other clickable elements.
+    A second, smaller trap: a screen reader's activation goes straight to `onClick`, without
+    the press that resets a launcher's "swallow the click after a swipe" flag, so the first
+    activation after a drag did nothing; `onAccessibilityAction(Default)` now bypasses it.
+155. **A text cannot carry an id, and the error points elsewhere (W9).** `text("…") { id("refused") }`
+    fails with "'fun id(key: Any): Div' cannot be called in this context with an implicit
+    receiver": `Text` has no `id`, so the call reaches for the `Div` around it, which
+    `@KpuiDsl` forbids. The message names the outer div, not the missing function on `Text`.
+    Workaround: no id on texts; the tests find them by what they say. *Would help:* `id` on
+    `Text` (a test wants to find a notice without matching its words), or at least a `Text.id`
+    that is deprecated with a message saying texts are found by `shows`.
+156. **A saved value that has to do something when it changes is written out by hand (W9).**
+    The camera's QR scanning tells the hardware to start or stop and clears the chip it shows,
+    so a `saved` property, which only redraws, was not enough: the model keeps a plain `state`,
+    writes the key itself and observes it (`own(settings.observe("scan") { ... })`) to run the
+    same `scan(on)` the button runs. The settings app observes each switch the same way to keep
+    its list current. Both decode the text again (`toBooleanStrictOrNull() ?: default`), the
+    third copy of each default beside the app's `saved` and `AppSwitch`. *Would help:* an
+    `onChange` on `saved` (run after an assignment and after a change from the store alike),
+    and the declared `Setting` of 122, which would carry the key, the default and the
+    decoding in one place.
 157. **A zoomed picture cannot be cut into tiles in view (W7 tiles).** A page zoomed six
     times is too large for one picture, so it becomes a grid of tiles, each loaded at its size.
     Three things were missing. `zoomPan` reports the zoom but not where it stands, so a view

@@ -160,6 +160,22 @@ class Notice(private val saved: Int, private val files: Int, private val openGui
     }
 }
 
+// --- Colour, type, spacing and shape (site/docs/styles.html) ------------------------------------
+
+class OrderCard : View() {
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        heading("Order 4711", level = 2)
+        div {
+            col(); gap(1); p(4)
+            bg(theme.palette.surface); border(theme.metrics.borderWidth, theme.palette.border)
+            rounded(16.px, theme.metrics.dropCorner, 16.px, 16.px)
+            text("Ships today") { medium() }
+            caption("Two parcels, from Vienna")
+        }
+    }
+}
+
 // --- Components and theming (site/docs/theming.html) ----------------------------------------
 
 class Settings : View() {
@@ -445,6 +461,39 @@ class TextFieldSample : View() {
     }
 }
 
+class SearchFieldSample : View() {
+    private var query by state("")
+    private var searched by state("")
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        searchField(query, placeholder = "Search apps", onSubmit = { searched = query }, style = { w(280.px) }) {
+            query = it
+        }
+        caption(if (searched.isEmpty()) "Enter searches" else "Searched for $searched")
+    }
+}
+
+class NotesSample : View() {
+    private var notes by state("")
+
+    override fun render() = surface {
+        col(); gap(2); p(4); w(320.px)
+        textArea(notes, placeholder = "Notes", minLines = 3, style = { maxH(160.px) }) { notes = it }
+        selectableText("Order 4711 ships today") { semibold() }
+    }
+}
+
+class ToolbarSample : View() {
+    private var copied by state(0)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        text("Copied $copied times")
+        textToolbar(listOf(TextAction("copy", "Copy") { copied++ }, TextAction("selectAll", "Select all") { }))
+    }
+}
+
 // --- Surface, card and type (site/components/containers.html) --------------------------------------
 
 class ContainersSample : View() {
@@ -537,15 +586,69 @@ class PaletteSample : View() {
     }
 }
 
+// --- Tabs, split pane and tree (site/components/panes.html) ----------------------------------------
+
+class FilesSample : View() {
+    private var sidebar by state(160f)
+    private var unfolded by state(true)
+    private var selected by state<Any?>(null)
+    private var open by state(listOf("Main.kt"))
+    private var active by state("Main.kt")
+
+    override fun render() = surface {
+        col()
+        splitPane(sidebar, { sidebar = it }, style = { flex1() }, first = {
+            val rows = buildList {
+                add(TreeRow("src", "src", depth = 0, expandable = true, expanded = unfolded))
+                if (unfolded) for (file in listOf("Main.kt", "View.kt")) add(TreeRow(file, file, depth = 1))
+            }
+            tree(rows, selected, onSelect = { selected = it.key }, onToggle = { unfolded = !unfolded }, onOpen = {
+                if (it.label !in open) open = open + it.label
+                active = it.label
+            })
+        }, second = {
+            tabBar {
+                for (name in open) tab(name, selected = name == active) { active = name }
+            }
+            text("Editing $active") { p(4) }
+        })
+    }
+}
+
+// --- Navigation and drawer (site/components/navigation.html) ---------------------------------------
+
+class FoldersSample : View() {
+    private val nav = Nav("Inbox")
+    private var drawerOpen by state(false)
+
+    override fun render() = surface {
+        col(); relative()
+        button("Folders") { onClick { drawerOpen = true } }
+        navHost(nav) { folder -> p(4); text("The $folder folder") }
+        edgeSwipe { drawerOpen = true }
+        drawer(drawerOpen, onClose = { drawerOpen = false }) {
+            for (folder in listOf("Inbox", "Archive")) {
+                button(folder, ButtonVariant.Ghost) {
+                    onClick { nav.reset(listOf(folder)); drawerOpen = false }
+                }
+            }
+        }
+    }
+}
+
 val componentSamples: List<() -> View> = listOf(
     { ButtonsSample() },
     { SelectionSample() },
     { SlidersSample() },
     { TextFieldSample() },
+    { NotesSample() },
+    { ToolbarSample() },
     { ContainersSample() },
     { DialogSample() },
     { MenuSample() },
     { PaletteSample() },
+    { FilesSample() },
+    { FoldersSample() },
 )
 
 class GuideSamplesTest {
@@ -669,6 +772,36 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theSearchFieldSampleSearchesOnEnter() {
+        val window = HeadlessWindow(400, 200) { SearchFieldSample() }
+        window.renderFrame()
+        window.clickText("Search apps")
+        window.renderFrame()
+        window.window.textInput("mail")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        assertTrue(window.shows("Searched for mail"))
+        window.dispose()
+    }
+
+    @Test
+    fun theFilesOpenInTabs() {
+        val window = HeadlessWindow(480, 300) { FilesSample() }
+        window.renderFrame()
+        assertTrue(window.shows("Editing Main.kt"))
+        val file = window.find { it.text == "View.kt" }.single().bounds.center
+        window.window.mouseDown(file.x, file.y, clickCount = 2)
+        window.window.mouseUp(file.x, file.y, clickCount = 2)
+        window.renderFrame()
+        assertTrue(window.shows("Editing View.kt"))
+        // The tab, not the file of the same name in the tree on its left.
+        window.click(window.find { it.text == "Main.kt" }.maxBy { it.bounds.x })
+        window.renderFrame()
+        assertTrue(window.shows("Editing Main.kt"))
+        window.dispose()
+    }
+
+    @Test
     fun theBadgeSampleGoesAwayWhenTheInboxIsRead() {
         val window = HeadlessWindow(400, 300) { BadgeSample() }
         window.renderFrame()
@@ -681,12 +814,33 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theDrawerSwitchesTheFolder() {
+        val window = HeadlessWindow(400, 480, clock = VirtualClock()) { FoldersSample() }
+        window.advance(0)
+        assertTrue(window.shows("The Inbox folder"))
+        window.clickText("Folders")
+        window.advance(400)
+        window.clickText("Archive")
+        window.advance(400)
+        assertTrue(window.shows("The Archive folder"))
+        window.dispose()
+    }
+
+    @Test
     fun theProgressCircleSampleStops() {
         val window = HeadlessWindow(400, 200, clock = VirtualClock()) { ProgressCircleSample() }
         window.renderFrame()
         window.clickText("Stop")
         window.renderFrame()
         assertTrue(window.shows("Load again"))
+        window.dispose()
+    }
+
+    @Test
+    fun theToolbarRunsItsActions() {
+        val window = HeadlessWindow(400, 200) { ToolbarSample() }
+        window.clickText("Copy")
+        assertTrue(window.shows("Copied 1 times"))
         window.dispose()
     }
 
@@ -790,7 +944,7 @@ class GuideSamplesTest {
     fun theOtherSamplesDraw() {
         for (root in listOf<() -> View>(
             { Toolbar() }, { Names(List(1000) { "Name $it" }) }, { Settings() }, { DarkPanel() },
-            { Adaptive() },
+            { Adaptive() }, { OrderCard() },
         )) {
             val window = HeadlessWindow(400, 400, root = root)
             window.renderFrame()

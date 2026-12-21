@@ -5,6 +5,8 @@ import dev.kpui.Entity
 import dev.kpui.FrameStats
 import dev.kpui.InternalKpuiApi
 import dev.kpui.Kpui
+import dev.kpui.ScrollHandle
+import dev.kpui.overflowYScroll
 import dev.kpui.View
 import dev.kpui.VirtualClock
 import dev.kpui.div
@@ -45,6 +47,33 @@ class HeadlessWindowTest {
     @AfterTest
     fun reset() {
         Kpui.hostDispatcher = null
+    }
+
+    @Test
+    fun aDragScrollsAndASwipeFlicksOn() {
+        val handle = ScrollHandle()
+        var clicks = 0
+        val window = HeadlessWindow(200, 200) {
+            object : View() {
+                override fun render(): Element = div {
+                    id("list"); h(200.px); overflowYScroll(); trackScroll(handle)
+                    for (i in 0 until 100) div { h(40.px); onClick { clicks++ }; text("Row $i") }
+                }
+            }
+        }
+        try {
+            window.renderFrame()
+            // Held still before the lift: it stops where the finger stopped, with no click.
+            window.drag("list", 0f, -100f, holdMillis = 300)
+            assertEquals(100f, handle.scrollY, 1f)
+            assertEquals(0, clicks, "a drag is no click")
+            window.swipe("list", 0f, -100f)
+            // The frame after the lift is drawn at the lift's time: the flick goes on anyway.
+            window.renderPng()
+            assertTrue(handle.scrollY > 250f, "a flick goes on after the lift: ${handle.scrollY}")
+        } finally {
+            window.dispose()
+        }
     }
 
     @Test

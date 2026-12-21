@@ -40,6 +40,9 @@ internal object SettingsIcons {
     const val Rows = "M4 6h.5M8 6h12M4 12h.5M8 12h12M4 18h.5M8 18h12"
     const val Sliders = "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"
     const val Chevron = "M9 5l7 7-7 7"
+    /** An arrow out of a box: this opens Android's settings. */
+    const val Outside = "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
+    const val Key = "M8 14a4 4 0 1 1 3.5-6h8.5v3h-2v3h-3v-3h-3.5A4 4 0 0 1 8 14zM7 10.5v.5"
     const val Calculator = "M6 3h12v18H6zM9 7h6M9 12h.5M12 12h.5M15 12h.5M9 16h.5M12 16h.5M15 16h.5"
     const val Camera = "M4 7h3.5l1.5-2h6l1.5 2H20v12H4zM12 10a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"
     const val Folder = "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"
@@ -98,8 +101,10 @@ private fun iconOf(switch: AppSwitch): String = when (switch.store) {
 
 /**
  * The settings app (APPS-ROADMAP.md, W9): a search, the system's settings people change most
- * under their headings, each with its state and a tap away from the system's page, then the
- * roles the kpui apps can hold and the apps' own switches.
+ * under their headings, each with its state, then the roles the kpui apps can hold and the
+ * apps' own switches. A tap on a setting opens kpui's own page for it where there is one
+ * (SETTINGS-ROADMAP.md), with what can be changed there, and otherwise the system's page,
+ * which the row's arrow announces.
  */
 class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes()) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
@@ -107,6 +112,17 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
+        navHost(model.nav) { screen ->
+            col(); bg(theme.palette.window)
+            when (screen) {
+                SettingsScreen.List -> list()
+                is SettingsScreen.Page -> page(screen.setting)
+                is SettingsScreen.Unlock -> unlock(screen.grant)
+            }
+        }
+    }
+
+    private fun Div.list() {
         val palette = theme.palette
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
@@ -121,17 +137,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 border(0.px, Color.Transparent)
             }) { model.query = it }
         }
-        val missing = model.missing
-        if (missing != null) {
-            div {
-                id("missing"); row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(8.px); py(8.px); flexNone()
-                drop(16f); bg(palette.surface)
-                text("This phone has no page for ${missing.title}.") { flex1(); size(13.px); color(palette.textMuted) }
-                if (missing != PhoneSetting.Everything) {
-                    button("All settings", ButtonVariant.Ghost) { id("missing-all"); onClick { model.open(PhoneSetting.Everything) } }
-                }
-            }
-        }
+        missingNote()
         div {
             id("settings-page"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
             val matches = model.matches
@@ -139,9 +145,186 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         }
     }
 
+    private fun Div.missingNote() {
+        val palette = theme.palette
+        val missing = model.missing ?: return
+        div {
+            id("missing"); row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(8.px); py(8.px); flexNone()
+            drop(16f); bg(palette.surface)
+            text("This phone has no page for ${missing.title}.") { flex1(); size(13.px); color(palette.textMuted) }
+            if (missing != PhoneSetting.Everything) {
+                button("All settings", ButtonVariant.Ghost) { id("missing-all"); onClick { model.open(PhoneSetting.Everything) } }
+            }
+        }
+    }
+
+    // A screen's header with a way back.
+    private fun Div.header(title: String) {
+        val palette = theme.palette
+        div {
+            row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
+            div {
+                id("settings-back"); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer()
+                label("Back")
+                active { bg(palette.surfacePressed) }
+                onClick { model.nav.pop() }
+                icon(AppIcons.Back) { size(22.px); stroke(2f) }
+            }
+            text(title) { flex1(); size(22.px); weight(FontWeight.Medium) }
+        }
+    }
+
+    /** [setting]'s own page: its knobs, what they wait for, its facts, and the system's page. */
+    private fun Div.page(setting: PhoneSetting) {
+        val palette = theme.palette
+        val state = model.phone
+        header(setting.title)
+        missingNote()
+        div {
+            id("page-${setting.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            val knobs = model.knobs(setting)
+            // One note per grant the page waits for, above what it unlocks.
+            val waiting = knobs.mapNotNull { (model.control(it) as? Control.After)?.grant }.distinct()
+            for (grant in waiting) {
+                div {
+                    id("needs-${grant.name}"); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
+                    flexNone(); cursorPointer(); drop(20f); bg(settingsAccent.withAlpha(0.12f))
+                    active { bg(settingsAccent.withAlpha(0.2f)) }
+                    onClick { model.nav.push(SettingsScreen.Unlock(grant)) }
+                    icon(SettingsIcons.Key) { size(20.px); stroke(1.8f); color(settingsAccent) }
+                    div {
+                        col(); flex1(); minW(0.px)
+                        text("Change this here") { size(15.px) }
+                        text("Needs ${grant.title.lowercase()}, once") { size(12.px); color(palette.textMuted) }
+                    }
+                    icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+                }
+            }
+            val refused = model.refused
+            if (refused != null && refused.page == setting) {
+                text("Android did not take the change to ${refused.title.lowercase()}.") {
+                    px(24.px); pb(8.px); size(13.px); color(palette.danger)
+                }
+            }
+            val choices = knobs.filter { it.kind == KnobKind.Choice }
+            val rest = knobs - choices.toSet()
+            if (rest.isNotEmpty()) card { for (knob in rest) knobRow(knob, state) }
+            for (knob in choices) {
+                heading(knob.title)
+                card { choiceRows(knob, state) }
+            }
+            val facts = state.facts(setting)
+            if (facts.isNotEmpty()) {
+                if (knobs.isNotEmpty()) heading("About it")
+                card {
+                    for ((name, value) in facts) {
+                        div {
+                            id("fact-$name"); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
+                            text(name) { flex1(); size(15.px) }
+                            text(value) { size(14.px); color(palette.textMuted) }
+                        }
+                    }
+                }
+            }
+            div { h(16.px); flexNone() }
+            card { outsideRow(setting) }
+        }
+    }
+
+    private fun ParentElement.knobRow(knob: Knob, state: PhoneState) {
+        val palette = theme.palette
+        val here = model.control(knob) == Control.Here
+        val value = state.value(knob)
+        when (knob.kind) {
+            KnobKind.Switch -> div {
+                id("knob-${knob.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px); bg(palette.surface)
+                if (here) {
+                    cursorPointer()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.change(knob, if (value == 1) 0 else 1) }
+                }
+                text(knob.title) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
+                switch(value == 1, enabled = here, style = { id("toggle-${knob.name}") }) { model.change(knob, if (it) 1 else 0) }
+            }
+            KnobKind.Level -> div {
+                id("knob-${knob.name}"); col(); gap(4.px); px(16.px); pt(12.px); pb(8.px); bg(palette.surface)
+                div {
+                    row(); itemsCenter()
+                    text(knob.title) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
+                    if (value != null) text("$value %") { size(13.px); color(palette.textMuted) }
+                }
+                slider((value ?: 0).toFloat(), 0f..100f, step = 1f, enabled = here, style = { id("slider-${knob.name}") }) {
+                    model.change(knob, it.toInt())
+                }
+            }
+            KnobKind.Choice -> {}
+        }
+    }
+
+    private fun ParentElement.choiceRows(knob: Knob, state: PhoneState) {
+        val palette = theme.palette
+        val here = model.control(knob) == Control.Here
+        val value = state.value(knob)
+        knob.choices.forEachIndexed { index, choice ->
+            div {
+                id("choice-${knob.name}-$index"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px); bg(palette.surface)
+                if (here) {
+                    cursorPointer()
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.change(knob, index) }
+                }
+                text(choice) { flex1(); size(15.px); if (!here) color(palette.textMuted) }
+                radio(value == index, enabled = here) { model.change(knob, index) }
+            }
+        }
+    }
+
+    // The way out to the system's page, said as such.
+    private fun ParentElement.outsideRow(setting: PhoneSetting) {
+        val palette = theme.palette
+        div {
+            id("outside-${setting.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px)
+            cursorPointer(); bg(palette.surface)
+            active { bg(palette.surfacePressed) }
+            onClick { model.open(setting) }
+            text("More in Android's settings") { flex1(); size(15.px) }
+            icon(SettingsIcons.Outside) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+        }
+    }
+
+    /** What [grant] allows, and the page (or the command) that gives it. */
+    private fun Div.unlock(grant: Grant) {
+        val palette = theme.palette
+        header(grant.title)
+        div {
+            id("unlock-${grant.name}"); col(); flex1(); minH(0.px); overflowYScroll(); gap(16.px); px(24.px); pt(8.px); pb(24.px)
+            text(grant.why) { size(15.px); lineHeight(1.4f) }
+            if (grant in model.grants) {
+                text("Granted. Everything it allows can be changed here now.") { size(15.px); color(green) }
+                button("Back") { id("unlock-back"); onClick { model.nav.pop() } }
+                return@div
+            }
+            if (grant == Grant.SecureSettings) {
+                val command = SECURE_SETTINGS_COMMAND
+                div {
+                    id("unlock-command"); px(16.px); py(12.px); drop(16f); bg(palette.surface)
+                    text(command) { fontFamily("monospace"); size(13.px); lineHeight(1.4f) }
+                }
+                button("Copy the command", ButtonVariant.Ghost) {
+                    id("copy-command"); onClick { it.window.clipboardText = command }
+                }
+                text("Then come back here; kpui Settings looks again each time it comes to the front.") {
+                    size(13.px); color(palette.textMuted)
+                }
+            } else {
+                button("Open Android's page") { id("unlock-open"); onClick { model.unlock(grant) } }
+            }
+        }
+    }
+
     private fun Div.everything() {
         val palette = theme.palette
-        text("What Android lets an app see. A tap opens the system's page to change it.") {
+        text("Changed here where Android lets an app; an arrow opens Android's own settings.") {
             px(24.px); pt(4.px); size(13.px); color(palette.textMuted)
         }
         for (group in SettingsGroup.entries) {
@@ -196,6 +379,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     private fun ParentElement.settingRow(setting: PhoneSetting) {
         val state = model.phone
+        val main = setting.main?.takeIf { model.control(it) == Control.Here }
+        val inside = model.hasPage(setting)
         entry(
             key = "setting-${setting.name}",
             icon = iconOf(setting),
@@ -203,8 +388,20 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             on = state.isOn(setting),
             title = setting.title,
             detail = state.describe(setting),
-            onTap = { model.open(setting) },
-        ) { icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) } }
+            onTap = { model.tap(setting) },
+        ) {
+            val muted = theme.palette.textMuted
+            if (main != null) {
+                // Do not disturb's switch turns on its usual kind, priority only.
+                val on = (state.value(main) ?: 0) != 0
+                val onValue = if (main == Knob.DoNotDisturb) Quiet.Priority.ordinal else 1
+                switch(on, style = { id("row-toggle-${setting.name}") }) { model.change(main, if (it) onValue else 0) }
+            } else if (inside) {
+                icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(muted) }
+            } else {
+                icon(SettingsIcons.Outside) { size(18.px); stroke(1.8f); color(muted) }
+            }
+        }
     }
 
     private fun ParentElement.roleRow(role: AppRole) {
@@ -279,3 +476,6 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         trailing()
     }
 }
+
+/** The one command that gives kpui [Grant.SecureSettings], run on a computer the phone is plugged into. */
+const val SECURE_SETTINGS_COMMAND = "adb shell pm grant dev.kpui.examples.gallery android.permission.WRITE_SECURE_SETTINGS"

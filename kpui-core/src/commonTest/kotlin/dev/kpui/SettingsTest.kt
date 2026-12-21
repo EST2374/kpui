@@ -137,6 +137,89 @@ class SettingsTest {
     }
 
     @Test
+    fun aStoreTellsItsObserversOfTheirKeyOnly() {
+        val store = Kpui.settings
+        val heard = ArrayList<String?>()
+        val subscription = store.observe("units") { heard.add(it) }
+
+        store["units"] = "metric"
+        store["units"] = "metric"
+        store["other"] = "x"
+        store["units"] = "imperial"
+        store.remove("units")
+        assertEquals(listOf("metric", "imperial", null), heard, "each change once, the others' keys not")
+
+        subscription.cancel()
+        store["units"] = "metric"
+        assertEquals(3, heard.size, "nothing after the subscription ended")
+    }
+
+    @Test
+    fun anObserverMayWriteTheStore() {
+        val store = Kpui.settings
+        // Keeps a second key in step: a write from inside an observer runs the observers again.
+        store.observe("theme") { store["theme.changed"] = (it != null).toString() }
+        val heard = ArrayList<String?>()
+        store.observe("theme.changed") { heard.add(it) }
+        store["theme"] = "dark"
+        assertEquals("true", store["theme.changed"])
+        assertEquals(listOf<String?>("true"), heard)
+    }
+
+    @Test
+    fun savedPropertiesFollowWhatOthersWrite() {
+        val shown = Grid()
+        val settingsScreen = Grid()
+        assertEquals(3, shown.columns)
+        assertEquals(Sort.Newest, shown.sort)
+        var changes = 0
+        shown.observe { changes++ }
+
+        // The settings screen changes the value; the screen that shows it takes it over.
+        settingsScreen.columns = 4
+        assertEquals(4, shown.columns)
+        assertEquals(1, changes)
+        Kpui.settings["grid.sort"] = "Oldest"
+        assertEquals(Sort.Oldest, shown.sort, "and from the store itself")
+        Kpui.settings["grid.sort"] = "nonsense"
+        assertEquals(Sort.Newest, shown.sort, "a value decode cannot read counts as none")
+        Kpui.settings.remove("grid.columns")
+        assertEquals(3, shown.columns, "a removed key gives the initial value again")
+        assertEquals(4, changes)
+
+        // Its own assignment is no change to follow.
+        shown.columns = 6
+        assertEquals(5, changes)
+
+        // A released entity stops following.
+        shown.release()
+        settingsScreen.columns = 2
+        assertEquals(6, shown.columns)
+        assertEquals(5, changes)
+    }
+
+    @Test
+    fun aViewThatShowsASavedValueIsDrawnAgainWhenItChanges() {
+        val shown = Grid()
+        val view = object : View() {
+            var renders = 0
+
+            override fun render(): Element {
+                renders++
+                return div { text("${shown.columns} columns") }
+            }
+        }
+        val window = Window(FakeHost(), view)
+        window.draw(200f, 200f)
+        window.draw(200f, 200f)
+        assertEquals(1, view.renders)
+        Kpui.settings["grid.columns"] = 5
+        window.draw(200f, 200f)
+        assertEquals(2, view.renders, "the store's change reaches the view")
+        assertTrue(window.find { it.text == "5 columns" }.isNotEmpty())
+    }
+
+    @Test
     fun secretsGoToTheHost() {
         val secrets = MemorySecrets()
         Kpui.secrets.host = secrets

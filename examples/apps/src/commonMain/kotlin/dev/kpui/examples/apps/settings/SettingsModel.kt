@@ -1,15 +1,19 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.Entity
+import dev.kpui.Nav
 import dev.kpui.SettingsStore
+import dev.kpui.StateSaver
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.RoleModel
 import dev.kpui.examples.apps.messages.MessagePermissions
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 /**
  * A switch one of the kpui apps keeps in its own settings (U2), shown here beside the others:
  * the value under [key] of the app's store [store], [default] while nothing is saved. The app
- * reads the same key when it starts.
+ * reads the same key, and follows it while it is open, so a switch here takes effect at once.
  */
 data class AppSwitch(
     val app: String,
@@ -47,20 +51,35 @@ class AppRole(val role: String, val title: String, val app: String, val words: S
     }
 }
 
+/** The screens of the settings app. */
+sealed interface SettingsScreen {
+    /** The list of everything, with the search. */
+    data object List : SettingsScreen
+
+    /** A setting's own page: its knobs and facts. */
+    data class Page(val setting: PhoneSetting) : SettingsScreen
+
+    /** What [grant] allows and how to give it. */
+    data class Unlock(val grant: Grant) : SettingsScreen
+}
+
 /** What a search found: the system's settings, the roles and the apps' switches that match. */
 class SettingsMatches(val settings: List<PhoneSetting>, val roles: List<AppRole>, val switches: List<AppSwitch>) {
     val isEmpty: Boolean get() = settings.isEmpty() && roles.isEmpty() && switches.isEmpty()
 }
 
 /**
- * The settings app of APPS-ROADMAP.md (W9). It is not Android's settings and cannot be: an app
- * may read some of the phone's settings and change none. So it lists the ones people change
- * most with their state ([phone]) and opens the system's page for the one tapped ([open]),
- * and it is the one place for what the kpui apps decide themselves: which of them hold a
- * system role ([roles], asked for through [asker]) and their own switches ([switches], kept in
- * the apps' stores that [stores] finds by name).
+ * The settings app of APPS-ROADMAP.md (W9). It is not Android's settings and cannot be all of
+ * them, but it changes what Android lets an app change (SETTINGS-ROADMAP.md): it lists the
+ * settings people change most with their state ([phone]), opens a page of kpui's own for those
+ * it can show more of ([tap], [nav]), changes their knobs there ([change]) or after a grant
+ * ([control], [unlock]), and opens the system's page for the rest ([open]). It is also the one
+ * place for what the kpui apps decide themselves: which of them hold a system role ([roles],
+ * asked for through [asker]) and their own switches ([switches], kept in the apps' stores that
+ * [stores] finds by name).
  *
- * Call [resume] when the app comes to the front: everything here may have changed elsewhere.
+ * Call [resume] when the app comes to the front and [pause] when it goes: everything here may
+ * have changed elsewhere, and while it is shown, changes made elsewhere arrive by themselves.
  */
 class SettingsModel(
     private val platform: PhoneSettings,
@@ -79,6 +98,17 @@ class SettingsModel(
     var missing: PhoneSetting? by state(null)
         private set
 
+    /** What the user has granted kpui so far, read again on each [resume]. */
+    var grants: Set<Grant> by state(emptySet())
+        private set
+
+    /** A change the system refused, said on the page until the next change. */
+    var refused: Knob? by state(null)
+        private set
+
+    /** The screens: the list, a setting's page, a grant's explanation. */
+    val nav = Nav<SettingsScreen>(SettingsScreen.List)
+
     val roles: List<AppRole> = listOf(
         AppRole(AppRole.HOME, "Home screen", "kpui Launcher", "launcher default", asker),
         AppRole(MessagePermissions.SmsRole, "Messages", "kpui Messages", "sms default", asker),
@@ -89,16 +119,104 @@ class SettingsModel(
     // this one was in the back.
     private var values: Map<AppSwitch, Boolean> by state(readSwitches())
 
-    /** Reads everything again: the phone's state, the roles and the apps' switches. */
+    private var stopWatching: (() -> Unit)? = null
+    private var refreshing: Job? = null
+
+    init {
+        // An app open beside this one (a split screen, a window on the desktop) may switch its
+        // own while this one shows.
+        for (switch in switches) {
+            own(stores(switch.store).observe(switch.key) { text -> values = values + (switch to (text?.toBooleanStrictOrNull() ?: switch.default)) })
+        }
+    }
+
+    /**
+     * Reads everything again (the phone's state, the grants, the roles and the apps' switches)
+     * and listens for changes made elsewhere until [pause].
+     */
     fun resume() {
         launch { phone = platform.state() }
+        grants = platform.grants()
         for (role in roles) role.model.check()
         values = readSwitches()
+        if (stopWatching == null) stopWatching = platform.watch(::changedElsewhere)
+    }
+
+    /** Stops listening for changes; the app went to the back. */
+    fun pause() {
+        stopWatching?.invoke()
+        stopWatching = null
+    }
+
+    // A slider dragged here, or the volume keys held, change a setting many times a second:
+    // the state is read once they rest, so that a read from the middle of the drag does not
+    // pull the slider back.
+    private fun changedElsewhere() {
+        refreshing?.cancel()
+        refreshing = launch {
+            delay(REFRESH_DELAY_MILLIS)
+            phone = platform.state()
+        }
     }
 
     /** Shows the system's page for [setting], or notes that there is none ([missing]). */
     fun open(setting: PhoneSetting) {
         missing = if (platform.open(setting)) null else setting
+    }
+
+    /** Whether [setting] has a page of kpui's own: knobs this phone lets it change, or facts. */
+    fun hasPage(setting: PhoneSetting): Boolean =
+        setting.knobs.any(platform::supports) || phone.facts(setting).isNotEmpty()
+
+    /** The knobs of [setting]'s page that this phone lets kpui change. */
+    fun knobs(setting: PhoneSetting): List<Knob> = setting.knobs.filter(platform::supports)
+
+    /** A tap on [setting]'s row: its page in kpui where it has one, the system's otherwise. */
+    fun tap(setting: PhoneSetting) {
+        missing = null
+        if (hasPage(setting)) nav.push(SettingsScreen.Page(setting)) else open(setting)
+    }
+
+    /** How [knob] can be changed now. */
+    fun control(knob: Knob): Control {
+        if (!platform.supports(knob)) return Control.Elsewhere
+        val needs = knob.needs
+        return if (needs != null && needs !in grants) Control.After(needs) else Control.Here
+    }
+
+    /**
+     * Sets [knob] to [value]: at once on the screen, then on the phone. What needs a grant
+     * first shows what the grant allows ([SettingsScreen.Unlock]); what kpui cannot change
+     * opens the system's page.
+     */
+    fun change(knob: Knob, value: Int) {
+        when (val control = control(knob)) {
+            Control.Elsewhere -> return open(knob.page)
+            is Control.After -> return nav.push(SettingsScreen.Unlock(control.grant))
+            Control.Here -> {}
+        }
+        val before = phone
+        refused = null
+        phone = phone.with(knob, value)
+        launch {
+            when (val result = platform.change(knob, value)) {
+                Change.Done, Change.Asked -> {}
+                Change.Opened -> phone = before
+                is Change.Needs -> {
+                    phone = before
+                    nav.push(SettingsScreen.Unlock(result.grant))
+                }
+                Change.Failed -> {
+                    phone = before
+                    refused = knob
+                }
+            }
+        }
+    }
+
+    /** Shows the system's page that gives [grant]; for one only a computer gives, nothing. */
+    fun unlock(grant: Grant) {
+        platform.unlock(grant)
     }
 
     /** Whether [switch] is on. */
@@ -143,7 +261,38 @@ class SettingsModel(
     private fun readSwitches(): Map<AppSwitch, Boolean> =
         switches.associateWith { stores(it.store).boolean(it.key) ?: it.default }
 
+    /**
+     * Keeps the screens across Android dropping the activity (`KpuiView.keepState`). A model
+     * that outlived the activity keeps its own.
+     */
+    fun stateSaver(): StateSaver = nav.saver(
+        encode = { screen ->
+            when (screen) {
+                SettingsScreen.List -> "list"
+                is SettingsScreen.Page -> "page:${screen.setting.name}"
+                is SettingsScreen.Unlock -> "unlock:${screen.grant.name}"
+            }
+        },
+        decode = { text ->
+            when {
+                text == "list" -> SettingsScreen.List
+                text.startsWith("page:") -> PhoneSetting.entries.firstOrNull { it.name == text.removePrefix("page:") }?.let { SettingsScreen.Page(it) }
+                text.startsWith("unlock:") -> Grant.entries.firstOrNull { it.name == text.removePrefix("unlock:") }?.let { SettingsScreen.Unlock(it) }
+                else -> null
+            }
+        },
+        restore = { screens -> if (!nav.canPop) nav.reset(screens) },
+    )
+
+    override fun release() {
+        pause()
+        super.release()
+    }
+
     companion object {
+        /** How long the settings rest before a change made elsewhere is read. */
+        const val REFRESH_DELAY_MILLIS = 250L
+
         /** Stores kept in memory, one per name: for the tests and the screenshots. */
         fun memoryStores(): (String) -> SettingsStore {
             val made = HashMap<String, SettingsStore>()
