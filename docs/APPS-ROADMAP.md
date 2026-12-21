@@ -1577,7 +1577,13 @@ a white icon and the temperature, a soft curve with a dot through the temperatur
 chance of rain with a drop; a calm lake between the hills; rain that falls at many depths,
 blurred by its motion and slanted by gusts of wind, while the larger drops on the glass take
 in the ones they run into; and in the places' settings a choice of what the scene shows
-(Auto, clear, cloudy, rain, heavy rain) to see the effects whatever the sky does.
+(Auto, clear, cloudy, rain, heavy rain) to see the effects whatever the sky does. Later the models got
+their details and colours: boards on the floor, panelling, a bookcase of coloured spines, a
+picture, a clock, curtains and a cross in the window, a rug and a large plant in every room; a
+garden with bushes in flower, flowers along the front and stepping stones; a scarf, a belt and
+trainers on the person; drawers and things on the desk, a nightstand, a cushioned armchair; the
+train with doors and a pantograph, the town with cornices, doors and glass, trees before it;
+benches, firs and flower beds in the park, all at about the triangles the plainer scene had.
 
 ### W6 · Camera
 

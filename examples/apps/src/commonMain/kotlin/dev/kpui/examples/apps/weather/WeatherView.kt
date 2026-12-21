@@ -23,7 +23,7 @@ private val moonColor = rgb(0x9AA8C4)
 private val rainColor = rgb(0x3E8ED0)
 
 /** How much room the day's scene keeps below the weather's type, for its house, train or park. */
-private const val SCENE_STAGE = 210
+private const val SCENE_STAGE = 228
 
 // The summary and the card of the next hours, which lie over the scene's lower part.
 private const val HOURS_AREA = 196
