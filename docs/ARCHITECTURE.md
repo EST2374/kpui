@@ -904,7 +904,10 @@ on an element with `onLongPress` fires it when the window draws after the long p
 (the host's `requestFrameAfter`, no thread); the press is held then, so it drags and its lift
 makes no click. Two taps close in time and place give the second its `clickCount` of 2 and
 `onDoubleTap`; a second finger over an element with `onPinch` starts a pinch (`PinchEvent`,
-steps of zoom and pan) and ends the first finger's press. Android's `KpuiView` only translates
+steps of zoom and pan) and ends the first finger's press. A finger that comes down on an
+element with `onTouch` is that element's alone (K15): it gets the finger's every step as a
+`TouchEvent` at once, several fingers at a time, and the gestures never see it, so a soft
+keyboard's next key can go down before the last is up. Android's `KpuiView` only translates
 `MotionEvent`s, their batched history included; the native SDL host does not send fingers yet.
 Text entry goes through a `BaseInputConnection` that forwards committed text and emulates
 composing text with backspaces.

@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: soft keyboards drawn with kpui (roadmap K15). `Div.onTouch` takes each finger
+  that comes down on an element by itself (`TouchEvent`, `TouchPhase`), several at once and
+  without gestures; `Div.inputMethodArea()` and `Window.inputMethodArea()` name the part of a
+  keyboard that covers the app; `Window.contentHeight(width)` measures the content's own
+  height. On Android, `KpuiView.isInputMethod` makes the view work in an
+  `InputMethodService` (no focus, no keyboard of its own, the height of its content) and
+  `KpuiView.computeInsets` reports its keys from `onComputeInsets`.
 - The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
   furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
   or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay

@@ -26,6 +26,38 @@ class PinchEvent(
     val phase: GesturePhase,
 ) : InputEvent()
 
+/** Where a finger is in its touch, for [Div.onTouch]. */
+enum class TouchPhase {
+    /** The finger came down on the element. */
+    Down,
+
+    /** The finger moved, inside the element or anywhere else. */
+    Move,
+
+    /** The finger left the screen. */
+    Up,
+
+    /** The system took the touch (a gesture of its own, the view went away): nothing it did counts. */
+    Cancel,
+}
+
+/**
+ * One finger's step, as [Div.onTouch] gets it: every finger by itself, at once, with no gesture
+ * made of it. [pointerId] tells fingers that are down together apart; it is the host's own
+ * (Android's pointer id) and comes back for another finger once this one is up.
+ */
+class TouchEvent(
+    val pointerId: Int,
+    /** Where the finger is, in window coordinates. */
+    val position: Point,
+    val phase: TouchPhase,
+    /** When, on the host's clock for touches (see [Window.touchDown]). */
+    val timeMillis: Long,
+) : InputEvent() {
+    /** The finger's position relative to the top-left corner of the handling element. */
+    val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
+}
+
 /**
  * How a window tells touch gestures apart (see [Window.touchDown]). A host sets the platform's
  * own values, as `KpuiView` does with Android's `ViewConfiguration`; the defaults are Android's,
