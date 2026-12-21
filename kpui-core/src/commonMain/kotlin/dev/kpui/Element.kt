@@ -425,7 +425,9 @@ open class Div : Element(), Styled, ParentElement {
     private var cascadedFrom: Style? = null
     private var cascadedText: TextStyle? = null
     private var animations: ArrayList<AnimatedStyle>? = null
-    private var autoFocus = false
+    /** Set by [autoFocus]; a popover that opens moves focus to such an element in it first. */
+    internal var autoFocus = false
+        private set
     private var occluding = false
     internal var showScrollbars = true
     internal var sticksToBottom = false
@@ -607,7 +609,10 @@ open class Div : Element(), Styled, ParentElement {
      */
     fun keepFocus(value: Boolean = true): Div = apply { keepsFocus = value }
 
-    /** Focuses the element when it first appears. */
+    /**
+     * Focuses the element when it first appears. In a [popover] that takes focus, focus moves
+     * to it when the popover opens, instead of to the first element that takes it.
+     */
     fun autoFocus(): Div = apply { focusable = true; autoFocus = true }
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
@@ -1116,14 +1121,19 @@ open class Div : Element(), Styled, ParentElement {
                 list.copyInto(list, 0, marked, total)
                 dirtyChildCount = total - marked
             }
+            // Boxes run the way their text does; `Auto` decides per paragraph, so not for a box.
+            val rtl = (if (cascades) cx.textStyle else inherited).direction == TextDirection.Rtl
             if (cascades) cx.popTextStyle()
             childNodes = nodes
             if (keeps) {
                 // `nodes` is the list the node already has.
-                if (changed) previous.invalidateLayout()
+                if (changed || previous.rtl != rtl) {
+                    previous.rtl = rtl
+                    previous.invalidateLayout()
+                }
                 return previous
             }
-            return LayoutNode(resolved, nodes)
+            return LayoutNode(resolved, nodes).also { it.rtl = rtl }
         } finally {
             if (values != null) cx.inherited = outerValues
             cx.popId()
@@ -1132,6 +1142,8 @@ open class Div : Element(), Styled, ParentElement {
 
     override fun paint(origin: Point, cx: Window) {
         val s = node.style
+        // Running from the right, the box is the mirror image of what its style says.
+        val sides = if (node.rtl) mirrored(s) else s
         if (s.display == Display.None) {
             // Its content is not painted, but it is still there: it finds its scroll offsets
             // and the like again when it shows.
@@ -1146,12 +1158,12 @@ open class Div : Element(), Styled, ParentElement {
         val layered = s.opacity < 1f
         if (layered) cx.scene.pushLayer(s.opacity)
 
-        val radii = s.radii.clampTo(bounds.width, bounds.height)
+        val radii = sides.radii.clampTo(bounds.width, bounds.height)
         val shadows = s.shadows
         for (i in shadows.indices) cx.scene.shadow(bounds, radii, shadows[i])
-        val hasBorder = !s.borderWidths.isZero && !s.borderColor.isTransparent
+        val hasBorder = !sides.borderWidths.isZero && !s.borderColor.isTransparent
         if (s.background != null || hasBorder) {
-            cx.scene.quad(bounds, radii, s.background, s.borderWidths, s.borderColor)
+            cx.scene.quad(bounds, radii, s.background, sides.borderWidths, s.borderColor)
         }
 
         val interactive = isInteractive
@@ -1180,7 +1192,7 @@ open class Div : Element(), Styled, ParentElement {
             scrollX = cx.snap(state.scrollX)
             scrollY = cx.snap(state.scrollY)
         }
-        if (clips) cx.pushClip(bounds.inset(s.borderWidths), radii.shrink(s.borderWidths))
+        if (clips) cx.pushClip(bounds.inset(sides.borderWidths), radii.shrink(sides.borderWidths))
 
         // The children start where the layout put them, untransformed: each of them makes its
         // own box painted from this, so a chain of containers applies a transform once.
@@ -1236,12 +1248,35 @@ open class Div : Element(), Styled, ParentElement {
     /** Hook for subclasses to draw on top of the children, inside the clip. */
     protected open fun paintOverlay(bounds: Rect, cx: Window) {}
 
+    // The mirror image of the last style asked for, see [mirrored].
+    private var mirroredFrom: Style? = null
+    private var mirroredStyle: Style? = null
+
+    /**
+     * [s] with left and right swapped in what a box paints of its own sides: borders and
+     * corners. Kept for as long as it is asked for the same style, so that painting a box from
+     * the right allocates nothing in a frame that changed nothing.
+     */
+    private fun mirrored(s: Style): Style {
+        val b = s.borderWidths
+        val r = s.radii
+        if (b.left == b.right && r.topLeft == r.topRight && r.bottomLeft == r.bottomRight) return s
+        if (mirroredFrom === s) return mirroredStyle!!
+        val look = s.copy(
+            borderWidths = Edges(b.top, b.left, b.bottom, b.right),
+            radii = Corners(r.topRight, r.topLeft, r.bottomLeft, r.bottomRight),
+        )
+        mirroredFrom = s
+        mirroredStyle = look
+        return look
+    }
+
     /** Draws the scrollbars while the pointer is over the element or one is dragged; returns whether it did. */
     private fun paintScrollbars(bounds: Rect, state: ElementState, s: Style, cx: Window): Boolean {
         val dragging = cx.isDraggingScrollbar(elementId)
         if (!dragging && !cx.isHovered(elementId)) return false
         if (state.maxScrollX <= 0f && state.maxScrollY <= 0f) return false
-        val inner = bounds.inset(s.borderWidths)
+        val inner = bounds.inset((if (node.rtl) mirrored(s) else s).borderWidths)
         val thickness = Scrollbar.THICKNESS
         val inset = Scrollbar.INSET
         val color = if (dragging) rgba(128, 128, 128, 0.8f) else rgba(128, 128, 128, 0.55f)

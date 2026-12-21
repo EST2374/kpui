@@ -439,6 +439,8 @@ class DesktopWindow internal constructor(
         in KeyEvent.VK_F1..KeyEvent.VK_F12 -> "f${code - KeyEvent.VK_F1 + 1}"
         in KeyEvent.VK_A..KeyEvent.VK_Z -> ('a' + (code - KeyEvent.VK_A)).toString()
         in KeyEvent.VK_0..KeyEvent.VK_9 -> ('0' + (code - KeyEvent.VK_0)).toString()
+        // X11 turns Ctrl+/ into a control character, so the key is named by its code.
+        KeyEvent.VK_SLASH, KeyEvent.VK_DIVIDE -> "/"
         KeyEvent.VK_SHIFT, KeyEvent.VK_CONTROL, KeyEvent.VK_ALT, KeyEvent.VK_META, KeyEvent.VK_ALT_GRAPH -> null
         else -> {
             val char = e.keyChar

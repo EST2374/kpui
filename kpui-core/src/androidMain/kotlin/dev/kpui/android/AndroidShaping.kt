@@ -117,22 +117,60 @@ class AndroidTextShaper : TextShaper {
     private val paint = TextPaint(TEXT_PAINT_FLAGS)
     private val breaker by lazy(LazyThreadSafetyMode.NONE) { BreakIterator.getLineInstance() }
 
-    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> {
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> =
+        shape(text, start, end, fonts, size, rtl = false)
+
+    override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float, rtl: Boolean): List<GlyphRun> {
         if (end <= start || fonts.isEmpty()) return emptyList()
-        AndroidFonts.apply(fonts[0].font, size, paint)
         val length = end - start
         val chars = CharArray(length)
         text.toCharArray(chars, 0, start, end)
         val runs = ArrayList<GlyphRun>(1)
-        if (!Bidi.requiresBidi(chars, 0, length)) {
-            shapeRun(text, start, chars, 0, length, 0, size, runs)
+        // In a paragraph that runs right to left even plain Latin has levels to find: its
+        // words are at level 2 and the full stop after them is not.
+        if (!rtl && !Bidi.requiresBidi(chars, 0, length)) {
+            shapeStretches(text, start, chars, 0, length, 0, fonts, size, runs)
             return runs
         }
-        val bidi = Bidi(chars, 0, null, 0, length, Bidi.DIRECTION_LEFT_TO_RIGHT)
+        val bidi = Bidi(chars, 0, null, 0, length, if (rtl) Bidi.DIRECTION_RIGHT_TO_LEFT else Bidi.DIRECTION_LEFT_TO_RIGHT)
         for (i in 0 until bidi.runCount) {
-            shapeRun(text, start, chars, bidi.getRunStart(i), bidi.getRunLimit(i), bidi.getRunLevel(i), size, runs)
+            shapeStretches(text, start, chars, bidi.getRunStart(i), bidi.getRunLimit(i), bidi.getRunLevel(i), fonts, size, runs)
         }
         return runs
+    }
+
+    /**
+     * [shapeRun] for each stretch of [from] up to [to] that starts from one of [fonts]. The
+     * system finds stand-ins by itself, so there is one font for all of a text unless its
+     * stretches differ in weight, slant or family (a [dev.kpui.StyleRun]).
+     */
+    private fun shapeStretches(
+        text: String,
+        start: Int,
+        chars: CharArray,
+        from: Int,
+        to: Int,
+        level: Int,
+        fonts: List<FontRun>,
+        size: Float,
+        into: ArrayList<GlyphRun>,
+    ) {
+        if (fonts.size == 1) {
+            AndroidFonts.apply(fonts[0].font, size, paint)
+            shapeRun(text, start, chars, from, to, level, size, into)
+            return
+        }
+        var at = from
+        for (run in fonts) {
+            // Font runs count from the start of the text, the characters here from [start].
+            val stretchEnd = minOf(run.end - start, to)
+            if (stretchEnd <= at) continue
+            AndroidFonts.apply(run.font, size, paint)
+            shapeRun(text, start, chars, at, stretchEnd, level, size, into)
+            at = stretchEnd
+            if (at >= to) break
+        }
+        if (at < to) shapeRun(text, start, chars, at, to, level, size, into)
     }
 
     /**

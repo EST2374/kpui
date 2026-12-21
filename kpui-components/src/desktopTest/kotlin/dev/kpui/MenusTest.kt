@@ -128,6 +128,45 @@ class MenusTest {
     }
 
     @Test
+    fun aSubmenuATapOpenedStaysWhenTheFingerLifts() {
+        menus { view, window ->
+            fun tap(text: String) {
+                val at = window.find { it.text == text }.single().bounds
+                window.window.touchDown(0, at.center.x, at.center.y, 0)
+                window.window.touchUp(0, at.center.x, at.center.y, 60)
+                window.renderPng()
+            }
+            tap("More")
+            assertTrue(view.moreOpen)
+            // A lifted finger leaves the window's pointer nowhere (seen on a Galaxy S24, where
+            // the submenu closed before it was ever drawn); that is no move to something else.
+            tap("Move to")
+            assertTrue(window.shows("Inbox"), "the tap opened it")
+            window.advance(600)
+            window.renderPng()
+            assertTrue(window.shows("Inbox"), "and it stays without a pointer over it")
+            tap("Inbox")
+            assertEquals(listOf("inbox"), view.log)
+            assertFalse(view.moreOpen)
+        }
+    }
+
+    @Test
+    fun aSubmenuAClickOpenedGoesWhenThePointerMovesOnToAnotherEntry() {
+        menus { _, window ->
+            window.clickText("More")
+            window.clickText("Move to")
+            window.renderPng()
+            assertTrue(window.shows("Inbox"))
+            window.hoverText("Rename")
+            window.advance(600)
+            window.renderPng()
+            assertFalse(window.shows("Inbox"))
+            assertTrue(window.shows("Rename"), "the menu itself stays")
+        }
+    }
+
+    @Test
     fun aSubmenuStaysWhileThePointerCrossesToItAndGoesWhenItMovesOn() {
         menus { _, window ->
             window.clickText("More")

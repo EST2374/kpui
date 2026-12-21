@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.notes.markdown
 
 import dev.kpui.*
+import dev.kpui.examples.apps.drop
 
 /**
  * How [markdown] draws a note: [scale] times the reading view's type (the presentation's is
@@ -337,11 +338,11 @@ private fun codeBackground(palette: Palette): Color = palette.text.withAlpha(0.0
 // reads on the light and on the dark window.
 private val highlightWash = rgb(0xF2C240).withAlpha(0.34f)
 
-private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
-
 /** A check box as the reader draws it, the same as the editor's. */
 private fun ParentElement.readerTick(checked: Boolean, side: Float, palette: Palette) = div {
-    size(side.px); flexNone(); row(); center(); rounded((side * 0.3f).px, 1.5.px, (side * 0.3f).px, (side * 0.3f).px)
+    // The drop at a small size, as the editor draws it: the square corner shrinks below 20 px.
+    val r = (side * 0.3f).px
+    size(side.px); flexNone(); row(); center(); rounded(r, if (side < 20f) 2.px else theme.metrics.dropCorner, r, r)
     if (checked) {
         bg(palette.accent)
         icon(dev.kpui.examples.apps.AppIcons.Check) { size((side * 0.8f).px); stroke(2.4f); color(palette.onAccent) }

@@ -588,10 +588,16 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
         val target = openScene3d(view)
         settle(target)
         val samples = measure(target) { view.angle += 1f }
+        view.shadows = true
+        settle(target)
+        val shadowed = measure(target) { view.angle += 1f }
         target.dispose()
         return ScenarioResult(
             "scene3d",
-            listOf(Measurement("turn", "${Scene3DView.triangles} lit triangles on a floor, turned by a degree per frame", samples)),
+            listOf(
+                Measurement("turn", "${Scene3DView.triangles} lit triangles on a floor, turned by a degree per frame", samples),
+                Measurement("shadows", "the same, each sphere casting its shadow on the floor", shadowed),
+            ),
         )
     }
 

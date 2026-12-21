@@ -2,6 +2,8 @@ package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.KpuiGreen
+import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
 import kotlin.math.abs
@@ -9,13 +11,35 @@ import kotlin.math.hypot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
+/**
+ * The launcher's own colours. It draws on a wallpaper rather than on a theme's window, so its
+ * sheets and cards are always dark with white text; these are kept here, one name each,
+ * instead of being written out wherever a sheet or a chip needs them.
+ */
+internal object LauncherColors {
+    /** The light blue accent: the selected choice, primary buttons, notices that ask for access. */
+    val Accent = rgb(0x8AB4F8)
+
+    /** Sheets, dialogs and the kids mode's set-up page (white text on it, 16:1). */
+    val Sheet = rgb(0x202027)
+
+    /** An open folder's card, a little lighter than a sheet so it lifts off the home screen. */
+    val Folder = rgb(0x2A2A33)
+
+    /** The round corner buttons of the edit mode (remove, settings). */
+    val Badge = rgb(0x3C3C44)
+
+    /** A soft red for messages on the dark sheets, such as a wrong PIN (10.6:1 on [Sheet]). */
+    val Error = rgb(0xF2B8B5)
+}
+
 /** The launcher's look: dark, because it sits on a wallpaper, with a light blue accent. */
 fun launcherThemes(): Themes {
-    val dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = Color.Black)
+    val dark = Theme.dark().withAccent(LauncherColors.Accent, onAccent = Color.Black)
     return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
 }
 
-/** The width of a settings row's choices, the same in every row. */
+/** The narrowest a settings row's choices get, the same in every row. */
 private const val CHOICES_WIDTH = 176f
 
 /** How far a finger pulls the drawer (up from the home screen, down from the drawer), in parts of the window's height, to move it all the way. */
@@ -177,6 +201,10 @@ class LauncherView(
     private val shownAt = HashMap<String, IntArray>()
     private val dockShownAt = HashMap<String, IntArray>()
     private val drawerShownAt = HashMap<String, IntArray>()
+    // The same for widgets: page, row and column as last shown, then the row and column they
+    // glide from, so that a widget another one pushes aside glides like an app (FEEDBACK.md,
+    // launcher: widgets jumped while apps glided).
+    private val widgetShownAt = HashMap<String, IntArray>()
     // Counts the times the glides above ended and their old cells were forgotten: the icons are
     // built again then, without a glide, so that building them anew later starts none. An entity
     // of its own, read by the views that show icons: one of the launcher view's would build them
@@ -353,7 +381,7 @@ class LauncherView(
         flex1(); minW(0.px); col(); itemsCenter(); justifyCenter(); gap(12.px); py(24.px); cursorPointer()
         // Dark glass with white labels, whatever the wallpaper: Samsung's live wallpapers do
         // not say whether they are light, and dark ink on the glass would not read.
-        rounded(32.px, 6.px, 32.px, 32.px); bg(KidsGlass); textColor(Color.White)
+        drop(32f); bg(KidsGlass); textColor(Color.White)
         active { opacity(0.6f) }
         onClick { event -> model.open(app, event.bounds) }
         appGlyph(app, 80.px)
@@ -369,7 +397,7 @@ class LauncherView(
         val safe = SystemAppearance.safeArea
         absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
         col(); gap(14.px); px(20.px); pt((20f + safe.top).px); pb((16f + safe.bottom).px)
-        bg(rgb(0x202027)); textColor(Color.White)
+        bg(LauncherColors.Sheet); textColor(Color.White)
         animate(1f, 200, Easing.EaseOut, from = 0f) { t -> opacity(t) }
         control()
         onClick {}
@@ -384,7 +412,7 @@ class LauncherView(
                 val on = model.kids.allows(app.id)
                 div {
                     id("kids-app-" + app.id)
-                    row(); itemsCenter(); gap(14.px); px(10.px); py(8.px); rounded(18.px, 4.px, 18.px, 18.px); cursorPointer(); flexNone()
+                    row(); itemsCenter(); gap(14.px); px(10.px); py(8.px); drop(18f); cursorPointer(); flexNone()
                     if (on) bg(KidsGreen.withAlpha(0.16f))
                     active { opacity(0.6f) }
                     onClick { model.kids.toggle(app.id) }
@@ -418,7 +446,7 @@ class LauncherView(
         onClick { kids.closePad() }
         div {
             col(); itemsCenter(); gap(18.px); p(24.px); w(Fraction(1f)); maxW(320.px)
-            rounded(28.px, 6.px, 28.px, 28.px); bg(rgb(0x202027))
+            drop(28f); bg(LauncherColors.Sheet)
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             control()
             onClick {}
@@ -438,7 +466,7 @@ class LauncherView(
                     }
                 }
             }
-            text(kids.message ?: " ") { size(13.px); color(if (kids.message == null) Color.Transparent else rgb(0xF2B8B5)) }
+            text(kids.message ?: " ") { size(13.px); color(if (kids.message == null) Color.Transparent else LauncherColors.Error) }
             div {
                 col(); gap(10.px); w(Fraction(1f))
                 if (kids.waiting) opacity(0.35f)
@@ -478,7 +506,7 @@ class LauncherView(
         onClick { model.cancelRemoval() }
         div {
             col(); gap(18.px); p(22.px); w(Fraction(1f)); maxW(340.px)
-            rounded(28.px); bg(rgb(0x202027)); textColor(Color.White)
+            drop(28f); bg(LauncherColors.Sheet); textColor(Color.White)
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             control()
             onClick {}
@@ -645,8 +673,7 @@ class LauncherView(
                 inBand.isEmpty() -> gridRow(index, row, cells, split)
                 single != null -> when (val id = single.first) {
                     null -> widgetLanding(index, row, end - row, cells, split)
-                    LauncherModel.CLOCK -> clockWidget(ink).grow((end - row).toFloat()).basis(Px.Zero)
-                    else -> hostedWidget(id).grow((end - row).toFloat()).basis(Px.Zero)
+                    else -> placedWidget(id, index, single.second, ink).grow((end - row).toFloat()).basis(Px.Zero)
                 }
                 else -> widgetBand(index, row, end, inBand, cells, ink, split)
             }
@@ -714,8 +741,7 @@ class LauncherView(
                     // Only an outline: the cells under it keep taking the finger.
                     div { id("widget-landing"); flex1(); mx(8.px); rounded(24.px); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f)) }
                 }
-                LauncherModel.CLOCK -> box.clockWidget(ink).flex1()
-                else -> box.hostedWidget(id).flex1()
+                else -> box.placedWidget(id, page, spot, ink).flex1()
             }
             add(box)
         }
@@ -872,6 +898,10 @@ class LauncherView(
             for (shown in arrayOf(shownAt, dockShownAt, drawerShownAt)) {
                 for (record in shown.values) record[2] = record[1]
             }
+            for (record in widgetShownAt.values) {
+                record[3] = record[1]
+                record[4] = record[2]
+            }
             glidesEnded.count++
         }
     }
@@ -970,6 +1000,48 @@ class LauncherView(
         if (model.editing) {
             removeBadge("remove-clock") { model.askRemoval(Removal.Widget(LauncherModel.CLOCK, "Clock")) }.absolute().top(6.px).left(6.px)
         }
+    }
+
+    /**
+     * Widget [widgetId] at [spot] of page [page]: the clock or a hosted widget, in a box that
+     * fills the place its parent gives it. When the widget stood elsewhere on the same page in
+     * the last frame (another widget pushed it aside), it glides over from there, as
+     * [shifting] moves an app; the offset is in parts of its own size, so it needs no
+     * measurement.
+     */
+    private fun ParentElement.placedWidget(widgetId: String, page: Int, spot: WidgetSpot, ink: Color) = div {
+        // The dragged widget lands where the finger leaves it, not from where it started.
+        model.widgetDrag?.let { widgetShownAt.remove(it.id) }
+        var record = widgetShownAt[widgetId]
+        if (record == null || record[0] != page || record[1] != spot.row || record[2] != spot.col) {
+            val samePage = record != null && record[0] == page
+            val placed = intArrayOf(
+                page, spot.row, spot.col,
+                if (samePage) record!![1] else spot.row, if (samePage) record!![2] else spot.col,
+            )
+            widgetShownAt[widgetId] = placed
+            record = placed
+            if (placed[3] != spot.row || placed[4] != spot.col) forgetGlidesLater()
+        }
+        // Read, so that the widgets are built again once the glides are over.
+        glidesEnded.count
+        val dy = (record[3] - spot.row).toFloat() / spot.rows
+        val dx = (record[4] - spot.col).toFloat() / spot.cols
+        col(); relative(); minH(0.px)
+        val inner = Div()
+        inner.apply {
+            // A new id for every move, so that the glide starts over from the old place.
+            id("at-${record[3]}-${record[4]}")
+            absolute(); top(0.px); bottom(0.px); left(0.px); right(0.px); col()
+            if (dx != 0f || dy != 0f) {
+                animate(0f, SHIFT_MILLIS, Easing.EaseOut, from = 1f) { t ->
+                    left(Fraction(dx * t)); right(Fraction(-dx * t))
+                    top(Fraction(dy * t)); bottom(Fraction(-dy * t))
+                }
+            }
+        }
+        if (widgetId == LauncherModel.CLOCK) inner.clockWidget(ink).flex1() else inner.hostedWidget(widgetId).flex1()
+        add(inner)
     }
 
     /** The widget under the finger while it is dragged: the clock, or what stands for another. */
@@ -1436,7 +1508,7 @@ class LauncherView(
         style = {
             id("settings")
             gap(14.px); px(20.px)
-            roundedT(28.px); bg(rgb(0x202027)); textColor(Color.White)
+            roundedT(28.px); bg(LauncherColors.Sheet); textColor(Color.White)
         },
     ) {
         div {
@@ -1492,8 +1564,8 @@ class LauncherView(
         if (settings.badges && !model.notificationAccess) {
             div {
                 id("allow-notifications")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer(); flexNone()
-                bg(rgb(0x8AB4F8).withAlpha(0.18f)); active { opacity(0.6f) }
+                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
+                bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
                 onClick { model.requestNotificationAccess() }
                 text("Badges need access to notifications. Allow it…") { size(13.px); flex1() }
             }
@@ -1505,8 +1577,8 @@ class LauncherView(
         if (settings.doubleTapLock && !model.lockAccess) {
             div {
                 id("allow-lock")
-                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); rounded(16.px); cursorPointer(); flexNone()
-                bg(rgb(0x8AB4F8).withAlpha(0.18f)); active { opacity(0.6f) }
+                row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
+                bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
                 onClick { model.requestLockAccess() }
                 text("Only an accessibility service may lock the screen. Turn on kpui Launcher's…") { size(13.px); flex1() }
             }
@@ -1521,7 +1593,7 @@ class LauncherView(
         id("widget-picker")
         absolute(); left(0.px); right(0.px); bottom(0.px); maxH(Fraction(0.75f))
         col(); gap(10.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
-        roundedT(28.px); bg(rgb(0x202027)); textColor(Color.White)
+        roundedT(28.px); bg(LauncherColors.Sheet); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.5f), 24.px)
         animate(1f, 220, Easing.EaseOut, from = 0f) { t -> opacity(t); bottom((-(1f - t) * 48f).px) }
         control()
@@ -1608,10 +1680,11 @@ class LauncherView(
     private fun ParentElement.settingRow(label: String, choices: Div.() -> Unit) = div {
         row(); itemsCenter(); gap(8.px); flexNone()
         text(label) { size(15.px); flex1(); minW(0.px); ellipsis(); color(Color.White.withAlpha(0.9f)) }
-        // Every row's choices are as wide as the others and split it evenly, so they line up
-        // in one column down the sheet, wide enough for "Centred" and "Custom".
+        // Every row's choices are at least as wide as the others and split it evenly, so they
+        // line up in one column down the sheet, wide enough for "Centred" and "Custom"; with a
+        // large font they grow instead of cutting their labels.
         div {
-            row(); gap(2.px); p(3.px); w(CHOICES_WIDTH.px); flexNone(); roundedFull(); bg(Color.White.withAlpha(0.08f))
+            row(); gap(2.px); p(3.px); minW(CHOICES_WIDTH.px); flexNone(); roundedFull(); bg(Color.White.withAlpha(0.08f))
             choices()
         }
     }
@@ -1621,7 +1694,7 @@ class LauncherView(
         chip.apply {
             id(key)
             flex1(); minW(0.px); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
-            if (selected) bg(rgb(0x8AB4F8)) else active { opacity(0.6f) }
+            if (selected) bg(LauncherColors.Accent) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }
             text(label) {
                 size(13.px); color(if (selected) Color.Black else Color.White)
@@ -1771,7 +1844,7 @@ class LauncherView(
         div {
             id("folder-panel")
             col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px)
-            rounded(28.px); bg(rgb(0x2A2A33).withAlpha(0.96f))
+            rounded(28.px); bg(LauncherColors.Folder.withAlpha(0.96f))
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             animate(1f, 180, Easing.EaseOut, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
@@ -1806,7 +1879,7 @@ class LauncherView(
         id(key)
         size(24.px); roundedFull(); cursorPointer()
         col(); itemsCenter(); justifyCenter()
-        bg(rgb(0x3C3C44)); border(1.5.px, Color.White.withAlpha(0.85f))
+        bg(LauncherColors.Badge); border(1.5.px, Color.White.withAlpha(0.85f))
         control()
         onClick { action() }
         icon(path) { size(14.px); stroke(2.6f); color(Color.White) }
@@ -2115,8 +2188,8 @@ class LauncherView(
         /** The shadow under the home screen's light text: the clock, the date and the labels. */
         val LabelShadow = TextShadow(Color.Black.withAlpha(0.55f), offsetY = 1f, blur = 4f)
 
-        /** The kids mode's calm green: the apps a parent picked. */
-        val KidsGreen = rgb(0x7FC8A0)
+        /** The kids mode's green, kpui's own dark-theme green: the apps a parent picked. */
+        val KidsGreen = KpuiGreen.Dark
 
         /** Behind the kids mode's tiles: dark enough for white labels on any wallpaper. */
         val KidsGlass = rgb(0x101018).withAlpha(0.38f)

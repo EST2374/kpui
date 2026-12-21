@@ -144,6 +144,22 @@ class Names(private val names: List<String>) : View() {
     }
 }
 
+class Notice(private val saved: Int, private val files: Int, private val openGuide: () -> Unit) : View() {
+    override fun render() = div {
+        col(); gap(2); p(4)
+        text {
+            append("Read ")
+            span("the guide") { id("guide"); textColor(theme.palette.accent); underline(); onClick { openGuide() } }
+            append(" or ask in ")
+            span("#help") { bold(); bg(theme.palette.surfaceHover) }
+            append(".")
+        }
+        // Or by position, in a text that is already there.
+        val count = saved.toString()
+        text("Saved $count of $files files").span(6, 6 + count.length) { bold() }
+    }
+}
+
 // --- Components and theming (site/docs/theming.html) ----------------------------------------
 
 class Settings : View() {
@@ -316,6 +332,29 @@ class ChipsSample : View() {
     }
 }
 
+class SegmentedSample : View() {
+    private var range by state("Week")
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        segmentedButton(listOf("Day", "Week", "Month"), range) { range = it }
+        caption("Showing a $range".lowercase())
+    }
+}
+
+class SelectSample : View() {
+    private var language by state("English")
+    private var open by state(false)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        select(listOf("English", "German", "Italian"), language, open, onOpenChange = { open = it }, name = "Language") {
+            language = it
+        }
+        caption("Writing in $language")
+    }
+}
+
 class NavigationBarSample : View() {
     private var page by state("Alarms")
 
@@ -325,6 +364,21 @@ class NavigationBarSample : View() {
         navigationBar {
             navigationItem("Alarms", BELL, selected = page == "Alarms") { page = "Alarms" }
             navigationItem("Timer", HOURGLASS, selected = page == "Timer") { page = "Timer" }
+        }
+    }
+}
+
+class BadgeSample : View() {
+    private var unread by state(3)
+
+    override fun render() = surface {
+        col()
+        div { col(); flex1(); center(); text("$unread unread") }
+        navigationBar {
+            navigationItem("Inbox", BELL, selected = true, style = {
+                badge(unread, label = "$unread unread") { absolute(); top(6.px); left(50.percent); ml(4.px) }
+            }) { unread = 0 }
+            navigationItem("Timer", HOURGLASS, selected = false) {}
         }
     }
 }
@@ -346,6 +400,16 @@ class SlidersSample : View() {
     }
 }
 
+class ProgressCircleSample : View() {
+    private var loading by state(true)
+
+    override fun render() = surface {
+        row(); gap(3); p(4); itemsCenter()
+        if (loading) progressCircle() else progressCircle(1f)
+        button(if (loading) "Stop" else "Load again") { onClick { loading = !loading } }
+    }
+}
+
 class TimePickerSample : View() {
     private var hour by state(7)
     private var minute by state(30)
@@ -355,6 +419,17 @@ class TimePickerSample : View() {
         col(); gap(3); p(4)
         timePicker(hour, minute, part, onPartChange = { part = it }) { h, m -> hour = h; minute = m }
         caption("Rings at $hour:${minute.toString().padStart(2, '0')}")
+    }
+}
+
+class DatePickerSample : View() {
+    private var day by state(CalendarDate(2026, 12, 20))
+    private var shown by state(day)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        datePicker(day, shown, onMonthChange = { shown = it }) { day = it }
+        caption("Booked for ${DateNames.English.spoken(day)}")
     }
 }
 
@@ -594,6 +669,66 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theBadgeSampleGoesAwayWhenTheInboxIsRead() {
+        val window = HeadlessWindow(400, 300) { BadgeSample() }
+        window.renderFrame()
+        assertTrue(window.shows("3"))
+        window.clickText("Inbox")
+        window.renderFrame()
+        assertTrue(window.shows("0 unread"))
+        assertTrue(window.find { it.text == "3" }.isEmpty(), "the badge is gone")
+        window.dispose()
+    }
+
+    @Test
+    fun theProgressCircleSampleStops() {
+        val window = HeadlessWindow(400, 200, clock = VirtualClock()) { ProgressCircleSample() }
+        window.renderFrame()
+        window.clickText("Stop")
+        window.renderFrame()
+        assertTrue(window.shows("Load again"))
+        window.dispose()
+    }
+
+    @Test
+    fun theSelectSampleChoosesALanguage() {
+        val window = HeadlessWindow(400, 300) { SelectSample() }
+        window.renderFrame()
+        assertTrue(window.shows("Writing in English"))
+        window.clickText("English")
+        window.renderFrame()
+        window.renderFrame()
+        window.clickText("Italian")
+        window.renderFrame()
+        assertTrue(window.shows("Writing in Italian"))
+        window.dispose()
+    }
+
+    @Test
+    fun theSegmentedSampleChoosesARange() {
+        val window = HeadlessWindow(400, 200) { SegmentedSample() }
+        window.renderFrame()
+        assertTrue(window.shows("showing a week"))
+        window.clickText("Month")
+        window.renderFrame()
+        assertTrue(window.shows("showing a month"))
+        window.dispose()
+    }
+
+    @Test
+    fun theDatePickerSampleBooksADay() {
+        val window = HeadlessWindow(400, 520) { DatePickerSample() }
+        window.renderFrame()
+        assertTrue(window.shows("Booked for Sunday, 20 December 2026"))
+        window.click("next-month")
+        window.renderFrame()
+        window.clickText("8")
+        window.renderFrame()
+        assertTrue(window.shows("Booked for Friday, 8 January 2027"))
+        window.dispose()
+    }
+
+    @Test
     fun theComponentPagesSamplesDraw() {
         for (root in componentSamples) {
             val window = HeadlessWindow(400, 300, root = root)
@@ -604,6 +739,32 @@ class GuideSamplesTest {
         window.clickText("Commands…")
         window.clickText("Refresh")
         assertTrue(window.shows("Refreshed 1 times"))
+        window.dispose()
+    }
+
+    @Test
+    fun theNoticeIsTwoTextsWithStretchesInTheirOwnLook() {
+        var opened = 0
+        val window = HeadlessWindow(400, 200) { Notice(saved = 12, files = 40) { opened++ } }
+        window.renderFrame()
+        // The link takes the click; the words beside it do not.
+        window.click("guide")
+        assertEquals(1, opened)
+        window.click(window.boundsOf("guide").x - 12f, window.boundsOf("guide").center.y)
+        assertEquals(1, opened)
+        // One text each, whatever its stretches look like.
+        val guide = window.find { it.text == "Read the guide or ask in #help." }.single().bounds
+        val saved = window.find { it.text == "Saved 12 of 40 files" }.single().bounds
+        assertTrue(saved.y > guide.y)
+        // The bold word takes more room than the same text in one look.
+        val plain = HeadlessWindow(400, 200) {
+            object : View() {
+                override fun render() = div { col(); gap(2); p(4); text("Read the guide or ask in #help.") }
+            }
+        }
+        plain.renderFrame()
+        assertTrue(guide.width > plain.find { it.text == "Read the guide or ask in #help." }.single().bounds.width)
+        plain.dispose()
         window.dispose()
     }
 
@@ -637,7 +798,7 @@ class GuideSamplesTest {
         }
         toolbarAsChain(open = false) { }
         brandThemes()
-        assertEquals(PopoverMotion.shift(300, 225, 10f), calmThemes().light.motion.dialog)
+        assertEquals(PopoverMotion.grow(300, 225, 0.96f), calmThemes().light.motion.dialog)
         assertEquals(2, editorKeys.bindings.size)
     }
 }

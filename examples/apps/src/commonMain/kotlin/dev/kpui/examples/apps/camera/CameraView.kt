@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.camera
 
 import dev.kpui.*
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.KpuiGreen
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -12,14 +13,17 @@ private val White = Color.White
 private val Dim = rgba(255, 255, 255, 0.7f)
 private val Chip = rgba(255, 255, 255, 0.14f)
 private val Shade = rgba(0, 0, 0, 0.45f)
-private val Accent = rgb(0x2E8B57)
+private val Accent = KpuiGreen.Dark
+
+/** Text on [Accent], which is light enough to need dark type (6.9:1). */
+private val OnAccent = KpuiGreen.OnDark
 private val Sun = rgb(0xF2C14E)
 private val Record = rgb(0xE5484D)
 
 /** The camera's theme: dark whatever the system says, as a viewfinder is. */
 fun cameraThemes(): Themes = Themes(
-    light = Theme.dark().withAccent(Accent, onAccent = White),
-    dark = Theme.dark().withAccent(Accent, onAccent = White),
+    light = Theme.dark().withAccent(Accent, onAccent = OnAccent),
+    dark = Theme.dark().withAccent(Accent, onAccent = OnAccent),
     mode = ThemeMode.Dark,
 )
 
@@ -318,7 +322,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
                     role(Role.Button); label(code.action.label)
                     active { opacity(0.85f) }
                     onClick { event -> model.useCode()?.let { event.window.clipboardText = it } }
-                    text(code.action.label) { size(14.px); color(White); weight(FontWeight.Medium) }
+                    text(code.action.label) { size(14.px); color(OnAccent); weight(FontWeight.Medium) }
                 }
                 div {
                     id("dismiss-code"); size(40.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
@@ -478,7 +482,7 @@ class CameraView(val model: CameraModel, val themes: Themes = cameraThemes()) : 
             bg(if (filled) Accent else Chip)
             active { opacity(0.85f) }
             onClick { onTap() }
-            text(title) { color(White); weight(FontWeight.Medium) }
+            text(title) { color(if (filled) OnAccent else White); weight(FontWeight.Medium) }
         }
     }
 
