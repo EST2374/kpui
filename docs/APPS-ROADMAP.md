@@ -711,6 +711,16 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
     screenshot, not by the phone.
 - Left for later, as Google's app has them: search, archived and spam folders, a link preview,
   copying a code from a message, and a thread anchored to the bottom when it is short.
+- Copying a code (2026-12-21): a received message with a one-time code ("Your verification
+  code is 481 516", "G-482913", "Ihre mTAN … lautet 58371294") has a "Copy code" chip under
+  it; a tap puts the digits on the clipboard, without the spaces or dashes that group them,
+  and the chip says "Copied" for a moment. `oneTimeCode` (`messages/OneTimeCode.kt`) takes 4
+  to 8 digits, in one piece or in groups of one length, nearest to a word that names a code
+  (code, PIN, TAN, OTP, password, verification and their German forms), and leaves out phone
+  numbers, dates, times, amounts, years the word does not name directly and numbers inside
+  words or references. `MessagesCodeTest` has 23 real-looking messages with codes, in German
+  and English, and 19 numbers that are none; screenshot `messages-code`. Not checked on the
+  S24 yet (no code arrived there during the work).
 
 ### S2 · Becoming the default SMS app
 

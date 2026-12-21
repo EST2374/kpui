@@ -1268,3 +1268,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `Element.kt` and `ImageLoading.kt`. *Would help:* `img` loading only what is in the clip, or
     a tiled picture element (`tiledImg(width, height) { region -> request }`) that does what
     the gallery's large photos (G2) need as well; and `onZoomChange` giving the visible part.
+158. **"Copied" is written by hand a third time (S1 codes).** The code's chip under a message
+    says "Copied" for a moment after a tap, as the Copy buttons of the database and log tools
+    do: each keeps a `state` of what was copied last and launches a coroutine that clears it
+    after `delay(COPIED_MILLIS)`, a constant each file declares again. There is no copy icon
+    either (`AppIcons.Copy` is new). And Android 13 and later show their own note of what was
+    copied, so on a phone the chip's word repeats the system's. Workaround: the same state and
+    coroutine as in `LogsView`. *Would help:* a `window.copy(text, label)` that writes the
+    clipboard, says so where the platform does not (desktop, Android 12 and older, a screen
+    reader's announcement) and tells the caller for how long, and a copy glyph among the
+    components' icons.
