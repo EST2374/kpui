@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
+  bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
+  screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
+  messages and settings apps use it instead of their copies.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
