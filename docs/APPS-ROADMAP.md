@@ -533,9 +533,14 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Checked on the S24 against Samsung Gallery with the maintainer's library: the same counts
   for all media (3391), Favourites (1), Camera (1325 photos, 53 videos), Screenshots (197) and
   Download (50).
-- Left for later: the list keeps no scroll position when an album is closed (Samsung's does),
-  Samsung's "important albums" with "show all", albums of one's own (Samsung's "+"), hiding
-  and ordering albums, and the album cover chosen by the user.
+- Left for later: Samsung's "important albums" with "show all", albums of one's own
+  (Samsung's "+"), hiding and ordering albums, and the album cover chosen by the user.
+- The albums keep their place (2026-12-21): closing an album goes back to where the list was,
+  as Samsung's Gallery does; the app had this since the screens below the top keep their
+  state (a592d369), and `GalleryAlbumScrollTest` now holds it, after a while in the album
+  and a photo opened in it. Switching from the albums to the photos and back still put both
+  at their top: each tab's page is now kept in a hidden box while the other shows
+  (FEEDBACK.md, apps 167).
 
 ### G5 · Share, delete, trash, favourites
 

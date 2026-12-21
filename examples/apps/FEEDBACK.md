@@ -1268,3 +1268,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `Element.kt` and `ImageLoading.kt`. *Would help:* `img` loading only what is in the clip, or
     a tiled picture element (`tiledImg(width, height) { region -> request }`) that does what
     the gallery's large photos (G2) need as well; and `onZoomChange` giving the visible part.
+167. **A tab that is not shown loses its place (G4).** Switching from the albums to the photos
+    and back put the albums at their top again, and the photos too: the page not shown is not
+    built, and its lists' element state goes after two frames. Closing an album had the same
+    gap until `navHost` began keeping the screens below in hidden boxes (a592d369); the
+    gallery's two tabs are not screens of the `Nav`, so nothing kept them. The way out was in
+    `Navigation.kt`: a hidden element holds the state of what was inside it, so the tab not
+    shown is an empty `hidden()` box under the id its page has. Workaround: two boxes,
+    `page-photos` and `page-albums`, one of them hidden. *Would help:* a `pages(selected)` (or a
+    `keep` on `navigationBar`) that keeps each tab's page as `navHost` keeps screens, and a
+    line in the guide that `hidden()` keeps the state inside it; it was found by reading code.
