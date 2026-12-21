@@ -19,6 +19,11 @@ import dev.kpui.examples.apps.weather.TemperatureUnit
 import dev.kpui.examples.apps.weather.WeatherUnits
 import dev.kpui.examples.apps.weather.WindUnit
 import dev.kpui.examples.apps.weather.degrees
+import dev.kpui.examples.apps.weather.GeoSphereWarnings
+import dev.kpui.examples.apps.weather.SampleWarnings
+import dev.kpui.examples.apps.weather.WarningKind
+import dev.kpui.examples.apps.weather.WarningLevel
+import dev.kpui.examples.apps.weather.WarningService
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -36,6 +41,8 @@ class WeatherTest {
     private val service = SampleWeather { now }
     private val vienna = SampleWeather.PLACES[0]
     private val lisbon = SampleWeather.PLACES[4]
+    private val graz = SampleWeather.PLACES[1]
+    private val warnings = SampleWarnings { now }
 
     @BeforeTest
     fun checkStaleReads() {
@@ -54,13 +61,14 @@ class WeatherTest {
         settings: SettingsStore = SettingsStore.inMemory(),
         location: PermissionState? = null,
         platform: WeatherPlatform = WeatherPlatform { Place("Graz", "Styria, Austria", 47.07, 15.44) },
+        warningService: WarningService = WarningService.None,
     ): Pair<HeadlessWindow, WeatherModel> {
         lateinit var window: HeadlessWindow
         val asker = if (location == null) null else object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
         }
-        val model = WeatherModel(service, settings, platform, asker, clock = { now })
+        val model = WeatherModel(service, settings, platform, asker, clock = { now }, warningService = warningService)
         window = HeadlessWindow(390, 800, clock = VirtualClock()) { WeatherView(model, animate = false) }
         var answer = location
         window.answerRequests = { request ->
@@ -156,6 +164,28 @@ class WeatherTest {
     }
 
     @Test
+    @OptIn(InternalKpuiApi::class)
+    fun theScenesGroundIsDrawnIn3dAtEveryHour() {
+        // Noon in Vienna is one o'clock; these hours are each of the person's activities there.
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(0)
+        val costs = ArrayList<Long>()
+        window.window.onFrameStats = { costs.add(it.paintNanos) }
+        for (hour in listOf(-10, -6, -5, -4, 0, 4, 5, 8)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            // A few frames, the scene's paint measured once the JIT has warmed up.
+            repeat(20) { window.window.refresh(); window.renderFrame() }
+            val triangles = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { it.count }
+            assertTrue(triangles > 300, "at ${13 + hour} o'clock: $triangles triangles")
+        }
+        window.window.onFrameStats = null
+        println("WEATHER page paint with the 3D scene, median: ${costs.takeLast(100).sorted()[50] / 1000} µs")
+    }
+
+    @Test
     fun readsOpenMeteosForecastAndPlaces() {
         val forecast = OpenMeteo.read(SampleWeather.forecastText(vienna, now), fetched = now)
         assertEquals(3600, forecast.offset)
@@ -192,6 +222,88 @@ class WeatherTest {
         assertEquals("−3°", degrees(-2.6))
         assertEquals("0°", degrees(-0.4))
         assertEquals("12°", degrees(11.5))
+    }
+
+    @Test
+    fun readsGeoSphereWarnings() {
+        // An answer as the service gave it for Graz on a calm day (its outline cut short).
+        val calm = "{\"type\":\"Feature\",\"geometry\":{\"type\":\"MultiPolygon\",\"coordinates\":[]}," +
+            "\"properties\":{\"location\":{\"type\":\"Municipal\",\"properties\":{\"gemeindenr\":60101,\"name\":\"Graz\",\"urlname\":\"graz\"}},\"warnings\":[]}}"
+        assertEquals(emptyList(), GeoSphereWarnings.parse(calm))
+        val stormy = GeoSphereWarnings.parse(SampleWarnings.text(graz, now))
+        assertEquals(listOf(WarningKind.Wind to WarningLevel.Orange, WarningKind.BlackIce to WarningLevel.Yellow), stormy.map { it.kind to it.level })
+        val wind = stormy.first()
+        assertEquals(now / 3_600_000 * 3_600_000 - 3_600_000, wind.start, "Unix seconds as text")
+        assertEquals("Branches may break off and loose objects be blown about.\nDelays in traffic are possible.", wind.impacts)
+        // Without `rawinfo`, the times are Vienna's clock; a red heat warning.
+        val local = "{\"properties\":{\"warnings\":[{\"properties\":{\"warntypid\":6,\"warnstufeid\":3," +
+            "\"begin\":\"06.07.2026 12:00\",\"end\":\"07.07.2026 20:00\",\"text\":\" Heat \\r\\n\\n up to 37 °C \"}}]}}"
+        val heat = GeoSphereWarnings.parse(local).single()
+        assertEquals(WarningKind.Heat to WarningLevel.Red, heat.kind to heat.level)
+        assertEquals(java.time.Instant.parse("2026-07-06T10:00:00Z").toEpochMilli(), heat.start, "summer time in Vienna")
+        assertEquals("Heat\nup to 37 °C", heat.text)
+        // A place that is no municipality of Austria is an error.
+        assertTrue(runCatching { GeoSphereWarnings.parse("{\"type\":\"Error\",\"msg\":\"Could not find municipal for coords.\"}") }.isFailure)
+        val geo = GeoSphereWarnings { "" }
+        assertTrue(geo.covers(graz) && geo.covers(vienna))
+        assertFalse(geo.covers(lisbon) || geo.covers(SampleWeather.PLACES[3]), "Lisbon and Berlin are not asked about")
+        assertEquals("https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon=15.44&lat=47.07&lang=en", GeoSphereWarnings.url(graz))
+    }
+
+    @Test
+    fun warningsShowForThePlaceAndAreKeptUntilTheyAreOver() {
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(settings, warningService = warnings)
+        model.add(lisbon)
+        window.advance(0)
+        assertEquals(0, warnings.fetches, "nobody is asked about Lisbon")
+        assertFalse(window.shows("2 warnings"))
+        model.add(graz)
+        window.advance(0)
+        assertEquals(1, warnings.fetches)
+        assertTrue(window.shows("2 warnings"))
+        // The most severe first, in its colour, and when it holds on Graz's clock.
+        assertEquals(listOf(WarningLevel.Orange, WarningLevel.Yellow), model.warningsFor(graz).map { it.level })
+        assertTrue(window.shows("Wind · Orange"))
+        assertTrue(window.shows("Until 07:00 tomorrow"), "an hour before noon to 18 hours after it, at UTC+1")
+        assertTrue(window.shows("From 21:00 today until 13:00 tomorrow"))
+        assertFalse(window.shows("What to expect"))
+        window.click("warning-0")
+        window.renderFrame()
+        assertTrue(window.shows("What to expect"))
+        assertTrue(window.shows("Orange wind warning · 1 more"), "the most severe one under the weather now")
+        java.io.File("build/weather").mkdirs()
+        window.screenshot(java.io.File("build/weather/weather-warnings-top.png"))
+        window.window.scroll(195f, 600f, 0f, 420f)
+        window.renderFrame()
+        window.screenshot(java.io.File("build/weather/weather-warnings.png"))
+        assertTrue(window.shows("Sample warnings, made up"), "the source is credited under them")
+        assertTrue(window.shows("What to do"))
+        host!!.dispose()
+
+        // Offline later the same evening: the kept warnings show without a fetch.
+        now += 6 * 3_600_000L
+        warnings.offline = true
+        service.offline = true
+        val (window2, model2) = open(settings, warningService = warnings)
+        model2.select(graz)
+        window2.advance(0)
+        assertTrue(window2.shows("2 warnings"))
+        // Once the wind is over, only the black ice is left; after it, nothing.
+        now += 13 * 3_600_000L
+        model2.resume()
+        window2.advance(0)
+        assertEquals(listOf(WarningKind.BlackIce), model2.warningsFor(graz).map { it.kind })
+        assertTrue(window2.shows("1 warning"))
+        now += 6 * 3_600_000L
+        model2.resume()
+        window2.advance(0)
+        assertEquals(emptyList(), model2.warningsFor(graz))
+        assertFalse(window2.shows("1 warning"))
+
+        // Removing the place forgets its warnings.
+        model2.remove(graz)
+        assertNull(settings["warnings-" + graz.id])
     }
 
     @Test

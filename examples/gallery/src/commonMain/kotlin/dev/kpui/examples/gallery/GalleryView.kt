@@ -577,6 +577,7 @@ class GalleryView : View() {
                 direction = Point3D(-0.6f, 1f, 0.5f),
                 points = listOf(PointLight(Point3D(1.2f, 0.5f, 1.4f), rgb(0xFFC06A), range = 2.5f)),
                 fog = Fog(air, 7f, 13f),
+                shadows = CastShadows(softness = 0.3f),
             )
             scene3d(camera, lighting) {
                 ground(Village.lawn)

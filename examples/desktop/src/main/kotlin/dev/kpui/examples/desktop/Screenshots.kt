@@ -1161,6 +1161,16 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         model.edit(2, 3)
     }
+    // The keys: a press in the grid, then Ctrl+End, which scrolls both ways to the last cell.
+    database("database-keys-phone", 390, 800, ThemeMode.Light) { _, window ->
+        window.click("table-notes")
+        window.advance(0)
+        window.click("rows")
+        window.advance(0)
+        window.window.keyDown(Keys.End, Modifiers(control = true))
+        window.advance(0)
+        window.window.keyDown(Keys.Up)
+    }
 
     // The files (W4): the start, a folder with a selection, the paste bar, the trash, dark.
     fun files(name: String, width: Int, height: Int, mode: ThemeMode, step: (dev.kpui.examples.apps.files.FilesModel) -> Unit = {}) {
@@ -1283,7 +1293,7 @@ private fun appShots(shot: Shot) {
         val source = dev.kpui.examples.apps.pdf.PdfSource {
             if (locked) dev.kpui.examples.apps.pdf.PdfOpening.Locked else dev.kpui.examples.apps.pdf.PdfOpening.Opened(sample)
         }
-        val model = dev.kpui.examples.apps.pdf.PdfModel(source)
+        val model = dev.kpui.examples.apps.pdf.PdfModel(source, openAddress = {})
         shot(name, width, 800, mode, { dev.kpui.examples.apps.pdf.PdfView(model, dev.kpui.examples.apps.pdf.pdfThemes(it)) }) { window ->
             model.start()
             window.advance(0)
@@ -1311,6 +1321,13 @@ private fun appShots(shot: Shot) {
     }
     pdf("pdf-landscape", ThemeMode.Light, width = 800) { model, _ -> model.show(dev.kpui.examples.apps.pdf.SamplePdf.LANDSCAPE) }
     pdf("pdf-locked-dark", ThemeMode.Dark, locked = true)
+    // The first page's links, and the question a link out of the document asks first.
+    pdf("pdf-link", ThemeMode.Light) { model, window ->
+        val site = model.document!!.let { it as dev.kpui.examples.apps.pdf.SamplePdf }.pageLinks(0)
+            .filterIsInstance<dev.kpui.examples.apps.pdf.PdfLink.ToAddress>().single()
+        model.follow(site)
+        window.advance(400)
+    }
 
     // The maps app on the island that is not there (SampleMapTiles.kt): the town, a search's
     // results, the place chosen from them with its card, the phone's place, the settings, and
@@ -1325,6 +1342,8 @@ private fun appShots(shot: Shot) {
             }
 
             override fun open(link: String) = true
+
+            override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
         }
         val user = object : dev.kpui.examples.apps.PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback

@@ -7,9 +7,7 @@ import dev.kpui.examples.apps.db.QueryResult
 import dev.kpui.examples.apps.db.SampleDatabase
 import dev.kpui.examples.apps.db.SqliteEdits
 import dev.kpui.examples.apps.db.TableInfo
-import dev.kpui.examples.apps.logs.LogModel
 import java.io.File
-import java.io.RandomAccessFile
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
@@ -118,58 +116,5 @@ class JdbcDatabase(file: File?, copyOf: String? = null) : Database {
                 c.commit()
             }
         }
-    }
-}
-
-/**
- * Follows a log file as it grows, as `tail -f` does: what is there first, then what is added,
- * read every half second on a thread of its own and handed to [deliver]. A file that becomes
- * shorter was rotated or cleared, and is read again from its start.
- */
-class FileTail(private val file: File, private val deliver: (String, Boolean) -> Unit) {
-    @Volatile private var running = true
-
-    fun start() {
-        Thread({
-            var offset = 0L
-            val buffer = ByteArray(256 * 1024)
-            while (running) {
-                try {
-                    val length = file.length()
-                    if (length < offset) {
-                        offset = 0
-                        deliver("", true)
-                    }
-                    if (length > offset) {
-                        RandomAccessFile(file, "r").use { raf ->
-                            raf.seek(offset)
-                            while (offset < length) {
-                                val n = raf.read(buffer, 0, minOf(buffer.size.toLong(), length - offset).toInt())
-                                if (n <= 0) break
-                                offset += n
-                                // A cut in the middle of a character is rare in logs and only marks it.
-                                deliver(String(buffer, 0, n, Charsets.UTF_8), false)
-                            }
-                        }
-                    }
-                } catch (_: Exception) {
-                    // Not there (yet), or not readable: try again.
-                }
-                Thread.sleep(500)
-            }
-        }, "kpui-tail").apply { isDaemon = true; start() }
-    }
-
-    fun stop() {
-        running = false
-    }
-}
-
-/** Hands text read off the UI thread to [model] on it, unless a file was opened in its place meanwhile. */
-fun LogModel.feed(text: String, cleared: Boolean) {
-    javax.swing.SwingUtilities.invokeLater {
-        if (fromFile) return@invokeLater
-        if (cleared) clear()
-        append(text)
     }
 }

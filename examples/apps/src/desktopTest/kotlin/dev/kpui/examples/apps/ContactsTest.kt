@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactDraft
+import dev.kpui.examples.apps.contacts.ContactLabels
 import dev.kpui.examples.apps.contacts.ContactPermissions
 import dev.kpui.examples.apps.contacts.DraftEmail
 import dev.kpui.examples.apps.contacts.DraftNumber
@@ -25,6 +26,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import java.util.Locale
 
 /** U3 of APPS-ROADMAP.md: contacts as a source, looked up by number and searched, in the phone app. */
 class ContactsTest {
@@ -394,6 +396,82 @@ class ContactsTest {
         window.advance(0)
         assertEquals(emptyList(), source.emails(1))
         assertEquals(listOf(PhoneNumber("+49 151 23456789", "Mobile")), model.openContact?.numbers, "the numbers stay")
+    }
+
+    @Test
+    fun labelsAreNamedInEnglishAsTheRestOfTheApp() {
+        // Android's type numbers (ContactsContract.CommonDataKinds.Phone and Email).
+        assertEquals(listOf("Mobile", "Home", "Work", "Other"), ContactLabels.numberLabels)
+        assertEquals(listOf("Home", "Work", "Other"), ContactLabels.emailLabels)
+        assertEquals("Work mobile", ContactLabels.number(17, null))
+        assertEquals("Mobile", ContactLabels.email(4, null))
+        // A label of the user's own stays as written, except one an account wrote in capitals.
+        assertEquals("Ferienhaus", ContactLabels.number(ContactLabels.CUSTOM, "Ferienhaus"))
+        assertEquals("Mobile", ContactLabels.number(ContactLabels.CUSTOM, "MOBILE"))
+        assertEquals("Other", ContactLabels.number(ContactLabels.CUSTOM, " "))
+        assertEquals("Other", ContactLabels.number(99, null), "a type newer than the table")
+        // Samsung's accounts on the phone and on the SIM are named by their types.
+        assertEquals("This phone", ContactLabels.accountName("vnd.sec.contact.phone", "vnd.sec.contact.phone"))
+        assertEquals("SIM", ContactLabels.accountName("vnd.sec.contact.sim", "vnd.sec.contact.sim"))
+        assertEquals("anna@example.org", ContactLabels.accountName("com.google", "anna@example.org"))
+        assertEquals("This phone", ContactLabels.accountName(null, null))
+    }
+
+    @Test
+    fun theEditorSpeaksEnglishWhateverThePhonesLanguage() {
+        val before = Locale.getDefault()
+        for (language in listOf(Locale.GERMANY, Locale.UK)) {
+            Locale.setDefault(language)
+            try {
+                val source = SampleContacts()
+                val (window, model) = openPhone(source)
+                val shown = LinkedHashSet<String>()
+                fun look() {
+                    window.renderFrame()
+                    window.find { it.text != null }.mapTo(shown) { it.text!! }
+                }
+                window.click("contact-new")
+                window.advance(0)
+                window.click("editor-add-email")
+                window.advance(0)
+                look()
+                // The question when leaving with changes.
+                window.window.textInput("x@example.org")
+                window.click("editor-close")
+                window.advance(0)
+                look()
+                window.click("editor-discard")
+                window.advance(0)
+                // An existing contact, its delete question, and a refused save.
+                model.open(model.contacts.contacts.first { it.id == 2L })
+                window.advance(0)
+                window.click("contact-edit")
+                window.advance(0)
+                look()
+                window.click("editor-delete")
+                window.advance(0)
+                look()
+                window.click("confirm-cancel")
+                window.advance(0)
+                window.answerRequests = { r -> if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.DeniedForGood }) else r.fallback }
+                window.click("editor-add-number")
+                window.window.textInput("089 1")
+                window.click("editor-save")
+                window.advance(0)
+                look()
+
+                val text = shown.joinToString(" | ")
+                for (word in listOf("Mobile", "Home", "Work", "Other", "Delete this contact?", "Discard your changes?", "Open the settings")) {
+                    assertTrue(word in text, "$language: \"$word\" in $text")
+                }
+                val german = Regex("\\b(Mobil|Privat|Arbeit|Geschäftlich|Sonstige|Andere|Speichern|Abbrechen|Löschen|Verwerfen|Kontakt|Einstellungen|Telefon)\\b|[äöüßÄÖÜ]")
+                assertNull(german.find(text), "$language: no German in $text")
+                host?.dispose()
+                host = null
+            } finally {
+                Locale.setDefault(before)
+            }
+        }
     }
 
     @Test
