@@ -535,6 +535,33 @@ class KeyboardTest {
         assertEquals("hsus ", field.value, "the typed word kept")
     }
 
+    /** Two slips in a short word are more likely a word the list lacks than another word. */
+    @Test
+    fun shortWordsAreNotCorrectedAwayAndEverydayWordsAreKnown() {
+        val file = java.io.File("../android/src/main/assets/keyboard/en.txt")
+        if (!file.exists()) return
+        val plain = WordList.parse(file.readText())
+        fun typed(list: WordList, text: String): String {
+            val keyboard = KeyboardModel(settings = SettingsStore.inMemory(mapOf("keyboard.language" to "English")))
+            keyboard.wordLists = mapOf(KeyboardLanguage.English to list)
+            val field = FakeField()
+            keyboard.start(KeyboardField(capitals = Capitals.None), field)
+            for (c in text) {
+                val key = keyboard.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+                keyboard.down(0, key, 0f, 0); keyboard.up(0)
+            }
+            return field.value
+        }
+        assertEquals("WiFi ", typed(plain, "wifu "), "not 'with', two slips in four letters, but the one slip away")
+        assertEquals("wqxu ", typed(plain, "wqxu "), "nothing near enough")
+        assertEquals("the ", typed(plain, "thw "), "one slip still is")
+        val everyday = plain.plus(EverydayWords.of(KeyboardLanguage.English))
+        assertEquals("WiFi ", typed(everyday, "wifu "), "the list's own spelling stays")
+        assertEquals("emoji ", typed(everyday, "emojo "))
+        assertEquals("app ", typed(everyday, "app "), "known, so left as it is")
+        assertTrue(everyday.size > plain.size)
+    }
+
     /** The real lists, when `keyboard_words.py` made them: big enough, fast enough, and right. */
     @Test
     fun theRealGermanListCorrectsCommonMistakes() {

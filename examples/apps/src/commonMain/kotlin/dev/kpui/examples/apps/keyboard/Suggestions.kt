@@ -32,6 +32,13 @@ class WordList(entries: List<Pair<String, Int>>) {
     /** How many words the list has. */
     val size: Int get() = words.size
 
+    /** This list with the words of [extra] it lacks. */
+    fun plus(extra: List<Pair<String, Int>>): WordList {
+        val added = extra.filter { frequency(it.first) < 0 }.distinctBy { it.first.lowercase() }
+        if (added.isEmpty()) return this
+        return WordList(List(words.size) { words[it] to frequencies[it] } + added)
+    }
+
     /** The frequency of [word] in any case, or -1 when the list does not have it. */
     fun frequency(word: String): Int {
         val index = find(word.lowercase())
@@ -102,6 +109,19 @@ class WordList(entries: List<Pair<String, Int>>) {
     companion object {
         /** How unlike a correction may be: one letter wrong, missing, extra, or two swapped. */
         const val MAX_COST = 1f
+
+        /**
+         * How unlike a word of [length] letters a space may correct it to. A short word has few
+         * letters to go wrong in, so two slips in four letters are more likely another word the
+         * list lacks ("wifu" was meant as "wifi", not "with"): one slip up to four letters, two
+         * neighbours' slips from five, anything up to [MAX_COST] from six.
+         */
+        fun mostCorrected(length: Int): Float = when {
+            length <= 3 -> 0.5f
+            length == 4 -> 0.6f
+            length == 5 -> 0.9f
+            else -> MAX_COST
+        }
 
         private fun bucket(first: Char, length: Int): Long = (first.code.toLong() shl 32) or length.toLong()
 
@@ -324,4 +344,33 @@ internal fun wordBeforeSpace(before: String): String? {
     while (start > 0 && !text[start - 1].isWhitespace()) start--
     val word = text.substring(start)
     return word.takeIf { it.isNotEmpty() && it.all { c -> c.isLetter() } }
+}
+
+/**
+ * Everyday words LatinIME's lists of 2014 lack or rank below their 50,000 most frequent
+ * (`app`, `wifi`, `WhatsApp`), so that they are neither corrected away nor missing among the
+ * completions. Added to the list of each language when it loads.
+ */
+object EverydayWords {
+    private const val FREQUENCY = 120
+
+    // Names and abbreviations, written the same in both languages.
+    private val names = listOf("WhatsApp", "Signal", "WiFi", "USB", "PDF", "QR", "Bluetooth")
+
+    // German nouns take their capital.
+    private val german = names + listOf(
+        "ok", "okay", "online", "offline", "App", "Apps", "WLAN", "Emoji", "Emojis", "Smartphone", "Laptop", "Tablet",
+        "Login", "Download", "Update", "Updates", "Chat", "Chats", "Podcast", "Selfie", "Hashtag", "Browser", "Link",
+        "Links", "Mail", "Mails", "Akku", "Handy", "Screenshot", "Feedback", "Account", "Backup", "Cloud", "Server",
+        "Website", "Passwort",
+    )
+    private val english = names + listOf(
+        "ok", "okay", "online", "offline", "app", "apps", "wifi", "email", "emails", "emoji", "emojis", "smartphone",
+        "laptop", "tablet", "login", "download", "upload", "update", "updates", "chat", "chats", "podcast", "selfie",
+        "hashtag", "browser", "link", "links", "screenshot", "feedback", "account", "backup", "cloud", "server", "website",
+    )
+
+    /** The words added to [language]'s list. */
+    fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
+        (if (language == KeyboardLanguage.German) german else english).map { it to FREQUENCY }
 }

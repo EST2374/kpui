@@ -522,12 +522,19 @@ class KeyboardModel(
             if (offered.size < 3 && offered.none { it.word == shown }) offered.add(Suggestion(shown, corrects, isTyped))
         }
         if (!known && typed.length >= 2) {
-            val corrections = list.corrections(typed, neighbours, 2)
-            val best = corrections.firstOrNull()
-            // The first is what a space does: the correction, or the typed word for a rare one.
-            // A short word has few letters to go wrong in: one slip at most is corrected there.
-            val most = if (typed.length <= 3) 0.5f else WordList.MAX_COST
-            if (best != null && best.frequency >= MIN_CORRECTION_FREQUENCY && best.cost <= most) offer(best.word, corrects = true)
+            val corrections = list.corrections(typed, neighbours, 4)
+            // The first is what a space does: the best correction near enough, or the typed word.
+            // A short word has few letters to go wrong in: fewer slips are corrected there, and a
+            // frequent word further away ("with" for "wifu") gives way to a nearer one ("wifi").
+            val most = WordList.mostCorrected(typed.length)
+            // An abbreviation in capitals ("NSU") is offered, never put in by a space.
+            // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
+            // "Heu" for "hsu", is no likelier than the frequent one two slips away).
+            val candidates = if (typed.length <= 3) corrections.take(1) else corrections
+            val best = candidates.firstOrNull {
+                it.cost <= most && it.frequency >= MIN_CORRECTION_FREQUENCY && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
+            }
+            if (best != null) offer(best.word, corrects = true)
             offer(typed, isTyped = true)
             corrections.forEach { offer(it.word) }
         }
@@ -540,7 +547,7 @@ class KeyboardModel(
     private fun load(language: KeyboardLanguage) {
         if (!loading.add(language)) return
         launch {
-            val list = withContext(background) { loadWords(language) } ?: return@launch
+            val list = withContext(background) { loadWords(language)?.plus(EverydayWords.of(language)) } ?: return@launch
             wordLists = wordLists + (language to list)
             suggest()
         }
