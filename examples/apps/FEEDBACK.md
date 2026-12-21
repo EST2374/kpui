@@ -1133,6 +1133,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     desktop; no test or picture looked at the composer with the focus. `shadowNone()` is what
     replaces them. *Would help:* a word in `shadow`'s KDoc that it adds, or a way to style a text
     field as bare (no box, no ring) instead of undoing `fieldLook` piece by piece.
+144. **A text cannot carry an id, and the error points elsewhere (W9).** `text("…") { id("refused") }`
+    fails with "'fun id(key: Any): Div' cannot be called in this context with an implicit
+    receiver": `Text` has no `id`, so the call reaches for the `Div` around it, which
+    `@KpuiDsl` forbids. The message names the outer div, not the missing function on `Text`.
+    Workaround: no id on texts; the tests find them by what they say. *Would help:* `id` on
+    `Text` (a test wants to find a notice without matching its words), or at least a `Text.id`
+    that is deprecated with a message saying texts are found by `shows`.
 156. **A saved value that has to do something when it changes is written out by hand (W9).**
     The camera's QR scanning tells the hardware to start or stop and clears the chip it shows,
     so a `saved` property, which only redraws, was not enough: the model keeps a plain `state`,

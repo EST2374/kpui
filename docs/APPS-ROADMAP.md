@@ -1665,6 +1665,11 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   2026-12-20): [SETTINGS-ROADMAP.md](SETTINGS-ROADMAP.md) sorts each page that jumps today by
   what kpui needs to change it itself (public API, an access granted once, an unlock from a
   computer, system apps only) and plans the steps SE0 to SE6.
+- **Pages of kpui's own** (2026-12-21, SE1 to SE4 of that roadmap): volume, sound, Bluetooth,
+  location, Do not disturb, brightness, battery, storage, language, date and time and about
+  phone open a page in kpui that changes what Android lets an app change, after the grant it
+  needs ("Modify system settings", Do not disturb access, or `WRITE_SECURE_SETTINGS` from a
+  computer); the rest keep opening the system's page, which an arrow on the row announces.
 
 ### W10 · Keyboard
 
