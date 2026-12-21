@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
+  furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
+  or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay
+  2D.
+- `kpui-components`: `navigationBar` is not laid out while the on-screen keyboard is up
+  (`SystemAppearance.keyboardHeight` above zero), so it stays behind the keyboard instead of
+  riding on top of it, and the page above gets its room.
 - Depths for 3D in a canvas (roadmap K16). `kpui-core`: `Scene.triangles` and
   `SceneVisitor.triangles` take `depths`, one per corner, and `DrawOp.Triangles` has them;
   `scene3d` writes them, with each layer in a band of its own, so that its layers keep their
@@ -39,6 +46,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `datepicker.day.today` and `datepicker.day.selected`. `CalendarDate` counts days in common
   code (`epochDay`, `ofEpochDay`, `dayOfWeek`, `plusDays`, `plusMonths`), `DateNames` holds the
   words, and `Icons.ChevronLeft` joins the icons.
+- `kpui-components`: `navigationBar` is not laid out while the on-screen keyboard is up
+  (`SystemAppearance.keyboardHeight` above zero), so it stays behind the keyboard instead of
+  riding on top of it, and the page above gets its room.
 - `kpui-components`: the dark theme's `onAccent` and `onDanger` are dark (`#0F1218`, `#150A0A`),
   since white on its lighter accent and danger fills stays under WCAG AA's 4.5:1, and its
   `track` (`#34373F`) is no longer the colour of `border`. A disabled primary or danger

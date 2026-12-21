@@ -1129,3 +1129,52 @@ to press, and the `VirtualClock` let a test wait out the long press.
     desktop; no test or picture looked at the composer with the focus. `shadowNone()` is what
     replaces them. *Would help:* a word in `shadow`'s KDoc that it adds, or a way to style a text
     field as bare (no box, no ring) instead of undoing `fieldLook` piece by piece.
+144. **The navigation bar rode on top of the keyboard (T2, phone search).** On the S24 the
+    phone app's tabs slid up over the on-screen keyboard while its search was being typed:
+    `surface { }` pads by `SystemAppearance.safeArea`, which grows by the keyboard, and the bar
+    is the last child of the column, so it sat on the keyboard's edge, taking 56 px from the
+    results and offering taps that make no sense while typing. Every app with a
+    `navigationBar` had it (phone, clock, music, gallery). *Done:* `navigationBar` is no longer
+    laid out while `SystemAppearance.keyboardHeight` is above zero, as the phone's own apps
+    keep it behind the keyboard. A test sets the safe area and the keyboard height by hand,
+    which works, but nothing in `HeadlessWindow` says it can: *would help:* a
+    `HeadlessWindow.showKeyboard(height)` that does both and undoes them on `dispose`.
+145. **Half the contact editor was German (T7).** On a German phone the editor's labels
+    ("Mobil", "Privat", "Arbeit") came from Android's `Phone.getTypeLabel`, in the system's
+    language, while every text the app writes itself is English; `AndroidDates` had already
+    met the same thing for day names and pinned `Locale.ENGLISH`. The labels are now named by
+    `ContactLabels` in common code, by Android's type numbers, and Samsung's own accounts
+    ("vnd.sec.contact.phone") are called "This phone" and "SIM". The system's permission
+    dialog stays in the phone's language. *Would help:* the roadmap's languages item (texts
+    per language, chosen from the system's), so that an app follows the phone instead of
+    pinning every platform name to English one by one.
+146. **A snackbar does not know what is at the bottom (W3 export).** The export's message
+    over an open note sat on the note's own bottom bar ("Checklist" and the time of the last
+    edit) at the list's `bottom(28.px)`; it needed `bottom(64.px)` in the editor and
+    `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
+    showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
+    bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has.
+147. **A tap cannot bring an element into view (W5 warnings).** The weather's warnings card
+    lies below the day's scene, out of sight on a phone, so the most severe warning is also a
+    line under the temperature. That line would best scroll the page to the card, but an app
+    cannot ask for that by the card's id: `scrollIntoView` is the window's, for focus and
+    carets, and a `ScrollHandle` scrolls by pixels, which the app does not know for an
+    element. The line opens the first warning in place instead. *Would help:*
+    `ScrollHandle.reveal(key)` or `Window.scrollIntoView(key)` for apps. The test met the same
+    wall and scrolls by pixels to read the card's end.
+148. **Framing a 3D scene is trigonometry by hand (W5 scene, K16).** The weather's 3D ground
+    had to stand where the 2D one did: the house about 230 px wide, its foot on the ground
+    line. The camera's distance came from the field of view and the pixels a unit should
+    take, its tilt from two arc tangents. *Would help:* a camera made from what it should
+    show, say `Camera.framing(box, into = rect)`, or at least `Scene3DScope` telling how many
+    pixels a unit is at a distance.
+149. **Layers are the depth order of a scene that moves (W5 scene, K16).** The train passing a
+    town needed its own layers: the town's lit windows (decals, layer 1, see 111) came out in
+    front of the train, which is nearer. So the train went to layer 2 and its windows to 3,
+    its passenger to 4; the house's walls and floor went under everything in the room
+    (layer -1), since their large faces sort badly against a chair by the middle. It works,
+    but the layers are a hand-made depth order. *Would help:* the GPU depth buffer of K16's
+    later part, or a decal that belongs to the mesh it lies on and sorts with it.
+150. **No colour times a number (W5 scene).** The sun's light dims as it sets, so its colour
+    had to be scaled: `Color.mix(Color.Black, 1 - k)` does it, but reads as a blend, and the
+    app wrote a `scaled` of its own. *Would help:* `Color.times(k)` or a `brightness(k)`.
