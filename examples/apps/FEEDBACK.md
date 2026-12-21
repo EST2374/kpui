@@ -1000,6 +1000,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     help:* `saved` properties that follow their store (`SettingsStore.observe(key)`), and a
     declared setting (`Setting("grid", false)`) that two screens can share instead of a key
     and a default each.
+    *Done (W9):* `SettingsStore.observe(key)`, and `saved` properties follow their key until
+    their entity is released. The calculator, the camera's grid and sound, the files' hidden
+    files and the notes' reading are `saved` now and take a switch over while open; the
+    settings app observes the switches too. The declared setting is still open (156).
 123. **A special access is neither a permission nor a role (S8).** Reading notifications is
     a switch in a page of the system's settings, as are the launcher's badges, the files'
     access to all files and exact alarms. K10 asks for permissions and roles; for these each
@@ -1242,3 +1246,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Workaround: no id on texts; the tests find them by what they say. *Would help:* `id` on
     `Text` (a test wants to find a notice without matching its words), or at least a `Text.id`
     that is deprecated with a message saying texts are found by `shows`.
+156. **A saved value that has to do something when it changes is written out by hand (W9).**
+    The camera's QR scanning tells the hardware to start or stop and clears the chip it shows,
+    so a `saved` property, which only redraws, was not enough: the model keeps a plain `state`,
+    writes the key itself and observes it (`own(settings.observe("scan") { ... })`) to run the
+    same `scan(on)` the button runs. The settings app observes each switch the same way to keep
+    its list current. Both decode the text again (`toBooleanStrictOrNull() ?: default`), the
+    third copy of each default beside the app's `saved` and `AppSwitch`. *Would help:* an
+    `onChange` on `saved` (run after an assignment and after a change from the store alike),
+    and the declared `Setting` of 122, which would carry the key, the default and the
+    decoding in one place.

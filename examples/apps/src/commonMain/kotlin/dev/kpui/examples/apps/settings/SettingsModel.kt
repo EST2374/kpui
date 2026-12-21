@@ -13,7 +13,7 @@ import kotlinx.coroutines.delay
 /**
  * A switch one of the kpui apps keeps in its own settings (U2), shown here beside the others:
  * the value under [key] of the app's store [store], [default] while nothing is saved. The app
- * reads the same key when it starts.
+ * reads the same key, and follows it while it is open, so a switch here takes effect at once.
  */
 data class AppSwitch(
     val app: String,
@@ -121,6 +121,14 @@ class SettingsModel(
 
     private var stopWatching: (() -> Unit)? = null
     private var refreshing: Job? = null
+
+    init {
+        // An app open beside this one (a split screen, a window on the desktop) may switch its
+        // own while this one shows.
+        for (switch in switches) {
+            own(stores(switch.store).observe(switch.key) { text -> values = values + (switch to (text?.toBooleanStrictOrNull() ?: switch.default)) })
+        }
+    }
 
     /**
      * Reads everything again (the phone's state, the grants, the roles and the apps' switches)

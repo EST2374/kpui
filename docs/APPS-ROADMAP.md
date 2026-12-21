@@ -1709,11 +1709,15 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   with `AndroidPhoneSettings`: public API only, `ACCESS_WIFI_STATE` and
   `ACCESS_NETWORK_STATE` as the two new permissions (neither asks), a `Settings.Panel` over
   the app where Android 10 has one (Wi-Fi, internet, NFC, volume) and the page otherwise.
-  `runSettings` on the desktop with a made-up phone; ten cases in `PhoneSettingsTest`, four
+  `runSettings` on the desktop with a made-up phone; eleven cases in `PhoneSettingsTest`, four
   screenshots. Left: the check on the S24 (which pages One UI answers, above all Do not
   disturb and Dark mode, whose actions have no public name), brightness and volume as
-  numbers one can trust (Android gives the brightness in a unit of its own), and an open app
-  taking over a switch changed here without a restart (FEEDBACK.md, apps 122).
+  numbers one can trust (Android gives the brightness in a unit of its own).
+- **Switches take effect at once.** An open app takes over a switch changed here without a
+  restart: the apps' switches are `saved` properties, which follow their store since
+  `SettingsStore.observe` (FEEDBACK.md, apps 122), and the camera's QR scanning observes its key
+  to start or stop the hardware. The other way too: the camera's own buttons show here while
+  both are open. `openAppsTakeASwitchOverAtOnce` in `PhoneSettingsTest`.
 - **Changing settings in kpui instead of Samsung's app** (the maintainer's wish of
   2026-12-20): [SETTINGS-ROADMAP.md](SETTINGS-ROADMAP.md) sorts each page that jumps today by
   what kpui needs to change it itself (public API, an access granted once, an unlock from a
