@@ -1133,3 +1133,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the same question as every other app in one line; `chip` made the labels; and
     `HeadlessWindow.answerRequests` let one test walk through a refusal, a refusal for good and
     a failed write.
+143. **`shadow()` in a `focus { }` block adds to the component's focus ring (#342).** The
+    messages' composer is a bare text area inside a round field, so it took away the area's
+    border and ring with `focus { borderColor(Color.Transparent); shadow(Color.Transparent,
+    blur = 0.px, spread = 0.px) }`. `shadow` appends to the shadows already set, so the ring
+    stayed as a square frame inside the round field while typing, on the phone as on the
+    desktop; no test or picture looked at the composer with the focus. `shadowNone()` is what
+    replaces them. *Would help:* a word in `shadow`'s KDoc that it adds, or a way to style a text
+    field as bare (no box, no ring) instead of undoing `fieldLook` piece by piece.

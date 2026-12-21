@@ -1059,6 +1059,33 @@ class WindowTest {
     }
 
     @Test
+    fun aPopoverOpensWithFocusOnTheElementThatAsksForIt() {
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); w(50.px); focusable()
+                    onClick { count = 1 }
+                    popover(open = count == 1, onClose = { count = 0 }) {
+                        for (name in listOf("first", "chosen", "last")) {
+                            div {
+                                h(20.px); w(50.px); focusable()
+                                if (name == "chosen") autoFocus()
+                                onFocusChange { if (it) log.add(name) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        window.keyDown(Keys.Tab)
+        window.keyDown(Keys.Enter)
+        window.redraw()
+        assertTrue(window.hasOpenPopover)
+        assertEquals(listOf("chosen"), view.log, "not the first one")
+    }
+
+    @Test
     fun escapeAndAPressOutsideCloseAPopoverAndFocusReturnsToWhereItWas() {
         val (window, view, _) = window {
             div {
@@ -3086,6 +3113,22 @@ class WindowTest {
         val save = window.semantics().find("Save now")!!
         assertEquals(Rect(0f, window.semantics().find("Settings")!!.bounds.bottom, 200f, 20f), save.bounds)
         assertEquals(setOf(AccessibilityAction.Default), save.actions)
+    }
+
+    @Test
+    fun aButtonReadsTheLabelsOfWhatOnlyShowsInItButNotOfWhatTakesInput() {
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); onClick {}; text("Inbox")
+                    // A badge: a node of its own outside, a part of the button's label inside.
+                    div { role(Role.Text); label("3 unread"); text("3") }
+                    div { onClick {}; label("Mark all read") }
+                }
+            }
+        }
+        assertEquals("Button \"Inbox 3 unread\"\n", window.semantics().dump())
     }
 
     @Test
