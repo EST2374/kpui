@@ -1802,6 +1802,26 @@ among what replaces Samsung's apps; this builds it.
   The maintainer turns the keyboard on in Android's settings and switches to it; Samsung's
   keyboard stays installed and on, so that a broken build never leaves the phone without one.
   Touch-to-commit and the keyboard's memory are measured beside Samsung's.
+- **Started** (2026-12-21, on K15). `examples/apps/keyboard/`: `KeyboardModel` (what each key
+  does as a finger goes down, moves and lifts, by pointer, so two thumbs overlap), `Layouts.kt`
+  (German QWERTZ with ä, ö, ü and a number row, English QWERTY, two layers of symbols, a number
+  pad and a phone pad; the comma becomes `@` in an e-mail field and `/` in a URL),
+  `KeyboardView` (the keys with drop corners, light and dark from the system, a preview above
+  each held letter, a long press's alternates in a row above the key with the hinted one
+  chosen first) and `TextTarget`, which Android's `InputConnection` and the tests' `FakeField`
+  implement. Letters are written as the finger comes down and composed into the word being
+  typed; a space or a sign keeps it. Shift once, locked by a double tap; a capital at a
+  sentence's start from the field (`getCursorCapsMode`); the backspace repeats after 400 ms
+  and deletes whole words after fifteen; a slide along the space bar moves the caret and types
+  no space; the globe key switches the language, which is kept. `KeyboardService` in
+  `examples/android` describes the field from its `EditorInfo` (numbers, phone, e-mail, URL,
+  password, the action key, capitals, `IME_FLAG_NO_PERSONALIZED_LEARNING`), ticks with
+  `KEYBOARD_TAP` and logs, when asked, how long a key took to the field, never the key.
+  `KeyboardTest` (13 tests, the model and the keys in a window, with two thumbs and a long
+  press). Checked on the emulator in kpui's Settings and Android's own: typing, the umlauts,
+  symbols, the action key, the previews; 0 to 2 ms from a key's press to the field. Not yet:
+  suggestions and autocorrection (the word lists, the strip above the keys), the editor's row
+  for code, the height setting's screen, emoji, and the S24 (after the sprint's merge).
 
 ### W11 · Log viewer and database client
 
