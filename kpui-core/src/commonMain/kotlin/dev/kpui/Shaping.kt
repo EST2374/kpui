@@ -122,6 +122,32 @@ class GlyphRun(
     }
 
     /**
+     * This run at another embedding [level]: the spaces a line ends with take the level of
+     * their paragraph, whatever the run before them had (rule L1 of the Unicode bidirectional
+     * algorithm). Where that turns the run around, its glyphs change places; made for spaces
+     * and an ellipsis, whose glyphs stand for a character each and do not join.
+     */
+    internal fun atLevel(level: Int): GlyphRun {
+        if (level == this.level) return this
+        val count = glyphs.size
+        if ((level xor this.level) and 1 == 0 || count == 0) {
+            return GlyphRun(text, start, end, font, size, level, glyphs, positions, clusters, advance)
+        }
+        val turned = IntArray(count)
+        val moved = FloatArray(2 * count)
+        val offsets = IntArray(count)
+        for (i in 0 until count) {
+            val from = count - 1 - i
+            turned[i] = glyphs[from]
+            offsets[i] = clusters[from]
+            // Each glyph keeps its width: the one that ended the run starts it.
+            moved[2 * i] = advance - x(from + 1)
+            moved[2 * i + 1] = positions[2 * from + 1]
+        }
+        return GlyphRun(text, start, end, font, size, level, turned, moved, offsets, advance)
+    }
+
+    /**
      * Where a caret before the character at [offset] stands, from the start of the run. Inside
      * a ligature the glyph is divided evenly among its characters, as a reader counts them
      * ([Graphemes]): "fi" in two, an emoji of seven code points not at all.
@@ -215,6 +241,17 @@ interface TextShaper {
      * were really used.
      */
     fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun>
+
+    /**
+     * [shape] for a paragraph that runs right to left when [rtl]: the Unicode bidirectional
+     * algorithm starts from level 1 then, so that what has no direction of its own (spaces,
+     * punctuation, the order of words in two scripts) follows the paragraph, and text that
+     * reads left to right gets level 2. Without [rtl], the same as the other [shape].
+     *
+     * A shaper that does not have this one treats every paragraph as running left to right.
+     */
+    fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float, rtl: Boolean): List<GlyphRun> =
+        shape(text, start, end, fonts, size)
 
     /**
      * The offsets between [start] and [end] at which a new line may begin, ascending, as the

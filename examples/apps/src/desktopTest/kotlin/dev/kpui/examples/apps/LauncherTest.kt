@@ -1917,8 +1917,20 @@ class LauncherTest {
         // The clock goes down onto the weather: the weather takes the rows the clock left.
         model.startWidgetDrag(Point(0f, 0f), LauncherModel.CLOCK)
         model.dragOver(DropSlot.Page(page, 2 * LauncherModel.COLUMNS))
+        val before = window.boundsOf("widget-$id").y
         val over = model.widgetDrag!!.over!!
         assertEquals(WidgetSpot(page, 2), over, "it lands on the weather")
+        // The weather glides up to the rows the clock left, as an app glides, not jumping there.
+        host.renderFrame()
+        assertEquals(before, window.boundsOf("widget-$id").y, "it starts where it was")
+        host.advance(120)
+        host.renderFrame()
+        val gliding = window.boundsOf("widget-$id").y
+        host.advance(400)
+        host.renderPng()
+        val after = window.boundsOf("widget-$id").y
+        assertTrue(after < before, "it moved up: $before -> $after")
+        assertTrue(gliding < before && gliding > after, "on its way: $before, $gliding, $after")
         assertEquals(WidgetSpot(0, 0, 2, 0, 2), model.shownWidgets(page)[id])
         val shown = model.shownWidgets(page).getValue(id)
         assertTrue((0 until LauncherModel.PAGE_SIZE).none { over.covers(it) && shown.covers(it) }, "the weather stands aside while the clock is over it: $shown")

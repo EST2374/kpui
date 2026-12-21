@@ -6,21 +6,11 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
-import dev.kpui.examples.apps.withAppSnackbars
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 
-/** The files' accent: kpui's calm green. */
-private val filesAccent = rgb(0x2E8B57)
-
-/** The files app's light and dark theme, starting in [mode]. */
-fun filesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(filesAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111))).withAppSnackbars()
-    },
-    dark = Theme.dark().withAccent(filesAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F))).withAppSnackbars()
-    },
-    mode = mode,
-)
+/** The files app's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun filesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
 
 /** The files' own icons, on the 24 unit grid of [AppIcons]. */
 internal object FileIcons {
@@ -45,9 +35,6 @@ internal object FileIcons {
     const val Chevron = "M9 5l7 7-7 7"
     const val Play = "M8 5.5v13l11-6.5z"
 }
-
-/** The drop shape of kpui's apps: round but for the top-right corner. */
-private fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, 4.px, radius.px, radius.px)
 
 /** The icon and its colour for a [kind] of file. */
 private fun iconOf(kind: FileKind): Pair<String, Color> = when (kind) {
@@ -160,8 +147,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun Div.homeScreen() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(64.px); pl(20.px); pr(8.px); flexNone()
-            text("Files") { flex1(); size(26.px); weight(FontWeight.Normal) }
+            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
+            text("Files") { flex1(); size(24.px); weight(FontWeight.Medium) }
             child(feedback)
             moreButton(null)
         }

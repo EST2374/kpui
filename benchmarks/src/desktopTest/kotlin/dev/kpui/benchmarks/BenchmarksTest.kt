@@ -192,16 +192,18 @@ class BenchmarksTest {
     @Test
     fun aSceneIn3dTurnsWithoutGrowing() {
         val result = runner.run("scene3d")
-        val turn = result.measurements.single()
-        assertEquals("turn", turn.name)
+        assertEquals(listOf("turn", "shadows"), result.measurements.map { it.name })
         assertTrue(Scene3DView.triangles in 4500..5500, "${Scene3DView.triangles} triangles")
-        for (sample in turn.samples) {
-            assertPlausible(sample)
-            assertEquals(1, sample.viewsRendered)
+        for (measurement in result.measurements) {
+            for (sample in measurement.samples) {
+                assertPlausible(sample)
+                assertEquals(1, sample.viewsRendered)
+            }
+            // The canvas keeps its arrays: a frame allocates its elements, not thousands of
+            // triangles, with shadows or without.
+            val bytes = measurement.samples.map { it.allocatedBytes }.sorted()
+            assertTrue(bytes[bytes.size / 2] < 16_000, "${measurement.name}: ${Scene3DView.triangles} triangles allocated $bytes bytes")
         }
-        // The canvas keeps its arrays: a frame allocates its elements, not thousands of triangles.
-        val bytes = turn.samples.map { it.allocatedBytes }.sorted()
-        assertTrue(bytes[bytes.size / 2] < 16_000, "turning ${Scene3DView.triangles} triangles allocated $bytes bytes")
     }
 
     @Test

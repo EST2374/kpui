@@ -17,28 +17,31 @@ private class ChatColors(
     val hoverRow: Color,
     val read: Color,
     val day: Color,
+    /** The time and the ticks on an outgoing bubble, readable on [outgoing] (4.5:1 or more). */
+    val outgoingMeta: Color,
 ) {
     companion object {
         val Light = ChatColors(
             panel = rgb(0xFFFFFF), bar = rgb(0xF2F3F5), wallpaper = rgb(0xECE6DC), pattern = rgb(0xDDD5C8),
             outgoing = rgb(0xD6F5CF), incoming = rgb(0xFFFFFF), selectedRow = rgb(0xEBEDEF), hoverRow = rgb(0xF5F6F7),
-            read = rgb(0x3B9AE1), day = rgb(0xFFFFFF),
+            read = rgb(0x1869AA), day = rgb(0xFFFFFF), outgoingMeta = rgb(0x4A6352),
         )
         val Dark = ChatColors(
             panel = rgb(0x121A20), bar = rgb(0x1E2A31), wallpaper = rgb(0x0C1317), pattern = rgb(0x141D22),
             outgoing = rgb(0x0B5A4A), incoming = rgb(0x1E2A31), selectedRow = rgb(0x26343C), hoverRow = rgb(0x1A252B),
-            read = rgb(0x5AB8F0), day = rgb(0x1E2A31),
+            read = rgb(0x7FD4FF), day = rgb(0x1E2A31), outgoingMeta = rgb(0x9FE0CE),
         )
     }
 }
 
-/** The accent of the chat app: a calm green. */
-private val chatAccent = rgb(0x12A37C)
-
-/** The chat app's light and dark theme, with its accent, starting in [mode]. */
+/**
+ * The chat app's light and dark theme, with its calm green accent, starting in [mode]. The green
+ * is darker on light pages and lighter on dark ones, with white or near-black on it, so that
+ * both the accent as text and the text on it reach 4.5:1 (docs/DESIGN-STANDARDS.md).
+ */
 fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(chatAccent),
-    dark = Theme.dark().withAccent(chatAccent, onAccent = Color.White),
+    light = Theme.light().withAccent(rgb(0x0C7D5E), onAccent = Color.White),
+    dark = Theme.dark().withAccent(rgb(0x23C498), onAccent = rgb(0x06231B)),
     mode = mode,
 )
 
@@ -96,9 +99,22 @@ class ChatView(
         }
         div {
             row(); itemsCenter(); h(SEARCH_HEIGHT.px); p(0.px, 12.px); flexNone()
-            textField(model.search, placeholder = "Search or start a new chat", style = {
-                includeComposition(); flex1(); h(36.px); roundedFull(); bg(colors.bar); borderColor(Color.Transparent)
-            }) { model.search = it }
+            // A pill with the field inside it: the icon says what it is, the cross empties it.
+            div {
+                row(); itemsCenter(); gap(8.px); flex1(); h(36.px); px(12.px); roundedFull(); bg(colors.bar)
+                icon(AppIcons.Search) { size(18.px); stroke(2f); flexNone(); color(theme.palette.textMuted) }
+                textField(model.search, placeholder = "Search or start a new chat", style = {
+                    includeComposition(); flex1(); minW(0.px); h(36.px); px(0.px)
+                    bg(Color.Transparent); borderColor(Color.Transparent)
+                }) { model.search = it }
+                if (model.search.isNotEmpty()) {
+                    add(dev.kpui.iconButton(AppIcons.Close, "Clear search", filled = false) {
+                        id("clear-search")
+                        size(28.px); p(6.px); flexNone(); keepFocus(); textColor(theme.palette.textMuted)
+                        onClick { model.search = "" }
+                    })
+                }
+            }
         }
         div {
             col(); flex1(); overflowYScroll()
@@ -106,11 +122,17 @@ class ChatView(
             if (chats.isEmpty()) {
                 div { p(24.px); justifyCenter(); row(); caption("No chats match “${model.search.trim()}”.") }
             }
-            for (chat in chats) chatRow(colors, chat, chat.id == selected)
+            for ((index, chat) in chats.withIndex()) {
+                // No line under the last row, nor at either edge of the chosen one, whose own
+                // colour already sets it apart.
+                val next = chats.getOrNull(index + 1)
+                val divider = next != null && chat.id != selected && next.id != selected
+                chatRow(colors, chat, chat.id == selected, divider)
+            }
         }
     }
 
-    private fun ParentElement.chatRow(colors: ChatColors, chat: Chat, selected: Boolean) = div {
+    private fun ParentElement.chatRow(colors: ChatColors, chat: Chat, selected: Boolean, divider: Boolean) = div {
         id("chat-${chat.id}")
         row(); itemsCenter(); gap(12.px); h(ROW_HEIGHT.px); p(0.px, 14.px); flexNone()
         cursorPointer()
@@ -119,7 +141,7 @@ class ChatView(
         avatar(chat.name, chat.hue, 48.px)
         div {
             col(); flex1(); minW(0.px); gap(3.px); py(12.px); h(Fraction(1f))
-            borderB(1.px); borderColor(theme.palette.border.withAlpha(0.5f))
+            if (divider) { borderB(1.px); borderColor(theme.palette.border.withAlpha(0.5f)) }
             div {
                 row(); itemsCenter(); gap(8.px)
                 text(chat.name) { flex1(); ellipsis(); weight(FontWeight.Medium); size(15.px) }
@@ -204,7 +226,8 @@ class ChatView(
 
     /** A sparse pattern of dots, so the background reads as wallpaper rather than a flat panel. */
     private fun Div.wallpaper(colors: ChatColors) {
-        val dot = colors.pattern
+        // Small and faint: a texture, not a pattern that competes with the bubbles.
+        val dot = colors.pattern.withAlpha(if (theme.isDark) 0.70f else 0.85f)
         canvas({ absolute(); inset(0.px) }) {
             val step = 28f
             var row = 0
@@ -212,7 +235,7 @@ class ChatView(
             while (y < height) {
                 var x = if (row % 2 == 0) 10f else 10f + step / 2f
                 while (x < width) {
-                    quad(dev.kpui.Rect(x, y, 3f, 3f), dot, radius = 1.5f)
+                    quad(dev.kpui.Rect(x, y, 2.4f, 2.4f), dot, radius = 1.2f)
                     x += step
                 }
                 y += step / 2f
@@ -225,6 +248,8 @@ class ChatView(
         row(); justifyCenter(); py(8.px); flexNone()
         div {
             p(5.px, 12.px); rounded(8.px); bg(colors.day); shadowSm()
+            // In the dark the shadow vanishes into the wallpaper; a faint edge keeps the label apart.
+            if (theme.isDark) border(1.px, Color.White.withAlpha(0.06f))
             caption(day.uppercase()) { size(11.px); weight(FontWeight.Medium) }
         }
     }
@@ -234,25 +259,33 @@ class ChatView(
         row(); flexNone()
         if (message.mine) justifyEnd()
         if (first) mt(6.px)
+        // A short single line keeps its time beside it instead of on a line of its own.
+        val short = '\n' !in message.text && message.text.length <= 28
         div {
-            col(); maxW(Fraction(if (compact) 0.82f else 0.65f)); p(6.px, 9.px); gap(2.px)
-            rounded(8.px); shadowSm()
+            if (short) { row(); itemsEnd(); gap(8.px) } else { col(); gap(2.px) }
+            maxW(Fraction(if (compact) 0.82f else 0.65f)); p(6.px, 9.px)
+            // The first bubble of a run points at its sender with a nearly square corner.
+            when {
+                first && message.mine -> rounded(10.px, 2.px, 10.px, 10.px)
+                first -> rounded(2.px, 10.px, 10.px, 10.px)
+                else -> rounded(10.px)
+            }
+            shadowSm()
             bg(if (message.mine) colors.outgoing else colors.incoming)
             text(message.text) { size(14.5f.px) }
             div {
-                row(); itemsCenter(); justifyEnd(); gap(3.px)
-                caption(message.time) { size(11.px) }
-                if (message.mine) ticks(message, colors)
+                row(); itemsCenter(); justifyEnd(); gap(3.px); flexNone()
+                caption(message.time) { size(11.px); if (message.mine) color(colors.outgoingMeta) }
+                if (message.mine) ticks(message, colors, unread = colors.outgoingMeta)
             }
         }
     }
 
-    /** One tick when sent, two coloured ones once read. */
-    private fun ParentElement.ticks(message: Message, colors: ChatColors) {
-        val muted = theme.palette.textMuted
+    /** One tick when sent, two coloured ones once read; [unread] is the colour of the first. */
+    private fun ParentElement.ticks(message: Message, colors: ChatColors, unread: Color = theme.palette.textMuted) {
         icon(if (message.read) AppIcons.DoubleCheck else AppIcons.Check) {
             size(16.px); stroke(2f); flexNone()
-            color(if (message.read) colors.read else muted)
+            color(if (message.read) colors.read else unread)
         }
     }
 
@@ -273,7 +306,8 @@ class ChatView(
             id("send")
             size(40.px); roundedFull(); row(); center(); flexNone(); cursorPointer()
             bg(theme.palette.accent)
-            hover { bg(theme.palette.accent.darken(0.1f)) }
+            // Towards more contrast with the page: darker on a light one, lighter on a dark one.
+            hover { bg(if (theme.isDark) theme.palette.accent.lighten(0.1f) else theme.palette.accent.darken(0.1f)) }
             onClick { send(chat.id) }
             icon(AppIcons.Send) { size(20.px); color(theme.palette.onAccent) }
         }

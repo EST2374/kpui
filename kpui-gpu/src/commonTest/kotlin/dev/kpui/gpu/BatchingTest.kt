@@ -204,6 +204,23 @@ class BatchingTest {
     }
 
     @Test
+    fun aGrowingLayerIsKeptAndCarriesItsScaleAndOriginInDevicePixels() {
+        batch(scale = 2f) {
+            // Nothing inside overlaps, which would leave a plain layer out: one that grows stays.
+            pushLayer(0.5f, 0.96f, 30f, 24f)
+            quad(Rect(0f, 0f, 50f, 50f), Corners.Zero, rgb(0xFF0000))
+            popLayer()
+        }
+        assertEquals("[ Q1 ]", commands())
+        assertEquals(0.5f, frame.opacity(0))
+        assertEquals(0.96f, frame.layerScale(0))
+        assertEquals(60f, frame.layerOriginX(0))
+        assertEquals(48f, frame.layerOriginY(0))
+        // The quad inside keeps its own opacity; the layer brings it.
+        assertEquals(1f, frame.quads.data[QuadInstance.STOP_COLORS + 3])
+    }
+
+    @Test
     fun coordinatesAreInDevicePixels() {
         batch(scale = 2f) {
             quad(Rect(10f, 20f, 30f, 40f), Corners.all(5f), rgb(0xFF0000))

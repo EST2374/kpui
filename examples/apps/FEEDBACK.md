@@ -1124,7 +1124,15 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the same question as every other app in one line; `chip` made the labels; and
     `HeadlessWindow.answerRequests` let one test walk through a refusal, a refusal for good and
     a failed write.
-143. **The navigation bar rode on top of the keyboard (T2, phone search).** On the S24 the
+143. **`shadow()` in a `focus { }` block adds to the component's focus ring (#342).** The
+    messages' composer is a bare text area inside a round field, so it took away the area's
+    border and ring with `focus { borderColor(Color.Transparent); shadow(Color.Transparent,
+    blur = 0.px, spread = 0.px) }`. `shadow` appends to the shadows already set, so the ring
+    stayed as a square frame inside the round field while typing, on the phone as on the
+    desktop; no test or picture looked at the composer with the focus. `shadowNone()` is what
+    replaces them. *Would help:* a word in `shadow`'s KDoc that it adds, or a way to style a text
+    field as bare (no box, no ring) instead of undoing `fieldLook` piece by piece.
+144. **The navigation bar rode on top of the keyboard (T2, phone search).** On the S24 the
     phone app's tabs slid up over the on-screen keyboard while its search was being typed:
     `surface { }` pads by `SystemAppearance.safeArea`, which grows by the keyboard, and the bar
     is the last child of the column, so it sat on the keyboard's edge, taking 56 px from the
@@ -1134,7 +1142,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     keep it behind the keyboard. A test sets the safe area and the keyboard height by hand,
     which works, but nothing in `HeadlessWindow` says it can: *would help:* a
     `HeadlessWindow.showKeyboard(height)` that does both and undoes them on `dispose`.
-144. **Half the contact editor was German (T7).** On a German phone the editor's labels
+145. **Half the contact editor was German (T7).** On a German phone the editor's labels
     ("Mobil", "Privat", "Arbeit") came from Android's `Phone.getTypeLabel`, in the system's
     language, while every text the app writes itself is English; `AndroidDates` had already
     met the same thing for day names and pinned `Locale.ENGLISH`. The labels are now named by
@@ -1143,13 +1151,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     dialog stays in the phone's language. *Would help:* the roadmap's languages item (texts
     per language, chosen from the system's), so that an app follows the phone instead of
     pinning every platform name to English one by one.
-145. **A snackbar does not know what is at the bottom (W3 export).** The export's message
+146. **A snackbar does not know what is at the bottom (W3 export).** The export's message
     over an open note sat on the note's own bottom bar ("Checklist" and the time of the last
     edit) at the list's `bottom(28.px)`; it needed `bottom(64.px)` in the editor and
     `bottom(52.px)` in the reading view, numbers copied from the bars' heights. A picture
     showed it, a test would not have. *Would help:* a snackbar that sits above the screen's
     bottom bar by itself, or a slot for it in a screen's scaffold, as Material's has.
-146. **A tap cannot bring an element into view (W5 warnings).** The weather's warnings card
+147. **A tap cannot bring an element into view (W5 warnings).** The weather's warnings card
     lies below the day's scene, out of sight on a phone, so the most severe warning is also a
     line under the temperature. That line would best scroll the page to the card, but an app
     cannot ask for that by the card's id: `scrollIntoView` is the window's, for focus and
@@ -1157,7 +1165,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     element. The line opens the first warning in place instead. *Would help:*
     `ScrollHandle.reveal(key)` or `Window.scrollIntoView(key)` for apps. The test met the same
     wall and scrolls by pixels to read the card's end.
-147. **A `uniformList` cannot be asked to show a row (W11 grid keys).** The database grid
+148. **A `uniformList` cannot be asked to show a row (W11 grid keys).** The database grid
     moves the cell looked at with the arrow and page keys and must keep it in view. `list`
     has `ListHandle.revealItem`, `uniformList` only a `ScrollHandle`, which knows the content's
     overflow but not the height of the list itself: the grid takes it as all its rows' height
@@ -1167,7 +1175,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     so a zero-sized element with `autoFocus()` under a key that counts the edits takes the
     focus back (point 134). *Would help:* `revealItem` and `visibleCount` for `uniformList`
     (one handle for both lists), a `ScrollHandle.viewportHeight`, and `window.focus(key)`.
-148. **What lies on a picture cannot be laid out over it (W7 links).** A PDF page is a
+149. **What lies on a picture cannot be laid out over it (W7 links).** A PDF page is a
     picture fitted into its stage, and its links are boxes in the page's points. Where the
     paper lies is known only while painting (a canvas's `width` and `height`, as the search's
     marks are drawn), so the links cannot be elements of their own: one element over the whole
@@ -1176,7 +1184,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     for a screen reader. *Would help:* children placed in a picture's coordinates, as an
     `img` with `fit(Contain)` lays out its content box (an overlay that takes the picture's
     fitted rect), or an `aspectRatio` box that a page can be put in.
-149. **A picture cannot be drawn through a colour filter, and a view does not know the screen's
+150. **A picture cannot be drawn through a colour filter, and a view does not know the screen's
     density (W8 dark map).** The dark map needs each tile through a colour matrix; `img` has no
     filter and `Image` no pixels, so every platform decodes and redraws the tile itself (Skia
     on the desktop, `Bitmap` and `ColorMatrixColorFilter` on Android) behind a hook of the
