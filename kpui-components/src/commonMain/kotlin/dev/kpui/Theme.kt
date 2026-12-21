@@ -43,6 +43,12 @@ data class Metrics(
     val spacingUnit: Px = 4.px,
     val fontSize: Px = 14.px,
     val borderWidth: Px = 1.px,
+    /**
+     * The nearly square top-right corner of the drop shape that kpui's apps give their surfaces
+     * (`rounded(r, dropCorner, r, r)`, docs/LOOK.md). One value per theme, so an app does not
+     * mix 4 and 6 px corners.
+     */
+    val dropCorner: Px = 4.px,
     /** `null` uses the platform's UI font. */
     val fontFamily: String? = null,
 )
@@ -178,8 +184,10 @@ data class Theme(
  * `tooltip`, `dialog`, `sheet`, `sheet.handle`, `snackbar`, `snackbar.action`, `iconbutton`,
  * `iconbutton.selected`, `chip`, `chip.selected`, `navigationbar`, `navigationitem`,
  * `navigationitem.selected`, `timepicker`, `timepicker.part`, `timepicker.part.selected`,
- * `timepicker.dial`, `navhost`, `navhost.screen`. Any other name is a class you apply with
- * [styleClass].
+ * `timepicker.dial`, `datepicker`, `datepicker.header`, `datepicker.weekday`, `datepicker.day`,
+ * `datepicker.day.today`, `datepicker.day.selected`, `segmented`, `segmented.segment`,
+ * `segmented.segment.selected`, `select`, `select.option.selected`, `progresscircle`,
+ * `badge`, `badge.dot`, `navhost`, `navhost.screen`. Any other name is a class you apply with [styleClass].
  */
 class StyleSheet internal constructor(private val rules: Map<String, List<Div.() -> Unit>>) {
     /** Runs every rule registered for [selector] on [target]. */

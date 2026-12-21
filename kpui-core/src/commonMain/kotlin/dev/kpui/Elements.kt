@@ -744,6 +744,22 @@ class PaintScope internal constructor(
 ) {
     private var scenes3d = 0
 
+    /**
+     * The time of the frame being painted, in nanoseconds of a monotonic clock (a headless
+     * window's virtual one in tests): what a drawing that moves by itself computes its phase
+     * from, together with [nextFrame].
+     */
+    val frameTimeNanos: Long get() = cx.frameTimeNanos
+
+    /**
+     * Has the canvas painted again in the next frame, for a drawing that moves by itself (a
+     * spinner, a live chart). Call it in every frame that should be followed by another; a
+     * canvas that stops calling it, or is no longer painted, costs nothing more.
+     */
+    fun nextFrame() {
+        cx.requestAnimationFrame()
+    }
+
     fun quad(
         bounds: Rect,
         fill: Fill?,

@@ -51,9 +51,10 @@ class CounterView : View() {
         .child(caption("A separate View with its own state, embedded with child()."))
         .child(
             div().row().itemsCenter().gap(2)
-                .child(button("−").onClick { count-- })
-                .child(text("$count").size(22.px).weight(FontWeight.SemiBold))
-                .child(button("+").onClick { count++ })
+                // Square buttons and a number with room for "-10", so nothing moves as it counts.
+                .child(button("−").size(32.px).p(0.px).onClick { count-- })
+                .child(text("$count").size(22.px).weight(FontWeight.SemiBold).minW(40.px).textCenter())
+                .child(button("+").size(32.px).p(0.px).onClick { count++ })
                 .child(spacer())
                 .child(button("Reset", ButtonVariant.Ghost, enabled = count != 0).onClick { count = 0 }),
         )
@@ -152,20 +153,41 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
         // Anywhere in the window, Ctrl+Shift+P opens the palette for what has focus.
         onAction<ToggleCommandPalette> { paletteOpen = !paletteOpen; paletteQuery = "" }
         header()
+        // The cards with roughly how tall each is, to share them out between the columns.
+        val sections: List<Pair<Int, Div.() -> Unit>> = listOf(
+            // Heights in pixels at a column 340 px wide, as rendered.
+            290 to { child(counter) },
+            570 to { themeSection() },
+            990 to { inputSection() },
+            470 to { todoSection() },
+            590 to { listSection() },
+            480 to { chartSection() },
+            650 to { threeDSection() },
+            670 to { textSection() },
+            520 to { overlaySection() },
+            540 to { commandSection() },
+        )
+        // As many columns of at least 320 px as fit, up to four. Each card goes into the column
+        // that is shortest so far, so the columns end at about the same height instead of
+        // leaving a hole under a short card, as wrapped rows did.
+        val count = ((windowSize().width - 16f) / (320f + 16f)).toInt().coerceIn(1, 4)
+        val columns = List(count) { ArrayList<Div.() -> Unit>() }
+        val heights = IntArray(count)
+        for ((height, content) in sections) {
+            val shortest = heights.indices.minBy { heights[it] }
+            columns[shortest].add(content)
+            heights[shortest] += height
+        }
         div {
             flex1(); overflowYScroll()
             div {
-                row(); wrap(); itemsStart(); gap(16.px); p(16.px)
-                section { child(counter) }
-                section { themeSection() }
-                section { inputSection() }
-                section { todoSection() }
-                section { listSection() }
-                section { chartSection() }
-                section { threeDSection() }
-                section { textSection() }
-                section { overlaySection() }
-                section { commandSection() }
+                row(); itemsStart(); gap(16.px); p(16.px)
+                for (column in columns) {
+                    div {
+                        col(); flex1(); minW(0.px); gap(16.px)
+                        for (content in column) card { content() }
+                    }
+                }
             }
         }
     }
@@ -174,8 +196,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
         row(); itemsCenter(); gap(12.px); flexNone()
         p(12.px, 16.px)
         bg(theme.palette.surface)
-        border(0.px, theme.palette.border)
-        style.borderWidths = style.borderWidths.copy(bottom = 1f)
+        borderB(1.px); borderColor(theme.palette.border)
         div {
             size(28.px); rounded(8.px); row(); itemsCenter()
             style.justify = dev.kpui.Justify.Center
@@ -188,13 +209,8 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             caption("GPUI's ideas in Kotlin")
         }
         spacer()
-        caption("${todos.remaining} open")
-    }
-
-    /** A card that shares a row with others on wide windows and takes the full width on narrow ones. */
-    private fun ParentElement.section(content: Div.() -> Unit) = card {
-        grow(); basis(320.px); minW(260.px); maxW(560.px)
-        content()
+        val open = todos.remaining
+        caption(if (open == 1) "1 task open" else "$open tasks open")
     }
 
     private fun ParentElement.overlaySection() = div {
@@ -331,32 +347,44 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
         col(); gap(12.px)
         heading("Theme", level = 2)
         caption("A base look you restyle in layers: palette, style rules, single instances.")
+        // One control with three segments: the chosen one is a raised block on the track, as a
+        // chosen tab is, instead of three buttons of which one is loud.
+        val palette = theme.palette
+        val radius = theme.metrics.radius
         div {
-            row(); wrap(); gap(8.px)
+            row(); selfStart(); p(3.px); gap(2.px); rounded(Px(radius.value + 3f)); bg(palette.track)
             for (mode in ThemeMode.entries) {
-                button(mode.name, if (themes.mode == mode) ButtonVariant.Primary else ButtonVariant.Default) {
+                val chosen = themes.mode == mode
+                div {
+                    row(); center(); h(28.px); px(14.px); rounded(radius); cursorPointer(); focusable()
+                    border(1.px, Color.Transparent)
+                    role(Role.RadioButton); label(mode.name); checked(chosen)
+                    if (chosen) { bg(palette.surface); shadowSm() } else hover { bg(palette.surface.withAlpha(0.5f)) }
+                    focusVisible { borderColor(palette.accent) }
                     onClick { themes.mode = mode }
+                    text(mode.name) { size(13.px); weight(FontWeight.Medium); if (!chosen) color(palette.textMuted) }
                 }
             }
         }
         div {
-            row(); itemsCenter(); gap(10.px)
-            text("Accent")
+            row(); itemsCenter(); gap(8.px)
+            text("Accent") { mr(2.px) }
             for ((index, color) in accents.withIndex()) {
+                // The chosen swatch has a ring with a gap around it, so its own colour stays whole.
                 div {
-                    size(22.px); roundedFull(); cursorPointer()
-                    bg(color)
-                    if (index == accent) border(2.px, theme.palette.text)
+                    size(28.px); roundedFull(); center(); cursorPointer()
+                    border(2.px, if (index == accent) palette.text else Color.Transparent)
                     // A swatch shows only its colour; a screen reader needs it in words.
                     role(Role.RadioButton); label("${accentNames[index]} accent"); checked(index == accent)
                     onClick { accent = index; applyTheme(themes) }
+                    div { size(20.px); roundedFull(); bg(color) }
                 }
             }
         }
         div {
             row(); itemsCenter(); justifyBetween()
             text("Pill-shaped controls")
-            switch(pills, style = { label("Pill-shaped controls") }) { pills = it; applyTheme(themes) }
+            switch(pills, style = { id("pills"); label("Pill-shaped controls") }) { pills = it; applyTheme(themes) }
         }
         div {
             row(); itemsCenter(); justifyBetween()
@@ -388,15 +416,21 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             row(); itemsCenter(); gap(12.px)
             text("Volume") { minW(64.px) }
             slider(volume, style = { flex1(); label("Volume") }) { volume = it }
-            text("${(volume * 100).roundToInt()} %") { minW(48.px) }
+            text("${(volume * 100).roundToInt()}%") { minW(48.px); textEnd() }
         }
         div {
             row(); itemsCenter(); gap(12.px)
             text("Steps") { minW(64.px) }
             slider(steps, range = 0f..10f, step = 1f, style = { flex1(); label("Steps") }) { steps = it }
-            text("${steps.roundToInt()}") { minW(48.px) }
+            text("${steps.roundToInt()}") { minW(48.px); textEnd() }
         }
-        progressBar(volume)
+        // Labelled like the sliders, so it does not read as a third one without a thumb.
+        div {
+            row(); itemsCenter(); gap(12.px)
+            text("Progress") { minW(64.px) }
+            progressBar(volume) { flex1() }
+            text("${(volume * 100).roundToInt()}%") { minW(48.px); textEnd() }
+        }
         div {
             row(); itemsCenter(); justifyBetween()
             text("Notifications")
@@ -434,6 +468,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
         }
         div {
             col(); gap(4.px)
+            if (todos.items.isEmpty()) caption("All done — add a task above.") { py(8.px) }
             for (todo in todos.items) {
                 div {
                     id(todo.id)
@@ -445,6 +480,10 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
                     }
                     button(variant = ButtonVariant.Ghost) {
                         w(28.px); h(28.px); style.padding = dev.kpui.Edges.Zero
+                        // Quiet until it is aimed at; then red, as deleting is.
+                        label("Delete ${todo.title}")
+                        textColor(theme.palette.textMuted)
+                        hover { textColor(theme.palette.danger) }
                         icon(Icons.Close) { size(14.px); stroke(2.5f) }
                         onClick { todos.remove(todo.id) }
                     }
@@ -463,7 +502,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             count = 100_000,
             estimatedHeight = 36.px,
             block = {
-                h(180.px); rounded(theme.metrics.radius)
+                h(180.px); rounded(theme.metrics.radius); overflowHidden()
                 border(1.px, theme.palette.border)
             },
         ) { index ->
@@ -483,7 +522,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
         caption("Shaped into glyphs once, then broken into lines and drawn run by run.")
         text("Latin with ligatures and kerning: office, waffle, AVATAR To.")
         text("Right to left inside left to right: the word שלום is Hebrew, مرحبا is Arabic.")
-        text("Fonts are borrowed per character: 日本語, 한국어, ελληνικά, кириллица and 😀 🎉.")
+        text("Fonts borrowed per character: 日本語, 한국어, ελληνικά, кириллица, 😀 🎉")
         div {
             row(); wrap(); gap(16.px)
             text("underlined") { underline() }
@@ -539,7 +578,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
     private fun ParentElement.threeDSection() = div {
         col(); gap(12.px)
         heading("3D", level = 2)
-        caption("Meshes in a canvas, lit and sorted back to front; the slider turns the house.")
+        caption("Meshes in a canvas, lit, sorted back to front and casting shadows; the slider turns the house.")
         val degrees = turn
         val air = theme.palette.surface
         canvas({ h(180.px) }) {
@@ -551,14 +590,12 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             )
             scene3d(camera, lighting) {
                 ground(Village.lawn)
-                softShadow(0f, 0f, 1.3f, radiusZ = 1.1f)
-                softShadow(1.9f, -0.6f, 0.5f)
-                mesh(Village.house, housePlace.reset().rotateY(degrees))
+                mesh(Village.house, housePlace.reset().rotateY(degrees), castsShadow = true)
                 // On the wall: sorted by their middles, the wall's large triangles could come out
                 // in front of them, so they go in a layer above. Flat, they vanish with the wall
                 // when it turns away.
                 mesh(Village.doorAndWindows, housePlace, layer = 1)
-                mesh(Village.tree, housePlace.reset().translate(1.9f, 0f, -0.6f))
+                mesh(Village.tree, housePlace.reset().translate(1.9f, 0f, -0.6f), castsShadow = true)
             }
         }
         div {

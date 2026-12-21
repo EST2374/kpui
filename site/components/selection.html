@@ -132,6 +132,35 @@
 }</code></pre>
 <p>Style selectors: <code>chip</code>, and <code>chip.selected</code> while it is selected.</p>
 
+<h2 id="segmented-button">Segmented button</h2>
+<p><code>segmentedButton(options, selected) { option -&gt; }</code> chooses one of a few options as segments of one rounded bar: units, a list or a grid, day, week and month. Unlike chips, exactly one is chosen, and it is controlled like every input. The chosen segment is filled with the accent colour; the segments are as wide as the widest, or share a width the bar is given. <code>label</code> writes an option and <code>icon</code> puts an outlined icon before it. The bar takes the focus once, and Left and Right (Home, End) choose like a group of radio buttons, which is also what a screen reader hears.</p>
+<pre class="code"><code class="language-kotlin">class SegmentedSample : View() {
+    private var range by state(&quot;Week&quot;)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        segmentedButton(listOf(&quot;Day&quot;, &quot;Week&quot;, &quot;Month&quot;), range) { range = it }
+        caption(&quot;Showing a $range&quot;.lowercase())
+    }
+}</code></pre>
+<p>Style selectors: <code>segmented</code> on the bar, <code>segmented.segment</code> on every segment and <code>segmented.segment.selected</code> on the chosen one.</p>
+
+<h2 id="select">Select</h2>
+<p><code>select(options, selected, open, onOpenChange) { option -&gt; }</code> chooses one of a list of options in a field that opens a menu: a language, a country, a sort order, where a segmented button would have too many segments. The field shows the chosen option (or <code>placeholder</code>) and a chevron; the menu checks the chosen option and opens with the focus on it. It is controlled twice: the choice, and whether the menu is open; choosing closes it. With the keyboard, Enter, Space or Alt+Down open the menu, and Up and Down change the choice without opening it. <code>name</code> is what a screen reader says before the choice.</p>
+<pre class="code"><code class="language-kotlin">class SelectSample : View() {
+    private var language by state(&quot;English&quot;)
+    private var open by state(false)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        select(listOf(&quot;English&quot;, &quot;German&quot;, &quot;Italian&quot;), language, open, onOpenChange = { open = it }, name = &quot;Language&quot;) {
+            language = it
+        }
+        caption(&quot;Writing in $language&quot;)
+    }
+}</code></pre>
+<p>Style selectors: <code>select</code> on the field; the menu takes the menu's (<code>menu</code>, <code>menu.item</code>) and <code>select.option.selected</code> on the chosen option.</p>
+
 <h2 id="navigation-bar">Navigation bar</h2>
 <p><code>navigationBar { }</code> is the bar at the bottom of a phone's screen that switches between an app's three to five main pages. Each <code>navigationItem(label, icon, selected) { }</code> is an icon over a short label; the items share the bar's width, and the selected one is drawn in the accent colour. Which page shows is your state: the bar draws it and calls the item's block on a tap, also on the selected item, so that a second tap can go back to the page's start. The icon is SVG path data on a 24-unit grid, drawn as an outline unless <code>filled</code>. Put the bar last in the screen's column, below the page.</p>
 <pre class="code"><code class="language-kotlin">class NavigationBarSample : View() {
@@ -147,6 +176,24 @@
     }
 }</code></pre>
 <p>A screen reader hears a list of tabs. Style selectors: <code>navigationbar</code>, <code>navigationitem</code>, and <code>navigationitem.selected</code> while it is selected.</p>
+
+<h2 id="badge">Badge</h2>
+<p><code>badge(count)</code> marks that something new is waiting: a round pill with the number, &quot;99+&quot; past <code>max</code>, in the theme's danger colour. <code>badge()</code> without a count is a dot. A count of 0 shows nothing, so the badge can stay in the tree. It flows like any element; on the corner of an icon or a navigation item it is placed with <code>absolute()</code>. <code>label</code> is what a screen reader hears, and a button or row it is in reads it as part of its own label.</p>
+<pre class="code"><code class="language-kotlin">class BadgeSample : View() {
+    private var unread by state(3)
+
+    override fun render() = surface {
+        col()
+        div { col(); flex1(); center(); text(&quot;$unread unread&quot;) }
+        navigationBar {
+            navigationItem(&quot;Inbox&quot;, BELL, selected = true, style = {
+                badge(unread, label = &quot;$unread unread&quot;) { absolute(); top(6.px); left(50.percent); ml(4.px) }
+            }) { unread = 0 }
+            navigationItem(&quot;Timer&quot;, HOURGLASS, selected = false) {}
+        }
+    }
+}</code></pre>
+<p>Style selectors: <code>badge</code>, then <code>badge.dot</code> for a dot.</p>
 
 <p class="next">Next: <a href="sliders.html">Slider and progress</a></p>
     </main>

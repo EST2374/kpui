@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
+import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
@@ -66,8 +67,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
 
     private fun Div.conversationsScreen() {
         div {
-            row(); itemsCenter(); h(56.px); px(20.px); flexNone()
-            text("Messages") { flex1(); size(22.px); weight(FontWeight.SemiBold) }
+            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+            row(); itemsCenter(); h(60.px); px(20.px); flexNone()
+            text("Messages") { flex1(); size(24.px); weight(FontWeight.Medium) }
             child(feedback)
             if (model.access.allowed) {
                 val more = div {
@@ -96,7 +98,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             if (forwarding != null) {
                 div {
                     id("forwarding")
-                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px)
+                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f)
                     bg(theme.palette.accent.withAlpha(0.12f))
                     div {
                         col(); flex1(); minW(0.px); gap(2.px)
@@ -110,7 +112,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             if (model.role.held == false && model.mode != MessagesMode.Beside) {
                 div {
                     id("not-default")
-                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); bg(theme.palette.surface)
+                    row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); bg(theme.palette.surface)
                     text("New messages go to another app.") { flex1(); size(13.px); color(theme.palette.textMuted) }
                     button("Change", ButtonVariant.Ghost) { id("become-default-banner"); onClick { model.showBecomeDefault() } }
                 }
@@ -253,7 +255,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             portrait(conversation, 36.px)
             div {
                 col(); flex1(); minW(0.px)
-                text(conversation.title) { size(17.px); weight(FontWeight.SemiBold); ellipsis() }
+                text(conversation.title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
                 if (!conversation.group && conversation.people.first().name != null) {
                     text(conversation.people.first().formatted) { size(12.px); color(palette.textMuted); ellipsis() }
                 }
@@ -318,7 +320,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val last = messages.lastOrNull()
         if (last != null && conversation.at > last.at + 60_000L) {
             div {
-                id("rcs-note"); row(); itemsCenter(); gap(10.px); mx(16.px); mb(8.px); p(12.px); rounded(12.px); bg(palette.surface); flexNone()
+                id("rcs-note"); row(); itemsCenter(); gap(10.px); mx(16.px); mb(8.px); p(12.px); drop(14f); bg(palette.surface); flexNone()
                 icon(AppIcons.Chat) { size(18.px); stroke(2f); color(palette.textMuted); flexNone() }
                 val beside = model.mode == MessagesMode.Beside
                 text(
@@ -336,7 +338,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         if (model.isSpam(conversation)) {
             div {
                 id("spam-banner")
-                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); flexNone()
+                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); flexNone()
                 bg(palette.danger.withAlpha(0.10f))
                 text("You reported this conversation as spam. It stays out of the list, and its messages arrive silently.") { flex1(); size(13.px) }
                 button("Not spam", ButtonVariant.Ghost) { id("not-spam"); onClick { model.notSpam(conversation) } }
@@ -344,7 +346,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         } else if (model.isBlocked(conversation)) {
             div {
                 id("blocked-banner")
-                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); rounded(14.px); flexNone()
+                row(); itemsCenter(); gap(12.px); mx(16.px); mb(8.px); pl(16.px); pr(6.px); py(6.px); drop(14f); flexNone()
                 bg(palette.danger.withAlpha(0.10f))
                 text("You blocked this number. Its messages and calls no longer reach you.") { flex1(); size(13.px) }
                 button("Unblock", ButtonVariant.Ghost) { id("unblock"); onClick { model.unblock(conversation.people.first().number) } }
@@ -410,7 +412,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     div {
                         row(); itemsCenter(); gap(6.px)
                         div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
-                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.SemiBold); flexNone() }
+                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.Medium); flexNone() }
                         // What still fits in the message, so that the stop at the end is no surprise.
                         text("/ " + clipTime(model.recordLimitMillis)) { size(13.px); color(palette.textMuted); flexNone() }
                     }
@@ -457,7 +459,9 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     // The round field around it is the look: the text area itself shows nothing.
                     bg(Color.Transparent); border(0.px, Color.Transparent)
                     hover { borderColor(Color.Transparent) }
-                    focus { borderColor(Color.Transparent); shadow(Color.Transparent, blur = 0.px, spread = 0.px) }
+                    // shadowNone, not a transparent shadow: shadow() adds to the field's focus
+                    // ring, which then showed as a square frame inside the round field (#342).
+                    focus { borderColor(Color.Transparent); shadowNone() }
                 }) { model.editDraft(it) }
                 if (attaches) {
                     fieldButton("attach-file", "Attach a file", AppIcons.Attach) { model.attachFile() }
@@ -657,7 +661,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val dates = model.dates
         val at = "${dates.shortDate(dates.day(message.at))}, ${dates.time(message.at)}"
         val other = message.from?.shown ?: conversation?.people?.joinToString(", ") { it.formatted }.orEmpty()
-        text("Details") { size(18.px); weight(FontWeight.SemiBold) }
+        text("Details") { size(18.px); weight(FontWeight.Medium) }
         div {
             col(); gap(10.px)
             fun line(label: String, value: String) = div {
@@ -689,7 +693,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     }
 
     private fun Div.confirmDelete() {
-        text("Delete this message?") { size(18.px); weight(FontWeight.SemiBold) }
+        text("Delete this message?") { size(18.px); weight(FontWeight.Medium) }
         text("It is removed from this phone and cannot be brought back.") { size(14.px); color(theme.palette.textMuted) }
         div {
             row(); gap(8.px); justifyEnd()
@@ -719,7 +723,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 size(64.px); roundedFull(); row(); center(); bg(palette.accent.withAlpha(0.14f)); flexNone()
                 icon(AppIcons.Chat) { size(30.px); stroke(); color(palette.accent) }
             }
-            text("Make kpui your messages app") { size(24.px); weight(FontWeight.SemiBold) }
+            text("Make kpui your messages app") { size(24.px); weight(FontWeight.Medium) }
             val held = model.role.held == true
             for ((title, body) in listOf(
                 "New messages come here" to
@@ -735,7 +739,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             )) {
                 div {
                     col(); gap(4.px)
-                    text(title) { size(16.px); weight(FontWeight.SemiBold) }
+                    text(title) { size(16.px); weight(FontWeight.Medium) }
                     text(body) { size(14.px); color(palette.textMuted) }
                 }
             }
@@ -774,7 +778,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 onClick { model.nav.pop() }
                 icon(AppIcons.Back) { size(22.px); stroke(2f) }
             }
-            text("Back up and restore") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+            text("Back up and restore") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
         }
         div {
             id("backup"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
@@ -808,7 +812,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             if (progress != null) {
                 div {
-                    id("backup-progress"); col(); gap(8.px); p(14.px); rounded(12.px); bg(palette.surface)
+                    id("backup-progress"); col(); gap(8.px); p(14.px); drop(14f); bg(palette.surface)
                     val what = if (progress.restoring) "Restoring" else "Saving"
                     val count = if (progress.total > 0) "${progress.done} of ${progress.total}" else "${progress.done}"
                     text("$what… $count") { size(14.px) }
@@ -817,7 +821,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             model.backupResult?.let { result ->
                 div {
-                    id("backup-result"); row(); itemsCenter(); gap(10.px); p(14.px); rounded(12.px); bg(palette.accent.withAlpha(0.10f))
+                    id("backup-result"); row(); itemsCenter(); gap(10.px); p(14.px); drop(14f); bg(palette.accent.withAlpha(0.10f))
                     text(result) { flex1(); size(14.px) }
                 }
             }
@@ -847,12 +851,12 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 onClick { model.nav.pop() }
                 icon(AppIcons.Back) { size(22.px); stroke(2f) }
             }
-            text("Chat messages (RCS)") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+            text("Chat messages (RCS)") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
         }
         div {
             id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
             div {
-                id("chat-mode"); col(); gap(4.px); p(14.px); rounded(12.px); bg(palette.surface)
+                id("chat-mode"); col(); gap(4.px); p(14.px); drop(14f); bg(palette.surface)
                 val (title, body) = when (model.mode) {
                     MessagesMode.Default -> "Now: kpui is your messages app" to
                         "The phone has chat turned off, and everything comes as SMS and MMS. To get chats back, make " +
@@ -863,7 +867,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     MessagesMode.Reading -> "Now: SMS and MMS only" to
                         "$app is your messages app. kpui shows the phone's SMS and MMS, but no chats."
                 }
-                text(title) { size(15.px); weight(FontWeight.SemiBold) }
+                text(title) { size(15.px); weight(FontWeight.Medium) }
                 text(body) { size(14.px); color(palette.textMuted) }
             }
             backupSection(
@@ -900,7 +904,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             }
             div {
                 col(); gap(8.px)
-                text("What it cannot do") { size(17.px); weight(FontWeight.SemiBold) }
+                text("What it cannot do") { size(17.px); weight(FontWeight.Medium) }
                 for (limit in listOf(
                     "Show chats from before you turned this on.",
                     "Show messages that never notify: a chat that is open in $app or muted, and messages you read " +
@@ -931,7 +935,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 onClick { model.nav.pop() }
                 icon(AppIcons.Back) { size(22.px); stroke(2f) }
             }
-            text("Spam") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+            text("Spam") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
         }
         val spam = model.spamConversations
         if (spam.isEmpty()) {
@@ -957,7 +961,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 onClick { model.nav.pop() }
                 icon(AppIcons.Back) { size(22.px); stroke(2f) }
             }
-            text("Blocked numbers") { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
+            text("Blocked numbers") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
         }
         div {
             id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pb(24.px)
@@ -986,7 +990,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     private fun Div.backupSection(title: String, body: String, content: Div.() -> Unit) {
         div {
             col(); gap(8.px)
-            text(title) { size(17.px); weight(FontWeight.SemiBold) }
+            text(title) { size(17.px); weight(FontWeight.Medium) }
             text(body) { size(14.px); color(theme.palette.textMuted) }
             div { col(); gap(10.px); pt(4.px); content() }
         }

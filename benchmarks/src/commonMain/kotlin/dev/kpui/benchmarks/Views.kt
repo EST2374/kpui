@@ -147,16 +147,20 @@ class FeedView(private val count: Int) : View() {
  */
 class Scene3DView : View() {
     var angle by state(0f)
+
+    /** Whether the spheres cast their shadows on the floor. */
+    var shadows by state(false)
     private val turn = Transform3D()
 
     override fun render(): Element {
         val degrees = angle
+        val cast = shadows
         return div {
             sizeFull(); bg(rgb(0xDDE8F3))
             canvas({ sizeFull() }) {
                 scene3d(CAMERA, LIGHTING) {
                     ground(FLOOR)
-                    mesh(RING, turn.reset().rotateY(degrees))
+                    mesh(RING, turn.reset().rotateY(degrees), castsShadow = cast)
                 }
             }
         }

@@ -362,8 +362,27 @@ class PipelinesTest {
         }
     }
 
-    /** What [triangles] draws. */
-    private class ThreeDView : dev.kpui.View() {
+    /**
+     * Shadows cast (K16): the same scene with the cube and the lathe throwing their outlines
+     * on the floor, opaque in a layer that is not, which the GPU draws into a texture of its own.
+     */
+    @Test
+    fun castShadows() {
+        for (scale in listOf(1f, 2f)) {
+            val host = HeadlessWindow(320, 200, scale = scale) { ThreeDView(cast = true) }
+            try {
+                host.renderPng()
+                val frame = GpuFrame()
+                assertSame(host.window.scene, ceil(320 * scale).toInt(), ceil(200 * scale).toInt(), scale, "cast shadows at $scale", frame, worst = 255)
+                assertTrue(frame.triangles.count > 100, "${frame.triangles.count} triangles")
+            } finally {
+                host.dispose()
+            }
+        }
+    }
+
+    /** What [triangles] draws, and with [cast], [castShadows]. */
+    private class ThreeDView(private val cast: Boolean = false) : dev.kpui.View() {
         override fun render(): dev.kpui.Element = dev.kpui.div {
             canvas({ size(320.px, 200.px) }) {
                 quad(Rect(0f, 0f, width, height), dev.kpui.linearGradient(90f, rgb(0x9CC7F0), rgb(0xE8F1FA)))
@@ -376,10 +395,10 @@ class PipelinesTest {
                 )
                 scene3d(camera, lighting) {
                     ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))
-                    softShadow(-0.6f, 0f, 0.9f)
-                    mesh(CUBE, dev.kpui.Transform3D().translate(-0.6f, 0f, 0f).rotateY(30f))
-                    softShadow(1.1f, 0.3f, 0.6f)
-                    mesh(VASE, dev.kpui.Transform3D().translate(1.1f, 0f, 0.3f))
+                    if (!cast) softShadow(-0.6f, 0f, 0.9f)
+                    mesh(CUBE, dev.kpui.Transform3D().translate(-0.6f, 0f, 0f).rotateY(30f), castsShadow = cast)
+                    if (!cast) softShadow(1.1f, 0.3f, 0.6f)
+                    mesh(VASE, dev.kpui.Transform3D().translate(1.1f, 0f, 0.3f), castsShadow = cast)
                 }
             }
         }
@@ -412,14 +431,20 @@ class PipelinesTest {
             host.renderPng()
             val scene = host.window.scene
             val frame = GpuFrame()
-            assertSame(scene, width * 2, height * 2, 2f, name, frame)
+            // The 3D card's triangles are in view since the gallery balances its columns, and
+            // their edges are not anti-aliased in either renderer (see [triangles]): a pixel on
+            // an edge may differ fully, so only the mean and the share of differing pixels hold.
+            assertSame(scene, width * 2, height * 2, 2f, name, frame, worst = 255)
             // Everything the gallery draws, its icons included.
             assertEquals(0, frame.skipped)
             println("PIPELINE $name: ${scene.size} operations, ${frame.drawCalls} draw calls")
             // Icons are masks on pages of their own (see GlyphAtlas.mask), so where an icon sits
             // in a button next to its label, the two take a draw call each. The theme card's
             // part in the other theme (D3) is one more: its boxes come after text above them.
-            assertTrue(frame.drawCalls <= 29, "$name: ${frame.drawCalls} draw calls")
+            // The design pass (DR7) added a few more of those: the segmented theme switch, the
+            // rings of the accent swatches and the progress row, and the balanced columns
+            // bring the 3D card into the first screen (25 draw calls before, 32 after).
+            assertTrue(frame.drawCalls <= 32, "$name: ${frame.drawCalls} draw calls")
         } finally {
             host.dispose()
             ThemeManager.mode = ThemeMode.System
