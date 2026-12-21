@@ -1268,20 +1268,20 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `Element.kt` and `ImageLoading.kt`. *Would help:* `img` loading only what is in the clip, or
     a tiled picture element (`tiledImg(width, height) { region -> request }`) that does what
     the gallery's large photos (G2) need as well; and `onZoomChange` giving the visible part.
-158. **`surface` cannot be see-through (W10).** The keyboard's room above the keys, where a
+168. **`surface` cannot be see-through (W10).** The keyboard's room above the keys, where a
     key's preview pops up, must let the app below show, but `surface(themes)` fills the whole
     window with the window colour and pads it by the safe area, which the keyboard pads itself
     only at the bottom. Workaround: `themed(themes)` and the text colour set by hand, found in
     `Components.kt`. *Would help:* a `surface` without a background (`surface(themes, fill =
     false)`), or a line in `surface`'s KDoc naming `themed` for a root that is not a window.
-159. **Keys built in `render` are new objects in every frame (W10).** The model kept the keys
+169. **Keys built in `render` are new objects in every frame (W10).** The model kept the keys
     fingers hold as `Key` objects and the view compared them with `in` to draw a key pressed;
     since the rows are built again whenever the layer, the language or the field changes,
     the comparison failed after a re-render and the pressed look stuck to nothing. Workaround:
     keys are compared by `id`. Not kpui's fault, but easy to trip over with views that render
     often. *Would help:* a sentence in the guide's "State" page that values made in `render`
     are new each time, so identity is for the model's own objects.
-160. **Not every font has the keyboard's signs (W10).** `⌫` and `⇪` are boxes with the desktop's
+170. **Not every font has the keyboard's signs (W10).** `⌫` and `⇪` are boxes with the desktop's
     default font, though Android's has them. Workaround: the backspace, shift, caps lock and
     globe are `icon`s drawn from SVG paths. *Would help:* a fallback font for symbols in the
     desktop's text system, as Android's has, or a set of common key icons in `Icons`.
