@@ -32,6 +32,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   moving along. A fling no longer stops at a frame drawn at the same time as the one before.
 - `aspectRatio(width / height)` on `Styled` (`Style.aspectRatio`): a box with one side known
   gets the other from the ratio, as a page, a photo or a video needs.
+- `kpui-web`: a phone's keyboard works in a page as it does in a field of the page. The
+  hidden textarea of `BrowserWindow` holds the text around the caret of the focused field, so
+  the keyboard corrects, suggests and capitalises from it, deletes before the caret, replaces
+  a word it corrects and composes over a word that is already there; the field's `TextKind`
+  says what it corrects and capitalises. A password is kept out of the page.
 - `kpui-components`: `badge(count)`, a count ("99+" past `max`) or, without one, a dot that
   says something new is waiting; nothing at 0. Style rules `badge` and `badge.dot`.
 - `kpui-core`: a button or row that merges what is in it into its label also takes the label of

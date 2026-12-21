@@ -1392,7 +1392,14 @@ into scoped linear memory and handed to `writeBuffer`/`writeTexture` as a view o
 `wasmMemory`'s buffer, one call per upload. `BrowserWindow` hosts a `Window` on a `<canvas>`:
 `requestAnimationFrame` paces frames, the canvas's CSS size is the logical size and
 `devicePixelRatio` the scale, and text arrives through a hidden `<textarea>` at the caret,
-which carries input methods' compositions and a phone's keyboard.
+which carries input methods' compositions and a phone's keyboard. The textarea holds the
+focused field's text around the selection (`TextMirror`): a browser gives a page no interface
+to its keyboard as Android's `InputConnection` is, only a field that the keyboard reads and
+edits. So the mirror writes the field's text there when it differs (never while the browser
+composes, since a write restarts the input method), and reads back what the keyboard did as
+the difference between the text the textarea held and the text it holds, which it does to
+the field through the calls Android's keyboards use (`textInput`, `setComposition`,
+`setCompositionRange`, `deleteSurroundingText`, `setImeSelection`).
 
 Without WebGPU it draws with WebGL 2 (`WebGlRenderer`): the same frames, atlas uploads and
 draw calls, with the shaders written again in GLSL ES 3.00 (`GlslShaders.kt`, function for
