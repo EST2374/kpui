@@ -43,7 +43,7 @@ import kotlin.system.exitProcess
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
- * `--app=launcher` one of the example apps; `--app=logs` and `--app=database` the tools, on
+ * `--app=launcher` one of the example apps, `--app=isle` the showcase launcher in 3D; `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -243,6 +243,15 @@ fun main(args: Array<String>) {
             val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore)
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }
             model.startClock()
+        }
+        "isle" -> application {
+            // The showcase launcher, with the same made-up apps; settings of its own.
+            val today = LocalDateTime.now()
+            val model = dev.kpui.examples.apps.isle.IsleModel(
+                SampleCatalog(), systemClock, { LocalDateTime.now().let { it.hour * 60 + it.minute } },
+                dev.kpui.CalendarDate(today.year, today.monthValue, today.dayOfMonth), Kpui.settings("isle"),
+            )
+            window(title = "Isle", width = 430, height = 880) { dev.kpui.examples.apps.isle.IsleView(model, wheel = true) }
         }
         else -> application {
             val startup = "--startup" in args
