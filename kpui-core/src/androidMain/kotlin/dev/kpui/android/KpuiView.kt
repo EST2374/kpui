@@ -372,6 +372,7 @@ class KpuiView @JvmOverloads constructor(
         canvas.scale(density, density)
         val scene = current.draw(width / density, height / density, density)
         renderer.inPlace = if (inPlaceViews.isEmpty()) null else inPlaceDrawer
+        renderer.scale = density
         renderer.render(canvas, scene)
         canvas.restore()
         applySystemBars(current)

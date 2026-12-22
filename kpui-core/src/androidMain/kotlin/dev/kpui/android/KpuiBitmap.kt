@@ -34,7 +34,7 @@ fun renderBitmap(width: Float, height: Float, density: Float, view: () -> View):
         // The scene is in logical pixels; the canvas scales them, as KpuiView's does.
         val canvas = Canvas(bitmap)
         canvas.scale(density, density)
-        AndroidSceneRenderer().render(canvas, scene)
+        AndroidSceneRenderer().also { it.scale = density }.render(canvas, scene)
         return bitmap
     } finally {
         window.dispose()

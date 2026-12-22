@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: `AndroidSceneRenderer.scale`, the device pixels a logical one is, which
+  a host sets before it renders. A shadow whose blur is wide for its shape (a pill's, the soft
+  shapes of `PaintScope.soft`) is drawn from a small kept picture of the blurred shape instead
+  of being rendered off screen and blurred in every frame it moves in.
 - `kpui-core`: `PaintScope.nextFrame(afterMillis)`, for a canvas that moves more slowly than the
   screen refreshes (`nextFrame(1000L / 24)`): between its frames it is shown from its kept
   picture. `PaintScope.inSight` says whether any of the canvas shows; out of sight `nextFrame`
