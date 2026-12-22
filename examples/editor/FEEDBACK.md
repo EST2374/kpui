@@ -351,3 +351,41 @@ and what would have helped. When a framework change resolves a point, mark it *D
     reads the row's texts as one line, and the test clicks at a place computed from the
     advance of a monospace font, as `EditingTest` already does. *Would help:* a lookup for a
     piece of a line, `clickText(line, piece)`.
+
+## After E5 (opening folders and files on the desktop)
+
+61. **A controlled text field keeps its caret where it was.** The path prompt writes into its
+    own field: Tab completes a folder's name, Backspace on the slash goes up. The field then
+    shows the new text with the caret at its old offset, in the middle of it, and typing goes
+    there. Workaround: the field gets a new `id` each time its text is set from code, so it is
+    a new element with the caret at the end that takes the focus again (`Workbench.fieldKey`),
+    as Find in Files does to be focused. *Would help:* a way to say where the caret goes with
+    a value (`textField(value, caret = ...)`, or a handle with `moveCaretToEnd()` and
+    `selectAll()`, which points 27 and 56 ask for too).
+62. **Without focus, keys go to the first element at the top that takes input.** The window
+    shows a `Workbench` that holds the `IdeView`. With a key context and `onAction` on the
+    workbench's root, every key of the IDE was dead in a project until something was clicked:
+    nothing had the focus, so the key went to the workbench's root alone, and the bindings of
+    the IDE's root below it never got their turn. Found by a test that opened the command
+    palette after closing the prompt. Workaround: the wrapper takes no input at all, and the
+    start screen carries the key context itself. *Would help:* keys without a focus that go
+    to every element along the first view chain, or a note at `keyContext` and `onAction`.
+63. **A window's title cannot change, and a closing window says nothing.** The title names
+    the project, which now changes while the window is open. On the JVM the program reaches
+    for `DesktopWindow.frame` (`frame.title`, and a `WindowListener` to write the session down
+    before the window goes); the SDL window has neither, so the native program's title stays
+    "kpui Editor" and it writes the session after `application` returns. *Would help:*
+    `Window.title` as a property the hosts follow, and an `onCloseRequest` that can also keep
+    the window open ("save changes?" before closing, which the editor still lacks).
+64. **No file drop.** Dropping a folder or a file from the file manager onto the window is
+    the other way people open things. Neither desktop host reports drops (GPUI has
+    `ExternalPaths` and a `FileDropEvent` per window); not built here. *Would help:* an
+    `onFileDrop { paths }` on elements, from AWT's `DropTarget` and SDL's `SDL_EVENT_DROP_FILE`.
+65. **`Window.pickFiles` cannot ask for a folder, and gives no path.** The system's dialog
+    was the first idea for Open Folder; `pickFiles` answers with names and bytes (right for a
+    chat's attachment), has no folder mode, and an IDE needs the path, to list and to watch.
+    So the prompt is the editor's own, on `ProjectFs`. *Would help:* `pickFolder()` and paths
+    on `PickedFile` where the platform has them.
+66. **`java.nio`'s exceptions say only the path.** `Files.list("/root")` fails with the
+    message "/root", which the IDE showed in place of the tree. Not kpui's, but every app
+    that shows `failure.message` meets it: `NioProjectFs` now says what it tried and why.

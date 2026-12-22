@@ -216,8 +216,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var rootName: String by state(root.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifEmpty { root })
         private set
 
-    /** Asks for another project, as the Android editor's folder picker does; `null` hides the drawer's button. */
+    /**
+     * Asks for another project, as the Android editor's folder picker and the desktop's
+     * [Workbench] do; `null` hides the drawer's button and leaves [OpenFolder] out of the commands.
+     */
     var onOpenFolder: (() -> Unit)? by state(null)
+
+    /** Asks for a file from anywhere, to [open] it in a tab ([OpenFile]); `null` leaves the command out. */
+    var onOpenFile: (() -> Unit)? by state(null)
+
+    /** Closes this project ([CloseProject]); `null` leaves the command out. */
+    var onCloseProject: (() -> Unit)? by state(null)
 
     /** Asks for a project on a computer (EM4), as the Android editor's form does; `null` hides the drawer's button. */
     var onConnect: (() -> Unit)? by state(null)
@@ -838,7 +847,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             child(status)
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
-                commands = listOf(Unsplit, ReloadProject))
+                commands = listOf(Unsplit, ReloadProject, CloseProject))
             goToFile(this)
             fileStructure(this)
             recentFiles(this)
@@ -877,6 +886,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 listing(this@IdeView.root) { tree.reload() }
             }
             onAction<RenameSymbol> { activeEditor?.code?.startRename() }
+            // Only where the host can ask for a path: the palette lists a command that has a handler.
+            onOpenFolder?.let { ask -> onAction<OpenFolder> { ask() } }
+            onOpenFile?.let { ask -> onAction<OpenFile> { ask() } }
+            onCloseProject?.let { close -> onAction<CloseProject> { close() } }
             if (!phone) {
                 onAction<SplitRight> { splitRight() }
                 onAction<Unsplit> { unsplit() }
@@ -926,7 +939,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             drawer(drawerOpen, onClose = { drawerOpen = false }) { projectDrawer(this, shown, chosen, listingProblem) }
             switcher(this)
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
-                commands = listOf(ReloadProject))
+                commands = listOf(ReloadProject, CloseProject))
             goToFile(this)
             fileStructure(this)
             recentFiles(this)
@@ -1016,6 +1029,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         onClick {
                             drawerOpen = false
                             openFolder()
+                        }
+                    }
+                }
+                onOpenFile?.let { openFile ->
+                    button("Open file", ButtonVariant.Ghost) {
+                        onClick {
+                            drawerOpen = false
+                            openFile()
                         }
                     }
                 }
@@ -1133,9 +1154,24 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val palette = theme.palette
         box.apply {
             bg(palette.window)
+            val openFolder = onOpenFolder
             div {
-                row(); itemsCenter(); h(32.px); px(12.px); shrink0()
-                text(rootName) { medium(); maxLines(1) }
+                row(); itemsCenter(); h(32.px); px(6.px); shrink0()
+                div {
+                    id("projectName")
+                    row(); itemsCenter(); gap(4.px); h(26.px); px(6.px); minW(0.px); rounded(6.px)
+                    text(rootName) { medium(); maxLines(1); ellipsis(); minW(0.px) }
+                    // The project's name opens another one, as the project widget of IntelliJ's new UI does.
+                    if (openFolder != null) {
+                        cursorPointer(); keepFocus()
+                        role(Role.Button); label("Open folder")
+                        hover { bg(palette.surfaceHover) }
+                        active { bg(palette.surfacePressed) }
+                        icon(Icons.ChevronDown) { size(14.px); stroke(2f); color(palette.textMuted) }
+                        tooltip("Open another folder (${keysOf(OpenFolder)})", placement = Placement.BelowStart)
+                        onClick { openFolder() }
+                    }
+                }
             }
             if (listingProblem != null) {
                 div { p(12.px); text(listingProblem) { color(palette.danger) } }
