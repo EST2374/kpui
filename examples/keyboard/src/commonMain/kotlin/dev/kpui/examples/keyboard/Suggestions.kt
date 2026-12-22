@@ -32,9 +32,12 @@ class WordList(entries: List<Pair<String, Int>>) {
     /** How many words the list has. */
     val size: Int get() = words.size
 
-    /** This list with the words of [extra] it lacks. */
+    /**
+     * This list with the words of [extra] it lacks as they are written there: "frage" is added
+     * beside "Frage", so that the verb typed small is not taken for the noun ([capitalFor]).
+     */
     fun plus(extra: List<Pair<String, Int>>): WordList {
-        val added = extra.filter { frequency(it.first) < 0 }.distinctBy { it.first.lowercase() }
+        val added = extra.distinctBy { it.first.lowercase() }.filter { !has(it.first) }
         if (added.isEmpty()) return this
         return WordList(List(words.size) { words[it] to frequencies[it] } + added)
     }
@@ -49,6 +52,64 @@ class WordList(entries: List<Pair<String, Int>>) {
     fun spelled(word: String): String {
         val index = find(word.lowercase())
         return if (index < 0) word else words[index]
+    }
+
+    /**
+     * The capital the list writes [typed] with, when [typed] was written small and the list has
+     * the word only with its capital: a German noun ("haus" for "Haus"), a name ("berlin"), the
+     * English "I". `null` where the list has it small too, and for abbreviations ("ag", "ok"):
+     * those two letters may be a word the list lacks.
+     */
+    fun capitalFor(typed: String): String? {
+        if (typed.isEmpty() || typed != typed.lowercase()) return null
+        var at = firstAt(typed)
+        var found: String? = null
+        while (at < sorted.size && lower[sorted[at]] == typed) {
+            val word = words[sorted[at++]]
+            if (word == typed) return null
+            val rest = word.substring(1)
+            if (word[0].isUpperCase() && rest == rest.lowercase() && (word.length >= 3 || word == "I")) found = word
+        }
+        return found
+    }
+
+    /**
+     * [typed] with the apostrophe it lacks, where the list has that word and uses it far more
+     * than [typed] itself ("cant" for "can't", not "its" for "it's" or "well" for "we'll").
+     */
+    fun withApostrophe(typed: String): String? {
+        if (typed.length < 3) return null
+        val own = frequency(typed)
+        var best: String? = null
+        var most = own + APOSTROPHE_MARGIN - 1
+        // Before the last letter or the last two: n't, 's, 'd, 'm and 'll, 're, 've.
+        for (back in 1..2) {
+            val index = find((typed.dropLast(back) + "'" + typed.takeLast(back)).lowercase())
+            if (index >= 0 && frequencies[index] > most) {
+                most = frequencies[index]
+                best = words[index]
+            }
+        }
+        return best
+    }
+
+    /** Whether the list has [word] written exactly so. */
+    private fun has(word: String): Boolean {
+        val small = word.lowercase()
+        var at = firstAt(small)
+        while (at < sorted.size && lower[sorted[at]] == small) if (words[sorted[at++]] == word) return true
+        return false
+    }
+
+    // The first place in [sorted] whose word is not before [word] (in lowercase).
+    private fun firstAt(word: String): Int {
+        var low = 0
+        var high = sorted.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (lower[sorted[mid]] < word) low = mid + 1 else high = mid
+        }
+        return low
     }
 
     private fun find(word: String): Int {
@@ -110,6 +171,10 @@ class WordList(entries: List<Pair<String, Int>>) {
         /** How unlike a correction may be: one letter wrong, missing, extra, or two swapped. */
         const val MAX_COST = 1f
 
+        // How much more usual the word with an apostrophe must be to replace a known word
+        // without one: "can't" (160) for "cant" (70), not "I'll" (164) for "ill" (112).
+        private const val APOSTROPHE_MARGIN = 60
+
         /**
          * How unlike a word of [length] letters a space may correct it to. A short word has few
          * letters to go wrong in, so two slips in four letters are more likely another word the
@@ -140,8 +205,12 @@ class WordList(entries: List<Pair<String, Int>>) {
 
 /** A word a typed one may have been meant as, [cost] apart on the keys. */
 data class Correction(val word: String, val cost: Float, val frequency: Int) {
-    /** Lower is better: a close word beats a frequent one, a frequent one a rare one. */
-    val score: Float get() = cost * 120f - frequency
+    /**
+     * Lower is better: a close word beats a frequent one, a frequent one a rare one. A word
+     * that only lacks its dots or its apostrophe ("mussen", "im" in English) was almost surely
+     * meant, whatever frequent word a neighbouring key would make of it ("in").
+     */
+    val score: Float get() = cost * 120f - frequency - if (cost <= KeyNeighbours.MARK_ONLY) 100f else 0f
 }
 
 /** How near the letters of a layout are to each other, for corrections. */
@@ -175,7 +244,7 @@ class KeyNeighbours(rows: List<String>, offsets: List<Float>) {
 
     /**
      * A weighted edit distance between [a] and [b]: substitutions by [substitution], a letter
-     * more or less 0.8 (0.5 for a doubled one), two swapped 0.6. Stops early once it is above
+     * more or less 0.8 (0.5 for a doubled one, 0.2 for an apostrophe), two swapped 0.6. Stops early once it is above
      * [limit], and answers something above it then.
      */
     fun distance(a: String, b: String, limit: Float): Float {
@@ -190,8 +259,8 @@ class KeyNeighbours(rows: List<String>, offsets: List<Float>) {
             for (j in 1..b.length) {
                 val ca = a[i - 1]
                 val cb = b[j - 1]
-                val delete = previous[j] + if (i >= 2 && a[i - 2] == ca) DOUBLED else INSERT
-                val insert = current[j - 1] + if (j >= 2 && b[j - 2] == cb) DOUBLED else INSERT
+                val delete = previous[j] + if (ca == '\'') APOSTROPHE else if (i >= 2 && a[i - 2] == ca) DOUBLED else INSERT
+                val insert = current[j - 1] + if (cb == '\'') APOSTROPHE else if (j >= 2 && b[j - 2] == cb) DOUBLED else INSERT
                 var value = min(min(delete, insert), previous[j - 1] + substitution(ca, cb))
                 if (i >= 2 && j >= 2 && ca == b[j - 2] && a[i - 2] == cb && ca != cb) value = min(value, previous2[j - 2] + SWAP)
                 current[j] = value
@@ -207,8 +276,11 @@ class KeyNeighbours(rows: List<String>, offsets: List<Float>) {
     }
 
     companion object {
+        /** The most two words are apart that differ only in an umlaut's dots or an apostrophe. */
+        const val MARK_ONLY = 0.25f
         private const val INSERT = 0.8f
         private const val DOUBLED = 0.5f
+        private const val APOSTROPHE = 0.2f
         private const val SWAP = 0.6f
         private val UMLAUTS = mapOf('ä' to 'a', 'ö' to 'o', 'ü' to 'u', 'ß' to 's')
 
@@ -351,13 +423,14 @@ internal fun wordBeforeSpace(before: String): String? {
     var start = text.length
     while (start > 0 && !text[start - 1].isWhitespace()) start--
     val word = text.substring(start)
-    return word.takeIf { it.isNotEmpty() && it.all { c -> c.isLetter() } }
+    return word.takeIf { it.isNotEmpty() && it[0].isLetter() && it.all { c -> c.isLetter() || c == '\'' || c == '\u2019' } }
 }
 
 /**
  * Everyday words LatinIME's lists of 2014 lack or rank below their 50,000 most frequent
- * (`app`, `wifi`, `WhatsApp`), so that they are neither corrected away nor missing among the
- * completions. Added to the list of each language when it loads.
+ * (`app`, `wifi`, `WhatsApp`, and in German most of what a message is made of), so that they
+ * are neither corrected away nor missing among the completions. Added to the list of each
+ * language when it loads.
  */
 object EverydayWords {
     private const val FREQUENCY = 120
@@ -378,7 +451,41 @@ object EverydayWords {
         "hashtag", "browser", "link", "links", "screenshot", "feedback", "account", "backup", "cloud", "server", "website",
     )
 
+    // What people write to each other. LatinIME's German list reads like an encyclopedia: it
+    // has "Jahrhundert" and "Gemeinde" and lacks "hallo", "danke", "Abend", "Mama" and nearly
+    // every verb as "ich" and "du" say it ("komme", "kommst", "komm"), so a message's most
+    // usual words were corrected into others. Written for the keyboard, not taken from a list.
+    private val germanTalk = (
+        // Greetings, thanks and the sounds of a chat.
+        "hallo hi hey servus moin tschüss tschau ciao baba danke dankeschön bitteschön sorry okay lol haha hahaha hihi " +
+            "hm hmm mhm aha achso oje ups wow yeah nice mega geil krass nee nö jo joa naja gell juhu hurra tja puh uff jep " +
+            "MfG evtl hoffentlich übrigens irgendwas irgendwer nix bissl bisschen übermorgen vorgestern heuer leiwand " +
+            // People, times, food and things, with their capitals.
+            "Mama Papa Mami Papi Oma Opa Schatzi Bussi Abend Abends Vormittag Mittag Feierabend Glückwunsch Glückwünsche " +
+            "Grüße Kuss Küsschen Umarmung Pizza Pasta Burger Döner Kebab Nudeln Pommes Schnitzel Salat Kuchen Semmel " +
+            "Brötchen Jause Sackerl Bus Uni Handynummer Geburtstagsfeier Arzttermin Einkauf Einkaufsliste Supermarkt " +
+            // Verbs as "ich" and "du" say them, and as they ask for something.
+            "bin bist hab habe hast komme kommst komm gehe gehst geh fahre fährst fahr mache machst mach sage sagst sag " +
+            "schaue schaust schau gucke guckst guck warte wartest wart freue freust freu melde meldest meld rufe rufst ruf " +
+            "schicke schickst schick schreibe schreibst schreib denke denkst denk glaube glaubst glaub finde findest find " +
+            "brauche brauchst brauch weiß weißt kann kannst könnte könntest will willst wollte wolltest muss musst müsste " +
+            "müsstest soll sollst sollte solltest darf darfst mag magst möchte möchtest werde wirst würde würdest war warst " +
+            "wäre wärst hatte hattest hätte hättest sehe siehst sieh gebe gibst gib nehme nimmst nimm esse isst iss trinke " +
+            "trinkst schlafe schläfst schlaf arbeite arbeitest spiele spielst lerne lernst kaufe kaufst kauf hole holst hol " +
+            "bringe bringst bring treffe triffst höre hörst hör lese liest lies frage fragst frag helfe hilfst hilf liebe " +
+            "liebst vermisse vermisst hoffe hoffst meine meinst verstehe verstehst bleibe bleibst bleib laufe läufst lauf " +
+            "stehe stehst steh liege liegst sitze sitzt lasse lässt lass tue tust tu passe passt schaffe schaffst koche " +
+            "kochst probiere probierst versuche versuchst fühle fühlst wünsche wünschst gratuliere entschuldige fehlst " +
+            "kenne kennst heiße heißt wohne wohnst suche suchst zeige zeigst zeig erzähle erzählst erzähl rede redest " +
+            "spreche sprichst sprich schmeckt dauert klappt stimmt funktioniert interessiert " +
+            // Two words drawn into one.
+            "geht's gibt's war's hab's mach's wär's wie's wenn's hat's ist's"
+        ).split(' ')
+
+    private val englishTalk =
+        "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops".split(' ')
+
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
-        (if (language == KeyboardLanguage.German) german else english).map { it to FREQUENCY }
+        (if (language == KeyboardLanguage.German) german + germanTalk else english + englishTalk).map { it to FREQUENCY }
 }

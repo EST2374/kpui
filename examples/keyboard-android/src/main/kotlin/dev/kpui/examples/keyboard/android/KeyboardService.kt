@@ -2,7 +2,9 @@ package dev.kpui.examples.keyboard.android
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
@@ -15,13 +17,16 @@ import dev.kpui.android.KpuiView
 import dev.kpui.examples.keyboard.ActionKey
 import dev.kpui.examples.keyboard.Capitals
 import dev.kpui.examples.keyboard.EditKey
+import dev.kpui.examples.keyboard.EmojiList
 import dev.kpui.examples.keyboard.FieldKind
 import dev.kpui.examples.keyboard.KeyboardField
 import dev.kpui.examples.keyboard.KeyboardLanguage
 import dev.kpui.examples.keyboard.WordList
 import dev.kpui.examples.keyboard.KeyboardModel
 import dev.kpui.examples.keyboard.KeyboardView
+import dev.kpui.examples.keyboard.OwnEdits
 import dev.kpui.examples.keyboard.TextTarget
+import dev.kpui.examples.keyboard.fieldReported
 
 /**
  * kpui's soft keyboard (APPS-ROADMAP.md, W10): the model and keys of `examples/keyboard`
@@ -36,6 +41,13 @@ import dev.kpui.examples.keyboard.TextTarget
 class KeyboardService : InputMethodService() {
     private val model by lazy { keyboardModel(this) }
     private var view: KpuiView? = null
+
+    // Where the keyboard's edits leave the caret, to know the field's late reports of them.
+    private val edits = OwnEdits()
+
+    // Whether the field last reported a selection, which a backspace deletes whole. Kept from
+    // the reports, so that a backspace need not ask the app (and wait for it) every time.
+    private var selected = false
 
     override fun onCreateInputView(): AndroidView {
         val created = KpuiView(this)
@@ -55,6 +67,8 @@ class KeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        edits.start(if (info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1)
+        selected = info.initialSelStart != info.initialSelEnd
         model.start(fieldOf(info), Target(info))
     }
 
@@ -67,10 +81,10 @@ class KeyboardService : InputMethodService() {
         oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        // The caret at the end of the word being typed is the keyboard's own doing; anywhere
-        // else the app or a tap moved it.
-        val own = model.composing.isNotEmpty() && candidatesEnd >= 0 && newSelStart == candidatesEnd && newSelEnd == candidatesEnd
-        if (!own) model.selectionMoved()
+        selected = newSelStart != newSelEnd
+        // Its own edits' reports are told from a caret the app or a tap moved, however late
+        // they come (typing fast, a space's report comes after the next letter).
+        model.fieldReported(edits, newSelStart, newSelEnd, candidatesStart, candidatesEnd, SystemClock.uptimeMillis())
     }
 
     // The model stays for the process (the settings share it), so it is not released here.
@@ -130,34 +144,67 @@ class KeyboardService : InputMethodService() {
 
         override fun compose(text: String) {
             currentInputConnection?.setComposingText(text, 1)
+            edits.composed(text.length, SystemClock.uptimeMillis())
             measured()
         }
 
         override fun finishComposing() {
             currentInputConnection?.finishComposingText()
+            edits.finished(SystemClock.uptimeMillis())
         }
 
         override fun commit(text: String) {
             currentInputConnection?.commitText(text, 1)
+            edits.committed(text.length, SystemClock.uptimeMillis())
             measured()
         }
 
         override fun deleteBefore(count: Int) {
             val connection = currentInputConnection ?: return
-            if (!connection.getSelectedText(0).isNullOrEmpty()) connection.commitText("", 1) else connection.deleteSurroundingTextInCodePoints(count, 0)
+            if (selected) {
+                connection.commitText("", 1)
+                // Where the selection began is not known here.
+                edits.lost()
+            } else {
+                connection.deleteSurroundingTextInCodePoints(count, 0)
+                // In code points, where the field counts UTF-16 units: an emoji deleted is
+                // reported two further back, and that report tells the place again.
+                edits.deleted(count, SystemClock.uptimeMillis())
+            }
             measured()
         }
 
         override fun textBefore(length: Int): String = currentInputConnection?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
 
         override fun moveCaret(steps: Int) {
+            val connection = currentInputConnection ?: return
+            // No further than the text goes: an arrow key at its end is the app's, which moves
+            // its focus to the next view with it.
+            val wanted = kotlin.math.abs(steps)
+            val room = if (steps < 0) connection.getTextBeforeCursor(wanted, 0) else connection.getTextAfterCursor(wanted, 0)
             val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-            repeat(kotlin.math.abs(steps)) { sendDownUpKeyEvents(key) }
+            repeat(if (room == null) wanted else minOf(wanted, room.length)) { sendDownUpKeyEvents(key) }
+            edits.lost()
+        }
+
+        override fun moveCaretLines(steps: Int) {
+            val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+            repeat(kotlin.math.abs(steps)) {
+                val connection = currentInputConnection ?: return
+                // At the text's start an arrow up would leave the field (a field's first line
+                // takes the caret to its start first), and so would an arrow down at its end.
+                val room = if (steps < 0) connection.getTextBeforeCursor(1, 0) else connection.getTextAfterCursor(1, 0)
+                if (room != null && room.isEmpty()) return@repeat
+                sendDownUpKeyEvents(key)
+            }
+            edits.lost()
         }
 
         override fun capitalHere(): Boolean = (currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0) != 0
 
         override fun perform(action: ActionKey) {
+            // A new line, or a field left: the app says where the caret is then.
+            edits.lost()
             if (action == ActionKey.Enter) {
                 sendKeyChar('\n')
             } else {
@@ -175,11 +222,13 @@ class KeyboardService : InputMethodService() {
                 EditKey.Right -> KeyEvent.KEYCODE_DPAD_RIGHT
             }
             sendKey(code, if (control) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0)
+            edits.lost()
             measured()
         }
 
         override fun pressWithControl(letter: Char) {
             if (letter !in 'a'..'z') return
+            edits.lost()
             sendKey(KeyEvent.KEYCODE_A + (letter - 'a'), KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
         }
 
@@ -199,6 +248,12 @@ class KeyboardService : InputMethodService() {
         override fun keyFeedback() {
             touchedAt = SystemClock.uptimeMillis()
             view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+
+        override fun caretFeedback() {
+            view?.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK,
+            )
         }
 
         private fun measured() {
@@ -226,6 +281,15 @@ class KeyboardService : InputMethodService() {
                 val started = SystemClock.uptimeMillis()
                 val list = assets.open("keyboard/$name.txt").use { WordList.parse(it.readBytes().decodeToString()) }
                 if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$name words loaded in ${SystemClock.uptimeMillis() - started} ms")
+                list
+            }, loadEmoji = {
+                // Made by scripts/keyboard_emoji.py from emojibase-data (MIT; Unicode's names).
+                // Only what this phone's font can draw: a newer emoji would be an empty box here
+                // and in the app it is written into.
+                val started = SystemClock.uptimeMillis()
+                val paint = Paint()
+                val list = assets.open("keyboard/emoji.txt").use { EmojiList.parse(it.readBytes().decodeToString()) }.only(paint::hasGlyph)
+                if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "${list.all.size} emoji loaded in ${SystemClock.uptimeMillis() - started} ms")
                 list
             }).also { shared = it }
         }

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The typing check of kpui's keyboard: a plain text field, and an instrumentation of this app
+  itself that sends touches to the keyboard below it (examples/keyboard-android/scripts/typing_check.py).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <instrumentation
+        android:name=".TypingCheck"
+        android:label="kpui typing check"
+        android:targetPackage="${applicationId}" />
+
+    <application
+        android:allowBackup="false"
+        android:label="kpui typing check"
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <activity
+            android:name=".FieldActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+        <activity
+            android:name=".KpuiFieldActivity"
+            android:exported="false"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+    </application>
+</manifest>

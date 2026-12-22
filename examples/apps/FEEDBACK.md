@@ -1314,6 +1314,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     so that Enter goes on to the text and the title stays one line; a long title is then read
     whole, which suits a note. *Would help:* an unfocused one-line
     field showing the start of its text, and the caret starting where a tap puts it.
+    *Done:* a one-line field nobody is in shows where its text starts (the right end of one
+    read from the right), and a tap there puts the caret under the finger without scrolling;
+    the focus from the keyboard still brings the caret into view (`ShapedTextTest`).
 167. **A tab that is not shown loses its place (G4).** Switching from the albums to the photos
     and back put the albums at their top again, and the photos too: the page not shown is not
     built, and its lists' element state goes after two frames. Closing an album had the same
@@ -1483,6 +1486,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     *Would help:* `Kpui.keepScreenOn` (or an element modifier `keepScreenOn()` that holds while
     the element is shown), which the Android host turns into the window's flag and the desktop
     into an inhibitor of the screensaver.
+    *Done:* `keepScreenOn()` on an element keeps the screen on while the window shows it; the
+    journey's panels have it, and `MapsPlatform.keepScreenOn` is gone. Android sets the view's
+    `keepScreenOn`, the browser holds a screen wake lock; the desktop is still left out.
 193. **A card that changes by itself says nothing to a screen reader (W8).** The journey's card
     moves to the next leg when the phone reaches a stop; a TalkBack user does not hear it,
     since kpui has no live region and no `Role` for a status. *Would help:* a `liveRegion()`
@@ -1519,3 +1525,19 @@ to press, and the `VirtualClock` let a test wait out the long press.
     lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
     overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
     `Easing`, with the speed it starts at.
+220. **A field that has focus before its window never hears the keyboard (W10).** The typing
+    check's kpui field had `autoFocus()` in an activity with `stateAlwaysVisible`: the keyboard
+    came up (the manifest asked for it), took every key, and nothing reached the field, at any
+    speed. `KpuiView.setTextInputActive` ran with the first frame, before the window had the
+    input focus; Android answered `Ignoring showSoftInput() as view=KpuiView is not served`,
+    and the connection it then made for the window was never the one the field listens on
+    (keys from a hardware keyboard arrived, so the field itself was fine). Tapped into, the same
+    field works. *Would help:* `KpuiView` asking for the keyboard again in
+    `onWindowFocusChanged(true)` when a field already has the focus, and a test of
+    `KpuiInputConnection` being live after that order of events.
+221. **A row of touch targets with gaps has places that are nobody's (W10).** `gap()` between
+    keys belongs to no key, so a quarter of the keyboard took no touch; the keys became cells
+    with the cap drawn inside, and a handler that wants the cap's place has to take its own
+    padding off `event.bounds` again. *Would help:* a touch area larger than the box
+    (`touchOutset(3.px)`, as React Native's `hitSlop`), or `onTouch` on the row with the nearest
+    child handed in.

@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a one-line `textInput` without the focus shows the start of its text, as
+  Android's and a browser's fields do, instead of the end where its caret waits; a tap puts the
+  caret where it lands, and the focus from the keyboard brings the caret into view as before.
+- `kpui-core`: `Div.keepScreenOn()` keeps the screen on while the element is shown, through
+  `WindowHost.setKeepScreenOn` (Android's `View.keepScreenOn`, a screen wake lock in the
+  browser) and `Window.keepsScreenOn`; `HeadlessWindow.screenKeptOn` for tests. The maps
+  example's journey uses it instead of a callback of its own.
 - `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
   bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
   screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
@@ -55,6 +62,21 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Android: long press, double tap, two-finger pinch and touch text selection work in the
   browser too, and a fling decays as on the phone. Before, the page knew only taps and
   one-finger scrolling.
+- `kpui-core`: a `TextInput` keeps its own keys and focus handling when a view calls
+  `onKeyDown` or `onFocusChange` on it (roadmap K18). Before, the view's handler replaced the
+  field's: with an `onKeyDown` for one key, Backspace, the arrows and the clipboard did nothing
+  in the field. The caller's handler gets a key first, and what it passes on with `propagate()`
+  is the field's; its focus handler runs after the field's own. `Div.onKeyDown` and
+  `Div.onFocusChange` are `open` for it.
+- `kpui-core`: `TextInput.selectAllOnFocus()` (roadmap K18): the field's text is selected
+  whenever it takes focus by a key or from code, so that typing replaces it, as a rename field
+  or "go to line" wants; a press that brings the focus puts the caret where it pressed.
+- `kpui-core`: `FocusHandle`, focus from code (roadmap K18). A view keeps one and gives it to
+  an element with `Div.trackFocus(handle)`; `focus()` moves focus there, at once or, for an
+  element that only shows with the next frame, when it is painted; `blur()`, `isFocused` and
+  `containsFocus` do and tell the rest. Focus stays with a handle's element when it comes back
+  under another id. A popover that opens on an `autoFocus()` element gives focus back to where
+  it was when it closes; before, it was lost (a `select` left its field without focus).
 - `kpui-core`: soft keyboards drawn with kpui (roadmap K15). `Div.onTouch` takes each finger
   that comes down on an element by itself (`TouchEvent`, `TouchPhase`), several at once and
   without gestures; `Div.inputMethodArea()` and `Window.inputMethodArea()` name the part of a

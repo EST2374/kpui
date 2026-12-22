@@ -321,16 +321,17 @@ internal class DirectionsPanels(val model: MapsModel) {
 
     /**
      * The routes' sheet on a phone, along the bottom: dragged by its handle and header, it goes
-     * down to its header ([Directions.collapsed]) and from there off the map, which closes the
-     * directions; a tap on the header while it is down brings it up again. It moves by
-     * translation, so that the list inside keeps its layout while it does.
+     * down to its header ([Directions.collapsed]) and no further, so that a drag never throws a
+     * route away: only the cross and back close the directions. Pulled on below its header it
+     * gives a little and comes back; a tap on the header or a drag up brings it up again. It
+     * moves by translation, so that the list inside keeps its layout while it does.
      */
     private inner class RoutesSheet : View() {
         override fun render(): Element = div {
             val height = mapBox().height
             val full = sheetHeight(height)
             val rest = if (directions.collapsed) full - PEEK else 0f
-            val offset = (rest + drag.pull).coerceIn(0f, full)
+            val offset = sheetOffset(full, rest + drag.pull)
             absolute(); left(0.px); right(0.px); bottom(0.px); h(full.px); col()
             // Under the finger at once; glides to where it was let go, and slides up when it
             // appears. On a box with nothing of its own to paint: an animated translation moves
@@ -357,15 +358,14 @@ internal class DirectionsPanels(val model: MapsModel) {
             if (chosen != null) details(chosen) else list()
         }
 
-        // Where the finger let the sheet go, [at] pixels below its top: up, down to its header,
-        // or away. A flick goes one step the way it went; else the nearest of the three.
+        // Where the finger let the sheet go, [at] pixels below its top: up, or down to its
+        // header. A flick goes the way it went; else the nearer of the two. However far down
+        // and however fast, the header stays: the route on the map is not a drag's to discard.
         private fun letGo(full: Float, at: Float, velocity: Float) {
-            val peek = full - PEEK
             when {
-                velocity > SheetDrag.FLING -> if (directions.collapsed) directions.close() else directions.collapse()
+                velocity > SheetDrag.FLING -> directions.collapse()
                 velocity < -SheetDrag.FLING -> directions.expand()
-                at > full - PEEK / 2f -> directions.close()
-                at > peek / 2f -> directions.collapse()
+                at > (full - PEEK) / 2f -> directions.collapse()
                 else -> directions.expand()
             }
         }
@@ -669,6 +669,21 @@ internal class DirectionsPanels(val model: MapsModel) {
 
         /** How tall the sheet is when it is down to its handle and header. */
         const val PEEK = 72f
+
+        /** How far the sheet gives when it is pulled on below its header, at the most. */
+        const val GIVE = 20f
+
+        /**
+         * How far below its place a sheet [full] pixels tall is drawn when a finger has it [at]
+         * pixels down: with the finger down to its header, then less and less of the way, and
+         * never more than [GIVE] past it, so that its header stays on the map.
+         */
+        fun sheetOffset(full: Float, at: Float): Float {
+            val lowest = full - PEEK
+            if (at <= lowest) return at.coerceAtLeast(0f)
+            val past = at - lowest
+            return lowest + GIVE * past / (past + 3f * GIVE)
+        }
 
         /** About how tall the card with the ends is, for fitting routes under it. */
         const val TOP_CARD = 196f
