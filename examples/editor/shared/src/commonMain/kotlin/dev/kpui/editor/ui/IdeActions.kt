@@ -5,6 +5,27 @@ import dev.kpui.*
 /** Writes the file in front to disk. */
 object SaveFile : Action
 
+/**
+ * Asks for a folder and opens it as the project of this window, in place of the one that is open.
+ * IntelliJ's File | Open has no key of its own; Ctrl+Shift+O is free in the editor.
+ */
+object OpenFolder : Action {
+    override val label: String get() = "Open folder…"
+}
+
+/** Asks for a file from anywhere and opens it in a tab. Ctrl+O, which is free in the editor. */
+object OpenFile : Action {
+    override val label: String get() = "Open file…"
+}
+
+/** Closes the project and shows the start screen with the recent projects (IntelliJ's File | Close Project, which has no key). */
+object CloseProject : Action {
+    override val label: String get() = "Close project"
+}
+
+/** The keys the IDE's keymap has for [action], as the command palette writes them ("Ctrl+Shift+O"); empty without any. */
+internal fun keysOf(action: Action): String = Kpui.keymap.bindings.firstOrNull { it.action == action }?.keys?.label().orEmpty()
+
 /** Closes the tab in front, saving it first when it has changes. */
 object CloseTab : Action
 
@@ -17,6 +38,16 @@ object PreviousTab : Action
 /** Opens the search for a file of the project by name. */
 object GoToFile : Action {
     override val label: String get() = "Go to file"
+}
+
+/** IntelliJ's Go to Class (Ctrl+N): a class, interface, object or enum of the project by its name. */
+object GoToClass : Action {
+    override val label: String get() = "Go to class"
+}
+
+/** IntelliJ's Go to Symbol (Ctrl+Alt+Shift+N): any declaration of the project by its name. */
+object GoToSymbol : Action {
+    override val label: String get() = "Go to symbol"
 }
 
 /** Lists the declarations of the file in front, to go to one (stage EM3). */
@@ -139,6 +170,8 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.ToggleCase -> "Toggle case"
             EditCommand.LineComment -> "Comment with line comment"
             EditCommand.BlockComment -> "Comment with block comment"
+            EditCommand.Generate -> "Generate…"
+            EditCommand.OptimizeImports -> "Optimize Imports"
             EditCommand.ExtendSelection -> "Extend selection"
             EditCommand.ShrinkSelection -> "Shrink selection"
             EditCommand.Fold -> "Collapse"
@@ -181,6 +214,11 @@ object IdeKeys {
             bind("ctrl-tab", NextTab)
             bind("ctrl-shift-tab", PreviousTab)
             bind("primary-shift-n", GoToFile)
+            bind("primary-n", GoToClass)
+            bind("primary-alt-shift-n", GoToSymbol)
+            // Not IntelliJ's, which has no keys for File | Open: the keys of most other programs.
+            bind("primary-shift-o", OpenFolder)
+            bind("primary-o", OpenFile)
             bind("primary-shift-a", ToggleCommandPalette)
             bind("alt-1", ToggleProjectTool)
             bind("primary-alt-s", OpenSettings)
@@ -210,6 +248,8 @@ object IdeKeys {
             bind("primary-shift-u", EditAction(EditCommand.ToggleCase))
             bind("primary-/", EditAction(EditCommand.LineComment))
             bind("primary-shift-/", EditAction(EditCommand.BlockComment))
+            bind("alt-insert", EditAction(EditCommand.Generate))
+            bind("primary-alt-o", EditAction(EditCommand.OptimizeImports))
             bind("primary-w", EditAction(EditCommand.ExtendSelection))
             bind("primary-shift-w", EditAction(EditCommand.ShrinkSelection))
             bind("primary--", EditAction(EditCommand.Fold))

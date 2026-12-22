@@ -222,6 +222,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     fun newline() {
         finishComposition()
+        val br = lineBreak
         replaceSelections(Group.None) { sel ->
             val line = rope.lineOf(sel.start)
             val lineStart = rope.lineStart(line)
@@ -239,11 +240,11 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             val next = if (after < rope.length) rope[after] else ' '
             when {
                 closer != null && next == closer -> {
-                    val inner = "\n$indent$indentUnit"
-                    Replacement(sel.start, after, "$inner\n$indent", anchorInText = inner.length)
+                    val inner = "$br$indent$indentUnit"
+                    Replacement(sel.start, after, "$inner$br$indent", anchorInText = inner.length)
                 }
-                closer != null -> Replacement(sel.start, after, "\n$indent$indentUnit")
-                else -> Replacement(sel.start, after, "\n$indent")
+                closer != null -> Replacement(sel.start, after, "$br$indent$indentUnit")
+                else -> Replacement(sel.start, after, "$br$indent")
             }
         }
     }
@@ -251,15 +252,17 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
     /**
      * Shift+Enter, IntelliJ's Start New Line: a line below each caret's line (below the last
      * line of a selection), indented as that line and one level more after an opening bracket,
-     * with the caret on it; the line it leaves stays as it was.
+     * with the caret on it; the line it leaves stays as it was. A line that shows a folded
+     * block ends where the block does: the new line comes below what the row shows, and the
+     * block stays folded.
      */
     fun startNewLine() {
         finishComposition()
+        val br = lineBreak
         replaceSelections(Group.None) { sel ->
-            val line = rope.lineOf(sel.end)
-            val end = rope.lineEnd(line)
-            val text = "\n" + indentAfter(line)
-            Replacement(end, end, text)
+            val segments = rowSegments(rowOf(sel.end))
+            val end = if (segments == null) rope.lineEnd(rope.lineOf(sel.end)) else segments[segments.size - 1]
+            Replacement(end, end, br + indentAfter(rope.lineOf(end)))
         }
     }
 
@@ -269,10 +272,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     fun startNewLineAbove() {
         finishComposition()
+        val br = lineBreak
         replaceSelections(Group.None) { sel ->
-            val start = rope.lineStart(rope.lineOf(sel.start))
-            val indent = indentOfLine(rope.lineOf(sel.start))
-            Replacement(start, start, "$indent\n", anchorInText = indent.length)
+            // Above what the row shows: a folded block's first line, with the caret after its end.
+            val line = lineAtRow(rowOf(sel.start))
+            val start = rope.lineStart(line)
+            val indent = indentOfLine(line)
+            Replacement(start, start, "$indent$br", anchorInText = indent.length)
         }
     }
 
@@ -282,13 +288,17 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     fun splitLine() {
         finishComposition()
+        val br = lineBreak
         replaceSelections(Group.None) { sel ->
             var after = sel.end
             val lineEnd = rope.lineEnd(rope.lineOf(sel.end))
             while (after < lineEnd && rope[after].let { it == ' ' || it == '\t' }) after++
-            Replacement(sel.start, after, "\n" + indentOfLine(rope.lineOf(sel.start)), anchorInText = 0)
+            Replacement(sel.start, after, br + indentOfLine(rope.lineOf(sel.start)), anchorInText = 0)
         }
     }
+
+    // How the file ends its lines: a new line in a file from Windows ends as the others do.
+    private val lineBreak: String get() = Generate.lineBreakOf(rope)
 
     // The spaces and tabs [line] starts with.
     private fun indentOfLine(line: Int): String {
@@ -374,13 +384,14 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     fun duplicate() {
         finishComposition()
+        val br = lineBreak
         replaceSelections(Group.None) { sel ->
             if (sel.isEmpty) {
                 val line = rope.lineOf(sel.head)
                 val start = rope.lineStart(line)
                 val end = rope.lineEnd(line)
-                val copy = "\n" + rope.substring(start, end)
-                Replacement(end, end, copy, anchorInText = 1 + sel.head - start)
+                val copy = br + rope.substring(start, end)
+                Replacement(end, end, copy, anchorInText = br.length + sel.head - start)
             } else {
                 val copy = textOf(sel)
                 if (sel.isReversed) Replacement(sel.end, sel.end, copy, anchorInText = copy.length, headInText = 0)
@@ -429,6 +440,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
      */
     fun moveLines(up: Boolean) {
         finishComposition()
+        val br = lineBreak
         val blocks = lineBlocks()
         if (up && blocks.first().first == 0) return
         if (!up && blocks.last().second == rope.lineCount - 1) return
@@ -439,12 +451,12 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             val lines = rope.substring(rope.lineStart(first), rope.lineEnd(last))
             if (up) {
                 val other = rope.line(first - 1)
-                edits.add(Edit(rope.lineStart(first - 1), rope.lineEnd(last), lines + "\n" + other))
-                shifts[index] = -(other.length + 1)
+                edits.add(Edit(rope.lineStart(first - 1), rope.lineEnd(last), lines + br + other))
+                shifts[index] = -(other.length + br.length)
             } else {
                 val other = rope.line(last + 1)
-                edits.add(Edit(rope.lineStart(first), rope.lineEnd(last + 1), other + "\n" + lines))
-                shifts[index] = other.length + 1
+                edits.add(Edit(rope.lineStart(first), rope.lineEnd(last + 1), other + br + lines))
+                shifts[index] = other.length + br.length
             }
         }
         // Every edit keeps the length of what it replaces, so a selection moves only with its block.
@@ -820,10 +832,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         finishComposition()
         val clean = text.replace("\r\n", "\n")
         if (clean.isEmpty()) return
+        // What is pasted ends its lines as the file does.
+        val br = lineBreak
+        val own = if (br == "\n") clean else clean.replace("\n", br)
         if (clean == copiedLines && selections.all { it.isEmpty }) {
             replaceSelections(Group.None) { sel ->
                 val start = rope.lineStart(rope.lineOf(sel.head))
-                Replacement(start, start, clean, anchorInText = clean.length + sel.head - start)
+                Replacement(start, start, own, anchorInText = own.length + sel.head - start)
             }
             return
         }
@@ -832,7 +847,7 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
             var index = 0
             replaceSelections(Group.None) { sel -> Replacement(sel.start, sel.end, pieces[index++]) }
         } else {
-            replaceSelections(Group.None) { Replacement(it.start, it.end, clean) }
+            replaceSelections(Group.None) { Replacement(it.start, it.end, own) }
         }
     }
 

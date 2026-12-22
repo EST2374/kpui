@@ -434,6 +434,8 @@ open class Div : Element(), Styled, ParentElement {
     internal var showScrollbars = true
     internal var sticksToBottom = false
     private var scrollHandle: ScrollHandle? = null
+    internal var focusHandle: FocusHandle? = null
+        private set
 
     internal var enabled = true
     internal var focusable = false
@@ -558,6 +560,7 @@ open class Div : Element(), Styled, ParentElement {
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
         if (scrollHandle != null) into.add("trackScroll")
+        if (focusHandle != null) into.add("trackFocus")
         val values = provided
         if (values != null) into.add("provides ${values.key}=${values.value}")
         // What a refinement sets is known only by running it, on a style of its own.
@@ -623,6 +626,15 @@ open class Div : Element(), Styled, ParentElement {
      * to it when the popover opens, instead of to the first element that takes it.
      */
     fun autoFocus(): Div = apply { focusable = true; autoFocus = true }
+
+    /**
+     * Connects [handle] to this element, so that code can give it keyboard focus and ask whether
+     * it has it ([FocusHandle.focus], [FocusHandle.isFocused]); implies [focusable]. Where
+     * [autoFocus] focuses an element once, when it appears, a handle focuses it whenever a
+     * handler says so: the field of a panel that is asked for again, the editor when a tool
+     * window closes.
+     */
+    fun trackFocus(handle: FocusHandle): Div = apply { focusable = true; focusHandle = handle }
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
     fun occlude(): Div = apply { occluding = true }
@@ -793,7 +805,13 @@ open class Div : Element(), Styled, ParentElement {
      * method it changes nothing. See [Window.inputMethodArea].
      */
     fun inputMethodArea(): Div = apply { isInputMethodArea = true }
-    fun onKeyDown(handler: (KeyEvent) -> Unit): Div = apply { keyDownHandler = handler }
+
+    /**
+     * Called for a key pressed while the element, or one inside it that passed the key on, has
+     * focus. A second call replaces the first handler. A [TextInput] keeps its own keys beside
+     * the caller's, see [TextInput.onKeyDown].
+     */
+    open fun onKeyDown(handler: (KeyEvent) -> Unit): Div = apply { keyDownHandler = handler }
     fun onKeyUp(handler: (KeyEvent) -> Unit): Div = apply { keyUpHandler = handler }
 
     /** Receives typed characters while the element is focused; implies [focusable]. */
@@ -820,7 +838,12 @@ open class Div : Element(), Styled, ParentElement {
      */
     fun imeEditable(editable: ImeEditable): Div = apply { imeEditableValue = editable }
 
-    fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
+    /**
+     * Called with `true` when the element takes keyboard focus and with `false` when it loses
+     * it. A second call replaces the first handler; a [TextInput] calls the caller's after its
+     * own, see [TextInput.onFocusChange].
+     */
+    open fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
 
     /**
      * Takes the system's back action while the element is shown: Android's back gesture or
@@ -910,6 +933,19 @@ open class Div : Element(), Styled, ParentElement {
 
     /** How deep a tree item is, 1 for the top, for a screen reader. */
     fun level(value: Int): Div = apply { semanticsProps().level = value }
+
+    /**
+     * Has a screen reader tell the user when what the element shows changes, without the user
+     * going there: a journey's card that moves on to the next stop, a status line that a
+     * download updates, a count of search results. What is said is the element's text as a
+     * whole ([SemanticsTree.spokenText]), when it changed from the last frame or the element
+     * appeared. [mode] says whether it waits for the reader to finish ([LiveRegion.Polite]) or
+     * cuts in ([LiveRegion.Assertive]). Android marks the node as a live region, the browser
+     * says it through an ARIA live region, the native Linux desktop through AccessKit; the JVM
+     * window has no way to say it yet. Keep it to things that change seldom: a clock that
+     * ticks in a live region is read out every second.
+     */
+    fun liveRegion(mode: LiveRegion = LiveRegion.Polite): Div = apply { semanticsProps().live = mode }
 
     /**
      * The text an element that draws it itself shows, for a screen reader, as a [TextInput]'s
@@ -1218,8 +1254,13 @@ open class Div : Element(), Styled, ParentElement {
         if (cx.inspector != null) cx.inspectBox(elementId, bounds, if (key != null) "$kind #$key" else kind)
         cx.pushId(elementId)
 
-        val layered = s.opacity < 1f
-        if (layered) cx.scene.pushLayer(s.opacity)
+        val turned = s.rotation != 0f
+        val layered = !turned && s.opacity < 1f
+        if (turned) {
+            cx.pushTurn(s.opacity, bounds.x + bounds.width / 2f, bounds.y + bounds.height / 2f, s.rotation)
+        } else if (layered) {
+            cx.scene.pushLayer(s.opacity)
+        }
 
         val radii = sides.radii.clampTo(bounds.width, bounds.height)
         val shadows = s.shadows
@@ -1277,8 +1318,10 @@ open class Div : Element(), Styled, ParentElement {
         // What is painted is what a press can grab: a scrollbar nobody sees takes no input.
         if (state != null) state.scrollbarsShown = showScrollbars && paintScrollbars(bounds, state, s, cx)
         if (interactive) cx.popHitbox()
-        if (layered) cx.scene.popLayer()
+        if (turned) cx.popTurn() else if (layered) cx.scene.popLayer()
 
+        // After the hitbox is in the frame: focus goes to an element of it.
+        focusHandle?.attach(cx, elementId)
         if (autoFocus) {
             val focusState = cx.state(elementId)
             if (focusState.slots["kpui.autofocus"] == null) {

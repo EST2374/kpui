@@ -750,8 +750,9 @@ class PaintScope internal constructor(
     val textStyle: TextStyle,
     private val origin: Point,
     private val cx: Window,
-    // Where what [scene3d] keeps lives: in the state of the canvas's parent, under the canvas's
-    // place among its children. None outside a canvas, or for a canvas without a parent.
+    // Where what [scene3d] keeps lives: in the state of what holds the canvas (its parent, or
+    // the view whose root it is), under the canvas's place among its children. None outside a
+    // canvas, or for a canvas that is a window's root.
     private val parentId: ElementId? = null,
     private val place: Int = 0,
 ) {
@@ -814,6 +815,23 @@ class PaintScope internal constructor(
     }
 
     /**
+     * Draws what [draw] draws turned by [degrees], clockwise, around [around] (the canvas's
+     * middle unless given): a compass needle, the hand of a clock, a label along a line.
+     * Inside, coordinates are the canvas's own, as if nothing were turned.
+     *
+     * The Skia and Android renderers turn the drawing itself. The GPU renderers draw each
+     * turned group into a picture as large as the window and turn that, which is right for a
+     * few groups in a frame and costly for hundreds; there, what lay outside the window before
+     * the turn is missing.
+     */
+    fun rotate(degrees: Float, around: Point = Point(width / 2f, height / 2f), draw: () -> Unit) {
+        if (degrees == 0f) return draw()
+        cx.scene.pushLayer(1f, 1f, origin.x + around.x, origin.y + around.y, degrees)
+        draw()
+        cx.scene.popLayer()
+    }
+
+    /**
      * Lays out [content] in [style] on one line without drawing it, to measure it: where a
      * caret goes after its fifth character (`layout(line).caretX(5)`), how wide a label is.
      * Layouts are cached by the window, so asking again in the next frame costs nothing.
@@ -865,15 +883,20 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
         into.add("style=$style")
     }
 
+    // What holds the canvas, as laid out: its parent's id, or the view's when it is the root
+    // of one, which has no parent element to keep a scene's work in.
+    private var holderId: ElementId? = null
+
     override fun buildLayout(cx: Window): LayoutNode {
         textStyle = cx.textStyle.refine(style)
+        holderId = cx.currentId
         return keptNode ?: LayoutNode(style, measure = { knownW, knownH, _, _ -> Size(knownW ?: 0f, knownH ?: 0f) })
     }
 
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
-        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx, parent?.idOrNull, indexInParent).draw()
+        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx, parent?.idOrNull ?: holderId, indexInParent).draw()
     }
 }
 

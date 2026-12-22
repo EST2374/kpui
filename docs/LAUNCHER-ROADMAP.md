@@ -59,7 +59,9 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   renderer, so that a clock reads on a light wallpaper. **Done:** `textShadow(color, blur,
   offsetX, offsetY)` cascades like the text colour (`TextShadow.None` switches it off) and
   becomes a `GlyphShadow` operation before the glyphs. Skia and Android's canvas blur it; the
-  GPU renderers keep the default of `SceneVisitor.glyphShadow`, 17 faint copies. A text laid
+  GPU renderers draw each glyph's shadow from a blurred tile of their atlas (at first they
+  kept the default of `SceneVisitor.glyphShadow`, 17 faint copies, which under small text
+  with a wide blur read as copies of the text). A text laid
   out by the platform (Android below 12) has none. The launcher's home screen uses it in place
   of the shade over a wallpaper of unknown tone.
 - **K4 · Haptics** (done 2026-12-21, see [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)).
