@@ -402,7 +402,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.otherFiles = { otherTexts(editor) }
                 editor.code.projectClasses = { projectClasses() }
-                editor.code.projectImports = { projectImports() }
+                editor.code.projectImports = { projectImports(path) }
                 apply(settings, editor)
                 editor.open(path)
             }
@@ -1581,9 +1581,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     private val scannedFiles = HashMap<String, Scanned>()
 
-    // The names the project's files declare for imports, and the namespaces every C# file
-    // has (global usings, a project's implicit ones).
-    private suspend fun projectImports(): ProjectImports {
+    // The names the project's files declare for imports, and the namespaces the C# file at
+    // [forPath] has without a using: the implicit ones of its own project file and the global
+    // usings beside it, not those of another project in the same folder.
+    private suspend fun projectImports(forPath: String): ProjectImports {
         val open = HashMap<String, Rope>()
         for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
         if (indexStale || index.files.isEmpty()) {
@@ -1594,6 +1595,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val symbols = ArrayList<ImportSymbol>()
         val implicit = HashSet<String>()
         val sources = index.files.filter { ImportLanguage.of(it.name) != null || it.name.endsWith(".csproj") }.take(MAX_IMPORT_FILES)
+        // The folder of the project file nearest above a path; "" where there is none.
+        val projects = sources.filter { it.name.endsWith(".csproj") }.map { it.path.substringBeforeLast('/') + "/" }
+        fun projectOf(path: String) = projects.filter { path.startsWith(it) }.maxByOrNull { it.length } ?: ""
+        val own = projectOf(forPath)
         for (file in sources) {
             val rope = open[file.path]
             val scanned = if (rope != null) scan(file.path, rope) else scannedFiles[file.path] ?: run {
@@ -1608,7 +1613,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             if (scanned == null) continue
             symbols += scanned.symbols
-            implicit += scanned.implicit
+            if (scanned.implicit.isNotEmpty() && projectOf(file.path) == own) implicit += scanned.implicit
         }
         return ProjectImports(symbols, implicit)
     }
