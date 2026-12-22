@@ -12,6 +12,7 @@ import dev.kpui.Path
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextAlign
+import dev.kpui.TextShadow
 import dev.kpui.TextStyle
 import dev.kpui.ThemeManager
 import dev.kpui.ThemeMode
@@ -111,18 +112,24 @@ class PipelinesTest {
         javax.imageio.ImageIO.write(image, "png", File(dir, "$name.png"))
     }
 
-    private fun check(name: String, width: Int, height: Int, mean: Double = MEAN, share: Double = SHARE, build: Scene.() -> Unit): GpuFrame {
+    private fun check(
+        name: String, width: Int, height: Int, mean: Double = MEAN, worst: Int = WORST, share: Double = SHARE,
+        build: Scene.() -> Unit,
+    ): GpuFrame {
         val frame = GpuFrame()
         for (scale in listOf(1f, 1.5f, 2f)) {
             val scene = Scene().apply(build)
             val w = ceil(width * scale).toInt()
             val h = ceil(height * scale).toInt()
-            assertSame(scene, w, h, scale, "$name at $scale", frame, mean = mean, share = share)
+            assertSame(scene, w, h, scale, "$name at $scale", frame, worst = worst, mean = mean, share = share)
         }
         return frame
     }
 
-    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame, worst: Int = WORST, mean: Double = MEAN, share: Double = SHARE) {
+    private fun assertSame(
+        scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame,
+        worst: Int = WORST, mean: Double = MEAN, share: Double = SHARE,
+    ) {
         val expected = skia(scene, w, h, scale)
         val actual = gpu(scene, w, h, scale, frame)
         val difference = compare(expected, actual)
@@ -195,6 +202,29 @@ class PipelinesTest {
         text(centred, 180f, 122f)
     } }
 
+    // A text's soft shadow is each glyph blurred by itself and laid over its neighbours', where
+    // Skia blurs the line as one shape: where the hazes of several glyphs meet, theirs add up
+    // and these cover each other, a few steps lighter over a wide area. So the mean is allowed
+    // more here, and the worst pixel much less: faint copies of the sharp glyphs, which is
+    // what this replaced, differed by 169 in the worst pixel, with a mean of 4.9.
+    @Test
+    fun softTextShadows() { check("text-shadows", 320, 200, mean = 1.0, worst = 32) {
+        quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0x2F6FB8))
+        // Small text over a wide blur, as a date on a picture has it: the blur is several
+        // times as wide as the strokes are thick.
+        val haze = TextShadow(rgba(0, 0, 0, 0.6f), 0f, 2f, 12f)
+        val date = text.layout("Tuesday, 22 December", TextStyle(fontSize = 17f, color = rgb(0xFFFFFF), shadow = haze))
+        text(date, 16f, 16f)
+        val near = TextShadow(rgba(0, 0, 0, 0.5f), 0f, 1f, 3f)
+        text(text.layout("A close shadow under a caption", TextStyle(fontSize = 13f, color = rgb(0xFFFFFF), shadow = near)), 16.5f, 60f)
+        val hard = TextShadow(rgb(0x102040), 1f, 1f, 0f)
+        text(text.layout("And one without a blur", TextStyle(fontSize = 13f, color = rgb(0xFFFFFF), shadow = hard)), 16f, 90f)
+        val large = TextShadow(rgba(0, 0, 0, 0.45f), 0f, 4f, 16f)
+        text(text.layout("21:47", TextStyle(fontSize = 56f, fontWeight = FontWeight.SemiBold, color = rgb(0xFFFFFF), shadow = large)), 16f, 116f)
+        val glow = TextShadow(rgb(0xFFE080), 0f, 0f, 6f)
+        text(text.layout("glow", TextStyle(fontSize = 20f, color = rgb(0x203040), shadow = glow)), 230f, 60f)
+    } }
+
     @Test
     fun clips() { check("clips", 320, 200) {
         pushClip(Rect(20.5f, 20.5f, 100f, 60f))
@@ -246,6 +276,56 @@ class PipelinesTest {
         }
         val kinds = (0 until frame.commandCount).map { frame.kind(it) }
         assertEquals(2, kinds.count { it == GpuFrame.BEGIN_LAYER })
+    }
+
+    @Test
+    fun turnedLayers() {
+        // A layer's picture is made upright and put into the frame turned, with a filter between
+        // its pixels, where Skia draws the shapes turned: edges and letters differ by a part of
+        // a pixel everywhere, so the mean is that of grownLayers and more pixels are over 8.
+        // At 1.5 the card's text has its baseline on a half pixel, which the upright picture and
+        // Skia, drawing the word turned, round to different sides: the whole word stands one
+        // pixel aside, and its edge differs by up to 105.
+        val frame = check("turned-layers", 320, 200, mean = 0.6, share = 0.02, worst = 110) {
+            quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0xF0F1F3))
+            // A compass needle, a twelfth of a turn around its middle.
+            pushLayer(1f, 1f, 70f, 70f, 30f)
+            quad(Rect(20f, 64f, 100f, 12f), Corners.all(6f), rgb(0xD63B30))
+            quad(Rect(64f, 64f, 12f, 12f), Corners.all(6f), rgb(0xFFFFFF))
+            popLayer()
+            // A card on its side, half faded, with text in it. A quarter turn keeps the pixels.
+            pushLayer(0.5f, 1f, 190f, 70f, 90f)
+            quad(Rect(140f, 50f, 100f, 40f), Corners.all(6f), rgb(0x2F6FEB))
+            text(text.layout("Continue", TextStyle(fontSize = 14f, color = rgb(0xFFFFFF))), 160f, 60f)
+            popLayer()
+            // Turned the other way and smaller, around a point outside of it.
+            pushLayer(1f, 0.75f, 300f, 20f, -45f)
+            quad(Rect(240f, 20f, 60f, 24f), Corners.all(4f), rgb(0x0F9D6E))
+            popLayer()
+            // In a rounded clip, which stays upright and cuts the turned picture; what comes
+            // after the layer is cut by it as before.
+            pushClip(Rect(20f, 130f, 120f, 60f), Corners.all(12f))
+            quad(Rect(20f, 130f, 120f, 60f), Corners.Zero, rgb(0xFFFFFF))
+            pushLayer(1f, 1f, 80f, 160f, 20f)
+            quad(Rect(10f, 150f, 140f, 20f), Corners.Zero, rgb(0x7C3AED))
+            // A clip inside the layer turns with it.
+            pushClip(Rect(60f, 140f, 40f, 40f))
+            quad(Rect(40f, 145f, 80f, 30f), Corners.Zero, rgb(0xE0672B))
+            popClip()
+            popLayer()
+            quad(Rect(0f, 180f, 320f, 6f), Corners.Zero, rgb(0x1B1D21))
+            popClip()
+            // A turn inside a turn: three eighths in all for the inner square.
+            pushLayer(1f, 1f, 230f, 160f, 45f)
+            quad(Rect(190f, 140f, 80f, 40f), Corners.all(4f), rgb(0xDDE0E5), Edges.all(1f), rgb(0x1B1D21))
+            pushLayer(0.8f, 1f, 250f, 160f, 90f)
+            quad(Rect(235f, 155f, 30f, 10f), Corners.Zero, rgb(0xD63B30))
+            popLayer()
+            popLayer()
+        }
+        val kinds = (0 until frame.commandCount).map { frame.kind(it) }
+        assertEquals(6, kinds.count { it == GpuFrame.BEGIN_LAYER })
+        assertEquals(6, kinds.count { it == GpuFrame.END_LAYER })
     }
 
     private val layerScene: Scene.() -> Unit = {

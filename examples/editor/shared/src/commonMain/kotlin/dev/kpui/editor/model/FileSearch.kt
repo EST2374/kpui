@@ -38,7 +38,7 @@ class FileIndex(private val fs: ProjectFs, val root: String) {
 
     companion object {
         /** Folders a search leaves out: version control, build output and tools' caches. */
-        val skipped = setOf(".git", ".gradle", ".idea", ".kotlin", "build", "out", "node_modules", ".cxx")
+        val skipped = setOf(".git", ".gradle", ".idea", ".kotlin", "build", "out", "node_modules", ".cxx", "bin", "obj", ".vs")
     }
 }
 
@@ -81,6 +81,12 @@ object FileSearch {
         val (score, positions) = score(query, path, 0) ?: return null
         return FileMatch(file, score, positions)
     }
+
+    /**
+     * How the letters of [query] are found in [text], a name without folders: the score (higher
+     * is better) and where each letter was found, or `null` when they are not all there.
+     */
+    fun matchText(query: String, text: String): Pair<Int, IntArray>? = score(query, text, 0)
 
     /**
      * Scores [query] against [text] from [from] on: the positions taken greedily, but a later

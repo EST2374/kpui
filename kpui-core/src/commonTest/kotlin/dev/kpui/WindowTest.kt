@@ -75,6 +75,14 @@ internal class FakeHost : WindowHost {
         gestureExclusionReports++
     }
 
+    /** What the window last said of the screen, and how often it said so. */
+    var screenOn = false
+    var screenOnReports = 0
+    override fun setKeepScreenOn(on: Boolean) {
+        screenOn = on
+        screenOnReports++
+    }
+
     /** What placePlatformViews said last, and how often it was called. */
     var platformViews: List<PlatformViewBox> = emptyList()
     var placements = 0
@@ -3800,6 +3808,22 @@ class WindowTest {
         window.keyDown(Keys.Tab, Modifiers(shift = true))
         window.keyDown(Keys.Tab, Modifiers(shift = true))
         assertEquals(0f, rowY(0))
+    }
+
+    @Test
+    fun scrollPaddingKeepsWhatIsRevealedClearOfTheEdge() {
+        val (window, _, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); scrollPadding(bottom = 30.px)
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)); focusable() }
+                }
+            }
+        }
+        fun rowY(i: Int) = window.redraw().quad(rgb(i)).bounds.y
+        repeat(2) { window.keyDown(Keys.Tab) }
+        // Row 1 spans 40 to 80 and ends 8 px above 70, where the padding starts.
+        assertEquals(22f, rowY(1))
     }
 
     @Test

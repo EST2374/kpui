@@ -834,6 +834,10 @@ class PaintScope internal constructor(
         cx.scene.vector(path, origin.x, origin.y, 1f, 1f, fill, stroke, strokeWidth)
     }
 
+    internal fun paintLottie(animation: Lottie, frame: Float, x: Float, y: Float, width: Float, height: Float) {
+        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height)
+    }
+
     /** A straight stroke of [width] with round ends. */
     fun line(from: Point, to: Point, color: Color, width: Float = 1f) = line(from.x, from.y, to.x, to.y, color, width)
 
@@ -855,6 +859,23 @@ class PaintScope internal constructor(
 
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {
         cx.scene.text(cx.text.layout(content, style), origin.x + x, origin.y + y)
+    }
+
+    /**
+     * Draws what [draw] draws turned by [degrees], clockwise, around [around] (the canvas's
+     * middle unless given): a compass needle, the hand of a clock, a label along a line.
+     * Inside, coordinates are the canvas's own, as if nothing were turned.
+     *
+     * The Skia and Android renderers turn the drawing itself. The GPU renderers draw each
+     * turned group into a picture as large as the window and turn that, which is right for a
+     * few groups in a frame and costly for hundreds; there, what lay outside the window before
+     * the turn is missing.
+     */
+    fun rotate(degrees: Float, around: Point = Point(width / 2f, height / 2f), draw: () -> Unit) {
+        if (degrees == 0f) return draw()
+        cx.scene.pushLayer(1f, 1f, origin.x + around.x, origin.y + around.y, degrees)
+        draw()
+        cx.scene.popLayer()
     }
 
     /**

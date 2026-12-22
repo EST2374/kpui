@@ -147,6 +147,15 @@ class KpuiView @JvmOverloads constructor(
     }
 
     /**
+     * True for a view in a window over the app's own or other apps' (a `WindowManager` overlay of
+     * a service). The safe area ([SystemAppearance.safeArea]) and the keyboard's height are one
+     * for the whole process and belong to the activity in front: such a view leaves them alone,
+     * also while it has the focus, and keeps clear of the system's bars by itself. Set it before
+     * the view is added to its window.
+     */
+    var isOverlay: Boolean = false
+
+    /**
      * Whether the view is an input method's, a soft keyboard's (roadmap K15): made in
      * `InputMethodService.onCreateInputView` and set before [setContent]. Such a view never
      * takes focus or asks for a keyboard (it would ask for itself), takes the height of its
@@ -318,6 +327,7 @@ class KpuiView @JvmOverloads constructor(
         // grows the safe area, and the window scrolls the focused field back into view by itself.
         // The safe area is one for the whole process, so only the view in front writes it: a
         // view behind another activity would otherwise leave its keyboard's room there.
+        if (isOverlay) return insets
         val area = safeAreaOf(insets)
         // An input method's window never has focus; it is the only view of its process.
         if (isInputMethod) claimSafeArea(area, 0f)
@@ -329,7 +339,8 @@ class KpuiView @JvmOverloads constructor(
         super.onWindowFocusChanged(hasWindowFocus)
         // Back in front, after another activity of this process (or this one's own keyboard,
         // closed while it was hidden) left its own edges in the shared safe area.
-        if (hasWindowFocus) rootWindowInsets?.let { claimSafeArea(safeAreaOf(it), keyboardOf(it)) }
+        // Dispatched, not read, so that a listener of the app's that changes them is asked here too.
+        if (hasWindowFocus && !isOverlay) rootWindowInsets?.let { dispatchApplyWindowInsets(it) }
         if (hasWindowFocus) updateMotion()
     }
 
@@ -713,6 +724,15 @@ class KpuiView @JvmOverloads constructor(
                 if (sdk >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK
         }
         performHapticFeedback(constant)
+    }
+
+    // The flag of the window this view is in, held while the view is attached and visible, so
+    // an activity in the background or a view taken away lets the screen go dark again.
+    // WindowHost's function has View's own signature, so this overrides View.setKeepScreenOn
+    // too: `keepScreenOn = on` would call itself until the stack ran out (a journey's Start in
+    // Maps crashed the whole app on a phone). View's flag is set through super.
+    override fun setKeepScreenOn(on: Boolean) {
+        super<ViewGroup>.setKeepScreenOn(on)
     }
 
     // From Android 10 on, gesture navigation takes swipes from the left and right edge as back;

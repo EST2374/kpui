@@ -274,6 +274,16 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
         canvas.translate(-originX, -originY)
     }
 
+    override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
+        // A group that is only turned needs no picture of its own: the canvas turns what is
+        // drawn, so text and edges stay as sharp as they are upright.
+        if (opacity < 1f) pushLayer(opacity) else canvas.save()
+        canvas.translate(originX, originY)
+        canvas.rotate(rotation)
+        if (scale != 1f) canvas.scale(scale, scale)
+        canvas.translate(-originX, -originY)
+    }
+
     override fun popLayer() { canvas.restore() }
 
     // Skia takes whole arrays, as many vertices as they hold: these are kept at a power of two

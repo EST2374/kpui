@@ -78,7 +78,7 @@ class WebGpuRenderer(
     private val pictures = Instances()
     private val triangles = Instances()
     private val layerOpacities = Instances()
-    private var opacities = FloatArray(4 * 16)
+    private var opacities = FloatArray(GpuFrame.LAYER_FLOATS * 16)
 
     // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
     // by depth.
@@ -107,15 +107,12 @@ class WebGpuRenderer(
         for (c in 0 until frame.commandCount) {
             if (frame.kind(c) == GpuFrame.DRAW_IMAGES) imageTexture(frame.texture(c))
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
-                if (4 * layers >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
-                opacities[4 * layers] = frame.opacity(c)
-                opacities[4 * layers + 1] = frame.layerScale(c)
-                opacities[4 * layers + 2] = frame.layerOriginX(c)
-                opacities[4 * layers + 3] = frame.layerOriginY(c)
+                if (GpuFrame.LAYER_FLOATS * (layers + 1) > opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+                frame.layerInstance(c, opacities, GpuFrame.LAYER_FLOATS * layers)
                 layers++
             }
         }
-        layerOpacities.upload(opacities, 4 * max(layers, 1))
+        layerOpacities.upload(opacities, GpuFrame.LAYER_FLOATS * max(layers, 1))
         viewportSize[0] = frame.width.toFloat()
         viewportSize[1] = frame.height.toFloat()
         writeBuffer(queue, viewport, viewportSize, 4)

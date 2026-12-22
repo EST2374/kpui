@@ -533,6 +533,14 @@ class AndroidSceneRenderer : SceneVisitor {
         target().scale(scale, scale, originX, originY)
     }
 
+    override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
+        // A group that is only turned needs no picture of its own: the canvas turns what is drawn.
+        val canvas = target()
+        if (opacity < 1f) pushLayer(opacity) else canvas.save()
+        canvas.rotate(rotation, originX, originY)
+        if (scale != 1f) canvas.scale(scale, scale, originX, originY)
+    }
+
     override fun popLayer() { target().restore() }
 
     override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
