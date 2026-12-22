@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#0b1220">
+    <title>kpui Isle</title>
+    <style>
+        /* A phone's screen: the whole window on a phone, a phone's shape in the middle of a wider one. */
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #05080f; }
+        body { display: flex; align-items: center; justify-content: center; }
+        #kpui-isle { display: block; width: 100%; height: 100%; outline: none; }
+        @media (min-width: 600px) and (min-height: 500px) {
+            #kpui-isle {
+                width: min(100vw, 440px, 50vh); min-width: 360px; height: min(100vh - 32px, 920px);
+                border-radius: 28px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+            }
+        }
+        #message {
+            position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+            font: 15px/1.5 system-ui, sans-serif; color: #9ca3af; padding: 24px; text-align: center;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+<canvas id="kpui-isle"></canvas>
+<div id="message">Loading Isle…</div>
+<script src="kpui-isle.js"></script>
+</body>
+</html>

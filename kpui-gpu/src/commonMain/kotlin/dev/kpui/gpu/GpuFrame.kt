@@ -1,5 +1,9 @@
 package dev.kpui.gpu
 
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
 /**
  * The layout of a quad instance: a box with rounded corners, borders of their own width on each
  * side, and a fill of one colour or a gradient of up to [MAX_STOPS] stops. Offsets are in floats
@@ -176,8 +180,9 @@ class GpuFrame {
     private var firsts = IntArray(64)
     private var counts = IntArray(64)
     private var opacities = FloatArray(64)
-    // For a layer: how large it is drawn and around which point, three floats a command.
-    private var growths = FloatArray(3 * 64)
+    // For a layer, LAYER_DATA floats a command: how large it is drawn, around which point and
+    // turned by how much, then the clip it is drawn through (left, top, right, bottom, radii).
+    private var growths = FloatArray(LAYER_DATA * 64)
 
     /** Number of commands. */
     var commandCount = 0
@@ -209,13 +214,46 @@ class GpuFrame {
      * around the point ([layerOriginX], [layerOriginY]), which stays where it is. 1 for most:
      * a popup that grows into place has less while it does.
      */
-    fun layerScale(index: Int): Float = growths[3 * index]
+    fun layerScale(index: Int): Float = growths[LAYER_DATA * index]
 
-    /** For [BEGIN_LAYER]: the point a layer drawn at another size grows around, in pixels of the target. */
-    fun layerOriginX(index: Int): Float = growths[3 * index + 1]
+    /**
+     * For [BEGIN_LAYER]: the point a layer drawn at another size grows around and a turned one
+     * turns around, in pixels of the target.
+     */
+    fun layerOriginX(index: Int): Float = growths[LAYER_DATA * index + 1]
 
     /** See [layerOriginX]. */
-    fun layerOriginY(index: Int): Float = growths[3 * index + 2]
+    fun layerOriginY(index: Int): Float = growths[LAYER_DATA * index + 2]
+
+    /**
+     * For [BEGIN_LAYER]: by how many degrees, clockwise, the layer is turned around the point
+     * ([layerOriginX], [layerOriginY]) as it is drawn onto what is below it. 0 for most. The
+     * layer is a picture as large as the target of what is in it, drawn upright: what lay
+     * outside the target before the turn is not in it.
+     */
+    fun layerRotation(index: Int): Float = growths[LAYER_DATA * index + 3]
+
+    /**
+     * Writes what the layer pipeline reads for the layer that command [index] begins
+     * ([Shaders.LAYER_FRAGMENT]): [LAYER_FLOATS] floats into [into] from [at] on. They are the
+     * opacity, [layerScale], [layerOriginX] and [layerOriginY]; the cosine and the sine of
+     * [layerRotation] and two that are not used; and the clip the layer is drawn through, its
+     * box (left, top, right, bottom) and its corner radii. Only a turned layer has such a
+     * clip: what is in any other was clipped as it was drawn.
+     */
+    fun layerInstance(index: Int, into: FloatArray, at: Int) {
+        val from = LAYER_DATA * index
+        val rotation = growths[from + 3]
+        into[at] = opacities[index]
+        into[at + 1] = growths[from]
+        into[at + 2] = growths[from + 1]
+        into[at + 3] = growths[from + 2]
+        into[at + 4] = rotationCos(rotation)
+        into[at + 5] = rotationSin(rotation)
+        into[at + 6] = 0f
+        into[at + 7] = 0f
+        growths.copyInto(into, at + 8, from + 4, from + 12)
+    }
 
     /** Number of draw calls, the measure of how well a scene was batched. */
     val drawCalls: Int
@@ -237,13 +275,7 @@ class GpuFrame {
         commandCount = 0
     }
 
-    internal fun addCommand(kind: Int, texture: Int, first: Int, count: Int, opacity: Float) =
-        addCommand(kind, texture, first, count, opacity, 1f, 0f, 0f)
-
-    internal fun addCommand(
-        kind: Int, texture: Int, first: Int, count: Int, opacity: Float,
-        layerScale: Float, layerOriginX: Float, layerOriginY: Float,
-    ) {
+    internal fun addCommand(kind: Int, texture: Int, first: Int, count: Int, opacity: Float) {
         if (commandCount == kinds.size) {
             val size = commandCount * 2
             kinds = kinds.copyOf(size)
@@ -251,20 +283,62 @@ class GpuFrame {
             firsts = firsts.copyOf(size)
             counts = counts.copyOf(size)
             opacities = opacities.copyOf(size)
-            growths = growths.copyOf(3 * size)
+            growths = growths.copyOf(LAYER_DATA * size)
         }
         kinds[commandCount] = kind
         textures[commandCount] = texture
         firsts[commandCount] = first
         counts[commandCount] = count
         opacities[commandCount] = opacity
-        growths[3 * commandCount] = layerScale
-        growths[3 * commandCount + 1] = layerOriginX
-        growths[3 * commandCount + 2] = layerOriginY
         commandCount++
     }
 
+    /** Adds a [BEGIN_LAYER] with the [LAYER_DATA] floats of [layerData] from [at] on. */
+    internal fun addLayer(opacity: Float, layerData: FloatArray, at: Int) {
+        addCommand(BEGIN_LAYER, 0, 0, 0, opacity)
+        layerData.copyInto(growths, LAYER_DATA * (commandCount - 1), at, at + LAYER_DATA)
+    }
+
     companion object {
+        /** How many floats a layer takes in the layer pipeline's instances, see [layerInstance]. */
+        const val LAYER_FLOATS = 16
+
+        /** What a [BEGIN_LAYER] keeps besides its opacity: scale, origin, rotation and a clip of eight floats. */
+        internal const val LAYER_DATA = 12
+
+        /** A clip's box so large that it clips nothing. */
+        internal const val NO_CLIP = 1e9f
+
+        /**
+         * A layer that is drawn as it is, for what a renderer lays onto its target itself:
+         * [LAYER_FLOATS] floats as [layerInstance] writes them.
+         */
+        fun plainLayerInstance(opacity: Float, into: FloatArray, at: Int) {
+            into.fill(0f, at, at + LAYER_FLOATS)
+            into[at] = opacity
+            into[at + 1] = 1f
+            into[at + 4] = 1f
+            into[at + 8] = -NO_CLIP
+            into[at + 9] = -NO_CLIP
+            into[at + 10] = NO_CLIP
+            into[at + 11] = NO_CLIP
+        }
+
+        // Quarter turns are exact, so that a picture turned by one keeps its pixels.
+        internal fun rotationCos(degrees: Float): Float = when (((degrees % 360f) + 360f) % 360f) {
+            0f -> 1f
+            90f, 270f -> 0f
+            180f -> -1f
+            else -> cos(degrees * (PI / 180.0)).toFloat()
+        }
+
+        internal fun rotationSin(degrees: Float): Float = when (((degrees % 360f) + 360f) % 360f) {
+            0f, 180f -> 0f
+            90f -> 1f
+            270f -> -1f
+            else -> sin(degrees * (PI / 180.0)).toFloat()
+        }
+
         const val DRAW_QUADS = 0
         const val DRAW_SHADOWS = 1
         const val DRAW_GLYPHS = 2

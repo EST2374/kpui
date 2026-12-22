@@ -323,7 +323,20 @@ class Scene {
      * what a popup that grows into place is drawn in. What is inside is drawn at its own
      * size first, so a renderer may scale the picture of it, text included.
      */
-    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) {
+    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) =
+        pushLayer(opacity, scale, originX, originY, 0f)
+
+    /**
+     * Draws everything up to the matching [popLayer] as a group with the given [opacity],
+     * [scale] times as large and turned by [rotation] degrees, clockwise, around the point
+     * ([originX], [originY]), which stays where it is. What is inside is written as it lies
+     * before it is turned: its boxes, its clips and its text keep their own coordinates, and
+     * the renderer turns them together.
+     *
+     * The scene only draws. That a press lands on what was turned is the window's part: an
+     * element turned with `rotate()` tells it, a layer pushed by hand does not.
+     */
+    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
         // `begin` may replace the array: it must run before the array is read.
         val at = begin(PUSH_LAYER)
         val f = floats
@@ -331,6 +344,7 @@ class Scene {
         f[at + 1] = scale
         f[at + 2] = originX
         f[at + 3] = originY
+        f[at + 4] = rotation
     }
 
     fun popLayer() {
@@ -360,7 +374,7 @@ class Scene {
             is DrawOp.Vector -> vector(op.path, op.x, op.y, op.scaleX, op.scaleY, op.fill, op.stroke, op.strokeWidth)
             is DrawOp.PushClip -> pushClip(op.bounds, op.radii)
             DrawOp.PopClip -> popClip()
-            is DrawOp.PushLayer -> pushLayer(op.opacity, op.scale, op.originX, op.originY)
+            is DrawOp.PushLayer -> pushLayer(op.opacity, op.scale, op.originX, op.originY, op.rotation)
             DrawOp.PopLayer -> popLayer()
             is DrawOp.PlatformView -> platformView(op.key, op.bounds)
             is DrawOp.Triangles -> triangles(op.xy, op.colors, op.count, op.x, op.y, op.depths)
@@ -448,7 +462,13 @@ class Scene {
                 )
                 POP_CLIP -> visitor.popClip()
                 PUSH_LAYER -> {
-                    if (f[at + 1] == 1f) visitor.pushLayer(f[at]) else visitor.pushLayer(f[at], f[at + 1], f[at + 2], f[at + 3])
+                    if (f[at + 4] != 0f) {
+                        visitor.pushLayer(f[at], f[at + 1], f[at + 2], f[at + 3], f[at + 4])
+                    } else if (f[at + 1] == 1f) {
+                        visitor.pushLayer(f[at])
+                    } else {
+                        visitor.pushLayer(f[at], f[at + 1], f[at + 2], f[at + 3])
+                    }
                 }
                 POP_LAYER -> visitor.popLayer()
                 PLATFORM_VIEW -> visitor.platformView(objects[obj]!!, f[at], f[at + 1], f[at + 2], f[at + 3])
@@ -548,6 +568,9 @@ class Scene {
                 override fun pushLayer(opacity: Float) { result.add(DrawOp.PushLayer(opacity)) }
                 override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) {
                     result.add(DrawOp.PushLayer(opacity, scale, originX, originY))
+                }
+                override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
+                    result.add(DrawOp.PushLayer(opacity, scale, originX, originY, rotation))
                 }
                 override fun popLayer() { result.add(DrawOp.PopLayer) }
                 override fun platformView(key: Any, x: Float, y: Float, width: Float, height: Float) {
@@ -898,7 +921,7 @@ class Scene {
         const val TRIANGLES = 12
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 4, 0, 4, 4, 7, 6)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6)
         val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1)
         val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3)
 
@@ -947,8 +970,10 @@ interface SceneVisitor {
      * glyphs in [color], moved by ([offsetX], [offsetY]) and blurred with a radius of [blur].
      *
      * Without a blur of its own a renderer can keep this default. It lays copies of the glyphs
-     * around the offset, each faint, so that together they fade towards the edge. Renderers
-     * that blur (Skia, Android's canvas) draw a real blur instead.
+     * around the offset, each faint, so that together they fade towards the edge. That holds
+     * while the blur is no wider than the glyphs' strokes are thick; beyond, the copies show
+     * one by one. Renderers that blur (Skia, Android's canvas) draw a real blur instead, and
+     * kpui-gpu's batcher draws glyphs it blurred into its atlas.
      */
     fun glyphShadow(run: GlyphRun, x: Float, y: Float, color: Color, offsetX: Float, offsetY: Float, blur: Float) {
         drawSoftGlyphShadow(this, run, x, y, color, offsetX, offsetY, blur)
@@ -986,6 +1011,14 @@ interface SceneVisitor {
      * it at its own size, which is what this does unless it is overridden.
      */
     fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) = pushLayer(opacity)
+
+    /**
+     * [pushLayer] for a group that is also turned by [rotation] degrees, clockwise, around the
+     * same point, see [Scene.pushLayer]. A renderer that does not know how draws it upright,
+     * which is what this does unless it is overridden.
+     */
+    fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) =
+        pushLayer(opacity, scale, originX, originY)
 
     fun popLayer()
 
@@ -1068,11 +1101,17 @@ sealed interface DrawOp {
 
     /**
      * Draws everything up to the matching [PopLayer] as a group with the given [opacity],
-     * [scale] times as large around ([originX], [originY]).
+     * [scale] times as large and turned by [rotation] degrees, clockwise, around
+     * ([originX], [originY]).
      */
-    class PushLayer(val opacity: Float, val scale: Float, val originX: Float, val originY: Float) : DrawOp {
+    class PushLayer(
+        val opacity: Float, val scale: Float, val originX: Float, val originY: Float, val rotation: Float,
+    ) : DrawOp {
         /** A layer drawn at its own size. */
-        constructor(opacity: Float) : this(opacity, 1f, 0f, 0f)
+        constructor(opacity: Float) : this(opacity, 1f, 0f, 0f, 0f)
+
+        /** A layer that is not turned. */
+        constructor(opacity: Float, scale: Float, originX: Float, originY: Float) : this(opacity, scale, originX, originY, 0f)
     }
     data object PopLayer : DrawOp
 
