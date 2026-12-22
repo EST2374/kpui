@@ -184,6 +184,8 @@ tasks.register("verify") {
         ":examples:keyboard:desktopTest",
         ":examples:keyboard-android:assembleDebug",
         ":examples:keyboard-android:checkReleasePermissions",
+        // The typing check that runs on an emulator (scripts/typing_check.py): that it builds.
+        ":examples:keyboard-check:assembleDebug",
     )
     // Kotlin/Native (roadmap M6): the common tests run on Linux. Windows and macOS libraries are
     // cross-compiled only with -Pkpui.allNativeTargets, as releases do (see the libraries' builds).

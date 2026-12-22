@@ -1383,12 +1383,20 @@ class TextInput internal constructor(
             val composed = selectionStart
             val caret = if (composing) layout.caretX(Caret(composed + edit.compositionCursor, upstream = true))
             else layout.caretX(Caret(edit.cursor, edit.upstream))
-            if (caret - edit.scroll > bounds.width - 1f) edit.scroll = caret - bounds.width + 1f
-            if (caret - edit.scroll < 0f) edit.scroll = caret
-            edit.scroll = edit.scroll.coerceIn(0f, max(0f, layout.width - bounds.width + 1f))
             // A line read from the right starts at the field's right edge, with room for the
             // caret before its first character; one too long for the field scrolls as any other.
             val startsRight = (layout as? ShapedTextLayout)?.lines?.get(0)?.isRtl == true
+            val maxScroll = max(0f, layout.width - bounds.width + 1f)
+            if (focused || composing) {
+                if (caret - edit.scroll > bounds.width - 1f) edit.scroll = caret - bounds.width + 1f
+                if (caret - edit.scroll < 0f) edit.scroll = caret
+            } else {
+                // A field nobody is in shows where its text starts, as Android's and a browser's
+                // do: a long title reads from its first word. The caret, wherever it is, comes
+                // back into view with the focus; a tap puts it where the finger is.
+                edit.scroll = if (startsRight) maxScroll else 0f
+            }
+            edit.scroll = edit.scroll.coerceIn(0f, maxScroll)
             edit.room = if (startsRight) max(0f, bounds.width - 1f - layout.width) else 0f
             val textX = cx.snap(bounds.x + edit.room - edit.scroll)
             edit.textLeft = textX
