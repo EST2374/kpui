@@ -1519,7 +1519,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
     overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
     `Easing`, with the speed it starts at.
-200. **A field that has focus before its window never hears the keyboard (W10).** The typing
+220. **A field that has focus before its window never hears the keyboard (W10).** The typing
     check's kpui field had `autoFocus()` in an activity with `stateAlwaysVisible`: the keyboard
     came up (the manifest asked for it), took every key, and nothing reached the field, at any
     speed. `KpuiView.setTextInputActive` ran with the first frame, before the window had the
@@ -1529,7 +1529,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     field works. *Would help:* `KpuiView` asking for the keyboard again in
     `onWindowFocusChanged(true)` when a field already has the focus, and a test of
     `KpuiInputConnection` being live after that order of events.
-201. **A row of touch targets with gaps has places that are nobody's (W10).** `gap()` between
+221. **A row of touch targets with gaps has places that are nobody's (W10).** `gap()` between
     keys belongs to no key, so a quarter of the keyboard took no touch; the keys became cells
     with the cap drawn inside, and a handler that wants the cap's place has to take its own
     padding off `event.bounds` again. *Would help:* a touch area larger than the box

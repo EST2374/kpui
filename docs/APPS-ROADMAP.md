@@ -2042,7 +2042,7 @@ among what replaces Samsung's apps; this builds it.
   screen and thumbs. Seen on the way, not changed here: in landscape the keyboard with its
   rows of digits and of code keys is as tall as the screen; the languages of a held space bar
   are picked by where the finger is sideways even when it has left the keyboard upwards; a
-  kpui field that has the focus before its window never hears the keyboard (FEEDBACK 200).
+  kpui field that has the focus before its window never hears the keyboard (FEEDBACK 220).
 
 ### W11 · Log viewer and database client
 
