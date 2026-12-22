@@ -3608,6 +3608,22 @@ class WindowTest {
     }
 
     @Test
+    fun scrollPaddingKeepsWhatIsRevealedClearOfTheEdge() {
+        val (window, _, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); scrollPadding(bottom = 30.px)
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)); focusable() }
+                }
+            }
+        }
+        fun rowY(i: Int) = window.redraw().quad(rgb(i)).bounds.y
+        repeat(2) { window.keyDown(Keys.Tab) }
+        // Row 1 spans 40 to 80 and ends 8 px above 70, where the padding starts.
+        assertEquals(22f, rowY(1))
+    }
+
+    @Test
     fun focusByPressDoesNotScroll() {
         val (window, view, _) = window { focusableRows() }
         // Row 2 spans 80 to 120, so its upper half shows; scrolling it into view on the press

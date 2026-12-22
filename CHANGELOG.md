@@ -14,6 +14,30 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   semantics over the canvas as ARIA elements, so NVDA, VoiceOver and TalkBack read and operate
   a page as they do HTML. It is off until a screen reader presses the page's hidden "Turn on
   screen reader support" button, or the page sets `BrowserWindow.screenReader`.
+- `kpui-core`: `scrollPadding(top, right, bottom, left)` on `Styled` (`Style.scrollPadding`), as
+  CSS's `scroll-padding`: a scroll container keeps what it brings into view, such as the caret
+  of a field being written in, that far from its edges, clear of a floating button over it.
+- `kpui-core`: `Div.onScrollWheel(fingers = false) { }` hears only a wheel or a touchpad. A
+  finger's drag that starts on the element stays a drag (`onMouseMove`, `onMouseUp` with its
+  speed) or scrolls a container around it; with the plain `onScrollWheel` the element counts as
+  scrollable and takes the swipe as scroll events. The Maps example uses it, so one finger
+  moves the map and only two zoom it.
+- `kpui-core`: `Mesh.roundedBox(width, height, depth, radius, color, segments)`, a box with
+  rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
+- The weather's scene is smoother and clearer, rounded models in pastel colours, and when it
+  rains drops run down the glass in front of it (roadmap W5).
+- The weather's page: the temperature in large thin type, the next hours on a card of glass
+  over the scene with a curve through the temperatures and the chance of rain, rain that falls
+  in the wind, drops on the glass that merge, and a choice of the weather the scene shows.
+- The weather's scene in more detail and colour: a furnished room, a garden in flower, the
+  person dressed, the train, the town and the park filled in (roadmap W5).
+- `kpui-core`: on Android, `KpuiView.isOverlay` for a view in a window over other apps (a
+  service's `WindowManager` window): it no longer writes its own edges into the safe area that
+  the app's activities read.
+- `kpui-core`: on Android, an `OnApplyWindowInsetsListener` set on a `KpuiView` is asked too when
+  the view reads its insets again because its window is back in front.
+- `kpui-core`: a `translate` inside `animate { }`, `hover { }` and the other state styles moves
+  the box itself (background, clip, hitbox) and not only what is in it.
 - `kpui-core`: `scene3d` keeps what each call of `mesh`, `ground` and `softShadow` worked out
   and copies it in the next frame while the call, its mesh, the camera and the light are the
   same, so only what moves is lit again (roadmap K16); a canvas that is the root of its view

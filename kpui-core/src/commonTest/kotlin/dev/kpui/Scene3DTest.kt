@@ -213,6 +213,32 @@ class Scene3DTest {
     // Meshes
     // -----------------------------------------------------------------------------------------
 
+    @Test
+    fun aRoundedBoxFillsItsBoundsWithRoundEdgesAndFacesOutwards() {
+        val box = Mesh.roundedBox(2f, 1f, 0.6f, 0.2f, Color.White, segments = 3)
+        assertFacesOutwards(box, Point3D(0f, 0.5f, 0f), "rounded box")
+        var lo = Point3D(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+        var hi = Point3D(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        for (v in 0 until box.vertexCount) {
+            val p = box.position(v)
+            lo = Point3D(minOf(lo.x, p.x), minOf(lo.y, p.y), minOf(lo.z, p.z))
+            hi = Point3D(maxOf(hi.x, p.x), maxOf(hi.y, p.y), maxOf(hi.z, p.z))
+            // Nothing beyond the round of an edge: a corner's points lie on a ball of the radius.
+            val dx = maxOf(0f, abs(p.x) - 0.8f); val dy = maxOf(0f, abs(p.y - 0.5f) - 0.3f); val dz = maxOf(0f, abs(p.z) - 0.1f)
+            assertNear(0.2f, kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).let { if (it == 0f) 0.2f else it }, 0.0005f, "on the round")
+        }
+        assertNear(-1f, lo.x); assertNear(1f, hi.x)
+        assertNear(0f, lo.y); assertNear(1f, hi.y)
+        assertNear(-0.3f, lo.z); assertNear(0.3f, hi.z)
+        // A face's middle is flat and faces straight out; the corners are cut off.
+        assertTrue((0 until box.vertexCount).none { abs(box.position(it).x) > 0.9f && abs(box.position(it).y - 0.5f) > 0.45f && abs(box.position(it).z) > 0.25f })
+
+        // As thick as twice the radius it is a capsule standing up, without flat strips.
+        val capsule = Mesh.roundedBox(0.2f, 1f, 0.2f, 0.1f, Color.White, segments = 3)
+        assertFacesOutwards(capsule, Point3D(0f, 0.5f, 0f), "capsule")
+        assertTrue(capsule.triangleCount < box.triangleCount)
+    }
+
     /**
      * Every triangle turns anticlockwise about its vertices' normals, and those point away
      * from [inside], a point within the closed shape.

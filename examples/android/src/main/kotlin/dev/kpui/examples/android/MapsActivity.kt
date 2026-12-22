@@ -16,6 +16,7 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
+import android.view.WindowManager
 import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
@@ -95,7 +96,9 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
                 val rougher = kept != null && location.hasAccuracy() && kept.hasAccuracy() && location.accuracy > kept.accuracy * 1.5f
                 if (rougher && location.time - kept!!.time < FRESH_MILLIS) return
                 best = location
-                onFix(MapFix(GeoPoint(location.latitude, location.longitude), if (location.hasAccuracy()) location.accuracy else 0f))
+                // The way it is going means something only while it moves faster than a person stands.
+                val heading = if (location.hasBearing() && location.hasSpeed() && location.speed >= MOVING) location.bearing else null
+                onFix(MapFix(GeoPoint(location.latitude, location.longitude), if (location.hasAccuracy()) location.accuracy else 0f, heading))
             }
 
             // Not optional before Android 11.
@@ -122,6 +125,13 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
             runCatching { manager.requestLocationUpdates(provider, UPDATE_MILLIS, UPDATE_METRES, listener, Looper.getMainLooper()) }
         }
         return AutoCloseable { runCatching { manager.removeUpdates(listener) } }
+    }
+
+    // A journey: the screen stays on, through the window's own flag, which Android drops by
+    // itself when the activity leaves the screen.
+    override fun keepScreenOn(on: Boolean) {
+        if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     override fun open(link: String): Boolean {
@@ -165,5 +175,8 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         const val UPDATE_METRES = 2f
         const val FRESH_MILLIS = 10_000L
         const val LAST_KNOWN_MILLIS = 5 * 60_000L
+
+        // Metres a second: slower than this, a phone's bearing is noise.
+        const val MOVING = 0.7f
     }
 }
