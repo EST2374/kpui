@@ -1,0 +1,350 @@
+package dev.kpui.examples.apps.calendar
+
+import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.Confirmation
+import dev.kpui.examples.apps.clock.WEEKDAY_LETTER
+import dev.kpui.examples.apps.clock.WEEKDAY_SHORT
+import dev.kpui.examples.apps.drop
+
+// The edges of a page of text and settings: no line grows wider than a hand's width on a desktop.
+private fun sides(): Px = ((windowSize().width - 640f) / 2f).coerceAtLeast(20f).px
+
+/** Which times of a repeating event are meant: the question, its [scopes] and what the answer does. */
+internal class ScopeQuestion(val title: String, val scopes: List<EditScope>, val run: (EditScope) -> Unit)
+
+internal fun ParentElement.scopeDialog(asking: ScopeQuestion?, close: () -> Unit) =
+    dialog(asking != null, onClose = close, title = asking?.title) {
+        if (asking == null) return@dialog
+        text("This event repeats.") { color(theme.palette.textMuted) }
+        div {
+            col(); gap(8.px)
+            for (scope in asking.scopes) button(
+                when (scope) {
+                    EditScope.One -> "Only this one"
+                    EditScope.Following -> "This and the following"
+                    EditScope.All -> "All of them"
+                },
+            ) {
+                id("scope-${scope.name.lowercase()}"); h(44.px)
+                onClick { close(); asking.run(scope) }
+            }
+            button("Cancel", ButtonVariant.Ghost) { id("scope-cancel"); h(44.px); onClick { close() } }
+        }
+    }
+
+// ---------------------------------------------------------------------------------------------
+// The page of one event
+// ---------------------------------------------------------------------------------------------
+
+internal fun Div.eventPage(view: CalendarView) {
+    val model = view.model
+    val palette = theme.palette
+    val event = model.opened
+    div {
+        row(); itemsCenter(); h(60.px); px(8.px); flexNone()
+        iconButton("back", AppIcons.Back, "Back") { view.back() }
+        div { flex1() }
+        if (event != null && model.canEditOpened) {
+            iconButton("event-delete", CalendarIcons.Trash, "Delete") { askDelete(view, event) }
+            iconButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }
+        }
+    }
+    if (event == null) return
+    val shown = CalendarEvent(event.id.orEmpty(), event.calendar, event.title, event.start, event.end, event.allDay, event.location)
+    div {
+        id("event"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pb(24.px); gap(4.px)
+        div {
+            row(); gap(14.px); pb(12.px)
+            div { size(14.px); mt(11.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(shown))) }
+            div {
+                col(); flex1(); minW(0.px); gap(4.px)
+                text(event.title.ifBlank { "Untitled" }) { size(26.px); weight(FontWeight.Medium) }
+                // The day and the hours on a line each, so that neither breaks in the middle.
+                for (part in CalendarWords.whole(shown, model.is24Hour, model.thisYear).split(" · ")) text(part) { size(16.px); color(palette.textMuted) }
+            }
+        }
+        val first = WallTime.day(event.start)
+        if (event.repeats) line(AppIcons.Repeat, event.repeat?.text(first) ?: "Repeats by a rule of its own", key = "event-repeat")
+        if (event.location.isNotBlank()) line(CalendarIcons.Place, event.location, key = "event-place", onTap = model.platform.openPlace?.let { open -> { open(event.location) } })
+        for (lead in event.notify.sorted()) line(CalendarIcons.Bell, CalendarWords.lead(lead, event.allDay, model.is24Hour))
+        model.openedRing?.let { line(CalendarIcons.Alarm, "Alarm: " + CalendarWords.lead(it, event.allDay, model.is24Hour).replaceFirstChar(Char::lowercase), key = "event-ring") }
+        model.calendar(event.calendar)?.let { info ->
+            line(CalendarIcons.Month, info.name + if (info.account.isBlank()) "" else " · ${info.account}")
+        }
+        if (event.notes.isNotBlank()) line(CalendarIcons.Notes, event.notes.trim())
+    }
+}
+
+private fun ParentElement.line(path: String, words: String, key: String? = null, onTap: (() -> Unit)? = null) = div {
+    val palette = theme.palette
+    if (key != null) id(key)
+    row(); gap(14.px); py(12.px); minH(44.px)
+    if (onTap != null) {
+        cursorPointer(); rounded(12.px); active { bg(palette.surfacePressed) }
+        onClick { onTap() }
+    }
+    icon(path) { size(20.px); stroke(1.8f); color(palette.textMuted); flexNone() }
+    text(words) { flex1(); minW(0.px); size(16.px); color(if (onTap != null) palette.accent else palette.text) }
+}
+
+private fun askDelete(view: CalendarView, event: EventDraft) {
+    val scopes = EventEditorModel.scopesOf(event)
+    val what = if (event.isReminder) "reminder" else "event"
+    if (scopes.isEmpty()) {
+        view.asking = Confirmation("Delete this $what?", event.title.ifBlank { "Untitled" }) { view.model.deleteOpened(EditScope.All) }
+    } else {
+        view.askingScope = ScopeQuestion("Delete which?", scopes) { view.model.deleteOpened(it) }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The editor
+// ---------------------------------------------------------------------------------------------
+
+internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
+    val model = view.model
+    val palette = theme.palette
+    val draft = editor.draft
+    div {
+        row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(4.px); flexNone()
+        iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() }
+        val what = if (editor.reminder) "reminder" else "event"
+        text(if (editor.isNew) "New $what" else "Edit $what") { flex1(); minW(0.px); size(20.px); ellipsis() }
+        button("Save", ButtonVariant.Primary, enabled = !editor.saving) {
+            id("edit-save"); h(44.px)
+            onClick {
+                view.openSelect = null
+                val scopes = editor.scopes
+                if (scopes.isEmpty()) editor.save() else view.askingScope = ScopeQuestion("Change which?", scopes) { editor.save(it) }
+            }
+        }
+    }
+    div {
+        id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(4.px); pb(32.px); gap(12.px)
+        editor.problem?.let { text(it) { size(14.px); color(palette.danger) } }
+        if (editor.isNew) segmentedButton(
+            listOf(false, true), editor.reminder, label = { if (it) "Reminder" else "Event" },
+            style = { id("edit-kind"); h(44.px) },
+        ) { editor.makeReminder(it) }
+        textField(draft.title, placeholder = if (editor.reminder) "What to do" else "Title", style = {
+            id("edit-title"); h(48.px)
+            if (editor.isNew) autoFocus()
+        }) { editor.setTitle(it) }
+
+        group {
+            switchRow("edit-allday", "All day", draft.allDay) { editor.setAllDay(it) }
+            whenRow(view, editor, if (editor.reminder) "On" else "Starts", Picking.StartDay, Picking.StartTime, editor.firstDay, WallTime.ofDay(draft.start))
+            if (!editor.reminder) whenRow(view, editor, "Ends", Picking.EndDay, Picking.EndTime, editor.lastDay, WallTime.ofDay(draft.end))
+        }
+
+        group { repeatRows(view, editor) }
+
+        group {
+            chooser(view, "notify", "Notification", editor.leads, draft.notify.firstOrNull(), { CalendarWords.lead(it, draft.allDay, model.is24Hour) }) { editor.notifyBefore(it) }
+            if (draft.notify.size > 1) text(
+                "And " + draft.notify.drop(1).joinToString(", ") { CalendarWords.lead(it, draft.allDay, model.is24Hour).replaceFirstChar(Char::lowercase) },
+            ) { size(13.px); color(palette.textMuted); pb(8.px) }
+            if (model.platform.canRing) {
+                chooser(view, "ring", "Alarm", editor.ringLeads, editor.ring, { CalendarWords.lead(it, draft.allDay, model.is24Hour) }) { editor.ring = it }
+                if (editor.ring != null) text("The clock app rings until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
+            }
+        }
+
+        val calendars = model.writable
+        if (editor.isNew && calendars.size > 1) group {
+            chooser(view, "calendar", "Calendar", calendars, calendars.firstOrNull { it.id == draft.calendar }, { it?.name.orEmpty() }) { it?.let { editor.setCalendar(it.id) } }
+        }
+        textField(draft.location, placeholder = "Place", style = { id("edit-place"); h(48.px) }) { editor.setLocation(it) }
+        textArea(draft.notes, placeholder = "Notes", minLines = 3, style = { id("edit-notes") }) { editor.setNotes(it) }
+    }
+}
+
+// Settings that belong together, on one drop.
+private fun ParentElement.group(content: Div.() -> Unit) = div {
+    col(); px(16.px); py(4.px); flexNone()
+    drop(theme.palette.surface, 18f)
+    content()
+}
+
+private fun ParentElement.switchRow(key: String, words: String, on: Boolean, onChange: (Boolean) -> Unit) = div {
+    row(); itemsCenter(); minH(52.px); gap(12.px)
+    text(words) { flex1(); minW(0.px); size(16.px) }
+    switch(on, style = { id(key); label(words) }) { onChange(it) }
+}
+
+private fun ParentElement.whenRow(view: CalendarView, editor: EventEditorModel, words: String, dayPart: Picking, timePart: Picking, day: Long, minute: Int) {
+    val model = view.model
+    val end = dayPart == Picking.EndDay
+    div {
+        row(); itemsCenter(); minH(52.px); gap(4.px)
+        text(words) { flex1(); size(16.px) }
+        value(if (end) "edit-end-day" else "edit-start-day", CalendarText.medium(day, model.thisYear), editor.picking == dayPart) { editor.pick(dayPart) }
+        if (!editor.draft.allDay) {
+            value(if (end) "edit-end-time" else "edit-start-time", CalendarWords.time(minute, model.is24Hour), editor.picking == timePart) { editor.pick(timePart) }
+        }
+    }
+    if (editor.picking == dayPart) dayPicker(model, editor, day) { if (end) editor.endOn(it) else editor.startOn(it) }
+    if (editor.picking == timePart) div {
+        row(); justifyCenter(); pb(12.px)
+        timePicker(minute / 60, minute % 60, editor.part, onPartChange = { editor.part = it }) { hour, min ->
+            if (end) editor.endAt(hour * 60 + min) else editor.startAt(hour * 60 + min)
+        }
+    }
+}
+
+private fun ParentElement.dayPicker(model: CalendarModel, editor: EventEditorModel, day: Long, onChange: (Long) -> Unit) = div {
+    row(); justifyCenter(); pb(12.px)
+    datePicker(
+        CalendarDate.ofEpochDay(day), editor.month, onMonthChange = { editor.month = it },
+        today = CalendarDate.ofEpochDay(model.today), firstDayOfWeek = model.firstDayOfWeek, style = { bg(Color.Transparent); border(0.px, Color.Transparent) },
+    ) {
+        editor.month = it
+        onChange(it.epochDay)
+    }
+}
+
+// A value that is changed by a tap on it.
+private fun ParentElement.value(key: String, words: String, open: Boolean, onTap: () -> Unit) = div {
+    id(key); row(); center(); h(44.px); px(12.px); cursorPointer(); drop(14f); flexNone()
+    if (open) bg(theme.palette.accent.withAlpha(0.14f))
+    active { bg(theme.palette.surfacePressed) }
+    onClick { onTap() }
+    text(words) { size(16.px); color(theme.palette.accent) }
+}
+
+private fun <T> ParentElement.chooser(view: CalendarView, key: String, words: String, options: List<T>, selected: T, label: (T) -> String, onChange: (T) -> Unit) = div {
+    row(); itemsCenter(); minH(52.px); gap(12.px)
+    text(words) { flex1(); minW(0.px); size(16.px); ellipsis() }
+    // The options by their number: "Off" is null, which a select takes for nothing chosen.
+    select(
+        options.indices.toList(), options.indexOf(selected).takeIf { it >= 0 }, view.openSelect == key, { view.openSelect = if (it) key else null },
+        label = { label(options[it]) }, name = words, style = { id("edit-$key"); h(44.px); maxW(190.px) },
+    ) {
+        view.openSelect = null
+        onChange(options[it])
+    }
+}
+
+private fun Div.repeatRows(view: CalendarView, editor: EventEditorModel) {
+    val model = view.model
+    val palette = theme.palette
+    val repeat = editor.draft.repeat
+    val units = listOf<RepeatUnit?>(null) + RepeatUnit.entries
+    if (editor.draft.otherRule != null) {
+        div {
+            row(); itemsCenter(); minH(52.px); gap(12.px)
+            div {
+                col(); flex1(); minW(0.px)
+                text("Repeats") { size(16.px) }
+                text("By a rule this editor cannot show; it stays as it is.") { size(13.px); color(palette.textMuted) }
+            }
+            value("edit-rule-remove", "Remove", false) { editor.repeatBy(null) }
+        }
+        return
+    }
+    chooser(view, "repeat", "Repeats", units, repeat?.unit, { it?.let { unit -> "Every ${unit.one}" } ?: "Never" }) { editor.repeatBy(it) }
+    if (repeat == null) return
+    stepper("edit-every", "Every", if (repeat.every == 1) repeat.unit.one else "${repeat.every} ${repeat.unit.many}", repeat.every) { editor.repeatEvery(it) }
+    if (repeat.unit == RepeatUnit.Week) div {
+        id("edit-days"); row(); justifyBetween(); py(6.px)
+        for (column in 0..6) {
+            val day = (model.firstDayOfWeek - 1 + column) % 7
+            val on = editor.repeatDays and (1 shl day) != 0
+            div {
+                id("repeat-$day"); size(40.px); row(); center(); roundedFull(); cursorPointer(); selected(on)
+                label(WEEKDAY_SHORT[day])
+                if (on) bg(palette.accent) else border(1.px, palette.border)
+                onClick { editor.toggleDay(day) }
+                text(WEEKDAY_LETTER[day]) { size(14.px); weight(FontWeight.Medium); color(if (on) palette.onAccent else palette.text) }
+            }
+        }
+    }
+    if (repeat.unit == RepeatUnit.Month) {
+        val date = CalendarDate.ofEpochDay(editor.firstDay)
+        chooser(view, "month", "On", editor.monthChoices, repeat.nth, { if (it == 0) "Day ${date.day}" else "The " + Repeat.nthText(it, date) }) { editor.repeatNth(it) }
+    }
+    chooser(view, "end", "Ends", RepeatEnd.entries, editor.repeatEnd, { it.label }) { editor.endRepeat(it) }
+    repeat.until?.let { until ->
+        div {
+            row(); itemsCenter(); minH(48.px)
+            text("Last day") { flex1(); size(16.px) }
+            value("edit-until", CalendarText.medium(until, model.thisYear), editor.picking == Picking.Until) { editor.pick(Picking.Until) }
+        }
+        if (editor.picking == Picking.Until) dayPicker(model, editor, until) { editor.repeatUntil(it) }
+    }
+    repeat.count?.let { count -> stepper("edit-times", "Times", count.toString(), count) { editor.repeatTimes(it) } }
+}
+
+private fun ParentElement.stepper(key: String, words: String, shown: String, count: Int, onChange: (Int) -> Unit) = div {
+    row(); itemsCenter(); minH(48.px)
+    text(words) { flex1(); size(16.px) }
+    iconButton("$key-less", CalendarIcons.Minus, "Less") { onChange(count - 1) }
+    text(shown) { size(16.px); minW(64.px); textCenter() }
+    iconButton("$key-more", AppIcons.Plus, "More") { onChange(count + 1) }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The search
+// ---------------------------------------------------------------------------------------------
+
+internal fun Div.searchPage(view: CalendarView) {
+    val model = view.model
+    div {
+        row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(8.px); flexNone()
+        iconButton("back", AppIcons.Back, "Back") { view.back() }
+        textField(model.query, placeholder = "Search events and places", style = { includeComposition(); id("search-field"); flex1(); minW(0.px); h(44.px); autoFocus() }) { model.query = it }
+    }
+    val hits = model.hits
+    when {
+        model.query.isBlank() -> nothing(AppIcons.Search, "Finds what was in the last year and what comes in the next two.")
+        hits.isEmpty() -> nothing(AppIcons.Search, "No event matches.")
+        else -> list(count = hits.size, key = { hits[it].let { event -> "${event.id}-${event.start}" } }, estimatedHeight = 70.px, block = { id("hits"); flex1(); px(12.px); pt(4.px); pb(24.px) }) { index ->
+            val event = hits[index]
+            eventRow(model, event, event.firstDay, CalendarText.medium(event.firstDay, model.thisYear) + " · " + CalendarWords.hours(event, model.is24Hour))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The calendars
+// ---------------------------------------------------------------------------------------------
+
+internal fun Div.calendarsPage(view: CalendarView) {
+    val model = view.model
+    val palette = theme.palette
+    div {
+        row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
+        iconButton("back", AppIcons.Back, "Back") { view.back() }
+        text("Calendars") { size(20.px) }
+    }
+    div {
+        id("calendars"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(4.px); pb(32.px); gap(12.px)
+        for ((account, calendars) in model.calendars.groupBy { it.account }) {
+            if (account.isNotBlank()) text(account) { px(4.px); size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            group {
+                for (info in calendars) div {
+                    row(); itemsCenter(); minH(52.px); gap(12.px)
+                    div { size(14.px); roundedFull(); flexNone(); bg(eventColor(info.color)) }
+                    div {
+                        col(); flex1(); minW(0.px)
+                        text(info.name) { size(16.px); ellipsis() }
+                        if (!info.writable) text("Only to read") { size(13.px); color(palette.textMuted) }
+                    }
+                    switch(model.shows(info), style = { id("show-${info.id}"); label(info.name) }) { model.show(info, it) }
+                }
+            }
+        }
+        if (model.platform.canNotify) group {
+            switchRow("notifies", "Remind of events", model.notifies) { model.notifies = it }
+            val other = model.platform.otherReminder
+            text(
+                if (other != null) "$other is installed too and reminds of the same events. Switch this on once you turned its notifications off, or every event comes twice."
+                else "Shows a notification at the time set in each event.",
+            ) { size(13.px); color(palette.textMuted); pb(12.px) }
+        }
+        text(
+            "To keep a calendar on your own server in step (CalDAV: Nextcloud, or kpui's backend), add it with the free app DAVx⁵. It then shows up here.",
+        ) { px(4.px); size(13.px); color(palette.textMuted) }
+    }
+}

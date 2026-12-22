@@ -88,6 +88,13 @@ object ToolboxIcons {
         AppIconLayer("M54,54 L66,44", stroke = 4f, color = rgb(0x4FB283)),
     )
 
+    /** `ic_calendar`. */
+    val Calendar = AppIcon(
+        rgb(0x4FB283), rgb(0x1F6E47),
+        AppIconLayer("M40,36 h28 a8,8 0 0 1 8,8 v22 a8,8 0 0 1 -8,8 h-28 a8,8 0 0 1 -8,-8 v-22 a8,8 0 0 1 8,-8 z M32,48 h44 M43,31 v9 M65,31 v9", stroke = 4f),
+        AppIconLayer("M59,56 h8 v8 h-8 z"),
+    )
+
     /** `ic_weather`. */
     val Weather = AppIcon(
         rgb(0x6FB3E0), rgb(0x2E6FA8),

@@ -1023,6 +1023,48 @@ private fun appShots(shot: Shot) {
         m.fire()
     }, ringing = true)
 
+    // The calendar (W12): its four pages on a phone, the month and the week on a wide window, an
+    // event with its editor, the calendars, and an event's alarm among the clock's.
+    fun calendar(name: String, width: Int, height: Int, mode: ThemeMode, page: dev.kpui.examples.apps.calendar.CalendarPage, step: (dev.kpui.examples.apps.calendar.CalendarModel) -> Unit = {}) {
+        // Wednesday, 2 December 2026, 9:41.
+        val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
+        val time = dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L)
+        val model = dev.kpui.examples.apps.calendar.CalendarModel(dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }, time)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.calendar.CalendarView(model, dev.kpui.examples.apps.calendar.calendarThemes(it)) }) { window ->
+            model.resume()
+            if (page != model.page) model.openPage(page)
+            window.advance(0)
+            step(model)
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
+    }
+    for (page in dev.kpui.examples.apps.calendar.CalendarPage.entries) {
+        val name = "calendar-" + page.name.lowercase()
+        calendar(name, 390, 800, ThemeMode.Light, page)
+        calendar("$name-dark", 390, 800, ThemeMode.Dark, page)
+    }
+    calendar("calendar-month-wide", 1100, 720, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month)
+    calendar("calendar-week-wide-dark", 1100, 720, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week)
+    fun dev.kpui.examples.apps.calendar.CalendarModel.dentist() = open(on(today).first { it.title == "Dentist" })
+    calendar("calendar-event", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.dentist() }
+    calendar("calendar-new", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
+    }
+    calendar("calendar-calendars", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars) }
+    clock("clock-alarms-calendar", ThemeMode.Light, { m, _ ->
+        m.requestAlarm(6, 30, dev.kpui.examples.apps.clock.Alarm.WEEKDAYS, "Work", skipUi = true)
+        val today = dev.kpui.CalendarDate(2026, 12, 5).epochDay
+        m.setLinked(listOf(
+            dev.kpui.examples.apps.clock.LinkedAlarm("a@1", today + 1, 17, 0, "Dinner at Grandma's"),
+            dev.kpui.examples.apps.clock.LinkedAlarm("b@1", today + 5, 7, 15, "Maths test"),
+        ))
+    })
+
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
     // in, its first toggle list folded away, and presented as slides; notes tinted in their

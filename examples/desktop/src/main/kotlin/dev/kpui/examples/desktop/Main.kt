@@ -306,12 +306,27 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             val platform = DesktopClockPlatform()
             val model = dev.kpui.examples.apps.clock.ClockModel(Kpui.settings("clock"), SystemClockTime, platform)
             platform.model = model
+            // What rings for the calendar's events, while both are open.
+            val linked = CalendarLink.observe { model.setLinked(it) }
             window(title = "Clock", width = 420, height = 820) { dev.kpui.examples.apps.clock.ClockView(model) }.also { opened ->
                 model.refresh()
                 model.resume()
             }.whenClosed {
+                linked.cancel()
                 model.pause()
                 platform.close()
+                model.release()
+            }
+        }
+        "calendar" -> run {
+            // Made-up calendars around today: the desktop has no store of its own that apps share.
+            val time = SystemClockTime
+            val today = dev.kpui.examples.apps.calendar.WallTime.day(dev.kpui.examples.apps.calendar.WallTime.of(time.now(), time.zone))
+            val model = dev.kpui.examples.apps.calendar.CalendarModel(
+                dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), MadeUpPhone, time, Kpui.settings("calendar"), CalendarLink,
+            )
+            window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model) }.also { model.resume() }.whenClosed {
+                model.pause()
                 model.release()
             }
         }

@@ -1,0 +1,488 @@
+package dev.kpui.examples.apps.calendar
+
+import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.Confirmation
+import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.accessGate
+import dev.kpui.examples.apps.confirmDialog
+import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.withAppNavigation
+
+/** The calendar's light and dark theme, starting in [mode]: the default apps' look and green. */
+fun calendarThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, snackbars = true, style = { it.withAppNavigation().withPickers() })
+
+/** The chosen day and the time picker's chosen part as drops, the apps' shape. */
+private fun Theme.withPickers(): Theme = styled {
+    // The bar in the editor is 44 px high for a finger; its segments do not follow by themselves.
+    rule("segmented.segment") { h(42.px) }
+    rule("timepicker.part.selected") { drop(18f) }
+}
+
+/** The paths of the calendar's own icons, on the 24-unit grid of [AppIcons]. */
+object CalendarIcons {
+    const val Month = "M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4"
+    const val Week = "M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM9.3 5.5V20M14.7 5.5V20"
+    const val Day = "M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM7.5 9.5h9v5h-9z"
+    const val List = "M9 6.5h11M9 12h11M9 17.5h11M4 6.5h1M4 12h1M4 17.5h1"
+    const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"
+    const val Alarm = "M12 7v5l3 2M12 4.5a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM4 5l3-2.5M20 5l-3-2.5"
+    const val Place = "M12 21c-4-4.6-6.5-8-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 13 16 16.4 12 21zM12 7.500a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.600z"
+    const val Notes = "M5 6.5h14M5 11h14M5 15.500h9"
+    const val Trash = "M5 7h14M10 7V4.500h4V7M7 7l.8 12.500h8.400L17 7"
+    const val Minus = "M5 12h14"
+    const val Calendars = "M4 7.500h16M4 12h16M4 16.500h16"
+}
+
+/** The colour of the calendar number [value], `0xRRGGBB`. */
+internal fun eventColor(value: Int): Color = rgb(value)
+
+/** An event's [color] as a ground that [Palette.text] is read on, in the light and the dark. */
+internal fun Theme.eventGround(color: Color): Color = palette.surface.mix(color, if (isDark) 0.36f else 0.22f)
+
+/**
+ * The calendar app's screen (APPS-ROADMAP.md, W12): a month over the chosen day, the hours of a
+ * week or a day, and a list of what comes, switched by the bar at the bottom; an event's page,
+ * its editor, the search and the calendars over them.
+ */
+class CalendarView(val model: CalendarModel, val themes: Themes = calendarThemes()) : View() {
+    private val feedback = FeedbackButton("Calendar")
+
+    // The hours of the week and the day, scrolled together; they start before the morning.
+    internal val hours = ScrollHandle()
+    internal var hoursPlaced = false
+
+    // What a delete asks before it happens (Confirm.kt).
+    internal var asking: Confirmation? by state(null)
+
+    // The question which times of a series are meant, and what to do with the answer.
+    internal var askingScope: ScopeQuestion? by state(null)
+
+    private var menuOpen by state(false)
+
+    // The editor's list that is open: "repeat", "month", "end", "notify", "ring", "calendar".
+    internal var openSelect: String? by state(null)
+
+    override fun render(): Element = surface(themes) {
+        col(); bg(theme.palette.window)
+        confirmDialog(asking) { asking = null }
+        scopeDialog(askingScope) { askingScope = null }
+        navHost(model.nav, back = ::back) { screen ->
+            when (screen) {
+                CalendarScreen.Pages -> pages()
+                is CalendarScreen.Event -> eventPage(this@CalendarView)
+                CalendarScreen.Edit -> model.editor?.let { eventEditor(this@CalendarView, it) }
+                CalendarScreen.Search -> searchPage(this@CalendarView)
+                CalendarScreen.Calendars -> calendarsPage(this@CalendarView)
+            }
+        }
+        model.problem?.let { problem ->
+            snackbar(problem, action = "OK", onAction = { model.problem = null }, style = { id("problem"); bottom(28.px) })
+        }
+    }
+
+    /** Goes back a screen; an event that was written on is not thrown away without a question. */
+    internal fun back(): Boolean {
+        val editor = model.editor
+        if (model.nav.top == CalendarScreen.Edit && editor != null && editor.changed) {
+            asking = Confirmation(
+                if (editor.isNew) "Discard this event?" else "Discard your changes?", "What you wrote is not saved.", "Discard",
+            ) { model.closeEditor() }
+            return true
+        }
+        openSelect = null
+        if (model.nav.top == CalendarScreen.Edit) model.closeEditor() else model.nav.pop()
+        return true
+    }
+
+    private fun Div.pages() {
+        val palette = theme.palette
+        header()
+        accessGate(
+            model.access, "Your calendar",
+            "The calendar shows and changes the events that are kept on this phone. They stay on it, and with the accounts you added.",
+            CalendarIcons.Month,
+        ) {
+            when (model.page) {
+                CalendarPage.Month -> monthPage(this@CalendarView)
+                CalendarPage.Week -> hoursPage(this@CalendarView, 7)
+                CalendarPage.Day -> hoursPage(this@CalendarView, 1)
+                CalendarPage.List -> agendaPage(this@CalendarView)
+            }
+            if (model.writable.isNotEmpty()) div {
+                id("new-event"); absolute(); right(20.px); bottom(16.px); size(60.px); row(); center(); cursorPointer()
+                drop(22f); bg(palette.accent)
+                if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
+                active { opacity(0.8f) }
+                label("New event")
+                onClick { model.newEvent() }
+                icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
+            }
+        }
+        navigationBar {
+            tab("tab-month", CalendarIcons.Month, CalendarPage.Month)
+            tab("tab-week", CalendarIcons.Week, CalendarPage.Week)
+            tab("tab-day", CalendarIcons.Day, CalendarPage.Day)
+            tab("tab-list", CalendarIcons.List, CalendarPage.List)
+        }
+    }
+
+    private fun ParentElement.tab(key: String, path: String, page: CalendarPage) =
+        navigationItem(page.label, path, selected = model.page == page, style = { id(key) }) { model.openPage(page) }
+
+    private fun Div.header() = div {
+        // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
+        row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); flexNone()
+        text(title()) { flex1(); minW(0.px); size(24.px); weight(FontWeight.Medium); ellipsis() }
+        // Today's number on a sheet of a calendar, which takes back to it.
+        iconButton("today", null, "Today, " + CalendarText.long(model.today, model.thisYear)) { model.show(model.today) }.apply {
+            div {
+                size(24.px); row(); center(); rounded(4.px); border(1.8.px, theme.palette.text)
+                text(CalendarDate.ofEpochDay(model.today).day.toString()) { size(11.px); weight(FontWeight.SemiBold) }
+            }
+        }
+        iconButton("search", AppIcons.Search, "Search") { model.openSearch() }
+        child(feedback)
+        iconButton("more", AppIcons.MoreVertical, "More", filled = true) { menuOpen = !menuOpen }.apply {
+            menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
+                item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
+                item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
+            }
+        }
+    }
+
+    // The month shown, with its year when it is another one: "December", "Jan 2027".
+    private fun title(): String {
+        if (model.page == CalendarPage.List) return "Coming up"
+        val date = CalendarDate.ofEpochDay(model.day)
+        val name = CalendarText.month(date)
+        return if (date.year == model.thisYear) name else "${name.take(3)} ${date.year}"
+    }
+}
+
+/** A round button of the headers. */
+internal fun ParentElement.iconButton(key: String, path: String?, label: String, filled: Boolean = false, onTap: () -> Unit) = div {
+    id(key); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+    label(label)
+    active { bg(theme.palette.surfacePressed) }
+    onClick { onTap() }
+    if (path != null) icon(path) { size(22.px); if (!filled) stroke(1.8f) }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The month
+// ---------------------------------------------------------------------------------------------
+
+private const val WEEK_NUMBERS = 24f
+
+internal fun Div.monthPage(view: CalendarView) {
+    val model = view.model
+    val size = windowSize()
+    if (size.width >= 720f) {
+        div {
+            row(); flex1(); minH(0.px)
+            div { col(); flex1(); minW(0.px); pb(8.px); monthGrid(view, titles = true) { flex1() } }
+            div { col(); w(320.px); minH(0.px); pr(4.px); chosenDay(view) }
+        }
+    } else {
+        // Six weeks at 44 to 56 pixels, as much as leaves room for the day below.
+        val height = ((size.height - 340f) / 6f).coerceIn(44f, 56f) * 6f
+        monthGrid(view, titles = false) { h(height.px); flexNone() }
+        div { col(); flex1(); minH(0.px); chosenDay(view) }
+    }
+}
+
+private fun ParentElement.monthGrid(view: CalendarView, titles: Boolean, height: Pager.() -> Unit) {
+    val model = view.model
+    val palette = theme.palette
+    div {
+        row(); h(24.px); px(8.px); itemsCenter(); flexNone()
+        div { w(WEEK_NUMBERS.px); flexNone() }
+        for (column in 0..6) {
+            val weekday = (model.firstDayOfWeek - 1 + column) % 7
+            div {
+                flex1(); row(); center(); label(DateNames.English.weekdays[weekday])
+                text(DateNames.English.weekdays[weekday].take(if (titles) 3 else 1)) { size(12.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            }
+        }
+    }
+    val shown = CalendarGrid.monthIndex(model.day)
+    pager(
+        count = 230 * 12, page = shown,
+        onPageChange = { index ->
+            val first = CalendarGrid.monthOf(index)
+            // Back in this month it is today that matters, elsewhere the first.
+            model.show(if (index == CalendarGrid.monthIndex(model.today)) model.today else first.epochDay)
+        },
+        block = { id("month"); height() },
+    ) { index -> month(model, CalendarGrid.monthOf(index), titles) }
+}
+
+private fun Div.month(model: CalendarModel, first: CalendarDate, titles: Boolean) {
+    val palette = theme.palette
+    val start = model.weekStart(first.epochDay)
+    val weeks = ((first.epochDay + first.lengthOfMonth - start + 6) / 7).toInt()
+    for (week in 0 until weeks) {
+        val monday = start + week * 7
+        div {
+            row(); flex1(); minH(0.px); px(8.px)
+            if (titles) { borderT(1.px); borderColor(palette.border) }
+            div {
+                w(WEEK_NUMBERS.px); flexNone(); row(); justifyCenter(); pt(if (titles) 9.px else 10.px)
+                text(CalendarText.week(monday).toString()) { size(10.px); color(palette.textMuted) }
+            }
+            for (column in 0..6) dayCell(model, monday + column, (monday + column - first.epochDay) in 0 until first.lengthOfMonth, titles)
+        }
+    }
+}
+
+private fun ParentElement.dayCell(model: CalendarModel, day: Long, inMonth: Boolean, titles: Boolean) = div {
+    val palette = theme.palette
+    val events = model.on(day)
+    val chosen = day == model.day
+    val today = day == model.today
+    id("day-$day"); col(); itemsCenter(); flex1(); minW(0.px); minH(0.px); cursorPointer(); overflowHidden()
+    if (titles) px(2.px)
+    label(CalendarText.long(day, null) + if (events.isEmpty()) "" else ", " + if (events.size == 1) "1 event" else "${events.size} events")
+    selected(chosen)
+    onClick { event ->
+        // A second click, as on a desktop's calendars, writes an event into the day.
+        if (event.clickCount == 2 && titles && model.writable.isNotEmpty()) model.newEvent(day * WallTime.DAY + 9 * 60) else model.show(day)
+    }
+    div {
+        size(30.px); mt(4.px); row(); center(); flexNone()
+        if (chosen) drop(palette.accent, 12f) else if (today) { drop(12f); border(1.5.px, palette.accent) }
+        text(CalendarDate.ofEpochDay(day).day.toString()) {
+            size(15.px)
+            if (today || chosen) weight(FontWeight.SemiBold)
+            color(if (chosen) palette.onAccent else if (today) palette.accent else if (inMonth) palette.text else palette.textMuted)
+        }
+    }
+    if (!inMonth) opacity(0.55f)
+    if (events.isEmpty()) return@div
+    if (titles) {
+        div {
+            col(); gap(2.px); pt(3.px); wFull(); flex1(); minH(0.px); overflowHidden()
+            for (event in events.take(MOST_TITLES)) div {
+                px(5.px); py(1.px); flexNone(); rounded(5.px, 2.px, 5.px, 5.px); bg(theme.eventGround(eventColor(model.colorOf(event))))
+                text(event.title.ifBlank { "Untitled" }) { size(11.px); ellipsis() }
+            }
+        }
+    } else {
+        div {
+            row(); gap(3.px); h(6.px); mt(2.px); itemsCenter()
+            for (event in events.distinctBy { model.colorOf(it) }.take(4)) div { size(5.px); roundedFull(); bg(eventColor(model.colorOf(event))) }
+        }
+    }
+}
+
+private const val MOST_TITLES = 8
+
+// The chosen day and what takes place on it.
+private fun Div.chosenDay(view: CalendarView) {
+    val model = view.model
+    val palette = theme.palette
+    val events = model.on(model.day)
+    text(dayHeading(model, model.day)) { px(20.px); pt(12.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(palette.textMuted); flexNone() }
+    div {
+        id("chosen-day"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); pb(88.px)
+        if (events.isEmpty() && model.loaded) text("Nothing planned.") { px(8.px); py(8.px); size(15.px); color(palette.textMuted) }
+        for (event in events) eventRow(model, event, model.day)
+    }
+}
+
+/** "Today · Friday, 4 December". */
+internal fun dayHeading(model: CalendarModel, day: Long): String = when (day - model.today) {
+    0L -> "Today · "
+    1L -> "Tomorrow · "
+    -1L -> "Yesterday · "
+    else -> ""
+} + CalendarText.long(day, model.thisYear)
+
+/** One event in a list of the [day]: its time, a dot in its calendar's colour, what and where. */
+internal fun ParentElement.eventRow(model: CalendarModel, event: CalendarEvent, day: Long, under: String? = null) = div {
+    val palette = theme.palette
+    id("event-${event.id}-${event.start}"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(12.px); minH(52.px); flexNone(); cursorPointer()
+    drop(palette.surface, 18f)
+    active { bg(palette.surfacePressed) }
+    onClick { model.open(event) }
+    div { size(10.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(event))) }
+    div {
+        col(); flex1(); minW(0.px); gap(2.px)
+        val over = event.lastDay < model.today || !event.allDay && maxOf(event.end, event.start) <= model.now
+        text(event.title.ifBlank { "Untitled" }) { size(16.px); color(if (over) palette.textMuted else palette.text); ellipsis() }
+        val line = under ?: dayTime(event, day, model.is24Hour)
+        text(if (event.location.isBlank()) line else "$line · ${event.location}") { size(13.px); color(palette.textMuted); ellipsis() }
+    }
+    if (event.isReminder) icon(CalendarIcons.Bell) { size(18.px); stroke(1.8f); color(palette.textMuted); flexNone() }
+}
+
+// The time of an event on one of its days: "9:00 – 10:30", "until 2:00", "All day · day 2 of 3".
+internal fun dayTime(event: CalendarEvent, day: Long, is24Hour: Boolean): String {
+    val first = event.firstDay
+    val last = event.lastDay
+    if (first == last) return CalendarWords.hours(event, is24Hour)
+    return when {
+        event.allDay || day in first + 1 until last -> "All day · day ${day - first + 1} of ${last - first + 1}"
+        day == first -> "From " + CalendarWords.time(WallTime.ofDay(event.start), is24Hour)
+        else -> "Until " + CalendarWords.time(WallTime.ofDay(event.end), is24Hour)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The list
+// ---------------------------------------------------------------------------------------------
+
+private fun Div.agendaPage(view: CalendarView) {
+    val model = view.model
+    val palette = theme.palette
+    val days = model.agenda
+    if (days.isEmpty()) {
+        if (model.loaded) nothing(CalendarIcons.List, "Nothing is planned for the next year.") else div { flex1() }
+        return
+    }
+    list(count = days.size, key = { days[it].first }, estimatedHeight = 120.px, block = { id("agenda"); flex1(); pb(88.px) }) { index ->
+        val (day, events) = days[index]
+        col(); px(12.px); pt(if (index == 0) 4.px else 12.px)
+        text(dayHeading(model, day)) { px(8.px); pb(8.px); size(14.px); weight(FontWeight.Medium); color(if (day == model.today) palette.accent else palette.textMuted) }
+        for (event in events) eventRow(model, event, day)
+    }
+}
+
+internal fun ParentElement.nothing(path: String, words: String) = div {
+    col(); flex1(); center(); gap(12.px); px(32.px)
+    icon(path) { size(48.px); stroke(1.5f); color(theme.palette.textMuted) }
+    text(words) { size(15.px); color(theme.palette.textMuted); textCenter() }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The hours of a day or a week
+// ---------------------------------------------------------------------------------------------
+
+private const val HOUR = 56f
+private const val TIMES = 46f
+
+internal fun Div.hoursPage(view: CalendarView, days: Int) {
+    val model = view.model
+    val palette = theme.palette
+    val first = if (days == 7) model.weekStart(model.day) else model.day
+    if (!view.hoursPlaced) {
+        view.hoursPlaced = true
+        view.hours.scrollToY(((WallTime.ofDay(model.now) / 60 - 2).coerceIn(0, 7) * HOUR))
+    }
+    // The days, and what takes all of one, above the hours.
+    div {
+        row(); flexNone(); pr(4.px); pb(4.px); borderB(1.px); borderColor(palette.border)
+        div {
+            w(TIMES.px); flexNone(); col(); itemsCenter(); pt(4.px)
+            text("Week") { size(10.px); color(palette.textMuted) }
+            text(CalendarText.week(first).toString()) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+        }
+        for (column in 0 until days) {
+            val day = first + column
+            val date = CalendarDate.ofEpochDay(day)
+            div {
+                id("head-$day"); col(); flex1(); minW(0.px); px(1.px); gap(2.px); minH(48.px)
+                div {
+                    val today = day == model.today
+                    if (days == 1) {
+                        row(); itemsCenter(); h(48.px); px(6.px)
+                        text(dayHeading(model, day)) { size(15.px); weight(FontWeight.Medium); color(if (today) palette.accent else palette.text) }
+                    } else {
+                        id("open-$day"); col(); itemsCenter(); cursorPointer(); label(CalendarText.long(day, null))
+                        onClick { model.show(day); model.openPage(CalendarPage.Day) }
+                        text(CalendarText.weekday(date).take(if (windowSize().width >= 600f) 3 else 1)) { size(12.px); color(palette.textMuted) }
+                        div {
+                            size(30.px); row(); center()
+                            if (today) drop(palette.accent, 12f)
+                            text(date.day.toString()) { size(15.px); weight(FontWeight.Medium); color(if (today) palette.onAccent else palette.text) }
+                        }
+                    }
+                }
+                val above = model.on(day).filter(CalendarGrid::above)
+                for (event in above.take(if (above.size > 3) 2 else 3)) block(model, event, 0, compact = days > 1) { h(22.px); wFull() }
+                if (above.size > 3) text("+${above.size - 2}") { size(11.px); color(palette.textMuted); px(4.px) }
+            }
+        }
+    }
+    div {
+        id("hours"); flex1(); minH(0.px); overflowYScroll(); trackScroll(view.hours)
+        div {
+            relative(); row(); h((24 * HOUR).px); flexNone(); pr(4.px)
+            div {
+                relative(); w(TIMES.px); hFull(); flexNone()
+                for (hour in 1..23) text(CalendarWords.time(hour * 60, model.is24Hour).let { if (model.is24Hour) it else it.replace(":00", "") }) {
+                    absolute(); right(8.px); top((hour * HOUR - 8f).px); size(11.px); color(palette.textMuted)
+                }
+            }
+            val page = if (days == 7) (model.weekStart(model.day) - FIRST_WEEK).floorDiv(7L).toInt() else model.day.toInt()
+            // The weeks count from the first one that starts in 1970, whatever day weeks start on.
+            val zero = if (days == 7) model.weekStart(model.day) - page * 7L else 0L
+            pager(
+                count = 230 * 365 / days, page = page.coerceAtLeast(0),
+                onPageChange = { index -> model.show(zero + index * days.toLong() + if (days == 7) model.day - model.weekStart(model.day) else 0L) },
+                key = { "$days-$it" },
+                block = { id("days"); flex1(); minW(0.px); hFull() },
+            ) { index -> hoursOf(model, zero + index * days.toLong(), days) }
+        }
+    }
+}
+
+private const val FIRST_WEEK = 4L
+
+private fun Div.hoursOf(model: CalendarModel, first: Long, days: Int) {
+    val palette = theme.palette
+    row(); relative()
+    canvas({ absolute(); inset(0.px) }) {
+        for (hour in 1..23) quad(Rect(0f, hour * HOUR, width, 1f), palette.border)
+        if (days > 1) for (column in 1 until days) quad(Rect(width * column / days, 0f, 1f, height), palette.border)
+    }
+    for (column in 0 until days) {
+        val day = first + column
+        div {
+            id("hours-$day"); relative(); flex1(); minW(0.px); hFull()
+            if (model.writable.isNotEmpty()) onClick { event ->
+                // The half hour that was tapped, as a new event there.
+                model.newEvent(day * WallTime.DAY + (event.localPosition.y / HOUR * 2f).toInt().coerceIn(0, 47) * 30)
+            }
+            for (slot in CalendarGrid.slots(model.on(day), day)) {
+                block(model, slot.event, slot.bottom - slot.top, compact = days > 1) {
+                    absolute(); top((slot.top * HOUR / 60f + 1f).px); h(((slot.bottom - slot.top) * HOUR / 60f - 2f).px)
+                    left((slot.column * 100f / slot.columns).percent); w((100f / slot.columns).percent)
+                }
+            }
+            if (day == model.today) {
+                val y = WallTime.ofDay(model.now) * HOUR / 60f
+                div { id("now"); absolute(); left(0.px); right(0.px); top((y - 1f).px); h(2.px); bg(palette.danger) }
+                div { absolute(); left((-4).px); top((y - 4f).px); size(8.px); roundedFull(); bg(palette.danger) }
+            }
+        }
+    }
+}
+
+// An event as a block among the hours or above them; [minutes] is how much height it has, 0 for one line.
+private fun ParentElement.block(model: CalendarModel, event: CalendarEvent, minutes: Int, compact: Boolean, place: Div.() -> Unit) = div {
+    place(); px(1.px)
+    val palette = theme.palette
+    // A week on a phone has some forty pixels for a day.
+    val small = compact && windowSizeClass() == SizeClass.Compact
+    div {
+        id("block-${event.id}-${event.start}"); col(); wFull(); hFull(); overflowHidden(); cursorPointer(); px(if (compact) 2.px else 8.px)
+        py(if (minutes >= 45) 4.px else 1.px)
+        if (minutes < 45) justifyCenter()
+        rounded(8.px, 3.px, 8.px, 8.px); bg(theme.eventGround(eventColor(model.colorOf(event))))
+        active { opacity(0.7f) }
+        label(event.title + ", " + CalendarWords.hours(event, model.is24Hour))
+        onClick { model.open(event) }
+        text(event.title.ifBlank { "Untitled" }) {
+            size(if (small) 10.px else if (compact) 12.px else 14.px); if (!small) weight(FontWeight.Medium); color(palette.text)
+            if (minutes >= 45 && compact) maxLines((minutes * HOUR / 60f / 15f).toInt().coerceAtLeast(1)) else ellipsis()
+        }
+        if (!compact && minutes >= 45) {
+            val time = CalendarWords.hours(event, model.is24Hour)
+            text(if (event.location.isBlank()) time else "$time · ${event.location}") { size(12.px); color(palette.text); opacity(0.8f); ellipsis() }
+        }
+    }
+}
