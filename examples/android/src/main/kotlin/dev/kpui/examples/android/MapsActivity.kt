@@ -16,7 +16,6 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
-import android.view.WindowManager
 import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
@@ -27,13 +26,14 @@ import dev.kpui.examples.apps.maps.MapFix
 import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
 import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.TilePicture
 import dev.kpui.examples.apps.maps.TileStore
 import dev.kpui.examples.apps.maps.UrlHttp
 import java.io.File
 
 /**
- * The maps app on Android (APPS-ROADMAP.md, W8): OpenStreetMap's tiles, kept in the app's
- * cache directory, Nominatim's search, the phone's place from Android's own `LocationManager`
+ * The maps app on Android (APPS-ROADMAP.md, W8): OpenStreetMap as vector tiles from OpenFreeMap,
+ * drawn here in the app's own look and kept in the app's cache directory, Nominatim's search, the phone's place from Android's own `LocationManager`
  * (no Google services), and `geo:` links from other apps. Android may empty the cache
  * directory when the phone runs short of space; the tiles then come from the server again.
  */
@@ -127,13 +127,6 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         return AutoCloseable { runCatching { manager.removeUpdates(listener) } }
     }
 
-    // A journey: the screen stays on, through the window's own flag, which Android drops by
-    // itself when the activity leaves the screen.
-    override fun keepScreenOn(on: Boolean) {
-        if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
     override fun open(link: String): Boolean {
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(link))
         return try {
@@ -161,6 +154,9 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
             Image(dark.width, dark.height, dark)
         }
     }
+
+    // The map itself: vector tiles drawn here, a tile at a time (VectorTiles.kt).
+    override val drawTiles: (TilePicture) -> Image? = ::drawTile
 
     private val darkPaint = Paint().apply {
         // Android's matrix has its offsets in 0..255, the shared one in 0..1.
