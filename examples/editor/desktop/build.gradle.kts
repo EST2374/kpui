@@ -111,7 +111,12 @@ tasks.register("installEditor") {
         }
 
         val launcher = home.get() + "/bin/desktop"
-        val types = if (openWith.get()) listOf("inode/directory", "text/plain") else emptyList()
+        // Folders, text, and the languages the editor colours: some desktops offer a program
+        // only for the types it names, although each of these is a kind of text/plain.
+        val types = if (!openWith.get()) emptyList() else listOf(
+            "inode/directory", "text/plain", "text/x-kotlin", "text/x-gradle", "text/x-csharp",
+            "text/x-csrc", "text/x-chdr", "text/x-c++src", "text/x-c++hdr",
+        )
         // Asked before the entry is there, so that the answer is the program of until now.
         val entryName = File(entry.get()).name
         val defaults = types.associateWith { said("xdg-mime", "query", "default", it).orEmpty() }
