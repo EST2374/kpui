@@ -411,6 +411,25 @@ class NotesTest {
     }
 
     @Test
+    fun aChecklistItemInAQuoteOrACalloutTicksItsOwnLine() {
+        // Shown with a tick that could be tapped, but the tap changed nothing: the quote's mark
+        // kept the line from being read as an item, and a callout counted its lines from its
+        // marker's line, so the item's line was the one above it.
+        val text = "> - [ ] in a quote\n\n> [!TIP]\n> - [ ] first\n> - [x] second"
+        val blocks = Markdown.parse(text)
+        val quoted = (blocks[0] as MdBlock.Quote).blocks.single() as MdBlock.Item
+        assertEquals(0, quoted.line)
+        val items = (blocks[1] as MdBlock.Callout).blocks.map { it as MdBlock.Item }
+        assertEquals(listOf(3, 4), items.map { it.line })
+        assertEquals("> - [x] in a quote", Markdown.toggleItem(text, quoted.line).lines()[0])
+        val ticked = Markdown.toggleItem(text, items[0].line).lines()
+        assertEquals(listOf("> [!TIP]", "> - [x] first", "> - [x] second"), ticked.subList(2, 5))
+        assertEquals("> - [ ] second", Markdown.toggleItem(text, items[1].line).lines()[4])
+        // A line that only looks like one in a quote stays as it is.
+        assertEquals("> [!TIP]", Markdown.toggleItem(text, 2).lines()[2])
+    }
+
+    @Test
     fun aNoteIsCutIntoSlidesAtItsHeadings() {
         val slides = Slides.of("Composting at home", NoteText.split(SampleNotes.TALK).second)
         // The title with its text; then each section; the rule starts the last.
