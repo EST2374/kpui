@@ -50,6 +50,7 @@ new contributors.
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
 | Run the desktop shell (Linux, Wayland with wlr-layer-shell; `examples/shell/install/install.sh` installs it, see `examples/shell/README.md`) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=--wallpaper` |
 | Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
+| Put the editor into the desktop's application menu and into the file manager (Linux: "Open with" for folders and text files, "Open in kpui Editor" in GNOME's Files; `uninstallEditor` takes it out) | `./gradlew :examples:editor:desktop:installEditor` |
 | Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Regression check on an attached phone or emulator (build, install, launcher, every activity) | `python3 examples/android/scripts/phone_check.py` |
