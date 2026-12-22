@@ -1102,6 +1102,17 @@ private fun appShots(shot: Shot) {
             window.window.textInput("The list jumps when I delete a note.")
             window.advance(300)
         }
+        // The same form where a build names the project's feedback service: it sends by itself.
+        dev.kpui.examples.apps.Feedback.server = "https://feedback.example.org/reports"
+        shot("feedback-service", 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            window.advance(0)
+            window.click("feedback")
+            window.advance(0)
+            window.window.clickText("What would you like the app to do?")
+            window.window.textInput("A dark mode for the list of notes.")
+            window.advance(300)
+        }
+        dev.kpui.examples.apps.Feedback.server = null
     }
 
     // The tools of the README: a log viewer and a database client.
@@ -1124,6 +1135,8 @@ private fun appShots(shot: Shot) {
         model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
     }
     logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    // Half of a tiled screen: too narrow for the levels beside the field, so they get a row of their own.
+    logs("logs-half", 736, 780, ThemeMode.Light) { model, _ -> model.append(dev.kpui.examples.apps.logs.SampleLogs.text(15_000)) }
     // W11's next steps: a line looked at with its Copy button, pressed once.
     logs("logs-copy", 1200, 780, ThemeMode.Light) { model, window ->
         window.click("level-error")
@@ -1437,24 +1450,38 @@ private fun appShots(shot: Shot) {
     // The maps app on the island that is not there (SampleMapTiles.kt): the town, a search's
     // results, the place chosen from them with its card, the phone's place, the settings, and
     // the map at a desktop window's width.
-    fun maps(name: String, mode: ThemeMode, width: Int = 390, height: Int = 800, zoom: Float = 15f, step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+    fun maps(
+        name: String,
+        mode: ThemeMode,
+        width: Int = 390,
+        height: Int = 800,
+        zoom: Float = 15f,
+        safe: Edges = Edges.Zero,
+        here: dev.kpui.examples.apps.maps.MapFix = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f),
+        step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> },
+    ) {
+        // A phone's bars over the window, which the app's surface keeps clear.
+        SystemAppearance.safeArea = safe
         val server = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
         val settings = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t$zoom"), "maps-shot-$name")
         val phone = object : dev.kpui.examples.apps.maps.MapsPlatform {
             override fun follow(onFix: (dev.kpui.examples.apps.maps.MapFix) -> Unit): AutoCloseable {
-                onFix(dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f))
+                onFix(here)
                 return AutoCloseable { }
             }
 
             override fun open(link: String) = true
 
+            override val drawTiles: (dev.kpui.examples.apps.maps.TilePicture) -> dev.kpui.Image? = ::drawTile
             override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
         }
         val user = object : dev.kpui.examples.apps.PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
         }
-        val model = dev.kpui.examples.apps.maps.MapsModel(server, null, settings, phone, user)
+        // A fixed morning in Vienna, so that the routes' times stay the same from run to run.
+        val morning = java.time.Instant.parse("2026-12-21T07:45:00Z").toEpochMilli()
+        val model = dev.kpui.examples.apps.maps.MapsModel(server, null, settings, phone, user, clock = { morning }, zone = java.time.ZoneId.of("Europe/Vienna"))
         shot(name, width, height, mode, { dev.kpui.examples.apps.maps.MapsView(model, dev.kpui.examples.apps.maps.mapsThemes(it)) }) { window ->
             step(model, window)
             // The tiles are drawn off the UI thread: wait until none is on its way.
@@ -1468,6 +1495,7 @@ private fun appShots(shot: Shot) {
             window.advance(300)
             window.renderFrame()
         }
+        SystemAppearance.safeArea = Edges.Zero
     }
     maps("maps", ThemeMode.Light)
     maps("maps-search-dark", ThemeMode.Dark) { model, window ->
@@ -1490,7 +1518,74 @@ private fun appShots(shot: Shot) {
         window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
     }
     maps("maps-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f)
+    // The directions (W8): from the museum to the harbour by the island's tram and bus, the
+    // list with the route on the map, one route in detail with its stops, the time dialog, and
+    // the column of a wide window.
+    fun route(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
+        val museum = dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Canvas Museum" }
+        val harbour = dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" }
+        model.directionsTo(harbour)
+        model.directions.pick(dev.kpui.examples.apps.maps.RouteEnd.From, museum)
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+    }
+    maps("maps-route", ThemeMode.Light) { model, window -> route(model, window) }
+    maps("maps-route-dark", ThemeMode.Dark) { model, window -> route(model, window) }
+    maps("maps-route-details", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        model.directions.toggleStops(3)
+    }
+    maps("maps-route-details-dark", ThemeMode.Dark) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+    }
+    maps("maps-route-time", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.openTime()
+        model.directions.chooseTimeMode(dev.kpui.examples.apps.maps.TimeMode.DepartAt)
+    }
+    maps("maps-route-from", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
+    }
+    maps("maps-route-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f) { model, window -> route(model, window) }
     maps("maps-far", ThemeMode.Light, zoom = 5f)
+    // The same at a Galaxy S24 Ultra's size (384 × 832 at its density, the status bar and the
+    // keys' bar over the window), where the map's buttons once lay under the directions' card;
+    // and a journey along the route: at the tram's stop, and on the walk to it.
+    val s24 = Edges(34f, 0f, 48f, 0f)
+    maps("maps-route-phone", ThemeMode.Dark, width = 384, height = 832, safe = s24) { model, window -> route(model, window) }
+    maps("maps-route-details-phone", ThemeMode.Light, width = 384, height = 832, safe = s24) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+    }
+    fun journey(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
+        route(model, window)
+        model.directions.choose(0)
+        model.directions.startJourney()
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+        // The map turns to the way the phone goes.
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.TURN_MILLIS + 32)
+        window.renderFrame()
+        // And its tiles come without their streets' names, which are written over them.
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.SWAP_MILLIS)
+        window.renderFrame()
+    }
+    maps(
+        "maps-journey", ThemeMode.Light, width = 384, height = 832, safe = s24,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(305.0, 12.0), 8f, 270f),
+    ) { model, window -> journey(model, window) }
+    maps(
+        "maps-journey-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(345.0, 200.0), 8f, 195f),
+    ) { model, window -> journey(model, window) }
+    maps("maps-journey-wide", ThemeMode.Light, width = 1100, height = 700) { model, window -> journey(model, window) }
 
     // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
     // forecast (4×2), the small one (2×1) and the clock (4×2).
@@ -1796,6 +1891,23 @@ private fun appShots(shot: Shot) {
     music("music-search", 1280, ThemeMode.Light, Page.Search)
     music("music-phone-search", 390, ThemeMode.Dark, Page.Search, search = "night")
     music("music-phone-library", 390, ThemeMode.Dark, Page.Library)
+
+    // The toolbox: every app on its page, two of them open, a search, and a phone's width.
+    fun toolbox(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.toolbox.ToolboxModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+        lateinit var model: dev.kpui.examples.apps.toolbox.ToolboxModel
+        // No windows here: an app that is asked for counts as open.
+        model = dev.kpui.examples.apps.toolbox.ToolboxModel({ app -> model.opened(app.id) })
+        shot(name, width, height, mode, { dev.kpui.examples.apps.toolbox.ToolboxView(model, dev.kpui.examples.apps.toolbox.toolboxThemes(it)) }) { window ->
+            act(model, window)
+        }
+    }
+    toolbox("toolbox", 1000, 700, ThemeMode.Light)
+    toolbox("toolbox-dark", 1000, 700, ThemeMode.Dark) { _, window ->
+        window.clickText("Music")
+        window.clickText("Notes")
+    }
+    toolbox("toolbox-search", 1000, 700, ThemeMode.Light) { _, window -> window.window.textInput("ph") }
+    toolbox("toolbox-phone", 390, 800, ThemeMode.Dark)
 }
 
 /** A Skia image of the editor's pixels, as the desktop's media source makes them. */

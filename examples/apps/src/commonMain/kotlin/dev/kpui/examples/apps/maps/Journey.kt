@@ -1,0 +1,391 @@
+package dev.kpui.examples.apps.maps
+
+import dev.kpui.Entity
+import dev.kpui.SettingsStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import java.io.IOException
+import kotlin.math.PI
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * A route being travelled: "Start" on a route's details (W8 in APPS-ROADMAP.md). The map
+ * follows the phone, close in, and a card says what to do now: walk to a stop, ride a line
+ * towards its end and get off at a stop, how many stops are left, when the next line leaves
+ * and how late it is. The journey moves on to the next leg by itself once the phone is at the
+ * end of the one it is on ([moved]), or with [next] by hand; [end] leaves it. The screen
+ * stays on while its panels show ([keepScreenOn]).
+ *
+ * While a line ahead has live data, the route is asked for again once a minute
+ * ([REFRESH_MILLIS]) with the question it came from, so that its delays stay current. That is
+ * one request a minute while someone travels, through [Transitous]'s memory and its second
+ * between requests, as its usage policy asks; a route without live data is never asked for
+ * again.
+ *
+ * A journey outlasts the app: the route and how far the traveller is along it are written to
+ * the settings as they change ([SavedJourney]), and a new [MapsModel] takes the journey up
+ * again ([restore]) until [end] is pressed, the journey has arrived, or the route's arrival is
+ * [KEEP_MILLIS] past. Android ends an app nobody looks at whenever it needs the memory, which
+ * on a journey is the moment the ticket app or a message was opened.
+ */
+class Journey internal constructor(
+    private val maps: MapsModel,
+    private val clock: () -> Long,
+    private val settings: SettingsStore = SettingsStore.inMemory(),
+) : Entity() {
+    /** The route travelled; `null` while there is no journey. */
+    var route: Itinerary? by state(null)
+        private set
+
+    /** The leg the traveller is on, as an index into [route]'s legs. */
+    var leg: Int by state(0)
+        private set
+
+    /** Whether the end of the last leg was reached. */
+    var arrived: Boolean by state(false)
+        private set
+
+    /** The name of where the route ends, as the directions' field has it. */
+    var destination: String by state("")
+        private set
+
+    // The stops of the current ride the phone has been at, counted from the first one after
+    // where it got on; never fewer than before, so that a stop passed stays passed.
+    private var atStop: Int by state(0)
+
+    // The minute the card's times were worked out in: it moves once a minute, so that "12 min"
+    // and the stops left by the timetable stay true without a fix.
+    private var minute: Long by state(0L)
+
+    private var question: RouteRequest? = null
+    private var ticker: Job? = null
+    private var lastRefresh = 0L
+
+    /** Whether a route is being travelled. */
+    val active: Boolean get() = route != null
+
+    /** The leg the traveller is on; `null` without a journey. */
+    val current: RouteLeg? get() = route?.legs?.getOrNull(leg)
+
+    /** The legs in all. */
+    val legs: Int get() = route?.legs?.size ?: 0
+
+    /**
+     * Starts travelling [route], which ends at [destination]; [question] is what the route was
+     * found with, to ask for its live data again.
+     */
+    fun start(route: Itinerary, destination: String, question: RouteRequest?) {
+        this.route = route
+        this.destination = destination
+        this.question = question
+        leg = 0
+        atStop = 0
+        arrived = false
+        lastRefresh = clock()
+        keepRoute()
+        keepProgress()
+        watch()
+        maps.journeyStarted()
+        // The phone may already be past the first leg's end: at the stop, say.
+        maps.fix?.let(::moved)
+    }
+
+    /**
+     * Takes up the journey the settings keep, if any: the one that was on when the app was
+     * closed or ended by the system. One that has arrived, or whose arrival is more than
+     * [KEEP_MILLIS] ago, is over and is let go instead.
+     */
+    internal fun restore() {
+        val saved = settings[ROUTE]?.let(SavedJourney::read)
+        val progress = settings[PROGRESS]?.split('\t').orEmpty()
+        if (saved == null || progress.getOrNull(2) == "1" || clock() > saved.route.end + KEEP_MILLIS) {
+            forget()
+            return
+        }
+        route = saved.route
+        destination = saved.destination
+        question = saved.question
+        leg = (progress.getOrNull(0)?.toIntOrNull() ?: 0).coerceIn(0, saved.route.legs.size - 1)
+        atStop = (progress.getOrNull(1)?.toIntOrNull() ?: 0).coerceAtLeast(0)
+        arrived = false
+        // What was kept is as old as the app was closed: a route with live data is asked for
+        // again at the first tick.
+        lastRefresh = clock() - REFRESH_MILLIS
+        maps.directions.restore(saved)
+        watch()
+        maps.journeyRestored()
+    }
+
+    private fun watch() {
+        minute = clock() / 60_000L
+        ticker?.cancel()
+        ticker = launch {
+            while (true) {
+                delay(TICK_MILLIS)
+                tick()
+            }
+        }
+    }
+
+    private fun keepRoute() {
+        val route = route ?: return
+        settings[ROUTE] = SavedJourney(route, destination, question, maps.directions.from, maps.directions.to).write()
+    }
+
+    private fun keepProgress() {
+        settings[PROGRESS] = "$leg\t$atStop\t${if (arrived) 1 else 0}"
+    }
+
+    private fun forget() {
+        settings.remove(ROUTE)
+        settings.remove(PROGRESS)
+    }
+
+    /** Leaves the journey; the route's details show again. */
+    fun end() {
+        if (route == null) return
+        ticker?.cancel()
+        ticker = null
+        route = null
+        arrived = false
+        question = null
+        forget()
+        maps.journeyEnded()
+    }
+
+    /** On to the next leg by hand; after the last one, the journey has arrived. */
+    fun next() {
+        if (route == null || arrived) return
+        advance()
+        maps.journeyMoved()
+    }
+
+    /**
+     * The phone is at [fix]: the stops of a ride it passed count as passed, and at the end of
+     * a leg the journey moves on to the next one (more than one, where a change of platform
+     * is no way at all).
+     */
+    internal fun moved(fix: MapFix) {
+        val route = route ?: return
+        if (arrived) return
+        var moved = false
+        while (!arrived) {
+            val now = route.legs[leg]
+            if (now.mode.transit) passStops(now, fix)
+            if (fix.point.metresTo(now.to.point) > reach(now, fix)) break
+            advance()
+            moved = true
+        }
+        if (moved) maps.journeyMoved()
+    }
+
+    private fun advance() {
+        val route = route ?: return
+        if (leg >= route.legs.size - 1) {
+            arrived = true
+        } else {
+            leg++
+            atStop = 0
+        }
+        keepProgress()
+    }
+
+    // How close to a leg's end counts as there: a stop is a platform's length, and the phone's
+    // own doubt is added up to a point.
+    private fun reach(leg: RouteLeg, fix: MapFix): Double =
+        (if (leg.mode.transit) RIDE_REACH else WALK_REACH) + min(fix.accuracy.toDouble(), MAX_DOUBT)
+
+    private fun passStops(ride: RouteLeg, fix: MapFix) {
+        for ((index, stop) in ride.stops.withIndex()) {
+            if (index + 1 > atStop && fix.point.metresTo(stop.point) <= RIDE_REACH + min(fix.accuracy.toDouble(), MAX_DOUBT)) {
+                atStop = index + 1
+                keepProgress()
+            }
+        }
+    }
+
+    private suspend fun tick() {
+        minute = clock() / 60_000L
+        if (clock() - lastRefresh >= REFRESH_MILLIS) {
+            lastRefresh = clock()
+            refresh()
+        }
+    }
+
+    // The same question again, for the live data of the lines still ahead; the route found
+    // takes the place of the one travelled when it is the same connection.
+    private suspend fun refresh() {
+        val travelled = route ?: return
+        val question = question ?: return
+        val source = maps.routes ?: return
+        if (!travelled.realTime || travelled.legs.drop(leg).none { it.mode.transit }) return
+        val plan = try {
+            source.plan(question)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            return
+        }
+        val same = plan.transit.firstOrNull { sameConnection(it, travelled) } ?: return
+        if (route === travelled) {
+            route = same
+            keepRoute()
+        }
+    }
+
+    // The same lines, and the first of them leaving at the same time by the timetable: the
+    // later ones may have moved with the first one's delay.
+    private fun sameConnection(a: Itinerary, b: Itinerary): Boolean {
+        val ridesA = a.rides
+        val ridesB = b.rides
+        return ridesA.size == ridesB.size && ridesA.zip(ridesB).all { (x, y) -> x.line == y.line } &&
+            ridesA.firstOrNull()?.scheduledStart == ridesB.firstOrNull()?.scheduledStart
+    }
+
+    // ---- what the card says ----
+
+    // The clock, read so that what depends on it is worked out again every minute.
+    private val now: Long
+        get() {
+            minute
+            return clock()
+        }
+
+    /**
+     * What to do now, in a few words: "Walk to Town Hall", "towards Harbour" after the line's
+     * badge, "You have arrived".
+     */
+    val headline: String
+        get() {
+            val leg = current ?: return ""
+            if (arrived) return "You have arrived"
+            return when {
+                leg.mode.transit -> leg.headsign?.let { "towards $it" } ?: "to ${leg.to.name}"
+                else -> "${verb(leg.mode)} to ${endName(this.leg)}"
+            }
+        }
+
+    /**
+     * The line under [headline]: when the ride leaves, or where to get off; for a walk, how
+     * far it is. [late] says how late the time in it is, [boarding] where the ride leaves from.
+     */
+    val instruction: String
+        get() {
+            val leg = current ?: return ""
+            if (arrived) return destination
+            return when {
+                !leg.mode.transit -> listOfNotNull(leg.distance?.takeIf { it > 0 }?.let(Directions::distance), Directions.duration(leg.duration)).joinToString(" · ")
+                now < leg.start -> "Leaves ${maps.directions.clockTime(leg.start)}"
+                else -> "Get off at ${leg.to.name}"
+            }
+        }
+
+    /** Before a ride leaves, where from: "from Town Hall · Platform 4"; `null` once it left, and on foot. */
+    val boarding: String?
+        get() {
+            val leg = current ?: return null
+            if (arrived || !leg.mode.transit || now >= leg.start) return null
+            // The platform's number never stands alone at the start of a line.
+            return "from ${leg.from.name}" + (leg.from.track?.let { " · Platform\u00A0$it" } ?: "")
+        }
+
+    /** How many minutes late what [instruction] says leaves; 0 when on time. */
+    val late: Int
+        get() {
+            val leg = current ?: return 0
+            return if (!arrived && leg.mode.transit && now < leg.start) leg.delayMinutes else 0
+        }
+
+    /** On a ride, "4 stops left · arrives 21:14"; `null` elsewhere. */
+    val stopsLeft: String?
+        get() {
+            val leg = current ?: return null
+            if (arrived || !leg.mode.transit) return null
+            // By the phone's place, or by the timetable where that says more.
+            val byTime = leg.stops.count { stop -> (stop.departure ?: stop.arrival)?.let { it < now } == true }
+            val left = leg.stops.size + 1 - max(atStop, byTime)
+            val stops = if (left == 1) "1 stop left" else "$left stops left"
+            return "$stops · arrives ${maps.directions.clockTime(leg.end)}"
+        }
+
+    /** The ride after a walk, whose departure the card shows; `null` when the walk is the last leg. */
+    val nextRide: RouteLeg?
+        get() {
+            val route = route ?: return null
+            val leg = current ?: return null
+            if (arrived || leg.mode.transit) return null
+            return route.legs.getOrNull(this.leg + 1)?.takeIf { it.mode.transit }
+        }
+
+    /** "Arrive 21:32". */
+    val arrival: String get() = route?.let { "Arrive ${maps.directions.clockTime(it.end)}" } ?: ""
+
+    /** "12 min left · step 2 of 5"; empty once arrived. */
+    val remaining: String
+        get() {
+            val route = route ?: return ""
+            if (arrived) return ""
+            val left = route.end - now
+            val time = if (left <= 30_000L) "due now" else "${Directions.duration(left)} left"
+            return "$time · step ${leg + 1} of ${route.legs.size}"
+        }
+
+    private fun verb(mode: LegMode): String = when (mode) {
+        LegMode.Bike -> "Ride"
+        LegMode.Car -> "Drive"
+        else -> "Walk"
+    }
+
+    // The name of where leg [index] ends: the destination's own for the last one.
+    private fun endName(index: Int): String {
+        val legs = route?.legs ?: return ""
+        val name = legs[index].to.name
+        return if (index == legs.size - 1 || name.isEmpty() || name == "END") destination else name
+    }
+
+    override fun release() {
+        ticker?.cancel()
+        super.release()
+    }
+
+    companion object {
+        /** How close to a walk's end counts as there, in metres. */
+        const val WALK_REACH = 30.0
+
+        /** How close to a stop counts as there on a ride: a platform's length. */
+        const val RIDE_REACH = 80.0
+
+        /** The most of the phone's own doubt that is added to the reach, in metres. */
+        const val MAX_DOUBT = 50.0
+
+        /** How often the card's times move on. */
+        const val TICK_MILLIS = 15_000L
+
+        /** How often a route with live data is asked for again. */
+        const val REFRESH_MILLIS = 60_000L
+
+        /** How long after its route's arrival a journey is still taken up again: a train may be that late. */
+        const val KEEP_MILLIS = 60 * 60_000L
+
+        private const val ROUTE = "journey"
+        private const val PROGRESS = "journey-at"
+    }
+}
+
+/** How far [other] is, in metres, along the earth's surface. */
+internal fun GeoPoint.metresTo(other: GeoPoint): Double {
+    val lat1 = latitude * PI / 180.0
+    val lat2 = other.latitude * PI / 180.0
+    val dLat = lat2 - lat1
+    val dLon = (other.longitude - longitude) * PI / 180.0
+    val a = sin(dLat / 2) * sin(dLat / 2) + cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2)
+    return 2 * EARTH_RADIUS * asin(sqrt(a.coerceIn(0.0, 1.0)))
+}
+
+private const val EARTH_RADIUS = 6_371_000.0

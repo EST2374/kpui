@@ -26,13 +26,14 @@ import dev.kpui.examples.apps.maps.MapFix
 import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
 import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.TilePicture
 import dev.kpui.examples.apps.maps.TileStore
 import dev.kpui.examples.apps.maps.UrlHttp
 import java.io.File
 
 /**
- * The maps app on Android (APPS-ROADMAP.md, W8): OpenStreetMap's tiles, kept in the app's
- * cache directory, Nominatim's search, the phone's place from Android's own `LocationManager`
+ * The maps app on Android (APPS-ROADMAP.md, W8): OpenStreetMap as vector tiles from OpenFreeMap,
+ * drawn here in the app's own look and kept in the app's cache directory, Nominatim's search, the phone's place from Android's own `LocationManager`
  * (no Google services), and `geo:` links from other apps. Android may empty the cache
  * directory when the phone runs short of space; the tiles then come from the server again.
  */
@@ -95,7 +96,9 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
                 val rougher = kept != null && location.hasAccuracy() && kept.hasAccuracy() && location.accuracy > kept.accuracy * 1.5f
                 if (rougher && location.time - kept!!.time < FRESH_MILLIS) return
                 best = location
-                onFix(MapFix(GeoPoint(location.latitude, location.longitude), if (location.hasAccuracy()) location.accuracy else 0f))
+                // The way it is going means something only while it moves faster than a person stands.
+                val heading = if (location.hasBearing() && location.hasSpeed() && location.speed >= MOVING) location.bearing else null
+                onFix(MapFix(GeoPoint(location.latitude, location.longitude), if (location.hasAccuracy()) location.accuracy else 0f, heading))
             }
 
             // Not optional before Android 11.
@@ -152,6 +155,9 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         }
     }
 
+    // The map itself: vector tiles drawn here, a tile at a time (VectorTiles.kt).
+    override val drawTiles: (TilePicture) -> Image? = ::drawTile
+
     private val darkPaint = Paint().apply {
         // Android's matrix has its offsets in 0..255, the shared one in 0..1.
         val matrix = DarkMap.matrix.copyOf()
@@ -165,5 +171,8 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         const val UPDATE_METRES = 2f
         const val FRESH_MILLIS = 10_000L
         const val LAST_KNOWN_MILLIS = 5 * 60_000L
+
+        // Metres a second: slower than this, a phone's bearing is noise.
+        const val MOVING = 0.7f
     }
 }

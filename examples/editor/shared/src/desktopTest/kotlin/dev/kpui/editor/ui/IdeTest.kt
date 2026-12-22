@@ -178,6 +178,89 @@ class IdeTest {
         assertTrue(window.shows("class AppTest"))
     }
 
+    private fun symbolProject() = MemoryFs(
+        "/work/kpui/build.gradle.kts" to "plugins {\n    kotlin(\"jvm\")\n}\n",
+        "/work/kpui/src/main/App.kt" to "fun main() {\n    println(\"Hello\")\n}\n",
+        "/work/kpui/src/main/KeyboardModel.kt" to "package demo\n\nclass KeyboardModel {\n    var shift = false\n\n    fun down(pointer: Int) {}\n}\n\nenum class KeyKind { Char, Space }\n",
+        "/work/kpui/src/main/MapCamera.kt" to "class MapCamera {\n    fun move(by: Int) {}\n}\n\nfun keyboardThemes() = 1\n",
+    )
+
+    @Test
+    fun goToClassFindsAClassOfTheProjectAndPutsTheCaretOnItsName() {
+        val ide = IdeView(symbolProject(), "/work/kpui")
+        val window = open(ide)
+        window.key("n", ctrl)
+        assertTrue(ide.goToSymbolOpen)
+        assertTrue(ide.symbolClassesOnly)
+        assertTrue(window.shows("Type the name of a class: KM finds KeyboardModel"))
+        for (c in "KM") window.window.textInput(c.toString())
+        settle(window)
+        assertEquals(listOf("KeyboardModel"), ide.symbolMatches().map { it.symbol.name })
+        assertTrue(window.shows("src/main/KeyboardModel.kt"), "its file beside the name")
+        window.key(Keys.Enter)
+        assertFalse(ide.goToSymbolOpen)
+        assertEquals("/work/kpui/src/main/KeyboardModel.kt", ide.files.activePath)
+        assertTrue(window.shows("Ln 3, Col 7 · 10 lines"), "on the name, after 'class '")
+        // Back returns to where the jump came from: no file was open.
+        ide.open("/work/kpui/src/main/App.kt")
+        settle(window)
+        window.key("n", ctrl)
+        for (c in "down") window.window.textInput(c.toString())
+        settle(window)
+        assertTrue(ide.symbolMatches().isEmpty(), "a function is no class")
+        assertTrue(window.shows("No matching class"))
+    }
+
+    @Test
+    fun goToSymbolListsFunctionsWithTheirClassAndReadsOpenFilesAsTheyAre() {
+        val ide = IdeView(symbolProject(), "/work/kpui")
+        val window = open(ide)
+        window.key("n", Modifiers(control = true, alt = true, shift = true))
+        assertTrue(ide.goToSymbolOpen)
+        assertFalse(ide.symbolClassesOnly)
+        for (c in "move") window.window.textInput(c.toString())
+        settle(window)
+        assertEquals(listOf("move"), ide.symbolMatches().map { it.symbol.name })
+        assertTrue(window.shows("in MapCamera"), "the class it is declared in")
+        window.clickText("in MapCamera")
+        settle(window)
+        assertEquals("/work/kpui/src/main/MapCamera.kt", ide.files.activePath)
+        assertTrue(window.shows("Ln 2, Col 9 · 6 lines"))
+
+        // A function typed into the open file is found before it is saved.
+        val code = ide.activeEditor!!.code
+        code.document.select(code.document.rope.length, code.document.rope.length)
+        code.typeText("fun zoomTo(level: Int) {}\n")
+        settle(window)
+        ide.openGoToSymbol()
+        ide.searchSymbol("zoomto")
+        settle(window)
+        assertEquals(listOf("zoomTo"), ide.symbolMatches().map { it.symbol.name })
+        // Ctrl+N while it is open narrows the same search to classes.
+        ide.searchSymbol("key")
+        settle(window)
+        assertEquals(listOf("KeyKind", "KeyboardModel", "keyboardThemes"), ide.symbolMatches().map { it.symbol.name }.sorted())
+        window.key("n", ctrl)
+        assertEquals(listOf("KeyKind", "KeyboardModel"), ide.symbolMatches().map { it.symbol.name })
+        window.key(Keys.Escape)
+        assertFalse(ide.goToSymbolOpen)
+    }
+
+    @Test
+    fun theCommandPaletteOffersGoToClassAndGoToSymbol() {
+        val ide = IdeView(symbolProject(), "/work/kpui")
+        val window = open(ide)
+        window.key("a", Modifiers(control = true, shift = true))
+        for (c in "go to class") window.window.textInput(c.toString())
+        settle(window)
+        assertTrue(window.shows("Go to class"))
+        assertTrue(window.shows("Ctrl+N"))
+        window.key(Keys.Enter)
+        assertTrue(ide.goToSymbolOpen)
+        assertTrue(ide.symbolClassesOnly)
+        assertFalse(ide.paletteOpen)
+    }
+
     @Test
     fun theCommandPaletteListsTheIdesCommandsWithTheirKeys() {
         val ide = IdeView(project(), "/work/kpui")
@@ -218,7 +301,7 @@ class IdeTest {
         // Ctrl+G takes a line and a column, from 1.
         window.key("g", ctrl)
         assertTrue(ide.goToLineOpen)
-        window.key("a", ctrl)
+        // The field opens with the caret's place in it, selected: typing replaces it.
         for (c in "2:5") window.window.textInput(c.toString())
         window.key(Keys.Enter)
         assertFalse(ide.goToLineOpen)
@@ -275,16 +358,30 @@ class IdeTest {
         assertEquals(listOf("src/main/App.kt", "src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
         assertTrue(window.shows("2 matches in 2 files"))
         assertTrue(window.shows("twice(x: Int) = 2 * x"), "the line of a match")
+        // Down goes from the field into the matches; the field had kept Backspace above.
+        window.key(Keys.Down)
+        assertEquals("findResults", window.window.focused?.key)
         // A match opens its file with the match selected.
         window.clickText("fun twice(x: Int) = 2 * x")
         window.key(Keys.Enter)
         assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
         val doc = ide.editorOf("/work/kpui/src/main/Util.kt")!!.code.document
         assertEquals("fun", doc.textOf(doc.primary))
-        // The focus stays in the list (FEEDBACK point 57), whose Left folds; Back from the IDE.
-        ide.goBack()
+        // The focus went with it into the code, as in IntelliJ: typing replaces the match,
+        // and Ctrl+Alt+Left is Back, where the list's Left would fold its row.
+        settle(window)
+        val code = ide.editorOf("/work/kpui/src/main/Util.kt")!!.code
+        assertTrue(code.focus.isFocused, "Enter on a match puts the focus into its file")
+        window.key(Keys.Left, Modifiers(control = true, alt = true))
         settle(window)
         assertEquals("/work/kpui/src/main/App.kt", ide.files.activePath, "Back returns from it")
+        assertTrue(ide.editorOf("/work/kpui/src/main/App.kt")!!.code.focus.isFocused, "the focus went back with it")
+        // Asked for again, Find in Files has the focus in its field again, from the code.
+        window.key("f", Modifiers(control = true, shift = true))
+        settle(window)
+        window.window.textInput("c")
+        repeat(4) { settle(window) }
+        assertEquals("func", ide.findQuery.text, "typed into the field, not into the code")
     }
 
     @Test
@@ -300,7 +397,7 @@ class IdeTest {
         assertTrue(ide.replacing)
         assertEquals("fun", ide.findQuery.text)
         repeat(4) { settle(window) }
-        window.click("replaceInFiles-1")
+        window.click("replaceInFiles")
         for (c in "func") window.window.textInput(c.toString())
         settle(window)
         assertEquals("func", ide.replaceWith)
@@ -421,8 +518,8 @@ class IdeTest {
     @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
-        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark(), "ide-recent-files" to Theme.light(), "ide-go-to-line" to Theme.dark(), "ide-find-in-files" to Theme.dark(), "ide-replace-in-files" to Theme.light())) {
-            val ide = IdeView(project(), "/work/kpui")
+        for ((name, theme) in listOf("ide-light" to Theme.light(), "ide-dark" to Theme.dark(), "ide-split" to Theme.light(), "ide-go-to-file" to Theme.dark(), "ide-go-to-symbol" to Theme.light(), "ide-go-to-class" to Theme.dark(), "ide-recent-files" to Theme.light(), "ide-go-to-line" to Theme.dark(), "ide-find-in-files" to Theme.dark(), "ide-replace-in-files" to Theme.light())) {
+            val ide = IdeView(if (name.startsWith("ide-go-to-symbol") || name == "ide-go-to-class") symbolProject() else project(), "/work/kpui")
             val window = open(ide, 1100, 700, theme, scale = 2f)
             ide.toggle("/work/kpui/src")
             settle(window)
@@ -440,6 +537,12 @@ class IdeTest {
                 ide.openGoToFile()
                 settle(window)
                 ide.searchFile("apt")
+                settle(window)
+            }
+            if (name == "ide-go-to-symbol" || name == "ide-go-to-class") {
+                ide.openGoToSymbol(classes = name == "ide-go-to-class")
+                settle(window)
+                ide.searchSymbol(if (name == "ide-go-to-class") "k" else "mo")
                 settle(window)
             }
             if (name == "ide-recent-files") {
