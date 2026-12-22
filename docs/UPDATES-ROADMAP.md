@@ -224,6 +224,17 @@ These cannot be changed once a build is out, so they are made before the first o
   with no code of their own.
 - Android 14 and later remember which installer owns an app's updates; installing from another
   source asks the user once. The page says so.
+- **Built** (2026-12-22): `examples/released-apps/scripts/fdroid_repo.py` makes `/fdroid/repo` and
+  the page `/apps/` (link, QR code, F-Droid, Droid-ify, Neo Store, Obtainium), and `pages.yml`
+  runs it each time the site is published; a release starts that. It keeps nothing between runs:
+  the last five versions of each app come from the GitHub Releases, the texts and icons from
+  `src/<app>/fastlane`, the dates from the releases. An APK with another certificate than the
+  release key's stops it, and so does one that `fdroid` left out of the index.
+  - Checked with a key made for it: the index has the four apps with their texts in both
+    languages, changelogs and icons, and the page works at phone and desktop width. Without a
+    release the site stays as it is, with neither page nor repository.
+- Left: the repository's key (docs/RELEASING.md), the first release, then adding the repository in
+  F-Droid's client on a phone and the link from the site's front page.
 
 ### R4 · From the test APK to the released apps
 
@@ -278,6 +289,9 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
 - A second repository, `/fdroid/beta`, with the versions `-beta.N` (last digit of the
   `versionCode`). Testers add both; F-Droid offers the newer one. The stable repository never
   lists a beta.
+- To weigh first (seen 2026-12-22 while building R3): `fdroid` marks every version above an app's
+  `CurrentVersionCode` as belonging to the channel "Beta", which the client offers only to
+  someone who turned beta versions on for that app. That would do it with one repository.
 
 ### R8 · An update check in the launcher (maybe)
 

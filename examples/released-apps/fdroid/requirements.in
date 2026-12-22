@@ -1,0 +1,2 @@
+# What makes the project's F-Droid repository (scripts/fdroid_repo.py).
+fdroidserver==2.4.6
