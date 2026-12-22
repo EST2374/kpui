@@ -2171,6 +2171,17 @@ among what replaces Samsung's apps; this builds it.
   caret. And the text the keyboard keeps before the caret is asked for again once an app reports
   Enter late, since it may have answered before it broke the line. Three tests more. Not checked
   on a phone.
+- **Held sideways** (2026-12-22, sprint 5, on the above). The keyboard was as tall as a phone's
+  screen in landscape, and Android showed a field of its own instead of the app
+  (`onEvaluateFullscreenMode`, off now). It takes at most 0.6 of the screen's height, the
+  system's bar included, upright too, where only a short phone with the tallest keys notices.
+  On a low screen (under 480 px, wider than tall) the digits are a long press on the first row,
+  as with the setting, the signs' first two rows stand in one of twenty, the strip is 32 px
+  instead of 40 and the emoji are sixteen in a row; every layer is as tall as the letters. On a
+  screen of 780 × 360 px the keys take 216 px instead of 332 and are 40 px apart in height. The
+  keys keep clear of a camera or a system bar at a side. The service says how large the
+  screen is (`KeyboardModel.screen`). `SidewaysTest`, pictures `sideways-*`. Not checked on a
+  phone: how the turn itself looks, and what the insets are there.
 
 ### W11 · Log viewer and database client
 
