@@ -309,9 +309,20 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     (`examples/gallery/models/walker.py` makes it).
     *Done* as above: the figure (1400 triangles, 13 bones) costs about half a millisecond a frame on the desktop
     in a new pose, and 48 bytes.
-  - *Not yet.* Textures: kpui's triangles carry colours, not pictures, so a textured model
-    comes out in its materials' colours. Baking a texture into vertex colours when a file is
-    read would cover low-poly models; drawing textured triangles needs every renderer.
+  - *Pictures as vertex colours* (added 2026-12-22). kpui's triangles carry colours, not
+    pictures, so a material's base colour texture is looked at once per vertex while the file
+    is read: the colour where the vertex's coordinates point, times the material's and the
+    vertex's own. What low-poly models use a picture for, one sheet of colour fields that
+    every face points into, comes out exactly; a painted skin comes out as finely as the mesh
+    is cut. With the sampler's repeating, mirroring and holding at the edge, mixing between
+    pixels unless it says nearest, `KHR_texture_transform` and a second set of coordinates.
+    The picture is decoded by the platform (`decodeImage`): PNG everywhere, JPEG and WebP with
+    Skia and on Android; one that is missing or unreadable is left out.
+    *Acceptance:* the rules in `Model3DTest` with pictures of its own making, real PNG and
+    JPEG files through Skia (`ModelTextureSkiaTest`), a model coloured from a sheet in
+    Blender and Khronos' painted fox looked at as pictures. *Done.*
+  - *Not yet.* Drawing textured triangles, for pictures finer than the mesh: that needs every
+    renderer. JPEG on the native desktop and in the browser, whose decoders read PNG only.
     Cameras and lights of a file and more than four bones per vertex are items of their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
     as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the

@@ -24,7 +24,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   weights; stepped, linear, cubic), skins and morph targets. `model.pose()` is a figure:
   `pose.rest().animate(model.animation("Walk")!!, seconds)`, with a `weight` to blend, and
   `scene3d { model(pose, transform, castsShadow = true) }` draws it. A file that cannot be
-  read throws `ModelFormatException` with the reason. Textures are not drawn yet.
+  read throws `ModelFormatException` with the reason. A material's picture (base colour
+  texture) gives each vertex the colour where it points, with the sampler's repeating and
+  `KHR_texture_transform`: a sheet of colour fields comes out exactly, a painted skin as
+  finely as the mesh is cut.
 - `kpui-core`: animated pictures (roadmap K17). `AnimatedImage.gif(bytes)` reads an animated
   GIF, and `img(animation)` plays it, at the file's own pace and as often as the file says;
   `img(animation, playing = false)` holds it still. Between two frames nothing is drawn, and a
