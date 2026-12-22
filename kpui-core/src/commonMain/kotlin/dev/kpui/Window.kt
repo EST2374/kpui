@@ -225,6 +225,19 @@ class ElementState internal constructor() {
     }
 }
 
+/** A time for `Window.wakeView` that every frame has reached: the next one drawn, whenever it comes. */
+internal const val WAKE_WHEN_DRAWN = 1L
+
+// A frame comes with the screen's next refresh after the time asked for: half a refresh of a
+// fast screen (120 Hz) earlier, so that it is the refresh nearest that time.
+internal const val WAKE_EARLY_NANOS = 4_000_000L
+
+// A host's timer counts in whole milliseconds and may fire a moment before its time, so the
+// frame asked for a view can come just before the time the view waits for. That frame is the
+// one: taken as too early, nothing would ask for another, and the canvas would stand still
+// until a frame came for something else.
+internal const val WAKE_SLACK_NANOS = 2_000_000L
+
 fun interface Easing {
     fun transform(t: Float): Float
 
@@ -592,6 +605,91 @@ class Window(private val host: WindowHost, private val root: View) {
         animating = true
     }
 
+    // The views with a canvas that moves by itself more slowly than frames come, or that lay
+    // out of sight when it painted (PaintScope.nextFrame): each is painted again by the first
+    // frame at or after its ViewCache.wakeNanos. Between those frames such a view is as any
+    // other that did not change, shown from its kept picture.
+    private val waking = ArrayList<ViewCache>()
+
+    // The time the host was last asked to draw a frame at for them.
+    private var wakeAskedNanos = Long.MAX_VALUE
+
+    // How often a view was marked for the next frame ([markPath]) or a frame set out to render
+    // or lay out everything, and how many of those marks were for a canvas whose time had come
+    // ([wakeViews]). Such a canvas draws something else and nothing more: its view's elements,
+    // their places and their states are those of the frame before. So a frame that began with
+    // no other mark since the frame before ([frameChanges] is the same) shows a screen reader
+    // what that one showed, and the semantics are not built again for it: a drawing that moves
+    // by itself (clouds, a clock's hand) would have them built for each of its frames.
+    private var marks = 0L
+    private var wakeMarks = 0L
+    private var frameChanges = 0L
+
+    /**
+     * Has the view being painted painted again in the first frame at or after [atNanos], or in
+     * the next frame, whatever asks for it, with [WAKE_WHEN_DRAWN]; the earliest of what its
+     * canvases ask for counts.
+     */
+    internal fun wakeView(atNanos: Long) {
+        val cache = currentView
+        if (cache == null) {
+            // Outside any view there is no picture kept: every frame paints it.
+            if (atNanos != WAKE_WHEN_DRAWN && !disposed) host.requestFrameAfter(max(0L, (atNanos - nowNanos()) / 1_000_000L))
+            return
+        }
+        if (cache.wakeNanos == 0L || atNanos < cache.wakeNanos) cache.wakeNanos = atNanos
+        if (!cache.waking) {
+            cache.waking = true
+            waking.add(cache)
+        }
+    }
+
+    /** Marks the views whose time to paint again has come ([wakeView]); at the start of a frame. */
+    private fun wakeViews() {
+        var kept = 0
+        for (i in waking.indices) {
+            val cache = waking[i]
+            val at = cache.wakeNanos
+            if (at == 0L || !cache.registered) {
+                // Painted since without asking again, replaced by a new render, or gone.
+                cache.waking = false
+                cache.wakeNanos = 0L
+            } else if (at <= frameTimeNanos + WAKE_SLACK_NANOS) {
+                cache.waking = false
+                cache.wakeNanos = 0L
+                markStale(cache)
+                wakeMarks++
+            } else {
+                waking[kept++] = cache
+            }
+        }
+        while (waking.size > kept) waking.removeAt(waking.lastIndex)
+    }
+
+    /** Asks the host for the frame the earliest of the [waking] views waits for; at the end of a frame. */
+    private fun askForWake() {
+        var next = Long.MAX_VALUE
+        for (i in waking.indices) {
+            val at = waking[i].wakeNanos
+            if (at > frameTimeNanos && at < next) next = at
+        }
+        if (next == Long.MAX_VALUE) return
+        // Asked for already, unless that frame has come: hosts keep the earliest request only.
+        if (next >= wakeAskedNanos && wakeAskedNanos > frameTimeNanos + WAKE_SLACK_NANOS) return
+        wakeAskedNanos = next
+        // Whole milliseconds, rounded up: a timer that fires early brings a frame too soon.
+        if (!disposed) host.requestFrameAfter(max(0L, (next - nowNanos() + 999_999L) / 1_000_000L))
+    }
+
+    /** Whether any of the box at ([x], [y]) in layout coordinates shows, inside the clip being painted in. */
+    internal fun inSight(x: Float, y: Float, width: Float, height: Float): Boolean {
+        val area = currentClip ?: bounds
+        val k = paintScale()
+        val left = paintedX(x)
+        val top = paintedY(y)
+        return top < area.bottom && top + height * k > area.top && left < area.right && left + width * k > area.left
+    }
+
     /** Asks for a frame in which every view renders again. Safe to call from any thread. */
     fun refresh() {
         refreshRequested = true
@@ -627,6 +725,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * so on. Where a mark is found, the rest of the way has one already.
      */
     internal fun markPath(cache: ViewCache) {
+        marks++
         var current = cache
         while (true) {
             var element: Element? = current.element ?: return
@@ -1005,9 +1104,12 @@ class Window(private val host: WindowHost, private val root: View) {
         if (refreshRequested) {
             refreshRequested = false
             epoch++
+            marks++
         } else if (rescaled) {
             epoch++
+            marks++
         }
+        if (resized) marks++
         this.width = width
         this.height = height
         this.scale = scale
@@ -1017,7 +1119,9 @@ class Window(private val host: WindowHost, private val root: View) {
         askedNanos = 0L
         frame++
         animating = false
+        if (waking.isNotEmpty()) wakeViews()
         markChanges()
+        frameChanges = marks - wakeMarks
         val stats = frameStats
         val started = if (stats != null) statsNanos() else 0L
         stats?.reset()
@@ -1069,6 +1173,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val staleReadCheck = Kpui.staleReadCheck
         if (staleReadCheck != null) checkStaleReads(staleReadCheck)
         if (animating) requestFrame()
+        if (waking.isNotEmpty()) askForWake()
         if (stats != null) {
             // Views render while the layout tree is built, so their time is taken out of layout.
             stats.layoutNanos = laidOut - started - stats.renderNanos
@@ -1742,6 +1847,8 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     internal fun beginViewPaint(cache: ViewCache) {
+        // Its canvases say again when they want the next frame.
+        cache.wakeNanos = 0L
         cache.pictureMap?.newPicture()
         cache.pictureLoose = false
         cache.dirtyCount = 0
@@ -2862,7 +2969,11 @@ class Window(private val host: WindowHost, private val root: View) {
     private var building: HashMap<ElementId, Int>? = null
     private var nextSemanticId = 1
     private var builtSemantics: SemanticsTree? = null
-    private var builtSemanticsFrame = -1L
+
+    // [frameChanges] of the frame [builtSemantics] was built for, and of the one whose tree
+    // [onSemanticsChanged] heard about last: while it is the same, so is the tree.
+    private var builtSemanticsChanges = -1L
+    private var reportedChanges = -1L
     private var reportedSemantics: SemanticsTree? = null
 
     /**
@@ -2880,11 +2991,12 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * What a screen reader is told about the frame painted last: the elements that have a
      * [Div.role] or take input, with their labels, values and bounds, and the texts around
-     * them, in reading order. Built when asked, once per frame.
+     * them, in reading order. Built when asked, once for a frame and those after it in which
+     * nothing but a canvas that moves by itself ([PaintScope.nextFrame]) was painted again.
      */
     fun semantics(): SemanticsTree {
         val built = builtSemantics
-        if (built != null && builtSemanticsFrame == frame) return built
+        if (built != null && builtSemanticsChanges == frameChanges) return built
         val ids = HashMap<ElementId, Int>()
         building = ids
         val tree = try {
@@ -2897,16 +3009,19 @@ class Window(private val host: WindowHost, private val root: View) {
         for ((elementId, id) in ids) elements[id] = elementId
         semanticElements = elements
         builtSemantics = tree
-        builtSemanticsFrame = frame
+        builtSemanticsChanges = frameChanges
         return tree
     }
 
     /** Tells [onSemanticsChanged] what differs from the tree it heard about last. */
     private fun reportSemantics() {
         val listener = onSemanticsChanged ?: return
-        val tree = semantics()
         val before = reportedSemantics
+        // Nothing but a canvas of its own motion was painted again: the tree is the one told.
+        if (before != null && reportedChanges == frameChanges) return
+        val tree = semantics()
         reportedSemantics = tree
+        reportedChanges = frameChanges
         if (before == null) {
             listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
             return

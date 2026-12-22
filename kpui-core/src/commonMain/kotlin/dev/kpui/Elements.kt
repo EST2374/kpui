@@ -766,12 +766,40 @@ class PaintScope internal constructor(
     val frameTimeNanos: Long get() = cx.frameTimeNanos
 
     /**
+     * Whether any of the canvas shows: `false` when it is scrolled out of what its surroundings
+     * show, or lies beside the window. A drawing that costs something leaves it out then
+     * (`if (!inSight) return`), after [nextFrame] if it moves; it is painted again as soon as
+     * it comes into sight.
+     */
+    val inSight: Boolean get() = cx.inSight(origin.x, origin.y, width, height)
+
+    /**
      * Has the canvas painted again in the next frame, for a drawing that moves by itself (a
      * spinner, a live chart). Call it in every frame that should be followed by another; a
      * canvas that stops calling it, or is no longer painted, costs nothing more.
+     *
+     * Out of sight ([inSight]) it asks for no frame: the window draws none for a canvas nobody
+     * sees. Whatever frame comes next, for a scroll or anything else, paints the canvas again,
+     * and it moves on once that finds it in sight.
      */
     fun nextFrame() {
-        cx.requestAnimationFrame()
+        if (inSight) cx.requestAnimationFrame() else cx.wakeView(WAKE_WHEN_DRAWN)
+    }
+
+    /**
+     * [nextFrame] for a drawing that moves more slowly than the screen refreshes (drifting
+     * clouds, a clock's hand): has the canvas painted again about [afterMillis] after this
+     * frame, at the screen's refresh nearest that time, so `nextFrame(1000L / 24)` gives some
+     * 24 frames a second on a screen that shows 120. Frames that come sooner for something
+     * else show the canvas as it was painted, without painting it; work out what moves from
+     * [frameTimeNanos], since nothing promises the frames come evenly.
+     */
+    fun nextFrame(afterMillis: Long) {
+        when {
+            !inSight -> cx.wakeView(WAKE_WHEN_DRAWN)
+            afterMillis <= 0L -> cx.requestAnimationFrame()
+            else -> cx.wakeView(max(WAKE_WHEN_DRAWN + 1, cx.frameTimeNanos + afterMillis * 1_000_000L - WAKE_EARLY_NANOS))
+        }
     }
 
     fun quad(

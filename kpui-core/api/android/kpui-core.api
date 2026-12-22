@@ -1498,6 +1498,7 @@ public final class dev/kpui/PagerKt {
 public final class dev/kpui/PaintScope {
 	public final fun getFrameTimeNanos ()J
 	public final fun getHeight ()F
+	public final fun getInSight ()Z
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;
 	public final fun getWidth ()F
 	public final fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;)Ldev/kpui/TextLayout;
@@ -1505,6 +1506,7 @@ public final class dev/kpui/PaintScope {
 	public final fun line-CBkLLDk (Ldev/kpui/Point;Ldev/kpui/Point;IF)V
 	public static synthetic fun line-CBkLLDk$default (Ldev/kpui/PaintScope;Ldev/kpui/Point;Ldev/kpui/Point;IFILjava/lang/Object;)V
 	public final fun nextFrame ()V
+	public final fun nextFrame (J)V
 	public final fun path-ImQgFxo (Ldev/kpui/Path;Ldev/kpui/Color;Ldev/kpui/Color;F)V
 	public static synthetic fun path-ImQgFxo$default (Ldev/kpui/PaintScope;Ldev/kpui/Path;Ldev/kpui/Color;Ldev/kpui/Color;FILjava/lang/Object;)V
 	public final fun quad-fMo4Jxs (Ldev/kpui/Rect;Ldev/kpui/Fill;FFI)V
@@ -3334,6 +3336,7 @@ public final class dev/kpui/android/AndroidNotifications$Companion {
 
 public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor {
 	public fun <init> ()V
+	public final fun getScale ()F
 	public fun glyphShadow-jqYmqwM (Ldev/kpui/GlyphRun;FFIFFF)V
 	public fun glyphs-afbkNxo (Ldev/kpui/GlyphRun;FFI)V
 	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
@@ -3346,6 +3349,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun pushLayer (FFFFF)V
 	public fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public final fun render (Landroid/graphics/Canvas;Ldev/kpui/Scene;)V
+	public final fun setScale (F)V
 	public fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V
 	public fun text (Ldev/kpui/TextLayout;FF)V
 	public fun triangles ([F[IIFF)V

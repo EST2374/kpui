@@ -6,6 +6,24 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
+  single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
+  into place and an evenly rounded box as one, without a path object of Android's each; and
+  a blurred circle or a blur thinner than four pixels on the screen (a drop, a streak of
+  light) is drawn from a kept picture too, where so far only the wide ones were.
+- `kpui-core`: the semantics of a window are no longer built again for a frame in which nothing
+  but a canvas that moves by itself (`PaintScope.nextFrame`) was painted: with a screen reader
+  or another accessibility service on, drifting clouds had the whole tree built and compared
+  for each of their frames. `Window.semantics()` returns the same tree for such frames.
+- `kpui-core` on Android: `AndroidSceneRenderer.scale`, the device pixels a logical one is, which
+  a host sets before it renders. A shadow whose blur is wide for its shape (a pill's, the soft
+  shapes of `PaintScope.soft`) is drawn from a small kept picture of the blurred shape instead
+  of being rendered off screen and blurred in every frame it moves in.
+- `kpui-core`: `PaintScope.nextFrame(afterMillis)`, for a canvas that moves more slowly than the
+  screen refreshes (`nextFrame(1000L / 24)`): between its frames it is shown from its kept
+  picture. `PaintScope.inSight` says whether any of the canvas shows; out of sight `nextFrame`
+  asks for no frame any more, so a spinner or a scene scrolled away no longer keeps the window
+  drawing, and it moves on when the next frame finds it in sight.
 - `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
   keeps the state of everything that was ever inside it after it shows again. A field there
   that asks for the focus when it appears (`autoFocus()`) got it only the first time.
@@ -36,14 +54,6 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   looks as Skia's and Android's does. Before, the WebGPU and WebGL renderers laid 17 faint
   copies of the sharp glyphs around the shadow's place, which showed as copies of the text
   under small text with a wide blur.
-- `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
-  bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
-  screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
-  messages and settings apps use it instead of their copies.
-- `kpui-web`: screen readers in the browser (roadmap M8). `BrowserWindow` lays the window's
-  semantics over the canvas as ARIA elements, so NVDA, VoiceOver and TalkBack read and operate
-  a page as they do HTML. It is off until a screen reader presses the page's hidden "Turn on
-  screen reader support" button, or the page sets `BrowserWindow.screenReader`.
 - `kpui-core`: `scrollPadding(top, right, bottom, left)` on `Styled` (`Style.scrollPadding`), as
   CSS's `scroll-padding`: a scroll container keeps what it brings into view, such as the caret
   of a field being written in, that far from its edges, clear of a floating button over it.
@@ -75,6 +85,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   in the wind, drops on the glass that merge, and a choice of the weather the scene shows.
 - The weather's scene in more detail and colour: a furnished room, a garden in flower, the
   person dressed, the train, the town and the park filled in (roadmap W5).
+- `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
+  bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
+  screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
+  messages and settings apps use it instead of their copies.
+- `kpui-web`: screen readers in the browser (roadmap M8). `BrowserWindow` lays the window's
+  semantics over the canvas as ARIA elements, so NVDA, VoiceOver and TalkBack read and operate
+  a page as they do HTML. It is off until a screen reader presses the page's hidden "Turn on
+  screen reader support" button, or the page sets `BrowserWindow.screenReader`.
 - `kpui-core`: on Android, `KpuiView.isOverlay` for a view in a window over other apps (a
   service's `WindowManager` window): it no longer writes its own edges into the safe area that
   the app's activities read.
