@@ -440,6 +440,11 @@ class CodeView : View() {
             EditCommand.UnfoldAll -> doc.unfoldAll()
             EditCommand.Reformat -> reformat()
             EditCommand.ShowActions -> showActions()
+            EditCommand.StartNewLine -> doc.startNewLine()
+            EditCommand.StartNewLineAbove -> doc.startNewLineAbove()
+            EditCommand.SplitLine -> doc.splitLine()
+            EditCommand.NextProblem -> goToProblem(forward = true)
+            EditCommand.PreviousProblem -> goToProblem(forward = false)
             EditCommand.ParameterInfo -> showParameterInfo()
         }
         refresh(reveal = true)
@@ -1454,6 +1459,27 @@ class CodeView : View() {
         return apply(edit)
     }
 
+    /**
+     * Puts the caret on the next problem of the file, or the one before when not [forward],
+     * round past the end, and shows what it is, as F2 and Shift+F2 do in IntelliJ. Problems
+     * on the same place count once. A note says so when the file has none.
+     */
+    fun goToProblem(forward: Boolean) {
+        val doc = document
+        val rope = doc.rope
+        val caret = doc.primary.head
+        val starts = diagnostics.map { rope.offsetsOf(it.range).first.coerceIn(0, rope.length) }.distinct().sorted()
+        if (starts.isEmpty()) {
+            note("No problems in this file", caret)
+            return
+        }
+        val target = if (forward) starts.firstOrNull { it > caret } ?: starts.first() else starts.lastOrNull { it < caret } ?: starts.last()
+        doc.setCaret(target)
+        refresh(reveal = true)
+        val here = diagnostics.filter { rope.offsetsOf(it.range).first.coerceIn(0, rope.length) == target }
+        hoverCard = HoverCard(pointAt(target, below = true), here, null)
+    }
+
     /** Whether parameter info is shown. */
     val parameterInfoOpen: Boolean get() = parameterInfo != null
 
@@ -2192,6 +2218,20 @@ class CodeView : View() {
                 completion?.let { completion = filtered(it) }
             }
             event.key == Keys.Delete && editable -> if (word) doc.deleteWordRight() else doc.deleteForward()
+            event.key == Keys.Enter && editable && (shift && !word && !m.alt || word && !shift) -> {
+                edit(
+                    when {
+                        shift -> EditCommand.StartNewLine
+                        m.alt -> EditCommand.StartNewLineAbove
+                        else -> EditCommand.SplitLine
+                    },
+                )
+                return
+            }
+            event.key == "f2" && !word && !m.alt -> {
+                edit(if (shift) EditCommand.PreviousProblem else EditCommand.NextProblem)
+                return
+            }
             event.key == Keys.Enter && m.alt && !word && !shift -> {
                 showActions()
                 return

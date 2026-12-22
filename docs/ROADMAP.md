@@ -2944,6 +2944,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     click makes the chosen one, its edits in every file it names, asking the server first
     when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
     server a note says there is nothing. Picture `ide-code-actions`.
+  - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
+    caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
+    splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
+    problem of the file, round past the end, and show it.
   - [x] Parameter info: typing `(` or `,` (the server's trigger characters), Ctrl+P, or taking
     a proposal that takes arguments shows the signatures of the call over the line
     (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
