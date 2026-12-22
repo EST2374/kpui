@@ -74,6 +74,9 @@ private const val ScientificIcon = "M3 13h3l3 7 5-16h7M14.5 10.5l5 5M19.5 10.5l-
 /** The names of the digit keys in [KeyEvent]. */
 private val DIGIT_KEYS = (0..9).map { it.toString() }.toSet()
 
+// The signs that have keys of their own, as key events name them, and the calculator's key for each.
+private val SIGN_KEYS = mapOf("+" to "+", "-" to "−", "*" to "×", "/" to "÷", "%" to "%", "." to ".", "," to ".")
+
 /** The basic keys, row by row, as phone calculators lay them out. */
 private val basicRows = listOf(
     listOf(Key("C", KeyKind.Clear, id = "clear"), Key("( )", KeyKind.Operator, "()", "brackets"), Key("%", KeyKind.Operator, id = "percent"), Key("÷", KeyKind.Operator, id = "divide")),
@@ -113,12 +116,21 @@ class CalculatorView(
         val landscape = size.width > size.height
         // A keyboard types digits, Enter, Backspace and Escape. Not through onTextInput: on
         // Android that makes the screen a text field and brings up the keyboard over the keys
-        // (FEEDBACK.md 48), and key events name no signs, so + - × ÷ stay on the screen.
+        // (FEEDBACK.md 48). A key event names its key, not what it types: the signs with keys
+        // of their own are typed too, on the number block all of them, while one that takes
+        // Shift on a digit (× on a US keyboard, ÷ on a German one) stays on the screen.
         focusable(); autoFocus()
         onKeyDown { event ->
             when (event.key) {
                 in DIGIT_KEYS -> pressDigit(event.key)
-                Keys.Enter -> if (model.programmer.open) model.programmer.press("=") else if (!model.converter.open) model.press("=")
+                in SIGN_KEYS -> {
+                    val sign = SIGN_KEYS.getValue(event.key)
+                    // The converter and the programmer's mode take numbers only.
+                    if (sign == "." && !model.programmer.open) pressDigit(sign)
+                    else if (!model.converter.open && !model.programmer.open) model.press(sign)
+                    else event.propagate()
+                }
+                Keys.Enter, "=" -> if (model.programmer.open) model.programmer.press("=") else if (!model.converter.open) model.press("=")
                 Keys.Backspace -> backspace()
                 Keys.Escape -> when {
                     model.historyOpen -> model.historyOpen = false
