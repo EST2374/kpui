@@ -1409,10 +1409,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     The sort and the writing of every triangle ran again as soon as one moved. *Done:*
     `scene3d` keeps the order of what stood still and sorts what moves into it: the frame at
     the desk paints in less than half the time, waking up in a bit more than half. The runner
-    gains little, as a third of the triangles are the runner's: 5,800, most of them the
-    shadows of the limbs and their soft rims. *Would still help:* numbers from `scene3d`
-    beside the frame's (triangles copied and worked out), so that an app sees what a moving
-    mesh costs, and a coarser mesh to cast the shadow of a fine one.
+    gained little, as a third of the triangles were the runner's, most of them the shadows of the
+    limbs and their soft rims. Shapes with a fraction of the corners cast them now
+    (`castShadow`): a frame of the run paints in half the time. *Would still help:* numbers
+    from `scene3d` beside the frame's (triangles copied and worked out), so that an app sees
+    what a moving mesh costs.
 
 171. **`Kpui.settings` forgets in a second process (W10).** The keyboard runs in `:keyboard`;
     kpui finds the preferences through `KpuiInitProvider`, which Android starts in the main
