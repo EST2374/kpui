@@ -93,18 +93,14 @@ class MapsModel(
         private set(value) {
             shownCamera = value
             val away = value.bearing != 0f
-            if (away != turned) turned = away
-            // Past a quarter turn the names in the tiles' pictures would stand on their heads:
-            // the pictures with their names the other way round take their place, a little
-            // late on the way back, so that a map that looks east does not go to and fro.
-            val bearing = value.bearing
-            val south = if (southward) bearing > 90f - FLIP_LAG && bearing < 270f + FLIP_LAG else bearing > 90f + FLIP_LAG && bearing < 270f - FLIP_LAG
-            if (south != southward) {
-                southward = south
+            if (away != turned) {
+                turned = away
+                // A turned map's tiles are other pictures, without their streets' names: the
+                // ones of before lie under them until they have had the time to be drawn.
                 changing = true
                 changed?.cancel()
                 changed = launch {
-                    delay(FLIP_MILLIS)
+                    delay(SWAP_MILLIS)
                     changing = false
                 }
             }
@@ -120,15 +116,9 @@ class MapsModel(
         private set
 
     /**
-     * Whether the map looks more south than north, so that its tiles are the ones with their
-     * names turned round ([MapTiles.picture]).
-     */
-    var southward: Boolean by state(false)
-        private set
-
-    /**
-     * Whether [southward] has just changed: the pictures of before then lie under the new
-     * ones until those have had the time to be drawn, instead of the bare ground.
+     * Whether [turned] has just changed. A turned map's tiles are other pictures than the ones
+     * with north up ([MapTiles.picture]), and the ones of before then lie under the new ones
+     * until those have had the time to be drawn, instead of the bare ground.
      */
     var changing: Boolean by state(false)
         private set
@@ -413,7 +403,7 @@ class MapsModel(
         for (placed in camera.tiles(camera.coveredWidth(width, height), camera.coveredHeight(width, height), tiles.maxLevel)) {
             // The light picture and the dark one are two.
             for (dark in BOTH) {
-                val key = tiles.picture(placed.tile, dark, 0f, southward).key
+                val key = tiles.picture(placed.tile, dark, 0f, turned).key
                 if (Kpui.images.hasFailed(key)) {
                     Kpui.images.forget(key)
                     any = true
@@ -1023,11 +1013,8 @@ class MapsModel(
         /** How long the map takes to turn to another way up. */
         const val TURN_MILLIS = 320L
 
-        /** How far past a quarter turn, in degrees, the tiles' names are turned round, and back. */
-        const val FLIP_LAG = 12f
-
-        /** How long the tiles of before lie under the ones with their names turned round. */
-        const val FLIP_MILLIS = 700L
+        /** How long the tiles of before lie under a turned map's, or under the ones of a map that is north up again. */
+        const val SWAP_MILLIS = 700L
 
         /** The least change of the phone's direction, in degrees, that the map turns for. */
         const val MIN_TURN = 4f

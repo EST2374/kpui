@@ -99,6 +99,15 @@ class VectorTiles(
     // tile brought since: what a frame shows may only change together with a word that it did.
     private var announced: Map<TileId, List<MapLabel>> = emptyMap()
 
+    // The streets' names of the tiles drawn without them, for a turned map: kept as the
+    // places' names are, and told of in the same way.
+    private val streets = LinkedHashMap<TileId, List<MapStreetName>>(64, 0.75f, true)
+
+    @Volatile
+    private var streetsCount = 0
+    private var toldStreets = 0
+    private var announcedStreets: Map<TileId, List<MapStreetName>> = emptyMap()
+
     // What [names] last gave, and for which level and tiles.
     private var arrangedFor: Any? = null
     private var arranged: List<MapLabel> = emptyList()
@@ -131,7 +140,17 @@ class VectorTiles(
                         val over = synchronized(lock) { named[sourceId] }
                         withContext(Dispatchers.Default) {
                             val picture = MapStyle.picture(vector, sourceId, tile, pixels, palette(dark), language, over)
-                            draw(if (turned) picture.namesTurned() else picture)
+                            if (turned) {
+                                val names = picture.streetNames(tile)
+                                synchronized(lock) {
+                                    streets[tile] = names
+                                    while (streets.size > KEPT_STREETS) streets.remove(streets.keys.first())
+                                    streetsCount++
+                                }
+                                draw(picture.withoutNames())
+                            } else {
+                                draw(picture)
+                            }
                         }
                     }
                 }
@@ -148,10 +167,14 @@ class VectorTiles(
                 onTrouble(now)
             }
             val count = namesCount
-            if (count != toldNames) {
+            val streetsNow = streetsCount
+            if (count != toldNames || streetsNow != toldStreets) {
+                // What [names] and [streetNames] give changes here and nowhere else: with the
+                // word that it did.
+                if (count != toldNames) announced = synchronized(lock) { HashMap(named) }
+                if (streetsNow != toldStreets) announcedStreets = synchronized(lock) { HashMap(streets) }
                 toldNames = count
-                // What [names] gives changes here and nowhere else: with the word that it did.
-                announced = synchronized(lock) { HashMap(named) }
+                toldStreets = streetsNow
                 onNames()
             }
             return image
@@ -298,7 +321,17 @@ class VectorTiles(
         return arranged
     }
 
+    override fun streetNames(camera: MapCamera, width: Float, height: Float): List<MapStreetName> {
+        if (announcedStreets.isEmpty()) return emptyList()
+        val found = ArrayList<MapStreetName>()
+        for (placed in camera.tiles(width, height, maxLevel)) announcedStreets[placed.tile]?.let(found::addAll)
+        return found
+    }
+
     companion object {
+        /** Of how many tiles the streets' names are kept for a turned map: more than pictures are. */
+        const val KEPT_STREETS = 512
+
         /** The step, in degrees, in which a turned map's names find their room anew. */
         const val TURN_STEP = 15f
 

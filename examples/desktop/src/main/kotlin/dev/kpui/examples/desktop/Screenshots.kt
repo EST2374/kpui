@@ -1560,8 +1560,8 @@ private fun appShots(shot: Shot) {
         // The map turns to the way the phone goes.
         window.advance(dev.kpui.examples.apps.maps.MapsModel.TURN_MILLIS + 32)
         window.renderFrame()
-        // And past a quarter turn its tiles come with their names turned round.
-        window.advance(dev.kpui.examples.apps.maps.MapsModel.FLIP_MILLIS)
+        // And its tiles come without their streets' names, which are written over them.
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.SWAP_MILLIS)
         window.renderFrame()
     }
     maps(

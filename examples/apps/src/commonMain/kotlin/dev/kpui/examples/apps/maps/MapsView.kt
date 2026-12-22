@@ -136,20 +136,20 @@ internal class MapSurface(val model: MapsModel) : View() {
                         }
                     }
                 }
-                // Past a quarter turn the tiles come with their names the other way round; the
-                // ones of before lie under them until they are drawn.
-                val south = model.southward
+                // A turned map's tiles come without their streets' names, which are written
+                // over them upright; the tiles of before lie under them until they are drawn.
+                val bare = camera.bearing != 0f
                 if (model.changing) {
                     for (tile in placed) {
-                        img(tiles.picture(tile.tile, dark, tile.width, !south)) {
+                        img(tiles.picture(tile.tile, dark, tile.width, !bare)) {
                             id("was-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
                             size(tile.width.px, tile.height.px); fit(ObjectFit.Fill)
                         }
                     }
                 }
                 for (tile in placed) {
-                    img(tiles.picture(tile.tile, dark, tile.width, south)) {
-                        id(if (south) "tile-${tile.key}-south" else "tile-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
+                    img(tiles.picture(tile.tile, dark, tile.width, bare)) {
+                        id(if (bare) "tile-${tile.key}-bare" else "tile-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
                         size(tile.width.px, tile.height.px); fit(ObjectFit.Fill)
                     }
                 }
@@ -174,7 +174,8 @@ internal class MapSurface(val model: MapsModel) : View() {
             model.names
             if (tiles != null && palette != null) {
                 val names = tiles.names(camera, wide, high)
-                if (names.isNotEmpty()) namesOnMap(camera, size.width, size.height, names, palette)
+                val streets = if (camera.bearing != 0f) tiles.streetNames(camera, wide, high) else emptyList()
+                if (names.isNotEmpty() || streets.isNotEmpty()) namesOnMap(camera, size.width, size.height, names, streets, palette)
             }
             model.place?.let { marker(camera, it, accent) }
         }
@@ -242,7 +243,16 @@ internal class MapSurface(val model: MapsModel) : View() {
 
     // Places' names over the tiles, each with its middle on its point, or beside its dot. They
     // keep their size while two fingers zoom, and no tile's edge cuts them.
-    private fun Div.namesOnMap(camera: MapCamera, width: Float, height: Float, names: List<MapLabel>, palette: MapPalette) {
+    // On a turned map the streets' names are written here as well, each along its street as it
+    // now lies, and the way round that reads from the left.
+    private fun Div.namesOnMap(
+        camera: MapCamera,
+        width: Float,
+        height: Float,
+        names: List<MapLabel>,
+        streets: List<MapStreetName>,
+        palette: MapPalette,
+    ) {
         val box = Div()
         box.apply { id("map-names"); absolute(); left((-width / 2f).px); top((-height / 2f).px); size(width.px, height.px) }
         add(box)
@@ -250,6 +260,22 @@ internal class MapSurface(val model: MapsModel) : View() {
             val world = Mercator.worldSize(camera.zoom)
             // The land's colour around the letters keeps a street's line from running through them.
             val halo = TextShadow(palette.land, blur = 2f)
+            for (street in streets) {
+                var dx = street.x - camera.x
+                if (dx > 0.5) dx -= 1.0 else if (dx < -0.5) dx += 1.0
+                val east = (dx * world).toFloat()
+                val south = ((street.y - camera.y) * world).toFloat()
+                val x = width / 2f + camera.screenX(east, south)
+                val y = height / 2f + camera.screenY(east, south)
+                if (x < -NAME_REACH || y < -NAME_REACH || x > width + NAME_REACH || y > height + NAME_REACH) continue
+                // Between a quarter turn to the left and one to the right, never on its head.
+                var angle = (street.angle - camera.bearing) % 360f
+                if (angle > 180f) angle -= 360f else if (angle <= -180f) angle += 360f
+                if (angle > 90f) angle -= 180f else if (angle <= -90f) angle += 180f
+                val style = textStyle.copy(color = palette.streetText, fontSize = street.size, shadow = halo, lineHeight = null)
+                val laid = layout(street.text, style)
+                rotate(angle, Point(x, y)) { text(street.text, x - laid.width / 2f, y - laid.height / 2f, style) }
+            }
             for (name in names) {
                 var dx = name.x - camera.x
                 if (dx > 0.5) dx -= 1.0 else if (dx < -0.5) dx += 1.0

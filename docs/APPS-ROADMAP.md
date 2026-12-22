@@ -1871,16 +1871,21 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   appears over the zoom buttons as soon as north is not up, its red half pointing north; a
   tap turns the map north and keeps it there for the rest of the journey, the crosshair gives
   it back to the way the phone goes. A route shown whole, a place and the journey's end are
-  north up. Past a quarter turn (with 12 degrees of lag each way) the tiles are drawn anew
-  with their streets' names the other way round, the pictures of before lying under them for
-  the moment that takes, so no name stands on its head. Cases in `MapsJourneyTest`
-  (`onAJourneyTheWayThePhoneGoesIsUp`, `aTurnedCameraKeepsTheBoxAndTheMapTogether`) and
-  `VectorMapTest`; the `maps-journey*` screenshots show a map that looks west and one that
-  looks south-south-west. Left: turning the map by hand with two fingers (a pinch reports no
-  angle); a street's name between a quarter turn and its lag reads from below; on the GPU
-  renderers a turned layer is a picture of the window's size, so the corners of a turned map
-  stay empty there (Android and the desktop's Skia draw them); and the look at it on the S24,
-  above all how steady a phone's direction is while walking.
+  north up. The streets' names, which are part of a tile's picture, would turn with it and
+  stand on their heads: a turned map's tiles are drawn without them (pictures of their own,
+  the ones of before lying under them for the moment that takes), and the map writes the
+  names over the tiles itself, each along its street as it now lies and the way round that
+  reads from the left (`PaintScope.rotate`; `TilePicture.streetNames`, kept for 512 tiles).
+  With north up nothing changes: the names stay in the pictures and cost nothing in a frame.
+  Cases in `MapsJourneyTest` (`onAJourneyTheWayThePhoneGoesIsUp`,
+  `aTurnedCameraKeepsTheBoxAndTheMapTogether`) and `VectorMapTest`; the `maps-journey*`
+  screenshots show a map that looks west and one that looks south-south-west. Left: turning
+  the map by hand with two fingers (a pinch reports no angle); a street's name can meet a
+  place's on a turned map, since their room was shared out with north up; on the GPU
+  renderers a turned layer is a picture of the window's size and a pass of its own, so the
+  corners of a turned map stay empty there and its streets' names are costly (Android and
+  the desktop's Skia turn the canvas); and the look at it on the S24, above all how steady a
+  phone's direction is while walking and what a frame with the names costs.
 
 ### W9 · Settings (maybe)
 

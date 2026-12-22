@@ -96,12 +96,29 @@ class TileText(val text: String, val x: Float, val y: Float, val angle: Float, v
  */
 class TilePicture(val pixels: Int, val background: Color, val shapes: List<TileShape>, val texts: List<TileText>) {
     /**
-     * The same picture with every name written the other way round, for a map turned so far
-     * that its streets' names would stand on their heads.
+     * The same picture without its names, for a turned map: there the names are written over
+     * the tiles, each along its street but never on its head ([streetNames]).
      */
-    fun namesTurned(): TilePicture =
-        TilePicture(pixels, background, shapes, texts.map { TileText(it.text, it.x, it.y, it.angle + 180f, it.size, it.color, it.halo) })
+    fun withoutNames(): TilePicture = TilePicture(pixels, background, shapes, emptyList())
+
+    /**
+     * The names of this picture of [tile] as the map writes them itself when it is turned:
+     * each at its point in [Mercator]'s square, with its angle on a map with north up and
+     * its size in points.
+     */
+    fun streetNames(tile: TileId): List<MapStreetName> {
+        val count = (1 shl tile.level).toDouble()
+        val points = Mercator.TILE.toFloat() / pixels
+        return texts.map { MapStreetName(it.text, (tile.x + it.x.toDouble() / pixels) / count, (tile.y + it.y.toDouble() / pixels) / count, it.angle, it.size * points) }
+    }
 }
+
+/**
+ * A street's name on a turned map: [text] with its middle on [x], [y] of [Mercator]'s square,
+ * written at [angle] degrees (clockwise from left to right) on a map with north up, [size]
+ * points high.
+ */
+class MapStreetName(val text: String, val x: Double, val y: Double, val angle: Float, val size: Float)
 
 /** What a name on the map names; it decides how the name is written. */
 enum class LabelKind { Country, City, Town, Village, Suburb, Water, Station, Stop, Park }

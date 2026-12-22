@@ -312,7 +312,16 @@ class MapsJourneyTest {
         assertTrue(abs(model.camera.screenX(ahead) - x) < 2f, "what lies ahead is straight above the dot")
         assertTrue(model.camera.screenY(ahead) < y - 50f, "${model.camera.screenY(ahead)} above $y")
         assertTrue(window.find { it.key == "map-north" }.isNotEmpty(), "the compass shows")
-        assertFalse(model.southward, "a street's name still reads at a quarter turn")
+        // A turned map's tiles are other pictures, where the map is drawn here: without the
+        // streets' names, which are written over them. The ones of before lie under them
+        // for a moment.
+        val source = assertNotNull(model.tiles)
+        val some = model.camera.tiles(100f, 100f, source.maxLevel).first().tile
+        assertEquals(source.picture(some, false, 256f).key == source.picture(some, false, 256f, true).key, source.palette(false) == null)
+        assertTrue(model.changing)
+        window.advance(MapsModel.SWAP_MILLIS)
+        window.settle()
+        assertFalse(model.changing, "long drawn by now")
 
         // The turned map fills the box into its corners.
         val box = window.boundsOf("map")
@@ -350,15 +359,6 @@ class MapsJourneyTest {
         assertTrue(model.following)
         assertEquals(180f, model.camera.bearing, "the crosshair gives the map back to the way the phone goes")
         assertTrue(model.turning)
-        // Looking south, the tiles are the ones with their names turned round; the ones of
-        // before lie under them for a moment.
-        assertTrue(model.southward)
-        val source = assertNotNull(model.tiles)
-        val some = model.camera.tiles(100f, 100f, source.maxLevel).first().tile
-        assertEquals(source.picture(some, false, 256f).key == source.picture(some, false, 256f, true).key, source.palette(false) == null, "a drawn map has a picture of its own for it")
-        window.advance(MapsModel.FLIP_MILLIS)
-        window.settle()
-        assertFalse(model.changing)
 
         // Through north the shorter way: from 180 over 270 to 350, not back over 90.
         phone.at(start, bearing = 350f)
@@ -366,7 +366,6 @@ class MapsJourneyTest {
         assertTrue(model.camera.bearing > 180f && model.camera.bearing < 350f, "on its way: ${model.camera.bearing}")
         turnedBy()
         assertEquals(350f, model.camera.bearing)
-        assertFalse(model.southward)
 
         // The journey's end shows the route whole, north up.
         window.click("journey-end")
