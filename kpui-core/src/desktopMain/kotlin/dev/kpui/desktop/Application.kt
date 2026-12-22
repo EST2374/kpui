@@ -86,10 +86,22 @@ class ApplicationScope internal constructor() {
         openWindows++
         return DesktopWindow(title, width, height, resizable, background, root()) {
             openWindows--
-            if (openWindows == 0) exitProcess(0)
+            if (openWindows == 0) exitSoon()
         }
     }
+
+    // Once a window takes drops, AWT's X11 thread looks at the windows around a window that is
+    // going: the window manager's frame, which is gone by then. A process that ends in that
+    // moment stops the thread while it holds the X display's lock, and waits for the lock
+    // itself in Mesa's exit handler: it hangs for good. So the end waits until the window
+    // manager has let go of the window, which nobody sees any more.
+    private fun exitSoon() {
+        Timer(EXIT_DELAY_MILLIS) { if (openWindows == 0) exitProcess(0) }.apply { isRepeats = false }.start()
+    }
 }
+
+/** How long after the last window the program ends, see `ApplicationScope.exitSoon`. */
+private const val EXIT_DELAY_MILLIS = 250
 
 /**
  * Where a [DesktopWindow] draws its frames: an AWT component that shows them and takes the
