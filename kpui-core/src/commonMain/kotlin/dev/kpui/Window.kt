@@ -222,6 +222,12 @@ internal const val WAKE_WHEN_DRAWN = 1L
 // fast screen (120 Hz) earlier, so that it is the refresh nearest that time.
 internal const val WAKE_EARLY_NANOS = 4_000_000L
 
+// A host's timer counts in whole milliseconds and may fire a moment before its time, so the
+// frame asked for a view can come just before the time the view waits for. That frame is the
+// one: taken as too early, nothing would ask for another, and the canvas would stand still
+// until a frame came for something else.
+internal const val WAKE_SLACK_NANOS = 2_000_000L
+
 fun interface Easing {
     fun transform(t: Float): Float
 
@@ -610,7 +616,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 // Painted since without asking again, replaced by a new render, or gone.
                 cache.waking = false
                 cache.wakeNanos = 0L
-            } else if (at <= frameTimeNanos) {
+            } else if (at <= frameTimeNanos + WAKE_SLACK_NANOS) {
                 cache.waking = false
                 cache.wakeNanos = 0L
                 markStale(cache)
@@ -630,9 +636,10 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         if (next == Long.MAX_VALUE) return
         // Asked for already, unless that frame has come: hosts keep the earliest request only.
-        if (next >= wakeAskedNanos && wakeAskedNanos > frameTimeNanos) return
+        if (next >= wakeAskedNanos && wakeAskedNanos > frameTimeNanos + WAKE_SLACK_NANOS) return
         wakeAskedNanos = next
-        if (!disposed) host.requestFrameAfter(max(0L, (next - nowNanos()) / 1_000_000L))
+        // Whole milliseconds, rounded up: a timer that fires early brings a frame too soon.
+        if (!disposed) host.requestFrameAfter(max(0L, (next - nowNanos() + 999_999L) / 1_000_000L))
     }
 
     /** Whether any of the box at ([x], [y]) in layout coordinates shows, inside the clip being painted in. */

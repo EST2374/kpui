@@ -3621,6 +3621,41 @@ class WindowTest {
     }
 
     @Test
+    fun aLaterFrameThatComesAMomentEarlyStillPaintsTheCanvas() {
+        var paints = 0
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(33)
+            }
+        }
+        val host = FakeHost()
+        val window = Window(host, CountingView { div { child(clouds) } })
+        // A frame at a time, and how long it took until the window asks for the next.
+        fun frame(micros: Long, took: Long = 0) {
+            window.testNanos = (micros + took) * 1_000L
+            window.draw(200f, 200f, timeNanos = micros * 1_000L)
+        }
+        frame(1_000_000)
+        assertEquals(listOf(29L), host.laterFrames)
+        // A timer counts whole milliseconds and a browser's may fire a little before its time:
+        // the frame it brings is the one that was asked for, 0.3 ms early or not. Were it
+        // taken as too early, no other would be asked for and the canvas would stand still.
+        frame(1_028_700, took = 400)
+        assertEquals(2, paints)
+        // 28.6 ms are left then, and all of them are waited for: 29, not 28.
+        assertEquals(listOf(29L, 29L), host.laterFrames)
+        // A frame well before its time shows the canvas as it was, and the one asked for still comes.
+        frame(1_045_000)
+        assertEquals(2, paints)
+        assertEquals(2, host.laterFrames.size)
+        frame(1_057_700)
+        assertEquals(3, paints)
+        window.dispose()
+    }
+
+    @Test
     fun aCanvasOutOfSightAsksForNoFrameAndMovesOnOnceItIsSeen() {
         var paints = 0
         var seen = false
