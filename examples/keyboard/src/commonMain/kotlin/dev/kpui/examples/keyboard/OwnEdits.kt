@@ -129,6 +129,6 @@ fun KeyboardModel.fieldReported(
     val expected = edits.reported(selectionStart, selectionEnd, now, composingStart)
     val own = expected ||
         composing.isNotEmpty() && composingEnd >= 0 && selectionStart == composingEnd && selectionEnd == composingEnd
-    if (!own) selectionMoved()
+    if (!own) selectionMoved(collapsed = selectionStart == selectionEnd)
     return !own
 }

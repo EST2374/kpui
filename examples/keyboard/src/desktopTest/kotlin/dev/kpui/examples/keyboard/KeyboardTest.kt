@@ -54,7 +54,14 @@ class FakeField(initial: String = "") : TextTarget {
         caret = start
     }
 
-    override fun textBefore(length: Int): String = text.substring((caret - length).coerceAtLeast(0), caret)
+    /** How often the field was asked for its text and for its capital: each is a wait for the app. */
+    var reads = 0
+    var capitalAsks = 0
+
+    override fun textBefore(length: Int): String {
+        reads++
+        return text.substring((caret - length).coerceAtLeast(0), caret)
+    }
 
     override fun moveCaret(steps: Int) { caret = (caret + steps).coerceIn(0, text.length) }
 
@@ -84,8 +91,9 @@ class FakeField(initial: String = "") : TextTarget {
     override fun caretFeedback() { caretTicks++ }
 
     override fun capitalHere(): Boolean {
-        val before = textBefore(caret).trimEnd()
-        return before.isEmpty() || (before.last() in ".!?" && textBefore(1) == " ")
+        capitalAsks++
+        val before = text.substring(0, caret).trimEnd()
+        return before.isEmpty() || (before.last() in ".!?" && caret > 0 && text[caret - 1] == ' ')
     }
 
     override fun perform(action: ActionKey) {
@@ -848,12 +856,176 @@ class KeyboardTest {
         host.renderFrame()
         type("hsus")
         host.renderFrame()
+        assertTrue(host.find { it.text.equals("haus", ignoreCase = true) }.isEmpty(), "the key's own frame does not wait for the words")
+        host.advance(30)
+        host.renderFrame()
         val best = host.boundsOf("suggestion-0")
         val typed = host.boundsOf("suggestion-1")
         assertTrue(typed.x < best.x, "the typed word on the left, the correction in the middle")
         assertTrue(best.y + best.height <= host.boundsOf("key-q").y, "above the keys")
         host.click("suggestion-1")
         assertEquals("hsus ", field.value, "the typed word kept")
+    }
+
+    @OptIn(InternalKpuiApi::class)
+    @Test
+    fun aKeyGoingDownDrawsWhatShowsOfItAndNotTheKeys() {
+        val field = FakeField()
+        startWithWords(field, KeyboardField())
+        val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
+        host.renderFrame()
+        var rendered = 0
+        host.window.onFrameStats = { rendered += it.viewsRendered }
+        val h = host.boundsOf("key-h")
+        // Among the keys, not in the strip above them, which offers the typed letter too.
+        val keysTop = host.boundsOf("key-1").y
+        fun shownAsH() = host.find { it.text == "H" && it.bounds.y > keysTop }
+        host.window.touchDown(0, h.x + h.width / 2, h.y + h.height / 2, 0)
+        host.renderFrame()
+        // The shift of the sentence's start is used up by the letter: the keys show small
+        // letters from here on, the one view of the three that has to follow.
+        assertEquals(2, rendered, "the press and the keys, whose shift went")
+        assertEquals(1, shownAsH().size, "the preview says what was typed, the key what comes next")
+        host.window.touchUp(0, h.x + h.width / 2, h.y + h.height / 2, 40)
+        host.renderFrame()
+        assertEquals(3, rendered, "the lift: the press alone")
+        assertEquals(1, shownAsH().size, "a quick tap still shows for a moment")
+        host.advance(70)
+        host.renderFrame()
+        assertTrue(shownAsH().isEmpty(), "and then it is gone")
+        // The next letters change nothing in the keys: each frame draws the press, and the
+        // words once they are worked out.
+        rendered = 0
+        val a = host.boundsOf("key-a")
+        host.window.touchDown(0, a.x + a.width / 2, a.y + a.height / 2, 200)
+        host.renderFrame()
+        assertEquals(1, rendered, "of fifty keys none is rendered or laid out again")
+        host.window.touchUp(0, a.x + a.width / 2, a.y + a.height / 2, 240)
+        host.advance(100)
+        host.renderFrame()
+        assertEquals(3, rendered, "the press gone, and the strip with the words for \"Ha\"")
+        assertEquals("Ha", field.value)
+        host.dispose()
+    }
+
+    @Test
+    fun theWordsAreWorkedOutAfterTheKeysFrameOrByTheSpaceThatNeedsThem() {
+        val field = FakeField()
+        startWithWords(field)
+        model.down(0, key("key-h"), 0f, 0)
+        model.up(0)
+        model.down(0, key("key-s"), 0f, 100)
+        assertTrue(model.suggestionsShown.isEmpty(), "nothing is searched under the finger")
+        clock.advance(29)
+        assertTrue(model.suggestionsShown.isEmpty(), "nor before the key has shown")
+        clock.advance(1)
+        assertEquals("hs", model.suggestionsShown.first { it.typed }.word, "then the strip has them")
+        model.up(0)
+        // Keys that follow closely wait together: one search for the two.
+        for ((i, c) in "us".withIndex()) {
+            model.down(0, key("key-$c"), 0f, 200L + i * 20)
+            model.up(0)
+            clock.advance(20)
+        }
+        assertEquals("hs", model.suggestionsShown.first { it.typed }.word, "not yet: the keys came 20 ms apart")
+        // A space at once, before the words were worked out, still corrects.
+        model.down(0, key("key-space"), 0f, 250)
+        model.up(0)
+        assertEquals("haus ", field.value.lowercase())
+        clock.advance(30)
+        assertTrue(model.suggestionsShown.none { it.typed }, "and the strip follows")
+    }
+
+    @Test
+    fun theFieldIsAskedOnceForARunOfKeys() {
+        val field = FakeField()
+        model.start(KeyboardField(), field)
+        type("hallo welt. wie geht es dir. gut")
+        tap("key-space")
+        clock.advance(100)
+        assertEquals("Hallo welt. Wie geht es dir. Gut ", field.value, "capitals where sentences begin")
+        assertEquals(1, field.reads, "asked once as the field came up; the rest the keyboard wrote itself")
+        assertEquals(0, field.capitalAsks, "and where a capital belongs it works out from that")
+        tap("key-backspace")
+        tap("key-backspace")
+        assertEquals("Hallo welt. Wie geht es dir. Gu", field.value)
+        assertEquals(1, field.reads, "a backspace asks for nothing either")
+
+        // The app moved the caret: what is before it is the field's to say again, once.
+        field.caret = 11
+        model.selectionMoved(collapsed = true)
+        clock.advance(100)
+        type("x y")
+        tap("key-backspace")
+        tap("key-backspace")
+        clock.advance(100)
+        assertEquals("Hallo welt.x Wie geht es dir. Gu", field.value)
+        assertEquals(2, field.reads)
+
+        // And after a pause the app may have changed its text without a word to the keyboard.
+        field.text.setLength(0)
+        field.caret = 0
+        pointerTime += 5000
+        type("so ")
+        clock.advance(100)
+        assertEquals("so ", field.value)
+        assertEquals(3, field.reads, "so the field is asked again, once")
+        assertEquals(ShiftState.Off, model.shift, "and no capital follows a word that ended no sentence")
+    }
+
+    @Test
+    fun whereACapitalBelongs() {
+        fun sentences(before: String, whole: Boolean = true) = capitalAfter(before, whole, Capitals.Sentences)
+        assertEquals(true, sentences(""), "a field's start")
+        assertEquals(true, sentences("  "))
+        assertEquals(true, sentences("Hallo.\n"), "a paragraph's start")
+        assertEquals(true, sentences("Hallo. "))
+        assertEquals(true, sentences("Wirklich? "))
+        assertEquals(true, sentences("Er sagte \"Ja.\" "), "a quote may close the sentence")
+        assertEquals(true, sentences("Ja. (\""), "and a bracket or a quote open the next")
+        assertEquals(false, sentences("Hallo."), "no space yet")
+        assertEquals(false, sentences("Hallo, "))
+        assertEquals(false, sentences("Hallo "))
+        assertEquals(false, sentences("z.B. "), "a point inside the word: an abbreviation")
+        assertEquals(true, sentences("usw. "))
+        assertEquals(false, capitalAfter("Hallo. ", true, Capitals.None))
+        assertEquals(true, capitalAfter("hallo", true, Capitals.All))
+        assertEquals(true, capitalAfter("Anna ", true, Capitals.Words))
+        assertEquals(false, capitalAfter("Anna", true, Capitals.Words))
+        // What is known may not reach far enough back to tell.
+        assertNull(sentences("   ", whole = false), "the start of the field, or spaces after a word?")
+        assertNull(sentences("B. ", whole = false), "the end of \"z.B.\", or of a sentence?")
+        assertEquals(true, sentences(" B. ", whole = false))
+    }
+
+    /** The keyboard's copy of the text before the caret against the field itself, edit by edit. */
+    @Test
+    fun whatTheKeyboardRemembersIsWhatTheFieldHolds() {
+        val random = kotlin.random.Random(7)
+        val pieces = listOf("a", "bc", " ", ". ", "\n", "\uD83D\uDC4D", "ä", "wort", "'")
+        repeat(40) {
+            val field = FakeField(List(random.nextInt(0, 60)) { pieces.random(random) }.joinToString(""))
+            val kept = RememberedField(field, Capitals.Sentences)
+            var composing = ""
+            repeat(200) {
+                when (random.nextInt(9)) {
+                    0, 1, 2 -> { composing += pieces.random(random); kept.compose(composing) }
+                    3 -> { kept.finishComposing(); composing = "" }
+                    4 -> { kept.commit(pieces.random(random)); composing = "" }
+                    5 -> if (composing.isEmpty()) kept.deleteBefore(random.nextInt(1, 4))
+                    6 -> { kept.finishComposing(); composing = ""; kept.moveCaret(random.nextInt(-5, 5)) }
+                    7 -> {
+                        // The app moves the caret and says so.
+                        field.finishComposing(); kept.finishComposing(); composing = ""
+                        field.caret = random.nextInt(0, field.text.length + 1)
+                        kept.moved(collapsed = random.nextBoolean())
+                    }
+                    else -> Unit
+                }
+                val length = random.nextInt(1, 200)
+                assertEquals(field.text.substring((field.caret - length).coerceAtLeast(0), field.caret), kept.textBefore(length))
+            }
+        }
     }
 
     /** Two slips in a short word are more likely a word the list lacks than another word. */

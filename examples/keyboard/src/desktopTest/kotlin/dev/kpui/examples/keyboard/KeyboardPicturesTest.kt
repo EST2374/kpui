@@ -16,6 +16,11 @@ class KeyboardPicturesTest {
     private val saved = Kpui.uiDispatcher
     private val out = File("build/keyboard")
 
+    init {
+        // The models wait on this clock: the words offered come a moment after their key.
+        Kpui.uiDispatcher = clock
+    }
+
     @AfterTest
     fun restore() {
         Kpui.uiDispatcher = saved
@@ -31,6 +36,8 @@ class KeyboardPicturesTest {
         val host = HeadlessWindow(390, height, scale = 2f, background = if (mode == ThemeMode.Dark) rgb(0x2A2A2A) else rgb(0xDADADA), clock = clock) {
             view(keyboardThemes(mode))
         }
+        // The words for what was typed are worked out by now.
+        host.advance(50)
         host.renderFrame()
         before(host)
         host.screenshot(File(out, "$name.png"))
@@ -53,6 +60,20 @@ class KeyboardPicturesTest {
         model.tap(model.rows.flatten().first { it.id == "key-layer-symbols" }, 0)
         picture("keys-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
         model.tap(model.rows.flatten().first { it.id == "key-layer-letters" }, 0)
+        // Two thumbs down: a letter with its preview, and the action key, which darkens too.
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            picture("pressed-${mode.name.lowercase()}", 388, mode, before = { host ->
+                val letter = host.boundsOf("key-g")
+                val action = host.boundsOf("key-action")
+                host.window.touchDown(0, letter.x + letter.width / 2, letter.y + letter.height / 2, 0)
+                host.window.touchDown(1, action.x + action.width / 2, action.y + action.height / 2, 10)
+                host.advance(50)
+                host.renderFrame()
+            }) { KeyboardView(model, it) }
+            model.cancel(0)
+            model.cancel(1)
+            model.tap(model.rows.flatten().first { it.id == "key-backspace" }, 0)
+        }
         // The space bar moves the caret: the other keys step back.
         for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
             var bar = Rect(0f, 0f, 0f, 0f)

@@ -144,9 +144,17 @@ class KeyboardModel(
     private val background: CoroutineDispatcher = Dispatchers.Default,
     private val loadEmoji: () -> EmojiList? = { null },
 ) : Entity() {
-    /** Where text goes; set by the host for each field ([start]). */
+    /**
+     * Where text goes; set by the host for each field ([start]). The keyboard remembers what it
+     * wrote before the caret there, and asks the field only where it lost track.
+     */
     var target: TextTarget? = null
         private set
+
+    private var remembered: RememberedField? = null
+
+    // When the last key came down: after a while without one, the field is asked again.
+    private var lastDownAt = 0L
 
     /** The field the keyboard types into. */
     var field: KeyboardField by state(KeyboardField())
@@ -191,13 +199,25 @@ class KeyboardModel(
     var control: Boolean by state(false)
         private set
 
+    // What changes with every key is kept apart from the rest: a view that reads only the
+    // layer and the shift (the keys themselves) is not drawn again for a finger coming down.
+    private val fingers = Apart(emptyMap<Int, Key>())
+    private val offered = Apart<Alternates?>(null)
+    private val words = Apart(emptyList<Suggestion>())
+
     /** The keys fingers hold now, by pointer, for their previews. */
-    var held: Map<Int, Key> by state(emptyMap())
-        private set
+    var held: Map<Int, Key>
+        get() = fingers.value
+        private set(value) {
+            fingers.value = value
+        }
 
     /** The alternates a long press brought up, or `null`. */
-    var alternates: Alternates? by state(null)
-        private set
+    var alternates: Alternates?
+        get() = offered.value
+        private set(value) {
+            offered.value = value
+        }
 
     /**
      * Whether the space bar's finger moves the caret now, as on a touchpad: after a slide along
@@ -219,9 +239,29 @@ class KeyboardModel(
 
     private val loading = HashSet<KeyboardLanguage>()
 
-    /** The words offered for the one being typed, the best first; shown in the middle. */
-    var suggestions: List<Suggestion> by state(emptyList())
-        private set
+    /**
+     * The words offered for the one being typed, the best first. Always those of the text as it
+     * is: worked out here where a key is still waiting for them ([suggestionsShown]).
+     */
+    val suggestions: List<Suggestion>
+        get() {
+            if (suggestDue) suggestNow()
+            return suggestionsShown
+        }
+
+    /**
+     * What the strip above the keys shows, the best in the middle: [suggestions] as they were
+     * worked out last, which is a moment after the key that changed them. Read this in a view;
+     * [suggestions] would do the work within the key's own frame.
+     */
+    var suggestionsShown: List<Suggestion>
+        get() = words.value
+        private set(value) {
+            words.value = value
+        }
+
+    private var suggestDue = false
+    private var suggestJob: Job? = null
 
     /**
      * The emoji: loaded with `loadEmoji` away from the UI thread when they are first opened, or
@@ -318,7 +358,9 @@ class KeyboardModel(
 
     /** The keyboard comes up for [field], writing to [target]. */
     fun start(field: KeyboardField, target: TextTarget) {
-        this.target = target
+        val kept = RememberedField(target, field.capitals)
+        remembered = kept
+        this.target = kept
         this.field = field
         cancelAll()
         composing = ""
@@ -328,7 +370,7 @@ class KeyboardModel(
         symbolTyped = false
         emojiQuery = null
         emojiTones = null
-        suggestions = emptyList()
+        noSuggestions()
         if (field.corrects && language !in wordLists) load(language)
         layer = when (field.kind) {
             FieldKind.Number -> Layer.Numbers
@@ -347,15 +389,19 @@ class KeyboardModel(
         composing = ""
         emojiQuery = null
         emojiTones = null
-        suggestions = emptyList()
+        noSuggestions()
         target = null
+        remembered = null
     }
 
     /**
      * The app moved the caret or changed the text by itself (a tap into the field): the word
-     * being typed is kept where it is, and the shift follows the new place.
+     * being typed is kept where it is, and the shift follows the new place. [collapsed] says
+     * that the caret is one place now and no selection.
      */
-    fun selectionMoved() {
+    fun selectionMoved(collapsed: Boolean = false) {
+        // What is before the caret now is the field's to say.
+        remembered?.moved(collapsed)
         // The space bar's own steps: the new place is looked at once, as the finger lifts.
         if (caretMode) return
         // The caret the correction's own space moved keeps it; a caret moved elsewhere does not.
@@ -376,6 +422,10 @@ class KeyboardModel(
     /** A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis]. */
     fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f) {
         val target = target ?: return
+        // Within a run of keys the keyboard knows what it wrote; after a pause the app may
+        // have changed its text without moving the caret (a message sent, a number formatted).
+        if (abs(timeMillis - lastDownAt) > IDLE_MILLIS) remembered?.forget()
+        lastDownAt = timeMillis
         val stale = presses.remove(pointer)
         stale?.job?.cancel()
         if (stale?.caret == true) caretMode = false
@@ -554,7 +604,7 @@ class KeyboardModel(
         own = Own.None
         lastSpaceAt = NEVER
         // The words offered are for another place soon: they come back as the finger lifts.
-        if (suggestions.isNotEmpty()) suggestions = emptyList()
+        noSuggestions()
         caretMode = true
     }
 
@@ -992,8 +1042,23 @@ class KeyboardModel(
     /** How many emoji the keyboard keeps as used last. */
     val recentEmojiCount: Int get() = recentEmoji.size
 
-    /** Works out [suggestions] for the word being typed. */
+    /**
+     * The words offered are to be worked out again, once the key that changed them has shown
+     * under the finger: searching the list for a long word takes as long as a frame, and after
+     * a space it begins with a question to the app. Keys that follow closely wait together.
+     */
     private fun suggest() {
+        suggestDue = true
+        suggestJob?.cancel()
+        suggestJob = launch {
+            delay(SUGGEST_AFTER_MILLIS)
+            if (suggestDue) suggestNow()
+        }
+    }
+
+    /** Works out [suggestions] for the word being typed. */
+    private fun suggestNow() {
+        suggestDue = false
         val typed = composing
         val list = wordLists[language]
         if (list == null && field.corrects) load(language)
@@ -1002,11 +1067,11 @@ class KeyboardModel(
             // field that asked not to learn, which shows no history either.
             val previous = target?.textBefore(CONTEXT_LOOKBACK)?.let(::wordBeforeSpace)
             val next = if (previous == null || !field.learns) emptyList() else nextWords.after(previous, 3).map { Suggestion(it) }
-            if (next != suggestions) suggestions = next
+            if (next != suggestionsShown) suggestionsShown = next
             return
         }
         if (!field.corrects || typed.isEmpty() || list == null) {
-            if (suggestions.isNotEmpty()) suggestions = emptyList()
+            if (suggestionsShown.isNotEmpty()) suggestionsShown = emptyList()
             return
         }
         if (neighbours !== NEIGHBOURS[language]) neighbours = NEIGHBOURS.getValue(language)
@@ -1047,7 +1112,15 @@ class KeyboardModel(
         if (offered.isEmpty()) offer(typed, isTyped = true)
         for (word in learned.completions(typed, 2)) offer(word)
         for (word in list.completions(typed, 3)) offer(word)
-        suggestions = offered
+        suggestionsShown = offered
+    }
+
+    /** Nothing is offered, and nothing is being worked out. */
+    private fun noSuggestions() {
+        suggestDue = false
+        suggestJob?.cancel()
+        suggestJob = null
+        if (suggestionsShown.isNotEmpty()) suggestionsShown = emptyList()
     }
 
     private fun load(language: KeyboardLanguage) {
@@ -1183,6 +1256,9 @@ class KeyboardModel(
         const val CONTEXT_LOOKBACK = 48
         // How far along the bar a slide begins, and how far the finger goes for one character
         // and for one line, in logical pixels: lines are further apart, as they are in a text.
+        // After the frame that shows the key, on a screen of 60 Hz too.
+        const val SUGGEST_AFTER_MILLIS = 30L
+        const val IDLE_MILLIS = 2000L
         const val SLIDE_START = 28f
         const val CARET_STEP = 14f
         const val LINE_STEP = 26f
@@ -1197,6 +1273,15 @@ class KeyboardModel(
         const val MIN_CORRECTION_FREQUENCY = 40
         val NEIGHBOURS = KeyboardLanguage.entries.associateWith { KeyNeighbours.of(it) }
     }
+}
+
+/**
+ * A value in an entity of its own: the views that read it are drawn again when it changes, and
+ * those that read only the rest of what it belongs to are not (a view depends on the entities
+ * it read, not on single properties).
+ */
+private class Apart<T>(initial: T) : Entity() {
+    var value: T by state(initial)
 }
 
 /** Whether this is an apostrophe, the keys' straight one or a typeset one. */

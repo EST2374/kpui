@@ -2062,6 +2062,42 @@ among what replaces Samsung's apps; this builds it.
   it (both directions, the lean, the edges, another key, the window); pictures `caret-light`
   and `caret-dark`. Not checked on a phone: how arrow keys up and down behave in other apps'
   fields (a web page, Compose), and whether the lower edge is reached with gesture navigation.
+- **How typing feels** (2026-12-22, sprint 4, on the above; asked for by the maintainer). What
+  stood between a finger and its key, measured on the desktop with the real German list (136
+  keys of a message typed six times through a window, the last four counted), before and after:
+  - *The app was asked on the keys' path.* A space asked the field four times (the text before
+    the caret three times, the capital once), a sign as often, a backspace twice: 553 questions
+    for 816 keys, each answered when the other app's UI thread gets to it, which is behind the
+    frame it draws for the letter just written. The keyboard now keeps what is before the
+    caret itself (`RememberedField`: it follows its own edits and asks again only after the
+    caret was moved by the app or an arrow key, or after two seconds without a key), works out
+    where a capital belongs from that by the rules of `TextUtils.getCapsMode` (which is what
+    fields answer `getCursorCapsMode` with), and the service knows from the field's reports
+    whether there is a selection for a backspace: **one** question for the 816 keys.
+  - *The list was searched under the finger.* The words for a long word took up to 10 ms
+    within the key's handler (p50 0.35 ms, p90 1.7 ms, p99 5.5 ms). They are worked out 30 ms
+    after the last key now, when its frame is out, keys that follow closely together; a
+    space that needs the correction before that works it out itself. The handler: p50 0.08 ms,
+    p90 0.14 ms, p99 0.3 to 0.5 ms. `KeyboardModel.suggestions` is always current,
+    `suggestionsShown` is what the strip shows.
+  - *Every key rendered every key.* A finger down or up rendered the whole keyboard, because a
+    view depends on the entities it read, not on single properties, and `held` was the
+    model's. What changes with a key is kept in entities of its own now, and what shows of a
+    press (the cap darker, the preview, the alternates) and the strip of words are views of
+    their own above the keys: a letter renders one or two small views and none of the fifty
+    keys. The window's share of a frame: 0.28 ms to 0.14 ms at p50, 0.57 to 0.36 at p90.
+  - *A quick tap showed nothing.* Down and up within a frame or two left no picture. A key
+    shows as pressed for 70 ms after its finger lifted, every key darkens under the finger
+    (the action key did not), and the preview says the letter as it was typed (it showed the
+    small letter for a capital, the shift being used up by then).
+  `KeyboardTest` has five tests more (the words after the key's frame, one question for a run
+  of keys, the capital's rules, the kept text against the field through 8,000 random edits,
+  what a press renders); pictures `pressed-light` and `pressed-dark`. The numbers are a
+  desktop JVM's, with a field that answers at once: a phone is slower throughout and its apps
+  answer later, so the gain there should be larger, and is **not measured** (`adb shell
+  setprop log.tag.KpuiKeyboard DEBUG` logs key to field). Not done: haptics of its own
+  strength (the system's `KEYBOARD_TAP` is used), a key's sound, and weighing a correction by
+  where in its cell the finger landed.
 - **Typing fast** (2026-12-22, sprint 4; letters went missing on the S24 at speed). Three
   things that lose or misplace letters at speed, found in the model and the keys on the desktop;
   whether they are all of it, the phone has to show. The gaps between the caps were 22% of
