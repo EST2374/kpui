@@ -166,6 +166,10 @@ whatever their content. A form lines up its labels and fields this way:</p>
 <code>opacity(…)</code> do what they say. Text styles (<code>textSize</code>,
 <code>bold()</code>, <code>textColor</code>, <code>lineHeight</code>) are inherited by the text
 inside an element, as in CSS.</p>
+<p><code>rotate(degrees)</code> paints an element and what is in it turned around its middle,
+clockwise, as CSS's <code>transform: rotate()</code> does: the layout keeps the element's room,
+and a click lands where the element is drawn. Its handlers get positions along its own axes,
+so a slider on its side is dragged up and down by the same code.</p>
 <p>A stretch of a text can look its own way: <code>span(…) { }</code> takes the calls of a
 text's look (colour, weight, slant, family, underline, a background) for a part of it. The text
 stays one paragraph, shaped once and wrapped where a line is full, so a bold word in the middle
