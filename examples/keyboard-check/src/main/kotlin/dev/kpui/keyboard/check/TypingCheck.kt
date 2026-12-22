@@ -38,6 +38,8 @@ import java.util.Random
  *   a bell curve cut off at the key's cell, its half of the gaps included (default 0: the middle)
  * - `seed`: of the scatter (default 1); `count`: how many characters of the text (default all)
  * - `wiggle`: pixels a finger moves while it is down (default 2, as no finger keeps still)
+ * - `idle`: seconds to leave the field open instead, for typing by hand (`adb shell input tap`);
+ *   the result is what the field holds then
  */
 class TypingCheck : Instrumentation() {
     private var arguments = Bundle()
@@ -97,6 +99,17 @@ class TypingCheck : Instrumentation() {
         }
         // The keyboard's own start: its animation, and its word list, loaded with the first field.
         SystemClock.sleep(1500)
+
+        val idle = argument("idle", "0").toLong()
+        if (idle > 0) {
+            // The field stays open for someone to type into by hand, and says what it holds then.
+            SystemClock.sleep(idle * 1000)
+            var held = ""
+            runOnMainSync { held = field.typed }
+            result.putString("received", held)
+            activity.finish()
+            return
+        }
 
         val keys = readKeys()
         check(keys.size >= 20) { "found only ${keys.size} keys in the keyboard's window: ${keys.joinToString { it.label }}" }
@@ -179,7 +192,7 @@ class TypingCheck : Instrumentation() {
         info.flags = info.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         automation.serviceInfo = info
         val keys = ArrayList<KeyBox>()
-        val until = SystemClock.uptimeMillis() + 5000
+        val until = SystemClock.uptimeMillis() + 15_000
         while (keys.size < 20 && SystemClock.uptimeMillis() < until) {
             keys.clear()
             val window = automation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }

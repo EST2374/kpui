@@ -1455,3 +1455,19 @@ to press, and the `VirtualClock` let a test wait out the long press.
     button in the header checks `wasDrag` first. *Would help:* `claimPress()` public, or a
     `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
     a peek height, as Material's bottom sheet and Google Maps have.
+197. **A field that has focus before its window never hears the keyboard (W10).** The typing
+    check's kpui field had `autoFocus()` in an activity with `stateAlwaysVisible`: the keyboard
+    came up (the manifest asked for it), took every key, and nothing reached the field, at any
+    speed. `KpuiView.setTextInputActive` ran with the first frame, before the window had the
+    input focus; Android answered `Ignoring showSoftInput() as view=KpuiView is not served`,
+    and the connection it then made for the window was never the one the field listens on
+    (keys from a hardware keyboard arrived, so the field itself was fine). Tapped into, the same
+    field works. *Would help:* `KpuiView` asking for the keyboard again in
+    `onWindowFocusChanged(true)` when a field already has the focus, and a test of
+    `KpuiInputConnection` being live after that order of events.
+198. **A row of touch targets with gaps has places that are nobody's (W10).** `gap()` between
+    keys belongs to no key, so a quarter of the keyboard took no touch; the keys became cells
+    with the cap drawn inside, and a handler that wants the cap's place has to take its own
+    padding off `event.bounds` again. *Would help:* a touch area larger than the box
+    (`touchOutset(3.px)`, as React Native's `hitSlop`), or `onTouch` on the row with the nearest
+    child handed in.
