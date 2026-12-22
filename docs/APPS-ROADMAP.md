@@ -2019,6 +2019,10 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
 - **Sounds, storage and font size** (2026-12-22, SE2/SE3): the ringtone, notification and alarm
   sounds chosen from the phone's lists with a preview, the storage's parts by kind, and the
   font size, all in kpui.
+- **Data, battery, network and caches** (2026-12-22, SE2/SE3): each app's mobile data and Wi-Fi
+  in the last 30 days, the apps that used the most mobile data, the apps longest on the screen
+  on the battery page, the details of the Wi-Fi network the phone is on, and Android's dialog
+  that empties the apps' caches in shared storage.
 
 ### W10 · Keyboard
 
