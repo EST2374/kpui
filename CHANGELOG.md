@@ -13,6 +13,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   3D, a spinner) no longer has the system draw the whole window again. What is painted before
   the canvas and after it is kept as two pictures on the GPU from the third such frame on, and
   only what moves is recorded and drawn. Nothing to do for an app; Android 10 and later.
+- `kpui-core`: a `scene3d` whose lamps flicker or whose things move costs less. A lamp that
+  changes has only the meshes it reaches lit again, a mesh wholly outside the view is left out
+  before its vertices are moved, and the shadow a mesh casts is kept apart from the mesh.
+  `Scene3DScope.castShadow(mesh, transform)` casts a shadow alone, so that a simpler mesh can
+  cast it, or the same one in coarser steps: the soft shadow of a small moving thing costs
+  more than the thing.
 - `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
   keeps the state of everything that was ever inside it after it shows again. A field there
   that asks for the focus when it appears (`autoFocus()`) got it only the first time.
