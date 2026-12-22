@@ -244,7 +244,7 @@ class DesktopWindow internal constructor(
         frame.contentPane.preferredSize = Dimension((width * units).roundToInt(), (height * units).roundToInt())
         frame.contentPane.layout = java.awt.BorderLayout()
         frame.contentPane.add(layer, java.awt.BorderLayout.CENTER)
-        frame.addWindowListener(object : WindowAdapter() {
+        val listener = object : WindowAdapter() {
             override fun windowClosed(event: WindowEvent) {
                 closed = true
                 timer?.stop()
@@ -253,7 +253,14 @@ class DesktopWindow internal constructor(
                 surface.dispose()
                 onClosed()
             }
-        })
+
+            // The frame has the keyboard or not, whichever of its components has AWT's focus: a
+            // dialog of the program in front of it takes it away like another program's window.
+            override fun windowGainedFocus(event: WindowEvent) = window.setWindowActive(true)
+            override fun windowLostFocus(event: WindowEvent) = window.setWindowActive(false)
+        }
+        frame.addWindowListener(listener)
+        frame.addWindowFocusListener(listener)
         frame.pack()
         frame.setLocationRelativeTo(null)
         frame.isVisible = true
