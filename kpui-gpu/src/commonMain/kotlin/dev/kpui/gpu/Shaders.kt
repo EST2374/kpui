@@ -400,10 +400,12 @@ fn depth_triangle_fragment(input: TriangleVaryings) -> @location(0) vec4<f32> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Layers: a texture as large as the target, drawn onto it with an opacity, one vec4 per layer:
-// the opacity, how many times its size it is drawn, and the point it grows around. A layer at
-// its own size takes each pixel as it is; one at another size takes what the layer has where
-// the pixel came from, between the four pixels around that place.
+// Layers: a texture as large as the target, drawn onto it with an opacity, four vec4 per layer:
+// the opacity, how many times its size it is drawn and the point it grows and turns around;
+// the cosine and the sine of the angle it is turned by, clockwise; and the clip it is drawn
+// through with its radii, which only a turned layer has. A layer at its own size that is not
+// turned takes each pixel as it is; another takes what the layer has where the pixel came
+// from, between the four pixels around that place.
 // ---------------------------------------------------------------------------------------------
 
 @vertex
@@ -420,21 +422,30 @@ fn layer_texel(at: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
 
 @fragment
 fn layer_fragment(input: Varyings) -> @location(0) vec4<f32> {
-    let layer = instances[input.instance];
+    let first = 4u * input.instance;
+    let layer = instances[first];
+    let turn = instances[first + 1u];
     let opacity = layer.x;
-    let scale = layer.y;
-    if (scale == 1.0 || scale <= 0.0) {
+    var scale = layer.y;
+    if (scale <= 0.0) {
+        scale = 1.0;
+    }
+    if (scale == 1.0 && turn.x == 1.0 && turn.y == 0.0) {
         return textureLoad(page, vec2<i32>(floor(input.position.xy)), 0) * opacity;
     }
     let origin = layer.zw;
-    let source = origin + (input.position.xy - origin) / scale - vec2<f32>(0.5);
+    // Back by the angle, then by the size: where this pixel came from.
+    let d = input.position.xy - origin;
+    let back = vec2<f32>(d.x * turn.x + d.y * turn.y, d.y * turn.x - d.x * turn.y);
+    let source = origin + back / scale - vec2<f32>(0.5);
     let base = floor(source);
     let f = source - base;
     let at = vec2<i32>(base);
     let size = vec2<i32>(textureDimensions(page));
     let top = mix(layer_texel(at, size), layer_texel(at + vec2<i32>(1, 0), size), f.x);
     let bottom = mix(layer_texel(at + vec2<i32>(0, 1), size), layer_texel(at + vec2<i32>(1, 1), size), f.x);
-    return mix(top, bottom, f.y) * opacity;
+    let clip = clip_coverage(input.position.xy, instances[first + 2u], instances[first + 3u]);
+    return mix(top, bottom, f.y) * (opacity * clip);
 }
 """
 }
