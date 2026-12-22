@@ -415,7 +415,9 @@ class Model3DTest {
 
     // A sheet from y = 0 to y = 2 with two bones: "low" at the origin and "high" one up on it.
     // The bottom vertices hang on low, the top ones on high, the middle ones on both.
-    private fun bending(): Model3D {
+    private fun bending(): Model3D = Model3D.gltf(bendingFile())
+
+    private fun bendingFile(): ByteArray {
         val file = File()
         val positions = file.floats("VEC3", 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f, 1f, 1f, 0f, 0f, 2f, 0f, 1f, 2f, 0f)
         val normals = file.floats("VEC3", 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f)
@@ -427,15 +429,13 @@ class Model3DTest {
         val times = file.floats("SCALAR", 0f, 1f)
         val half = sqrt(0.5f)
         val turns = file.floats("VEC4", 0f, 0f, 0f, 1f, 0f, 0f, half, half)
-        return Model3D.gltf(
-            file.glb(
-                """"scenes":[{"nodes":[0,2]}],"nodes":[{"name":"low","children":[1]},{"name":"high","translation":[0,1,0]},""" +
-                    // The mesh's own node is somewhere else, which a skin takes no notice of.
-                    """{"name":"sheet","mesh":0,"skin":0,"translation":[40,0,0]}],""" +
-                    """"meshes":[{"primitives":[{"attributes":{"POSITION":$positions,"NORMAL":$normals,"JOINTS_0":$joints,"WEIGHTS_0":$weights},"indices":$indices}]}],""" +
-                    """"skins":[{"joints":[0,1],"inverseBindMatrices":$bind}],""" +
-                    """"animations":[{"name":"bend","channels":[{"sampler":0,"target":{"node":1,"path":"rotation"}}],"samplers":[{"input":$times,"output":$turns}]}]""",
-            ),
+        return file.glb(
+            """"scenes":[{"nodes":[0,2]}],"nodes":[{"name":"low","children":[1]},{"name":"high","translation":[0,1,0]},""" +
+                // The mesh's own node is somewhere else, which a skin takes no notice of.
+                """{"name":"sheet","mesh":0,"skin":0,"translation":[40,0,0]}],""" +
+                """"meshes":[{"primitives":[{"attributes":{"POSITION":$positions,"NORMAL":$normals,"JOINTS_0":$joints,"WEIGHTS_0":$weights},"indices":$indices}]}],""" +
+                """"skins":[{"joints":[0,1],"inverseBindMatrices":$bind}],""" +
+                """"animations":[{"name":"bend","channels":[{"sampler":0,"target":{"node":1,"path":"rotation"}}],"samplers":[{"input":$times,"output":$turns}]}]""",
         )
     }
 
@@ -482,6 +482,44 @@ class Model3DTest {
         assertPoint(2f, 0f, 1f, pose.mesh(0, 0).position(1), "all of the first and half of the second")
         pose.animate(model.animation("smile")!!, 0.5f)
         assertPoint(1.5f, 0f, 0.5f, pose.mesh(0, 0).position(1))
+    }
+
+    @Test
+    fun aDamagedFileIsRefusedOrReadAndNothingElse() {
+        // A file comes from an artist, a download or a folder. This one, with a skin and an
+        // animation, is damaged in thousands of ways: bytes anywhere, digits and signs of its
+        // JSON, its end cut off. Whatever is not refused in words must be a model that can be
+        // posed; any other exception fails the test.
+        val whole = bendingFile()
+        val json = 20 + ((whole[12].toInt() and 0xFF) or ((whole[13].toInt() and 0xFF) shl 8))
+        val random = kotlin.random.Random(17)
+        var refused = 0
+        var read = 0
+        repeat(3000) { round ->
+            val copy = whole.copyOf()
+            when (round % 4) {
+                0 -> repeat(1 + random.nextInt(4)) { copy[random.nextInt(copy.size)] = random.nextInt(256).toByte() }
+                1 -> repeat(1 + random.nextInt(3)) {
+                    var at = random.nextInt(json)
+                    while (copy[at].toInt().toChar() !in '0'..'9') at = random.nextInt(json)
+                    copy[at] = ('0' + random.nextInt(10)).code.toByte()
+                }
+                2 -> copy[random.nextInt(json)] = "{}[],:\"-e.9"[random.nextInt(11)].code.toByte()
+                else -> {}
+            }
+            val damaged = if (round % 4 == 3) copy.copyOf(random.nextInt(copy.size)) else copy
+            try {
+                val model = Model3D.gltf(damaged)
+                val pose = model.pose()
+                for (animation in model.animations) pose.rest().animate(animation, animation.duration * 0.37f)
+                for (node in model.nodeNames.indices) pose.nodeTransform(model.nodeNames[node], Transform3D())
+                model.min
+                read++
+            } catch (e: ModelFormatException) {
+                refused++
+            }
+        }
+        assertTrue(refused > 1000 && read > 100, "$refused refused, $read read")
     }
 
     // -----------------------------------------------------------------------------------------
