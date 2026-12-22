@@ -218,7 +218,7 @@ class IdeTest {
         // Ctrl+G takes a line and a column, from 1.
         window.key("g", ctrl)
         assertTrue(ide.goToLineOpen)
-        window.key("a", ctrl)
+        // The field opens with the caret's place in it, selected: typing replaces it.
         for (c in "2:5") window.window.textInput(c.toString())
         window.key(Keys.Enter)
         assertFalse(ide.goToLineOpen)
