@@ -976,12 +976,14 @@ class Scene3DScope internal constructor() {
             if (mx * dx + mz * dz <= 0f) continue
             var turn = nx * mx + nz * mz
             if (turn > 1f) turn = 1f else if (turn < -1f) turn = -1f
-            val angle = acos(turn)
-            val steps = max(1, ceil(angle / FAN_STEP).toInt())
-            if (steps == 1) {
+            // Most corners turn by less than a step, which a comparison tells: `acos` for each was
+            // a twentieth of a whole frame of the example launcher's island.
+            if (turn >= FAN_STEP_COS) {
                 r.knownTriangle(b, b2, r.upVertex(bx + mx * bw, ground, bz + mz * bw, 0))
                 continue
             }
+            val angle = acos(turn)
+            val steps = max(1, ceil(angle / FAN_STEP).toInt())
             // Turn from n towards m in their plane, a few degrees at a time.
             var px = mx - nx * turn
             var pz = mz - nz * turn
@@ -1617,6 +1619,7 @@ class Scene3DScope internal constructor() {
 
         // The angle a fan of a shadow's rim turns by at most per triangle: 30°.
         private const val FAN_STEP = (PI / 6).toFloat()
+        private val FAN_STEP_COS = cos(FAN_STEP)
 
         // How much of its band the depths of a level fill, leaving a gap to the next.
         private const val BAND_FILL = 0.98f
