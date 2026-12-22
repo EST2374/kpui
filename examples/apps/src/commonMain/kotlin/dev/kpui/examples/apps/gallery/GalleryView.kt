@@ -267,7 +267,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             div {
                 size(side.px); flexNone(); overflowHidden(); mb(6.px)
                 drop(palette.surface, 18f)
-                val cover = album.cover
+                val cover = model.coverOf(album)
                 if (cover != null) {
                     img(model.source.thumbnail(cover)) { size(side.px); bg(palette.surfacePressed) }
                 } else {
@@ -1196,6 +1196,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                             item("Details") { model.openDetails() }
                             item("Set as wallpaper") { model.setAsWallpaper() }
+                            if (model.isChosenCover) {
+                                item("Newest as album cover") { model.chooseCover(false) }
+                            } else if (model.album != null) {
+                                item("Use as album cover") { model.chooseCover(true) }
+                            }
                             item("Open with") { model.openWith() }
                         }
                     }

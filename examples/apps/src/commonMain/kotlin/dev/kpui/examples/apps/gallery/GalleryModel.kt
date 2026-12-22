@@ -42,6 +42,9 @@ private const val COLUMNS = "columns"
 private const val PINNED = "albums.pinned"
 private const val HIDDEN = "albums.hidden"
 
+/** The covers the user chose: the photo's id, a space and the album's key, one album a line. */
+private const val COVERS = "albums.covers"
+
 /** The gallery's two pages, as the tabs at the bottom choose them. */
 enum class GalleryTab { Photos, Albums }
 
@@ -468,6 +471,30 @@ class GalleryModel(
         settings[HIDDEN] = order.hidden.joinToString("\n")
         // Nothing hidden any more: the next one hidden starts put away again.
         if (hiddenAlbums.isEmpty()) showsHidden = false
+    }
+
+    // The covers the user chose: the id of the photo by the key of its album.
+    private var covers: Map<String, Long> by state(
+        settings.lines(COVERS).mapNotNull { line ->
+            line.substringBefore(' ').toLongOrNull()?.let { line.substringAfter(' ') to it }
+        }.toMap(),
+    )
+
+    /** What [album]'s card shows: the photo the user chose, while the album has it, or the newest. */
+    fun coverOf(album: Album): MediaItem? {
+        val chosen = covers[album.key] ?: return album.cover
+        return album.items.firstOrNull { it.id == chosen } ?: album.cover
+    }
+
+    /** Whether the user chose what the viewer shows as the cover of the album open. */
+    val isChosenCover: Boolean get() = album?.let { covers[it.key] } == viewing?.id && viewing != null
+
+    /** Makes what the viewer shows the cover of the album open, or with `false` leaves that to the newest again. */
+    fun chooseCover(on: Boolean) {
+        val open = album ?: return
+        val item = viewing ?: return
+        covers = if (on) covers + (open.key to item.id) else covers - open.key
+        settings[COVERS] = covers.entries.joinToString("\n") { (key, id) -> "$id $key" }
     }
 
     private fun SettingsStore.lines(key: String): List<String> = this[key].orEmpty().split('\n').filter { it.isNotEmpty() }
