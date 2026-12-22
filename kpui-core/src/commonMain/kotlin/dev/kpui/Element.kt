@@ -79,7 +79,9 @@ abstract class Element {
      * without a style have nothing to move by).
      */
     protected fun boundsAt(origin: Point, cx: Window): Rect {
-        val s = (this as? Styled)?.style
+        // A box moves by its style as this frame resolved it, with what `animate` and `hover`
+        // say, as its children do; the other elements have no style but their own.
+        val s = if (this is Div) node.style else (this as? Styled)?.style
         return cx.transformedBounds(
             origin.x + node.x + (s?.translateX ?: 0f),
             origin.y + node.y + (s?.translateY ?: 0f),
