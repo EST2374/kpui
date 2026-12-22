@@ -2076,6 +2076,37 @@ among what replaces Samsung's apps; this builds it.
   reports, however late (apps that answer with their next frame, as kpui's do, were hit most).
   `KeyboardTest` and `OwnEditsTest` (11 new tests; a field that reports late). Not yet checked
   on a phone or an emulator, and the time from a key to the field was not measured again.
+- **Typing fast, on an emulator** (2026-12-22, sprint 4; the measurement to the entry above).
+  `examples/keyboard-check` is a small app with a plain Android field, a field of kpui's and an
+  instrumentation that injects touches as a touch screen's, each finger with its own pointer
+  id, and `examples/keyboard-android/scripts/typing_check.py` types 377 characters of common
+  German words with it at six speeds (from 150 ms a key with the fingers apart to 30 ms with
+  two overlapping), in the keys' middle and scattered over each key's cell as a thumb scatters
+  (9 dp), and compares the field. On main, release build: 11 of 377 touches (2.9 %) landed in a
+  gap and their letters were lost at every speed; with two fingers overlapping every space
+  stood behind the letter after it (63 to 67 of 68); in a field that corrects, typing at 60 ms
+  a key without any overlap changed 11 letters (`telEgon`, `sTaft`, `fintern`), the halves of
+  words the late reports had cut being corrected apart, and the halves were learned as words
+  (`dasi`, `astaturw` in the settings' list: forget them once after this). With the fix above:
+  nothing lost, swapped or changed in any of the 24 runs, nor in a message field (capitals,
+  corrections asked for), a password field or kpui's own field, so the service's use of
+  `OwnEdits` works where it runs. Three things neither the model's tests nor the first runs
+  had caught were added: a key still held does nothing to what is typed after it (a thumb
+  resting on a letter brought its alternates up and lifting wrote `aä` for `ab`; shift twice
+  within 300 ms locked the capitals with a letter between); a word begun right after Enter is
+  not ended by Enter's late report (2 of 377 characters wrong at 60 and at 30 ms a key with
+  Enter after every third word, none since), and a field more than 16 edits or two seconds
+  behind is still followed; and a key asks the field for its text once, not three times
+  (`KeptText`; the keyboard's own log has a space in the field 7 ms sooner). From the touch to
+  the field a letter took 10 ms in the median and 17 ms at the 95th percentile at 150 ms a key
+  (11 and 19 on main), a space 12 and 16 (15 and 23 on main); a key draws two frames, and the
+  keyboard's process used 15 s of processor time for 377 keys in 63 s on the emulator, most of
+  it drawing without a real GPU. What the emulator cannot say: the battery (its estimate,
+  0.0005 mAh for those 377 keys, comes from a made-up power profile), and the S24's touch
+  screen and thumbs. Seen on the way, not changed here: in landscape the keyboard with its
+  rows of digits and of code keys is as tall as the screen; the languages of a held space bar
+  are picked by where the finger is sideways even when it has left the keyboard upwards; a
+  kpui field that has the focus before its window never hears the keyboard (FEEDBACK 220).
 
 ### W11 · Log viewer and database client
 

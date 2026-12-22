@@ -59,6 +59,13 @@ private class LateField(
         report()
     }
 
+    // Enter is a key the field answers as it likes: the keyboard cannot tell where the caret is after it.
+    override fun perform(action: ActionKey) {
+        edits.lost()
+        inner.perform(action)
+        report()
+    }
+
     /** The user taps into the field at [caret]. */
     fun tapAt(caret: Int) {
         inner.caret = caret
@@ -216,5 +223,51 @@ class OwnEditsTest {
         assertEquals(11, own.expectedCaret)
         assertFalse(own.reported(4, 9, 1), "a selection is never the keyboard's")
         assertEquals(-1, own.expectedCaret)
+    }
+
+    @Test
+    fun entersLateReportDoesNotEndTheWordBegunOnTheNextLine() {
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("die" to 211, "sonne" to 120, "ohne" to 150)))
+        val field = started()
+        val enter = model.rows.flatten().first { it.kind == KeyKind.Action }
+        type("die")
+        model.down(0, enter, 0f, 0); model.up(0)
+        // Faster than the app answers: Enter's report comes when the next line's word is begun.
+        type("so")
+        field.deliver()
+        assertEquals(0, field.moves, "the caret after Enter is told, and the word typed since stands")
+        assertEquals("so", model.composing)
+        assertEquals("die\nso".length, edits.expectedCaret, "followed from where the report put it")
+        type("nne")
+        assertEquals("sonne", model.composing, "as one word (it was \"so\" and \"nne\", and a space made \"ohne\" of that)")
+        field.deliver()
+        type(" ")
+        field.deliver()
+        assertEquals("die\nsonne ", field.value)
+        assertEquals(0, field.moves)
+        // With nothing typed since, Enter's report is a caret to go on from, as before.
+        model.down(0, enter, 0f, 0); model.up(0)
+        field.deliver()
+        assertEquals(1, field.moves)
+        type("die")
+        field.deliver()
+        assertEquals(1, field.moves)
+        assertEquals("die\nsonne \ndie", field.value)
+    }
+
+    @Test
+    fun aFieldFarBehindAFastTypistIsStillFollowed() {
+        val field = started()
+        // Three seconds of typing, of which the field has reported nothing yet: more edits than
+        // were kept before (16), the oldest older than an edit was kept (2 s).
+        for (word in listOf("eins ", "zwei ", "drei ", "vier ", "acht ", "zehn ")) {
+            type(word)
+            field.now += 500
+        }
+        type("elf")
+        field.deliver()
+        assertEquals(0, field.moves, "every late report is the keyboard's own")
+        assertEquals("elf", model.composing)
+        assertEquals("eins zwei drei vier acht zehn elf", field.value)
     }
 }

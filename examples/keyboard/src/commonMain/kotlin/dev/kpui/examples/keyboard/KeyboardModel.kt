@@ -316,9 +316,15 @@ class KeyboardModel(
     private var lastShiftTap = Long.MIN_VALUE
     private var autoShift = false
 
+    // How many keys went down so far, and how many it were at the shift key's last tap: two taps
+    // lock it only with no key between them ("A", shift, "B" typed fast are two capitals).
+    private var downs = 0L
+    private var lastShiftDown = -1L
+
     /** The keyboard comes up for [field], writing to [target]. */
     fun start(field: KeyboardField, target: TextTarget) {
-        this.target = target
+        // Asked for its text once per key, see KeptText.
+        this.target = KeptText(target)
         this.field = field
         cancelAll()
         composing = ""
@@ -356,6 +362,7 @@ class KeyboardModel(
      * being typed is kept where it is, and the shift follows the new place.
      */
     fun selectionMoved() {
+        newKey()
         // The space bar's own steps: the new place is looked at once, as the finger lifts.
         if (caretMode) return
         // The caret the correction's own space moved keeps it; a caret moved elsewhere does not.
@@ -376,6 +383,8 @@ class KeyboardModel(
     /** A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis]. */
     fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f) {
         val target = target ?: return
+        downs++
+        newKey()
         val stale = presses.remove(pointer)
         stale?.job?.cancel()
         if (stale?.caret == true) caretMode = false
@@ -439,12 +448,13 @@ class KeyboardModel(
             KeyKind.Shift -> {
                 shift = when {
                     shift == ShiftState.Locked -> ShiftState.Off
-                    lastShiftTap != Long.MIN_VALUE && timeMillis - lastShiftTap <= DOUBLE_TAP_MILLIS -> ShiftState.Locked
+                    lastShiftTap != Long.MIN_VALUE && timeMillis - lastShiftTap <= DOUBLE_TAP_MILLIS && downs == lastShiftDown + 1 -> ShiftState.Locked
                     shift == ShiftState.Once && !autoShift -> ShiftState.Off
                     else -> ShiftState.Once
                 }
                 autoShift = false
                 lastShiftTap = timeMillis
+                lastShiftDown = downs
             }
             KeyKind.Layer -> {
                 press.layerBefore = layer
@@ -599,6 +609,7 @@ class KeyboardModel(
         press.job?.cancel()
         held = held - pointer
         if (target == null) return
+        newKey()
         val shown = alternates
         if (shown != null && shown.pointer == pointer) {
             alternates = null
@@ -638,6 +649,7 @@ class KeyboardModel(
      * that does not move the caret, the action of the action key.
      */
     private fun settle(pointer: Int, press: Press) {
+        hush(pointer, press)
         if (press.settled || press.typed.isNotEmpty() || alternates?.pointer == pointer) return
         when (press.key.kind) {
             KeyKind.Space -> space(press.downAt)
@@ -731,6 +743,38 @@ class KeyboardModel(
         held = held - pointer
         if (alternates?.pointer == pointer) alternates = null
         if (press.caret) caretMode = false
+    }
+
+    /**
+     * A key still held when another finger comes down does nothing later that would land among
+     * what is typed from here on. A thumb that rests on a letter brings no alternates up: lifting
+     * on one took away the letter typed since and wrote the alternate behind its own letter
+     * ("aä" for "ab"). Alternates that are up are taken now, as lifting would. A held backspace
+     * or arrow does not begin to repeat into the next letters.
+     */
+    private fun hush(pointer: Int, press: Press) {
+        if (press.settled) return
+        val shown = alternates
+        if (shown != null && shown.pointer == pointer) {
+            alternates = null
+            replaceTyped(press.typed, shown.choices[shown.chosen])
+            press.job?.cancel()
+            press.job = null
+            press.settled = true
+            return
+        }
+        when (press.key.kind) {
+            KeyKind.Char, KeyKind.Backspace, KeyKind.Edit -> {
+                press.job?.cancel()
+                press.job = null
+            }
+            else -> Unit
+        }
+    }
+
+    /** A key begins, or the field moved its caret: the field's text is asked for anew. */
+    private fun newKey() {
+        (target as? KeptText)?.forget()
     }
 
     /** A key pressed whole, as a screen reader clicks it. */
@@ -878,6 +922,7 @@ class KeyboardModel(
     /** Puts [suggestion] in place of the word being typed, with a space after it. */
     fun pick(suggestion: Suggestion) {
         val target = target ?: return
+        newKey()
         if (suggestion.typed) learn(suggestion.word, 2)
         composing = suggestion.word
         target.compose(suggestion.word)
