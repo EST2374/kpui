@@ -197,6 +197,17 @@
             <meta-data android:name="android.view.im" android:resource="@xml/keyboard_method" />
         </service>
 
+        <!-- The keyboard's settings, in the keyboard's process so that both share its model.
+             Exported for kpui Settings' row and Android's list of keyboards. -->
+        <activity
+            android:name=".KeyboardSettingsActivity"
+            android:label="kpui keyboard"
+            android:process=":keyboard"
+            android:taskAffinity="dev.kpui.examples.keyboard"
+            android:excludeFromRecents="true"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true" />
+
         <!-- Telecom binds it for every call while kpui is the default phone app (T3). -->
         <service
             android:name=".KpuiInCallService"

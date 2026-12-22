@@ -65,6 +65,21 @@ class FakeField(initial: String = "") : TextTarget {
     }
 
     override fun keyFeedback() { ticks++ }
+
+    /** Keys pressed whole, as a hardware keyboard sends them: "Tab", "Ctrl+Left", "Ctrl+s". */
+    val pressed = ArrayList<String>()
+
+    override fun press(key: EditKey, control: Boolean) {
+        pressed += (if (control) "Ctrl+" else "") + key.name
+        if (key == EditKey.Left) moveCaret(-1)
+        if (key == EditKey.Right) moveCaret(1)
+    }
+
+    override fun pressWithControl(letter: Char) { pressed += "Ctrl+$letter" }
+
+    var settingsOpened = 0
+
+    override fun openSettings() { settingsOpened++ }
 }
 
 /** W10 of APPS-ROADMAP.md: the soft keyboard, its model by itself and its keys in a window. */
@@ -84,7 +99,7 @@ class KeyboardTest {
     private val model = KeyboardModel()
     private var pointerTime = 0L
 
-    private fun key(id: String): Key = model.rows.flatten().first { it.id == id }
+    private fun key(id: String): Key = (model.rows.flatten() + codeRow).first { it.id == id }
 
     /** A finger taps [id]: down and up, a little later. */
     private fun tap(id: String, pointer: Int = 0) {
@@ -474,6 +489,122 @@ class KeyboardTest {
     }
 
     @Test
+    fun theNextWordComesFromWhatTheUserTyped() {
+        val field = FakeField()
+        val settings = SettingsStore.inMemory()
+        val keyboard = KeyboardModel(settings)
+        keyboard.wordLists = mapOf(KeyboardLanguage.German to words)
+        fun typeInto(text: String) = text.forEach { c ->
+            pointerTime += 400
+            val key = keyboard.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+            keyboard.down(0, key, 0f, pointerTime); keyboard.up(0)
+            // As Android reports a caret the keyboard moved without composing (its own composing
+            // is told apart by the composing region, which the fake has no report for).
+            if (!c.isLetter()) keyboard.selectionMoved()
+        }
+        keyboard.start(KeyboardField(capitals = Capitals.None), field)
+        typeInto("guten morgen. guten ")
+        assertEquals(listOf("morgen"), keyboard.suggestions.map { it.word }, "learned from the first time")
+        keyboard.pick(keyboard.suggestions.single())
+        assertEquals("guten morgen. guten morgen ", field.value)
+        typeInto("morgen. ")
+        assertTrue(keyboard.suggestions.isEmpty(), "nothing after a sentence's end")
+        assertTrue(settings.lines("keyboard.next").any { it.startsWith("guten\tmorgen\t") }, "kept on the device")
+
+        keyboard.start(KeyboardField(capitals = Capitals.None, learns = false), field)
+        typeInto("guten ")
+        assertTrue(keyboard.suggestions.isEmpty(), "an incognito field shows no history")
+        typeInto("abend ")
+        keyboard.start(KeyboardField(capitals = Capitals.None), field)
+        typeInto("guten ")
+        assertEquals(listOf("morgen"), keyboard.suggestions.map { it.word }, "and learns nothing")
+    }
+
+    @Test
+    fun codeGetsItsRowAndNoCorrections() {
+        val field = FakeField()
+        startWithWords(field, KeyboardField(kind = FieldKind.Code, action = ActionKey.Enter, capitals = Capitals.None))
+        val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
+        host.renderFrame()
+        assertTrue(host.find { it.key == "suggestions" }.isEmpty(), "no suggestions in code")
+        val esc = host.boundsOf("key-escape")
+        assertTrue(esc.y + esc.height <= host.boundsOf("key-1").y, "the code row above the keys")
+        type("hsus ")
+        assertEquals("hsus ", field.value, "nothing corrected, nothing composed")
+        assertEquals(-1, field.composingStart)
+        host.click("key-tab")
+        host.click("key-(")
+        assertEquals("hsus (", field.value)
+        assertEquals(listOf("Tab"), field.pressed)
+        tap("key-control")
+        assertTrue(model.control)
+        tap("key-s")
+        assertEquals("hsus (", field.value, "Ctrl+S is a shortcut, not a letter")
+        assertEquals("Ctrl+s", field.pressed.last())
+        assertTrue(!model.control, "Ctrl holds for one key")
+        model.down(0, codeRow.first { it.id == "key-left" }, 0f, 0)
+        clock.advance(400 + 60 * 3)
+        model.up(0)
+        clock.advance(1000)
+        assertEquals(1, field.caret, "held, the arrow repeats: once down, then every 60 ms after 400")
+        assertEquals(listOf("Tab", "Ctrl+s", "Left", "Left", "Left", "Left", "Left"), field.pressed)
+    }
+
+    @Test
+    fun theGlobeHeldOpensTheSettingsAndTappedSwitchesTheLanguage() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        model.down(0, key("key-language"), 0f, 0)
+        clock.advance(400)
+        model.up(0)
+        assertEquals(1, field.settingsOpened)
+        assertEquals(KeyboardLanguage.German, model.language, "held, it does not switch")
+        tap("key-language")
+        assertEquals(KeyboardLanguage.English, model.language)
+        assertEquals(1, field.settingsOpened)
+    }
+
+    @Test
+    fun theSettingsChangeTheHeightAndForgetWhatWasLearned() {
+        val field = FakeField()
+        val settings = SettingsStore.inMemory()
+        val keyboard = KeyboardModel(settings)
+        keyboard.wordLists = mapOf(KeyboardLanguage.German to words)
+        keyboard.start(KeyboardField(capitals = Capitals.None), field)
+        fun typeInto(text: String) = text.forEach { c ->
+            pointerTime += 400
+            val key = keyboard.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+            keyboard.down(0, key, 0f, pointerTime); keyboard.up(0)
+            if (!c.isLetter()) keyboard.selectionMoved()
+        }
+        typeInto("kpui rocks. kpui rocks. kpui ")
+        assertEquals(listOf("rocks"), keyboard.suggestions.map { it.word })
+        var closed = false
+        val host = HeadlessWindow(390, 800, clock = clock) { KeyboardSettingsView(keyboard) { closed = true } }
+        host.renderFrame()
+        val before = host.boundsOf("keyboard-preview").height
+        keyboard.rowHeight = 60f
+        host.renderFrame()
+        assertTrue(host.boundsOf("keyboard-preview").height > before + 30f, "the preview follows the height")
+        assertEquals("60.0", settings["keyboard.rowHeight"], "kept")
+        assertTrue(host.find { it.text == "kpui" }.isNotEmpty() && host.find { it.text == "rocks" }.isNotEmpty())
+        host.click("forget-kpui")
+        host.renderFrame()
+        assertTrue(host.find { it.text == "kpui" }.isEmpty(), "forgotten")
+        assertTrue(keyboard.learnedWords.none { it == "kpui" })
+        keyboard.selectionMoved() // the caret still after "kpui "
+        assertTrue(keyboard.suggestions.isEmpty(), "nothing offered after a forgotten word: ${keyboard.suggestions}")
+        host.click("forget-all")
+        host.renderFrame()
+        host.click("confirm-delete")
+        host.renderFrame()
+        assertTrue(keyboard.learnedWords.isEmpty() && keyboard.learnedPairs == 0)
+        assertTrue(settings.lines("keyboard.learned").isEmpty() && settings.lines("keyboard.next").isEmpty(), "gone from the phone too")
+        host.click("keyboard-settings-back")
+        assertTrue(closed)
+    }
+
+    @Test
     fun passwordsAndAddressesGetNoSuggestions() {
         val field = FakeField()
         startWithWords(field, KeyboardField(kind = FieldKind.Email, capitals = Capitals.None))
@@ -501,6 +632,33 @@ class KeyboardTest {
         assertTrue(best.y + best.height <= host.boundsOf("key-q").y, "above the keys")
         host.click("suggestion-1")
         assertEquals("hsus ", field.value, "the typed word kept")
+    }
+
+    /** Two slips in a short word are more likely a word the list lacks than another word. */
+    @Test
+    fun shortWordsAreNotCorrectedAwayAndEverydayWordsAreKnown() {
+        val file = java.io.File("../android/src/main/assets/keyboard/en.txt")
+        if (!file.exists()) return
+        val plain = WordList.parse(file.readText())
+        fun typed(list: WordList, text: String): String {
+            val keyboard = KeyboardModel(settings = SettingsStore.inMemory(mapOf("keyboard.language" to "English")))
+            keyboard.wordLists = mapOf(KeyboardLanguage.English to list)
+            val field = FakeField()
+            keyboard.start(KeyboardField(capitals = Capitals.None), field)
+            for (c in text) {
+                val key = keyboard.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+                keyboard.down(0, key, 0f, 0); keyboard.up(0)
+            }
+            return field.value
+        }
+        assertEquals("WiFi ", typed(plain, "wifu "), "not 'with', two slips in four letters, but the one slip away")
+        assertEquals("wqxu ", typed(plain, "wqxu "), "nothing near enough")
+        assertEquals("the ", typed(plain, "thw "), "one slip still is")
+        val everyday = plain.plus(EverydayWords.of(KeyboardLanguage.English))
+        assertEquals("WiFi ", typed(everyday, "wifu "), "the list's own spelling stays")
+        assertEquals("emoji ", typed(everyday, "emojo "))
+        assertEquals("app ", typed(everyday, "app "), "known, so left as it is")
+        assertTrue(everyday.size > plain.size)
     }
 
     /** The real lists, when `keyboard_words.py` made them: big enough, fast enough, and right. */

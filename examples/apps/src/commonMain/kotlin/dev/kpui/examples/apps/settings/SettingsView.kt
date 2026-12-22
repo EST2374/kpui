@@ -70,6 +70,7 @@ private fun iconOf(setting: PhoneSetting): String = when (setting) {
     PhoneSetting.Battery -> SettingsIcons.Battery
     PhoneSetting.Storage -> SettingsIcons.Storage
     PhoneSetting.Language -> SettingsIcons.Globe
+    PhoneSetting.Keyboard -> AppIcons.Keypad
     PhoneSetting.DateAndTime -> AppIcons.Clock
     PhoneSetting.About -> SettingsIcons.Info
     PhoneSetting.DefaultApps -> SettingsIcons.Tiles

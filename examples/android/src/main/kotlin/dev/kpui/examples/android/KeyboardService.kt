@@ -1,5 +1,7 @@
 package dev.kpui.examples.android
 
+import android.content.Context
+import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.text.InputType
@@ -8,10 +10,13 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View as AndroidView
 import android.view.inputmethod.EditorInfo
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
+import dev.kpui.android.AndroidSettingsHost
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.keyboard.ActionKey
 import dev.kpui.examples.apps.keyboard.Capitals
+import dev.kpui.examples.apps.keyboard.EditKey
 import dev.kpui.examples.apps.keyboard.FieldKind
 import dev.kpui.examples.apps.keyboard.KeyboardField
 import dev.kpui.examples.apps.keyboard.KeyboardLanguage
@@ -30,16 +35,7 @@ import dev.kpui.examples.apps.keyboard.TextTarget
  * to the field, without the key.
  */
 class KeyboardService : InputMethodService() {
-    private val model by lazy {
-        KeyboardModel(Kpui.settings("keyboard"), loadWords = { language ->
-            // Made by scripts/keyboard_words.py from AOSP LatinIME's lists (Apache 2.0).
-            val name = if (language == KeyboardLanguage.German) "de" else "en"
-            val started = SystemClock.uptimeMillis()
-            val list = assets.open("keyboard/$name.txt").use { WordList.parse(it.readBytes().decodeToString()) }
-            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$name words loaded in ${SystemClock.uptimeMillis() - started} ms")
-            list
-        })
-    }
+    private val model by lazy { keyboardModel(this) }
     private var view: KpuiView? = null
 
     override fun onCreateInputView(): AndroidView {
@@ -78,10 +74,7 @@ class KeyboardService : InputMethodService() {
         if (!own) model.selectionMoved()
     }
 
-    override fun onDestroy() {
-        model.release()
-        super.onDestroy()
-    }
+    // The model stays for the process (the settings share it), so it is not released here.
 
     /** The field as the keyboard sees it, from what the app says of it. */
     private fun fieldOf(info: EditorInfo): KeyboardField {
@@ -90,6 +83,10 @@ class KeyboardService : InputMethodService() {
         val kind = when (type and InputType.TYPE_MASK_CLASS) {
             InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_DATETIME -> FieldKind.Number
             InputType.TYPE_CLASS_PHONE -> FieldKind.Phone
+            // Code, as kpui's editor describes it (TextKind.Code): several lines of web text that
+            // asks for no corrections. Other apps' code fields look like any text.
+            InputType.TYPE_CLASS_TEXT if variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT &&
+                type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 && type and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT == 0 -> FieldKind.Code
             InputType.TYPE_CLASS_TEXT -> when (variation) {
                 InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> FieldKind.Email
                 InputType.TYPE_TEXT_VARIATION_URI -> FieldKind.Url
@@ -169,6 +166,37 @@ class KeyboardService : InputMethodService() {
             }
         }
 
+        override fun press(key: EditKey, control: Boolean) {
+            val code = when (key) {
+                EditKey.Tab -> KeyEvent.KEYCODE_TAB
+                EditKey.Escape -> KeyEvent.KEYCODE_ESCAPE
+                EditKey.Left -> KeyEvent.KEYCODE_DPAD_LEFT
+                EditKey.Up -> KeyEvent.KEYCODE_DPAD_UP
+                EditKey.Down -> KeyEvent.KEYCODE_DPAD_DOWN
+                EditKey.Right -> KeyEvent.KEYCODE_DPAD_RIGHT
+            }
+            sendKey(code, if (control) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0)
+            measured()
+        }
+
+        override fun pressWithControl(letter: Char) {
+            if (letter !in 'a'..'z') return
+            sendKey(KeyEvent.KEYCODE_A + (letter - 'a'), KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
+        }
+
+        /** A key down and up with [meta] held, as a hardware keyboard sends it. */
+        private fun sendKey(code: Int, meta: Int) {
+            val connection = currentInputConnection ?: return
+            val now = SystemClock.uptimeMillis()
+            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
+            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+        }
+
+        override fun openSettings() {
+            requestHideSelf(0)
+            startActivity(Intent(this@KeyboardService, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+
         override fun keyFeedback() {
             touchedAt = SystemClock.uptimeMillis()
             view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -182,10 +210,32 @@ class KeyboardService : InputMethodService() {
         }
     }
 
-    private companion object {
-        const val TAG = "KpuiKeyboard"
+    companion object {
+        private const val TAG = "KpuiKeyboard"
+        private var shared: KeyboardModel? = null
+
+        /**
+         * The keyboard's model, one for its process: the keys and the settings
+         * ([KeyboardSettingsActivity], in the same process) see the same height and learned
+         * words, which a second model would overwrite.
+         */
+        @OptIn(ExperimentalKpuiApi::class)
+        fun keyboardModel(context: Context): KeyboardModel = shared ?: run {
+            val assets = context.applicationContext.assets
+            // kpui finds the preferences through a provider that runs in the main process only;
+            // here, in ":keyboard", it would keep the words in memory and lose them (FEEDBACK 171).
+            Kpui.settingsHost = AndroidSettingsHost(context)
+            KeyboardModel(Kpui.settings("keyboard"), loadWords = { language ->
+                // Made by scripts/keyboard_words.py from AOSP LatinIME's lists (Apache 2.0).
+                val name = if (language == KeyboardLanguage.German) "de" else "en"
+                val started = SystemClock.uptimeMillis()
+                val list = assets.open("keyboard/$name.txt").use { WordList.parse(it.readBytes().decodeToString()) }
+                if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$name words loaded in ${SystemClock.uptimeMillis() - started} ms")
+                list
+            }).also { shared = it }
+        }
 
         // EditorInfo's constant from API 26 on; the flag is only read, so older systems never set it.
-        const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000
+        private const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000
     }
 }
