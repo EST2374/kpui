@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
 import android.view.HapticFeedbackConstants
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View as AndroidView
 import android.view.inputmethod.EditorInfo
@@ -232,12 +233,18 @@ class KeyboardService : InputMethodService() {
             sendKey(KeyEvent.KEYCODE_A + (letter - 'a'), KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
         }
 
-        /** A key down and up with [meta] held, as a hardware keyboard sends it. */
+        /**
+         * A key down and up with [meta] held, as a hardware keyboard sends it, but said to come
+         * from a soft one, as [sendDownUpKeyEvents] does: an arrow from a hardware keyboard ends
+         * the app's touch mode, and some apps move their focus with that arrow instead of the caret.
+         */
         private fun sendKey(code: Int, meta: Int) {
             val connection = currentInputConnection ?: return
             val now = SystemClock.uptimeMillis()
-            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
-            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+            val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+            for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                connection.sendKeyEvent(KeyEvent(now, now, action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags))
+            }
         }
 
         override fun openSettings() {
