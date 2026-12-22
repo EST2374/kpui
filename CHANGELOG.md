@@ -6,14 +6,54 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
-- `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
-  bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
-  screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
-  messages and settings apps use it instead of their copies.
-- `kpui-web`: screen readers in the browser (roadmap M8). `BrowserWindow` lays the window's
-  semantics over the canvas as ARIA elements, so NVDA, VoiceOver and TalkBack read and operate
-  a page as they do HTML. It is off until a screen reader presses the page's hidden "Turn on
-  screen reader support" button, or the page sets `BrowserWindow.screenReader`.
+- `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
+  single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
+  into place and an evenly rounded box as one, without a path object of Android's each; and
+  a blurred circle or a blur thinner than four pixels on the screen (a drop, a streak of
+  light) is drawn from a kept picture too, where so far only the wide ones were.
+- `kpui-core`: the semantics of a window are no longer built again for a frame in which nothing
+  but a canvas that moves by itself (`PaintScope.nextFrame`) was painted: with a screen reader
+  or another accessibility service on, drifting clouds had the whole tree built and compared
+  for each of their frames. `Window.semantics()` returns the same tree for such frames.
+- `kpui-core` on Android: `AndroidSceneRenderer.scale`, the device pixels a logical one is, which
+  a host sets before it renders. A shadow whose blur is wide for its shape (a pill's, the soft
+  shapes of `PaintScope.soft`) is drawn from a small kept picture of the blurred shape instead
+  of being rendered off screen and blurred in every frame it moves in.
+- `kpui-core`: `PaintScope.nextFrame(afterMillis)`, for a canvas that moves more slowly than the
+  screen refreshes (`nextFrame(1000L / 24)`): between its frames it is shown from its kept
+  picture. `PaintScope.inSight` says whether any of the canvas shows; out of sight `nextFrame`
+  asks for no frame any more, so a spinner or a scene scrolled away no longer keeps the window
+  drawing, and it moves on when the next frame finds it in sight.
+- `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
+  keeps the state of everything that was ever inside it after it shows again. A field there
+  that asks for the focus when it appears (`autoFocus()`) got it only the first time.
+- `kpui-web`: `BrowserWindow.backButton`. With it the browser's back button, and a phone's
+  back gesture, is the window's back action while there is somewhere to go back to (an open
+  dialog, a page with `onBack`), instead of leaving the page. `BrowserStorage.install(app)`
+  keeps `Kpui.settings` in the browser's `localStorage` (`LocalStorageSettingsHost`), so a
+  page's settings are there again on the next visit.
+- `kpui-core`: `Div.liveRegion(mode)` with `LiveRegion.Polite` and `Assertive`: a screen reader
+  says what the element shows when it changes, without the user going there.
+  `SemanticsNode.liveRegion`, `SemanticsTree.spokenText` and `SemanticsUpdate.live`; Android
+  marks the node as a live region, the browser says it through an ARIA live region, the native
+  Linux desktop through AccessKit. `kpui-components`: a snackbar's message is a live region.
+- `kpui-core`: a one-line `textInput` without the focus shows the start of its text, as
+  Android's and a browser's fields do, instead of the end where its caret waits; a tap puts the
+  caret where it lands, and the focus from the keyboard brings the caret into view as before.
+- `kpui-core`: `Div.keepScreenOn()` keeps the screen on while the element is shown, through
+  `WindowHost.setKeepScreenOn` (Android's `View.keepScreenOn`, a screen wake lock in the
+  browser) and `Window.keepsScreenOn`; `HeadlessWindow.screenKeptOn` for tests. The maps
+  example's journey uses it instead of a callback of its own.
+- `kpui-core`: a desktop window that is closed while the program goes on with others no longer
+  throws `IllegalStateException: SkiaLayer is disposed`. A picture that finished loading or an
+  animation's next step asked the layer for a frame between the frame's disposal and the event
+  that tells of it; `SkiaDesktopSurface.requestFrame` and a closed `DesktopWindow` now ignore
+  such requests.
+- `kpui-gpu`: a text's soft shadow (`textShadow` with a blur) is drawn from blurred glyphs in
+  the atlas, `GlyphAtlas.shadowTile(font, glyph, size, blur)`, one instance per glyph, and
+  looks as Skia's and Android's does. Before, the WebGPU and WebGL renderers laid 17 faint
+  copies of the sharp glyphs around the shadow's place, which showed as copies of the text
+  under small text with a wide blur.
 - `kpui-core`: `scrollPadding(top, right, bottom, left)` on `Styled` (`Style.scrollPadding`), as
   CSS's `scroll-padding`: a scroll container keeps what it brings into view, such as the caret
   of a field being written in, that far from its edges, clear of a floating button over it.
@@ -22,6 +62,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   speed) or scrolls a container around it; with the plain `onScrollWheel` the element counts as
   scrollable and takes the swipe as scroll events. The Maps example uses it, so one finger
   moves the map and only two zoom it.
+- `kpui-core`: `rotate(degrees)` on `Styled` (`Style.rotation`) paints an element and what is
+  in it turned around its middle, clockwise, without changing layout, as CSS's
+  `transform: rotate()`. Input follows the picture: a pointer finds a turned element where it
+  is drawn, and its handlers get positions, wheel deltas and drag speeds along the element's
+  own axes. In a canvas, `PaintScope.rotate(degrees, around) { }` turns part of a drawing.
+  Under it `Scene.pushLayer(opacity, scale, originX, originY, rotation)`,
+  `SceneVisitor.pushLayer` with a rotation and `DrawOp.PushLayer.rotation`; the Skia and
+  Android renderers turn the canvas, the GPU renderers (WebGPU on the JVM, Kotlin/Native and
+  in the browser, WebGL 2, the CPU reference) turn the layer's picture, which holds only what
+  was inside the window before the turn. `MouseEvent.position`, `ScrollEvent.position`,
+  `deltaX`, `deltaY`, `PinchEvent.position`, `panX`, `panY` and `TouchEvent.position` are now
+  `var`s that only the window sets. `kpui-gpu`: a layer's instance grows from 4 to 16 floats
+  (`GpuFrame.LAYER_FLOATS`, `layerInstance`, `layerRotation`), and WebGL 2 now draws layers at
+  another size, which it left out.
 - `kpui-core`: `Mesh.roundedBox(width, height, depth, radius, color, segments)`, a box with
   rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
 - The weather's scene is smoother and clearer, rounded models in pastel colours, and when it
@@ -31,6 +85,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   in the wind, drops on the glass that merge, and a choice of the weather the scene shows.
 - The weather's scene in more detail and colour: a furnished room, a garden in flower, the
   person dressed, the train, the town and the park filled in (roadmap W5).
+- `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
+  bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
+  screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
+  messages and settings apps use it instead of their copies.
+- `kpui-web`: screen readers in the browser (roadmap M8). `BrowserWindow` lays the window's
+  semantics over the canvas as ARIA elements, so NVDA, VoiceOver and TalkBack read and operate
+  a page as they do HTML. It is off until a screen reader presses the page's hidden "Turn on
+  screen reader support" button, or the page sets `BrowserWindow.screenReader`.
 - `kpui-core`: on Android, `KpuiView.isOverlay` for a view in a window over other apps (a
   service's `WindowManager` window): it no longer writes its own edges into the safe area that
   the app's activities read.
@@ -38,6 +100,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the view reads its insets again because its window is back in front.
 - `kpui-core`: a `translate` inside `animate { }`, `hover { }` and the other state styles moves
   the box itself (background, clip, hitbox) and not only what is in it.
+- `kpui-core`: `scene3d` keeps what each call of `mesh`, `ground` and `softShadow` worked out
+  and copies it in the next frame while the call, its mesh, the camera and the light are the
+  same, so only what moves is lit again (roadmap K16); a canvas that is the root of its view
+  now keeps its scene between frames as well. Make meshes once, outside the block.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
@@ -51,6 +117,21 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Android: long press, double tap, two-finger pinch and touch text selection work in the
   browser too, and a fling decays as on the phone. Before, the page knew only taps and
   one-finger scrolling.
+- `kpui-core`: a `TextInput` keeps its own keys and focus handling when a view calls
+  `onKeyDown` or `onFocusChange` on it (roadmap K18). Before, the view's handler replaced the
+  field's: with an `onKeyDown` for one key, Backspace, the arrows and the clipboard did nothing
+  in the field. The caller's handler gets a key first, and what it passes on with `propagate()`
+  is the field's; its focus handler runs after the field's own. `Div.onKeyDown` and
+  `Div.onFocusChange` are `open` for it.
+- `kpui-core`: `TextInput.selectAllOnFocus()` (roadmap K18): the field's text is selected
+  whenever it takes focus by a key or from code, so that typing replaces it, as a rename field
+  or "go to line" wants; a press that brings the focus puts the caret where it pressed.
+- `kpui-core`: `FocusHandle`, focus from code (roadmap K18). A view keeps one and gives it to
+  an element with `Div.trackFocus(handle)`; `focus()` moves focus there, at once or, for an
+  element that only shows with the next frame, when it is painted; `blur()`, `isFocused` and
+  `containsFocus` do and tell the rest. Focus stays with a handle's element when it comes back
+  under another id. A popover that opens on an `autoFocus()` element gives focus back to where
+  it was when it closes; before, it was lost (a `select` left its field without focus).
 - `kpui-core`: soft keyboards drawn with kpui (roadmap K15). `Div.onTouch` takes each finger
   that comes down on an element by itself (`TouchEvent`, `TouchPhase`), several at once and
   without gestures; `Div.inputMethodArea()` and `Window.inputMethodArea()` name the part of a

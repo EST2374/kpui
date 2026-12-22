@@ -274,4 +274,5 @@ additional conditions.
 
 The example keyboard's word lists (`examples/keyboard-android/src/main/assets/keyboard/`) are
 made from the Android Open Source Project's LatinIME dictionaries, also under the Apache License
-2.0; their `NOTICE.txt` says where they come from and how they were changed.
+2.0, and its list of emoji from emojibase-data (MIT License) with the names of Unicode CLDR
+(Unicode License v3); their `NOTICE.txt` says where they come from and how they were changed.
