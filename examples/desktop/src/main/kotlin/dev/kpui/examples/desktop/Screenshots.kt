@@ -1470,6 +1470,7 @@ private fun appShots(shot: Shot) {
 
             override fun open(link: String) = true
 
+            override val drawTiles: (dev.kpui.examples.apps.maps.TilePicture) -> dev.kpui.Image? = ::drawTile
             override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
         }
         val user = object : dev.kpui.examples.apps.PlatformAsker {
@@ -1567,6 +1568,12 @@ private fun appShots(shot: Shot) {
             window.advance(0)
             window.renderFrame()
         }
+        // The map turns to the way the phone goes.
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.TURN_MILLIS + 32)
+        window.renderFrame()
+        // And its tiles come without their streets' names, which are written over them.
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.SWAP_MILLIS)
+        window.renderFrame()
     }
     maps(
         "maps-journey", ThemeMode.Light, width = 384, height = 832, safe = s24,

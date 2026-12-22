@@ -164,9 +164,10 @@ class Mesh {
     var triangleCount = 0
         private set
 
-    // Changes whenever the shape does, so that what is worked out from it (its edges) is kept
-    // until then.
-    private var edition = 0
+    // Changes whenever the shape or the colours do, so that what is worked out from it (its
+    // edges, what a scene kept of it) is kept until then.
+    internal var edition = 0
+        private set
     private var edgesEdition = -1
     private var edgeList = IntArray(0)
     private var edgeTotal = 0
@@ -264,7 +265,10 @@ class Mesh {
     }
 
     /** Gives every vertex [color]; returns the mesh. */
-    fun recolor(color: Color): Mesh = apply { colors.fill(color.argb, 0, vertexCount) }
+    fun recolor(color: Color): Mesh = apply {
+        colors.fill(color.argb, 0, vertexCount)
+        edition++
+    }
 
     /** Removes all vertices and triangles and keeps the memory. */
     fun clear(): Mesh = apply {
