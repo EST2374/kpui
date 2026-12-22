@@ -829,13 +829,13 @@ class LauncherView(
         onHover { inside -> hoverCell(slot, occupied, inside) }
         when (content) {
             is HomeCell.App if slot is DropSlot.Page -> shifting(shownAt, content.app.id, slot.page, shownCell(slot.index, split), shownColumns) {
-                appIcon(content.app, source, label = true, onto = onto)
+                appIcon(content.app, source, label = model.settings.homeLabels, onto = onto)
             }
             // The dock is one row (a column on a phone on its side): its apps glide along it.
             is HomeCell.App if slot is DropSlot.Dock -> shifting(dockShownAt, content.app.id, 0, slot.index, DOCK_LINE, vertical = landscape) {
                 appIcon(content.app, source, label = false, onto = onto)
             }
-            is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home, onto = onto)
+            is HomeCell.App -> appIcon(content.app, source, label = source == DragSource.Home && model.settings.homeLabels, onto = onto)
             is HomeCell.Folder if slot is DropSlot.Page -> shifting(shownAt, content.folder.id, slot.page, shownCell(slot.index, split), shownColumns) {
                 folderIcon(content, source, onto)
             }
@@ -1567,8 +1567,22 @@ class LauncherView(
                 model.changeSettings { it.copy(drawerOrder = DrawerOrder.Custom) }
             }
         }
+        settingRow("App names") {
+            choice("labels-on", "Shown", settings.homeLabels) { model.changeSettings { it.copy(homeLabels = true) } }
+            choice("labels-off", "Hidden", !settings.homeLabels) { model.changeSettings { it.copy(homeLabels = false) } }
+        }
+        settingRow("Icon size") {
+            for (size in IconSize.entries) {
+                choice("icon-size-${size.name.lowercase()}", size.name, settings.iconSize == size) { model.changeSettings { it.copy(iconSize = size) } }
+            }
+        }
         settingRow("Notification badges") {
-            choice("badges-on", "On", settings.badges) { model.changeSettings { it.copy(badges = true) } }
+            choice("badges-on", "Count", settings.badges && settings.badgeStyle == BadgeStyle.Count) {
+                model.changeSettings { it.copy(badges = true, badgeStyle = BadgeStyle.Count) }
+            }
+            choice("badges-dot", "Dot", settings.badges && settings.badgeStyle == BadgeStyle.Dot) {
+                model.changeSettings { it.copy(badges = true, badgeStyle = BadgeStyle.Dot) }
+            }
             choice("badges-off", "Off", !settings.badges) { model.changeSettings { it.copy(badges = false) } }
         }
         if (settings.badges && !model.notificationAccess) {
@@ -1840,7 +1854,7 @@ class LauncherView(
             folderGlyph(cell.apps, side)
             if (count > 0) countBadge(count)
         }
-        text(name) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
+        if (model.settings.homeLabels) text(name) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
         if (model.editing) {
             removeBadge("remove") { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
         }
@@ -1912,6 +1926,12 @@ class LauncherView(
     /** How many notifications an app has, at its icon's corner, as Android's launchers show it. */
     private fun ParentElement.countBadge(count: Int) = div {
         id("badge")
+        if (model.settings.badgeStyle == BadgeStyle.Dot) {
+            // Only that there is something, as Pixel's launcher shows it; the label still says how much.
+            absolute(); top((-2).px); right((-2).px); size(12.px); roundedFull()
+            bg(BadgeColor); border(1.5.px, Color.Black.withAlpha(0.25f))
+            return@div
+        }
         absolute(); top((-5).px); right((-7).px); minW(20.px); h(20.px); px(5.px); roundedFull()
         row(); itemsCenter(); justifyCenter()
         bg(BadgeColor); border(1.5.px, Color.Black.withAlpha(0.25f))
@@ -1941,10 +1961,10 @@ class LauncherView(
         }
     }
 
-    private fun iconSide(label: Boolean): Px = when {
+    private fun iconSide(label: Boolean): Px {
         // A phone on its side is wide, not large: its cells are a little narrower than upright.
-        compact || landscape || !label -> 56.px
-        else -> 60.px
+        val base = if (compact || landscape || !label) 56f else 60f
+        return Px(kotlin.math.round(base * model.settings.iconSize.scale))
     }
 
     /** Marks a press on this element as one on a control: holding it starts no edit mode. */

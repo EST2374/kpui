@@ -270,6 +270,11 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
     and a lathe against the CPU reference in `kpui-gpu`; a 3D page in the gallery.
+    *Since:* what a call of `mesh`, `ground` or `softShadow` works out is kept for the next
+    frame and copied while the call, the mesh, the camera and the light stay the same, so only
+    what moves costs its light again; the weather's scene costs half as much while the person
+    moves. Leaving the sort out with a depth buffer was measured first: a tenth of the 3D
+    work, on the GPU only, so it stays as it is.
   - *Then W5.* The scene rebuilt from low-poly models (the house, its furniture, a person
     with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
     the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather
@@ -1808,6 +1813,9 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   permissions kpui holds (asked for or given back there) and all apps with a page each
   (open, uninstall, Android's page). The system's dark mode stays a jump: Android applies it
   only for a shell (SE5).
+- **Usage access** (2026-12-21, SE3): once granted on Android's page, all apps can be ordered by
+  size or screen time, each app's page shows its app, data and cache and its screen time, and
+  the storage page its biggest apps.
 
 ### W10 · Keyboard
 
@@ -1870,6 +1878,84 @@ among what replaces Samsung's apps; this builds it.
   symbols, the action key, the previews; 0 to 2 ms from a key's press to the field. Not yet:
   suggestions and autocorrection (the word lists, the strip above the keys), the editor's row
   for code, the height setting's screen, emoji, and the S24 (after the sprint's merge).
+- **Suggestions and corrections** (2026-12-21, on the first version). `Suggestions.kt`:
+  `WordList` (the 50,000 most frequent words of AOSP LatinIME's German and English lists,
+  Apache 2.0, made into `examples/android/src/main/assets/keyboard/` by
+  `scripts/keyboard_words.py` without the words LatinIME marks offensive; completions by
+  prefix, corrections by first letter and length), `KeyNeighbours` (a weighted edit distance:
+  a neighbouring key 0.45, an umlaut without its dots 0.2, two letters swapped 0.6, a letter
+  more or less 0.8) and `LearnedWords` (words the list lacks, offered once typed twice, kept
+  in the keyboard's settings on the phone, never from a password field or one that sets
+  `IME_FLAG_NO_PERSONALIZED_LEARNING`). A strip above the keys offers three words, the best
+  in the middle; a space puts a correction in place of a mistyped word, and a backspace right
+  after takes it back and learns the typed word. Only in text fields that allow suggestions:
+  not in addresses, passwords, names or filters. The list loads away from the UI thread the
+  first time a field is typed in (480 ms on the emulator), and the keyboard's process then
+  holds 49 MB instead of 44. `KeyboardTest` has eight tests more, one of them on the real
+  German list (`mussen` → `müssen`, `nivht` → `nicht`). Checked on the emulator in kpui's
+  and Android's settings: `hsus` becomes `Haus`, as with Gboard. Not yet: the next word
+  after a space, a screen to forget learned words, the editor's words.
+- **From the first test on the S24** (2026-12-21): the space bar's slide was too eager; it
+  now starts after 28 px along the bar (not 16), moves the caret every 14 px, and not when the
+  thumb goes up more than along. A word of three letters is corrected for one slip only (on
+  the emulator `hsu` became `neu`). Done not closing the keyboard was kpui's field, fixed
+  apart in `fix/android-done-hides-keyboard`.
+- **The space bar's languages and what was checked** (2026-12-21, sprint 3). A slide along
+  the bar moves the caret, so no swipe on it can switch the language too: held still for
+  350 ms the bar offers the languages in a row above it, the one in use chosen, and the finger
+  slides to another and lifts (as Gboard's long press on the bar). The globe key still
+  switches with a tap. A slide now also ends the word's suggestions, and where a finger lifts
+  counts as its last move. The action key sends `performEditorAction` with the field's own
+  action, so Done closes the keyboard in other apps' fields as their `TextView` does it, and in
+  kpui's since `fix/android-done-hides-keyboard`. The word lists add 560 KB to the APK (1.3 MB
+  unpacked); the README and `assets/keyboard/NOTICE.txt` name LatinIME and its licence.
+  `KeyboardTest` has 24 tests. **Open** (met since, see below): the rule "no `INTERNET` in its manifest" is not met:
+  the keyboard is a service of the one test APK, which asks for `INTERNET` for the apps that
+  go online (the weather among them), and a permission belongs to the whole package, not to
+  the `:keyboard` process. The keyboard's process opens no connection itself; the rule holds once
+  it is a package of its own (with R4 of UPDATES-ROADMAP.md, or before it as a small APK of its
+  own if the maintainer wants that sooner).
+- **Next words, the editor's row and the settings** (2026-12-21, sprint 3). After a space the
+  strip offers the words the user typed after the word before (`NextWords`, up to 1,000 pairs
+  in the keyboard's settings, learned only where words are learned; LatinIME's word lists have
+  no pairs, so none come with the keyboard). A short word is corrected only close by (three
+  letters for one cheap slip, four for one slip, longer words as before), the first
+  candidate within that reach wins rather than the most frequent, and an abbreviation in
+  capitals is never a correction; `EverydayWords` adds what the top 50,000 lack (`WiFi`,
+  `WhatsApp`, `Emoji`, `WLAN`, `Akku`, `login` ...), so `wifu` becomes `WiFi`, not `with`. In
+  kpui's editor (`TextKind.Code`, which the service reads as multi-line web text without
+  auto-correct) the strip makes room for Esc, Tab, Ctrl, the four arrows (repeating when held)
+  and `(){}[]`, sent as key events (Ctrl with a letter as `META_CTRL_ON`), and nothing is
+  corrected. The globe held, the input method's settings link and kpui Settings > Keyboard
+  open `KeyboardSettingsView`: the keys' height (40 to 64) with a preview of the keys, and the
+  learned words, each forgotten with one tap or all at once after a confirmation. The settings
+  activity runs in `:keyboard` beside the service and shares its model, so neither overwrites
+  the other's words; there kpui's preferences need `Kpui.settingsHost` set by hand
+  (FEEDBACK 171). `KeyboardTest` has 29 tests. Checked on the emulator: `see you` offered
+  after `see`, the settings from the globe, a lower keyboard after the slider, forgetting one
+  word and all, kept after the app was stopped, and the code row in the editor (arrows,
+  brackets, Tab). The editor shows its own row of the same keys above any keyboard; with
+  kpui's both are there, which the editor could skip once it knows the keyboard has one.
+- **An app of its own, without any permission** (2026-12-21, sprint 3; the maintainer chose it
+  so that nothing typed can ever reach the network). The model, keys, word lists and settings
+  moved from `examples/apps/keyboard/` into the module `examples/keyboard` (package
+  `dev.kpui.examples.keyboard`, only kpui-components below it; the few pieces of the apps' look
+  it uses are copied in `Look.kt`), and the service, its settings activity, the word lists and
+  their `NOTICE.txt` into the app `examples/keyboard-android`, id `dev.kpui.keyboard` after R1 of
+  UPDATES-ROADMAP.md, with the same development key and versionCode rule as the gallery APK
+  (`gradle/android-dev-app.gradle.kts`, shared by both). Its manifest asks for nothing, and
+  `checkDebugPermissions` / `checkReleasePermissions` read the merged manifest that goes into
+  the APK and fail the build on any `uses-permission`, so a library cannot bring INTERNET in
+  unnoticed (`verify` runs both; `aapt2 dump permissions` on the built APKs lists none). The
+  gallery APK no longer has a keyboard; kpui Settings > Keyboard opens the keyboard app's
+  settings, or Android's list of keyboards where it is not installed. The service and its
+  settings now share the package's main process, so kpui's preferences work without the
+  workaround of FEEDBACK 171. The release APK is 2.2 MB (debug 3.0 MB); the gallery APK lost
+  0.36 MB. Following R4, the released keyboard starts empty: the learned words and the height
+  kept in the development APK do not move over (a day of testing on the S24), and the keyboard
+  has to be turned on again in Android's settings once. Checked on the emulator: install, turn
+  on, `hsus` becoming `Haus`, the globe held opening the settings, and kpui Settings' row
+  opening them across the packages.
 
 ### W11 · Log viewer and database client
 

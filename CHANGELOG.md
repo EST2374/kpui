@@ -15,6 +15,18 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   in the wind, drops on the glass that merge, and a choice of the weather the scene shows.
 - The weather's scene in more detail and colour: a furnished room, a garden in flower, the
   person dressed, the train, the town and the park filled in (roadmap W5).
+- `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
+  bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
+  screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
+  messages and settings apps use it instead of their copies.
+- `kpui-web`: screen readers in the browser (roadmap M8). `BrowserWindow` lays the window's
+  semantics over the canvas as ARIA elements, so NVDA, VoiceOver and TalkBack read and operate
+  a page as they do HTML. It is off until a screen reader presses the page's hidden "Turn on
+  screen reader support" button, or the page sets `BrowserWindow.screenReader`.
+- `kpui-core`: `scene3d` keeps what each call of `mesh`, `ground` and `softShadow` worked out
+  and copies it in the next frame while the call, its mesh, the camera and the light are the
+  same, so only what moves is lit again (roadmap K16); a canvas that is the root of its view
+  now keeps its scene between frames as well. Make meshes once, outside the block.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
@@ -35,6 +47,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   height. On Android, `KpuiView.isInputMethod` makes the view work in an
   `InputMethodService` (no focus, no keyboard of its own, the height of its content) and
   `KpuiView.computeInsets` reports its keys from `onComputeInsets`.
+- Android: a keyboard's Done in a single-line field hides the keyboard, as it does for an
+  `EditText`; the field keeps its focus, and a tap on it brings the keyboard back.
 - The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
   furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
   or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay

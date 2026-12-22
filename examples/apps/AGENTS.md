@@ -8,6 +8,9 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
   needs a workaround, a guess or a look into the framework's code, add a numbered point to
   `FEEDBACK.md` (where it came up, the workaround, what would have helped); when a framework
   change resolves one, mark it *Done* there instead of deleting it.
+- **The keyboard** (W10) is a module of its own, `examples/keyboard`, with its Android app in
+  `examples/keyboard-android`, so that its APK carries no permission; its friction goes in this
+  `FEEDBACK.md` too, its tests run with `./gradlew :examples:keyboard:desktopTest`.
 - **Roadmaps.** The launcher has `docs/LAUNCHER-ROADMAP.md`, the messenger
   `docs/MESSENGER-ROADMAP.md`, the rest `docs/APPS-ROADMAP.md`.
 - **Tests** are in `src/desktopTest` per app (`./gradlew :examples:apps:desktopTest`); drive

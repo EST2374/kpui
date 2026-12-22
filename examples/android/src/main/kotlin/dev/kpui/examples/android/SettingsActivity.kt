@@ -2,7 +2,12 @@ package dev.kpui.examples.android
 
 import android.Manifest
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.app.usage.StorageStatsManager
+import android.app.usage.UsageStatsManager
+import android.os.Process
+import android.os.storage.StorageManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
@@ -40,6 +45,7 @@ import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.Image
+import dev.kpui.examples.apps.settings.AppUsage
 import dev.kpui.examples.apps.settings.BluetoothThing
 import dev.kpui.examples.apps.settings.BrightnessCurve
 import dev.kpui.examples.apps.settings.Change
@@ -242,7 +248,22 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
         if (quiet { Settings.System.canWrite(context) } == true) add(Grant.WriteSettings)
         if (quiet { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted } == true) add(Grant.DoNotDisturb)
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) add(Grant.SecureSettings)
+        if (usageAllowed()) add(Grant.UsageAccess)
     }
+
+    // Usage access is an app op, not a permission: the switch on Android's page sets the op.
+    private fun usageAllowed(): Boolean = quiet {
+        val ops = context.getSystemService(AppOpsManager::class.java)
+        val mode = if (Build.VERSION.SDK_INT >= 29) {
+            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+        }
+        mode == AppOpsManager.MODE_ALLOWED
+    } == true
+
+    override fun offers(grant: Grant): Boolean = true
 
     override fun supports(knob: Knob): Boolean = when (knob) {
         Knob.BluetoothOn -> bluetooth() != null
@@ -359,7 +380,8 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
         PhoneSetting.Wifi -> quiet { context.getSystemService(WifiManager::class.java) } != null
         PhoneSetting.Bluetooth -> bluetooth() != null
         PhoneSetting.Notifications -> Build.VERSION.SDK_INT >= 26
-        PhoneSetting.Permissions, PhoneSetting.AllApps -> true
+        // The storage lists its biggest apps once usage access is granted.
+        PhoneSetting.Permissions, PhoneSetting.AllApps, PhoneSetting.Storage -> true
         else -> false
     }
 
@@ -551,6 +573,33 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
     override fun openApp(app: InstalledApp): Boolean =
         start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.id, null)))
 
+    override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> = withContext(Dispatchers.Default) {
+        if (!usageAllowed()) return@withContext emptyMap()
+        val storage = context.getSystemService(StorageStatsManager::class.java)
+        val usageStats = context.getSystemService(UsageStatsManager::class.java)
+        val now = System.currentTimeMillis()
+        val midnight = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val today = foreground(usageStats, midnight, now)
+        val week = foreground(usageStats, now - WEEK_MILLIS, now)
+        val user = Process.myUserHandle()
+        apps.mapNotNull { app ->
+            val stats = quiet { storage?.queryStatsForPackage(StorageManager.UUID_DEFAULT, app.id, user) } ?: return@mapNotNull null
+            // The data's bytes include the cache's: split them, so that the three add up.
+            val cache = stats.cacheBytes
+            app.id to AppUsage(stats.appBytes, (stats.dataBytes - cache).coerceAtLeast(0), cache, today[app.id] ?: 0L, week[app.id] ?: 0L)
+        }.toMap()
+    }
+
+    // The time each package was in front between [from] and [to]. Android sums whole buckets
+    // it keeps (days, weeks), so a day's figure is the system's own, as Digital Wellbeing shows.
+    private fun foreground(stats: UsageStatsManager?, from: Long, to: Long): Map<String, Long> =
+        quiet { stats?.queryAndAggregateUsageStats(from, to) }.orEmpty().mapValues { (_, it) ->
+            if (Build.VERSION.SDK_INT >= 29) it.totalTimeVisible else it.totalTimeInForeground
+        }
+
     private fun start(intent: Intent): Boolean = try {
         activity.startActivity(intent)
         true
@@ -564,6 +613,9 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
         val intent = when (grant) {
             Grant.WriteSettings -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
             Grant.DoNotDisturb -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            Grant.UsageAccess -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                .takeIf { it.resolveActivity(context.packageManager) != null }
+                ?: Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
             Grant.SecureSettings -> return false
         }
         return try {
@@ -653,6 +705,12 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
             PhoneSetting.Battery -> listOf(Intent(Intent.ACTION_POWER_USAGE_SUMMARY), Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
             PhoneSetting.Storage -> listOf(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
             PhoneSetting.Language -> listOf(Intent(Settings.ACTION_LOCALE_SETTINGS))
+            // kpui's keyboard's own settings (its app, examples/keyboard-android, has no network
+            // permission and so is not part of this APK), else the system's list of keyboards.
+            PhoneSetting.Keyboard -> listOf(
+                Intent().setClassName("dev.kpui.keyboard", "dev.kpui.examples.keyboard.android.KeyboardSettingsActivity"),
+                Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
+            )
             PhoneSetting.DateAndTime -> listOf(Intent(Settings.ACTION_DATE_SETTINGS))
             PhoneSetting.About -> listOf(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
             PhoneSetting.DefaultApps -> listOf(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
@@ -680,6 +738,9 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
 }
 
 private const val PANELS = "android.settings.panel."
+
+// The seven days of the app page's weekly screen time.
+private const val WEEK_MILLIS = 7L * 24 * 60 * 60 * 1000
 
 // How long the Wi-Fi page waits for a scan it asked for.
 private const val SCAN_WAIT_MILLIS = 8_000L
