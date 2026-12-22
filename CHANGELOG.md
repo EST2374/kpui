@@ -6,6 +6,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Div.liveRegion(mode)` with `LiveRegion.Polite` and `Assertive`: a screen reader
+  says what the element shows when it changes, without the user going there.
+  `SemanticsNode.liveRegion`, `SemanticsTree.spokenText` and `SemanticsUpdate.live`; Android
+  marks the node as a live region, the browser says it through an ARIA live region, the native
+  Linux desktop through AccessKit. `kpui-components`: a snackbar's message is a live region.
+- `kpui-core`: a one-line `textInput` without the focus shows the start of its text, as
+  Android's and a browser's fields do, instead of the end where its caret waits; a tap puts the
+  caret where it lands, and the focus from the keyboard brings the caret into view as before.
 - `kpui-core`: `Div.keepScreenOn()` keeps the screen on while the element is shown, through
   `WindowHost.setKeepScreenOn` (Android's `View.keepScreenOn`, a screen wake lock in the
   browser) and `Window.keepsScreenOn`; `HeadlessWindow.screenKeptOn` for tests. The maps
@@ -15,6 +23,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   animation's next step asked the layer for a frame between the frame's disposal and the event
   that tells of it; `SkiaDesktopSurface.requestFrame` and a closed `DesktopWindow` now ignore
   such requests.
+- `kpui-gpu`: a text's soft shadow (`textShadow` with a blur) is drawn from blurred glyphs in
+  the atlas, `GlyphAtlas.shadowTile(font, glyph, size, blur)`, one instance per glyph, and
+  looks as Skia's and Android's does. Before, the WebGPU and WebGL renderers laid 17 faint
+  copies of the sharp glyphs around the shadow's place, which showed as copies of the text
+  under small text with a wide blur.
 - `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
   bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
   screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
@@ -61,6 +74,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   the view reads its insets again because its window is back in front.
 - `kpui-core`: a `translate` inside `animate { }`, `hover { }` and the other state styles moves
   the box itself (background, clip, hitbox) and not only what is in it.
+- `kpui-core`: `scene3d` keeps what each call of `mesh`, `ground` and `softShadow` worked out
+  and copies it in the next frame while the call, its mesh, the camera and the light are the
+  same, so only what moves is lit again (roadmap K16); a canvas that is the root of its view
+  now keeps its scene between frames as well. Make meshes once, outside the block.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
@@ -74,6 +91,21 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Android: long press, double tap, two-finger pinch and touch text selection work in the
   browser too, and a fling decays as on the phone. Before, the page knew only taps and
   one-finger scrolling.
+- `kpui-core`: a `TextInput` keeps its own keys and focus handling when a view calls
+  `onKeyDown` or `onFocusChange` on it (roadmap K18). Before, the view's handler replaced the
+  field's: with an `onKeyDown` for one key, Backspace, the arrows and the clipboard did nothing
+  in the field. The caller's handler gets a key first, and what it passes on with `propagate()`
+  is the field's; its focus handler runs after the field's own. `Div.onKeyDown` and
+  `Div.onFocusChange` are `open` for it.
+- `kpui-core`: `TextInput.selectAllOnFocus()` (roadmap K18): the field's text is selected
+  whenever it takes focus by a key or from code, so that typing replaces it, as a rename field
+  or "go to line" wants; a press that brings the focus puts the caret where it pressed.
+- `kpui-core`: `FocusHandle`, focus from code (roadmap K18). A view keeps one and gives it to
+  an element with `Div.trackFocus(handle)`; `focus()` moves focus there, at once or, for an
+  element that only shows with the next frame, when it is painted; `blur()`, `isFocused` and
+  `containsFocus` do and tell the rest. Focus stays with a handle's element when it comes back
+  under another id. A popover that opens on an `autoFocus()` element gives focus back to where
+  it was when it closes; before, it was lost (a `select` left its field without focus).
 - `kpui-core`: soft keyboards drawn with kpui (roadmap K15). `Div.onTouch` takes each finger
   that comes down on an element by itself (`TouchEvent`, `TouchPhase`), several at once and
   without gestures; `Div.inputMethodArea()` and `Window.inputMethodArea()` name the part of a

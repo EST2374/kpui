@@ -71,7 +71,7 @@ and what would have helped. When a framework change resolves a point, mark it *D
 14. **The find bar wants focus back.** A popover that `takesFocus` gives focus back when it
     closes, which is what made the find bar a popover; a `Div` cannot ask for focus from code
     (`Window.focus` takes an `ElementId`, which a view does not know), so a bar laid out in the
-    page could not have done it.
+    page could not have done it. *Done in kpui:* `FocusHandle` and `trackFocus` (point 58).
 
 ## Stage E2 (IDE shell, part 1)
 
@@ -142,6 +142,9 @@ and what would have helped. When a framework change resolves a point, mark it *D
     IntelliJ selects it, so typing replaces it. `TextInput` has no select-all that code can
     call, so the caret starts at the end. *Would help:* `selectAll()` on a text input, or a
     `selectOnFocus()` style.
+    *Done in kpui:* `TextInput.selectAllOnFocus()`: the text is selected whenever the field
+    takes focus by a key or from code, and a press that brings the focus puts the caret where
+    it pressed. The rename field and Go to Line (point 56) use it.
 28. **A split pane fixes the first pane, never the second.** The tool window under the editors
     should keep its height when the window grows, as IntelliJ's does, but `splitPane` sizes
     the first pane and gives the rest to the second. The tool window has a divider of its own,
@@ -291,6 +294,26 @@ and what would have helped. When a framework change resolves a point, mark it *D
 52. **Secrets.** The token is kept in the app's private preferences; K7's secrets would keep it
     in the Android keystore.
 
+## Stage E5, sprint 4 (the popups over the code)
+
+67. **A number given as an id is the same id as a child's place.** `id(1)` and the second
+    child without an id are both `parent/1`: `ElementId` compares the key alone. The code
+    view gave the element that holds a document's rows the document's number as id, and the
+    hover card was its second child, so the window took the focused code for a part of the
+    card: when a card or a note closed without a press (Escape, a key, the pointer leaving),
+    it "returned" the focus to nowhere, and nothing typed afterwards arrived until a click.
+    Found by pressing Escape on a note and typing on. *Done here:* the key is wrapped in a
+    class of its own. *Would help:* an id that `id(...)` gave never equal to a sibling index
+    (the window already knows which is which, `Found.keyed`), or at least a word in `id`'s
+    KDoc that small numbers are taken.
+68. **A popover at a point covers its own line when it has no room.** `popover(at = Point)`
+    under the last row in view moves up over the row it belongs to, since a point has no
+    height to go to the other side of; the completion list hid the line being typed.
+    `anchorIn { }` gives a rectangle and is found each time the popover is painted, which
+    also makes the popup follow the text when it scrolls or an import arrives above; all of
+    the code view's popups hang from it now. *Would help:* `at` taking a rectangle too, or
+    the KDoc of `at` naming `anchorIn` for anything that has a height.
+
 ## Stage E5 (closer to IntelliJ)
 
 53. **Ctrl+/ never arrived on the JVM.** AWT names a key by its code for letters, digits and
@@ -309,21 +332,34 @@ and what would have helped. When a framework change resolves a point, mark it *D
     the line to go to was read in the popover's block, so Enter right after typing went to the
     line of the frame before (a test types and presses Enter without a frame between). The
     handler reads the state when it runs instead. Easy to get wrong in every `onSubmit`; the
-    KDoc of `onSubmit` could say that its block sees the values of its frame.
+    KDoc of `onSubmit` could say that its block sees the values of its frame. *Done:* it says so.
 56. **A field still cannot start selected (point 27).** Go to Line opens with the caret's
     `line:column` in its field, which IntelliJ selects so that typing replaces it; here typing
-    adds to it, and the test selects with Ctrl+A first.
+    adds to it, and the test selects with Ctrl+A first. *Done in kpui:* `selectAllOnFocus()`
+    (point 27); the test types the place right away.
 57. **`onKeyDown` on a text field takes its keys away.** Find in Files' field had an
     `onKeyDown` for Down, to go into the list; `TextInput` handles its keys with an
     `onKeyDown` of its own, which the second call replaced, so Backspace and the arrows did
     nothing in the field and typing still worked (that comes through `onTextInput`). Found
     by a test that typed, then deleted. *Would help:* handlers that add to each other, or a
     `TextInput` that keeps its own key handling and passes on what it does not use.
+    *Done in kpui:* a `TextInput` keeps its own key and focus handling beside the caller's
+    `onKeyDown` and `onFocusChange`: the caller gets a key first, and what it passes on with
+    `propagate()` is the field's. Find in Files' field has its handler for Down again, which
+    goes into the matches through a `FocusHandle` (point 58).
 58. **No way to give the focus to the code.** IntelliJ moves the focus to the editor when a
     match of Find in Files is opened with Enter; here it stays in the list (point 14 again:
     `Window.focus` takes an `ElementId`, which the IDE does not know for its code views), so
     Ctrl+Alt+Left folds the list's row instead of going back. *Would help:* a handle that an
     element can be given and code can focus, as `ScrollHandle` does for scrolling.
+    *Done in kpui:* `FocusHandle`, given to an element with `trackFocus(handle)`: `focus()`,
+    `blur()`, `isFocused`, `containsFocus`. A request for an element that only shows with the
+    next frame waits for it, and focus stays with a handle's element when it moves in the tree
+    (the code's list gets another id once its file is read, which lost the focus before). The
+    code view has one (`CodeView.focus`): Enter on a row of Find in Files, Usages or Problems
+    puts the focus into the code, the focus goes with the file in front while the code has
+    it (Back, Forward, a jump to another file), and Find in Files' field takes the focus each
+    time it is asked for without being a new element each time.
 59. **Punctuation keys change with Shift.** Folding wants Ctrl+Minus and Ctrl+Shift+Minus, the
     font size Alt+Shift+Period; AWT named those keys by their character, so Shift made them `_`
     and `>` on a US keyboard and `:` on a German one. *Done:* minus, equals, plus, period and
@@ -335,3 +371,41 @@ and what would have helped. When a framework change resolves a point, mark it *D
     reads the row's texts as one line, and the test clicks at a place computed from the
     advance of a monospace font, as `EditingTest` already does. *Would help:* a lookup for a
     piece of a line, `clickText(line, piece)`.
+
+## After E5 (opening folders and files on the desktop)
+
+61. **A controlled text field keeps its caret where it was.** The path prompt writes into its
+    own field: Tab completes a folder's name, Backspace on the slash goes up. The field then
+    shows the new text with the caret at its old offset, in the middle of it, and typing goes
+    there. Workaround: the field gets a new `id` each time its text is set from code, so it is
+    a new element with the caret at the end that takes the focus again (`Workbench.fieldKey`),
+    as Find in Files does to be focused. *Would help:* a way to say where the caret goes with
+    a value (`textField(value, caret = ...)`, or a handle with `moveCaretToEnd()` and
+    `selectAll()`, which points 27 and 56 ask for too).
+62. **Without focus, keys go to the first element at the top that takes input.** The window
+    shows a `Workbench` that holds the `IdeView`. With a key context and `onAction` on the
+    workbench's root, every key of the IDE was dead in a project until something was clicked:
+    nothing had the focus, so the key went to the workbench's root alone, and the bindings of
+    the IDE's root below it never got their turn. Found by a test that opened the command
+    palette after closing the prompt. Workaround: the wrapper takes no input at all, and the
+    start screen carries the key context itself. *Would help:* keys without a focus that go
+    to every element along the first view chain, or a note at `keyContext` and `onAction`.
+63. **A window's title cannot change, and a closing window says nothing.** The title names
+    the project, which now changes while the window is open. On the JVM the program reaches
+    for `DesktopWindow.frame` (`frame.title`, and a `WindowListener` to write the session down
+    before the window goes); the SDL window has neither, so the native program's title stays
+    "kpui Editor" and it writes the session after `application` returns. *Would help:*
+    `Window.title` as a property the hosts follow, and an `onCloseRequest` that can also keep
+    the window open ("save changes?" before closing, which the editor still lacks).
+64. **No file drop.** Dropping a folder or a file from the file manager onto the window is
+    the other way people open things. Neither desktop host reports drops (GPUI has
+    `ExternalPaths` and a `FileDropEvent` per window); not built here. *Would help:* an
+    `onFileDrop { paths }` on elements, from AWT's `DropTarget` and SDL's `SDL_EVENT_DROP_FILE`.
+65. **`Window.pickFiles` cannot ask for a folder, and gives no path.** The system's dialog
+    was the first idea for Open Folder; `pickFiles` answers with names and bytes (right for a
+    chat's attachment), has no folder mode, and an IDE needs the path, to list and to watch.
+    So the prompt is the editor's own, on `ProjectFs`. *Would help:* `pickFolder()` and paths
+    on `PickedFile` where the platform has them.
+66. **`java.nio`'s exceptions say only the path.** `Files.list("/root")` fails with the
+    message "/root", which the IDE showed in place of the tree. Not kpui's, but every app
+    that shows `failure.message` meets it: `NioProjectFs` now says what it tried and why.
