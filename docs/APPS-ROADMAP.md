@@ -270,6 +270,11 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
     and a lathe against the CPU reference in `kpui-gpu`; a 3D page in the gallery.
+    *Since:* what a call of `mesh`, `ground` or `softShadow` works out is kept for the next
+    frame and copied while the call, the mesh, the camera and the light stay the same, so only
+    what moves costs its light again; the weather's scene costs half as much while the person
+    moves. Leaving the sort out with a depth buffer was measured first: a tenth of the 3D
+    work, on the GPU only, so it stays as it is.
   - *Then W5.* The scene rebuilt from low-poly models (the house, its furniture, a person
     with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
     the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather

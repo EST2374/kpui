@@ -1232,9 +1232,23 @@ then cuts the triangles that cross the near plane into one or two, sorts all of 
 front by the depth of their middles, projects them and writes one `Scene.triangles`
 operation, clipped to the canvas. The sort is by radix, three passes over a key of the
 layer and the depth cut to 16 bits; it keeps the order of triangles at the same depth. Every
-array is kept in the canvas's parent's `ElementState`, so a steady scene allocates nothing.
+array is kept in the `ElementState` of what holds the canvas (its parent, or the view whose
+root it is), so a steady scene allocates nothing.
 5000 triangles cost about 0.2 ms on the desktop and 0.9 ms on a phone (the `scene3d`
-benchmark). On Android's runtime, `coerceIn` and the private functions of a companion object
+benchmark).
+
+Most of that is the light, and most of a scene stands still from one frame to the next: the
+house while the person in it moves. So each call of `mesh`, `ground` and `softShadow` keeps
+what it added (its vertices moved and lit, its triangles kept and cut, by their place in the
+frame's arrays), keyed by its place among the frame's calls, the mesh (by identity and an
+edition that every change of shape or colour moves on), the transform's sixteen numbers and
+its other arguments. A frame whose camera and light work out to the same numbers as the last
+one's copies a call that matches instead of working it out again; any other frame drops all
+that was kept. A call is kept only once it came twice the same, so a mesh that moves every
+frame costs no copying. Projecting, sorting and writing the scene stay per frame: they depend
+on every triangle. In the weather's scene this halved the 3D part of a frame while the person
+moves (about 175 µs to 87 µs on the laptop); leaving the sort out where the renderer has a
+depth buffer would have saved a tenth, and on the GPU only. On Android's runtime, `coerceIn` and the private functions of a companion object
 are calls, so the per-vertex loops clamp by hand and use functions at the top of the file.
 The triangles operation keeps those arrays rather than copies, which is safe because only a
 new paint of the same canvas changes them.
