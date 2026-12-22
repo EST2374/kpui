@@ -3093,7 +3093,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val containerId = hitboxes.ids[current]!!
             val state = if (scrollsX || scrollsY) states[containerId] else null
             if (state != null) {
-                val viewport = hitboxes.bounds(current).inset(style.borderWidths)
+                val viewport = hitboxes.bounds(current).inset(style.borderWidths).inset(style.scrollPadding)
                 val byY = if (scrollsY) scrollBy(state, vertical = true, revealDelta(top, bottom, viewport.top, viewport.bottom)) else 0f
                 val byX = if (scrollsX) scrollBy(state, vertical = false, revealDelta(left, right, viewport.left, viewport.right)) else 0f
                 // The target moves with the content, and the next container out reveals it there.
