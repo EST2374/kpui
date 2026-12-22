@@ -26,6 +26,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   height. On Android, `KpuiView.isInputMethod` makes the view work in an
   `InputMethodService` (no focus, no keyboard of its own, the height of its content) and
   `KpuiView.computeInsets` reports its keys from `onComputeInsets`.
+- Android: a keyboard's Done in a single-line field hides the keyboard, as it does for an
+  `EditText`; the field keeps its focus, and a tap on it brings the keyboard back.
 - The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
   furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
   or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay
