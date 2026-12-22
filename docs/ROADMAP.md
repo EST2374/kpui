@@ -2983,6 +2983,12 @@ renderer. It is where the input track and M7's Android part get their acceptance
     and ticks a class whose key comes from a generic base. A template is a word of its own in
     code (not in a comment, a string or after a dot), and while one is filled in Tab goes to
     its next stop whatever the completion list proposes, unless a proposal was picked.
+  - [x] The popups over the code (sprint 4): a note or a problem's card that closes leaves
+    the focus in the code (it took it along, and nothing typed afterwards arrived); every
+    popup hangs from its row of the document, so on the last row in view it goes above the
+    row instead of over it, follows the text when it scrolls and moves down with it when an
+    import arrives above; the completion list is never wider than the code, also at phone
+    width; a note goes when typing goes on. Pictures `ide-popup-last-row`, `ide-popup-phone`.
   - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
     caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
     splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous

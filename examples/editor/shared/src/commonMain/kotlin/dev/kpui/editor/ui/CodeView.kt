@@ -146,6 +146,9 @@ class CodeColors(
     }
 }
 
+// The id of the element that holds a document's rows, distinct from any child's index.
+private data class DocumentKey(val key: Any)
+
 /**
  * The code text area of the editor: the text of a [Document] with line numbers and
  * highlighting, edited with the keyboard and the mouse (stage E1; touch follows in EM1). Only
@@ -245,8 +248,14 @@ class CodeView : View() {
      */
     var onNavigate: ((LspLocation) -> Boolean)? = null
 
+    // Where a popup hangs: at the row of the text it belongs to, [x] from the left of the code
+    // area before any scrolling. A place in the document, not on screen: the popup follows
+    // the text when it scrolls, moves down with its row when an import arrives above, and has
+    // the whole row to stay clear of when it must go to the other side of it.
+    private class Spot(val x: Float, var row: Int)
+
     // The card over the code with the problems and the server's hover text at a place, or a note.
-    private class HoverCard(val at: Point, val diagnostics: List<Diagnostic>, val text: String?)
+    private class HoverCard(val at: Spot, val diagnostics: List<Diagnostic>, val text: String?)
 
     private var hoverCard: HoverCard? by state(null)
 
@@ -255,7 +264,7 @@ class CodeView : View() {
     // first of the rows in view ([top]) and the list's [width], which only grows while it is
     // open for the name, so that it does not jump about as it is filtered.
     private class Completion(
-        val at: Point,
+        val at: Spot,
         val start: Int,
         val all: List<CompletionItem>,
         val incomplete: Boolean,
@@ -290,13 +299,13 @@ class CodeView : View() {
     private var askAgainAt = -1
 
     // The rename field: the name's range and where it was asked for.
-    private class Renaming(val at: Point, val offset: Int, val range: IntRange, val old: String)
+    private class Renaming(val at: Spot, val offset: Int, val range: IntRange, val old: String)
 
     private var renaming: Renaming? by state(null)
 
     // The code actions Alt+Enter listed: where, which, and the one Enter takes.
     // [local] runs an action of the editor's own (an import), not the server's.
-    private class Actions(val at: Point, val items: List<CodeAction>, val selected: Int, val local: Map<CodeAction, () -> Unit> = emptyMap())
+    private class Actions(val at: Spot, val items: List<CodeAction>, val selected: Int, val local: Map<CodeAction, () -> Unit> = emptyMap())
 
     private var actions: Actions? by state(null)
 
@@ -327,7 +336,7 @@ class CodeView : View() {
     // A list to pick from over the code: Generate's menu (one row, [checks] null) or the
     // members to generate with (a box each). [done] gets the row, or the rows ticked.
     private class Picker(
-        val at: Point,
+        val at: Spot,
         val title: String,
         val rows: List<String>,
         val checks: List<Boolean>?,
@@ -349,7 +358,7 @@ class CodeView : View() {
     private var snippet: Snippet? = null
     // Parameter info over the call the caret is in: the server's signatures, and the row it
     // opened on, where it stays while the caret moves along the call.
-    private class ParameterInfo(val at: Point, val row: Int, val help: SignatureHelp)
+    private class ParameterInfo(val at: Spot, val row: Int, val help: SignatureHelp)
 
     private var parameterInfo: ParameterInfo? by state(null)
     private var parameterJob: Job? = null
@@ -724,7 +733,10 @@ class CodeView : View() {
             fontFamily(MONOSPACE); textSize(size.px); textColor(colors.text)
             // The list keeps where it is scrolled to in its element state, which is keyed by the
             // chain of ids: under another document key it is a list that starts at the top.
-            val document = div { id(key); col(); flex1(); minW(0.px) }
+            // The key is wrapped: a bare number is also what kpui calls the n-th child without
+            // an id, so document 1 was the hover card beside it, and a card that closed took
+            // the focus with it (FEEDBACK.md 67).
+            val document = div { id(DocumentKey(key)); col(); flex1(); minW(0.px) }
             // Long lines scroll sideways; `itemsStart` makes each row as wide as its text, which
             // is what gives the list something to scroll (FEEDBACK.md 3 and 4).
             document.uniformList(count = doc.rowCount, itemHeight = rowHeight.px, block = { codeArea(this) }) { row ->
@@ -784,25 +796,25 @@ class CodeView : View() {
                     }
                 }
             }
-            popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, at = card?.at, takesFocus = false, gap = 2f) {
+            popover(card != null, onClose = { hideHover() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (card != null) hoverBox(this, card, colors)
-            }
+            }.at(card?.at)
             // Focus stays in the code, which takes the list's keys itself (see onKey).
-            popover(proposals != null, onClose = { closeCompletion() }, placement = Placement.BelowStart, at = proposals?.at, takesFocus = false, gap = 2f) {
+            popover(proposals != null, onClose = { closeCompletion() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (proposals != null) completionBox(this, proposals, colors)
-            }
-            popover(picking != null, onClose = { picker = null }, placement = Placement.BelowStart, at = picking?.at, takesFocus = false, gap = 2f) {
+            }.at(proposals?.at)
+            popover(picking != null, onClose = { picker = null }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (picking != null) pickerBox(this, picking)
-            }
-            popover(parameters != null, onClose = { closeParameterInfo() }, placement = Placement.AboveStart, at = parameters?.at, takesFocus = false, gap = 2f) {
+            }.at(picking?.at)
+            popover(parameters != null, onClose = { closeParameterInfo() }, placement = Placement.AboveStart, takesFocus = false, gap = 2f) {
                 if (parameters != null) parameterBox(this, parameters, colors)
-            }
-            popover(actionList != null, onClose = { closeActions() }, placement = Placement.BelowStart, at = actionList?.at, takesFocus = false, gap = 2f) {
+            }.at(parameters?.at)
+            popover(actionList != null, onClose = { closeActions() }, placement = Placement.BelowStart, takesFocus = false, gap = 2f) {
                 if (actionList != null) actionsBox(this, actionList, colors)
-            }
-            popover(rename != null, onClose = { renaming = null }, placement = Placement.BelowStart, at = rename?.at, takesFocus = true, gap = 2f) {
+            }.at(actionList?.at)
+            popover(rename != null, onClose = { renaming = null }, placement = Placement.BelowStart, takesFocus = true, gap = 2f) {
                 if (rename != null) renameBox(this, rename)
-            }
+            }.at(rename?.at)
             if (touchHandles && hasFocus && composition == null) touchPopovers(this, primary)
         }
         return box
@@ -1025,7 +1037,8 @@ class CodeView : View() {
         val last = minOf(list.shown.size, first + MAX_COMPLETION_ROWS)
         box.apply {
             id("completion")
-            col(); p(4.px); w(list.width.px)
+            // Never wider than the code itself: on a phone the list would run out of the window.
+            col(); p(4.px); w((if (viewportWidth > 0f) min(list.width, viewportWidth - 16f) else list.width).px)
             bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
             role(Role.List); label("Completion")
             for (i in first until last) {
@@ -1151,14 +1164,14 @@ class CodeView : View() {
         val problems = diagnosticsAt(offset)
         val blank = offset >= document.rope.length || document.rope[offset].let { it == ' ' || it == '\t' || it == '\n' }
         if (problems.isEmpty() && (language == null || blank)) return
-        val at = pointAt(from, below = true)
+        val at = spotAt(from)
         hoverJob = launch {
             delay(HOVER_MILLIS)
             showHover(offset, at, range)
         }
     }
 
-    private suspend fun showHover(offset: Int, at: Point, range: IntRange?) {
+    private suspend fun showHover(offset: Int, at: Spot, range: IntRange?) {
         val problems = diagnosticsAt(offset)
         val said = try {
             language?.hover(offset)
@@ -1176,13 +1189,13 @@ class CodeView : View() {
     fun showHoverAtCaret() {
         val head = document.primary.head
         hideHover()
-        val at = pointAt(head, below = true)
+        val at = spotAt(head)
         hoverJob = launch { showHover(head, at, null) }
     }
 
     private fun note(text: String, offset: Int) {
         hideHover()
-        hoverCard = HoverCard(pointAt(offset, below = true), emptyList(), text)
+        hoverCard = HoverCard(spotAt(offset), emptyList(), text)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1249,7 +1262,7 @@ class CodeView : View() {
         val open = completion?.takeIf { it.start == start }
         if (open == null) listChosen = explicit
         val width = max(open?.width ?: 0f, completionWidth(items))
-        var next = filtered(Completion(pointAt(start, below = true), start, items, incomplete, emptyList(), 0, 0, width))
+        var next = filtered(Completion(spotAt(start), start, items, incomplete, emptyList(), 0, 0, width))
         val chosen = open?.shown?.getOrNull(open.selected)?.label
         if (next != null && open != null && open.selected > 0 && chosen != null) {
             val index = next.shown.indexOfFirst { it.label == chosen }
@@ -1402,7 +1415,11 @@ class CodeView : View() {
             }
         }
         val rows = doc.rowOf(doc.primary.head) - row
-        if (rows != 0 && last <= doc.primary.head) scroll.scrollToY(max(0f, scroll.scrollY + rows * lineHeight))
+        if (rows != 0 && last <= doc.primary.head) {
+            scroll.scrollToY(max(0f, scroll.scrollY + rows * lineHeight))
+            // The popups at the caret hang from rows that moved as well.
+            for (spot in openSpots()) if (spot.row >= row) spot.row += rows
+        }
         refresh()
     }
 
@@ -1670,7 +1687,7 @@ class CodeView : View() {
             }
             val (range, name) = target
             newName = name
-            renaming = Renaming(pointAt(range.first, below = true), offset, range, document.rope.substring(range.first, range.last + 1))
+            renaming = Renaming(spotAt(range.first), offset, range, document.rope.substring(range.first, range.last + 1))
         }
     }
 
@@ -1808,7 +1825,7 @@ class CodeView : View() {
             note("Nothing to generate here", caret)
             return
         }
-        picker = Picker(pointAt(caret, below = true), "Generate", items.map { it.first }, null, 0) { picked -> items[picked.first()].second() }
+        picker = Picker(spotAt(caret), "Generate", items.map { it.first }, null, 0) { picked -> items[picked.first()].second() }
     }
 
     // The class at [offset] as the file's language reads it.
@@ -1826,7 +1843,7 @@ class CodeView : View() {
             return
         }
         val rows = cls.members.map { if (it.type.isEmpty()) it.name else "${it.name}: ${it.type}" }
-        picker = Picker(pointAt(document.primary.head, below = true), title, rows, ticked, 0) { picked -> then(picked.map { cls.members[it].name }) }
+        picker = Picker(spotAt(document.primary.head), title, rows, ticked, 0) { picked -> then(picked.map { cls.members[it].name }) }
     }
 
     private fun membersNamed(cls: CsClass, names: List<String>) = names.mapNotNull { name -> cls.members.firstOrNull { it.name == name } }
@@ -1869,7 +1886,7 @@ class CodeView : View() {
                 return@launch
             }
             picker = Picker(
-                pointAt(document.primary.head, below = true), "DbSet properties", entities.map { it.name },
+                spotAt(document.primary.head), "DbSet properties", entities.map { it.name },
                 // Ticked: the classes with a key of their own, or one from a base class that
                 // gets no set itself (`Entity<TKey>`); a class under a ticked one shares its set.
                 entities.map { e ->
@@ -2044,7 +2061,7 @@ class CodeView : View() {
         doc.setCaret(target)
         refresh(reveal = true)
         val here = diagnostics.filter { rope.offsetsOf(it.range).first.coerceIn(0, rope.length) == target }
-        hoverCard = HoverCard(pointAt(target, below = true), here, null)
+        hoverCard = HoverCard(spotAt(target), here, null)
     }
 
     /** Whether parameter info is shown. */
@@ -2094,7 +2111,7 @@ class CodeView : View() {
             }
             val row = document.rowOf(caret)
             val open = parameterInfo
-            parameterInfo = ParameterInfo(if (open != null && open.row == row) open.at else pointAt(caret, below = false), row, help)
+            parameterInfo = ParameterInfo(if (open != null && open.row == row) open.at else spotAt(caret), row, help)
         }
     }
 
@@ -2175,7 +2192,7 @@ class CodeView : View() {
             if (document.version != before || document.primary != sel) return@launch
             val all = local.map { it.first } + found
             if (all.isEmpty()) note("No actions here", sel.head)
-            else actions = Actions(pointAt(sel.head, below = true), all.take(MAX_ACTIONS), 0, local.toMap())
+            else actions = Actions(spotAt(sel.head), all.take(MAX_ACTIONS), 0, local.toMap())
         }
     }
 
@@ -2352,15 +2369,30 @@ class CodeView : View() {
 
     // Where the character at [offset] is, in window coordinates: its left edge at the bottom of
     // its line with [below], else at the top.
-    private fun pointAt(offset: Int, below: Boolean): Point {
+    // Where a popup for the text at [offset] hangs.
+    private fun spotAt(offset: Int): Spot {
         val doc = document
         val row = doc.rowOf(offset)
         val expanded = doc.rowText(row)
         val column = doc.rowColumn(offset).coerceAtMost(expanded.length)
         val x = lastWindow?.text?.layout(expanded, codeStyle())?.caretX(column) ?: (column * fontSize * DIGIT_WIDTH)
-        val top = row * lineHeight - scroll.scrollY
-        return Point(viewportX + gutterWidth + x - scroll.scrollX, viewportY + top + if (below) lineHeight else 0f)
+        return Spot(gutterWidth + x, row)
     }
+
+    // The row of [spot] as it is painted now inside the code area's [bounds], for a popover to
+    // hang from; null while it is scrolled out of sight, which hides the popup.
+    private fun rectOf(spot: Spot, bounds: Rect): Rect? {
+        val y = bounds.y + spot.row * lineHeight - scroll.scrollY
+        if (y + lineHeight <= bounds.y || y >= bounds.y + bounds.height) return null
+        val x = (bounds.x + spot.x - scroll.scrollX).coerceIn(bounds.x, bounds.x + bounds.width)
+        return Rect(x, y, 0f, lineHeight)
+    }
+
+    private fun Popover.at(spot: Spot?): Popover = if (spot == null) this else anchorIn { bounds -> rectOf(spot, bounds) }
+
+    // The popups that are open, by where they hang.
+    private fun openSpots(): List<Spot> =
+        listOfNotNull(hoverCard?.at, completion?.at, renaming?.at, actions?.at, picker?.at, parameterInfo?.at)
 
     // The list's own handlers: it takes focus, keys, typed text, the input method and the mouse.
     private fun codeArea(list: Div) {
@@ -2522,6 +2554,8 @@ class CodeView : View() {
             return
         }
         endTouchToolbar()
+        // A note or a problem's card has been read once typing goes on.
+        hideHover()
         if (text == "\n" || text == "\r") document.newline() else document.type(text)
         refresh(reveal = true)
         afterTyping(text)
