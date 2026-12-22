@@ -1181,6 +1181,7 @@ open class Div : Element(), Styled, ParentElement {
             cx.keepStatesInside(elementId)
             return
         }
+        cx.keepsStatesInsideNoMore(elementId)
         val bounds = boundsAt(origin, cx)
         paintedBounds = bounds
         if (cx.inspector != null) cx.inspectBox(elementId, bounds, if (key != null) "$kind #$key" else kind)
