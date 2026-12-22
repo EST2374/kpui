@@ -21,6 +21,11 @@ import java.awt.Dimension
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
+import java.awt.dnd.DnDConstants
+import java.awt.dnd.DropTarget
+import java.awt.dnd.DropTargetAdapter
+import java.awt.dnd.DropTargetDragEvent
+import java.awt.dnd.DropTargetDropEvent
 import java.awt.event.InputEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
@@ -369,6 +374,7 @@ class DesktopWindow internal constructor(
     // -----------------------------------------------------------------------------------------
 
     private fun installInput() {
+        installFileDrops()
         layer.focusTraversalKeysEnabled = false
         surface.inputMethodRequests = inputMethod
         layer.addInputMethodListener(inputMethod)
@@ -421,6 +427,34 @@ class DesktopWindow internal constructor(
                 window.textInput(char.toString())
             }
         })
+    }
+
+    /**
+     * Files dragged out of another program: the pointer says that they would be taken only
+     * over an element that asked for them, and what is let go there goes to the window.
+     */
+    private fun installFileDrops() {
+        val drops = object : DropTargetAdapter() {
+            override fun dragEnter(e: DropTargetDragEvent) = answer(e)
+            override fun dragOver(e: DropTargetDragEvent) = answer(e)
+
+            private fun answer(e: DropTargetDragEvent) {
+                val at = SwingUtilities.convertPoint(e.dropTargetContext.component, e.location, layer)
+                val taken = e.isDataFlavorSupported(DataFlavor.javaFileListFlavor) &&
+                    window.acceptsFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel())
+                if (taken) e.acceptDrag(DnDConstants.ACTION_COPY) else e.rejectDrag()
+            }
+
+            override fun drop(e: DropTargetDropEvent) {
+                if (!e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return e.rejectDrop()
+                e.acceptDrop(DnDConstants.ACTION_COPY)
+                // The other program may be gone, or hand over something else than it promised.
+                val paths = runCatching { droppedPaths(e.transferable.getTransferData(DataFlavor.javaFileListFlavor)) }.getOrDefault(emptyList())
+                val at = SwingUtilities.convertPoint(e.dropTargetContext.component, e.location, layer)
+                e.dropComplete(window.dropFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel(), paths))
+            }
+        }
+        layer.dropTarget = DropTarget(layer, DnDConstants.ACTION_COPY, drops, true)
     }
 
     private fun x(e: MouseEvent): Float = e.x / unitsPerPixel()
@@ -556,3 +590,7 @@ private fun probe(command: List<String>): String? = try {
  */
 internal fun chosenFiles(chooser: JFileChooser): List<File> =
     if (chooser.isMultiSelectionEnabled) chooser.selectedFiles.toList() else listOfNotNull(chooser.selectedFile)
+
+/** The paths of a drag's file list ([DataFlavor.javaFileListFlavor]); what is no file in it is left out. */
+internal fun droppedPaths(data: Any?): List<String> =
+    (data as? List<*>).orEmpty().mapNotNull { (it as? File)?.absolutePath }

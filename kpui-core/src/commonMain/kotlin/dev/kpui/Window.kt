@@ -4057,6 +4057,31 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /**
+     * Whether files let go at this point would find an element with [Div.onFileDrop]: what a
+     * host asks while something is dragged over the window, to show the pointer that says so.
+     */
+    fun acceptsFiles(x: Float, y: Float): Boolean {
+        for (hitbox in chainAt(Point(x, y))) {
+            if (!hitbox.element.enabled) return false
+            if (hitbox.element.fileDropHandler != null) return true
+        }
+        return false
+    }
+
+    /**
+     * Files and folders, dragged out of another program, were let go at this point: the
+     * innermost element there with [Div.onFileDrop] hears of them. Returns `false` if none
+     * took them, and for an empty list. [paths] are absolute paths of the machine's files.
+     */
+    fun dropFiles(x: Float, y: Float, paths: List<String>, modifiers: Modifiers = Modifiers.None): Boolean {
+        if (paths.isEmpty()) return false
+        val point = Point(x, y)
+        // The pointer was the other program's while it dragged; from here on it is ours again.
+        mouseMove(x, y, modifiers)
+        return bubble(chainAt(point), FileDropEvent(point, paths.toList(), modifiers)) { it.fileDropHandler }
+    }
+
+    /**
      * Scrolls whatever is under the pointer. Returns `false` if nothing could scroll.
      *
      * A scroll gesture stays with the container that took its first step, as on every platform:
