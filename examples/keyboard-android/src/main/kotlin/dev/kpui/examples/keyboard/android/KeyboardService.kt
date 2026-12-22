@@ -45,6 +45,10 @@ class KeyboardService : InputMethodService() {
     // Where the keyboard's edits leave the caret, to know the field's late reports of them.
     private val edits = OwnEdits()
 
+    // Whether the field last reported a selection, which a backspace deletes whole. Kept from
+    // the reports, so that a backspace need not ask the app (and wait for it) every time.
+    private var selected = false
+
     override fun onCreateInputView(): AndroidView {
         val created = KpuiView(this)
         created.isInputMethod = true
@@ -64,6 +68,7 @@ class KeyboardService : InputMethodService() {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         edits.start(if (info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1)
+        selected = info.initialSelStart != info.initialSelEnd
         model.start(fieldOf(info), Target(info))
     }
 
@@ -76,6 +81,7 @@ class KeyboardService : InputMethodService() {
         oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selected = newSelStart != newSelEnd
         // Its own edits' reports are told from a caret the app or a tap moved, however late
         // they come (typing fast, a space's report comes after the next letter).
         model.fieldReported(edits, newSelStart, newSelEnd, candidatesStart, candidatesEnd, SystemClock.uptimeMillis())
@@ -155,7 +161,7 @@ class KeyboardService : InputMethodService() {
 
         override fun deleteBefore(count: Int) {
             val connection = currentInputConnection ?: return
-            if (!connection.getSelectedText(0).isNullOrEmpty()) {
+            if (selected) {
                 connection.commitText("", 1)
                 // Where the selection began is not known here.
                 edits.lost()
