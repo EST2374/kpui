@@ -1400,19 +1400,19 @@ to press, and the `VirtualClock` let a test wait out the long press.
     lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
     overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
     `Easing`, with the speed it starts at.
-200. **A field that appears a second time did not get the focus (isle).** The search in the sky
+205. **A field that appears a second time did not get the focus (isle).** The search in the sky
     shows a field with `autoFocus()`. The first time it took the focus, every time after that
     it did not: the sky's page starts out hidden, a hidden element keeps the state of what is
     inside it, and it went on keeping it after it was shown, the slot that says "already
     focused" too. Found with a test that searched twice. *Done:* an element that is painted
     again lets go of what it held (`Window.keepsStatesInsideNoMore`).
-201. **A lookup does not see a `translate` (isle).** The sky's icons are elements at the
+206. **A lookup does not see a `translate` (isle).** The sky's icons are elements at the
     window's corner that `translate` moves onto their stars. `boundsOf("star-…")` answers the
     corner, so a test cannot say where a star is by its id; a text in it is found where it is
     drawn. Workaround: the tests look for the app's name (`find { it.text == "Maps" }`). *Would
     help:* lookups that answer where an element was painted, translate included, as its
     hitbox already is.
-202. **The apps' common code is the JVM's (isle in the browser).** `examples/apps` has two
+207. **The apps' common code is the JVM's (isle in the browser).** `examples/apps` has two
     targets, both JVM, so its `commonMain` uses what is at hand: `java.math.BigDecimal` in the
     calculator and the launcher's search, `Math.floorMod` and `java.time` in the weather,
     `Dispatchers.IO` as a member, `java.io.File` in notes, files and logs. For the browser, 64
@@ -1422,7 +1422,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     results held to the JVM's). Left out for now: notes, clock, maps, photos, files, logs, the
     database. *Would help:* a decimal type and a time zone in kpui's or Kotlin's common
     library, and `examples/apps` with a real browser target once fewer branches touch it.
-203. **A soft shadow under small text shows as copies of the text (isle in the browser).** The
+208. **A soft shadow under small text shows as copies of the text (isle in the browser).** The
     GPU renderers make a text's blurred shadow from 17 copies of its glyphs in two rings
     (`drawSoftGlyphShadow`). Under the island's date, 17 px tall with a blur of 12, the copies
     of the outer ring stand 8 px away and read as a second, faint line of text; Skia and
