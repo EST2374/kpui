@@ -96,6 +96,43 @@ class MouseEvent(
 
 typealias ClickEvent = MouseEvent
 
+/**
+ * Files and folders that were dragged out of another program, a file manager as a rule, and let
+ * go over the window: what [Div.onFileDrop] hears. The desktop hosts send it
+ * ([Window.dropFiles]); a phone and a browser's page have no such paths and send nothing.
+ */
+class FileDropEvent(
+    position: Point,
+    /** The absolute paths of what was dropped, in the order the other program gave them. Never empty. */
+    val paths: List<String>,
+    val modifiers: Modifiers = Modifiers.None,
+) : InputEvent() {
+    /** Where the pointer let go, in window coordinates; for an element painted turned ([rotate]), where it is before the turn. */
+    var position: Point = position
+        internal set
+
+    /** Where the pointer let go, relative to the top-left corner of the handling element. */
+    val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
+
+    override var point: Point?
+        get() = position
+        set(value) { if (value != null) position = value }
+}
+
+/**
+ * The user asked for the window to close, with its close button or the desktop's key for it:
+ * what [Div.onCloseRequest] hears. The window closes unless a handler calls [keepOpen], to
+ * ask about unsaved work for instance; that handler closes it later with [Window.close].
+ */
+class CloseRequestEvent : InputEvent() {
+    /** Whether a handler asked for the window to stay. */
+    var isKeptOpen: Boolean = false
+        private set
+
+    /** Keeps the window open. Handlers painted before this one do not hear of the request. */
+    fun keepOpen() { isKeptOpen = true }
+}
+
 class ScrollEvent(
     position: Point,
     deltaX: Float,

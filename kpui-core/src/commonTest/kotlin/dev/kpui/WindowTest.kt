@@ -66,6 +66,8 @@ internal class FakeHost : WindowHost {
     /** The touch feedback the window asked for, oldest first. */
     val haptics = ArrayList<Haptic>()
     override fun performHaptic(kind: Haptic) { haptics.add(kind) }
+    var closes = 0
+    override fun closeWindow() { closes++ }
 
     /** What the window last said to keep the system's gestures off, and how often it said so. */
     var gestureExclusions: List<Rect> = emptyList()

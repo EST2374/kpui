@@ -19,7 +19,6 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import platform.posix.F_OK
 import platform.posix.PATH_MAX
 import platform.posix.access
@@ -72,13 +71,9 @@ fun main(args: Array<String>) {
         window(title = "kpui Editor", width = 1200, height = 800) { bench }
         bench.start(plan)
     }
-    // The last window was closed, and SDL's does not wait for an answer: what is not written
-    // yet is now, and which files were open is noted for the next start.
-    runBlocking { withTimeoutOrNull(LAST_SAVE_MILLIS) { bench.finish() } }
+    // The last window was closed: which files were open is written down for the next start.
+    bench.keep()
 }
-
-// How long the end of the program waits for the last files to be written.
-private const val LAST_SAVE_MILLIS = 5000L
 
 /** [EditorStore] as small files in [folder], through [PosixProjectFs]; the folder is made when the first one is written. */
 private class PosixStore(private val folder: String) : EditorStore {

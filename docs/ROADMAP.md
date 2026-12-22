@@ -3112,15 +3112,32 @@ renderer. It is where the input track and M7's Android part get their acceptance
     project opens in the window after the question about unsaved files. An editor without a
     file lists what opens one, each line with its keys and a click away. Pictures
     `project-menu-*`, `main-menu-*`, `empty-editor-*`.
+  - [x] Dragging in from the file manager: a folder let go anywhere over the window becomes
+    its project, after the question about unsaved files; files open in tabs, of the project
+    that is open or, on the start screen, of one project of their own. It rests on kpui's
+    `onFileDrop` (FEEDBACK.md 64), which the JVM's window and the native program both send;
+    while a dialog is open the window takes nothing. Checked with GNOME's Files.
+  - [x] Closing the window with unsaved files asks "Save changes?" (save all, discard, or
+    stay), as leaving the project does; until now the changes were lost without a word. It
+    rests on kpui's `onCloseRequest` (FEEDBACK.md 63), in the JVM's window and in the native
+    program alike.
+  - [x] Files and folders made, renamed and deleted in the project's tree, on a right click or
+    with IntelliJ's keys there (Alt+Insert, Shift+F6, Delete), and from File and the command
+    palette. A new file may be named through folders (`ui/Button.kt`), opens and has the
+    caret; a renamed file keeps its tab with its unsaved text and its undo history, a renamed
+    folder those of every file in it and what is unfolded; deleting asks first and uses
+    GNOME's trash where there is one (`gio trash`), else it says that it is for good.
+    Ctrl+Shift+C copies the path. Only on the JVM so far: `ProjectFs.managesFiles` is off for
+    the native program, a phone's folder and a computer over the network, and the commands
+    are not offered there. Pictures `tree-menu-*`, `new-file-*`, `delete-file-light`.
   - [x] Files save themselves: a second after the last change, when their project is left and
     when the window closes (which used to drop what was not saved). Ctrl+S still works, and
     the settings turn it off. A save that nobody asked for compares the file with what it held
     when it was read or written last (`FileMark`): one that another program changed, or
     deleted, or that is not UTF-8, is left alone, and the status bar offers "Keep mine" and
-    "Load from disk". A word an input method is composing goes on through a save. The JVM's
-    window asks before it closes where a file could not be written; SDL's cannot be kept open,
-    so the native program writes what it can and ends. Pictures `ide-changed-on-disk*`,
-    `ide-settings-autosave`.
+    "Load from disk". A word an input method is composing goes on through a save. "Save
+    changes?" is asked only with the setting off, or where a file could not be written.
+    Pictures `ide-changed-on-disk*`, `ide-settings-autosave`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

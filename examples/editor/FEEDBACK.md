@@ -397,10 +397,16 @@ and what would have helped. When a framework change resolves a point, mark it *D
     "kpui Editor" and it writes the session after `application` returns. *Would help:*
     `Window.title` as a property the hosts follow, and an `onCloseRequest` that can also keep
     the window open ("save changes?" before closing, which the editor still lacks).
+    *Since then:* `Div.onCloseRequest` with `keepOpen()` and `Window.close()` are that, and
+    the editor asks before its window goes (`Workbench.closing`). The title is still the
+    program's to set, through `DesktopWindow.frame`.
 64. **No file drop.** Dropping a folder or a file from the file manager onto the window is
     the other way people open things. Neither desktop host reports drops (GPUI has
     `ExternalPaths` and a `FileDropEvent` per window); not built here. *Would help:* an
     `onFileDrop { paths }` on elements, from AWT's `DropTarget` and SDL's `SDL_EVENT_DROP_FILE`.
+    *Since then:* `Div.onFileDrop` is that, and the editor opens what is dropped
+    (`Workbench.openDropped`). The handler is on the IDE's root and on the start screen, not
+    on the workbench's wrapper, which must take no input (62).
 65. **`Window.pickFiles` cannot ask for a folder, and gives no path.** The system's dialog
     was the first idea for Open Folder; `pickFiles` answers with names and bytes (right for a
     chat's attachment), has no folder mode, and an IDE needs the path, to list and to watch.
@@ -421,3 +427,11 @@ and what would have helped. When a framework change resolves a point, mark it *D
     only. *Would help:* a `ModifiersChangedEvent` as GPUI has (`onModifiersChanged { }` on
     elements, sent by every host), and with it a keymap syntax for a double tap
     (`bind("shift shift", SearchEverywhere)`).
+
+## After E5 (files in the project's tree)
+
+70. **A text field cannot start with a part of its text selected.** A rename prompt selects
+    the name without its extension, so that typing keeps `.kt`; file managers and IntelliJ do
+    it the same way. `selectAllOnFocus()` is all or nothing, and the field's selection is not
+    its caller's to set. Workaround: none, the prompt selects the whole name. *Would help:*
+    `selectOnFocus(range)`, or a selection next to `value` as Compose's `TextFieldValue` has.

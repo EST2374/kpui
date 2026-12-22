@@ -619,6 +619,17 @@ element used (no handler consumed it, no binding took it) is back as well, every
 the popover on top or goes to the `onBack` painted last, while a field that has a meaning for
 Escape catches it first.
 
+A desktop's window that the user closes asks its views first: the host calls
+`Window.closeRequested()` and closes only on `true`. Every `onCloseRequest { }` hears of it,
+the element painted last first, until one calls `keepOpen()` on the event, to ask about
+unsaved work for instance; it closes the window itself with `Window.close()` once that is
+settled, which goes to the host (`WindowHost.closeWindow`) and asks nobody. The AWT window
+answers through its frame's close operation, so a program's own window listeners still hear
+of every request; the SDL window closes on SDL's request only after asking, and SDL no longer
+ends the program for the last window's request. Android and the browser never ask: there the
+window is not kpui's to close, and back has `onBack`. In a test `window.closeRequested()` is
+the user's request, and `HeadlessWindow.isClosed` says whether a view closed the window.
+
 Android 14's predictive back shows the gesture before it completes. There `KpuiView` registers
 an `OnBackAnimationCallback` and passes the gesture on as `Window.backStarted`,
 `backProgressed` and `backCancelled`; `back` completes it. The window picks the element that
@@ -626,6 +637,17 @@ back would go to when the gesture starts and remembers its `ElementId`, since a 
 follows the finger renders again on every step and so is a new element under the same id; that
 element hears the steps through `onBackProgress { }`. While a popover is open that back closes,
 the gesture is the popover's and no element hears it. The desktop sends no steps.
+
+Files and folders dragged out of another program, a file manager as a rule, arrive as one more
+pointer event: `onFileDrop { it.paths }` on the innermost element under the pointer that asks
+for them, bubbling like a click, so a handler on a window's root takes what no pane inside it
+wants and a modal popover keeps drops from what is behind it. A host calls
+`Window.dropFiles(x, y, paths)` when they are let go, and `Window.acceptsFiles(x, y)` while
+they hover, to show the pointer that says whether they would be taken. The AWT window does
+both through a `DropTarget` and the SDL window sends SDL's drop events (it cannot say no while
+hovering); Android and the browser have no paths to give and send nothing. The other program
+has the pointer while it drags, so the window hears of no move until the drop, which moves
+the pointer there first. A test drops with `window.dropFiles("id", "/a/path")`.
 
 ### Turned elements
 

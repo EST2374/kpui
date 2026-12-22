@@ -6,6 +6,7 @@ import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.CSharpCode
 import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.FileIndex
+import dev.kpui.editor.model.FileNames
 import dev.kpui.editor.model.ImportLanguage
 import dev.kpui.editor.model.ImportSymbol
 import dev.kpui.editor.model.ImportSymbols
@@ -18,6 +19,7 @@ import dev.kpui.editor.model.OpenFiles
 import dev.kpui.editor.model.Outline
 import dev.kpui.editor.model.OutlineSymbol
 import dev.kpui.editor.model.parseLineColumn
+import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.Place
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.ProjectHit
@@ -311,6 +313,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var onOpenRecent: ((String) -> Unit)? by state(null)
 
     /**
+     * Takes the files and folders that are dragged out of a file manager and let go anywhere
+     * over the IDE; `null` takes none. The [Workbench] opens them.
+     */
+    var onDropFiles: ((List<String>) -> Unit)? by state(null)
+
+    /**
+     * Asked when the user closes the window: `true` keeps it open for now, and what was given
+     * closes it later, once a question about unsaved files is answered. `null` lets every
+     * window go at once. The [Workbench] answers.
+     */
+    var onCloseWindow: ((close: () -> Unit) -> Boolean)? by state(null)
+
+    /**
      * Whether a menu bar runs along the top, as a desktop program has: File, Edit, View,
      * Navigate and Code with every command of the IDE and its keys. The [Workbench] turns it
      * on; a tablet's editor goes without.
@@ -366,11 +381,6 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     fun saveAllUnasked() {
         for (editor in editors.values) editor.saveUnasked()
-    }
-
-    /** The same, back once everything is written: for a program that ends right after. */
-    suspend fun finishSaving() {
-        for (editor in editors.values.toList()) editor.finishSaving()
     }
 
     /** The open files, the one in front and their carets, to [restore] after a restart. */
@@ -495,17 +505,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         editors.getOrPut(path) {
             EditorView(fs, languages).also { editor ->
                 editor.showsBar = false
-                // Focus in a file makes its group the active one, whichever way it came.
-                editor.code.onFocus = { focusedIn(path) }
-                editor.code.onJump = { from -> history.jumped(Place(path, from), Place(path)) }
                 editor.onNavigate = { navigate(it) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
-                editor.code.declared = { name -> declarationsOf(name, path) }
                 editor.code.written = { name -> writtenIn(name) }
                 editor.code.otherFiles = { otherTexts(editor) }
                 editor.code.projectClasses = { projectClasses() }
-                editor.code.projectImports = { projectImports(path) }
+                tell(editor, path)
                 apply(settings, editor)
                 editor.open(path)
             }
@@ -513,6 +519,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         selected = path
         tabsChanged++
         if (inCode) editors[path]?.code?.focus?.focus()
+    }
+
+    // What an editor asks the project with its own path in hand; again when the file is renamed.
+    private fun tell(editor: EditorView, path: String) {
+        // Focus in a file makes its group the active one, whichever way it came.
+        editor.code.onFocus = { focusedIn(path) }
+        editor.code.onJump = { from -> history.jumped(Place(path, from), Place(path)) }
+        editor.code.declared = { name -> declarationsOf(name, path) }
+        editor.code.projectImports = { projectImports(path) }
     }
 
     /**
@@ -665,8 +680,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             return
         }
         if (editor != null && editor.isModified) editor.save()
-        files.close(index)
-        editors.remove(path)
+        drop(index, group)
+    }
+
+    // Takes the tab away with its editor; what was not saved goes with it.
+    private fun drop(index: Int, group: Int) {
+        val files = groupList.getOrNull(group) ?: return
+        val path = files.close(index) ?: return
+        val editor = editors.remove(path)
+        editor?.giveUp()
         editor?.disconnect()
         // What was read from its editor is on disk now, where the next listing finds it.
         if (liveSymbols.remove(path) != null) symbolsStale = true
@@ -720,6 +742,186 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** Selects [path] in the tree. */
     fun select(path: String?) {
         selected = path
+    }
+
+    // ---------------------------------------------------------------- files made, renamed, deleted
+
+    /** What the prompt over the project's tree asks a name for. */
+    enum class FilePrompt { NewFile, NewFolder, Rename }
+
+    // The prompt while it shows: at is the folder something is made in, or what gets a new name.
+    private class Naming(val kind: FilePrompt, val at: String)
+
+    private var naming: Naming? by state(null)
+    private var nameText by state("")
+    private var nameProblem: String? by state(null)
+
+    // Whether the disk is being asked, so that a second Enter does not do it twice.
+    private var changingFiles = false
+
+    /** What the prompt for a name asks for, or `null` while it is closed. */
+    val filePrompt: FilePrompt? get() = naming?.kind
+
+    /** The file or folder that the question before deleting is about, or `null` without one. */
+    var deleting: String? by state(null)
+        private set
+    private var deleteProblem: String? by state(null)
+    private var treeMenuAt: Point? by state(null)
+    private val treeFocus = FocusHandle()
+
+    // What is selected, where it can be renamed or deleted: something in the project, not a
+    // file that was opened from elsewhere, and not the project's own folder.
+    private fun changeable(): String? = selected?.takeIf { fs.managesFiles && PathText.isInside(it, root) }
+
+    // The folder that something new goes into: the one selected, or the one of the file selected.
+    private fun folderForNew(): String {
+        val at = changeable() ?: return root
+        return if (tree.entryAt(at)?.isDirectory == true) at else PathText.parent(at) ?: root
+    }
+
+    private fun ask(kind: FilePrompt, at: String, text: String) {
+        nameText = text
+        nameProblem = null
+        naming = Naming(kind, at)
+    }
+
+    /**
+     * Asks for the name of a new file, as Alt+Insert in the tree does; it goes into the
+     * folder selected there, or beside the file selected. The name may lead through folders
+     * (`ui/Button.kt`), which are made with it.
+     */
+    fun openNewFile() {
+        if (fs.managesFiles) ask(FilePrompt.NewFile, folderForNew(), "")
+    }
+
+    /** Asks for the name of a new folder, which goes where [openNewFile] puts a file. */
+    fun openNewFolder() {
+        if (fs.managesFiles) ask(FilePrompt.NewFolder, folderForNew(), "")
+    }
+
+    /** Asks for a new name for what is selected in the tree, as Shift+F6 there does. */
+    fun openRenameFile() {
+        val at = changeable() ?: return
+        ask(FilePrompt.Rename, at, PathText.name(at))
+    }
+
+    /** Asks whether to delete what is selected in the tree, as Delete there does. */
+    fun openDeleteFile() {
+        deleteProblem = null
+        deleting = changeable() ?: return
+    }
+
+    /** Carries out what the prompt asks a name for; what is wrong with the name, or why the disk refused, stays in it. */
+    fun confirmName() {
+        val asked = naming ?: return
+        val typed = nameText
+        nameProblem = FileNames.problem(typed, nested = asked.kind != FilePrompt.Rename)
+        if (nameProblem != null) return
+        changeFiles({ nameProblem = it }) {
+            when (asked.kind) {
+                FilePrompt.NewFile -> {
+                    val path = FileNames.path(asked.at, typed)
+                    fs.createFile(path)
+                    filesChanged { tree.reveal(path) }
+                    naming = null
+                    open(path)
+                    // The next thing is to write in it.
+                    editors[path]?.code?.focus?.focus()
+                }
+                FilePrompt.NewFolder -> {
+                    val path = FileNames.path(asked.at, typed)
+                    fs.createFolder(path)
+                    filesChanged { tree.reveal(path) }
+                    naming = null
+                    selected = path
+                }
+                FilePrompt.Rename -> {
+                    val path = FileNames.path(PathText.parent(asked.at) ?: root, typed)
+                    if (path != asked.at) rename(asked.at, path)
+                    naming = null
+                }
+            }
+        }
+    }
+
+    // The open files at path or below it.
+    private fun openBelow(path: String): List<String> = editors.keys.filter { it == path || PathText.isInside(it, path) }
+
+    // A file being written or read would be there again, or not be found, under its old path.
+    private suspend fun settled(paths: List<String>) {
+        while (paths.any { path -> editors[path]?.let { it.isSaving || it.loading } == true }) delay(FILES_WAIT_MILLIS)
+    }
+
+    // The tabs go along with what is renamed, with their unsaved changes and undo history.
+    private suspend fun rename(from: String, to: String) {
+        val open = openBelow(from)
+        settled(open)
+        fs.rename(from, to)
+        for (path in open) {
+            val now = PathText.moved(path, from, to) ?: continue
+            val editor = editors.remove(path) ?: continue
+            editors[now] = editor
+            for (group in groupList) group.rename(path, now)
+            liveSymbols.remove(path)
+            tell(editor, now)
+            editor.moved(now)
+        }
+        history.moved(from, to)
+        recent.moved(from, to)
+        selected = selected?.let { PathText.moved(it, from, to) ?: it }
+        tabsChanged++
+        filesChanged { tree.moved(from, to) }
+    }
+
+    /** Deletes what [deleting] asks about and closes its tabs; the question stays where the disk refuses, and says why. */
+    fun confirmDelete() {
+        val path = deleting ?: return
+        changeFiles({ deleteProblem = it }) {
+            settled(openBelow(path))
+            fs.delete(path)
+            for (gone in openBelow(path)) {
+                val group = groupList.indexOfFirst { gone in it.paths }
+                if (group >= 0) drop(groupList[group].paths.indexOf(gone), group)
+            }
+            history.forget(path)
+            recent.remove(path)
+            val parent = PathText.parent(path) ?: root
+            selected = files.activePath ?: parent.takeIf { PathText.isInside(it, root) }
+            tree.forget(path)
+            deleting = null
+            filesChanged { tree.reload(parent) }
+        }
+    }
+
+    private fun changeFiles(refused: (String) -> Unit, work: suspend () -> Unit) {
+        if (changingFiles) return
+        changingFiles = true
+        launch {
+            try {
+                work()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                refused(failure.message ?: failure::class.simpleName ?: "The disk refused")
+            } finally {
+                changingFiles = false
+            }
+        }
+    }
+
+    // The tree follows at once, not only when the folder's watcher speaks. Nothing went wrong
+    // on the disk when only this listing fails: the tree says so itself.
+    private suspend fun filesChanged(follow: suspend () -> Unit) {
+        indexStale = true
+        symbolsStale = true
+        try {
+            follow()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            problem = failure.message ?: "Could not list $root"
+        }
+        rows = tree.rows
     }
 
     /** Applies [settings] to every open editor and those opened later. */
@@ -1190,6 +1392,14 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             col()
             keyContext(IdeKeys.CONTEXT)
             handleActions(this, phone = false)
+            // Anywhere over the IDE: no pane has a use of its own for a dropped file yet.
+            val dropped = onDropFiles
+            if (dropped != null) onFileDrop { dropped(it.paths) }
+            val closing = onCloseWindow
+            if (closing != null) onCloseRequest { request ->
+                val window = request.window
+                if (closing { window.close() }) request.keepOpen()
+            }
             val bottom = bottomTool
             if (mainMenu) menus(this)
             div {
@@ -1214,6 +1424,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             fileStructure(this)
             recentFiles(this)
             goToLine(this)
+            namePrompt(this)
+            deleteDialog(this)
             settingsDialog(this)
         }
         return root
@@ -1252,6 +1464,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 listing(this@IdeView.root) { tree.reload() }
             }
             onAction<RenameSymbol> { activeEditor?.code?.startRename() }
+            // Where files are only shown and written (a phone's folder, a computer over the
+            // network) these commands are not there, so no menu offers them.
+            if (fs.managesFiles) {
+                onAction<NewFile> { openNewFile() }
+                onAction<NewFolder> { openNewFolder() }
+                if (changeable() != null) {
+                    onAction<RenameFile> { openRenameFile() }
+                    onAction<DeleteFile> { openDeleteFile() }
+                }
+            }
+            val path = selected
+            // A phone's file has an address of the system's in place of a path.
+            if (path != null && "://" !in path) onAction<CopyPath> { window.clipboardText = path }
             // Only where the host can ask for a path: the palette lists a command that has a handler.
             onOpenFolder?.let { ask -> onAction<OpenFolder> { ask() } }
             onOpenFile?.let { ask -> onAction<OpenFile> { ask() } }
@@ -1312,6 +1537,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             fileStructure(this)
             recentFiles(this)
             goToLine(this)
+            namePrompt(this)
+            deleteDialog(this)
             settingsSheet(this)
         }
         return root
@@ -1566,11 +1793,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val openRecent = onOpenRecent
         val canOpen = opensProjects()
         val canClose = onCloseProject != null
+        val managesFiles = fs.managesFiles
         box.menuBar(openMenu, onOpen = { openMenu = it }, style = {
             id("mainMenu")
             bg(palette.window); borderB(1.px); borderColor(palette.border)
         }) {
             menu("File", mnemonic = 'f') {
+                if (managesFiles) {
+                    action(NewFile, mnemonic = 'n')
+                    action(NewFolder)
+                    separator()
+                }
                 if (canOpen) {
                     action(OpenFolder, mnemonic = 'o')
                     action(OpenFile, mnemonic = 'f')
@@ -1696,13 +1929,35 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 div { p(12.px); text(listingProblem) { color(palette.danger) } }
             } else {
                 val treeRows = shown.map { TreeRow(it.entry.path, it.entry.name, it.depth, it.entry.isDirectory, it.expanded) }
-                tree(
-                    treeRows, chosen,
-                    onSelect = { select(it.key as String) },
-                    onToggle = { toggle(it.key as String) },
-                    onOpen = { open(it.key as String) },
-                    style = { flex1() },
-                )
+                val menuAt = treeMenuAt
+                div {
+                    id("projectTree")
+                    col(); flex1(); minH(0.px)
+                    keyContext(IdeKeys.TREE)
+                    // From Shift+F10 too, and on the empty space under the files.
+                    onContextMenu {
+                        // The right button moves no focus; the menu's keys are the tree's, and
+                        // it goes on with them once the menu closes.
+                        treeFocus.focus()
+                        treeMenuAt = it.position
+                    }
+                    tree(
+                        treeRows, chosen,
+                        onSelect = { select(it.key as String) },
+                        onToggle = { toggle(it.key as String) },
+                        onOpen = { open(it.key as String) },
+                        style = { flex1(); trackFocus(treeFocus) },
+                    )
+                    contextMenu(menuAt, onClose = { treeMenuAt = null }, style = { id("treeMenu"); minW(220.px) }) {
+                        action(NewFile, mnemonic = 'n')
+                        action(NewFolder, mnemonic = 'f')
+                        separator()
+                        action(RenameFile, label = "Rename…", mnemonic = 'r')
+                        action(DeleteFile, label = "Delete…", danger = true, mnemonic = 'd')
+                        separator()
+                        action(CopyPath, mnemonic = 'c')
+                    }
+                }
             }
         }
     }
@@ -2571,6 +2826,60 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }.motion(theme.motion.dialog)
     }
 
+    /** The prompt for the name of something new in the project, or for a new name: what it is for, the field, what is wrong with it. */
+    private fun namePrompt(box: Div) {
+        val asked = naming
+        val typed = nameText
+        val wrong = nameProblem
+        box.popover(asked != null, onClose = { naming = null }, Placement.Top) {
+            if (asked == null) return@popover
+            val palette = theme.palette
+            val title = when (asked.kind) {
+                FilePrompt.NewFile -> "New file"
+                FilePrompt.NewFolder -> "New folder"
+                FilePrompt.Rename -> "Rename ${PathText.name(asked.at)}"
+            }
+            id("namePrompt")
+            col(); gap(6.px); p(10.px); w(minOf(420f, windowSize().width - 16f).coerceAtLeast(0f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            role(Role.Dialog); label(title)
+            text(title) { textSize(12.px); medium(); textColor(palette.textMuted) }
+            textField(typed, if (asked.kind == FilePrompt.NewFolder) "Name" else "Name.kt", style = {
+                id("nameField"); label("Name"); selectAllOnFocus()
+                onSubmit { confirmName() }
+            }) {
+                nameText = it
+                nameProblem = null
+            }
+            // Where it goes, since the tree's selection is easily another than one thinks.
+            val folder = if (asked.kind == FilePrompt.Rename) PathText.parent(asked.at) ?: root else asked.at
+            val inside = if (PathText.isInside(folder, root)) rootName + folder.substring(root.trimEnd('/', '\\').length) else rootName
+            text(wrong ?: "In $inside") { textSize(11.px); textColor(if (wrong != null) palette.danger else palette.textMuted) }
+        }.motion(theme.motion.dialog)
+    }
+
+    /** The question before a file or a folder is deleted. */
+    private fun deleteDialog(box: Div) {
+        val path = deleting
+        val refused = deleteProblem
+        box.dialog(path != null, onClose = { deleting = null }, title = "Delete ${path?.let { PathText.name(it) }.orEmpty()}?") {
+            if (path == null) return@dialog
+            val palette = theme.palette
+            id("deleteFile")
+            val isFolder = tree.entryAt(path)?.isDirectory == true
+            val what = if (isFolder) "The folder and everything in it" else "The file"
+            text(if (fs.deletesToTrash) "$what will go to the trash." else "$what will be deleted for good. This cannot be undone.")
+            val unsaved = openBelow(path).count { editors[it]?.isModified == true }
+            if (unsaved > 0) text(if (isFolder) "Files in it have changes that were not saved." else "It has changes that were not saved.") { textColor(palette.textMuted) }
+            if (refused != null) text(refused) { textColor(palette.danger) }
+            div {
+                row(); gap(8.px); justifyEnd(); wrap()
+                button("Cancel") { id("deleteCancel"); onClick { deleting = null } }
+                button("Delete", ButtonVariant.Danger) { id("deleteConfirm"); autoFocus(); onClick { confirmDelete() } }
+            }
+        }
+    }
+
     /** [text] with the characters at [positions] (counted from [offset] in the path) marked, in runs. */
     private fun marked(box: Div, text: String, positions: IntArray, offset: Int, palette: Palette) {
         val hit = BooleanArray(text.length)
@@ -2751,6 +3060,9 @@ private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
 enum class BottomTool { Problems, Usages, Find }
+
+// How often a rename or a delete looks whether a file is still being read or written.
+private const val FILES_WAIT_MILLIS = 10L
 
 // How long Find in Files waits for typing to rest before it looks.
 private const val FIND_DELAY_MILLIS = 150L

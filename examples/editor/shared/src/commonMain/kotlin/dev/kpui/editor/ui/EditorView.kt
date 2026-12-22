@@ -2,6 +2,7 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.editor.model.FileMark
+import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
@@ -151,8 +152,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     // What the file held when it was last read or written, `null` before it was read. A save's
     // number keeps an older one that comes late from undoing a newer one. Both belong to
-    // whoever holds the lock, which is taken off the UI thread: a program that waits for its
-    // last save on that thread would otherwise wait for itself.
+    // whoever holds the lock.
     private val writing = Mutex()
     private var onDisk: FileMark? = null
     private var written = 0
@@ -292,6 +292,28 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     }
 
     /**
+     * Follows the file to its new path [to] after it was renamed: the text with its unsaved
+     * changes, the caret and the undo history stay, and the name decides anew how it is
+     * coloured and which language server it goes to.
+     */
+    fun moved(to: String) {
+        val name = PathText.name(to)
+        fileName = name
+        if (filePath == null) return
+        filePath = to
+        code.filePath = to
+        code.accessibilityName = name
+        code.tokenizer = Tokenizer.forFile(name)
+        connect(to)
+        code.refresh()
+        // What was to be saved under the old name is under the new one.
+        saveSoon()
+    }
+
+    /** Lets nothing be written any more unasked, as for a file that was just deleted. */
+    fun giveUp() = unschedule()
+
+    /**
      * Writes the text back to the file it was opened from, as Ctrl+S does; text that was only
      * [show]n has nowhere to go and stays as it is.
      */
@@ -316,14 +338,6 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 code.refresh()
             }
         }
-    }
-
-    /**
-     * Writes the changes, if there are any, and returns once they are in the file, for a program
-     * that is about to end; it needs no other thread's help, so the UI thread may block on it.
-     */
-    suspend fun finishSaving() {
-        if (code.document.isModified) write(asked = false)
     }
 
     private suspend fun write(asked: Boolean) {
