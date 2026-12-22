@@ -120,6 +120,19 @@ class BrowserWindow private constructor(
     /** Modifiers of a paste shortcut whose key went down, waiting for the `paste` event it causes. */
     private var pendingPaste: Modifiers? = null
 
+    /** What screen readers find of the window; made once there is a window. */
+    private val semantics: BrowserSemantics
+
+    /**
+     * Whether screen readers find the window's elements (roadmap M8): its semantics as ARIA
+     * elements laid over the canvas. Off until a screen reader presses the hidden button that
+     * the page holds for it, or the page turns it on; a page cannot tell whether one runs, and
+     * keeping the elements costs a semantics tree a frame.
+     */
+    var screenReader: Boolean
+        get() = semantics.enabled
+        set(value) { semantics.enabled = value }
+
     init {
         window = Window(this, root)
         val area = textarea
@@ -135,6 +148,7 @@ class BrowserWindow private constructor(
                 override fun describe(kind: TextKind?) = describe(area, kind)
             },
         )
+        semantics = BrowserSemantics(window, canvas, area, ::key)
         SystemAppearance.isDark = jsPrefersDark()
         SystemAppearance.motion = motionPreference(jsPrefersReducedMotion())
         jsAttach(
@@ -161,6 +175,7 @@ class BrowserWindow private constructor(
     fun close() {
         if (closed) return
         closed = true
+        semantics.close()
         jsDetach(canvas, textarea)
         jsGlUnwatch(canvas)
         window.dispose()
@@ -224,6 +239,7 @@ class BrowserWindow private constructor(
         // What the frame's models and coroutines did to the focused field reaches the keyboard.
         if (textInput) mirror.sync()
         placeTextarea()
+        semantics.afterFrame()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         if (gpuRenderer != null) {
             gpuRenderer.render(frame, jsCurrentView(surface!!), clear)

@@ -1,8 +1,6 @@
-package dev.kpui.examples.apps.keyboard
+package dev.kpui.examples.keyboard
 
 import dev.kpui.*
-import dev.kpui.examples.apps.drop
-import dev.kpui.examples.apps.kpuiThemes
 
 /**
  * The keyboard's keys (W10), drawn with kpui in an input method's window (K15). Above the keys
@@ -12,7 +10,7 @@ import dev.kpui.examples.apps.kpuiThemes
  */
 class KeyboardView(
     private val model: KeyboardModel,
-    private val themes: Themes = kpuiThemes(),
+    private val themes: Themes = keyboardThemes(),
 ) : View() {
     // Where the keys held by each finger are, for their previews: from the touch's own event.
     private var keyBounds by state(emptyMap<Int, Rect>())
@@ -28,6 +26,15 @@ class KeyboardView(
             pb((6f + SystemAppearance.safeArea.bottom).px)
             bg(palette.window)
             inputMethodArea()
+            if (model.field.corrects) {
+                suggestionStrip(palette)
+            } else if (model.field.codeKeys) {
+                // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
+                div {
+                    id("code-keys"); row(); gap(4.px); h(STRIP.px); itemsCenter()
+                    for (key in codeRow) key(key, palette, STRIP - 4f)
+                }
+            }
             for (row in model.rows) div {
                 row(); gap(GAP.px)
                 for (key in row) key(key, palette)
@@ -36,14 +43,15 @@ class KeyboardView(
         popups(palette)
     }
 
-    private fun ParentElement.key(key: Key, palette: Palette) = div {
+    private fun ParentElement.key(key: Key, palette: Palette, height: Float = model.rowHeight) = div {
         id(key.id)
-        h(model.rowHeight.px); flex1(); grow(key.width); col(); center()
+        h(height.px); flex1(); grow(key.width); col(); center()
         val pressed = model.held.values.any { it.id == key.id }
         val (fill, ink) = when (key.kind) {
             KeyKind.Action -> palette.accent to palette.onAccent
             KeyKind.Char, KeyKind.Space -> (if (pressed) palette.surfacePressed else palette.surface) to palette.text
             KeyKind.Shift -> (if (model.shift != ShiftState.Off) palette.surfacePressed else palette.surfaceHover) to palette.text
+            KeyKind.Control -> if (model.control) palette.accent to palette.onAccent else (if (pressed) palette.surfacePressed else palette.surfaceHover) to palette.text
             else -> (if (pressed) palette.surfacePressed else palette.surfaceHover) to palette.text
         }
         drop(fill, 8f)
@@ -69,11 +77,13 @@ class KeyboardView(
         onTouch { event ->
             when (event.phase) {
                 TouchPhase.Down -> {
-                    model.down(event.pointerId, key, event.position.x, event.timeMillis)
+                    model.down(event.pointerId, key, event.position.x, event.timeMillis, event.position.y)
                     keyBounds = keyBounds + (event.pointerId to event.bounds)
                 }
                 TouchPhase.Move -> model.move(event.pointerId, event.position.x, event.position.y)
                 TouchPhase.Up -> {
+                    // Where the finger lifts counts, as the last move before it.
+                    model.move(event.pointerId, event.position.x, event.position.y)
                     model.up(event.pointerId)
                     keyBounds = keyBounds - event.pointerId
                 }
@@ -85,6 +95,33 @@ class KeyboardView(
         }
         // The mouse on the desktop, and screen readers, press a key whole.
         onClick { model.tap(key, 0L) }
+    }
+
+    /**
+     * The words offered for the one being typed, the best in the middle, as phone keyboards
+     * place it. Always there in a text field, so that the keys do not jump as it fills.
+     */
+    private fun ParentElement.suggestionStrip(palette: Palette) = div {
+        id("suggestions"); row(); h(STRIP.px); itemsCenter()
+        val shown = model.suggestions
+        val corrected = shown.any { it.corrects }
+        for (slot in SLOTS) {
+            if (slot != SLOTS.first()) div { w(1.px); h(20.px); bg(palette.border) }
+            val suggestion = shown.getOrNull(slot)
+            div {
+                flex1(); hFull(); col(); center()
+                if (suggestion != null) {
+                    id("suggestion-$slot")
+                    val word = if (suggestion.typed && corrected) "\u201C${suggestion.word}\u201D" else suggestion.word
+                    text(word) {
+                        size(17.px)
+                        if (suggestion.corrects) semibold() else textColor(if (suggestion.typed) palette.textMuted else palette.text)
+                    }
+                    label(suggestion.word); role(Role.Button)
+                    onClick { model.pick(suggestion) }
+                }
+            }
+        }
     }
 
     /** The icon of [key], with whether it is drawn as a line, or `null` for a key with a label. */
@@ -112,6 +149,7 @@ class KeyboardView(
         KeyKind.Action -> model.field.action.label
         KeyKind.Layer -> key.label
         KeyKind.Language -> key.label
+        KeyKind.Edit, KeyKind.Control -> key.label
     }
 
     /** What a screen reader says for [key]. */
@@ -123,6 +161,16 @@ class KeyboardView(
         KeyKind.Action -> if (model.field.action == ActionKey.Enter) "Enter" else model.field.action.label
         KeyKind.Layer -> if (key.layer == Layer.Letters) "Letters" else "Symbols"
         KeyKind.Language -> "Next language"
+        KeyKind.Edit -> when (key.edit) {
+            EditKey.Tab -> "Tab"
+            EditKey.Escape -> "Escape"
+            EditKey.Left -> "Left"
+            EditKey.Up -> "Up"
+            EditKey.Down -> "Down"
+            EditKey.Right -> "Right"
+            null -> key.label
+        }
+        KeyKind.Control -> if (model.control) "Control, on" else "Control"
     }
 
     /** The previews above held letters, and a long press's alternates. */
@@ -131,12 +179,13 @@ class KeyboardView(
         for ((pointer, key) in model.held) {
             val bounds = keyBounds[pointer] ?: continue
             if (alternates != null && alternates.pointer == pointer) {
-                val width = ALTERNATE * alternates.choices.size
-                // The hinted alternate, which a long press chooses first, above the finger;
-                // the whole row within the keyboard.
+                val step = alternates.width
+                val width = step * alternates.choices.size
+                // The alternate a long press chooses first (the one hinted on the key, or the
+                // language in use) above the finger; the whole row within the keyboard.
                 val centre = bounds.x + bounds.width / 2
                 val most = (windowSize().width - width - 4f).coerceAtLeast(4f)
-                val left = (centre - (alternates.choices.lastIndex + 0.5f) * ALTERNATE).coerceIn(4f, most)
+                val left = (centre - (alternates.start + 0.5f) * step).coerceIn(4f, most)
                 div {
                     id("alternates")
                     absolute(); left(left.px); top((bounds.y - PREVIEW + 4f).px)
@@ -144,9 +193,12 @@ class KeyboardView(
                     drop(palette.surface, 12f); border(1.px, palette.border)
                     alternates.choices.forEachIndexed { i, choice ->
                         div {
-                            w(ALTERNATE.px); hFull(); col(); center()
+                            w(step.px); hFull(); col(); center()
                             if (i == alternates.chosen) drop(palette.accent, 10f)
-                            text(choice) { size(22.px); textColor(if (i == alternates.chosen) palette.onAccent else palette.text) }
+                            text(choice) {
+                                size(if (choice.length > 1) 16.px else 22.px)
+                                textColor(if (i == alternates.chosen) palette.onAccent else palette.text)
+                            }
                         }
                     }
                 }
@@ -162,10 +214,12 @@ class KeyboardView(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val PREVIEW = 56f
         const val GAP = 6f
-        const val ALTERNATE = 36f
+        const val STRIP = 40f
+        // Which suggestion each slot shows, left to right: the best in the middle.
+        val SLOTS = intArrayOf(1, 0, 2)
         const val BACKSPACE = "M9 5H21V19H9L2 12Z M12 9L18 15 M18 9L12 15"
         const val SHIFT = "M12 3L3 12H8V20H16V12H21Z"
         const val CAPS_LOCK = "M12 2L3 11H8V16H16V11H21Z M8 18.5H16V21H8Z"

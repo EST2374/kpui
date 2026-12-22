@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  kpui's keyboard (APPS-ROADMAP.md, W10) as an app of its own. It asks for no permission at all:
+  nothing typed can leave the phone, since a package without INTERNET cannot open a socket.
+  checkDebugPermissions and checkReleasePermissions fail the build if a library's manifest
+  brings one in.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_keyboard"
+        android:theme="@style/Theme.Kpui">
+
+        <!-- Turned on in the system's settings (or `adb shell ime enable`), never by itself. -->
+        <service
+            android:name=".KeyboardService"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/keyboard_method" />
+        </service>
+
+        <!-- The keyboard's settings, in the launcher too so that the app can be found before it is
+             turned on. Exported for kpui Settings' row and Android's list of keyboards. -->
+        <activity
+            android:name=".KeyboardSettingsActivity"
+            android:label="@string/app_name"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

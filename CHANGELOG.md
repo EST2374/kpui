@@ -6,6 +6,22 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
+  bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
+  screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
+  messages and settings apps use it instead of their copies.
+- `kpui-web`: screen readers in the browser (roadmap M8). `BrowserWindow` lays the window's
+  semantics over the canvas as ARIA elements, so NVDA, VoiceOver and TalkBack read and operate
+  a page as they do HTML. It is off until a screen reader presses the page's hidden "Turn on
+  screen reader support" button, or the page sets `BrowserWindow.screenReader`.
+- `kpui-core`: `scrollPadding(top, right, bottom, left)` on `Styled` (`Style.scrollPadding`), as
+  CSS's `scroll-padding`: a scroll container keeps what it brings into view, such as the caret
+  of a field being written in, that far from its edges, clear of a floating button over it.
+- `kpui-core`: `Div.onScrollWheel(fingers = false) { }` hears only a wheel or a touchpad. A
+  finger's drag that starts on the element stays a drag (`onMouseMove`, `onMouseUp` with its
+  speed) or scrolls a container around it; with the plain `onScrollWheel` the element counts as
+  scrollable and takes the swipe as scroll events. The Maps example uses it, so one finger
+  moves the map and only two zoom it.
 - `kpui-core`: `Mesh.roundedBox(width, height, depth, radius, color, segments)`, a box with
   rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
 - The weather's scene is smoother and clearer, rounded models in pastel colours, and when it
@@ -35,6 +51,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   height. On Android, `KpuiView.isInputMethod` makes the view work in an
   `InputMethodService` (no focus, no keyboard of its own, the height of its content) and
   `KpuiView.computeInsets` reports its keys from `onComputeInsets`.
+- Android: a keyboard's Done in a single-line field hides the keyboard, as it does for an
+  `EditText`; the field keeps its focus, and a tap on it brings the keyboard back.
 - The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
   furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
   or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay

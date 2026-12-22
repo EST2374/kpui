@@ -179,6 +179,11 @@ tasks.register("verify") {
         ":examples:editor:desktop:compileKotlin",
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
+        // The keyboard (W10): its model and keys, and its APK, whose manifests may ask for no
+        // permission (checkDebugPermissions runs with the assemble; the release's is checked too).
+        ":examples:keyboard:desktopTest",
+        ":examples:keyboard-android:assembleDebug",
+        ":examples:keyboard-android:checkReleasePermissions",
     )
     // Kotlin/Native (roadmap M6): the common tests run on Linux. Windows and macOS libraries are
     // cross-compiled only with -Pkpui.allNativeTargets, as releases do (see the libraries' builds).

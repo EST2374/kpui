@@ -161,4 +161,28 @@ class LineCommandsTest {
         assertEquals("a«[b]|", grow("a[«b|]", highlighter = false))
         assertNull(ExtendSelection.grow(Rope.of("ab"), 0, 2))
     }
+
+    private fun after(marked: String, command: Document.() -> Unit): String = doc(marked).apply(command).marked()
+
+    @Test
+    fun startNewLineLeavesTheLineAndIndentsTheNewOne() {
+        assertEquals("fun f() {\n    val a = 1\n    |\n}", after("fun f() {\n    val a| = 1\n}") { startNewLine() })
+        // After an opening bracket one level more; below the last line of a selection.
+        assertEquals("fun f() {\n    |\n}", after("fun |f() {\n}") { startNewLine() })
+        assertEquals("a\nb\n|\nc", after("«a\nb|\nc") { startNewLine() })
+        // Every caret, and one step for undo.
+        val two = doc("  a|\n  b|")
+        two.startNewLine()
+        assertEquals("  a\n  |\n  b\n  |", two.marked())
+        two.undo()
+        assertEquals("  a\n  b", two.rope.toString())
+    }
+
+    @Test
+    fun startNewLineAboveAndSplitLine() {
+        assertEquals("x\n    |\n    val a = 1", after("x\n    val a| = 1") { startNewLineAbove() })
+        assertEquals("|\nfirst", after("fi|rst") { startNewLineAbove() })
+        // The caret stays; the rest goes to a line of its own with the line's indentation.
+        assertEquals("    val a =|\n    1", after("    val a =| 1") { splitLine() })
+    }
 }
