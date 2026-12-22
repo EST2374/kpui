@@ -83,6 +83,12 @@ object FileSearch {
     }
 
     /**
+     * How the letters of [query] are found in [text], a name without folders: the score (higher
+     * is better) and where each letter was found, or `null` when they are not all there.
+     */
+    fun matchText(query: String, text: String): Pair<Int, IntArray>? = score(query, text, 0)
+
+    /**
      * Scores [query] against [text] from [from] on: the positions taken greedily, but a later
      * place is taken over an earlier one when it starts a word or follows the letter before,
      * as long as the rest still fits.

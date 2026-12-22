@@ -23,12 +23,15 @@ import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.ProjectHit
 import dev.kpui.editor.model.ProjectSearch
 import dev.kpui.editor.model.ProjectSearchResult
+import dev.kpui.editor.model.ProjectSymbol
+import dev.kpui.editor.model.ProjectSymbols
 import dev.kpui.editor.model.ProjectTree
 import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.SymbolKind
+import dev.kpui.editor.model.SymbolMatch
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LanguageService
@@ -108,6 +111,18 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Whether the go-to-file search is open. */
     var goToFileOpen: Boolean by state(false)
+        private set
+
+    /** Whether the search for a declaration of the project is open (Go to Class, Go to Symbol). */
+    var goToSymbolOpen: Boolean by state(false)
+        private set
+
+    /** Whether that search lists classes only, as Go to Class does. */
+    var symbolClassesOnly: Boolean by state(false)
+        private set
+
+    /** Whether the project's declarations are being read for that search. */
+    var symbolsListing: Boolean by state(false)
         private set
 
     /** Whether the command palette is open. */
@@ -194,6 +209,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private var tabsChanged by state(0)
     private var indexed by state(0)
     private var goToQuery by state("")
+    private var symbolQuery by state("")
+    private var symbolsListed by state(0)
     private var paletteQuery by state("")
     private var structureQuery by state("")
     private var recentQuery by state("")
@@ -204,6 +221,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private val editors = HashMap<String, EditorView>()
     private val status = StatusBar()
     private var indexStale = true
+
+    // The declarations of the project's files as they were last read, for Go to Class and Go
+    // to Symbol; those of the open files are read from their editors when they are asked for.
+    private var projectSymbols: List<ProjectSymbol> = emptyList()
+    private var symbolsStale = true
+    private var symbolJob: Job? = null
+    private val liveSymbols = HashMap<String, Pair<Rope, List<ProjectSymbol>>>()
 
     // The language servers run in a scope of their own, made when the first one starts: by then
     // the window has installed the UI dispatcher (FEEDBACK.md 15).
@@ -242,6 +266,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         // Reported on the watcher's thread; the listing happens on the UI thread.
         tree.onFolderChange = { folder ->
             indexStale = true
+            symbolsStale = true
             launch { reloadFolder(folder) }
         }
         languages.onChange = { serversChanged++ }
@@ -557,6 +582,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         files.close(index)
         editors.remove(path)
         editor?.disconnect()
+        // What was read from its editor is on disk now, where the next listing finds it.
+        if (liveSymbols.remove(path) != null) symbolsStale = true
         // An empty group beside another one goes away.
         if (files.paths.isEmpty() && groupList.size > 1) {
             groupList.removeAt(group)
@@ -626,6 +653,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         structureQuery = ""
         structureOpen = true
         goToFileOpen = false
+        goToSymbolOpen = false
         paletteOpen = false
     }
 
@@ -755,6 +783,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         recentQuery = ""
         recentOpen = true
         goToFileOpen = false
+        goToSymbolOpen = false
         paletteOpen = false
     }
 
@@ -781,6 +810,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     fun openGoToFile() {
         goToQuery = ""
         goToFileOpen = true
+        goToSymbolOpen = false
         paletteOpen = false
         indexProject()
     }
@@ -801,6 +831,78 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 indexed++
             }
         }
+    }
+
+    /**
+     * Opens the search for a declaration of the project by its name: every one (IntelliJ's Go to
+     * Symbol), or with [classes] only classes, interfaces, objects and enums (Go to Class). The
+     * project's files are read for it the first time and after changes.
+     */
+    fun openGoToSymbol(classes: Boolean = false) {
+        // The other of the two asked for while one is open keeps what was typed.
+        if (!goToSymbolOpen) symbolQuery = ""
+        symbolClassesOnly = classes
+        goToSymbolOpen = true
+        goToFileOpen = false
+        paletteOpen = false
+        structureOpen = false
+        recentOpen = false
+        if (!symbolsStale || symbolJob?.isActive == true) return
+        symbolsStale = false
+        symbolsListing = true
+        // The texts of the open files as they are now, taken on the UI thread.
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        symbolJob = launch {
+            try {
+                if (indexStale || index.files.isEmpty()) {
+                    indexStale = false
+                    index.scan()
+                    indexed++
+                }
+                val files = index.files
+                projectSymbols = withContext(Dispatchers.Default) {
+                    ProjectSymbols.scan(files) { path -> open[path] ?: Rope.of(fs.read(path)) }
+                }
+            } catch (cancelled: CancellationException) {
+                symbolsStale = true
+                throw cancelled
+            } catch (failure: Exception) {
+                symbolsStale = true
+                problem = failure.message ?: "Could not list $root"
+            } finally {
+                symbolsListing = false
+            }
+            symbolsListed++
+        }
+    }
+
+    /** Types [query] into the search for a declaration, as a test or a person does. */
+    fun searchSymbol(query: String) {
+        symbolQuery = query
+    }
+
+    /** What the search for a declaration finds for what was typed, best first. */
+    fun symbolMatches(): List<SymbolMatch> {
+        symbolsListed
+        if (symbolQuery.isBlank()) return emptyList()
+        // An open file's declarations are the ones of its editor, unsaved changes included.
+        val prefix = root.trimEnd('/', '\\') + "/"
+        val live = ArrayList<ProjectSymbol>()
+        val open = HashSet<String>()
+        for ((path, editor) in editors) {
+            if (editor.loading || editor.path != path) continue
+            open.add(path)
+            val rope = editor.code.document.rope
+            val kept = liveSymbols[path]
+            val symbols = if (kept != null && kept.first === rope) kept.second else {
+                val file = FileIndex.File(path, path.removePrefix(prefix))
+                (if (ProjectSymbols.reads(file.name)) ProjectSymbols.of(file, rope) else emptyList()).also { liveSymbols[path] = rope to it }
+            }
+            live.addAll(symbols)
+        }
+        val all = if (open.isEmpty()) projectSymbols else projectSymbols.filter { it.file.path !in open } + live
+        return ProjectSymbols.find(symbolQuery, all, classes = symbolClassesOnly, limit = 30)
     }
 
     /** Types [query] into the go-to-file search, as a test or a person does. */
@@ -857,6 +959,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(Unsplit, ReloadProject, CloseProject))
             goToFile(this)
+            goToSymbol(this)
             fileStructure(this)
             recentFiles(this)
             goToLine(this)
@@ -874,6 +977,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<NextTab> { files.cycle(); activate(files.active) }
             onAction<PreviousTab> { files.cycle(forward = false); activate(files.active) }
             onAction<GoToFile> { openGoToFile() }
+            onAction<GoToClass> { openGoToSymbol(classes = true) }
+            onAction<GoToSymbol> { openGoToSymbol() }
             onAction<FileStructure> { openStructure() }
             onAction<GoToBracket> { activeEditor?.code?.jumpToBracket() }
             onAction<EditAction> { activeEditor?.code?.edit(it.command) }
@@ -882,7 +987,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<NavigateBack> { goBack() }
             onAction<NavigateForward> { goForward() }
             onAction<LastEditLocation> { goToLastEdit() }
-            onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false }
+            onAction<ToggleCommandPalette> { paletteQuery = ""; paletteOpen = !paletteOpen; goToFileOpen = false; goToSymbolOpen = false }
             onAction<ToggleProjectTool> { if (phone) drawerOpen = !drawerOpen else projectToolOpen = !projectToolOpen }
             onAction<OpenSettings> { settingsOpen = true }
             onAction<ZoomIn> { changeSettings(settings.zoom(1)) }
@@ -891,6 +996,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onAction<ReplaceInFile> { activeEditor?.openFind(replace = true) }
             onAction<ReloadProject> {
                 indexStale = true
+                symbolsStale = true
                 listing(this@IdeView.root) { tree.reload() }
             }
             onAction<RenameSymbol> { activeEditor?.code?.startRename() }
@@ -949,6 +1055,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             commandPalette(paletteOpen, onClose = { paletteOpen = false }, paletteQuery, { paletteQuery = it },
                 commands = listOf(ReloadProject, CloseProject))
             goToFile(this)
+            goToSymbol(this)
             fileStructure(this)
             recentFiles(this)
             goToLine(this)
@@ -1549,6 +1656,95 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             }
         }.motion(theme.motion.dialog)
+    }
+
+    /**
+     * The search for a declaration of the project by its name, at the top like go-to-file:
+     * each with a letter for its kind, the class it is in, and its file.
+     */
+    private fun goToSymbol(box: Div) {
+        val open = goToSymbolOpen
+        val query = symbolQuery
+        val classes = symbolClassesOnly
+        val listing = symbolsListing
+        box.popover(open, onClose = { goToSymbolOpen = false }, Placement.Top) {
+            val palette = theme.palette
+            val matches = symbolMatches()
+            val pick = { match: SymbolMatch ->
+                goToSymbolOpen = false
+                openAt(match.symbol.file.path, match.symbol.offset)
+            }
+            id("goToSymbol")
+            val size = windowSize()
+            val phone = windowSizeClass() == SizeClass.Compact
+            col(); gap(4.px); p(6.px); w(minOf(640f, size.width - 16f).coerceAtLeast(0f).px)
+            if (phone) h((size.height - SystemAppearance.safeArea.vertical - 16f).coerceAtLeast(0f).px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
+            role(Role.Dialog); label(if (classes) "Go to class" else "Go to symbol")
+            onKeyDown { event ->
+                when (event.key) {
+                    Keys.Down -> event.window.focusNext()
+                    Keys.Up -> event.window.focusPrevious()
+                    else -> event.propagate()
+                }
+            }
+            textField(query, if (classes) "Class name" else "Symbol name", style = {
+                includeComposition(); id("symbolQuery"); onSubmit { symbolMatches().firstOrNull()?.let(pick) }
+            }) { symbolQuery = it }
+            div {
+                col(); overflowYScroll()
+                if (phone) { flex1(); minH(0.px) } else maxH(400.px)
+                if (matches.isEmpty()) {
+                    val note = when {
+                        listing -> "Reading the project…"
+                        query.isBlank() -> if (classes) "Type the name of a class: KM finds KeyboardModel" else "Type a name: Outer.inner looks inside a class"
+                        classes -> "No matching class"
+                        else -> "No matching declaration"
+                    }
+                    text(note) { px(10.px); py(8.px); textColor(palette.textMuted) }
+                }
+                for ((i, match) in matches.withIndex()) {
+                    val symbol = match.symbol
+                    div {
+                        id("symbol:${symbol.file.relative}:${symbol.offset}")
+                        row(); itemsCenter(); gap(8.px); h(if (phone) 44.px else 30.px); px(10.px); rounded(4.px)
+                        cursorPointer(); focusable(); role(Role.MenuItem)
+                        label(listOfNotNull(symbol.name, kindName(symbol.kind), symbol.container?.let { "in $it" }, symbol.file.relative).joinToString(", "))
+                        if (i == 0) bg(palette.surfaceHover)
+                        hover { bg(palette.surfaceHover) }
+                        focusVisible { bg(palette.surfaceHover) }
+                        text(kindLetter(symbol.kind)) {
+                            w(16.px); shrink0(); textSize(12.px); semibold(); textColor(palette.textMuted)
+                        }
+                        div { row(); shrink0(); marked(this, symbol.name, match.positions, 0, palette) }
+                        if (symbol.container != null) text("in ${symbol.container}") { shrink0(); textColor(palette.textMuted); textSize(12.px) }
+                        div { flex1() }
+                        text(symbol.file.relative) { textColor(palette.textMuted); textSize(12.px); maxLines(1); ellipsis(); minW(0.px) }
+                        onClick { pick(match) }
+                    }
+                }
+            }
+        }.motion(theme.motion.dialog)
+    }
+
+    private fun kindLetter(kind: SymbolKind): String = when (kind) {
+        SymbolKind.Namespace -> "N"
+        SymbolKind.Class -> "C"
+        SymbolKind.Interface -> "I"
+        SymbolKind.Object -> "O"
+        SymbolKind.Enum -> "E"
+        SymbolKind.Function -> "f"
+        SymbolKind.Property -> "p"
+    }
+
+    private fun kindName(kind: SymbolKind): String = when (kind) {
+        SymbolKind.Namespace -> "namespace"
+        SymbolKind.Class -> "class"
+        SymbolKind.Interface -> "interface"
+        SymbolKind.Object -> "object"
+        SymbolKind.Enum -> "enum"
+        SymbolKind.Function -> "function"
+        SymbolKind.Property -> "property"
     }
 
     // The C# classes of the project, for Generate: open files as they are in their editors,

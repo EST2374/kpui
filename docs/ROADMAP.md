@@ -3050,6 +3050,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
     at the caret in bold, with the first line of its documentation. It follows the caret
     along the call and closes outside it or with Escape. Picture `ide-parameter-info`.
+  - [x] Go to Class and Go to Symbol: Ctrl+N finds a class, interface, object or enum of the
+    project by its name, Ctrl+Alt+Shift+N any declaration, with the letters typed found in
+    order as in Go to File ("KM" finds `KeyboardModel`; `Outer.inner` looks inside a class);
+    each with a letter for its kind, the class it is in and its file, and Enter puts the caret
+    on the name, as a jump Back returns from. The declarations come from the editor's own
+    outline (`ProjectSymbols`, Kotlin and C#), so they are there without a language server:
+    read once in the background (the kpui repository's 19,550 in under a second) and again
+    after files changed, open files as they are in their editors. A server's
+    `workspace/symbol` for the languages without an outline, and Search Everywhere on a
+    double Shift, later. Pictures `ide-go-to-class` and `ide-go-to-symbol`.
   - [x] Open Folder and Open File on the desktop: the window could only show the folder it
     was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
     palette) puts another project into the window, after asking about unsaved files (save,

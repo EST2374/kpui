@@ -40,6 +40,16 @@ object GoToFile : Action {
     override val label: String get() = "Go to file"
 }
 
+/** IntelliJ's Go to Class (Ctrl+N): a class, interface, object or enum of the project by its name. */
+object GoToClass : Action {
+    override val label: String get() = "Go to class"
+}
+
+/** IntelliJ's Go to Symbol (Ctrl+Alt+Shift+N): any declaration of the project by its name. */
+object GoToSymbol : Action {
+    override val label: String get() = "Go to symbol"
+}
+
 /** Lists the declarations of the file in front, to go to one (stage EM3). */
 object FileStructure : Action {
     override val label: String get() = "File structure"
@@ -204,6 +214,8 @@ object IdeKeys {
             bind("ctrl-tab", NextTab)
             bind("ctrl-shift-tab", PreviousTab)
             bind("primary-shift-n", GoToFile)
+            bind("primary-n", GoToClass)
+            bind("primary-alt-shift-n", GoToSymbol)
             // Not IntelliJ's, which has no keys for File | Open: the keys of most other programs.
             bind("primary-shift-o", OpenFolder)
             bind("primary-o", OpenFile)
