@@ -20,6 +20,12 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
 - **Isle** (`isle/`) is a second launcher, made to show what kpui can do: its own Android
   package (`examples/isle-android`), no home app, nothing shared with the launcher but the
   `AppCatalog` interface.
+- **The browser.** This module is a library for the JVM, yet `examples/isle-web` compiles part
+  of it for the browser: the sources its build file lists (`appSources`), with stand-ins for
+  the few classes of Java's library they use (`examples/isle-web/src/commonMain/kotlin/java`).
+  A change that brings another Java class into one of those sources fails
+  `./gradlew :examples:isle-web:compileKotlinWasmJs`: use Kotlin's own library there, or add
+  to the stand-ins what is small and exact (`JavaMathTest` holds the decimals to the JVM's).
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

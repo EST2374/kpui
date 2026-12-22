@@ -1412,3 +1412,20 @@ to press, and the `VirtualClock` let a test wait out the long press.
     drawn. Workaround: the tests look for the app's name (`find { it.text == "Maps" }`). *Would
     help:* lookups that answer where an element was painted, translate included, as its
     hitbox already is.
+202. **The apps' common code is the JVM's (isle in the browser).** `examples/apps` has two
+    targets, both JVM, so its `commonMain` uses what is at hand: `java.math.BigDecimal` in the
+    calculator and the launcher's search, `Math.floorMod` and `java.time` in the weather,
+    `Dispatchers.IO` as a member, `java.io.File` in notes, files and logs. For the browser, 64
+    of its 111 files did not compile, most of them only because they name one that does not.
+    Workaround: `examples/isle-web` compiles a list of the sources as they are and brings
+    stand-ins for the Java classes they use, `BigDecimal` on JavaScript's `BigInt` (1,626
+    results held to the JVM's). Left out for now: notes, clock, maps, photos, files, logs, the
+    database. *Would help:* a decimal type and a time zone in kpui's or Kotlin's common
+    library, and `examples/apps` with a real browser target once fewer branches touch it.
+203. **A soft shadow under small text shows as copies of the text (isle in the browser).** The
+    GPU renderers make a text's blurred shadow from 17 copies of its glyphs in two rings
+    (`drawSoftGlyphShadow`). Under the island's date, 17 px tall with a blur of 12, the copies
+    of the outer ring stand 8 px away and read as a second, faint line of text; Skia and
+    Android blur for real and show a haze. Seen in Chromium with WebGL at one and at 2.6
+    pixels per point; not worked around. *Would help:* more copies as the blur grows against
+    the text's size, or the shadow drawn from a blurred copy of the glyphs in the atlas.
