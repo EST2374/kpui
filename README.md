@@ -256,6 +256,13 @@ The long-term goal and end-to-end test is a code editor with the workflow of an 
 IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## How AI is used
+
+AI coding agents help to build kpui, mainly with the implementation, the tests and the
+documentation. The overview stays with the developer: what is built, how it is designed, what
+comes first and what is merged are decided by a person, not by an AI. Single commits do not name
+the tools; this section does it for the whole project.
+
 ## Contributing and licence
 
 Contributions are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how, and
