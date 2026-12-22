@@ -2218,6 +2218,20 @@ among what replaces Samsung's apps; this builds it.
   corrections of a word take 0.3 ms on the desktop (p99 0.5) instead of 1.8 (6.1) with a list
   four times as long. The keyboard's APK is 3.6 MB instead of 2.3. `WordListTest`. Not checked on a phone:
   how long the list takes to load there.
+- **A space bar that was missed** (2026-12-22, sprint 5, on the above). A thumb that misses the
+  bar hits nothing ("dasist") or the letter above it ("dasbist"). The space now comes back as
+  the next one is typed. Where a letter was hit, the finger's place in its key says how near the
+  bar it was (`KeyNeighbours.spaceFor`). Where nothing was, German is careful: it writes two
+  words as one all the time ("aufgeben", "Haustür"), so a space does it only next to a word
+  others are hardly ever made with (`LoneWords`: "ich", "du", "ist", "nicht"), and other pairs
+  are offered above the keys. A backspace right after gives the letters back as they were typed.
+  Two words that are likelier than any one also stop a correction ("derhund" became "Seehund").
+  Simulated with 302 pairs of neighbouring words from the messages of the entry above: typed
+  without their space 75 are put right, 3 come out as another word and 222 stay as typed; with a
+  letter above the bar in its place 85 of 114 are put right and none comes out wrong. Of the
+  221,000 forms in a dictionary of German that the list lacks, 33 are torn apart when typed
+  without a slip ("Karneval ist"). `MissedSpaceTest`. Not checked on a phone: how often real
+  thumbs miss the bar, and where they land then.
 
 ### W11 · Log viewer and database client
 

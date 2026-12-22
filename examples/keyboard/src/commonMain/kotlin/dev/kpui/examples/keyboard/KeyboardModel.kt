@@ -816,8 +816,7 @@ class KeyboardModel(
         val corrected = suggestions.firstOrNull { it.corrects }?.word
         val typed = composing
         if (corrected != null && typed.isNotEmpty()) {
-            composing = corrected
-            target.compose(corrected)
+            composeWords(corrected)
             endWord()
             lastCorrection = typed to corrected
         } else {
@@ -982,6 +981,23 @@ class KeyboardModel(
         }
     }
 
+    /**
+     * Puts [text] in place of the word being typed: a word, or two with a space between them,
+     * of which the first is kept and learned as one that was typed.
+     */
+    private fun composeWords(text: String) {
+        val target = target ?: return
+        val words = text.split(' ')
+        words.forEachIndexed { i, word ->
+            composing = word
+            target.compose(word)
+            if (i < words.lastIndex) {
+                endWord()
+                target.commit(" ")
+            }
+        }
+    }
+
     /** Keeps the word being typed as it is, and learns it where the field allows. */
     private fun endWord() {
         if (composing.isEmpty()) return
@@ -1041,10 +1057,9 @@ class KeyboardModel(
     fun pick(suggestion: Suggestion) {
         val target = target ?: return
         if (suggestion.typed) learn(suggestion.word, 2)
-        composing = suggestion.word
-        target.compose(suggestion.word)
+        composeWords(suggestion.word)
         target.finishComposing()
-        learnPair(suggestion.word)
+        learnPair(composing)
         composing = ""
         lastCorrection = null
         target.commit(" ")
@@ -1200,10 +1215,16 @@ class KeyboardModel(
             // "i" for "I"), or the far more usual word with an apostrophe ("cant" for "can't").
             val better = if (known && !open) list.capitalFor(typed) ?: list.withApostrophe(typed) else null
             val corrections = if (better == null && typed.length >= 2) list.corrections(typed, neighbours, 4, landings) else emptyList()
-            val best = better ?: if (open) null else list.correction(typed, corrections)?.word
+            val correction = if (open || better != null) null else list.correction(typed, corrections)
+            // Or two words, the space bar between them missed.
+            val split = if (known || open) null else list.split(typed, neighbours, LoneWords.of(language), landings)
+            // Two words that are likelier than any one: offered, where a space may not make them.
+            val two = split != null && (correction == null || split.score < correction.score)
+            val best = better ?: if (two) split.words.takeIf { split.sure } else correction?.word
             if (best != null && autoCorrect) offer(best, corrects = true)
             if (best != null || !known) offer(typed, isTyped = true)
             if (best != null) offer(best)
+            if (split != null && best == null) offer(split.words)
             if (!known) corrections.forEach { offer(it.word) }
         }
         if (offered.isEmpty()) offer(typed, isTyped = true)

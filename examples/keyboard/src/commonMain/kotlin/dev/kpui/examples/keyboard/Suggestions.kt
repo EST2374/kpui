@@ -277,6 +277,41 @@ class WordList private constructor(words: Packed) {
         }
     }
 
+    /**
+     * Two words [typed] may have been meant as, where the thumb missed the space bar between
+     * them: it hit nothing ("dasist"), or the letter above the bar ("dasbist"; [landings] say
+     * how near the bar it was). `null` where [typed] is a word, or none of its parts are.
+     *
+     * German writes two words as one all the time ("aufgeben", "Haustür"), and the list has not
+     * all of them. So without a letter that tells of the thumb it is [Split.sure] only where
+     * one of the two is a word that others are hardly ever made with ([alone]).
+     */
+    fun split(typed: String, keys: KeyNeighbours, alone: LoneWords, landings: List<Landing?> = emptyList()): Split? {
+        val small = typed.lowercase()
+        if (frequency(small) >= 0) return null
+        val landed = landings.takeIf { it.size == small.length }
+        var best: Split? = null
+        fun consider(first: String, second: String, cost: Float, sure: Boolean) {
+            val least = min(frequency(first), frequency(second))
+            if (least < PART_FREQUENCY || best.let { it != null && (it.sure && !sure || it.sure == sure && it.score <= cost * COST - least) }) return
+            best = Split("${capitalFor(first) ?: first} ${capitalFor(second) ?: second}", cost, least, sure)
+        }
+        for (cut in 1 until small.length) {
+            val first = small.substring(0, cut)
+            // Of the words of one letter only the English "a" and "I" stand in a sentence.
+            if (cut == 1 && first !in alone.short || frequency(first) < PART_FREQUENCY) continue
+            val second = small.substring(cut)
+            if (second.length > 1 || second in alone.short) {
+                val sure = second in alone.last && (cut > 2 || first in alone.short) || first in alone.first && second.length > 1 && frequency(second) >= LONE_FREQUENCY
+                consider(first, second, NO_SPACE, sure)
+            }
+            val cost = keys.spaceFor(small[cut], landed?.get(cut) ?: continue) ?: continue
+            val rest = small.substring(cut + 1)
+            if (rest.length > 1 || rest in alone.short) consider(first, rest, cost, cost <= SPACE_MOST)
+        }
+        return best
+    }
+
     private fun isAbbreviation(index: Int): Boolean = spelling[index] == ODD && odd.getValue(index).none { it.isLowerCase() }
 
     /** Whether [word] is two words of the list written as one, as German makes its nouns. */
@@ -448,6 +483,16 @@ class WordList private constructor(words: Packed) {
         private const val PART_FREQUENCY = 90
         private val JOINTS = listOf("", "s", "n", "en", "es", "er")
 
+        // What two words cost that lack the space between them, how likely the bar must have
+        // been meant for a letter above it to be taken for one, and how usual the other word
+        // is beside one of [LoneWords.first].
+        private const val NO_SPACE = 0.5f
+        private const val SPACE_MOST = 0.55f
+        private const val LONE_FREQUENCY = 110
+
+        // What a cost of 1 weighs against how usual a word is.
+        internal const val COST = 160f
+
         // How a word is written, for [spelling].
         private const val SMALL: Byte = 0
         private const val CAPITAL: Byte = 1
@@ -472,7 +517,42 @@ data class Correction(val word: String, val cost: Float, val frequency: Int) {
      * that only lacks its dots or its apostrophe ("mussen", "im" in English) was almost surely
      * meant, whatever frequent word a neighbouring key would make of it ("in").
      */
-    val score: Float get() = cost * 160f - frequency - if (cost <= KeyNeighbours.MARK_ONLY) 100f else 0f
+    val score: Float get() = cost * WordList.COST - frequency - if (cost <= KeyNeighbours.MARK_ONLY) 100f else 0f
+}
+
+/** Two words typed as one, [cost] apart from what was typed, the rarer of them as usual as [frequency]. */
+data class Split(val words: String, val cost: Float, val frequency: Int, val sure: Boolean) {
+    /** Lower is better, as [Correction.score]. */
+    val score: Float get() = cost * WordList.COST - frequency
+}
+
+/**
+ * Words of a language that are hardly ever a part of a longer one: at its end ([last]: no
+ * German word but a few in the list ends with "du" or "nicht") and at its beginning ([first]);
+ * and the [short] words of one or two letters that may stand before one of [last].
+ */
+class LoneWords(last: String, first: String, short: String) {
+    val last: Set<String> = last.split(' ').toSet()
+    val first: Set<String> = first.split(' ').toSet()
+    val short: Set<String> = short.split(' ').toSet()
+
+    companion object {
+        // Found by taking each word of the lists away in turn: none of these splits more than
+        // one or two of the 200,000 that are one word.
+        private val german = LoneWords(
+            last = "ich du wir ihr sie mich dich mir dir uns euch das ist sind bin bist war hat habe hast hab kann kannst nicht auch noch schon " +
+                "aber oder dann wenn dass jetzt immer wieder sehr alles",
+            first = "ich das und auch oder ist sind habe hast eine einen keine dann wenn dass jetzt sehr was nur",
+            short = "da es er so wo du ob ja zu wie",
+        )
+        private val english = LoneWords(
+            last = "you we they them the and but not have has had did would could should that this what when your his about there",
+            first = "i the and are this that have from what when don't can't",
+            short = "i a it is he we so do if me my to of in on at",
+        )
+
+        fun of(language: KeyboardLanguage): LoneWords = if (language == KeyboardLanguage.German) german else english
+    }
 }
 
 /**
@@ -483,14 +563,15 @@ class Landing(val x: Float, val y: Float, val width: Float, val height: Float)
 
 /**
  * How near the letters of a layout are to each other, for corrections. [rows] are the rows with
- * the letters as they are shown: every row is as wide as the first, so a row of fewer keys has
- * wider ones, and the last begins behind the shift key.
+ * the letters as they are shown, and the one with the space bar: every row is as wide as the
+ * first, so a row of fewer keys has wider ones, and the letters' last begins behind the shift key.
  */
 class KeyNeighbours(rows: Rows) {
     // A key's middle, counted in keys of the first row and in rows, and its width.
     private class Place(val column: Float, val row: Float, val width: Float)
 
     private val places = HashMap<Char, Place>()
+    private var bar: Place? = null
 
     init {
         val columns = rows.first().sumOf { it.width.toDouble() }.toFloat()
@@ -499,7 +580,9 @@ class KeyNeighbours(rows: Rows) {
             var left = 0f
             for (key in row) {
                 val width = key.width * scale
-                if (key.kind == KeyKind.Char) places[key.text[0]] = Place(left + width / 2f, r.toFloat(), width)
+                val place = Place(left + width / 2f, r.toFloat(), width)
+                if (key.kind == KeyKind.Char && key.text[0].isLetter()) places[key.text[0]] = place
+                if (key.kind == KeyKind.Space) bar = place
                 left += width
             }
         }
@@ -536,6 +619,22 @@ class KeyNeighbours(rows: Rows) {
         val dx = (pb.column - pa.column) * landing.width / pa.width - landing.x
         val dy = (pb.row - pa.row) * landing.height - landing.y
         val likelier = (dx * dx + dy * dy - landing.x * landing.x - landing.y * landing.y) / (2f * SCATTER * SCATTER)
+        return (AT_EDGE + likelier * PER_LIKELIER).coerceIn(AT_EDGE, FROM_MIDDLE)
+    }
+
+    /**
+     * What it costs that the space bar was meant where a finger landed on [char] at [landing]:
+     * as for a neighbour's letter, by how far above the bar it was. `null` where [char] is not
+     * above the bar.
+     */
+    internal fun spaceFor(char: Char, landing: Landing): Float? {
+        val bar = bar ?: return null
+        val at = places[char] ?: return null
+        if (at.row != bar.row - 1f || landing.width <= 0f) return null
+        if (abs(at.column + landing.x * at.width / landing.width - bar.column) > bar.width / 2f) return null
+        // The bar is wide: a thumb that aims at it lands somewhere along it.
+        val dy = landing.height - landing.y
+        val likelier = (dy * dy - landing.x * landing.x - landing.y * landing.y) / (2f * SCATTER * SCATTER)
         return (AT_EDGE + likelier * PER_LIKELIER).coerceIn(AT_EDGE, FROM_MIDDLE)
     }
 
@@ -598,7 +697,7 @@ class KeyNeighbours(rows: Rows) {
 
         /** The letters of [language]'s layout, where the keys show them. */
         fun of(language: KeyboardLanguage): KeyNeighbours =
-            KeyNeighbours(keyRows(Layer.Letters, language, KeyboardField(), numberRow = false).take(3))
+            KeyNeighbours(keyRows(Layer.Letters, language, KeyboardField(), numberRow = false))
     }
 }
 
