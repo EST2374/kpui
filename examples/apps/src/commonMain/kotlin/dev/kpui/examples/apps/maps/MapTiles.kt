@@ -30,6 +30,16 @@ object MapDefaults {
     const val TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
     /**
+     * [OpenFreeMap](https://openfreemap.org)'s vector tiles of all of OpenStreetMap, which the
+     * app draws itself where the platform can ([MapsPlatform.drawTiles]): the address of its
+     * TileJSON, which names the tiles of the week. Free without a key or a limit; its
+     * [terms](https://openfreemap.org/tos/) ask apps for a User-Agent of their own (as
+     * [USER_AGENT] is), for no downloads of whole areas beyond what a user looks at, and its
+     * data's licences for the credit in view ([VectorTiles.credit]). [VectorTiles] keeps to these.
+     */
+    const val VECTOR_TILES = "https://tiles.openfreemap.org/planet"
+
+    /**
      * The OpenStreetMap Foundation's Nominatim. Its
      * [usage policy](https://operations.osmfoundation.org/policies/nominatim/) allows one
      * request a second at most, asks for a User-Agent of the app's own and for answers to be
@@ -49,6 +59,12 @@ object MapDefaults {
 
     /** The credit OpenStreetMap's licence asks for wherever its map shows. */
     const val CREDIT = "© OpenStreetMap contributors"
+
+    /** The page of who serves [VECTOR_TILES], with its way to donate. */
+    const val VECTOR_ABOUT = "https://openfreemap.org"
+
+    /** The credit for [VECTOR_TILES] until its TileJSON has said it in its own words: the same ones. */
+    const val VECTOR_CREDIT = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
 
     /** The deepest level the default server has tiles for. */
     const val MAX_LEVEL = 19
@@ -184,6 +200,19 @@ interface MapTiles {
 
     /** Whether [picture] makes its tiles dark itself in a dark theme. */
     val darkens: Boolean get() = false
+
+    /**
+     * The names that stand over the tiles where [camera] shows a box of [width] × [height]
+     * pixels: tiles that are drawn here ([VectorTiles]) leave out the names a tile's edge would
+     * cut, and the map writes them over the tiles instead. None for tiles that are pictures.
+     */
+    fun names(camera: MapCamera, width: Float, height: Float): List<MapLabel> = emptyList()
+
+    /** The colours the tiles are drawn in, for what lies around and over them; `null` for tiles that are pictures. */
+    fun palette(dark: Boolean): MapPalette? = null
+
+    /** Whom the tiles are owed to, in the server's own words; `null` when it says nothing. */
+    val credit: String? get() = null
 }
 
 /**
@@ -260,9 +289,18 @@ class WebTiles(
     private val onTrouble: (String?) -> Unit = {},
     /** Turns a tile's bytes into its dark picture (with [DarkMap.matrix]); `null` where the platform cannot. */
     private val darken: ((ByteArray) -> Image?)? = null,
-) : MapTiles {
+    /** What the requests' `Accept` says: pictures, unless the tiles are something else ([VectorTiles]). */
+    private val accept: String = "image/png,image/*;q=0.8",
+    /**
+     * Whether to ask for gzipped answers. The bytes then come as the server packed them and
+     * are kept so; only for tiles whose reader unpacks them, never for pictures.
+     */
+    private val gzip: Boolean = false,
+    /** The longest a tile counts as fresh, whatever the server says. */
+    private val maxFreshMillis: Long = Long.MAX_VALUE,
     // The server's name is part of where a tile is kept: another server's tiles are others.
-    private val folder: String = Integer.toHexString(template.hashCode())
+    private val folder: String = Integer.toHexString(template.hashCode()),
+) : MapTiles {
     private val gate = Semaphore(PARALLEL)
 
     @Volatile
@@ -326,7 +364,8 @@ class WebTiles(
         if (kept != null && kept.expires > clock()) return kept.bytes
         if (clock() < pausedUntil) return kept?.bytes
         val headers = HashMap<String, String>()
-        headers["Accept"] = "image/png,image/*;q=0.8"
+        headers["Accept"] = accept
+        if (gzip) headers["Accept-Encoding"] = "gzip"
         if (kept?.etag != null) headers["If-None-Match"] = kept.etag
         if (kept?.lastModified != null) headers["If-Modified-Since"] = kept.lastModified
         val answer = try {
@@ -344,12 +383,12 @@ class WebTiles(
         return when {
             answer.status == 304 && kept != null -> {
                 trouble = null
-                store?.about(name, StoredTile(kept.bytes, freshUntil(answer, now), etag(answer) ?: kept.etag, modified(answer) ?: kept.lastModified))
+                store?.about(name, StoredTile(kept.bytes, fresh(answer, now), etag(answer) ?: kept.etag, modified(answer) ?: kept.lastModified))
                 kept.bytes
             }
             answer.status in 200..299 && answer.body.isNotEmpty() -> {
                 trouble = null
-                store?.write(name, StoredTile(answer.body, freshUntil(answer, now), etag(answer), modified(answer)))
+                store?.write(name, StoredTile(answer.body, fresh(answer, now), etag(answer), modified(answer)))
                 answer.body
             }
             answer.status == 404 -> kept?.bytes
@@ -360,6 +399,11 @@ class WebTiles(
                 kept?.bytes
             }
         }
+    }
+
+    private fun fresh(answer: HttpAnswer, now: Long): Long {
+        val until = freshUntil(answer, now)
+        return if (maxFreshMillis == Long.MAX_VALUE) until else minOf(until, now + maxFreshMillis)
     }
 
     private fun etag(answer: HttpAnswer) = answer.headers["etag"]?.takeIf { it.isNotBlank() }

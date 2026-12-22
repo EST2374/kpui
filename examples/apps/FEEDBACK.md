@@ -1519,6 +1519,34 @@ to press, and the `VirtualClock` let a test wait out the long press.
     button in the header checks `wasDrag` first. *Would help:* `claimPress()` public, or a
     `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
     a peek height, as Material's bottom sheet and Google Maps have.
+197. **A canvas cannot turn anything, and cannot keep a picture (W8).** The vector map needs
+    street names along their streets, strokes with round ends and dashes, and some thousands
+    of outlines a tile that must not be sent to the scene again in every frame of a drag.
+    `PaintScope` has `path`, `line` and `text`, all upright, with no `rotate`/`translate`, no
+    line caps or dashes, and nothing to draw into once and show many times. Workaround: the
+    app describes a tile (`TilePicture`: outlines, colours, names with their angle) in common
+    code and each platform rasterises it with its own canvas (Skia, `android.graphics`) into
+    an `Image` behind an `ImageRequest`; some sixty lines a platform, but a third platform
+    (web, native) has to write them again. *Would help:* `PaintScope.withTransform { }` or
+    `rotate(degrees, around)`, stroke options on `path` (cap, join, dash), and a
+    `picture(width, height, density) { ...PaintScope... }: Image` that records a canvas into a
+    picture off the UI thread on every platform.
+200. **Text drawn on a canvas with a halo is a blurred shadow (W8).** A map's names need the
+    land's colour around the letters so that a street's line does not run through them.
+    `TextStyle.shadow` with a small blur does it, softly; a real halo is a stroke of the
+    glyphs under their fill. *Would help:* `TextStyle.outline(color, width)`.
+201. **What a view shows may not come from a loader's own memory (W8).** The names over the
+    map came with the vector tiles, which a background thread reads; the view asked the tile
+    source for "the names in view" in `render`, and the stale-read check caught it at once:
+    a tile had arrived between two renders with no state changed. Fixed by handing the names
+    to the UI thread together with the state change that announces them (`VectorTiles`
+    keeps what it has announced apart from what it has read). The check's message was
+    exactly right. *Would help:* nothing more than the check; a line in the docs on
+    `ImageRequest` that results beside the picture have to travel the same way.
+202. **`find { it.key == ... }` is silent about elements that take no input (W8).** A test
+    looked for the names' canvas by its `id` and got an empty list; `boundsOf` on the same id
+    explains why (no hitbox, so lookups do not see it). *Would help:* the same explanation
+    from `find` when a predicate on a key matches nothing but an element with that id exists.
 198. **Elements that follow a drawing (isle).** The sky's icons are elements that sit on stars a
     canvas draws and moves in every frame. `animate(1f, 0) { translate(...) }`, an animation
     of no length, does it: the block runs at every layout, reads where the star is, and the view

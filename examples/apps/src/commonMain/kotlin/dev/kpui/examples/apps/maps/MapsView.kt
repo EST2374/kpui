@@ -81,7 +81,9 @@ internal class MapSurface(val model: MapsModel) : View() {
         // Read so that tiles given another try are asked for again.
         model.retries
         val dark = theme.isDark
-        id("map"); flex1(); relative(); overflowHidden(); bg(if (dark) darkGround else ground)
+        // A map drawn here has its own colours, and its land is what shows before a tile comes.
+        val palette = tiles?.palette(dark)
+        id("map"); flex1(); relative(); overflowHidden(); bg(palette?.land ?: if (dark) darkGround else ground)
         role(Role.Image); label("Map")
         gestures()
         // Everything on the map is placed from the box's middle, where the camera looks.
@@ -114,6 +116,12 @@ internal class MapSurface(val model: MapsModel) : View() {
                         size(size.width.px, size.height.px); bg(Color.Black.withAlpha(DIM))
                     }
                 }
+            }
+            // The names a drawn map writes over its tiles; read so that new ones are written.
+            model.names
+            if (tiles != null && palette != null) {
+                val names = tiles.names(camera, size.width, size.height)
+                if (names.isNotEmpty()) namesOnMap(camera, size.width, size.height, names, palette)
             }
             (model.journey.route ?: model.directions.shown)?.let { routeOnMap(camera, size.width, size.height, it) }
             model.fix?.let { here(camera, it) }
@@ -178,6 +186,43 @@ internal class MapSurface(val model: MapsModel) : View() {
             roundedFull(); bg(accent); border(2.px, Color.White); shadowMd(); row(); center()
             role(Role.Image); label(place.name)
             div { size(8.px); roundedFull(); bg(Color.White) }
+        }
+    }
+
+    // Places' names over the tiles, each with its middle on its point, or beside its dot. They
+    // keep their size while two fingers zoom, and no tile's edge cuts them.
+    private fun Div.namesOnMap(camera: MapCamera, width: Float, height: Float, names: List<MapLabel>, palette: MapPalette) {
+        val box = Div()
+        box.apply { id("map-names"); absolute(); left((-width / 2f).px); top((-height / 2f).px); size(width.px, height.px) }
+        add(box)
+        box.canvas({ size(width.px, height.px) }) {
+            val world = Mercator.worldSize(camera.zoom)
+            // The land's colour around the letters keeps a street's line from running through them.
+            val halo = TextShadow(palette.land, blur = 2f)
+            for (name in names) {
+                var dx = name.x - camera.x
+                if (dx > 0.5) dx -= 1.0 else if (dx < -0.5) dx += 1.0
+                val x = width / 2f + (dx * world).toFloat()
+                val y = height / 2f + ((name.y - camera.y) * world).toFloat()
+                if (x < -NAME_REACH || y < -20f || x > width + NAME_REACH || y > height + 20f) continue
+                val ink = when (name.kind) {
+                    LabelKind.Water -> palette.waterText
+                    LabelKind.Station, LabelKind.Stop -> palette.stationText
+                    LabelKind.Park -> palette.parkText
+                    LabelKind.Suburb, LabelKind.Village -> palette.textMuted
+                    else -> palette.text
+                }
+                val weight = if (name.kind == LabelKind.City || name.kind == LabelKind.Country) FontWeight.Medium else FontWeight.Normal
+                val style = textStyle.copy(color = ink, fontSize = name.size, fontWeight = weight, shadow = halo, lineHeight = null)
+                val laid = layout(name.text, style)
+                if (name.dotted) {
+                    val dot = if (name.kind == LabelKind.Station) 3.5f else 2.5f
+                    quad(Rect(x - dot, y - dot, dot * 2f, dot * 2f), ink, radius = dot, borderWidth = 1f, borderColor = palette.land)
+                    text(name.text, x + dot + 4f, y - laid.height / 2f, style)
+                } else {
+                    text(name.text, x - laid.width / 2f, y - laid.height / 2f, style)
+                }
+            }
         }
     }
 
@@ -276,6 +321,9 @@ internal class MapSurface(val model: MapsModel) : View() {
 
         // How much wheel makes one zoom level.
         const val WHEEL_LEVEL = 200f
+
+        // How far beside the box a name's point may lie for its letters to reach into it.
+        const val NAME_REACH = 160f
     }
 }
 
@@ -350,7 +398,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             absolute(); right(0.px); bottom(0.px); col(); itemsEnd(); gap(10.px); p(12.px)
             animate(lift, if (lift > 0f) CARD_IN else CARD_OUT) { t -> translate(0.px, (-t).px) }
             buttons(zoom = room >= ALL_BUTTONS, locate = room >= LOCATE_BUTTON)
-            credit()
+            credit(narrow = size.width < NARROW)
         }
         if (journeying) {
             // The screen stays on while the journey's panels show (FEEDBACK 192).
@@ -504,7 +552,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     // OpenStreetMap's credit, always in view; a tap opens the page on its licence. The tiles'
     // trouble, when there is any, stands beside it.
-    private fun Div.credit() = div {
+    // On a phone the line leaves the scale its room: it takes the shorter words there.
+    private fun Div.credit(narrow: Boolean) = div {
+        val words = if (narrow) model.shortCredit else model.credit
         // The plates are of the map's own colours, light or dark, like the tiles they lie on.
         val dark = theme.isDark
         val plate = if (dark) DarkMap.color(Color.White).withAlpha(0.85f) else Color.White.withAlpha(0.85f)
@@ -521,7 +571,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             id("credit"); px(6.px); py(2.px); rounded(6.px); bg(plate); cursorPointer()
             role(Role.Button); label(model.credit)
             onClick { model.openLicence() }
-            text(model.credit) { size(11.px); color(ink) }
+            text(words) { size(11.px); color(ink) }
         }
     }
 
@@ -610,10 +660,18 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         }
         div {
             col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pb(24.px); gap(18.px)
-            section("Map tiles", "The address the map's pictures come from, with {z}, {x} and {y} where the tile's level, column and row go, and {r} where a server that has sharper tiles wants @2x. Empty for no map.") {
-                textField(tileField, placeholder = MapDefaults.TILES, style = { id("tiles-field"); w(100.percent) }) { tileField = it }
+            val drawn = model.defaultTiles != MapDefaults.TILES
+            section(
+                "Map tiles",
+                if (drawn) {
+                    "Where the map comes from. The app draws it itself from vector tiles in the OpenMapTiles schema: the address of their TileJSON, or the tiles' own with {z}, {x} and {y} where the level, column and row go. An address of pictures (.png) shows those instead, with {r} where a server that has sharper ones wants @2x. Empty for no map."
+                } else {
+                    "The address the map's pictures come from, with {z}, {x} and {y} where the tile's level, column and row go, and {r} where a server that has sharper tiles wants @2x. Empty for no map."
+                },
+            ) {
+                textField(tileField, placeholder = model.defaultTiles, style = { id("tiles-field"); w(100.percent) }) { tileField = it }
                 if (tileField.isNotBlank() && !model.usableTiles(tileField)) {
-                    text("An address needs http(s):// and all of {z}, {x} and {y}.") { size(12.px); color(palette.danger) }
+                    text(if (drawn) "An address needs http(s):// and all of {z}, {x} and {y}, or none of them." else "An address needs http(s):// and all of {z}, {x} and {y}.") { size(12.px); color(palette.danger) }
                 }
             }
             section("Search", "The address of a Nominatim server. The search asks it only when you send a search off. Empty for no search.") {
@@ -638,10 +696,18 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     id("servers-use"); onClick { model.setServers(tileField, searchField, routeField) }
                 }
             }
-            section("About the map", "The map is made by the people of OpenStreetMap and free to use under the Open Database License. Tiles you have looked at are kept on this device, so that they are not fetched twice.") {
+            section(
+                "About the map",
+                "The map is made by the people of OpenStreetMap and free to use under the Open Database License. " +
+                    (if (model.tileServer == MapDefaults.VECTOR_TILES) "Its tiles come from OpenFreeMap, a free service run on donations, in the OpenMapTiles schema; the app draws them itself. " else "") +
+                    "Tiles you have looked at are kept on this device, so that they are not fetched twice.",
+            ) {
                 div {
                     row(); gap(8.px); wrap()
                     button("Licence") { id("about-licence"); onClick { model.openLicence() } }
+                    if (model.tileServer == MapDefaults.VECTOR_TILES) {
+                        button("OpenFreeMap") { id("about-tiles"); onClick { model.openPage(MapDefaults.VECTOR_ABOUT) } }
+                    }
                     button("Report a mistake on the map") { id("about-report"); onClick { model.reportMapIssue() } }
                 }
             }
@@ -676,6 +742,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         // crosshair alone; its padding and room to spare included.
         const val ALL_BUTTONS = 214f
         const val LOCATE_BUTTON = 110f
+
+        // Below this width the credit and the scale would meet on one line.
+        const val NARROW = 480f
 
         // The card is a small sheet; the panel hangs from its field like a menu (docs/LOOK.md, Motion).
         const val CARD_IN = 200
