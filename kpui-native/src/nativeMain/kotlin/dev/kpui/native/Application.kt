@@ -1,6 +1,7 @@
 package dev.kpui.native
 
 import dev.kpui.Color
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.SystemAppearance
 import dev.kpui.View
@@ -45,6 +46,16 @@ class ApplicationScope internal constructor(private val loop: EventLoop) {
         background: Color = Color.White,
         root: () -> View,
     ): SdlWindow = SdlWindow(loop, title, width, height, resizable, background, root())
+
+    /**
+     * Opens a window that is part of the desktop instead of standing on it, such as a bar along
+     * the top edge or the wallpaper; [options] say where. [background] is what shows behind the
+     * root, by default the desktop. Fails where the desktop has no such layers: they take
+     * Wayland and a compositor with wlr-layer-shell (Hyprland, Sway, KDE; not GNOME).
+     */
+    @ExperimentalKpuiApi
+    fun layer(options: LayerOptions, background: Color = Color.Transparent, root: () -> View): SdlWindow =
+        SdlWindow(loop, options.name, options.width.coerceAtLeast(1), options.height.coerceAtLeast(1), false, background, root(), options)
 }
 
 /**
@@ -98,14 +109,21 @@ internal class EventLoop private constructor() {
         }
         dispatcher.runAll()
         val now = nowMillis()
-        for (window in windows.values.toList()) window.drawIfWanted(now)
+        for (window in windows.values.toList()) {
+            window.followLayer()
+            window.drawIfWanted(now)
+        }
     }
 
     /** How long the loop may sleep: not at all if a frame is wanted, until the next timer otherwise. */
     private fun waitMillis(max: Int): Int {
         var deadline = Long.MAX_VALUE
         for (window in windows.values) {
-            if (window.frameRequested) return 0
+            if (window.frameRequested) {
+                val until = window.layerWaitsUntil()
+                if (until <= nowMillis()) return 0
+                if (until < deadline) deadline = until
+            }
             if (window.deadline < deadline) deadline = window.deadline
         }
         val untilTimer = if (deadline == Long.MAX_VALUE) -1 else (deadline - nowMillis()).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
@@ -140,6 +158,9 @@ internal class EventLoop private constructor() {
 
     companion object {
         private var current: EventLoop? = null
+
+        /** Wakes the loop that runs, if one does; for callbacks from C, which know none. */
+        fun wakeCurrent() { current?.wake() }
 
         /**
          * Starts SDL and the loop, or returns the one that runs. [videoDriver] picks SDL's video

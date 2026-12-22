@@ -43,6 +43,11 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   runs the tests under `qemu-aarch64` (in Arch's `qemu-user`, Debian's `qemu-user`), gallery
   pictures included, in `build/native-gallery/` as on x86-64. AccessKit has no aarch64 build,
   so ARM64 programs run without a screen reader.
+- A window as a layer of a Wayland desktop (`LayerWindow.kt`, `ApplicationScope.layer`) is an SDL
+  window whose surface SDL leaves without a role; `layershell.def` gives it the layer's. The
+  protocol is written out there and libwayland-client loaded with `dlopen`, so the module needs
+  no Wayland headers and CI's SDL without Wayland still builds it. It can only be tried in a
+  compositor with wlr-layer-shell; `examples/shell` is the program that uses all of it.
 - Native release programs find `libwgpu_native.so` next to themselves only (no path of the
   build machine in them); `runReleaseExecutableLinuxX64` sets `LD_LIBRARY_PATH`, debug builds
   and tests also look in `build/wgpu-native/`. A native run task is an `Exec` task without

@@ -6,7 +6,46 @@
 // - Show declarations: true
 
 // Library unique name: <io.github.est2374:kpui-native>
+final enum class dev.kpui.native/LayerEdge : kotlin/Enum<dev.kpui.native/LayerEdge> { // dev.kpui.native/LayerEdge|null[0]
+    enum entry Bottom // dev.kpui.native/LayerEdge.Bottom|null[0]
+    enum entry Left // dev.kpui.native/LayerEdge.Left|null[0]
+    enum entry Right // dev.kpui.native/LayerEdge.Right|null[0]
+    enum entry Top // dev.kpui.native/LayerEdge.Top|null[0]
+
+    final val entries // dev.kpui.native/LayerEdge.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui.native/LayerEdge> // dev.kpui.native/LayerEdge.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui.native/LayerEdge // dev.kpui.native/LayerEdge.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui.native/LayerEdge> // dev.kpui.native/LayerEdge.values|values#static(){}[0]
+}
+
+final enum class dev.kpui.native/LayerKeyboard : kotlin/Enum<dev.kpui.native/LayerKeyboard> { // dev.kpui.native/LayerKeyboard|null[0]
+    enum entry Exclusive // dev.kpui.native/LayerKeyboard.Exclusive|null[0]
+    enum entry None // dev.kpui.native/LayerKeyboard.None|null[0]
+    enum entry OnDemand // dev.kpui.native/LayerKeyboard.OnDemand|null[0]
+
+    final val entries // dev.kpui.native/LayerKeyboard.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui.native/LayerKeyboard> // dev.kpui.native/LayerKeyboard.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui.native/LayerKeyboard // dev.kpui.native/LayerKeyboard.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui.native/LayerKeyboard> // dev.kpui.native/LayerKeyboard.values|values#static(){}[0]
+}
+
+final enum class dev.kpui.native/LayerLevel : kotlin/Enum<dev.kpui.native/LayerLevel> { // dev.kpui.native/LayerLevel|null[0]
+    enum entry Background // dev.kpui.native/LayerLevel.Background|null[0]
+    enum entry Bottom // dev.kpui.native/LayerLevel.Bottom|null[0]
+    enum entry Overlay // dev.kpui.native/LayerLevel.Overlay|null[0]
+    enum entry Top // dev.kpui.native/LayerLevel.Top|null[0]
+
+    final val entries // dev.kpui.native/LayerLevel.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui.native/LayerLevel> // dev.kpui.native/LayerLevel.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui.native/LayerLevel // dev.kpui.native/LayerLevel.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui.native/LayerLevel> // dev.kpui.native/LayerLevel.values|values#static(){}[0]
+}
+
 final class dev.kpui.native/ApplicationScope { // dev.kpui.native/ApplicationScope|null[0]
+    final fun layer(dev.kpui.native/LayerOptions, dev.kpui/Color = ..., kotlin/Function0<dev.kpui/View>): dev.kpui.native/SdlWindow // dev.kpui.native/ApplicationScope.layer|layer(dev.kpui.native.LayerOptions;dev.kpui.Color;kotlin.Function0<dev.kpui.View>){}[0]
     final fun window(kotlin/String = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ..., dev.kpui/Color = ..., kotlin/Function0<dev.kpui/View>): dev.kpui.native/SdlWindow // dev.kpui.native/ApplicationScope.window|window(kotlin.String;kotlin.Int;kotlin.Int;kotlin.Boolean;dev.kpui.Color;kotlin.Function0<dev.kpui.View>){}[0]
 }
 
@@ -79,6 +118,25 @@ final class dev.kpui.native/HeadlessWindow : dev.kpui/WindowHost { // dev.kpui.n
     final fun shows(kotlin/String): kotlin/Boolean // dev.kpui.native/HeadlessWindow.shows|shows(kotlin.String){}[0]
 }
 
+final class dev.kpui.native/LayerOptions { // dev.kpui.native/LayerOptions|null[0]
+    constructor <init>(kotlin/String, dev.kpui.native/LayerLevel = ..., kotlin.collections/Set<dev.kpui.native/LayerEdge> = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., dev.kpui.native/LayerKeyboard = ...) // dev.kpui.native/LayerOptions.<init>|<init>(kotlin.String;dev.kpui.native.LayerLevel;kotlin.collections.Set<dev.kpui.native.LayerEdge>;kotlin.Int;kotlin.Int;kotlin.Int;dev.kpui.native.LayerKeyboard){}[0]
+
+    final val edges // dev.kpui.native/LayerOptions.edges|{}edges[0]
+        final fun <get-edges>(): kotlin.collections/Set<dev.kpui.native/LayerEdge> // dev.kpui.native/LayerOptions.edges.<get-edges>|<get-edges>(){}[0]
+    final val height // dev.kpui.native/LayerOptions.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui.native/LayerOptions.height.<get-height>|<get-height>(){}[0]
+    final val keyboard // dev.kpui.native/LayerOptions.keyboard|{}keyboard[0]
+        final fun <get-keyboard>(): dev.kpui.native/LayerKeyboard // dev.kpui.native/LayerOptions.keyboard.<get-keyboard>|<get-keyboard>(){}[0]
+    final val level // dev.kpui.native/LayerOptions.level|{}level[0]
+        final fun <get-level>(): dev.kpui.native/LayerLevel // dev.kpui.native/LayerOptions.level.<get-level>|<get-level>(){}[0]
+    final val name // dev.kpui.native/LayerOptions.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui.native/LayerOptions.name.<get-name>|<get-name>(){}[0]
+    final val reserve // dev.kpui.native/LayerOptions.reserve|{}reserve[0]
+        final fun <get-reserve>(): kotlin/Int // dev.kpui.native/LayerOptions.reserve.<get-reserve>|<get-reserve>(){}[0]
+    final val width // dev.kpui.native/LayerOptions.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui.native/LayerOptions.width.<get-width>|<get-width>(){}[0]
+}
+
 final class dev.kpui.native/NativeTextSystem : dev.kpui/TextSystem { // dev.kpui.native/NativeTextSystem|null[0]
     constructor <init>() // dev.kpui.native/NativeTextSystem.<init>|<init>(){}[0]
 
@@ -126,7 +184,10 @@ final class dev.kpui.native/SdlWindow : dev.kpui/WindowHost { // dev.kpui.native
     final fun requestFrame() // dev.kpui.native/SdlWindow.requestFrame|requestFrame(){}[0]
     final fun requestFrameAfter(kotlin/Long) // dev.kpui.native/SdlWindow.requestFrameAfter|requestFrameAfter(kotlin.Long){}[0]
     final fun resetInputMethod() // dev.kpui.native/SdlWindow.resetInputMethod|resetInputMethod(){}[0]
+    final fun resizeLayer(kotlin/Int, kotlin/Int) // dev.kpui.native/SdlWindow.resizeLayer|resizeLayer(kotlin.Int;kotlin.Int){}[0]
     final fun setCursor(dev.kpui/Cursor) // dev.kpui.native/SdlWindow.setCursor|setCursor(dev.kpui.Cursor){}[0]
+    final fun setLayerInput(dev.kpui/Rect?) // dev.kpui.native/SdlWindow.setLayerInput|setLayerInput(dev.kpui.Rect?){}[0]
+    final fun setLayerKeyboard(dev.kpui.native/LayerKeyboard) // dev.kpui.native/SdlWindow.setLayerKeyboard|setLayerKeyboard(dev.kpui.native.LayerKeyboard){}[0]
     final fun setTextInputActive(kotlin/Boolean) // dev.kpui.native/SdlWindow.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
 }
 

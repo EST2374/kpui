@@ -1,6 +1,7 @@
 package dev.kpui.native
 
 import dev.kpui.Element
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.InternalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.Rect
@@ -23,6 +24,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -225,6 +227,23 @@ class SdlWindowTest {
         var turns = 0
         while (ran.isEmpty() && turns++ < 50) loop.step(100)
         assertEquals(listOf("on the loop"), ran)
+    }
+
+    @OptIn(ExperimentalKpuiApi::class)
+    @Test
+    fun aLayerNeedsADesktopThatHasLayers() {
+        // SDL's offscreen driver is no Wayland compositor: the call says so and leaves no window behind.
+        val failure = assertFailsWith<IllegalStateException> {
+            ApplicationScope(loop).layer(LayerOptions("bar", edges = setOf(LayerEdge.Top), height = 40, reserve = 40)) { Probe() }
+        }
+        assertTrue("wlr-layer-shell" in failure.message.orEmpty(), failure.message)
+        loop.step(0)
+        // What a layer can be asked for does nothing to an ordinary window.
+        host.resizeLayer(0, 400)
+        host.setLayerInput(Rect(0f, 0f, 100f, 40f))
+        host.setLayerKeyboard(LayerKeyboard.Exclusive)
+        click(50f, 50f)
+        assertEquals(listOf("click"), probe.log, "the window still takes its input")
     }
 
     @Test
