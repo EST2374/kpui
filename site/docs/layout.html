@@ -231,7 +231,7 @@ text, and inside it <code>scene3d(camera) { mesh(Mesh.box(…), transform) }</co
 shapes, lit and sorted back to front (models from files are <a href="#models">below</a>). A drawing that moves by itself computes its phase from
 <code>frameTimeNanos</code> and calls <code>nextFrame()</code> in every frame that should be followed by
 another, as the turning <code>progressCircle</code> does; <code>icon(…)</code> draws SVG path data; <code>img(…)</code>
-shows a picture.</p>
+shows a picture, and plays an <a href="#animated-pictures">animated</a> one.</p>
 <h2 id="models">Models and animations from Blender</h2>
 <p>A figure does not have to be written in Kotlin. <code>Model3D.gltf(bytes)</code> reads glTF 2.0,
 the format Blender and every other 3D tool exports, with its meshes, bones and animations. A
@@ -269,6 +269,24 @@ every renderer. A file that cannot be read throws a <code>ModelFormatException</
 why. The gallery's walking figure is made by a script,
 <a href="https://github.com/EST2374/kpui/blob/main/examples/gallery/models/walker.py"><code>examples/gallery/models/walker.py</code></a>,
 which shows every step from mesh to export.</p>
+<h2 id="animated-pictures">Animated pictures</h2>
+<p>What an artist draws frame by frame comes as an animated GIF. <code>AnimatedImage.gif(bytes)</code>
+reads it, and <code>img</code> plays it at the file's own pace, as often as the file says:</p>
+<pre class="code"><code class="language-kotlin">class Sticker(file: ByteArray) : View() {
+    private val animation = AnimatedImage.gif(file)
+    private var playing by state(true)
+
+    override fun render() = div {
+        img(animation, playing) {
+            size(96.px)
+            onClick { playing = !playing }
+        }
+    }
+}</code></pre>
+<p>Without a size the picture is as large as the file's, and with one side given it keeps its
+proportions. Read a file once and keep the <code>AnimatedImage</code>: it makes each frame when
+it first comes up and keeps it from then on, so a sticker costs nothing between two frames. A
+file that is no GIF throws an <code>IllegalArgumentException</code> that says why.</p>
 <p class="next">Next: <a href="styles.html">Colour, type, spacing and shape</a></p>
     </main>
   </div>

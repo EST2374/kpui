@@ -2,6 +2,9 @@ package dev.kpui
 
 import dev.kpui.desktop.HeadlessWindow
 import kotlinx.coroutines.delay
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -174,6 +177,18 @@ class Figure(file: ByteArray) : View() {
         val camera = Camera(Point3D(0f, 1.2f, 5f), target = Point3D(0f, 0.9f, 0f))
         scene3d(camera, Lighting()) {
             model(pose, place.reset().rotateY(30f), castsShadow = true)
+        }
+    }
+}
+
+class Sticker(file: ByteArray) : View() {
+    private val animation = AnimatedImage.gif(file)
+    private var playing by state(true)
+
+    override fun render() = div {
+        img(animation, playing) {
+            size(96.px)
+            onClick { playing = !playing }
         }
     }
 }
@@ -718,6 +733,27 @@ class GuideSamplesTest {
         window.advance(500)
         val stepped = window.renderPng(maxFrames = 1)
         assertTrue(!standing.contentEquals(stepped), "half a second on, it is somewhere else")
+        window.dispose()
+    }
+
+    @Test
+    fun theStickerPlaysUntilItIsClicked() {
+        // Eight pixels a side, red for a tenth of a second, then blue, and round again.
+        val file = Base64.decode(
+            "R0lGODlhCAAIAIEAAOY8PAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh" +
+                "+QQBCgABACwAAAAACAAIAIFGbvAAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7",
+        )
+        val window = HeadlessWindow(96, 96) { Sticker(file) }
+        fun colour(): Int = ImageIO.read(ByteArrayInputStream(window.renderPng(maxFrames = 1))).getRGB(48, 48) and 0xFFFFFF
+        assertEquals(0xE63C3C, colour())
+        window.advance(100)
+        assertEquals(0x466EF0, colour(), "a tenth of a second on, the second frame")
+        window.click(48f, 48f)
+        window.advance(100)
+        assertEquals(0x466EF0, colour(), "clicked, it holds still")
+        window.click(48f, 48f)
+        window.advance(100)
+        assertEquals(0xE63C3C, colour(), "and clicked again, it goes on from there")
         window.dispose()
     }
 

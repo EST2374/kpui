@@ -51,6 +51,40 @@ public final class dev/kpui/Align : java/lang/Enum {
 	public static fun values ()[Ldev/kpui/Align;
 }
 
+public final class dev/kpui/AnimatedImage {
+	public static final field Companion Ldev/kpui/AnimatedImage$Companion;
+	public static final field MAX_BYTES I
+	public final fun frame (I)Ldev/kpui/Image;
+	public final fun frameAt (J)I
+	public final fun frameMillis (I)I
+	public final fun getDurationMillis ()I
+	public final fun getFrameCount ()I
+	public final fun getHeight ()I
+	public final fun getLoops ()I
+	public final fun getWidth ()I
+	public final fun isOver (J)Z
+	public final fun millisLeft (J)J
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/AnimatedImage$Companion {
+	public final fun gif ([B)Ldev/kpui/AnimatedImage;
+}
+
+public final class dev/kpui/AnimatedImageKt {
+	public static final fun img (Ldev/kpui/AnimatedImage;ZLkotlin/jvm/functions/Function1;)Ldev/kpui/AnimatedImg;
+	public static final fun img (Ldev/kpui/ParentElement;Ldev/kpui/AnimatedImage;ZLkotlin/jvm/functions/Function1;)Ldev/kpui/AnimatedImg;
+	public static synthetic fun img$default (Ldev/kpui/AnimatedImage;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/AnimatedImg;
+	public static synthetic fun img$default (Ldev/kpui/ParentElement;Ldev/kpui/AnimatedImage;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/AnimatedImg;
+}
+
+public final class dev/kpui/AnimatedImg : dev/kpui/Div {
+	public fun <init> (Ldev/kpui/AnimatedImage;Z)V
+	public synthetic fun <init> (Ldev/kpui/AnimatedImage;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun fit (Ldev/kpui/ObjectFit;)Ldev/kpui/AnimatedImg;
+	public final fun getAnimation ()Ldev/kpui/AnimatedImage;
+}
+
 public final class dev/kpui/Auto : dev/kpui/Length {
 	public static final field INSTANCE Ldev/kpui/Auto;
 	public fun equals (Ljava/lang/Object;)Z
