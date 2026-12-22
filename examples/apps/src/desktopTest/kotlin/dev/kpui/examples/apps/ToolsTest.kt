@@ -119,6 +119,36 @@ class ToolsTest {
     }
 
     @Test
+    fun theLevelsStayInsideAWindowOfAnyWidth() {
+        // As many lines as the desktop's made-up log has: the counts in the levels have five digits.
+        val model = LogModel("service.log").apply { append(SampleLogs.text(20_000)) }
+        // A wide window, the half of a tiled screen (where the levels ran over the right edge),
+        // a narrow window, a tablet and a phone.
+        for (width in listOf(1200, 736, 640, 500, 390)) {
+            val window = HeadlessWindow(width, 700, clock = VirtualClock()) { LogsView(model, logsThemes(ThemeMode.Light)) }
+            window.renderFrame()
+            val field = window.window.boundsOf("filter-field")
+            val first = window.window.boundsOf("level-trace")
+            // Swiped out of sight on a phone, the last level is not there to be found.
+            val last = runCatching { window.window.boundsOf("level-error") }.getOrNull()
+            assertTrue(field.x >= 11f && field.right <= width - 11f, "the field is inside $width: $field")
+            val beside = first.y < field.bottom
+            if (beside) {
+                assertTrue(first.x >= field.right, "at $width the levels begin after the field: $first, $field")
+                assertTrue(last != null && last.right <= width - 11f, "at $width the last level is inside: $last")
+            } else {
+                assertTrue(field.width > width - 30f, "at $width the field has its row to itself: $field")
+                assertEquals(12f, first.x, 1f, "at $width the levels begin at the left")
+                // Narrower than the levels, they are swiped through; else all of them are in sight.
+                if (width >= 600) assertTrue(last != null && last.right <= width - 11f, "at $width the last level is inside: $last")
+                else assertTrue(window.window.boundsOf("levels").right <= width - 11f, "at $width the row they are swiped in ends inside")
+            }
+            assertEquals(width >= 1000, beside, "at $width")
+            window.dispose()
+        }
+    }
+
+    @Test
     fun theClientOpensATableAndShowsACell() {
         val model = DbModel(SampleDatabase(), io = Dispatchers.Unconfined)
         val window = HeadlessWindow(1100, 720, clock = VirtualClock()) { DbView(model, dbThemes(ThemeMode.Light)) }
