@@ -25,6 +25,9 @@ android {
         // an older one and the feedback reports name the version they came from.
         versionName = project.version.toString()
         versionCode = kpuiVersionCode
+        // The project's feedback service, for the apps' feedback buttons (docs/USER-FEEDBACK.md):
+        // -Pkpui.feedbackServer=https://... ; empty while there is none, and reports go by mail.
+        manifestPlaceholders["kpuiFeedbackServer"] = providers.gradleProperty("kpui.feedbackServer").orElse("").get()
     }
 
     signingConfigs {
