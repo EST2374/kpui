@@ -17,6 +17,9 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
   them through `HeadlessWindow` by what is shown (`clickText`), not by coordinates.
 - Run one on the desktop with `./gradlew :examples:desktop:runChat` / `runMusic` /
   `runLauncher`; on a phone, `/android-device-check`.
+- **Isle** (`isle/`) is a second launcher, made to show what kpui can do: its own Android
+  package (`examples/isle-android`), no home app, nothing shared with the launcher but the
+  `AppCatalog` interface.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.
