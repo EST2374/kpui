@@ -59,7 +59,9 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   renderer, so that a clock reads on a light wallpaper. **Done:** `textShadow(color, blur,
   offsetX, offsetY)` cascades like the text colour (`TextShadow.None` switches it off) and
   becomes a `GlyphShadow` operation before the glyphs. Skia and Android's canvas blur it; the
-  GPU renderers keep the default of `SceneVisitor.glyphShadow`, 17 faint copies. A text laid
+  GPU renderers draw each glyph's shadow from a blurred tile of their atlas (at first they
+  kept the default of `SceneVisitor.glyphShadow`, 17 faint copies, which under small text
+  with a wide blur read as copies of the text). A text laid
   out by the platform (Android below 12) has none. The launcher's home screen uses it in place
   of the shade over a wallpaper of unknown tone.
 - **K4 · Haptics** (done 2026-12-21, see [ROADMAP.md](ROADMAP.md#framework-items-from-the-example-apps-k)).
@@ -611,6 +613,45 @@ with the framework's ordinary pieces.
   do that properly.
 - Tests: `LauncherKidsTest` (setup, a mistyped second PIN, wrong PINs and the wait, restart,
   older layouts, uninstalled apps).
+
+### H17 · A status bar of kpui's own
+
+A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
+
+- A bar in kpui's look lies over the system's in every app: time, notification icons, Wi-Fi,
+  mobile network, battery. Pulled down, it opens a panel that follows the finger: brightness,
+  six quick settings, and the notifications with their buttons, to tap or swipe away.
+- **How.** Two windows of `TYPE_ACCESSIBILITY_OVERLAY`, the only kind above the system's bar,
+  held by the accessibility service that locks the screen (H4); it still takes no events and
+  reads no window content. The notifications come from the badges' listener (H9). No root.
+  The model and the views are common code (`statusbar/`), `StatusBarOverlay` feeds them.
+- **The swipe.** Android hands a swipe from the top edge to its own bar, whichever window it
+  began in, unless the window with the focus shows transient bars by swipe. The bar takes the
+  focus with that behaviour while a finger is on it. A flick that is faster than the focus
+  loses its finger: the panel then opens by itself, and the system's shade is dismissed.
+- **It steps aside** on the lock screen and in apps that hide the status bar. A window above
+  the bar is told nothing about the latter, so the display is asked every 700 ms while the
+  screen is on.
+- **On the home screen the wallpaper shows through.** The launcher hides the system's bar there
+  itself. The signs are dark or white after the strip of the wallpaper behind them; Android
+  shows an app that picture only with the access to all files, without it the tone of the
+  whole picture decides, and white signs lie on a soft shade. Android brings a hidden bar in
+  with every swipe from the edge, so from the finger on the bar to the end of the panel the
+  bar is opaque with the system's below it, as in apps.
+- **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
+  drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
+  data are only switched on the system's own pages.
+- **What it leaves out.** A notification with a layout of its own (a timer) stands under its
+  app's name, without what it draws; buttons that ask for a typed answer are not shown.
+- **On the S24 (2026-12-21).** Pull, flick, buttons and the camera in full screen work with
+  One UI. Idle on the home screen the app took about 0.23 s of CPU in 90 s with the bar on and
+  0.03 s with it off, the 700 ms check included. The panel ends above the navigation buttons,
+  and One UI's second posting of the playing music is left out.
+- **Open.** The cost over a whole day on battery; icons for media buttons, whose words are cut
+  off; answers typed into a notification; groups of notifications.
+- Tests: `StatusBarTest` (the wallpaper behind the bar, pull, flick, back, tiles, notifications,
+  the switch).
+
 ## How each item is checked
 
 Every item has tests in `LauncherTest` (headless, phone width and with a virtual clock), new

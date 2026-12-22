@@ -75,6 +75,14 @@ internal class FakeHost : WindowHost {
         gestureExclusionReports++
     }
 
+    /** What the window last said of the screen, and how often it said so. */
+    var screenOn = false
+    var screenOnReports = 0
+    override fun setKeepScreenOn(on: Boolean) {
+        screenOn = on
+        screenOnReports++
+    }
+
     /** What placePlatformViews said last, and how often it was called. */
     var platformViews: List<PlatformViewBox> = emptyList()
     var placements = 0
@@ -3803,6 +3811,22 @@ class WindowTest {
     }
 
     @Test
+    fun scrollPaddingKeepsWhatIsRevealedClearOfTheEdge() {
+        val (window, _, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); scrollPadding(bottom = 30.px)
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)); focusable() }
+                }
+            }
+        }
+        fun rowY(i: Int) = window.redraw().quad(rgb(i)).bounds.y
+        repeat(2) { window.keyDown(Keys.Tab) }
+        // Row 1 spans 40 to 80 and ends 8 px above 70, where the padding starts.
+        assertEquals(22f, rowY(1))
+    }
+
+    @Test
     fun focusByPressDoesNotScroll() {
         val (window, view, _) = window { focusableRows() }
         // Row 2 spans 80 to 120, so its upper half shows; scrolling it into view on the press
@@ -4129,6 +4153,28 @@ class WindowTest {
         repeat(4) { window.redraw() }
         view.count = 0
         assertEquals(0f, firstRowY(), "gone rather than hidden, it starts afresh")
+    }
+
+    @Test
+    fun anElementThatWasHiddenOnceLetsGoOfWhatLeavesIt() {
+        // The page keeps state of its own (it scrolls), so it outlives being hidden and shown.
+        val (window, view, _) = window {
+            div {
+                id("page"); size(100.px); overflowYScroll()
+                if (count == 0) hidden()
+                if (count == 1 || count == 3) div { id("field"); size(20.px); autoFocus() }
+            }
+        }
+        view.count = 1
+        window.redraw()
+        val field = window.focused
+        assertEquals("field", field?.key)
+        view.count = 2
+        repeat(4) { window.redraw() }
+        assertEquals(null, window.focused)
+        view.count = 3
+        window.redraw()
+        assertEquals(field, window.focused, "it appears anew, and asks for the focus as the first time")
     }
 
     @Test

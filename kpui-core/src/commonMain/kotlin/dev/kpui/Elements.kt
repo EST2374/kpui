@@ -843,6 +843,23 @@ class PaintScope internal constructor(
     }
 
     /**
+     * Draws what [draw] draws turned by [degrees], clockwise, around [around] (the canvas's
+     * middle unless given): a compass needle, the hand of a clock, a label along a line.
+     * Inside, coordinates are the canvas's own, as if nothing were turned.
+     *
+     * The Skia and Android renderers turn the drawing itself. The GPU renderers draw each
+     * turned group into a picture as large as the window and turn that, which is right for a
+     * few groups in a frame and costly for hundreds; there, what lay outside the window before
+     * the turn is missing.
+     */
+    fun rotate(degrees: Float, around: Point = Point(width / 2f, height / 2f), draw: () -> Unit) {
+        if (degrees == 0f) return draw()
+        cx.scene.pushLayer(1f, 1f, origin.x + around.x, origin.y + around.y, degrees)
+        draw()
+        cx.scene.popLayer()
+    }
+
+    /**
      * Lays out [content] in [style] on one line without drawing it, to measure it: where a
      * caret goes after its fifth character (`layout(line).caretX(5)`), how wide a label is.
      * Layouts are cached by the window, so asking again in the next frame costs nothing.

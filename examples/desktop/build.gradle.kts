@@ -22,6 +22,10 @@ java {
 dependencies {
     implementation(project(":examples:gallery"))
     implementation(project(":examples:apps"))
+    // The toolbox (`--app=toolbox`) opens the code editor too (`--app=editor`). Not its program,
+    // `:examples:editor:desktop`: a project of this one's name and group, which a dependency on
+    // it would take for this one.
+    implementation(project(":examples:editor:shared"))
     // The database client (`--app=database`) opens SQLite files.
     implementation(libs.sqlite.jdbc)
     runtimeOnly(skikoRuntime)
@@ -43,8 +47,9 @@ application {
     )
 }
 
-// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runLogs` or `runDatabase`.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runLogs" to "logs", "runDatabase" to "database")) {
+// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runClock`, `runPhone`, `runMessages`, `runLogs` or `runDatabase`;
+// `runToolbox` shows them all on one page and opens each from there.
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runPhone" to "phone", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runToolbox" to "toolbox")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."
@@ -101,4 +106,55 @@ tasks.register<JavaExec>("logsBench") {
     )
     systemProperty("java.awt.headless", "true")
     maxHeapSize = "2g"
+}
+
+// The toolbox in the desktop's application menu (Linux). `installToolbox` copies the program to
+// ~/.local/share/kpui-toolbox (or under XDG_DATA_HOME), where it outlives `clean` and a change
+// of branch, and writes the entry that starts it with the JDK this build compiles with: the
+// program needs Java 22 or later, which `java` on the path need not be. Run it again after a
+// change; `uninstallToolbox` removes both.
+val toolboxDataHome = providers.environmentVariable("XDG_DATA_HOME")
+    .orElse(providers.systemProperty("user.home").map { "$it/.local/share" })
+val toolboxHome = toolboxDataHome.map { "$it/kpui-toolbox" }
+val toolboxEntry = toolboxDataHome.map { "$it/applications/kpui-toolbox.desktop" }
+
+val installToolboxFiles = tasks.register<Sync>("installToolboxFiles") {
+    from(tasks.named("installDist"))
+    from("src/main/desktop") { include("kpui-toolbox.png") }
+    into(toolboxHome)
+}
+
+tasks.register("installToolbox") {
+    group = "application"
+    description = "Installs the toolbox of the example apps and adds it to the desktop's application menu (Linux)."
+    dependsOn(installToolboxFiles)
+    val home = toolboxHome
+    val entry = toolboxEntry
+    val javaHome = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile.absolutePath }
+    doLast {
+        // A value of the entry in quotes, as the Desktop Entry Specification wants one with spaces written.
+        fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`") + "\""
+        val file = File(entry.get())
+        file.parentFile.mkdirs()
+        file.writeText(
+            """
+            [Desktop Entry]
+            Type=Application
+            Name=kpui Toolbox
+            Comment=Every kpui example app and tool on one page
+            Exec=env ${quoted("JAVA_HOME=" + javaHome.get())} ${quoted(home.get() + "/bin/desktop")} --app=toolbox
+            Icon=${home.get()}/kpui-toolbox.png
+            Terminal=false
+            Categories=Utility;
+            StartupWMClass=dev-kpui-examples-desktop-MainKt
+            """.trimIndent() + "\n",
+        )
+        println("The toolbox is in the application menu: ${file.path}")
+    }
+}
+
+tasks.register<Delete>("uninstallToolbox") {
+    group = "application"
+    description = "Removes what installToolbox installed."
+    delete(toolboxHome, toolboxEntry)
 }
