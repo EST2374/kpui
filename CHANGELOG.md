@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a desktop window that is closed while the program goes on with others no longer
+  throws `IllegalStateException: SkiaLayer is disposed`. A picture that finished loading or an
+  animation's next step asked the layer for a frame between the frame's disposal and the event
+  that tells of it; `SkiaDesktopSurface.requestFrame` and a closed `DesktopWindow` now ignore
+  such requests.
 - `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
   bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
   screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
