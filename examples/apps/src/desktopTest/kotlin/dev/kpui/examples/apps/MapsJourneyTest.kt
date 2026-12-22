@@ -13,6 +13,7 @@ import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.maps.SampleTown
 import dev.kpui.examples.apps.maps.Transitous
 import dev.kpui.examples.apps.maps.mapsThemes
+import dev.kpui.examples.apps.weather.Json
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Base64
@@ -92,12 +93,23 @@ class MapsJourneyTest {
 
     private class Opened(val window: HeadlessWindow, val model: MapsModel, val server: SampleMapServer)
 
-    private fun open(phone: Phone?, width: Int = 390, height: Int = 800): Opened {
-        val server = SampleMapServer { pixel }
-        val settings = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t15.0"))
+    private fun settings() = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t15.0"))
+
+    private fun open(
+        phone: Phone?,
+        width: Int = 390,
+        height: Int = 800,
+        settings: SettingsStore = settings(),
+        server: SampleMapServer = SampleMapServer { pixel },
+    ): Opened {
+        // A model that takes up a kept journey waits from its first moment on: the window's
+        // clock is the one it has to wait by.
+        val time = VirtualClock()
+        Kpui.uiDispatcher = time
         val model = MapsModel(server, null, settings, phone, phone?.let { Allowing() }, clock = { now }, language = "en", zone = vienna)
         val view = MapsView(model, mapsThemes(ThemeMode.Light))
-        val window = HeadlessWindow(width, height, clock = VirtualClock()) { view }
+        host?.dispose()
+        val window = HeadlessWindow(width, height, clock = time) { view }
         host = window
         window.settle()
         return Opened(window, model, server)
@@ -264,6 +276,129 @@ class MapsJourneyTest {
         window.advance(120_000L)
         window.answered()
         assertEquals(asked + 1, server.plansAsked.size)
+    }
+
+    @Test
+    fun aJourneyOutlastsTheApp() {
+        val settings = settings()
+        val first = open(Phone(), settings = settings)
+        first.travel()
+        val tram = first.model.journey.route!!.legs[1]
+        // Onto the tram, which has left.
+        first.window.settle()
+        first.model.journey.next()
+        now = tram.start + 60_000L
+        first.window.advance(Journey.TICK_MILLIS)
+        first.window.settle()
+        assertEquals(1, first.model.journey.leg)
+        val asked = first.server.plansAsked.size
+
+        // The system ends the app, and it is opened again.
+        val phone = Phone()
+        val again = open(phone, settings = settings, server = first.server)
+        val (window, model) = again.window to again.model
+        // As the activity does once it shows.
+        model.resume()
+        window.settle()
+        val journey = model.journey
+        assertTrue(journey.active, "the journey is on again")
+        assertEquals(1, journey.leg)
+        assertTrue(phone.screenOn, "and the screen stays on again")
+        assertTrue(window.shows("towards Lighthouse"), window.text())
+        assertTrue(window.shows("Get off at Town Hall"), window.text())
+        assertTrue(window.shows("step 2 of 5"), window.text())
+        assertTrue(window.find { it.key == "routes-sheet" }.isEmpty())
+        // Without the phone's place, the map shows the leg travelled.
+        assertTrue(abs(model.camera.offsetX(tram.from.point)) < 195f && abs(model.camera.offsetX(tram.to.point)) < 195f, "the tram's leg in view")
+        assertEquals(asked, again.server.plansAsked.size, "nobody was asked for a route to show it")
+
+        // The phone says where it is: a stop passed counts, and the map follows as it did.
+        phone.at(tram.stops[0].point)
+        window.settle()
+        assertTrue(window.shows("${tram.stops.size} stops left"), window.text())
+        assertTrue(abs(model.camera.offsetX(tram.stops[0].point)) < 1f, "the map follows the phone")
+
+        // What was kept is as old as the app was closed: the route's live data is asked for
+        // at the first tick, with the question it was found with.
+        again.server.tramDelay = 6
+        now += Journey.TICK_MILLIS
+        window.advance(Journey.TICK_MILLIS)
+        window.answered()
+        assertEquals(asked + 1, again.server.plansAsked.size)
+        assertEquals(again.server.plansAsked.first(), again.server.plansAsked.last(), "the same question")
+        assertEquals(6, journey.route!!.legs[1].delayMinutes)
+
+        // "End" returns to the route's details, as it does without a restart ...
+        window.click("journey-end")
+        window.settle()
+        assertFalse(journey.active)
+        assertFalse(phone.screenOn)
+        assertTrue(model.directions.open)
+        assertEquals(0, model.directions.chosen)
+        assertEquals("Central Station", model.directions.fromText)
+        assertEquals("Harbour", model.directions.toText)
+        assertTrue(window.find { it.key == "route-start" }.isNotEmpty(), window.text())
+
+        // ... and an ended journey stays ended.
+        val third = open(null, settings = settings, server = first.server)
+        assertFalse(third.model.journey.active)
+        assertFalse(third.model.directions.open)
+    }
+
+    @Test
+    fun aJourneyLongOverOrArrivedIsNotTakenUpAgain() {
+        val settings = settings()
+        val first = open(null, settings = settings)
+        first.travel()
+        val route = first.model.journey.route!!
+        assertNotNull(settings["journey"], "the journey is kept")
+
+        // An hour after the arrival nobody is on the way any more.
+        now = route.end + Journey.KEEP_MILLIS + 60_000L
+        val late = open(null, settings = settings, server = first.server)
+        assertFalse(late.model.journey.active)
+        assertEquals(null, settings["journey"], "and what was kept is let go")
+        assertEquals(null, settings["journey-at"])
+
+        // One that arrived is over too.
+        now = route.start
+        late.travel()
+        repeat(route.legs.size) { late.model.journey.next() }
+        assertTrue(late.model.journey.arrived)
+        val after = open(null, settings = settings, server = first.server)
+        assertFalse(after.model.journey.active)
+
+        // Something that is no journey, from an app to come or a file cut short, is let go.
+        for (junk in listOf("{\"version\":99}", "{\"version\":1,\"itinerary\":{\"legs\":[", "not a journey")) {
+            settings["journey"] = junk
+            assertFalse(open(null, settings = settings, server = first.server).model.journey.active, junk)
+            assertEquals(null, settings["journey"])
+        }
+    }
+
+    @Test
+    fun aRouteIsWrittenAsItWasRead() {
+        val opened = open(null)
+        opened.travel()
+        val route = opened.model.journey.route!!
+        val written = Json.write(Transitous.write(route))
+        val read = assertNotNull(Transitous.itinerary(Json.parse(written)))
+        assertEquals(written, Json.write(Transitous.write(read)), "nothing is lost on the way")
+        assertEquals(route.legs.map { it.mode }, read.legs.map { it.mode })
+        assertEquals(route.start to route.end, read.start to read.end)
+        assertEquals(route.transfers, read.transfers)
+        val (tram, kept) = route.legs[1] to read.legs[1]
+        assertEquals(tram.line, kept.line)
+        assertEquals(tram.color, kept.color)
+        assertEquals(tram.headsign, kept.headsign)
+        assertEquals(tram.from.track, kept.from.track)
+        assertEquals(tram.start to tram.scheduledStart, kept.start to kept.scheduledStart)
+        assertEquals(tram.stops.map { it.name to it.departure }, kept.stops.map { it.name to it.departure })
+        assertEquals(tram.path.size, kept.path.size)
+        assertTrue(tram.path.zip(kept.path).all { (a, b) -> abs(a.latitude - b.latitude) < 1e-6 && abs(a.longitude - b.longitude) < 1e-6 })
+        // A name with everything JSON has to escape comes back as it was.
+        val odd = "Platz \"der\" Züge\\Bahnen\n\tüber\u0001all"
+        assertEquals(odd, (Json.parse(Json.write(mapOf("name" to odd))) as Map<*, *>)["name"])
     }
 
     @Test
