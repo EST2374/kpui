@@ -120,8 +120,11 @@ private class IsleCatalog(private val activity: Activity) : AppCatalog, AppKinds
     private val icons = HashMap<String, Image>()
     private val kinds = HashMap<String, Int>()
 
-    /** The category an app's developer gave it; many give none. */
-    override fun of(app: LauncherApp): String? = when (kinds[app.id]) {
+    /**
+     * The category an app's developer gave it; many give none. The apps made with kpui are a
+     * kind of their own, whatever they say they are: this is their launcher.
+     */
+    override fun of(app: LauncherApp): String? = if (app.id.startsWith("dev.kpui.")) "kpui" else when (kinds[app.id]) {
         ApplicationInfo.CATEGORY_GAME -> "Games"
         ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE -> "Media"
         ApplicationInfo.CATEGORY_SOCIAL -> "People"

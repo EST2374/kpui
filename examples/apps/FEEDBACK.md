@@ -1541,6 +1541,18 @@ to press, and the `VirtualClock` let a test wait out the long press.
     lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
     overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
     `Easing`, with the speed it starts at.
+205. **A field that appears a second time did not get the focus (isle).** The search in the sky
+    shows a field with `autoFocus()`. The first time it took the focus, every time after that
+    it did not: the sky's page starts out hidden, a hidden element keeps the state of what is
+    inside it, and it went on keeping it after it was shown, the slot that says "already
+    focused" too. Found with a test that searched twice. *Done:* an element that is painted
+    again lets go of what it held (`Window.keepsStatesInsideNoMore`).
+206. **A lookup does not see a `translate` (isle).** The sky's icons are elements at the
+    window's corner that `translate` moves onto their stars. `boundsOf("star-…")` answers the
+    corner, so a test cannot say where a star is by its id; a text in it is found where it is
+    drawn. Workaround: the tests look for the app's name (`find { it.text == "Maps" }`). *Would
+    help:* lookups that answer where an element was painted, translate included, as its
+    hitbox already is.
 200. **Text drawn on a canvas with a halo is a blurred shadow (W8).** A map's names need the
     land's colour around the letters so that a street's line does not run through them.
     `TextStyle.shadow` with a small blur does it, softly; a real halo is a stroke of the
