@@ -301,7 +301,7 @@ class IdeTest {
         // Ctrl+G takes a line and a column, from 1.
         window.key("g", ctrl)
         assertTrue(ide.goToLineOpen)
-        window.key("a", ctrl)
+        // The field opens with the caret's place in it, selected: typing replaces it.
         for (c in "2:5") window.window.textInput(c.toString())
         window.key(Keys.Enter)
         assertFalse(ide.goToLineOpen)
@@ -358,16 +358,30 @@ class IdeTest {
         assertEquals(listOf("src/main/App.kt", "src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
         assertTrue(window.shows("2 matches in 2 files"))
         assertTrue(window.shows("twice(x: Int) = 2 * x"), "the line of a match")
+        // Down goes from the field into the matches; the field had kept Backspace above.
+        window.key(Keys.Down)
+        assertEquals("findResults", window.window.focused?.key)
         // A match opens its file with the match selected.
         window.clickText("fun twice(x: Int) = 2 * x")
         window.key(Keys.Enter)
         assertEquals("/work/kpui/src/main/Util.kt", ide.files.activePath)
         val doc = ide.editorOf("/work/kpui/src/main/Util.kt")!!.code.document
         assertEquals("fun", doc.textOf(doc.primary))
-        // The focus stays in the list (FEEDBACK point 57), whose Left folds; Back from the IDE.
-        ide.goBack()
+        // The focus went with it into the code, as in IntelliJ: typing replaces the match,
+        // and Ctrl+Alt+Left is Back, where the list's Left would fold its row.
+        settle(window)
+        val code = ide.editorOf("/work/kpui/src/main/Util.kt")!!.code
+        assertTrue(code.focus.isFocused, "Enter on a match puts the focus into its file")
+        window.key(Keys.Left, Modifiers(control = true, alt = true))
         settle(window)
         assertEquals("/work/kpui/src/main/App.kt", ide.files.activePath, "Back returns from it")
+        assertTrue(ide.editorOf("/work/kpui/src/main/App.kt")!!.code.focus.isFocused, "the focus went back with it")
+        // Asked for again, Find in Files has the focus in its field again, from the code.
+        window.key("f", Modifiers(control = true, shift = true))
+        settle(window)
+        window.window.textInput("c")
+        repeat(4) { settle(window) }
+        assertEquals("func", ide.findQuery.text, "typed into the field, not into the code")
     }
 
     @Test
@@ -383,7 +397,7 @@ class IdeTest {
         assertTrue(ide.replacing)
         assertEquals("fun", ide.findQuery.text)
         repeat(4) { settle(window) }
-        window.click("replaceInFiles-1")
+        window.click("replaceInFiles")
         for (c in "func") window.window.textInput(c.toString())
         settle(window)
         assertEquals("func", ide.replaceWith)

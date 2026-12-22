@@ -1977,6 +1977,35 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
 - [x] K15 A view in an input method's window
+- [x] K18 Focus and text fields from code (for the editor's panels and dialogs)
+
+**K18 · Focus and text fields from code** (for the editor; `examples/editor/FEEDBACK.md` 14,
+27 and 56 to 58).
+- The editor's panels and dialogs want what IntelliJ's do: the focus goes into the code when
+  a row of a tool window is opened, a field that is asked for again has the focus again, a
+  field opens with its text selected, and a field keeps its own keys when the view adds one.
+  None of them could be said from a view: `Window.focus` takes an `ElementId`, which a view
+  does not know.
+- **Focus handles, done** (2026-12-22). `FocusHandle`, kept in a view and given to an element
+  with `trackFocus(handle)`, as a `ScrollHandle` is: `focus()`, `blur()`, `isFocused`,
+  `containsFocus`. A request for an element that is not shown waits for the frame that paints
+  it and is dropped when focus went elsewhere before; focus follows a handle's element to
+  another id, as GPUI's focus belongs to the handle. On the way: a popover that opens on an
+  `autoFocus()` element lost the place focus returns to. `FocusHandleTest`, `SelectTest`, the
+  guide's "Focus and keys". The editor: `CodeView.focus`, Enter on a row of Find in Files,
+  Usages or Problems, the focus going with the file in front, and Find in Files' field.
+- **A field that opens selected, done** (2026-12-22). `TextInput.selectAllOnFocus()` selects
+  the text whenever the field takes focus by a key or from code (Tab, a popover that opens,
+  `autoFocus()`, a `FocusHandle`), also text a handler put into it in the same breath; a
+  press that brings the focus places the caret, a long press keeps its word.
+  `SelectAllOnFocusTest`, the guide's "Text entry". The editor's rename field and Go to Line
+  open with the old name and the caret's place selected.
+- **A field keeps its own keys, done** (2026-12-22). `onKeyDown` and `onFocusChange` on a
+  `TextInput` are kept beside the field's own handlers, where they replaced them before: the
+  caller gets a key first, what it passes on is the field's, and what the field does not use
+  goes on to the elements around. `TextInputHandlersTest`, the guide's "Text entry". The
+  editor's Find in Files has its Down into the matches again. Not done: the pointer handlers
+  of a field, which a view's `onMouseDown` still replaces.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from

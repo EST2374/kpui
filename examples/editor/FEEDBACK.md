@@ -71,7 +71,7 @@ and what would have helped. When a framework change resolves a point, mark it *D
 14. **The find bar wants focus back.** A popover that `takesFocus` gives focus back when it
     closes, which is what made the find bar a popover; a `Div` cannot ask for focus from code
     (`Window.focus` takes an `ElementId`, which a view does not know), so a bar laid out in the
-    page could not have done it.
+    page could not have done it. *Done in kpui:* `FocusHandle` and `trackFocus` (point 58).
 
 ## Stage E2 (IDE shell, part 1)
 
@@ -142,6 +142,9 @@ and what would have helped. When a framework change resolves a point, mark it *D
     IntelliJ selects it, so typing replaces it. `TextInput` has no select-all that code can
     call, so the caret starts at the end. *Would help:* `selectAll()` on a text input, or a
     `selectOnFocus()` style.
+    *Done in kpui:* `TextInput.selectAllOnFocus()`: the text is selected whenever the field
+    takes focus by a key or from code, and a press that brings the focus puts the caret where
+    it pressed. The rename field and Go to Line (point 56) use it.
 28. **A split pane fixes the first pane, never the second.** The tool window under the editors
     should keep its height when the window grows, as IntelliJ's does, but `splitPane` sizes
     the first pane and gives the rest to the second. The tool window has a divider of its own,
@@ -329,21 +332,34 @@ and what would have helped. When a framework change resolves a point, mark it *D
     the line to go to was read in the popover's block, so Enter right after typing went to the
     line of the frame before (a test types and presses Enter without a frame between). The
     handler reads the state when it runs instead. Easy to get wrong in every `onSubmit`; the
-    KDoc of `onSubmit` could say that its block sees the values of its frame.
+    KDoc of `onSubmit` could say that its block sees the values of its frame. *Done:* it says so.
 56. **A field still cannot start selected (point 27).** Go to Line opens with the caret's
     `line:column` in its field, which IntelliJ selects so that typing replaces it; here typing
-    adds to it, and the test selects with Ctrl+A first.
+    adds to it, and the test selects with Ctrl+A first. *Done in kpui:* `selectAllOnFocus()`
+    (point 27); the test types the place right away.
 57. **`onKeyDown` on a text field takes its keys away.** Find in Files' field had an
     `onKeyDown` for Down, to go into the list; `TextInput` handles its keys with an
     `onKeyDown` of its own, which the second call replaced, so Backspace and the arrows did
     nothing in the field and typing still worked (that comes through `onTextInput`). Found
     by a test that typed, then deleted. *Would help:* handlers that add to each other, or a
     `TextInput` that keeps its own key handling and passes on what it does not use.
+    *Done in kpui:* a `TextInput` keeps its own key and focus handling beside the caller's
+    `onKeyDown` and `onFocusChange`: the caller gets a key first, and what it passes on with
+    `propagate()` is the field's. Find in Files' field has its handler for Down again, which
+    goes into the matches through a `FocusHandle` (point 58).
 58. **No way to give the focus to the code.** IntelliJ moves the focus to the editor when a
     match of Find in Files is opened with Enter; here it stays in the list (point 14 again:
     `Window.focus` takes an `ElementId`, which the IDE does not know for its code views), so
     Ctrl+Alt+Left folds the list's row instead of going back. *Would help:* a handle that an
     element can be given and code can focus, as `ScrollHandle` does for scrolling.
+    *Done in kpui:* `FocusHandle`, given to an element with `trackFocus(handle)`: `focus()`,
+    `blur()`, `isFocused`, `containsFocus`. A request for an element that only shows with the
+    next frame waits for it, and focus stays with a handle's element when it moves in the tree
+    (the code's list gets another id once its file is read, which lost the focus before). The
+    code view has one (`CodeView.focus`): Enter on a row of Find in Files, Usages or Problems
+    puts the focus into the code, the focus goes with the file in front while the code has
+    it (Back, Forward, a jump to another file), and Find in Files' field takes the focus each
+    time it is asked for without being a new element each time.
 59. **Punctuation keys change with Shift.** Folding wants Ctrl+Minus and Ctrl+Shift+Minus, the
     font size Alt+Shift+Period; AWT named those keys by their character, so Shift made them `_`
     and `>` on a US keyboard and `:` on a German one. *Done:* minus, equals, plus, period and
