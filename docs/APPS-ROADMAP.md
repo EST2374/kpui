@@ -350,7 +350,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     `LottieSkottieTest`). A frame costs 10 to 40 µs on the desktop. *Done.*
     *Not yet:* masks and track mattes (drawn whole), gradients (their middle colour), dashes,
     stroke ends other than round, image and text layers, expressions; they need paths with
-    gradients and clips in the scene (FEEDBACK 200).
+    gradients and clips in the scene (FEEDBACK 209).
 
 ## Shared groundwork
 

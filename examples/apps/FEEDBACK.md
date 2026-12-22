@@ -1360,7 +1360,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     call (`theme.metrics.dropCorner` exists, the shape does not) and a confirmation dialog in
     kpui-components, so that apps need no shared module of their own for them.
 
-200. **A path has one colour and no clip (K17, Lottie).** Lottie's shapes come with gradients,
+209. **A path has one colour and no clip (K17, Lottie).** Lottie's shapes come with gradients,
     masks, mattes, square or mitred stroke ends and strokes scaled unevenly; the scene's
     `vector` takes one fill or stroke colour, strokes with round ends and corners, and clips
     only to rounded rectangles, and a canvas has no transform. Workaround: the player works
