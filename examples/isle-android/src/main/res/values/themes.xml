@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The sky's blue behind kpui until its first frame. -->
+    <style name="Theme.Isle" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/isle_window</item>
+    </style>
+
+    <color name="isle_window">#2C5F92</color>
+</resources>

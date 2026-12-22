@@ -356,6 +356,11 @@ class KeyboardModel(
     private var lastShiftTap = Long.MIN_VALUE
     private var autoShift = false
 
+    // How many keys went down so far, and how many it were at the shift key's last tap: two taps
+    // lock it only with no key between them ("A", shift, "B" typed fast are two capitals).
+    private var downs = 0L
+    private var lastShiftDown = -1L
+
     /** The keyboard comes up for [field], writing to [target]. */
     fun start(field: KeyboardField, target: TextTarget) {
         val kept = RememberedField(target, field.capitals)
@@ -422,6 +427,7 @@ class KeyboardModel(
     /** A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis]. */
     fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f) {
         val target = target ?: return
+        downs++
         // Within a run of keys the keyboard knows what it wrote; after a pause the app may
         // have changed its text without moving the caret (a message sent, a number formatted).
         if (abs(timeMillis - lastDownAt) > IDLE_MILLIS) remembered?.forget()
@@ -489,12 +495,13 @@ class KeyboardModel(
             KeyKind.Shift -> {
                 shift = when {
                     shift == ShiftState.Locked -> ShiftState.Off
-                    lastShiftTap != Long.MIN_VALUE && timeMillis - lastShiftTap <= DOUBLE_TAP_MILLIS -> ShiftState.Locked
+                    lastShiftTap != Long.MIN_VALUE && timeMillis - lastShiftTap <= DOUBLE_TAP_MILLIS && downs == lastShiftDown + 1 -> ShiftState.Locked
                     shift == ShiftState.Once && !autoShift -> ShiftState.Off
                     else -> ShiftState.Once
                 }
                 autoShift = false
                 lastShiftTap = timeMillis
+                lastShiftDown = downs
             }
             KeyKind.Layer -> {
                 press.layerBefore = layer
@@ -688,6 +695,7 @@ class KeyboardModel(
      * that does not move the caret, the action of the action key.
      */
     private fun settle(pointer: Int, press: Press) {
+        hush(pointer, press)
         if (press.settled || press.typed.isNotEmpty() || alternates?.pointer == pointer) return
         when (press.key.kind) {
             KeyKind.Space -> space(press.downAt)
@@ -781,6 +789,33 @@ class KeyboardModel(
         held = held - pointer
         if (alternates?.pointer == pointer) alternates = null
         if (press.caret) caretMode = false
+    }
+
+    /**
+     * A key still held when another finger comes down does nothing later that would land among
+     * what is typed from here on. A thumb that rests on a letter brings no alternates up: lifting
+     * on one took away the letter typed since and wrote the alternate behind its own letter
+     * ("aä" for "ab"). Alternates that are up are taken now, as lifting would. A held backspace
+     * or arrow does not begin to repeat into the next letters.
+     */
+    private fun hush(pointer: Int, press: Press) {
+        if (press.settled) return
+        val shown = alternates
+        if (shown != null && shown.pointer == pointer) {
+            alternates = null
+            replaceTyped(press.typed, shown.choices[shown.chosen])
+            press.job?.cancel()
+            press.job = null
+            press.settled = true
+            return
+        }
+        when (press.key.kind) {
+            KeyKind.Char, KeyKind.Backspace, KeyKind.Edit -> {
+                press.job?.cancel()
+                press.job = null
+            }
+            else -> Unit
+        }
     }
 
     /** A key pressed whole, as a screen reader clicks it. */

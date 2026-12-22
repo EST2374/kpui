@@ -389,6 +389,27 @@ class ZoomPanTest {
     }
 
     @Test
+    fun anAnimatedTranslateMovesTheBoxAndNotOnlyWhatIsInIt() {
+        val blue = rgb(0x0000CC)
+        val (window, view, _) = window { view ->
+            div {
+                div {
+                    w(40.px); h(40.px); bg(green)
+                    animate(1f, 0) { t -> translate((10f * t).px, (20f * t).px) }
+                    onMouseDown { view.pressed = true }
+                    div { w(5.px); h(5.px); bg(blue) }
+                }
+            }
+        }
+        val scene = window.redraw()
+        assertEquals(10f to 20f, scene.block(blue).x to scene.block(blue).y)
+        assertEquals(10f to 20f, scene.block(green).x to scene.block(green).y, "the box is where its content is")
+        window.mouseDown(45f, 55f)
+        window.mouseUp(45f, 55f)
+        assertEquals(true, view.pressed, "and takes presses there")
+    }
+
+    @Test
     fun theTranslateStyleMovesAText() {
         val (window, _, _) = window { _ -> div { text("T").translate(30.px, 0.px) } }
         assertEquals(30f, window.redraw().textXs()["T"])

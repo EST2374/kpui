@@ -1,0 +1,307 @@
+package dev.kpui.examples.apps
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.isle.AppPixels
+import dev.kpui.examples.apps.isle.IsleAccent
+import dev.kpui.examples.apps.isle.IsleModel
+import dev.kpui.examples.apps.isle.IslePage
+import dev.kpui.examples.apps.isle.IsleSeason
+import dev.kpui.examples.apps.isle.IsleView
+import dev.kpui.examples.apps.isle.IsleWeather
+import dev.kpui.examples.apps.isle.SampleKinds
+import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.apps.launcher.SampleCatalog
+import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The isle launcher, used as a finger would, on a phone-sized window. Pictures in `build/isle/`. */
+class IsleTest {
+    private val catalog = SampleCatalog()
+    private val kept = SettingsStore.inMemory()
+    private val stale = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+    private var now = 10 * 60
+
+    @BeforeTest
+    fun watch() {
+        Kpui.staleReadCheck = { stale.add(it) }
+    }
+
+    @AfterTest
+    fun close() {
+        host?.dispose()
+        Kpui.staleReadCheck = null
+        SystemAppearance.motion = MotionPreference.Full
+        assertEquals(emptyList(), stale.map { it.message })
+    }
+
+    private fun open(width: Int = 390, height: Int = 800, pixels: AppPixels = AppPixels { _, _ -> null }): Pair<IsleModel, HeadlessWindow> {
+        host?.dispose()
+        val clock = LauncherClock { IsleModel.clockText(now) to "Monday, 21 December" }
+        val made = VirtualClock()
+        Kpui.uiDispatcher = made
+        val model = IsleModel(catalog, clock, { now }, CalendarDate(2026, 12, 21), kept, pixels, SampleKinds)
+        val window = HeadlessWindow(width, height, 2f, clock = made) { IsleView(model) }
+        host = window
+        window.run(1500)
+        return model to window
+    }
+
+    /** Lets [millis] pass, frame by frame, as a screen would. */
+    private fun HeadlessWindow.run(millis: Int) = repeat(millis / 25) { advance(25); renderFrame() }
+
+    private fun HeadlessWindow.picture(name: String) {
+        run(1500)
+        screenshot(File("build/isle/$name.png"))
+    }
+
+    @Test
+    fun theDockOpensAppsAndTheIslandShowsTheTime() {
+        val (model, window) = open()
+        assertTrue(window.shows("10:00"))
+        window.click("dock-${model.dock.first().id}")
+        assertEquals(listOf(model.dock.first().id), catalog.launched)
+        window.picture("island-morning")
+    }
+
+    @Test
+    fun theRingTurnsToTheAppOneAsksFor() {
+        val (model, window) = open()
+        window.clickText("Apps")
+        window.run(1200)
+        assertEquals(IslePage.Apps, model.page)
+        val first = model.front
+        // A flick to the left brings the next ones.
+        window.drag("world", -220f, 0f, 200)
+        window.run(1200)
+        assertNotEquals(first, model.front)
+        assertTrue(window.shows(model.frontApp!!.label))
+        window.click("front-open")
+        assertEquals(model.frontApp!!.id, catalog.launched.last())
+        window.picture("apps")
+        // The tile itself opens it too.
+        catalog.launched.clear()
+        window.click(195f, 360f)
+        assertEquals(listOf(model.frontApp!!.id), catalog.launched)
+    }
+
+    @Test
+    fun anAppGoesIntoTheDockAndOutAgain() {
+        val (model, window) = open()
+        model.show(IslePage.Apps)
+        model.bringToFront(model.apps.indexOfFirst { !model.inDock(it) })
+        val app = model.frontApp!!
+        val before = model.dock
+        if (before.size == IsleModel.DOCK) model.toggleDock(before.last())
+        window.run(800)
+        window.click("front-more")
+        window.run(300)
+        window.picture("app-menu")
+        window.clickText("Add to the dock")
+        window.run(300)
+        assertTrue(model.inDock(app))
+        window.clickText("Undo")
+        assertFalse(model.inDock(app))
+        // Another start finds the dock as it was left.
+        model.toggleDock(app)
+        val (again, _) = open()
+        assertEquals(model.dock.map { it.id }, again.dock.map { it.id })
+    }
+
+    @Test
+    fun theSearchFindsAndLaunches() {
+        val (model, window) = open()
+        model.openSearch()
+        window.run(500)
+        window.picture("search")
+        model.query = "ma"
+        window.run(100)
+        assertEquals(listOf("Maps", "Mail").sorted(), model.found.map { it.label }.sorted().filter { it.startsWith("Ma") })
+        window.clickText("Maps")
+        assertFalse(model.search)
+        assertEquals("sample.maps", catalog.launched.last())
+        model.openSearch()
+        model.query = "zzz"
+        window.run(500)
+        assertTrue(window.shows("No app is called that"))
+    }
+
+    @Test
+    fun theStudioChangesTheIsland() {
+        val (model, window) = open()
+        window.clickText("Studio")
+        window.run(800)
+        window.picture("studio")
+        window.drag("studio", 0f, -170f, 300)
+        window.run(600)
+        window.clickText("Storm")
+        assertEquals(IsleWeather.Storm, model.weather)
+        window.clickText("Autumn")
+        assertEquals(IsleSeason.Autumn, model.season)
+        window.picture("studio-storm")
+        assertTrue(model.followClock)
+        model.minute = 21 * 60
+        assertFalse(model.followClock)
+        assertTrue(model.night)
+        assertEquals(ThemeMode.Dark, model.themes.mode)
+        window.picture("studio-night")
+        window.run(600)
+        // All of it is there on the next start.
+        val (again, _) = open()
+        assertEquals(21 * 60, again.minute)
+        assertEquals(IsleWeather.Storm, again.weather)
+        assertEquals(IsleSeason.Autumn, again.season)
+    }
+
+    @Test
+    fun aDayPassesAndEndsAtTheRealHour() {
+        val (model, window) = open()
+        model.playDay()
+        window.run(2000)
+        assertTrue(model.playing)
+        assertFalse(model.followClock)
+        assertNotEquals(now, model.minute)
+        window.run(10_000)
+        assertFalse(model.playing)
+        assertTrue(model.followClock)
+        assertEquals(now, model.minute)
+    }
+
+    @Test
+    fun theDialogsOpenAndClose() {
+        val (model, window) = open()
+        model.show(IslePage.Studio)
+        model.openTime()
+        window.picture("time")
+        window.clickText("Done")
+        assertFalse(model.timeOpen)
+        window.run(400)
+        model.openDate()
+        window.picture("date")
+        model.chooseDay(CalendarDate(2027, 4, 12))
+        assertEquals(IsleSeason.Spring, model.season)
+        window.run(100)
+        window.clickText("Done")
+        window.run(400)
+        model.openTour()
+        window.picture("tour")
+        repeat(3) { window.clickText("Next"); window.run(600) }
+        window.clickText("Have a look")
+        assertFalse(model.tour)
+        window.run(400)
+        model.accent = IsleAccent.Coral
+        model.resetOpen = true
+        window.picture("reset")
+        window.clickText("Put back")
+        assertEquals(IsleAccent.Green, model.accent)
+        assertEquals(IsleSeason.Winter, model.season)
+    }
+
+    @Test
+    fun aFlickUpLeadsToTheSky() {
+        val (model, window) = open()
+        window.drag("world", 0f, -260f, 180)
+        assertEquals(IslePage.Sky, model.page)
+        window.run(200)
+        window.screenshot(File("build/isle/sky-rising.png"))
+        window.run(400)
+        window.screenshot(File("build/isle/sky-arriving.png"))
+        window.run(3000)
+        // Everything has come to rest, and by day the components are dark up there as well.
+        assertFalse(window.frameRequested)
+        assertEquals(ThemeMode.Dark, model.themes.mode)
+        window.picture("sky")
+        assertTrue(window.shows("Media"))
+        window.drag("sky", -200f, 0f, 200)
+        window.run(200)
+        window.screenshot(File("build/isle/sky-between.png"))
+        window.run(2000)
+        assertEquals(1, model.constellation)
+        assertFalse(window.frameRequested)
+        // A star opens its app, and shines brighter for it.
+        val name = model.apps.first { it.label == "Maps" }
+        window.clickText("Maps")
+        assertEquals(name.id, catalog.launched.last())
+        assertEquals(1, model.opened[name.id])
+        window.click("whole-sky")
+        window.run(2000)
+        assertTrue(model.wholeSky)
+        window.picture("sky-whole")
+        window.click("go-island")
+        window.run(2000)
+        assertEquals(IslePage.Island, model.page)
+        assertFalse(model.wholeSky)
+        assertEquals(ThemeMode.Light, model.themes.mode)
+        window.picture("sky-left")
+        // Another start still knows how often the app was opened.
+        val (again, _) = open()
+        assertEquals(1, again.opened[name.id])
+    }
+
+    @Test
+    fun aHeldFingerOpensTheIslandsMenu() {
+        val (model, window) = open()
+        window.drag("world", 0f, 0f, 50, holdMillis = 700)
+        window.run(400)
+        assertTrue(model.menuAt != null)
+        window.picture("island-menu")
+        model.closeMenu()
+        window.run(300)
+        assertNull(model.menuAt)
+    }
+
+    @Test
+    fun withLessMotionNothingAsksForFrames() {
+        SystemAppearance.motion = MotionPreference.None
+        val (model, window) = open()
+        window.run(500)
+        assertFalse(window.frameRequested)
+        model.show(IslePage.Sky)
+        window.run(500)
+        assertFalse(window.frameRequested)
+        assertTrue(window.shows("Camera"))
+    }
+
+    @Test
+    fun picturesOfTheIsland() {
+        // Icons as a phone's: a white sign on a colour, round, with a transparent rim.
+        val painted = AppPixels { app, side ->
+            IntArray(side * side) { i ->
+                val x = i % side - side / 2f + 0.5f
+                val y = i / side - side / 2f + 0.5f
+                val r = kotlin.math.sqrt(x * x + y * y) / side
+                val ring = r > 0.18f && r < 0.28f
+                if (r > 0.5f) 0 else if (ring) -1 else hsla(app.hue, 0.7f, 0.35f + 0.3f * (i / side) / side).argb
+            }
+        }
+        var (model, window) = open(pixels = painted)
+        model.minute = 19 * 60 + 5; model.season = IsleSeason.Autumn
+        window.picture("island-dusk")
+        model.minute = 23 * 60; model.season = IsleSeason.Winter; model.weather = IsleWeather.Snow
+        window.picture("island-night")
+        model.show(IslePage.Apps)
+        window.picture("apps-night")
+        model.reset()
+        model.season = IsleSeason.Spring
+        open(1280, 800).let { (m, w) -> model = m; window = w }
+        window.picture("wide-island")
+        model.show(IslePage.Studio)
+        model.labels = true
+        window.picture("wide-studio")
+        model.show(IslePage.Apps)
+        model.labels = false
+        model.minute = 18 * 60 + 40
+        window.picture("wide-apps")
+        model.show(IslePage.Sky)
+        window.run(3000)
+        window.picture("wide-sky")
+    }
+}

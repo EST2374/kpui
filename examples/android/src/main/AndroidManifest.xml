@@ -727,7 +727,8 @@
             </intent-filter>
         </service>
         <!-- Locks the screen for the launcher's double tap: Android lets only an accessibility
-             service do that. The user turns it on in the accessibility settings. -->
+             service do that. It also holds the windows of kpui's own status bar. The user turns
+             it on in the accessibility settings. -->
         <service
             android:name=".LockService"
             android:label="@string/launcher_name"
