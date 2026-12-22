@@ -973,6 +973,18 @@ tree, which AccessKit compares with the last one itself; other frames send the n
 changed. A slider's number (`rangeValue`) becomes AT-SPI's Value interface; setting it moves the
 slider one step towards the number, since kpui's sliders know their steps.
 
+In the browser, `BrowserSemantics` (kpui-web) lays the tree over the canvas as `<div>`s with
+ARIA roles and states, one per node, nested as the nodes are and placed where each is drawn, so
+that exploring by touch finds them; they take no pointer events, so the mouse and fingers still
+reach the canvas. A page cannot tell whether a screen reader runs, so the layer holds only a
+button for screen readers ("Turn on screen reader support") until one presses it, as Flutter's
+pages do; from then on each frame's changes are applied after the frame, outside the window's
+drawing, since moving the page's focus runs the window's focus handling. A screen reader's
+press is a `click` on an element (`performAccessibilityAction`), its focus a `focus` on one
+(`focusAccessibilityNode`), and keys sent to a focused element go to the window as the canvas's
+do. The page's focus follows the window's onto the node's element, so Tab is read; a focused
+text field keeps the hidden textarea, which then carries the field's name.
+
 A text field also tells where its caret and selection are and where each character lies
 (`SemanticsNode.text`, a `SemanticsText` taken from the field's layout, relative to its hitbox so
 that a reused view that moved stays right). For AT-SPI's Text interface AccessKit wants the

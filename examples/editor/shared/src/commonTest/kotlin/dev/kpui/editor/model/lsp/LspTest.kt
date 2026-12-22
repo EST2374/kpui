@@ -301,6 +301,25 @@ class LspTest {
     }
 
     @Test
+    fun signatureHelpFindsEachParameterInItsLabel() {
+        val help = SignatureHelp.from(Json.parse("""
+            {"activeSignature": 1, "activeParameter": 1, "signatures": [
+              {"label": "fun f(x: Int, x2: Int)", "parameters": [{"label": "x"}, {"label": "x"}]},
+              {"label": "fun f(s: String)", "documentation": {"kind": "markdown", "value": "```kotlin\nf\n```\nDoes f."},
+               "parameters": [{"label": [6, 15]}], "activeParameter": 0}
+            ]}
+        """.trimIndent()))!!
+        assertEquals(1, help.active)
+        // The second "x" is looked for after the first, so it is the one of `x2`.
+        assertEquals(listOf(6..6, 14..14), help.signatures[0].parameters)
+        assertEquals(1, help.signatures[0].activeParameter)
+        assertEquals(listOf(6..14), help.signatures[1].parameters)
+        assertEquals(0, help.signatures[1].activeParameter, "a signature's own active parameter wins")
+        assertEquals("f\nDoes f.", help.signatures[1].documentation)
+        assertNull(SignatureHelp.from(Json.parse("""{"signatures": []}""")))
+    }
+
+    @Test
     fun theClientMakesTheEditsAServerAsksFor() = runTest {
         val setup = setup()
         setup.service.attach("/work/app/A.kt", Document("x"))

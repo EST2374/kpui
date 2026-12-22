@@ -92,6 +92,9 @@ in parallel on branches of their own.
    And `searchField`, a rounded field with a glass and a button that clears it, Escape and
    Enter, which the launcher, files and maps apps each built on `textField`:
    `SearchFieldTest`, the components page "Text field".
+   And `topBar`, the bar at a screen's top with a back button, a title, a subtitle and the
+   screen's actions, which the messages app had copied five times (FEEDBACK.md of the apps,
+   162): `TopBarTest`, the components page "Navigation and drawer".
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
@@ -1164,7 +1167,7 @@ and cancel behave as specified.
 
 ### M8 · Accessibility
 
-- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux), part 2b (text fields) and part 2c (the JVM window) done
+- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux), part 2b (text fields), part 2c (the JVM window) and part 2d (the browser) done
 
 **Goal.** Screen readers and keyboard users can use kpui apps.
 
@@ -1247,6 +1250,20 @@ which is its own limit. Left: NVDA and VoiceOver on the JVM window (unchecked, n
 here), TalkBack's movement by character and word, loose texts through the Text interface,
 macOS and Windows native, and Tab following the tree.
 
+**Part 2d done: the browser** (ARCHITECTURE.md, "Semantics"; steps in
+[ACCESSIBILITY.md](ACCESSIBILITY.md)). `BrowserWindow` lays its semantics over the canvas as
+ARIA elements (`BrowserSemantics`), placed where each node is drawn, so a page's screen reader
+reads and operates the gallery as it does a page of HTML. Decisions: the layer is built only
+after a screen reader presses a hidden button the page holds for it (or the page sets
+`BrowserWindow.screenReader`), since a page cannot tell whether one runs, as Flutter's web
+pages do; the elements take no pointer events; a press is a `click` on an element, focus a
+`focus`, and keys go to the window; the page's focus follows the window's, and a focused text
+field is the hidden textarea, named after it. Checked in Chromium's accessibility tree (roles,
+names, states, values, levels; Tab moves the page's focus with the window's; the mouse still
+reaches the canvas) and in `BrowserWindowTest.screenReadersFindTheWindowsElements`, not yet with
+a screen reader itself (NVDA, VoiceOver, TalkBack in Chrome). Left: a field's caret and
+selection for the screen reader beyond what the textarea mirrors, and live announcements.
+
 ### M9 · Kotlin/Native performance
 
 - [x] Done · Depends on: M0, M2, M6
@@ -1314,7 +1331,8 @@ M6 added for Kotlin/Native: fonts and shaping, a host, a renderer backend and im
   - **Host.** `BrowserWindow` behind `WindowHost` on a `<canvas>`: frames from
     `requestAnimationFrame`, size from a `ResizeObserver` and `devicePixelRatio`, pointer
     events (mouse, and touch through I4's common gestures as on Android), wheel, keys mapped to
-    kpui's key names, CSS cursors, `prefers-color-scheme` for the system theme. Text input and
+    kpui's key names, CSS cursors, `prefers-color-scheme` for the system theme, and for screen
+    readers the semantics as ARIA elements over the canvas (M8 part 2d). Text input and
     composition go through a hidden `<textarea>` placed at the caret, which also opens the soft
     keyboard on phones. `clipboardText` is synchronous and the browser's clipboard is not:
     copying writes through `navigator.clipboard`, pasting answers the `paste` event.
@@ -2941,6 +2959,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     click makes the chosen one, its edits in every file it names, asking the server first
     when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
     server a note says there is nothing. Picture `ide-code-actions`.
+  - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
+    caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
+    splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
+    problem of the file, round past the end, and show it.
+  - [x] Parameter info: typing `(` or `,` (the server's trigger characters), Ctrl+P, or taking
+    a proposal that takes arguments shows the signatures of the call over the line
+    (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
+    at the caret in bold, with the first line of its documentation. It follows the caret
+    along the call and closes outside it or with Escape. Picture `ide-parameter-info`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

@@ -25,6 +25,7 @@ import dev.kpui.editor.model.lsp.LspLocation
 import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
+import dev.kpui.editor.model.lsp.SignatureHelp
 import dev.kpui.editor.model.lsp.TextEdit
 import dev.kpui.editor.model.lsp.CodeAction
 import dev.kpui.editor.model.lsp.WorkspaceEdit
@@ -274,6 +275,13 @@ class CodeView : View() {
     private class Actions(val at: Point, val items: List<CodeAction>, val selected: Int)
 
     private var actions: Actions? by state(null)
+
+    // Parameter info over the call the caret is in: the server's signatures, and the row it
+    // opened on, where it stays while the caret moves along the call.
+    private class ParameterInfo(val at: Point, val row: Int, val help: SignatureHelp)
+
+    private var parameterInfo: ParameterInfo? by state(null)
+    private var parameterJob: Job? = null
     private var actionsJob: Job? = null
     private var newName by state("")
     private var hoverJob: Job? = null
@@ -432,6 +440,12 @@ class CodeView : View() {
             EditCommand.UnfoldAll -> doc.unfoldAll()
             EditCommand.Reformat -> reformat()
             EditCommand.ShowActions -> showActions()
+            EditCommand.StartNewLine -> doc.startNewLine()
+            EditCommand.StartNewLineAbove -> doc.startNewLineAbove()
+            EditCommand.SplitLine -> doc.splitLine()
+            EditCommand.NextProblem -> goToProblem(forward = true)
+            EditCommand.PreviousProblem -> goToProblem(forward = false)
+            EditCommand.ParameterInfo -> showParameterInfo()
         }
         refresh(reveal = true)
     }
@@ -625,6 +639,7 @@ class CodeView : View() {
         val proposals = completion
         val rename = renaming
         val actionList = actions
+        val parameters = parameterInfo
         val semantic = semanticTokens
         val overlaid = Tokens()
 
@@ -701,6 +716,9 @@ class CodeView : View() {
             // Focus stays in the code, which takes the list's keys itself (see onKey).
             popover(proposals != null, onClose = { closeCompletion() }, placement = Placement.BelowStart, at = proposals?.at, takesFocus = false, gap = 2f) {
                 if (proposals != null) completionBox(this, proposals, colors)
+            }
+            popover(parameters != null, onClose = { closeParameterInfo() }, placement = Placement.AboveStart, at = parameters?.at, takesFocus = false, gap = 2f) {
+                if (parameters != null) parameterBox(this, parameters, colors)
             }
             popover(actionList != null, onClose = { closeActions() }, placement = Placement.BelowStart, at = actionList?.at, takesFocus = false, gap = 2f) {
                 if (actionList != null) actionsBox(this, actionList, colors)
@@ -1247,6 +1265,8 @@ class CodeView : View() {
     // After typing: the list follows the name, a trigger character (`.`) opens it, and so does
     // the first letter of a name, as in IntelliJ: `fu` lists `fun` without Ctrl+Space.
     private fun afterTyping(text: String) {
+        val signatureTriggers = language?.capabilities?.signatureTriggers ?: emptySet()
+        if (text.length == 1 && text[0] in signatureTriggers || parameterInfo != null) showParameterInfo(explicit = false)
         val open = completion
         val triggers = language?.capabilities?.completionTriggers ?: emptySet()
         val namePart = text.isNotEmpty() && text.all { isNamePart(it) }
@@ -1332,6 +1352,8 @@ class CodeView : View() {
         document.applyEdits(listOf(TextEdit(LspRange(rope.positionOf(from), rope.positionOf(to)), text)) + item.additionalEdits)
         document.setCaret(from + shift + text.length)
         intoParentheses(item)
+        // Between the parentheses of a call: what goes there, as IntelliJ shows it.
+        if (item.takesArguments) showParameterInfo(explicit = false)
         refresh(reveal = true)
         // The server's own step: `kotlin-lsp` edits nothing above (what was typed since the
         // list was asked for is taken out, as the server expects) and inserts the name now.
@@ -1435,6 +1457,119 @@ class CodeView : View() {
     private suspend fun applyWorkspaceEdit(edit: WorkspaceEdit, lsp: LspDocument): Boolean {
         val apply = onWorkspaceEdit ?: return true.also { edit.changes[lsp.uri]?.let { document.applyEdits(it) } }
         return apply(edit)
+    }
+
+    /**
+     * Puts the caret on the next problem of the file, or the one before when not [forward],
+     * round past the end, and shows what it is, as F2 and Shift+F2 do in IntelliJ. Problems
+     * on the same place count once. A note says so when the file has none.
+     */
+    fun goToProblem(forward: Boolean) {
+        val doc = document
+        val rope = doc.rope
+        val caret = doc.primary.head
+        val starts = diagnostics.map { rope.offsetsOf(it.range).first.coerceIn(0, rope.length) }.distinct().sorted()
+        if (starts.isEmpty()) {
+            note("No problems in this file", caret)
+            return
+        }
+        val target = if (forward) starts.firstOrNull { it > caret } ?: starts.first() else starts.lastOrNull { it < caret } ?: starts.last()
+        doc.setCaret(target)
+        refresh(reveal = true)
+        val here = diagnostics.filter { rope.offsetsOf(it.range).first.coerceIn(0, rope.length) == target }
+        hoverCard = HoverCard(pointAt(target, below = true), here, null)
+    }
+
+    /** Whether parameter info is shown. */
+    val parameterInfoOpen: Boolean get() = parameterInfo != null
+
+    /** The signatures parameter info shows, the server's best fit first among them. */
+    fun parameterSignatures(): List<String> = parameterInfo?.help?.signatures?.map { it.label } ?: emptyList()
+
+    /** The parameter the caret is at, as parameter info shows it in bold, or null. */
+    val activeParameter: String?
+        get() {
+            val help = parameterInfo?.help ?: return null
+            val signature = help.signatures[help.active]
+            val range = signature.parameters.getOrNull(signature.activeParameter) ?: return null
+            return if (range.isEmpty() || range.last >= signature.label.length) null else signature.label.substring(range.first, range.last + 1)
+        }
+
+    /**
+     * Asks the server for the signatures of the call around the caret and shows them over the
+     * line, as Ctrl+P does in IntelliJ, and as typing `(` or `,` does on its own ([explicit]
+     * false, which says nothing when there is no call). Open, it follows the caret: a caret
+     * that leaves the call closes it.
+     */
+    fun showParameterInfo(explicit: Boolean = true) {
+        val lsp = language
+        val caret = document.primary.head
+        if (lsp == null || !lsp.capabilities.signatureHelp) {
+            if (explicit) note("No parameter info", caret)
+            return
+        }
+        parameterJob?.cancel()
+        val version = document.version
+        parameterJob = launch {
+            val help = try {
+                lsp.signatureHelp(caret)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                null
+            }
+            // Typed on or moved meanwhile: a newer question is on its way.
+            if (document.version != version || document.primary.head != caret) return@launch
+            if (help == null) {
+                closeParameterInfo()
+                if (explicit) note("No parameter info", caret)
+                return@launch
+            }
+            val row = document.rowOf(caret)
+            val open = parameterInfo
+            parameterInfo = ParameterInfo(if (open != null && open.row == row) open.at else pointAt(caret, below = false), row, help)
+        }
+    }
+
+    private fun closeParameterInfo() {
+        parameterJob?.cancel()
+        parameterJob = null
+        if (parameterInfo != null) parameterInfo = null
+    }
+
+    // The signatures over the call, one a row, the one that fits with its parameter in bold.
+    private fun parameterBox(box: Div, info: ParameterInfo, colors: CodeColors) {
+        val palette = theme.palette
+        val help = info.help
+        box.apply {
+            id("parameter-info")
+            col(); gap(2.px); px(8.px); py(4.px); maxW(720.px)
+            bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
+            fontFamily(MONOSPACE); textSize(12.px)
+            role(Role.Text); label("Parameter info")
+            for ((i, signature) in help.signatures.take(MAX_SIGNATURES).withIndex()) {
+                val label = signature.label
+                val range = signature.parameters.getOrNull(signature.activeParameter)?.takeIf { !it.isEmpty() && it.last < label.length }
+                val shade = if (i == help.active) palette.text else palette.textMuted
+                div {
+                    row(); itemsCenter()
+                    if (range == null) {
+                        text(label) { textColor(shade); maxLines(1) }
+                    } else {
+                        if (range.first > 0) text(label.substring(0, range.first)) { textColor(shade); shrink0() }
+                        text(label.substring(range.first, range.last + 1)) {
+                            shrink0(); semibold()
+                            if (i == help.active) color(colors.of(TokenKind.Keyword)) else textColor(shade)
+                        }
+                        if (range.last + 1 < label.length) text(label.substring(range.last + 1)) { textColor(shade); maxLines(1) }
+                    }
+                }
+            }
+            help.signatures[help.active].documentation?.let { doc ->
+                div { h(1.px); bg(palette.border); my(2.px) }
+                text(doc.lineSequence().first()) { textColor(palette.textMuted); fontFamily("sans-serif"); maxLines(2) }
+            }
+        }
     }
 
     /** Whether the list of code actions (Alt+Enter) is open. */
@@ -1767,6 +1902,7 @@ class CodeView : View() {
                 dragUnit = CHARACTER
             }
         }
+        if (parameterInfo != null) showParameterInfo(explicit = false)
         dragStart = document.primary.start
         dragEnd = document.primary.end
         if (dragUnit == CHARACTER) {
@@ -2020,6 +2156,11 @@ class CodeView : View() {
             }
             if (actions != null || event.key == Keys.Escape || event.key == Keys.Enter && !m.alt) return
         }
+        // Escape closes parameter info, once the lists over it are closed.
+        if (event.key == Keys.Escape && parameterInfo != null && completion == null) {
+            closeParameterInfo()
+            return
+        }
         // While the completion list is open, it takes the keys that move in it and choose.
         val open = completion
         if (open != null) {
@@ -2077,6 +2218,20 @@ class CodeView : View() {
                 completion?.let { completion = filtered(it) }
             }
             event.key == Keys.Delete && editable -> if (word) doc.deleteWordRight() else doc.deleteForward()
+            event.key == Keys.Enter && editable && (shift && !word && !m.alt || word && !shift) -> {
+                edit(
+                    when {
+                        shift -> EditCommand.StartNewLine
+                        m.alt -> EditCommand.StartNewLineAbove
+                        else -> EditCommand.SplitLine
+                    },
+                )
+                return
+            }
+            event.key == "f2" && !word && !m.alt -> {
+                edit(if (shift) EditCommand.PreviousProblem else EditCommand.NextProblem)
+                return
+            }
             event.key == Keys.Enter && m.alt && !word && !shift -> {
                 showActions()
                 return
@@ -2143,6 +2298,10 @@ class CodeView : View() {
                 return
             }
             // Ctrl+Space on a Mac too, as IntelliJ has it; Cmd+Space belongs to the system there.
+            m.primary && event.key == "p" && !shift && !m.alt -> {
+                showParameterInfo()
+                return
+            }
             m.control && event.key == Keys.Space && !shift && editable -> {
                 showCompletion()
                 return
@@ -2160,6 +2319,8 @@ class CodeView : View() {
                 return
             }
         }
+        // Moved along the call, or out of it: parameter info asks again, and closes outside.
+        if (parameterInfo != null) showParameterInfo(explicit = false)
         refresh(reveal = true)
     }
 
@@ -2449,6 +2610,9 @@ class CodeView : View() {
         const val MAX_HOVER_LINES = 40
         const val MAX_PROBLEM_LINES = 200
         const val MAX_COMPLETION_ROWS = 10
+
+        // The most signatures parameter info shows: overloads beyond are left out.
+        const val MAX_SIGNATURES = 8
 
         // The most code actions the list shows.
         const val MAX_ACTIONS = 15

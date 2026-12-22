@@ -1300,6 +1300,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     screen. *Would help:* a `topBar(title, onBack)` among the components, the 60 px header of
     `docs/LOOK.md`; and a `Nav` saver that takes one table of screens and their words, so that
     `encode` and `decode` cannot disagree.
+    *Done in part (`topBar`):* the messages app's seven headers and the settings app's are
+    `topBar` from `kpui-components`, with a "Back" label the copies lacked; the saver's table
+    is still open.
 165. **A one-line field shows the end of a long text until it is touched (W3 title).** An
     open note's title was a `textInput`; with a title wider than the phone, the field showed its
     end, cut at the left. The field's caret starts after the last character, and painting

@@ -1106,6 +1106,22 @@ class Window(private val host: WindowHost, private val root: View) {
         }
     }
 
+    /**
+     * [id] is painted, so it is no longer hidden: the states of what was inside it while it was
+     * live and die by their own use again. Without this an element that was hidden once (a page
+     * that slid in, say) would keep the state of everything that was ever inside it, and a field
+     * there that asks for the focus when it appears would get it only the first time.
+     */
+    internal fun keepsStatesInsideNoMore(id: ElementId) {
+        // Nothing to look up in most windows: none of their elements is hidden.
+        if (statesHolders == 0) return
+        val state = states[id] ?: return
+        if (state.holdsInside) {
+            state.holdsInside = false
+            statesHolders--
+        }
+    }
+
     internal fun stateOrNull(id: ElementId): ElementState? = states[id]
 
     fun state(id: ElementId): ElementState {
