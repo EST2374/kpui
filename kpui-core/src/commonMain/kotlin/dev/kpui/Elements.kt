@@ -806,6 +806,10 @@ class PaintScope internal constructor(
         cx.scene.vector(path, origin.x, origin.y, 1f, 1f, fill, stroke, strokeWidth)
     }
 
+    internal fun paintLottie(animation: Lottie, frame: Float, x: Float, y: Float, width: Float, height: Float) {
+        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height)
+    }
+
     fun line(from: Point, to: Point, color: Color, width: Float = 1f) {
         path(Path().moveTo(from.x, from.y).lineTo(to.x, to.y), stroke = color, strokeWidth = width)
     }

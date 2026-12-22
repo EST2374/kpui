@@ -1359,3 +1359,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `examples/keyboard` copies the few lines. *Would help:* kpui's drop corner as a styling
     call (`theme.metrics.dropCorner` exists, the shape does not) and a confirmation dialog in
     kpui-components, so that apps need no shared module of their own for them.
+
+200. **A path has one colour and no clip (K17, Lottie).** Lottie's shapes come with gradients,
+    masks, mattes, square or mitred stroke ends and strokes scaled unevenly; the scene's
+    `vector` takes one fill or stroke colour, strokes with round ends and corners, and clips
+    only to rounded rectangles, and a canvas has no transform. Workaround: the player works
+    out every point in the box's pixels itself, fills a gradient with its middle colour,
+    draws masked and matted layers whole and gives a stroke the average of its scale.
+    *Would help:* gradients on paths (the scene has them for rectangles), a path as a clip,
+    and stroke caps, joins and dashes on `vector`, in every renderer.
