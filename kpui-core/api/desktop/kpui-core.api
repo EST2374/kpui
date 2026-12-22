@@ -3608,3 +3608,8 @@ public final class dev/kpui/desktop/SkiaTextSystem : dev/kpui/TextSystem {
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZ)Ldev/kpui/TextLayout;
 }
 
+public final class dev/kpui/desktop/SwingDialogsKt {
+	public static final fun fitScreen (Ljavax/swing/JFileChooser;F)V
+	public static final fun sizedForScreen (Ljava/awt/Component;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
+}
+

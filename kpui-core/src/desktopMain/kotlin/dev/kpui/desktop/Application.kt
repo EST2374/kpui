@@ -14,6 +14,7 @@ import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
 import dev.kpui.knownExtensionsOf
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.InternalKpuiApi
 import dev.kpui.filterNameOf
 import dev.kpui.onReadThread
@@ -334,10 +335,11 @@ class DesktopWindow internal constructor(
     /**
      * Opens Swing's file dialog and answers with the files chosen, none when the user
      * cancelled. The dialog runs on the AWT event thread, where `ask` is called; a modal dialog
-     * pumps events while it waits, so the windows keep drawing behind it.
+     * pumps events while it waits, so the windows keep drawing behind it. It is as large as
+     * the window draws ([sizedForScreen]).
      */
-    @OptIn(InternalKpuiApi::class)
-    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) {
+    @OptIn(InternalKpuiApi::class, ExperimentalKpuiApi::class)
+    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) = sizedForScreen(frame) { units ->
         val chooser = JFileChooser().apply {
             fileSelectionMode = JFileChooser.FILES_ONLY
             isMultiSelectionEnabled = request.multiple
@@ -356,6 +358,7 @@ class DesktopWindow internal constructor(
                 isAcceptAllFileFilterUsed = false
             }
         }
+        chooser.fitScreen(units)
         val chosen = if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) chosenFiles(chooser) else emptyList()
         answer(PickFilesAnswer(chosen.map { file ->
             PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {

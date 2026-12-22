@@ -11,6 +11,8 @@ import dev.kpui.desktop.DesktopStorage
 import dev.kpui.desktop.DesktopWindow
 import dev.kpui.desktop.FileImage
 import dev.kpui.desktop.application
+import dev.kpui.desktop.fitScreen
+import dev.kpui.desktop.sizedForScreen
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.asker
 import dev.kpui.examples.apps.chat.ChatView
@@ -145,12 +147,15 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 // On the UI thread, which is AWT's here: the modal chooser runs the events while
                 // it waits, as any dialog does.
                 override suspend fun pickExportFolder(): dev.kpui.examples.apps.notes.NotesFolder? {
-                    val chooser = javax.swing.JFileChooser().apply {
-                        fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
-                        dialogTitle = "Export the notes to a folder"
-                    }
-                    if (chooser.showOpenDialog(null) != javax.swing.JFileChooser.APPROVE_OPTION) return null
-                    val dir = chooser.selectedFile
+                    // As large as the window beside it, where Swing's own size is half of that.
+                    val dir = sizedForScreen(null) { units ->
+                        val chooser = javax.swing.JFileChooser().apply {
+                            fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+                            dialogTitle = "Export the notes to a folder"
+                            fitScreen(units)
+                        }
+                        if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+                    } ?: return null
                     return object : dev.kpui.examples.apps.notes.NotesFolder {
                         override fun write(name: String, text: String) = File(dir, name).writeText(text)
                     }
