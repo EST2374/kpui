@@ -3447,7 +3447,8 @@ class Window(private val host: WindowHost, private val root: View) {
         // with [revealInside] the target scrolls its own content too.
         var current = if (inside) index else hitboxes.parents[index]
         while (current >= 0) {
-            val style = hitboxes.elements[current]!!.node.style
+            val element = hitboxes.elements[current]!!
+            val style = element.node.style
             val scrollsX = style.overflowX == Overflow.Scroll
             val scrollsY = style.overflowY == Overflow.Scroll
             val containerId = hitboxes.ids[current]!!
@@ -3466,6 +3467,9 @@ class Window(private val host: WindowHost, private val root: View) {
                     scrolled = true
                 }
             }
+            // A popover is painted over the window, not in the containers around its anchor:
+            // scrolling those would move the anchor, and the popover with it, out of view.
+            if (element.endsPointerChain) break
             current = hitboxes.parents[current]
         }
         return scrolled
