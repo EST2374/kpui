@@ -55,8 +55,10 @@ class IsleView(
         reportContentBehindBars(dark = true, color = theme.palette.surface)
         textColor(theme.palette.text)
         textSize(theme.metrics.fontSize)
-        if (model.page != IslePage.Island) onBack { model.goHome() }
-        onKey("escape") { model.goHome() }
+        // Back leaves a search in the sky first, and the sky after it.
+        val skySearch = model.search && model.page == IslePage.Sky
+        if (model.page != IslePage.Island) onBack { if (skySearch) model.closeSearch() else model.goHome() }
+        onKey("escape") { if (skySearch) model.closeSearch() else model.goHome() }
         val wide = windowSizeClass() != SizeClass.Compact
         world.panel = if (wide && model.page == IslePage.Studio) STUDIO_WIDE else 0f
 
@@ -209,18 +211,49 @@ class IsleView(
     private fun Div.skyHead() {
         val groups = model.groups
         val group = groups.getOrNull(model.constellation)
+        if (model.search) { skySearch(); return }
         div {
-            row(); itemsCenter(); px(20.px); pt(14.px); textColor(Color.White)
+            row(); itemsCenter(); gap(8.px); px(20.px); pt(14.px); textColor(Color.White)
             div {
                 flex1(); minW(0.px); col()
                 text(if (model.wholeSky) "The whole sky" else group?.name ?: "No apps") { size(30.px); weight(FontWeight.Light); ellipsis() }
                 text(if (model.wholeSky) "${model.apps.size} apps" else "${group?.apps?.size ?: 0} apps · ${model.constellation + 1} of ${groups.size}") { size(13.px) }
+            }
+            iconButton(AppIcons.Search, "Search the sky") {
+                id("sky-search"); size(48.px); drop(Color.White.withAlpha(0.12f), 18f); textColor(Color.White)
+                onClick { model.openSearch() }
             }
             iconButton(IsleIcons.Whole, if (model.wholeSky) "Closer" else "The whole sky") {
                 id("whole-sky"); size(48.px); drop(Color.White.withAlpha(0.12f), 18f); textColor(Color.White)
                 onClick { model.wholeSky = !model.wholeSky }
             }
         }
+    }
+
+    /** The search in the sky: only a field, for what it finds are the stars themselves. */
+    private fun Div.skySearch() = div {
+        id("sky-search-head"); col(); gap(6.px); px(16.px); pt(12.px); textColor(Color.White)
+        animate(1f, 160, Easing.EaseOut, from = 0f) { t -> opacity(t); translate(0.px, (-8f * (1f - t)).px) }
+        val found = if (model.query.isBlank()) emptyList() else model.found
+        div {
+            row(); itemsCenter(); gap(8.px)
+            searchField(
+                model.query, "Search ${model.apps.size} apps", onSubmit = model::openFound,
+                field = { id("sky-search-field"); autoFocus() }, style = { flex1(); h(48.px) },
+            ) { model.query = it }
+            iconButton(AppIcons.Close, "Close the search") {
+                id("sky-search-close"); size(48.px); drop(Color.White.withAlpha(0.12f), 18f); textColor(Color.White)
+                onClick { model.closeSearch() }
+            }
+        }
+        text(
+            when {
+                model.query.isBlank() -> "What you type flies to the middle"
+                found.isEmpty() -> "No app is called that"
+                found.size == 1 -> "Enter opens ${found[0].label}"
+                else -> "${found.size} apps · Enter opens ${found[0].label}"
+            },
+        ) { px(6.px); size(13.px); color(Color.White.withAlpha(0.8f)); ellipsis() }
     }
 
     // --- The bar, notices, menus -------------------------------------------------------------
@@ -299,12 +332,13 @@ class IsleView(
         }
     }
 
-    private fun Div.search() = sheet(model.search, model::closeSearch, style = { id("search") }) {
+    // In the sky the stars are the list: the sheet is for the island and the ring.
+    private fun Div.search() = sheet(model.search && model.page != IslePage.Sky, model::closeSearch, style = { id("search") }) {
         val found = model.found
         col(); gap(8.px)
         searchField(
             model.query, "Search ${model.apps.size} apps",
-            onSubmit = { found.firstOrNull()?.let { model.closeSearch(); model.launch(it) } },
+            onSubmit = model::openFound,
             style = { id("search-field"); h(48.px) },
         ) { model.query = it }
         if (found.isEmpty()) {

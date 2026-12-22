@@ -13,6 +13,7 @@ import dev.kpui.examples.apps.isle.SampleKinds
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import java.io.File
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -40,6 +41,7 @@ class IsleTest {
         host?.dispose()
         Kpui.staleReadCheck = null
         SystemAppearance.motion = MotionPreference.Full
+        SystemAppearance.keyboardHeight = 0f
         assertEquals(emptyList(), stale.map { it.message })
     }
 
@@ -244,6 +246,92 @@ class IsleTest {
         // Another start still knows how often the app was opened.
         val (again, _) = open()
         assertEquals(1, again.opened[name.id])
+    }
+
+    @Test
+    fun aSearchInTheSkyBringsTheStarsToTheMiddle() {
+        val (model, window) = open()
+        model.show(IslePage.Sky)
+        val maps = model.apps.first { it.label == "Maps" }
+        model.constellation = model.groups.indexOfFirst { maps in it.apps }
+        window.run(3000)
+        // Where a star's name is drawn says where the star is.
+        fun nameOf(label: String) = window.find { it.text == label }.single().bounds
+        val home = nameOf("Maps")
+        window.click("sky-search")
+        window.run(600)
+        assertTrue(model.search)
+        assertTrue(window.shows("What you type flies to the middle"))
+        // No sheet with a list: the stars are the list.
+        assertTrue(runCatching { window.boundsOf("search-list") }.isFailure)
+        window.window.textInput("ma")
+        window.run(200)
+        window.screenshot(File("build/isle/sky-search-gathering.png"))
+        window.run(3000)
+        assertFalse(window.frameRequested, "what was found has come to rest")
+        window.picture("sky-search")
+        assertEquals(listOf("Mail", "Maps"), model.skyHits?.map { it.label })
+        assertTrue(window.shows("2 apps · Enter opens Mail"))
+        // Mail, the best, is in the middle of the room and larger; Maps has left its place for one above it.
+        val best = nameOf("Mail")
+        val room = window.boundsOf("sky")
+        assertTrue(abs(best.center.x - room.center.x) < 1f, "$best")
+        assertTrue(best.height > 1.8f * home.height, "the best one's name is large: $best")
+        val other = nameOf("Maps")
+        assertNotEquals(home, other)
+        assertTrue(other.bottom < best.y - 60f && abs(other.center.x - room.center.x) < 110f, "$other above $best")
+        // What one opened more often comes first.
+        model.launch(maps)
+        window.run(3000)
+        assertEquals(listOf("Maps", "Mail"), model.skyHits?.map { it.label })
+        assertTrue(window.shows("2 apps · Enter opens Maps"))
+        // Enter opens the best, and the search is over.
+        window.window.keyDown(Keys.Enter)
+        window.run(100)
+        assertEquals(listOf(maps.id, maps.id), catalog.launched.takeLast(2))
+        assertFalse(model.search)
+        window.run(3000)
+        assertEquals(home, nameOf("Maps"), "and every star is at home again")
+        assertFalse(window.frameRequested)
+
+        // A tap on what was found opens it; back ends the search and stays in the sky.
+        window.click("sky-search")
+        window.run(300)
+        window.window.textInput("cal")
+        window.run(3000)
+        window.picture("sky-search-three")
+        window.clickText("Calendar")
+        assertEquals("sample.calendar", catalog.launched.last())
+        assertFalse(model.search)
+        model.openSearch("zzz")
+        window.run(3000)
+        assertTrue(window.shows("No app is called that"))
+        window.picture("sky-search-nothing")
+        window.window.keyDown(Keys.Escape)
+        window.run(100)
+        assertFalse(model.search)
+        assertEquals(IslePage.Sky, model.page, "Escape ends the search, and one stays in the sky")
+
+        // Many hits: the best nine come, the best of them in the middle, each with room for its name.
+        model.openSearch("a")
+        window.run(3000)
+        window.picture("sky-search-many")
+        val many = model.found
+        assertTrue(many.size > 9)
+        assertTrue(window.shows("${many.size} apps · Enter opens ${many[0].label}"))
+        val names = many.take(9).map { nameOf(it.label) }
+        assertTrue(many.drop(9).none { window.shows(it.label) }, "the others stay dim points")
+        for ((i, a) in names.withIndex()) for (b in names.drop(i + 1)) {
+            assertTrue(a.right <= b.x || b.right <= a.x || a.bottom <= b.y || b.bottom <= a.y, "$a and $b")
+        }
+        // With a keyboard up they gather in what it leaves free.
+        SystemAppearance.keyboardHeight = 330f
+        window.run(3000)
+        window.picture("sky-search-keyboard")
+        val above = many.filter { window.shows(it.label) }.map { nameOf(it.label) }
+        assertTrue(above.size >= 7, "${above.size}")
+        assertTrue(above.all { it.bottom < 800f - 330f }, "all above the keyboard: $above")
+        assertEquals(many[0].label, many.first { window.shows(it.label) }.label)
     }
 
     @Test
