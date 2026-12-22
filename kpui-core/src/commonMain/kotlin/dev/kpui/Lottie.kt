@@ -826,6 +826,31 @@ private class Region {
 
     fun subtract(path: Path) = intersect(path, inverted = true)
 
+    /**
+     * Takes away the inside of [path], but only where [within] lets it through. What is left lies
+     * outside the path or fails one of [within]'s clauses; written as clauses again, that is one
+     * for every way to pick a path from each of them.
+     */
+    fun subtract(path: Path, within: Region) {
+        var ways = 1
+        for (clause in within.clauses) {
+            ways *= clause.shapes.size + clause.holes.size
+            if (ways > MOST_WAYS) return subtract(path)
+        }
+        for (way in 0 until ways) {
+            val left = Clause()
+            left.holes.add(path)
+            var rest = way
+            for (clause in within.clauses) {
+                val size = clause.shapes.size + clause.holes.size
+                val pick = rest % size
+                rest /= size
+                if (pick < clause.shapes.size) left.holes.add(clause.shapes[pick]) else left.shapes.add(clause.holes[pick - clause.shapes.size])
+            }
+            clauses.add(left)
+        }
+    }
+
     /** Lets only that through which [other] does too. */
     fun intersect(other: Region) {
         clauses.addAll(other.clauses)
@@ -834,6 +859,11 @@ private class Region {
     val isEmpty: Boolean get() = clauses.any { it.shapes.isEmpty() && it.holes.isEmpty() }
 
     fun clips(): List<PathClip> = clauses.map { PathClip(it.shapes, it.holes) }
+
+    private companion object {
+        // Masks have a handful of paths; beyond this many clauses the masks are left out of account.
+        const val MOST_WAYS = 64
+    }
 }
 
 /** A shape of a matte as it is filled, and how much it lets through: its opacity, or its brightness. */
@@ -967,7 +997,7 @@ private class LottiePainter(private val scene: Scene) {
     private fun masks(masks: List<LottieMask>, time: Float, matrix: Matrix2D, region: Region): Float {
         if (masks.isEmpty()) return 1f
         val opacities = FloatArray(masks.size) { (masks[it].opacity.at(time)[0] / 100f).coerceIn(0f, 1f) }
-        val adding = masks.all { it.mode != 's' && it.mode != 'f' }
+        val adding = masks.all { it.mode != 's' }
         val strongest = if (adding) opacities.max() else 1f
         if (strongest <= 0f) return 0f
         for ((i, mask) in masks.withIndex()) {
@@ -975,10 +1005,12 @@ private class LottiePainter(private val scene: Scene) {
             mask.shape.at(time)?.let { add(pathContour(it, false, matrix), shape) }
             val shows = opacities[i] >= strongest / 2f
             when (mask.mode) {
-                's', 'f' -> if (shows) region.intersect(shape, !mask.inverted)
+                's' -> if (shows) region.intersect(shape, !mask.inverted)
                 'i', 'd' -> region.intersect(shape, mask.inverted)
                 else -> {
                     // What the first mask lets through is all there is; the next ones add to it.
+                    // So does 'f', the difference: on its own it shows its inside, and where two
+                    // of them overlap both show, as in lottie-web.
                     if (i == 0) region.clear()
                     if (shows) region.add(shape, mask.inverted)
                 }
@@ -1002,7 +1034,7 @@ private class LottiePainter(private val scene: Scene) {
             region.intersect(own)
             return shapes.maxOfOrNull { it.value } ?: 0f
         }
-        for (shape in shapes) if (shape.value >= 0.5f) shown.subtract(shape.path) else if (matte.byBrightness) shown.add(shape.path)
+        for (shape in shapes) if (shape.value >= 0.5f) shown.subtract(shape.path, own) else if (matte.byBrightness) shown.add(shape.path)
         region.intersect(shown)
         return 1f
     }

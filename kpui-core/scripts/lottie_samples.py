@@ -318,9 +318,11 @@ def masks():
         tile(4, 150, 150, mask("a", square), round_mask("i", 14, 0, 30)),
         tile(5, 250, 50, round_mask("s", 0, 0, 24)),
         tile(6, 250, 150, round_mask("a", 0, 0, 24, inv=True, o=moving((0, 100), (59, 30)))),
-        solid(7, "#ffffff", 300, 200),
+        tile(7, 350, 50, round_mask("f", 0, 0, 30)),
+        tile(8, 350, 150, round_mask("f", -20, 0, 18), round_mask("f", 20, 0, 18)),
+        solid(9, "#ffffff", 400, 200),
     ]
-    return comp("masks", 300, 200, layers)
+    return comp("masks", 400, 200, layers)
 
 
 def mattes():
@@ -342,15 +344,21 @@ def mattes():
         *pair(7, 150, 150, 1, [group(circle(0, 0, 60), ring)],
               [group(box(0, 0, 90, 90, 20), fill(0.31, 0.64, 0.48)), ]),
         *pair(9, 250, 50, 4, [group(circle(0, 0, 60), fill(1, 1, 1))]),
-        solid(20, "#f4f1ea", 300, 200),
+        solid(20, "#f4f1ea", 400, 200),
     ]
+    # An inverted matte that is a whole solid cut by its own masks, and one that is masked twice.
+    cut = [*pair(12, 350, 50, 2, [group(box(0, 0, 300, 300), fill(1, 1, 1))]),
+           *pair(14, 350, 150, 2, [group(box(0, 0, 300, 300), fill(1, 1, 1))])]
+    cut[0].update(hasMask=True, masksProperties=[round_mask("a", -12, 0, 18), round_mask("a", 12, 0, 18)])
+    cut[2].update(hasMask=True, masksProperties=[round_mask("a", 0, 0, 30), round_mask("s", 0, 0, 15)])
+    layers = cut + layers
     # A precomposition as the matte of another, turned so that its edges are no upright box.
     asset = {"id": "bars", "layers": [shape_layer(1, "bars", [
         group(box(20 + 25 * k, 50, 15, 90), fill(0.2, 0.2, 0.25)) for k in range(4)], layer_transform())]}
     bars = {"ddd": 0, "ty": 0, "refId": "bars", "sr": 1, "ao": 0, "w": 100, "h": 100, "ip": 0, "op": 600, "st": 0, "bm": 0}
-    matte = {**bars, "ind": 11, "nm": "matte", "td": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(80, 80), r=30)}
-    shown = {**bars, "ind": 12, "nm": "shown", "tt": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(90, 90), r=-45)}
-    return comp("mattes", 300, 200, [matte, shown] + layers, assets=[asset])
+    matte = {**bars, "ind": 16, "nm": "matte", "td": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(80, 80), r=30)}
+    shown = {**bars, "ind": 17, "nm": "shown", "tt": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(90, 90), r=-45)}
+    return comp("mattes", 400, 200, [matte, shown] + layers, assets=[asset])
 
 
 def starts():
