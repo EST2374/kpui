@@ -851,14 +851,13 @@ private class LottiePainter(private val scene: Scene) {
 
     private fun layer(comp: LottieComp, index: Int, frame: Float, base: Matrix2D) {
         val layer = comp.layers[index]
-        val time = (frame - layer.startTime) / layer.stretch
-        var opacity = layer.transform.opacity(time)
+        var opacity = layer.transform.opacity(frame)
         if (opacity <= 0f) return
         val matrix = base.times(layerMatrix(comp, layer, frame, 0))
         val outer = clips
         if (layer.masks.isNotEmpty() || layer.matte != null) {
             val region = Region()
-            opacity *= masks(layer.masks, time, matrix, region)
+            opacity *= masks(layer.masks, frame, matrix, region)
             if (layer.matte != null) opacity *= matte(comp, index, layer.matte, frame, base, region)
             if (opacity <= 0f || region.isEmpty) return
             clips = outer + region.clips()
@@ -867,7 +866,7 @@ private class LottiePainter(private val scene: Scene) {
         if (layered) scene.pushLayer(opacity)
         when (layer.type) {
             0 -> layer.comp?.let { inner ->
-                val innerFrame = layer.timeRemap?.let { it.at(time)[0] * inner.frameRate } ?: time
+                val innerFrame = innerFrame(layer, inner, frame)
                 val clip = layer.compWidth > 0f && layer.compHeight > 0f
                 val upright = clip && matrix.upright
                 if (upright) scene.pushClip(box(layer.compWidth, layer.compHeight, matrix))
@@ -877,7 +876,7 @@ private class LottiePainter(private val scene: Scene) {
             }
             2 -> layer.image?.let { image(it, matrix) }
             else -> {
-                val paints = paints(layer, time, matrix)
+                val paints = paints(layer, frame, matrix)
                 for (p in paints.indices.reversed()) draw(paints[p])
             }
         }
@@ -886,10 +885,10 @@ private class LottiePainter(private val scene: Scene) {
     }
 
     /** What a shape layer or a solid one fills and strokes, top first. */
-    private fun paints(layer: LottieLayer, time: Float, matrix: Matrix2D): List<Paint> {
+    private fun paints(layer: LottieLayer, frame: Float, matrix: Matrix2D): List<Paint> {
         val paints = ArrayList<Paint>()
         when (layer.type) {
-            4 -> items(layer.shapes, layer.shapes.size, time, matrix, 1f, ArrayList(), paints)
+            4 -> items(layer.shapes, layer.shapes.size, frame, matrix, 1f, ArrayList(), paints)
             SOLID -> if (layer.solidColor.alpha > 0) {
                 val sides = polygon(sides(layer.solidWidth, layer.solidHeight), matrix)
                 paints.add(Paint(listOf(Geometry(listOf(sides))), layer.solidColor, null, null))
@@ -897,6 +896,14 @@ private class LottiePainter(private val scene: Scene) {
         }
         return paints
     }
+
+    /**
+     * The frame of [inner] that its layer shows at [frame]. A layer's start and stretch say only
+     * when the composition inside it plays: the keyframes of the layer itself, its shapes and
+     * masks, stand in the time of the composition it is in, wherever it starts.
+     */
+    private fun innerFrame(layer: LottieLayer, inner: LottieComp, frame: Float): Float =
+        layer.timeRemap?.let { it.at(frame)[0] * inner.frameRate } ?: ((frame - layer.startTime) / layer.stretch)
 
     private fun sides(width: Float, height: Float) = floatArrayOf(0f, 0f, width, 0f, width, height, 0f, height)
 
@@ -1005,10 +1012,9 @@ private class LottiePainter(private val scene: Scene) {
         byBrightness: Boolean, above: Float, into: ArrayList<MatteShape>, region: Region, depth: Int,
     ) {
         if (depth > MAX_DEPTH || frame < layer.inPoint || frame >= layer.outPoint) return
-        val time = (frame - layer.startTime) / layer.stretch
         val matrix = base.times(layerMatrix(comp, layer, frame, 0))
-        var opacity = above * layer.transform.opacity(time)
-        if (depth == 0) opacity *= masks(layer.masks, time, matrix, region)
+        var opacity = above * layer.transform.opacity(frame)
+        if (depth == 0) opacity *= masks(layer.masks, frame, matrix, region)
         if (opacity <= 0f) return
         when (layer.type) {
             0 -> {
@@ -1016,14 +1022,14 @@ private class LottiePainter(private val scene: Scene) {
                 if (depth == 0 && layer.compWidth > 0f && layer.compHeight > 0f) {
                     region.intersect(rectangle(layer.compWidth, layer.compHeight, matrix))
                 }
-                val innerFrame = layer.timeRemap?.let { it.at(time)[0] * inner.frameRate } ?: time
+                val innerFrame = innerFrame(layer, inner, frame)
                 for (child in inner.layers.reversed()) {
                     if (child.hidden || child.isMatte) continue
                     matteShapes(inner, child, innerFrame, matrix, byBrightness, opacity, into, region, depth + 1)
                 }
             }
             2 -> layer.image?.let { into.add(MatteShape(rectangle(it.width, it.height, matrix), opacity)) }
-            else -> for (paint in paints(layer, time, matrix).reversed()) {
+            else -> for (paint in paints(layer, frame, matrix).reversed()) {
                 val alpha = opacity * paint.color.alpha / 255f
                 into.add(MatteShape(filled(paint), if (byBrightness) alpha * brightness(paint.color) else alpha))
             }
@@ -1037,7 +1043,7 @@ private class LottiePainter(private val scene: Scene) {
 
     /** The layer's own transform after its parents', at [frame] of the composition. */
     private fun layerMatrix(comp: LottieComp, layer: LottieLayer, frame: Float, depth: Int): Matrix2D {
-        val own = layer.transform.matrix((frame - layer.startTime) / layer.stretch)
+        val own = layer.transform.matrix(frame)
         if (layer.parent < 0 || depth > 32) return own
         val parent = comp.byIndex[layer.parent] ?: return own
         return layerMatrix(comp, parent, frame, depth + 1).times(own)
