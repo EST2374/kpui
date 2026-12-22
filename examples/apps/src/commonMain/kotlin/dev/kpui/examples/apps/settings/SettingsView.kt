@@ -57,6 +57,10 @@ private val violet = rgb(0x9C5BD6)
 private val green = rgb(0x2E8B57)
 private val grey = rgb(0x7D8590)
 
+// The storage's parts, in the order of [StorageParts.named]: apps, pictures, videos, audio,
+// other files, the system.
+private val partColours = listOf(rgb(0x3F8FD8), rgb(0x2E8B57), rgb(0x9C5BD6), rgb(0xD08A2E), rgb(0x4FA3A0), grey)
+
 
 private fun iconOf(setting: PhoneSetting): String = when (setting) {
     PhoneSetting.Wifi -> SettingsIcons.Wifi
@@ -123,6 +127,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 is SettingsScreen.Page -> page(screen.setting)
                 is SettingsScreen.Unlock -> unlock(screen.grant)
                 is SettingsScreen.App -> appPage(screen.id)
+                is SettingsScreen.Tones -> tonesPage(screen.kind)
             }
         }
     }
@@ -222,7 +227,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     }
                 }
             }
-            if (setting == PhoneSetting.Storage && model.hasList(setting)) biggestApps()
+            if (setting == PhoneSetting.Storage && model.hasList(setting)) {
+                model.storageParts?.let { storageParts(it, state.storageTotal, state.storageFree) }
+                biggestApps()
+            }
             div { h(16.px); flexNone() }
             card { outsideRow(setting) }
         }
@@ -328,7 +336,71 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             PhoneSetting.Notifications -> notificationList()
             PhoneSetting.Permissions -> permissionList()
             PhoneSetting.AllApps -> appList()
+            PhoneSetting.Sound -> toneRows()
             else -> {}
+        }
+    }
+
+    // The sound page's three sounds, each with the one set, leading to its list.
+    private fun Div.toneRows() {
+        val palette = theme.palette
+        heading("Sounds")
+        card {
+            for (kind in ToneKind.entries) {
+                div {
+                    id("tone-${kind.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px)
+                    cursorPointer(); bg(palette.surface)
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.openTones(kind) }
+                    div {
+                        col(); flex1(); minW(0.px)
+                        text(kind.title) { size(15.px) }
+                        val set = model.tonesSet[kind]
+                        if (set != null) text(toneTitle(set)) { size(12.px); color(palette.textMuted); ellipsis() }
+                    }
+                    icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+                }
+            }
+        }
+    }
+
+    private fun toneTitle(tone: Tone): String = if (tone.id == Tone.SILENT) "Silent" else tone.title
+
+    /** The sounds for [kind]: a tap plays one and sets it, as the system's own list does. */
+    private fun Div.tonesPage(kind: ToneKind) {
+        val palette = theme.palette
+        topBar(kind.title, onBack = { model.closeTones() })
+        div {
+            id("tones-${kind.name}"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            val change = model.toneChange
+            if (change is Change.Needs) {
+                note("tones-needs", "The sound played, but Android lets kpui set it only with ${change.grant.title.lowercase()}.", "Allow it") {
+                    model.nav.push(SettingsScreen.Unlock(change.grant))
+                }
+            } else if (change != null) {
+                text("Android did not take this sound.") { px(24.px); pb(8.px); size(13.px); color(palette.danger) }
+            }
+            val tones = model.tones
+            if (tones.isEmpty()) {
+                note("tones-none", "Reading the sounds this phone offers.")
+                return@div
+            }
+            val set = model.tonePicked?.takeIf { model.toneChange == null } ?: model.tonesSet[kind]
+            card {
+                for (tone in listOf(Tone(Tone.SILENT, "Silent")) + tones) {
+                    div {
+                        id("tone-pick-${tone.title}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px)
+                        // The list is long (a hundred sounds on a Pixel): it opens on the one set,
+                        // which focus scrolls into view, as the system's own list does.
+                        if (set?.id == tone.id) autoFocus()
+                        cursorPointer(); bg(palette.surface)
+                        active { bg(palette.surfacePressed) }
+                        onClick { model.pickTone(kind, tone) }
+                        text(tone.title) { flex1(); minW(0.px); size(15.px); ellipsis() }
+                        radio(set?.id == tone.id) { model.pickTone(kind, tone) }
+                    }
+                }
+            }
         }
     }
 
@@ -564,6 +636,34 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             ),
         )
         rows("use", "Screen time", listOf("Today" to formatUse(use.todayMillis), "Last 7 days" to formatUse(use.weekMillis)))
+    }
+
+    /**
+     * What the storage holds by kind: a bar of its parts with the free space after them, and a
+     * row for each part with its colour.
+     */
+    private fun Div.storageParts(parts: StorageParts, total: Long?, free: Long?) {
+        val palette = theme.palette
+        val named = parts.named
+        val whole = (total ?: (named.sumOf { it.second } + (free ?: 0L))).coerceAtLeast(1L)
+        heading("What takes the space")
+        div {
+            id("storage-bar"); row(); h(12.px); mx(24.px); mb(12.px); flexNone(); overflowHidden(); drop(6f); bg(palette.surface)
+            named.forEachIndexed { index, (_, bytes) ->
+                if (bytes > 0) div { h(12.px); flexNone(); w(0.px); grow(bytes.toFloat() / whole); bg(partColours[index]) }
+            }
+            div { h(12.px); flexNone(); w(0.px); grow(((free ?: 0L).toFloat() / whole).coerceAtLeast(0f)) }
+        }
+        card {
+            named.forEachIndexed { index, (name, bytes) ->
+                div {
+                    id("part-$name"); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
+                    div { size(10.px); flexNone(); drop(5f); bg(partColours[index]) }
+                    text(name) { flex1(); size(15.px) }
+                    text(formatSize(bytes)) { size(14.px); color(palette.textMuted) }
+                }
+            }
+        }
     }
 
     /** The storage page's apps that take the most, each leading to its page. */

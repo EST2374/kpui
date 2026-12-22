@@ -1347,6 +1347,11 @@ private fun appShots(shot: Shot) {
                     window.advance(0)
                     model.nav.push(screen)
                 }
+                is dev.kpui.examples.apps.settings.SettingsScreen.Tones -> {
+                    model.tap(dev.kpui.examples.apps.settings.PhoneSetting.Sound)
+                    window.advance(0)
+                    model.openTones(screen.kind)
+                }
                 else -> model.nav.push(screen)
             }
             window.advance(0)
@@ -1395,9 +1400,15 @@ private fun appShots(shot: Shot) {
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.AllApps),
     ) { it.appOrder = dev.kpui.examples.apps.settings.AppOrder.Size }
     settings(
-        "settings-storage", ThemeMode.Light,
+        "settings-storage", ThemeMode.Light, height = 1400,
         granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Storage),
+    )
+    settings("settings-sound", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Sound))
+    settings(
+        "settings-tones-dark", ThemeMode.Dark,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.WriteSettings),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Tones(dev.kpui.examples.apps.settings.ToneKind.Ringtone),
     )
     settings("settings-storage-usage-access", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.UsageAccess))
 

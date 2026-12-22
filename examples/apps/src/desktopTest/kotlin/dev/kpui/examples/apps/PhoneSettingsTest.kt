@@ -28,8 +28,12 @@ import dev.kpui.examples.apps.settings.SettingsScreen
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
+import dev.kpui.examples.apps.settings.Tone
+import dev.kpui.examples.apps.settings.ToneKind
+import dev.kpui.examples.apps.settings.Change
 import dev.kpui.examples.apps.settings.describe
 import dev.kpui.examples.apps.settings.facts
+import dev.kpui.examples.apps.settings.value
 import dev.kpui.examples.apps.settings.formatUse
 import dev.kpui.examples.apps.settings.settingsThemes
 import kotlinx.coroutines.Dispatchers
@@ -907,5 +911,82 @@ class PhoneSettingsTest {
         assertEquals("Under a minute", formatUse(59_000))
         assertEquals("12 min", formatUse(12 * 60_000L + 30_000))
         assertEquals("2 h 05 min", formatUse(125 * 60_000L))
+    }
+
+    @Test
+    fun aToneIsPlayedAndSetWithATap() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.WriteSettings))
+        val (window, model) = open(phone)
+        window.click("setting-Sound")
+        window.slideDone()
+        assertTrue(window.shows("Over the Horizon"), "the ringtone set shows under its row")
+        window.click("tone-Ringtone")
+        window.slideDone()
+        assertEquals(SettingsScreen.Tones(ToneKind.Ringtone), model.nav.top)
+        window.click("tone-pick-Dreams")
+        window.renderFrame()
+        assertEquals("Dreams", phone.previewed.last()?.title, "it plays")
+        assertEquals("Dreams", phone.tonesSet.getValue(ToneKind.Ringtone).title, "and it is set")
+        window.click("tone-pick-Silent")
+        window.renderFrame()
+        assertNull(phone.previewed.last(), "silent plays nothing")
+        assertEquals(Tone.SILENT, phone.tonesSet.getValue(ToneKind.Ringtone).id)
+        window.click("back")
+        window.slideDone()
+        assertNull(phone.previewed.last(), "leaving stops it")
+        assertEquals(SettingsScreen.Page(PhoneSetting.Sound), model.nav.top)
+        assertEquals(Tone.SILENT, model.tonesSet[ToneKind.Ringtone]?.id, "the sound page shows what was set")
+    }
+
+    @Test
+    fun aToneWithoutTheGrantPlaysAndSaysWhatIsMissing() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        model.nav.push(SettingsScreen.Page(PhoneSetting.Sound))
+        model.openTones(ToneKind.Alarm)
+        window.slideDone()
+        window.click("tone-pick-Rooster")
+        window.renderFrame()
+        assertEquals("Rooster", phone.previewed.last()?.title)
+        assertEquals("Morning Flower", phone.tonesSet.getValue(ToneKind.Alarm).title, "nothing set")
+        assertEquals(Change.Needs(Grant.WriteSettings), model.toneChange)
+        window.click("tones-needs-action")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.WriteSettings), model.nav.top)
+    }
+
+    @Test
+    fun theStorageShowsWhatTakesItsSpace() {
+        val (window, model) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess)))
+        window.click("setting-Storage")
+        window.slideDone()
+        assertTrue(window.shows("What takes the space"))
+        assertTrue(window.shows("Pictures"))
+        assertTrue(window.shows("18 GB"), "decimal units, as the free space is given")
+        val bar = window.find { it.text == "What takes the space" }.single().bounds
+        val biggest = window.find { it.text == "Biggest apps" }.single().bounds
+        assertTrue(bar.y < biggest.y, "the parts come before the apps")
+        assertEquals(31_000_000_000L, model.storageParts?.apps)
+    }
+
+    @Test
+    fun theStorageAsksBeforeShowingItsParts() {
+        val (window, _) = open()
+        window.click("setting-Storage")
+        window.slideDone()
+        assertFalse(window.shows("What takes the space"))
+    }
+
+    @Test
+    fun theFontSizeIsAChoiceOfTheSystemsSizes() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.WriteSettings))
+        val (window, model) = open(phone)
+        assertEquals(1, model.phone.value(Knob.FontSize), "the normal size")
+        assertEquals(3, PhoneState(fontScale = 1.32f).value(Knob.FontSize), "the nearest offered")
+        window.click("setting-Brightness")
+        window.slideDone()
+        window.click("choice-FontSize-2")
+        window.renderFrame()
+        assertEquals(2, model.phone.value(Knob.FontSize))
     }
 }

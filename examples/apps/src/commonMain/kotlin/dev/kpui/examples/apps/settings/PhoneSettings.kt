@@ -46,6 +46,8 @@ data class PhoneState(
     /** How long the screen stays on untouched, in milliseconds. */
     val screenTimeout: Long? = null,
     val autoRotate: Boolean? = null,
+    /** How much larger than normal the text is drawn: 1 is the normal size. */
+    val fontScale: Float? = null,
     val darkMode: Boolean? = null,
     /** The battery's charge, 0 to 100. */
     val battery: Int? = null,
@@ -102,12 +104,12 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     Nfc("NFC", SettingsGroup.Connections, "contactless pay"),
     Location("Location", SettingsGroup.Connections, "gps position"),
     Volume("Volume", SettingsGroup.SoundAndDisplay, "loud quiet ring media alarm"),
-    Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate"),
+    Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate notification alarm tone"),
     DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence"),
-    Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive timeout rotate"),
+    Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive timeout rotate font text size"),
     DarkMode("Dark mode", SettingsGroup.SoundAndDisplay, "theme night display"),
     Battery("Battery", SettingsGroup.Phone, "power saving charge"),
-    Storage("Storage", SettingsGroup.Phone, "space memory"),
+    Storage("Storage", SettingsGroup.Phone, "space memory pictures videos files"),
     Language("Language", SettingsGroup.Phone, "locale region"),
     Keyboard("Keyboard", SettingsGroup.Phone, "typing input words suggestions learned height ime"),
     DateAndTime("Date and time", SettingsGroup.Phone, "clock zone 24"),
@@ -138,7 +140,8 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
 enum class Grant(val title: String, val why: String) {
     WriteSettings(
         "Modify system settings",
-        "Lets kpui Settings change the brightness, the screen timeout, auto-rotate and the 24-hour clock. " +
+        "Lets kpui Settings change the brightness, the screen timeout, auto-rotate, the font size, the ringtone " +
+            "and the other sounds, and the 24-hour clock. " +
             "Android grants it on a page of its own; switch it on there for kpui and come back.",
     ),
     DoNotDisturb(
@@ -195,6 +198,7 @@ enum class Knob(
     AdaptiveBrightness(PhoneSetting.Brightness, "Adaptive brightness", KnobKind.Switch, Grant.WriteSettings),
     ScreenTimeout(PhoneSetting.Brightness, "Screen timeout", KnobKind.Choice, Grant.WriteSettings, screenTimeouts.map(::timeoutTitle)),
     AutoRotate(PhoneSetting.Brightness, "Auto-rotate", KnobKind.Switch, Grant.WriteSettings),
+    FontSize(PhoneSetting.Brightness, "Font size", KnobKind.Choice, Grant.WriteSettings, fontScaleTitles),
     PowerSaving(PhoneSetting.Battery, "Power saving", KnobKind.Switch, Grant.SecureSettings),
     AutoTime(PhoneSetting.DateAndTime, "Set time automatically", KnobKind.Switch, Grant.SecureSettings),
     AutoTimeZone(PhoneSetting.DateAndTime, "Set time zone automatically", KnobKind.Switch, Grant.SecureSettings),
@@ -324,6 +328,27 @@ interface PhoneSettings {
      * [usage] reads it, so a phone that cannot does not ask for it.
      */
     fun offers(grant: Grant): Boolean = grant != Grant.UsageAccess
+
+    /** The sounds the phone offers for [kind], [Tone.SILENT] not among them. */
+    suspend fun tones(kind: ToneKind): List<Tone> = emptyList()
+
+    /** The sound set for [kind]: a [Tone] with [Tone.SILENT] for none, `null` where it cannot be read. */
+    suspend fun tone(kind: ToneKind): Tone? = null
+
+    /**
+     * Plays [tone] once as [kind] plays it, stopping what played before; `null` only stops.
+     * Silent plays nothing.
+     */
+    fun preview(kind: ToneKind, tone: Tone?) {}
+
+    /** Sets [tone] for [kind]; Android wants "Modify system settings" for it. */
+    suspend fun setTone(kind: ToneKind, tone: Tone): Change = Change.Failed
+
+    /**
+     * What the phone's storage holds by kind, the apps' part being what [apps] take; `null`
+     * without [Grant.UsageAccess] or where it cannot be read.
+     */
+    suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = null
 }
 
 /**
@@ -389,6 +414,8 @@ fun PhoneState.value(knob: Knob): Int? {
         // The nearest of the offered ones: a maker may offer others.
         Knob.ScreenTimeout -> screenTimeout?.let { now -> screenTimeouts.indices.minBy { kotlin.math.abs(screenTimeouts[it] - now) } }
         Knob.AutoRotate -> autoRotate.bit()
+        // The nearest of the offered ones, as for the timeout.
+        Knob.FontSize -> fontScale?.let { now -> fontScales.indices.minBy { kotlin.math.abs(fontScales[it] - now) } }
         Knob.PowerSaving -> powerSaving.bit()
         Knob.AutoTime -> autoTime.bit()
         Knob.AutoTimeZone -> autoTimeZone.bit()
@@ -413,6 +440,7 @@ fun PhoneState.with(knob: Knob, value: Int): PhoneState {
         Knob.AdaptiveBrightness -> copy(adaptiveBrightness = on)
         Knob.ScreenTimeout -> copy(screenTimeout = screenTimeouts.getOrNull(value) ?: screenTimeout)
         Knob.AutoRotate -> copy(autoRotate = on)
+        Knob.FontSize -> copy(fontScale = fontScales.getOrNull(value) ?: fontScale)
         Knob.PowerSaving -> copy(powerSaving = on)
         Knob.AutoTime -> copy(autoTime = on)
         Knob.AutoTimeZone -> copy(autoTimeZone = on)
@@ -630,6 +658,29 @@ class SamplePhoneSettings(
 
     override fun offers(grant: Grant): Boolean = true
 
+    /** The sound set for each kind, what was played as a preview (`null` for a stop) and what was set. */
+    val tonesSet: MutableMap<ToneKind, Tone> = ToneKind.entries.associateWith { sampleTones.getValue(it).first() }.toMutableMap()
+    val previewed = ArrayList<Tone?>()
+
+    override suspend fun tones(kind: ToneKind): List<Tone> = sampleTones.getValue(kind)
+
+    override suspend fun tone(kind: ToneKind): Tone? = tonesSet[kind]
+
+    override fun preview(kind: ToneKind, tone: Tone?) {
+        previewed.add(tone)
+    }
+
+    override suspend fun setTone(kind: ToneKind, tone: Tone): Change {
+        if (Grant.WriteSettings !in granted) return Change.Needs(Grant.WriteSettings)
+        tonesSet[kind] = tone
+        return Change.Done
+    }
+
+    /** What [storageParts] answers once usage access is granted. */
+    var parts: StorageParts = sampleParts
+
+    override suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = if (Grant.UsageAccess in granted) parts else null
+
     override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> =
         if (Grant.UsageAccess in granted) used.filterKeys { id -> apps.any { it.id == id } } else emptyMap()
 
@@ -637,7 +688,21 @@ class SamplePhoneSettings(
         /** The pages with lists on the made-up phone: all of them. */
         private val listed = setOf(
             PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions,
-            PhoneSetting.AllApps, PhoneSetting.Storage,
+            PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.Sound,
+        )
+
+        // In the storage's own unit, so that the parts add up to what [sample] says is used.
+        private const val GB = 1_000_000_000L
+
+        val sampleParts = StorageParts(
+            apps = 31 * GB, images = 18 * GB, videos = 12 * GB, audio = 3 * GB, otherFiles = 7_700_000_000L, system = 15 * GB,
+        )
+
+        val sampleTones: Map<ToneKind, List<Tone>> = mapOf(
+            ToneKind.Ringtone to listOf("Over the Horizon", "Atomic Bell", "Beep Once", "Dreams", "Galaxy Bells", "Pixel Bounce")
+                .map { Tone("ring/$it", it) },
+            ToneKind.Notification to listOf("Skyline", "Bubble", "Chime", "Drop", "Hello").map { Tone("note/$it", it) },
+            ToneKind.Alarm to listOf("Morning Flower", "Daybreak", "Rooster", "Sunrise").map { Tone("alarm/$it", it) },
         )
 
         private const val MB = 1024L * 1024L
@@ -702,6 +767,7 @@ class SamplePhoneSettings(
             adaptiveBrightness = true,
             brightness = 64,
             screenTimeout = 30_000L,
+            fontScale = 1f,
             autoRotate = false,
             darkMode = false,
             battery = 82,
