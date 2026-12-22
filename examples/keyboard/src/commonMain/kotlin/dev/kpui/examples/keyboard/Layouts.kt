@@ -1,4 +1,4 @@
-package dev.kpui.examples.apps.keyboard
+package dev.kpui.examples.keyboard
 
 /** What a key does. */
 enum class KeyKind {
@@ -11,7 +11,7 @@ enum class KeyKind {
     /** Deletes before the caret; held, it repeats and then deletes whole words. */
     Backspace,
 
-    /** A space; a slide along it moves the caret instead. */
+    /** A space; a slide along it moves the caret instead, and held it offers the languages. */
     Space,
 
     /** Enter, or what the field asks for: Send, Search, Go, Next, Done. */
@@ -22,7 +22,16 @@ enum class KeyKind {
 
     /** Switches to the next language's letters. */
     Language,
+
+    /** A key of the code row that is not a character: Tab, Esc, an arrow ([Key.edit]). */
+    Edit,
+
+    /** Ctrl for the next key, in the code row. */
+    Control,
 }
+
+/** The keys of the code row that are no characters, as a hardware keyboard sends them. */
+enum class EditKey { Tab, Escape, Left, Up, Down, Right }
 
 /**
  * One key of a layout. [width] is relative to a letter key; [alternates] come up on a long
@@ -35,9 +44,11 @@ class Key(
     val width: Float = 1f,
     val alternates: List<String> = emptyList(),
     val layer: Layer? = null,
+    val edit: EditKey? = null,
     val id: String = when (kind) {
         KeyKind.Char -> "key-$text"
         KeyKind.Layer -> "key-layer-${layer?.name?.lowercase()}"
+        KeyKind.Edit -> "key-${edit?.name?.lowercase()}"
         else -> "key-${kind.name.lowercase()}"
     },
 ) {
@@ -101,6 +112,20 @@ private fun bottomRow(field: KeyboardField, letters: Boolean): List<Key> {
         Key(KeyKind.Action, width = 1.5f),
     )
 }
+
+/**
+ * The row above the letters in a field of code (`TextKind.Code`, kpui's editor), in the place of
+ * the suggestions: Esc, Tab, Ctrl, the arrows and the brackets.
+ */
+val codeRow: List<Key> = listOf(
+    Key(KeyKind.Edit, label = "Esc", edit = EditKey.Escape, width = 1.3f),
+    Key(KeyKind.Edit, label = "Tab", edit = EditKey.Tab, width = 1.3f),
+    Key(KeyKind.Control, label = "Ctrl", width = 1.3f),
+    Key(KeyKind.Edit, label = "←", edit = EditKey.Left),
+    Key(KeyKind.Edit, label = "↑", edit = EditKey.Up),
+    Key(KeyKind.Edit, label = "↓", edit = EditKey.Down),
+    Key(KeyKind.Edit, label = "→", edit = EditKey.Right),
+) + chars("(){}[]")
 
 /** The rows of [layer] in [language] for [field]. */
 fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField): Rows = when (layer) {

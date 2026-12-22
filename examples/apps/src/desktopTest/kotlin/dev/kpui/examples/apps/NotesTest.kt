@@ -134,6 +134,20 @@ class NotesTest {
     }
 
     @Test
+    fun theLineBeingWrittenStaysAboveTheInsertButton() {
+        val (window, _) = open(MemoryNoteStore(), SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        // Enough lines that the page scrolls with the caret.
+        window.window.textInput((1..40).joinToString("\n") { "Line $it with words up to the right edge" })
+        window.advance(100)
+        window.renderPng()
+        val caret = window.window.imeCursorRect!!
+        val fab = window.boundsOf("insert")
+        assertTrue(caret.y + caret.height <= fab.y, "the caret ($caret) is above the button ($fab)")
+    }
+
+    @Test
     fun aNewNoteLeftEmptyIsNotKept() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())

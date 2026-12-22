@@ -1359,7 +1359,23 @@ private fun appShots(shot: Shot) {
     settings("settings-notifications", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Notifications))
     settings("settings-permissions", ThemeMode.Light, height = 900, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Permissions))
     settings("settings-all-apps-dark", ThemeMode.Dark, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.AllApps))
-    settings("settings-app", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.App("org.mozilla.firefox"))
+    settings(
+        "settings-app", ThemeMode.Light, height = 1100,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.App("org.mozilla.firefox"),
+    )
+    // Usage access (SE3): the apps by size, and the storage's biggest apps.
+    settings(
+        "settings-apps-size-dark", ThemeMode.Dark, dark = true,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.AllApps),
+    ) { it.appOrder = dev.kpui.examples.apps.settings.AppOrder.Size }
+    settings(
+        "settings-storage", ThemeMode.Light,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Storage),
+    )
+    settings("settings-storage-usage-access", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.UsageAccess))
 
     // The PDF reader (W7): a made-up handbook whose pages the desktop draws itself; a page, a
     // search with its marks, all pages small, and a locked document.

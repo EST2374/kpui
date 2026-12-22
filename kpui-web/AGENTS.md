@@ -49,5 +49,12 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   common `TouchRecognizer` does the rest. A pointer event's `timeStamp` is the touch's time; a
   synthetic event in a test gets the time it is made, so a test that wants a fling moves the
   finger over several frames, and one that wants none rests the finger first.
+- Screen readers get `BrowserSemantics`: the window's semantics as ARIA `<div>`s in a layer over
+  the canvas, built only once `BrowserWindow.screenReader` is on (the layer's hidden button
+  does that). The layer takes no pointer events. Its changes are applied after
+  `Window.draw` returns, never from inside `onSemanticsChanged`: focusing an element runs the
+  window's focus handling. An element is never moved in the page once it is where it belongs,
+  since a moved element loses the page's focus. Check a change in Chromium's accessibility tree
+  (`Accessibility.getFullAXTree` through the DevTools protocol), not only in the DOM.
 - `./gradlew :kpui-web:bench` measures a gallery frame in a browser window (`GalleryBenchTest`,
   which returns at once in the ordinary run); a headless Chrome for Testing gets SwiftShader.

@@ -1301,6 +1301,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     screen. *Would help:* a `topBar(title, onBack)` among the components, the 60 px header of
     `docs/LOOK.md`; and a `Nav` saver that takes one table of screens and their words, so that
     `encode` and `decode` cannot disagree.
+    *Done in part (`topBar`):* the messages app's seven headers and the settings app's are
+    `topBar` from `kpui-components`, with a "Back" label the copies lacked; the saver's table
+    is still open.
 165. **A one-line field shows the end of a long text until it is touched (W3 title).** An
     open note's title was a `textInput`; with a title wider than the phone, the field showed its
     end, cut at the left. The field's caret starts after the last character, and painting
@@ -1338,6 +1341,25 @@ to press, and the `VirtualClock` let a test wait out the long press.
     default font, though Android's has them. Workaround: the backspace, shift, caps lock and
     globe are `icon`s drawn from SVG paths. *Would help:* a fallback font for symbols in the
     desktop's text system, as Android's has, or a set of common key icons in `Icons`.
+
+171. **`Kpui.settings` forgets in a second process (W10).** The keyboard runs in `:keyboard`;
+    kpui finds the preferences through `KpuiInitProvider`, which Android starts in the main
+    process only. There `Kpui.settings` silently fell back to memory whenever it was read
+    before the first `KpuiView` was made (the keyboard's settings screen did), and kept that
+    for the whole process: learned words, language and height were gone after a restart.
+    Workaround: the keyboard sets `Kpui.settingsHost = AndroidSettingsHost(context)` itself.
+    *Would help:* a warning (or an exception) when `settingsHost` falls back to memory on
+    Android, and not caching that fallback, so a later `KpuiView` or `Kpui.init(context)`
+    still brings the real preferences.
+    The keyboard has since become an app of its own whose main process it runs in, and the
+    workaround went with it; the trap stays for any app with a second process.
+
+172. **A second app module copies the apps' look (W10).** The keyboard became a module of its
+    own so that its APK carries no other app; `drop`, `kpuiThemes` and the delete confirmation
+    live in `examples/apps`, which would bring every app along. Workaround: `Look.kt` in
+    `examples/keyboard` copies the few lines. *Would help:* kpui's drop corner as a styling
+    call (`theme.metrics.dropCorner` exists, the shape does not) and a confirmation dialog in
+    kpui-components, so that apps need no shared module of their own for them.
 174. **A `canvas` cannot be named (W8).** The route on the map is a `canvas`, but `Canvas` is
     `Styled` and not a `Div`: `id`, `role` and `label` do not exist on it, and the compiler's
     complaint ("cannot be called in this context with an implicit receiver") named the outer
