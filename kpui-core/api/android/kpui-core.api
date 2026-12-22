@@ -1207,6 +1207,8 @@ public final class dev/kpui/Mesh$Companion {
 	public static synthetic fun lathe-e8HseIU$default (Ldev/kpui/Mesh$Companion;Ljava/util/List;IIZILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun plane-CBkLLDk (FFII)Ldev/kpui/Mesh;
 	public static synthetic fun plane-CBkLLDk$default (Ldev/kpui/Mesh$Companion;FFIIILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun roundedBox-CEF0BCc (FFFFII)Ldev/kpui/Mesh;
+	public static synthetic fun roundedBox-CEF0BCc$default (Ldev/kpui/Mesh$Companion;FFFFIIILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun sphere-rFNcWLA (FIIIZ)Ldev/kpui/Mesh;
 	public static synthetic fun sphere-rFNcWLA$default (Ldev/kpui/Mesh$Companion;FIIIZILjava/lang/Object;)Ldev/kpui/Mesh;
 }

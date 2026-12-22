@@ -1360,6 +1360,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `examples/keyboard` copies the few lines. *Would help:* kpui's drop corner as a styling
     call (`theme.metrics.dropCorner` exists, the shape does not) and a confirmation dialog in
     kpui-components, so that apps need no shared module of their own for them.
+173. **No box with rounded edges for 3D (W5 scene).** A scene meant to look as soft as
+    Samsung's weather is made of boxes with rounded edges and of capsules, and `Mesh` had
+    only `box` with sharp ones: a rounded box needs the corners of a sphere spread over the
+    faces of a cube, with the normals of each, which is not what an app should work out.
+    *Done:* `Mesh.roundedBox(width, height, depth, radius, color, segments)`, smooth, standing
+    on y = 0 as `box` does; at half the width and depth it is a capsule.
 174. **A `canvas` cannot be named (W8).** The route on the map is a `canvas`, but `Canvas` is
     `Styled` and not a `Div`: `id`, `role` and `label` do not exist on it, and the compiler's
     complaint ("cannot be called in this context with an implicit receiver") named the outer
@@ -1383,6 +1389,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the route fitted again when that changes, since the route can come before the panels are
     laid out. *Would help:* an `onLayout { bounds -> }` (GPUI's `on_layout`-like prepaint
     callback, Compose's `onGloballyPositioned`) for overlays that other parts must keep clear of.
+177. **No blur of what lies behind (W5, the hours on glass).** The design asks for a card of
+    frosted glass over the scene, as CSS's `backdrop-filter: blur()` makes it, and kpui can
+    blur a shadow but not what an element covers. Workaround: a faint white gradient with a
+    fine bright border, which reads as glass over the soft sky but not over the sharp rain
+    streaks behind it. *Would help:* `backdrop(blur = 20.px)` on `Styled`, done in the
+    renderers as a blurred copy of the frame under the element's rounded box.
 183. **The map zoomed under one finger (W8).** On the phone a one-finger swipe zoomed the map
     instead of moving it; on the desktop, with the mouse, all was well. Same cause as launcher 2:
     the map's `onScrollWheel` (the wheel zooms) made `Window.canScroll` count the map as
@@ -1392,6 +1404,20 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `onScrollWheel(fingers = false) { }` hears only wheels and touchpads, so a finger's drag
     over the element stays a drag; MapsTest now drives the map with `touchDown`/`touchMove`.
     Lesson for tests: drive what a finger does with the window's touch calls, not the mouse's.
+184. **Small things on large faces sort wrongly in 3D (W5, the richer models).** Books on a
+    shelf, a laptop in front of the window, the glass and doors of the town's facades: where
+    a small face lies on or just before a large one, sorting by triangle sometimes puts the
+    large one in front, and the small thing vanishes or shows as a half. Workaround: such
+    things are their own meshes on a higher `layer`, which means thinking about which layer
+    every overlapping thing needs. *Would help:* the depth buffer of K16 on the Android and
+    Skia renderers too, or a note in `scene3d`'s KDoc that `layer` is the tool for this.
+185. **What a rounded box costs is not said (W5).** Giving a room some forty rounded boxes,
+    capsules and balls took the scene from 7,000 to 35,000 triangles and the page's paint
+    from 3.4 to 5 ms before counting showed why: `roundedBox` with three segments is 588
+    triangles, a ball of 16 by 10 is 320. Workaround: plain boxes for the small things,
+    fewer segments elsewhere (12,000 triangles, back to 3.5 ms). *Would help:* the triangle
+    count per segments in the KDoc of `roundedBox` and `sphere`, and `Mesh.triangleCount`
+    mentioned there for checking.
 191. **`windowSize()` is not the room the app has (W8).** On the S24 the zoom buttons lay under
     the directions' card and the routes' sheet ended with an empty strip. The window is drawn
     edge to edge, so `windowSize()` holds the status bar and the keys' bar, while `surface()`

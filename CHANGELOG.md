@@ -22,6 +22,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   speed) or scrolls a container around it; with the plain `onScrollWheel` the element counts as
   scrollable and takes the swipe as scroll events. The Maps example uses it, so one finger
   moves the map and only two zoom it.
+- `kpui-core`: `Mesh.roundedBox(width, height, depth, radius, color, segments)`, a box with
+  rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
+- The weather's scene is smoother and clearer, rounded models in pastel colours, and when it
+  rains drops run down the glass in front of it (roadmap W5).
+- The weather's page: the temperature in large thin type, the next hours on a card of glass
+  over the scene with a curve through the temperatures and the chance of rain, rain that falls
+  in the wind, drops on the glass that merge, and a choice of the weather the scene shows.
+- The weather's scene in more detail and colour: a furnished room, a garden in flower, the
+  person dressed, the train, the town and the park filled in (roadmap W5).
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
