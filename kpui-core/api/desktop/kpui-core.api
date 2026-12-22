@@ -305,6 +305,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun inputMethodArea ()Ldev/kpui/Div;
 	public final fun keepFocus (Z)Ldev/kpui/Div;
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun keepScreenOn ()Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun label (Ljava/lang/String;)Ldev/kpui/Div;
@@ -323,10 +324,10 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onComposition (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onContextMenu (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public final fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onHover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
-	public final fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onKeyUp (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onLongPress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onMouseDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -348,6 +349,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun stickToBottom (Z)Ldev/kpui/Div;
 	public static synthetic fun stickToBottom$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun systemGestureExclusion ()Ldev/kpui/Div;
+	public final fun trackFocus (Ldev/kpui/FocusHandle;)Ldev/kpui/Div;
 	public final fun trackScroll (Ldev/kpui/ScrollHandle;)Ldev/kpui/Div;
 	public final fun valueText (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun whenDisabled (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -634,6 +636,14 @@ public final class dev/kpui/FlexDirection : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/FlexDirection;
 	public static fun values ()[Ldev/kpui/FlexDirection;
+}
+
+public final class dev/kpui/FocusHandle {
+	public fun <init> ()V
+	public final fun blur ()V
+	public final fun focus ()V
+	public final fun getContainsFocus ()Z
+	public final fun isFocused ()Z
 }
 
 public final class dev/kpui/Fog {
@@ -2788,10 +2798,15 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun minLines (I)Ldev/kpui/TextInput;
 	public final fun onEnter (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public synthetic fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public synthetic fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun onSubmit (Lkotlin/jvm/functions/Function0;)Ldev/kpui/TextInput;
 	public final fun password ()Ldev/kpui/TextInput;
 	public final fun placeholder (Ljava/lang/String;)Ldev/kpui/TextInput;
 	public final fun placeholderColor-pUXEatA (I)Ldev/kpui/TextInput;
+	public final fun selectAllOnFocus ()Ldev/kpui/TextInput;
 	public final fun selectionColor-pUXEatA (I)Ldev/kpui/TextInput;
 	public final fun selectionHandle (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun selectionToolbar (Lkotlin/jvm/functions/Function2;)Ldev/kpui/TextInput;
@@ -3124,6 +3139,7 @@ public final class dev/kpui/Window {
 	public final fun getImeText ()Ldev/kpui/ImeText;
 	public final fun getInfo ()Ldev/kpui/WindowInfo;
 	public final fun getInspecting ()Z
+	public final fun getKeepsScreenOn ()Z
 	public final fun getKeymap ()Ldev/kpui/Keymap;
 	public final fun getOnFrameStats ()Lkotlin/jvm/functions/Function1;
 	public final fun getOnSemanticsChanged ()Lkotlin/jvm/functions/Function1;
@@ -3219,6 +3235,7 @@ public abstract interface class dev/kpui/WindowHost {
 	public abstract fun setClipboardText (Ljava/lang/String;)V
 	public abstract fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
+	public fun setKeepScreenOn (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public abstract fun setTextInputActive (Z)V
 	public fun takePlatformPress (Ljava/lang/Object;)V
@@ -3230,6 +3247,7 @@ public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
 	public static fun setHandlesBack (Ldev/kpui/WindowHost;Z)V
+	public static fun setKeepScreenOn (Ldev/kpui/WindowHost;Z)V
 	public static fun setSystemGestureExclusion (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun takePlatformPress (Ldev/kpui/WindowHost;Ljava/lang/Object;)V
 }
@@ -3314,6 +3332,7 @@ public final class dev/kpui/desktop/DesktopWindow : dev/kpui/WindowHost {
 	public fun setClipboardText (Ljava/lang/String;)V
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
+	public fun setKeepScreenOn (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public fun setTextInputActive (Z)V
 	public fun takePlatformPress (Ljava/lang/Object;)V
@@ -3368,6 +3387,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun getPlatformViews ()Ljava/util/List;
 	public final fun getRequests ()Ljava/util/List;
 	public final fun getScale ()F
+	public final fun getScreenKeptOn ()Z
 	public final fun getTextInputActive ()Z
 	public synthetic fun getTextSystem ()Ldev/kpui/TextSystem;
 	public fun getTextSystem ()Ldev/kpui/desktop/SkiaTextSystem;
@@ -3389,6 +3409,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public fun setClipboardText (Ljava/lang/String;)V
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
+	public fun setKeepScreenOn (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public fun setTextInputActive (Z)V
 	public final fun shows (Ljava/lang/String;)Z

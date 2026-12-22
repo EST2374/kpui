@@ -750,8 +750,9 @@ class PaintScope internal constructor(
     val textStyle: TextStyle,
     private val origin: Point,
     private val cx: Window,
-    // Where what [scene3d] keeps lives: in the state of the canvas's parent, under the canvas's
-    // place among its children. None outside a canvas, or for a canvas without a parent.
+    // Where what [scene3d] keeps lives: in the state of what holds the canvas (its parent, or
+    // the view whose root it is), under the canvas's place among its children. None outside a
+    // canvas, or for a canvas that is a window's root.
     private val parentId: ElementId? = null,
     private val place: Int = 0,
 ) {
@@ -865,15 +866,20 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
         into.add("style=$style")
     }
 
+    // What holds the canvas, as laid out: its parent's id, or the view's when it is the root
+    // of one, which has no parent element to keep a scene's work in.
+    private var holderId: ElementId? = null
+
     override fun buildLayout(cx: Window): LayoutNode {
         textStyle = cx.textStyle.refine(style)
+        holderId = cx.currentId
         return keptNode ?: LayoutNode(style, measure = { knownW, knownH, _, _ -> Size(knownW ?: 0f, knownH ?: 0f) })
     }
 
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
-        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx, parent?.idOrNull, indexInParent).draw()
+        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx, parent?.idOrNull ?: holderId, indexInParent).draw()
     }
 }
 

@@ -61,7 +61,6 @@ class MapsJourneyTest {
 
     private class Phone : MapsPlatform {
         var onFix: ((MapFix) -> Unit)? = null
-        var screenOn = false
 
         override fun follow(onFix: (MapFix) -> Unit): AutoCloseable {
             this.onFix = onFix
@@ -74,10 +73,6 @@ class MapsJourneyTest {
         }
 
         override fun open(link: String) = true
-
-        override fun keepScreenOn(on: Boolean) {
-            screenOn = on
-        }
     }
 
     private class Allowing : PlatformAsker {
@@ -145,7 +140,7 @@ class MapsJourneyTest {
         opened.travel()
         val journey = model.journey
         assertTrue(journey.active)
-        assertTrue(phone.screenOn, "the screen stays on")
+        assertTrue(window.screenKeptOn, "the screen stays on")
         val route = assertNotNull(journey.route)
         val walk = route.legs[0]
         val tram = route.legs[1]
@@ -212,7 +207,7 @@ class MapsJourneyTest {
         window.clickText("End")
         window.settle()
         assertFalse(journey.active)
-        assertFalse(phone.screenOn)
+        assertFalse(window.screenKeptOn)
         assertTrue(window.find { it.key == "route-start" }.isNotEmpty())
     }
 

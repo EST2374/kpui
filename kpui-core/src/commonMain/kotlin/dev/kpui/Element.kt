@@ -434,6 +434,8 @@ open class Div : Element(), Styled, ParentElement {
     internal var showScrollbars = true
     internal var sticksToBottom = false
     private var scrollHandle: ScrollHandle? = null
+    internal var focusHandle: FocusHandle? = null
+        private set
 
     internal var enabled = true
     internal var focusable = false
@@ -468,6 +470,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var isInputMethodArea = false
     internal var showsPopoverOnHover = false
     internal var excludesSystemGestures = false
+    internal var keepsScreenOn = false
 
     /** Set by `provide`: the values this element's subtree sees, linked to those around it. */
     internal var provided: InheritedValues? = null
@@ -557,6 +560,7 @@ open class Div : Element(), Styled, ParentElement {
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
         if (scrollHandle != null) into.add("trackScroll")
+        if (focusHandle != null) into.add("trackFocus")
         val values = provided
         if (values != null) into.add("provides ${values.key}=${values.value}")
         // What a refinement sets is known only by running it, on a style of its own.
@@ -586,6 +590,7 @@ open class Div : Element(), Styled, ParentElement {
         )
         for ((name, handler) in handlers) if (handler != null) into.add(name)
         if (excludesSystemGestures) into.add("systemGestureExclusion")
+        if (keepsScreenOn) into.add("keepScreenOn")
         if (isInputMethodArea) into.add("inputMethodArea")
     }
 
@@ -621,6 +626,15 @@ open class Div : Element(), Styled, ParentElement {
      * to it when the popover opens, instead of to the first element that takes it.
      */
     fun autoFocus(): Div = apply { focusable = true; autoFocus = true }
+
+    /**
+     * Connects [handle] to this element, so that code can give it keyboard focus and ask whether
+     * it has it ([FocusHandle.focus], [FocusHandle.isFocused]); implies [focusable]. Where
+     * [autoFocus] focuses an element once, when it appears, a handle focuses it whenever a
+     * handler says so: the field of a panel that is asked for again, the editor when a tool
+     * window closes.
+     */
+    fun trackFocus(handle: FocusHandle): Div = apply { focusable = true; focusHandle = handle }
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
     fun occlude(): Div = apply { occluding = true }
@@ -791,7 +805,13 @@ open class Div : Element(), Styled, ParentElement {
      * method it changes nothing. See [Window.inputMethodArea].
      */
     fun inputMethodArea(): Div = apply { isInputMethodArea = true }
-    fun onKeyDown(handler: (KeyEvent) -> Unit): Div = apply { keyDownHandler = handler }
+
+    /**
+     * Called for a key pressed while the element, or one inside it that passed the key on, has
+     * focus. A second call replaces the first handler. A [TextInput] keeps its own keys beside
+     * the caller's, see [TextInput.onKeyDown].
+     */
+    open fun onKeyDown(handler: (KeyEvent) -> Unit): Div = apply { keyDownHandler = handler }
     fun onKeyUp(handler: (KeyEvent) -> Unit): Div = apply { keyUpHandler = handler }
 
     /** Receives typed characters while the element is focused; implies [focusable]. */
@@ -818,7 +838,12 @@ open class Div : Element(), Styled, ParentElement {
      */
     fun imeEditable(editable: ImeEditable): Div = apply { imeEditableValue = editable }
 
-    fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
+    /**
+     * Called with `true` when the element takes keyboard focus and with `false` when it loses
+     * it. A second call replaces the first handler; a [TextInput] calls the caller's after its
+     * own, see [TextInput.onFocusChange].
+     */
+    open fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
 
     /**
      * Takes the system's back action while the element is shown: Android's back gesture or
@@ -838,6 +863,17 @@ open class Div : Element(), Styled, ParentElement {
      * it changes nothing. See [WindowHost.setSystemGestureExclusion].
      */
     fun systemGestureExclusion(): Div = apply { excludesSystemGestures = true }
+
+    /**
+     * Keeps the screen from dimming and turning off while the element is shown: for a journey
+     * on a map, slides being presented, a call, a recipe being cooked from. It holds as long as
+     * the window paints the element; a screen below the top of a `navHost`, a hidden element
+     * and an element the view no longer builds let the screen go dark again as the user set it.
+     * Android keeps its window's screen on (`View.keepScreenOn`), the browser asks for a screen
+     * wake lock; the JVM desktop and the native desktop leave it to the system for now. See
+     * [WindowHost.setKeepScreenOn].
+     */
+    fun keepScreenOn(): Div = apply { keepsScreenOn = true }
 
     /**
      * Follows the system's back gesture while the user performs it (Android 14's predictive
@@ -1048,6 +1084,7 @@ open class Div : Element(), Styled, ParentElement {
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
+            keepsScreenOn ||
             touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
@@ -1278,6 +1315,8 @@ open class Div : Element(), Styled, ParentElement {
         if (interactive) cx.popHitbox()
         if (layered) cx.scene.popLayer()
 
+        // After the hitbox is in the frame: focus goes to an element of it.
+        focusHandle?.attach(cx, elementId)
         if (autoFocus) {
             val focusState = cx.state(elementId)
             if (focusState.slots["kpui.autofocus"] == null) {
