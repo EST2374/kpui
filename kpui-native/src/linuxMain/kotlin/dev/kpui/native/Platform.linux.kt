@@ -14,8 +14,6 @@ import kotlinx.cinterop.*
 internal actual fun windowAccessibility(host: SdlWindow, eventType: UInt): WindowAccessibility? =
     NativeAccessibility.create(host, eventType)
 
-internal actual val weightTiesGoHeavier: Boolean = false
-
 private fun videoDriver(): String? =SDL_GetCurrentVideoDriver()?.toKString()
 
 internal actual fun hasSurfaceSource(): Boolean = videoDriver().let { it == "wayland" || it == "x11" }

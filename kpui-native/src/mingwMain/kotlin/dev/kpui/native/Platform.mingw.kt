@@ -11,8 +11,6 @@ import kotlinx.cinterop.*
 // AccessKit's Windows adapter (UI Automation) is not bound yet: windows run without a screen reader.
 internal actual fun windowAccessibility(host: SdlWindow, eventType: UInt): WindowAccessibility? = null
 
-internal actual val weightTiesGoHeavier: Boolean = true
-
 internal actual fun hasSurfaceSource(): Boolean =SDL_GetCurrentVideoDriver()?.toKString() == "windows"
 
 internal actual fun MemScope.chainSurfaceSource(

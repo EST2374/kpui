@@ -1097,13 +1097,20 @@ host.
   `examples/native` builds `kpui-gallery.exe` (3.8 MB) and opens an SDL window drawn with
   WebGPU (Vulkan on an RTX 3070 Ti: 0.55 ms a gallery frame at twice the resolution). Its first
   frame comes after about 1.3 s and a 166 MB working set, against 198 ms on Linux: fontconfig
-  reads the whole of `C:\Windows\Fonts` (the very first start builds its cache, 53 s), which
-  DirectWrite would not. Open on Windows: DirectWrite font discovery, IME with a real input
-  method (M7) and AccessKit's Windows adapter (M8). The zip with its DLLs and fontconfig's
-  configuration (`:examples:native:windowsZip`) and the CI job (`native-windows` in
-  `windows-macos.yml`, which also runs the unpacked zip with only Windows' directories on
-  `PATH`) were written on 2026-12-22 without a Windows build at hand; that job's first run
-  checks both.
+  reads the whole of `C:\Windows\Fonts` (the very first start builds its cache, 53 s).
+
+  On 2026-12-22 (Windows 11, Radeon RX 9060 XT): the zip (`:examples:native:windowsZip`: the
+  program, wgpu-native and the MSYS2 DLLs it imports, read from their PE headers) runs on its
+  own, with only Windows' directories on `PATH`; the CI job `native-windows` in
+  `windows-macos.yml` builds it, runs the tests and starts the unpacked gallery that way. Fonts
+  are found with DirectWrite now, the second of the two ways above, as Skia finds them for the
+  JVM there: `GetFirstMatchingFont` for a family's face, the system's `IDWriteFontFallback` for a
+  character a face lacks, and FreeType opens the files they name. Windows programs link no
+  fontconfig; Linux keeps it (`findSystemFont` in `Platform.kt`). The gallery matches the JVM's
+  screenshots exactly as closely as with fontconfig (means 0.448, 0.448, 0.458: the same files),
+  and its first frame comes after 0.87 s with 167 MB instead of 0.97 s with 196 MB, with no
+  cache to build on the first start. Open on Windows: IME with a real input method (M7) and
+  AccessKit's Windows adapter (M8).
 
 ### M7 · IME
 

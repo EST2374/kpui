@@ -118,10 +118,9 @@ jobs:
           msystem: MINGW64
           update: true
           install: >-
-            mingw-w64-x86_64-freetype mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-fontconfig
-            mingw-w64-x86_64-icu mingw-w64-x86_64-libpng mingw-w64-x86_64-sdl3 mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-freetype mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-icu
+            mingw-w64-x86_64-libpng mingw-w64-x86_64-sdl3 mingw-w64-x86_64-pkgconf
 
-      # The first use of fontconfig builds its cache of C:\Windows\Fonts, about a minute.
       - name: Native tests and the zip
         env:
           MSYS2: ${{ steps.msys2.outputs.msys2-location }}
@@ -130,8 +129,7 @@ jobs:
           :examples:desktop:screenshots :kpui-native:mingwX64Test :examples:native:windowsZip
 
       # The zip on its own, as on a machine without MSYS2: only Windows' directories on PATH, so
-      # a DLL left out of it or fontconfig's configuration not found fails here. --bench draws
-      # offscreen and needs no display.
+      # a DLL left out of it fails here. --bench draws offscreen and needs no display.
       - name: Run the zipped gallery
         run: |
           dir="$RUNNER_TEMP/zip"

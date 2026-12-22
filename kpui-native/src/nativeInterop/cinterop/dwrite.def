@@ -1,0 +1,254 @@
+# DirectWrite finds the fonts of Windows (roadmap M6 part 6), as Skia does there and so the JVM's
+# text on the same machine: which file a family's face is in, and which font has a character
+# that a face lacks. FreeType and HarfBuzz then open those files as on Linux. fontconfig did this
+# before; it reads the whole of C:\Windows\Fonts on every start (a second), and builds a cache of
+# it on the first (about a minute). DirectWrite keeps the system's own.
+#
+# Its API is COM, which the bindings cannot call; these few functions do, in C. They call the
+# methods by their places in the interfaces' tables, which COM keeps fixed for ever, rather than
+# through dwrite.h: Kotlin/Native's MinGW headers have a dwrite.h that C cannot compile. dwrite.dll
+# is loaded at run time, so linking needs no import library.
+headerFilter = kpui_dwrite_glue_only
+
+---
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <stdint.h>
+
+/* A font as a file: what FreeType and HarfBuzz open, and what the face is. */
+typedef struct kpui_dw_font {
+    /* The file's path in UTF-8, ASCII only (a short path where the long one is not). */
+    char path[1024];
+    int index;
+    /* On the OpenType scale, and whether the face is italic or oblique, as DirectWrite describes the font. */
+    int weight;
+    int italic;
+    /* DWRITE_FONT_SIMULATIONS: a bold (1) or an oblique (2) DirectWrite makes from another face. */
+    int simulations;
+} kpui_dw_font;
+
+/* The method at [slot] of a COM object's table, as a function of [type]. */
+#define KPUI_DW_METHOD(object, slot, type) ((type) ((*(void ***) (object))[slot]))
+/* Every interface starts with IUnknown's three: QueryInterface (0), AddRef (1), Release (2). */
+#define KPUI_DW_QUERY(object, iid, out) KPUI_DW_METHOD(object, 0, HRESULT (STDMETHODCALLTYPE *)(void *, REFIID, void **))(object, iid, out)
+#define KPUI_DW_RELEASE(object) KPUI_DW_METHOD(object, 2, ULONG (STDMETHODCALLTYPE *)(void *))(object)
+
+/* DirectWrite's enums, as numbers. */
+enum {
+    KPUI_DW_FACTORY_TYPE_SHARED = 0,
+    KPUI_DW_STRETCH_NORMAL = 5,
+    KPUI_DW_STYLE_NORMAL = 0,
+    KPUI_DW_STYLE_ITALIC = 2,
+    KPUI_DW_READING_LEFT_TO_RIGHT = 0,
+};
+
+/* The interfaces' ids. */
+static const GUID kpui_IID_IUnknown = {0x00000000, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+static const GUID kpui_IID_IDWriteFactory = {0xb859ee5a, 0xd838, 0x4b5b, {0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48}};
+static const GUID kpui_IID_IDWriteFactory2 = {0x0439fc60, 0xca44, 0x4994, {0x8d, 0xee, 0x3a, 0x9a, 0xf7, 0xb7, 0x32, 0xec}};
+static const GUID kpui_IID_IDWriteLocalFontFileLoader = {0xb2d9f3ec, 0xc9fe, 0x4a11, {0xa2, 0xec, 0xd8, 0x62, 0x08, 0xf7, 0xc0, 0xa2}};
+static const GUID kpui_IID_IDWriteTextAnalysisSource = {0x688e1a58, 0x5094, 0x47c8, {0xad, 0xc8, 0xfb, 0xce, 0xa6, 0x0a, 0xe9, 0x2b}};
+
+static void *kpui_dw_collection = NULL;      /* IDWriteFontCollection */
+static void *kpui_dw_system_fallback = NULL; /* IDWriteFontFallback */
+static WCHAR kpui_dw_locale[LOCALE_NAME_MAX_LENGTH];
+static int kpui_dw_started = 0;
+
+typedef HRESULT (WINAPI *kpui_dw_create_factory)(int, REFIID, void **);
+
+/* Opens the system's font collection once. Returns 0 where DirectWrite is missing. */
+static int kpui_dw_init(void) {
+    if (kpui_dw_started) return kpui_dw_collection != NULL;
+    kpui_dw_started = 1;
+    HMODULE dwrite = LoadLibraryW(L"dwrite.dll");
+    if (!dwrite) return 0;
+    kpui_dw_create_factory create = (kpui_dw_create_factory) (void *) GetProcAddress(dwrite, "DWriteCreateFactory");
+    void *factory = NULL;
+    if (!create || FAILED(create(KPUI_DW_FACTORY_TYPE_SHARED, &kpui_IID_IDWriteFactory, &factory))) return 0;
+    /* IDWriteFactory::GetSystemFontCollection (3) */
+    if (FAILED(KPUI_DW_METHOD(factory, 3, HRESULT (STDMETHODCALLTYPE *)(void *, void **, BOOL))(factory, &kpui_dw_collection, FALSE))) {
+        kpui_dw_collection = NULL;
+    }
+    /* The system's fallback (Windows 8.1 on), the one Skia asks for a character a face lacks:
+       IDWriteFactory2::GetSystemFontFallback (26). */
+    void *factory2 = NULL;
+    if (SUCCEEDED(KPUI_DW_QUERY(factory, &kpui_IID_IDWriteFactory2, &factory2))) {
+        if (FAILED(KPUI_DW_METHOD(factory2, 26, HRESULT (STDMETHODCALLTYPE *)(void *, void **))(factory2, &kpui_dw_system_fallback))) {
+            kpui_dw_system_fallback = NULL;
+        }
+        KPUI_DW_RELEASE(factory2);
+    }
+    KPUI_DW_RELEASE(factory);
+    if (!GetUserDefaultLocaleName(kpui_dw_locale, LOCALE_NAME_MAX_LENGTH)) lstrcpyW(kpui_dw_locale, L"en-US");
+    return kpui_dw_collection != NULL;
+}
+
+/* Fills out with the file of font (an IDWriteFont) and what the font is. Returns 0 for a font that is no local file. */
+static int kpui_dw_describe(void *font, kpui_dw_font *out) {
+    void *face = NULL, *file = NULL, *loader = NULL, *local = NULL;
+    const void *key = NULL;
+    UINT32 keySize = 0, files = 0, length = 0;
+    WCHAR wide[1024], shortPath[1024];
+    const WCHAR *path = wide;
+    int ok = 0;
+    /* IDWriteFont::CreateFontFace (13) */
+    if (FAILED(KPUI_DW_METHOD(font, 13, HRESULT (STDMETHODCALLTYPE *)(void *, void **))(font, &face))) return 0;
+    /* IDWriteFontFace::GetFiles (4), first for the count. */
+    HRESULT (STDMETHODCALLTYPE *getFiles)(void *, UINT32 *, void **) = KPUI_DW_METHOD(face, 4, HRESULT (STDMETHODCALLTYPE *)(void *, UINT32 *, void **));
+    if (FAILED(getFiles(face, &files, NULL)) || files != 1) goto done;
+    if (FAILED(getFiles(face, &files, &file)) || !file) goto done;
+    /* IDWriteFontFile::GetReferenceKey (3), GetLoader (4) */
+    if (FAILED(KPUI_DW_METHOD(file, 3, HRESULT (STDMETHODCALLTYPE *)(void *, const void **, UINT32 *))(file, &key, &keySize))) goto done;
+    if (FAILED(KPUI_DW_METHOD(file, 4, HRESULT (STDMETHODCALLTYPE *)(void *, void **))(file, &loader))) goto done;
+    /* Fonts from memory or the network have another loader: they are not files FreeType can open. */
+    if (FAILED(KPUI_DW_QUERY(loader, &kpui_IID_IDWriteLocalFontFileLoader, &local))) goto done;
+    /* IDWriteLocalFontFileLoader::GetFilePathLengthFromKey (4), GetFilePathFromKey (5) */
+    if (FAILED(KPUI_DW_METHOD(local, 4, HRESULT (STDMETHODCALLTYPE *)(void *, const void *, UINT32, UINT32 *))(local, key, keySize, &length))
+        || length + 1 > 1024) goto done;
+    if (FAILED(KPUI_DW_METHOD(local, 5, HRESULT (STDMETHODCALLTYPE *)(void *, const void *, UINT32, WCHAR *, UINT32))(local, key, keySize, wide, 1024))) goto done;
+    /* FreeType opens files by their narrow names: a font installed for a user whose name is not
+       ASCII is reached through its short name. */
+    for (const WCHAR *c = wide; *c; c++) {
+        if (*c > 127) {
+            if (GetShortPathNameW(wide, shortPath, 1024)) path = shortPath;
+            break;
+        }
+    }
+    for (const WCHAR *c = path; *c; c++) if (*c > 127) goto done;
+    if (!WideCharToMultiByte(CP_UTF8, 0, path, -1, out->path, (int) sizeof out->path, NULL, NULL)) goto done;
+    /* IDWriteFontFace::GetIndex (5); IDWriteFont::GetWeight (4), GetStyle (6), GetSimulations (10) */
+    out->index = (int) KPUI_DW_METHOD(face, 5, UINT32 (STDMETHODCALLTYPE *)(void *))(face);
+    out->weight = KPUI_DW_METHOD(font, 4, int (STDMETHODCALLTYPE *)(void *))(font);
+    out->italic = KPUI_DW_METHOD(font, 6, int (STDMETHODCALLTYPE *)(void *))(font) != KPUI_DW_STYLE_NORMAL;
+    out->simulations = KPUI_DW_METHOD(font, 10, int (STDMETHODCALLTYPE *)(void *))(font);
+    ok = 1;
+done:
+    if (local) KPUI_DW_RELEASE(local);
+    if (loader) KPUI_DW_RELEASE(loader);
+    if (file) KPUI_DW_RELEASE(file);
+    KPUI_DW_RELEASE(face);
+    return ok;
+}
+
+/*
+ * The face of family nearest to weight and italic, as DirectWrite picks it (GetFirstMatchingFont,
+ * which Skia's matchStyle calls there). family is UTF-16 and ends with a 0. Returns 0 where no
+ * family of that name is installed.
+ */
+static int kpui_dw_match(const uint16_t *family, int weight, int italic, kpui_dw_font *out) {
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    void *found = NULL, *font = NULL;
+    int ok = 0;
+    if (!kpui_dw_init()) return 0;
+    /* IDWriteFontCollection::FindFamilyName (5), GetFontFamily (4) */
+    if (FAILED(KPUI_DW_METHOD(kpui_dw_collection, 5, HRESULT (STDMETHODCALLTYPE *)(void *, const WCHAR *, UINT32 *, BOOL *))(
+            kpui_dw_collection, (const WCHAR *) family, &index, &exists)) || !exists) return 0;
+    if (FAILED(KPUI_DW_METHOD(kpui_dw_collection, 4, HRESULT (STDMETHODCALLTYPE *)(void *, UINT32, void **))(kpui_dw_collection, index, &found))) return 0;
+    /* IDWriteFontFamily::GetFirstMatchingFont (7) */
+    if (SUCCEEDED(KPUI_DW_METHOD(found, 7, HRESULT (STDMETHODCALLTYPE *)(void *, int, int, int, void **))(
+            found, weight, KPUI_DW_STRETCH_NORMAL, italic ? KPUI_DW_STYLE_ITALIC : KPUI_DW_STYLE_NORMAL, &font))) {
+        ok = kpui_dw_describe(font, out);
+        KPUI_DW_RELEASE(font);
+    }
+    KPUI_DW_RELEASE(found);
+    return ok;
+}
+
+/*
+ * The text DirectWrite's fallback asks about, an IDWriteTextAnalysisSource made here: one
+ * character, in one locale, left to right. Its table's slots follow IUnknown's three:
+ * GetTextAtPosition, GetTextBeforePosition, GetParagraphReadingDirection, GetLocaleName and
+ * GetNumberSubstitution.
+ */
+typedef struct kpui_dw_source {
+    void **vtbl;
+    const WCHAR *text;
+    UINT32 length;
+    const WCHAR *locale;
+} kpui_dw_source;
+
+static HRESULT STDMETHODCALLTYPE kpui_dw_source_query(kpui_dw_source *self, REFIID riid, void **out) {
+    if (IsEqualGUID(riid, &kpui_IID_IUnknown) || IsEqualGUID(riid, &kpui_IID_IDWriteTextAnalysisSource)) {
+        *out = self;
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+/* It lives on the caller's stack for one call: counting references would change nothing. */
+static ULONG STDMETHODCALLTYPE kpui_dw_source_add_ref(kpui_dw_source *self) { return 1; }
+
+static ULONG STDMETHODCALLTYPE kpui_dw_source_release(kpui_dw_source *self) { return 1; }
+
+static HRESULT STDMETHODCALLTYPE kpui_dw_source_text_at(kpui_dw_source *self, UINT32 position, const WCHAR **text, UINT32 *length) {
+    if (position >= self->length) { *text = NULL; *length = 0; }
+    else { *text = self->text + position; *length = self->length - position; }
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE kpui_dw_source_text_before(kpui_dw_source *self, UINT32 position, const WCHAR **text, UINT32 *length) {
+    if (position == 0 || position > self->length) { *text = NULL; *length = 0; }
+    else { *text = self->text; *length = position; }
+    return S_OK;
+}
+
+static int STDMETHODCALLTYPE kpui_dw_source_direction(kpui_dw_source *self) { return KPUI_DW_READING_LEFT_TO_RIGHT; }
+
+static HRESULT STDMETHODCALLTYPE kpui_dw_source_locale(kpui_dw_source *self, UINT32 position, UINT32 *length, const WCHAR **locale) {
+    *length = position < self->length ? self->length - position : 0;
+    *locale = self->locale;
+    return S_OK;
+}
+
+static HRESULT STDMETHODCALLTYPE kpui_dw_source_numbers(kpui_dw_source *self, UINT32 position, UINT32 *length, void **substitution) {
+    *length = position < self->length ? self->length - position : 0;
+    *substitution = NULL;
+    return S_OK;
+}
+
+static void *kpui_dw_source_vtbl[] = {
+    (void *) kpui_dw_source_query,
+    (void *) kpui_dw_source_add_ref,
+    (void *) kpui_dw_source_release,
+    (void *) kpui_dw_source_text_at,
+    (void *) kpui_dw_source_text_before,
+    (void *) kpui_dw_source_direction,
+    (void *) kpui_dw_source_locale,
+    (void *) kpui_dw_source_numbers,
+};
+
+/*
+ * The font Windows' own fallback takes for codePoint in a face of weight and italic, as Skia
+ * asks for it (matchFamilyStyleCharacter, no family): in the user's locale, an emoji in
+ * und-Zsye, which asks for its coloured form. Returns 0 where there is none.
+ */
+static int kpui_dw_fallback(int codePoint, int weight, int italic, int emoji, kpui_dw_font *out) {
+    WCHAR text[2];
+    UINT32 length = 1, mapped = 0;
+    void *font = NULL;
+    FLOAT scale = 1.0f;
+    int ok = 0;
+    if (!kpui_dw_init() || !kpui_dw_system_fallback) return 0;
+    if (codePoint >= 0x10000) {
+        unsigned int c = (unsigned int) codePoint - 0x10000u;
+        text[0] = (WCHAR) (0xD800u + (c >> 10));
+        text[1] = (WCHAR) (0xDC00u + (c & 0x3FFu));
+        length = 2;
+    } else {
+        text[0] = (WCHAR) codePoint;
+    }
+    kpui_dw_source source = {kpui_dw_source_vtbl, text, length, emoji ? L"und-Zsye" : kpui_dw_locale};
+    /* IDWriteFontFallback::MapCharacters (3) */
+    HRESULT result = KPUI_DW_METHOD(kpui_dw_system_fallback, 3,
+        HRESULT (STDMETHODCALLTYPE *)(void *, void *, UINT32, UINT32, void *, const WCHAR *, int, int, int, UINT32 *, void **, FLOAT *))(
+        kpui_dw_system_fallback, &source, 0, length, kpui_dw_collection, NULL, weight,
+        italic ? KPUI_DW_STYLE_ITALIC : KPUI_DW_STYLE_NORMAL, KPUI_DW_STRETCH_NORMAL, &mapped, &font, &scale);
+    if (SUCCEEDED(result) && font) {
+        ok = kpui_dw_describe(font, out);
+        KPUI_DW_RELEASE(font);
+    }
+    return ok;
+}

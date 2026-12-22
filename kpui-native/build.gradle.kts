@@ -8,7 +8,8 @@ plugins {
 }
 
 // The Kotlin/Native desktop (roadmap M6): what the platform gives a native app, through C.
-// Windows and input are SDL3; text is HarfBuzz, FreeType, fontconfig and ICU; libpng reads
+// Windows and input are SDL3; text is HarfBuzz, FreeType and ICU, its fonts found by fontconfig
+// on Linux and DirectWrite on Windows; libpng reads
 // images and writes screenshots. The system's own copies are linked (see the .def files), their
 // headers found with pkg-config. The bindings are made from the headers of the machine that
 // builds, so each OS builds its own targets: Linux linuxX64 and linuxArm64, Windows mingwX64
@@ -18,7 +19,7 @@ val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 // AccessKit's header and library, also fetched by the root project (gradle/accesskit.gradle.kts).
 val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
 
-val nativeLibraries = listOf("freetype2", "harfbuzz", "fontconfig", "icu-uc", "libpng")
+val nativeLibraries = listOf("freetype2", "harfbuzz", "icu-uc", "libpng")
 
 // Without pkg-config or the libraries the build still configures; only this module's tasks fail.
 // It is not even started on Windows and macOS, which have neither: the configuration cache
@@ -27,7 +28,7 @@ val linuxHost = System.getProperty("os.name").lowercase().contains("linux")
 val windowsHost = System.getProperty("os.name").lowercase().contains("windows")
 // On Windows the libraries are MSYS2's MinGW-w64 packages of its mingw64 environment, which, like
 // Kotlin/Native's own MinGW toolchain, link against msvcrt (ucrt64's would mix two C runtimes):
-//   pacman -S mingw-w64-x86_64-{freetype,harfbuzz,fontconfig,icu,libpng,sdl3,pkgconf}
+//   pacman -S mingw-w64-x86_64-{freetype,harfbuzz,icu,libpng,sdl3,pkgconf}
 // MSYS2 is looked for in C:/msys64 unless -Pkpui.msys2=<its directory> says otherwise.
 val mingwPrefix: File = File(providers.gradleProperty("kpui.msys2").getOrElse("C:/msys64"), "mingw64")
 // mingwX64 needs the libraries' Windows targets, which are there only with -Pkpui.allNativeTargets,
@@ -102,6 +103,12 @@ kotlin {
             packageName("dev.kpui.native.c")
             compilerOpts(headers(target, nativeLibraries))
         }
+        // Linux's fonts are found by fontconfig, as Skia finds them there.
+        compilations.getByName("main").cinterops.create("fontconfig") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/fontconfig.def"))
+            packageName("dev.kpui.native.fontconfig")
+            compilerOpts(headers(target, listOf("fontconfig")))
+        }
         // The GPU renderer: wgpu-native, as kpui-wgpu uses it on the JVM (roadmap M6, part 4).
         compilations.getByName("main").cinterops.create("wgpu") {
             definitionFile.set(project.file("src/nativeInterop/cinterop/wgpu.def"))
@@ -140,6 +147,11 @@ kotlin {
             definitionFile.set(project.file("src/nativeInterop/cinterop/text.def"))
             packageName("dev.kpui.native.c")
             compilerOpts(mingwHeaders(nativeLibraries))
+        }
+        // Windows' fonts are found by DirectWrite, as Skia finds them there: no fontconfig.
+        compilations.getByName("main").cinterops.create("dwrite") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/dwrite.def"))
+            packageName("dev.kpui.native.dwrite")
         }
         compilations.getByName("main").cinterops.create("wgpu") {
             definitionFile.set(project.file("src/nativeInterop/cinterop/wgpu.def"))

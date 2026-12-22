@@ -77,7 +77,7 @@ kpui-core/         the framework
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...), package dev.kpui
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
-kpui-native/       Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, WebGPU renderer (M6)
+kpui-native/       Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, ICU; fontconfig or DirectWrite), SDL3 host, WebGPU renderer (M6)
 kpui-web/          the browser (M10): fonts, HarfBuzz shaping, glyphs hinted and drawn in Kotlin as FreeType does,
                    the canvas host (BrowserWindow) and the WebGPU and WebGL 2 renderers
 kpui-wgpu/         its WebGPU backend: wgpu-native through Java's FFM (JDK 25 builds it, runs on 22+)

@@ -440,7 +440,7 @@ per font and size and kept (`ShapedText`); laying it out at another width, in an
 with another alignment only makes lines of the same runs again. On the desktop `SkiaFonts` asks
 Skia's font manager and `SkiaTextShaper` is HarfBuzz with ICU, both through Skiko. A platform
 that brings these two gets everything else, which is the point for Kotlin/Native (roadmap M6):
-there `kpui-native` brings `FreeTypeFonts` (fontconfig and FreeType) and `HarfBuzzShaper`
+there `kpui-native` brings `FreeTypeFonts` (fontconfig on Linux, DirectWrite on Windows, and FreeType) and `HarfBuzzShaper`
 (HarfBuzz with ICU) through cinterop, the same libraries Skia uses on Linux.
 
 A text can have stretches that look their own way (`Text.span`, to the text system a list of
