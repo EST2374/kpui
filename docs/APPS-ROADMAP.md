@@ -2042,6 +2042,26 @@ among what replaces Samsung's apps; this builds it.
   the backspace) and seven pictures more. Not checked on a phone or an emulator. Left of
   "Later, maybe": a clipboard row, voice input, swipe typing; and for the emoji the pairs of
   people that take two tones.
+- **The space bar moves the caret both ways** (2026-12-22, sprint 4, on the above; asked for
+  by the maintainer). Held for 350 ms, or slid along as before, the space bar is a touchpad
+  for the caret: 14 px of the finger's way are a character, 26 px a line up or down, from
+  where the finger is when it begins, and the finger may leave the bar and the keyboard's
+  window. A sweep that leans less than about 35 degrees counts for its direction only, so a
+  thumb's arc along the bar changes no line. A finger that rests within 10 px of the window's
+  left, right or lower edge keeps the caret going (a character every 60 ms, a line every
+  180 ms): the bar is at the lower edge, and there is little room below it. The other keys
+  fade to 30 % and the bar shows four arrows meanwhile; a key under another finger ends it and
+  types at the caret, so a thumb that slides while typing fast costs no letter. The word being
+  typed is kept as it begins, and the suggestions and the capital are worked out once, as the
+  finger lifts, not for every step the field reports. Lines are arrow keys up and down
+  (`TextTarget.moveCaretLines`), which the service sends only where there is text before or
+  after the caret: at a field's start or end the app would move its focus with them, and the
+  same check now keeps a slide to the left from leaving the field. Every step ticks lightly
+  (`TEXT_HANDLE_MOVE`), under the switch for the keys' ticks. The languages the held bar
+  offered before are the globe's alone now (a tap switches). `KeyboardTest`: five tests for
+  it (both directions, the lean, the edges, another key, the window); pictures `caret-light`
+  and `caret-dark`. Not checked on a phone: how arrow keys up and down behave in other apps'
+  fields (a web page, Compose), and whether the lower edge is reached with gesture navigation.
 - **Typing fast** (2026-12-22, sprint 4; letters went missing on the S24 at speed). Three
   things that lose or misplace letters at speed, found in the model and the keys on the desktop;
   whether they are all of it, the phone has to show. The gaps between the caps were 22% of

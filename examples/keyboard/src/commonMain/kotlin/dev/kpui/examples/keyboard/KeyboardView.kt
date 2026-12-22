@@ -8,6 +8,9 @@ import dev.kpui.*
  * only the keys are [inputMethodArea]. Each key takes its fingers with `onTouch`, so typing
  * with two thumbs works and a letter reaches the field as the finger comes down.
  *
+ * While the space bar moves the caret ([KeyboardModel.caretMode]) the other keys are faded: the
+ * keyboard is a touchpad then, and says so.
+ *
  * A key is a cell that reaches to its neighbours' cells, with the cap drawn inside it: the gaps
  * between the caps are a fifth of the keys' area, and a thumb that lands in one while typing
  * fast must still type the nearer key.
@@ -25,10 +28,14 @@ class KeyboardView(
     // The emoji a long press was on, for its skin tones above it.
     private var tonesAt by state<Rect?>(null)
 
+    // The window's size as it was rendered for, for the edges a finger can rest at.
+    private var window = Size(Float.MAX_VALUE, Float.MAX_VALUE)
+
     // Not a surface: that fills the window with its colour, and the room above the keys must
     // let the app show through.
     override fun render(): Element = themed(themes) {
         val palette = theme.palette
+        window = windowSize()
         col(); wFull(); textColor(palette.text)
         div { h(PREVIEW.px) }
         div {
@@ -47,11 +54,12 @@ class KeyboardView(
                 // suggestions are otherwise.
                 div { py((GAP / 2f).px); emojiSearch(palette) }
             } else if (model.field.corrects) {
-                div { py((GAP / 2f).px); suggestionStrip(palette) }
+                div { py((GAP / 2f).px); if (model.caretMode) opacity(FADED); suggestionStrip(palette) }
             } else if (model.field.codeKeys) {
                 // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
                 div {
                     id("code-keys"); row(); px(1.px)
+                    if (model.caretMode) opacity(FADED)
                     for (key in codeRow) key(key, palette, STRIP - 4f, gapX = 4f, gapY = GAP + 4f)
                 }
             }
@@ -201,6 +209,7 @@ class KeyboardView(
         id(key.id)
         h((height + gapY).px); flex1(); grow(key.width); col()
         px((gapX / 2f).px); py((gapY / 2f).px)
+        if (model.caretMode && key.kind != KeyKind.Space) opacity(FADED)
         val pressed = model.held.values.any { it.id == key.id }
         val (fill, ink) = when (key.kind) {
             KeyKind.Action -> palette.accent to palette.onAccent
@@ -241,10 +250,10 @@ class KeyboardView(
                     val cap = Rect(cell.x + gapX / 2f, cell.y + gapY / 2f, cell.width - gapX, cell.height - gapY)
                     keyBounds = keyBounds + (event.pointerId to cap)
                 }
-                TouchPhase.Move -> model.move(event.pointerId, event.position.x, event.position.y)
+                TouchPhase.Move -> model.move(event.pointerId, event.position.x, event.position.y, window.width, window.height)
                 TouchPhase.Up -> {
                     // Where the finger lifts counts, as the last move before it.
-                    model.move(event.pointerId, event.position.x, event.position.y)
+                    model.move(event.pointerId, event.position.x, event.position.y, window.width, window.height)
                     model.up(event.pointerId)
                     keyBounds = keyBounds - event.pointerId
                 }
@@ -291,6 +300,8 @@ class KeyboardView(
         KeyKind.Language -> GLOBE to true
         KeyKind.EmojiSearch -> SEARCH to true
         KeyKind.Layer -> if (key.layer == Layer.Emoji) SMILEY to true else null
+        // The four ways the caret goes while the bar moves it.
+        KeyKind.Space -> if (model.caretMode) CARET to true else null
         KeyKind.Shift -> when (model.shift) {
             ShiftState.Off -> SHIFT to true
             ShiftState.Once -> SHIFT to false
@@ -349,13 +360,13 @@ class KeyboardView(
         for ((pointer, key) in model.held) {
             val bounds = keyBounds[pointer] ?: continue
             if (alternates != null && alternates.pointer == pointer) {
-                val step = alternates.width
+                val step = Alternates.WIDTH
                 val width = step * alternates.choices.size
-                // The alternate a long press chooses first (the one hinted on the key, or the
-                // language in use) above the finger; the whole row within the keyboard.
+                // The alternate a long press chooses first (the one hinted on the key) above
+                // the finger; the whole row within the keyboard.
                 val centre = bounds.x + bounds.width / 2
                 val most = (windowSize().width - width - 4f).coerceAtLeast(4f)
-                val left = (centre - (alternates.start + 0.5f) * step).coerceIn(4f, most)
+                val left = (centre - (alternates.choices.lastIndex + 0.5f) * step).coerceIn(4f, most)
                 div {
                     id("alternates")
                     absolute(); left(left.px); top((bounds.y - PREVIEW + 4f).px)
@@ -390,6 +401,8 @@ class KeyboardView(
         // From the window's edge to the first cap.
         const val EDGE = 4f
         const val STRIP = 40f
+        // How much of a key shows while the space bar moves the caret.
+        const val FADED = 0.3f
         // Which suggestion each slot shows, left to right: the best in the middle.
         val SLOTS = intArrayOf(1, 0, 2)
         const val BACKSPACE = "M9 5H21V19H9L2 12Z M12 9L18 15 M18 9L12 15"
@@ -399,6 +412,7 @@ class KeyboardView(
         const val CELL = 44f
         const val COLUMNS = 8
         const val TONE = 44f
+        const val CARET = "M4 12H20 M12 4V20 M7 9L4 12L7 15 M17 9L20 12L17 15 M9 7L12 4L15 7 M9 17L12 20L15 17"
         const val SMILEY = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M8 14C9 16 10.5 17 12 17S15 16 16 14 M9 9V10.5 M15 9V10.5"
         const val SEARCH = "M10.5 4.5C7.2 4.5 4.5 7.2 4.5 10.5S7.2 16.5 10.5 16.5S16.5 13.8 16.5 10.5S13.8 4.5 10.5 4.5Z M15 15L20 20"
         const val GLOBE = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M3 12H21 M12 3C9 6 9 18 12 21 M12 3C15 6 15 18 12 21"

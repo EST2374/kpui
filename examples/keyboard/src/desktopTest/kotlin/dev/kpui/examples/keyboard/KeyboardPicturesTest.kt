@@ -52,6 +52,18 @@ class KeyboardPicturesTest {
         model.numberRow = true
         model.tap(model.rows.flatten().first { it.id == "key-layer-symbols" }, 0)
         picture("keys-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
+        model.tap(model.rows.flatten().first { it.id == "key-layer-letters" }, 0)
+        // The space bar moves the caret: the other keys step back.
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            var bar = Rect(0f, 0f, 0f, 0f)
+            picture("caret-${mode.name.lowercase()}", 388, mode, before = { host ->
+                bar = host.boundsOf("key-space")
+                host.window.touchDown(0, bar.x + bar.width / 2, bar.y + bar.height / 2, 0)
+                host.window.touchMove(0, bar.x + bar.width / 2 + 40f, bar.y + bar.height / 2, 20)
+                host.renderFrame()
+            }) { KeyboardView(model, it) }
+            model.cancel(0)
+        }
         picture("settings-light", 900, ThemeMode.Light) { KeyboardSettingsView(model, it) }
         picture("settings-dark", 900, ThemeMode.Dark) { KeyboardSettingsView(model, it) }
     }

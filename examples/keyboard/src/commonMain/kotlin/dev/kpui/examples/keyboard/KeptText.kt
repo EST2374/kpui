@@ -74,6 +74,11 @@ internal class KeptText(private val to: TextTarget) : TextTarget {
         before = null
     }
 
+    override fun moveCaretLines(steps: Int) {
+        to.moveCaretLines(steps)
+        before = null
+    }
+
     override fun capitalHere(): Boolean = to.capitalHere()
 
     override fun perform(action: ActionKey) {
@@ -82,6 +87,8 @@ internal class KeptText(private val to: TextTarget) : TextTarget {
     }
 
     override fun keyFeedback() = to.keyFeedback()
+
+    override fun caretFeedback() = to.caretFeedback()
 
     override fun openSettings() = to.openSettings()
 
