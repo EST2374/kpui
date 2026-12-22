@@ -253,6 +253,23 @@ class AnimatedImageTest {
     }
 
     @Test
+    fun aCanvasDrawsAFrameWhereItWantsIt() {
+        val ball = AnimatedImage.gif(bytes(GifSamples.ball))
+        val window = Window(FakeHost(), object : View() {
+            override fun render(): Element = div {
+                p(10.px)
+                canvas({ size(100.px) }) {
+                    image(ball.frame(5), Rect(-20f, 5f, 50f, 40f))
+                    image(ball.frame(5), Rect(0f, 0f, 0f, 40f))
+                }
+            }
+        })
+        val drawn = window.draw(200f, 200f).ops.filterIsInstance<DrawOp.Picture>().single()
+        assertSame(ball.frame(5), drawn.image)
+        assertEquals(Rect(-10f, 15f, 50f, 40f), drawn.bounds)
+    }
+
+    @Test
     fun imgIsAsLargeAsThePictureOrKeepsItsProportions() {
         val animation = AnimatedImage.gif(bytes(GifSamples.ball))
         val view = Player(animation)

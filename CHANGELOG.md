@@ -6,6 +6,39 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `PaintScope.image(image, bounds)` draws a picture on a canvas, a frame of an
+  `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
+  stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`
+  tells the animations of a scene's objects, which play together, from those of one figure.
+- `kpui-core`: `PaintScope.line(x0, y0, x1, y1, color, width)` and
+  `PaintScope.circle(centerX, centerY, radius, color)`, for a canvas that draws hundreds of small
+  things a frame: plain numbers all the way to the renderer, no `Point`, `Path` or `Rect` each.
+  `Scene` and `SceneVisitor` have the same two; a renderer that does not override them gets a
+  path and a box as before. The weather's heavy rain allocates 34 KB a frame instead of 150.
+- `kpui-gpu`: a line of a canvas (`PaintScope.line`) is no longer drawn into the atlas as a mask:
+  a level or upright one is a box with round corners, a slanted one some twenty triangles.
+- `kpui-core`: a `scene3d` in which one figure moves and the rest stands still sorts only the
+  figure's triangles and puts them between the others, which it keeps sorted: the picture is
+  the same, the weather's frame at the desk takes less than half the time to paint.
+- `kpui-core` on Android: a frame in which only a canvas moves (the weather's scene, an island in
+  3D, a spinner) no longer has the system draw the whole window again. What is painted before
+  the canvas and after it is kept as two pictures on the GPU from the third such frame on, and
+  only what moves is recorded and drawn. Nothing to do for an app; Android 10 and later.
+- `kpui-core`: a `scene3d` whose lamps flicker or whose things move costs less. A lamp that
+  changes has only the meshes it reaches lit again, a mesh wholly outside the view is left out
+  before its vertices are moved, and the shadow a mesh casts is kept apart from the mesh.
+  `Scene3DScope.castShadow(mesh, transform)` casts a shadow alone, so that a simpler mesh can
+  cast it, or the same one in coarser steps: the soft shadow of a small moving thing costs
+  more than the thing.
+- `kpui-core` (desktop): the file dialog of `Window.pickFiles` is as large as the window it
+  belongs to where AWT's unit is not a logical pixel (XWayland left unscaled by the compositor,
+  `KPUI_SCALE`); it was half the size on a screen scaled by 2. `sizedForScreen(owner) { }` and
+  `JFileChooser.fitScreen(units)` do the same for a Swing dialog of the program's own.
+- `kpui-core`: files and folders dragged out of another program onto a window:
+  `Div.onFileDrop { }` with `FileDropEvent.paths`, sent by the desktop hosts through
+  `Window.dropFiles` (AWT's drop target, SDL's drop events); `Window.acceptsFiles` tells a host
+  whether a point would take them, and `Window.dropFiles("id", path)` drops in a test
+  (`HeadlessWindow.dropFiles` too).
 - `kpui-core`: the pages of a `pager` that is narrower than its window (beside a panel, in a
   dialog) take the pager's width. They kept the window's, which is what the pager guesses
   before its first paint, so the shown page was cut off and moved until it was built again.
@@ -132,8 +165,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   frame rate, and `PaintScope.lottie(animation, frame)` draws a frame on a canvas. Read and
   drawn in common code on every platform: shape layers (paths, rectangles, ellipses, stars,
   groups, fills, strokes, trim paths, repeaters), solids, nulls and parents, precompositions,
-  eased, held and curved keyframes. Masks, mattes, gradients (drawn in their middle colour),
-  dashes, images and text are not drawn yet.
+  eased, held and curved keyframes, linear and radial gradients with their opacity, masks and
+  track mattes, dashes, the ends and corners of strokes, and images that are in the file. Text,
+  effects, blend modes and a mask's feather are not drawn yet.
+- `kpui-core`: `PaintScope.path(path, PathPaint(...))` fills a path with a colour or a
+  `PathGradient`, linear or radial, that lies where one says and not along the path's box, and
+  cuts it by other paths (`PathClip`: inside any of some shapes, or outside of all of them;
+  several clips cut together). `Scene.path` and `SceneVisitor.path` are the same for hosts; a
+  renderer that does not override the latter fills the path with the plain colour, uncut.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
