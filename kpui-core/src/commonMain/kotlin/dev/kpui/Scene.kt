@@ -947,8 +947,10 @@ interface SceneVisitor {
      * glyphs in [color], moved by ([offsetX], [offsetY]) and blurred with a radius of [blur].
      *
      * Without a blur of its own a renderer can keep this default. It lays copies of the glyphs
-     * around the offset, each faint, so that together they fade towards the edge. Renderers
-     * that blur (Skia, Android's canvas) draw a real blur instead.
+     * around the offset, each faint, so that together they fade towards the edge. That holds
+     * while the blur is no wider than the glyphs' strokes are thick; beyond, the copies show
+     * one by one. Renderers that blur (Skia, Android's canvas) draw a real blur instead, and
+     * kpui-gpu's batcher draws glyphs it blurred into its atlas.
      */
     fun glyphShadow(run: GlyphRun, x: Float, y: Float, color: Color, offsetX: Float, offsetY: Float, blur: Float) {
         drawSoftGlyphShadow(this, run, x, y, color, offsetX, offsetY, blur)

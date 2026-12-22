@@ -12,6 +12,7 @@ import dev.kpui.Path
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextAlign
+import dev.kpui.TextShadow
 import dev.kpui.TextStyle
 import dev.kpui.ThemeManager
 import dev.kpui.ThemeMode
@@ -109,13 +110,13 @@ class PipelinesTest {
         javax.imageio.ImageIO.write(image, "png", File(dir, "$name.png"))
     }
 
-    private fun check(name: String, width: Int, height: Int, mean: Double = MEAN, build: Scene.() -> Unit): GpuFrame {
+    private fun check(name: String, width: Int, height: Int, mean: Double = MEAN, worst: Int = WORST, build: Scene.() -> Unit): GpuFrame {
         val frame = GpuFrame()
         for (scale in listOf(1f, 1.5f, 2f)) {
             val scene = Scene().apply(build)
             val w = ceil(width * scale).toInt()
             val h = ceil(height * scale).toInt()
-            assertSame(scene, w, h, scale, "$name at $scale", frame, mean = mean)
+            assertSame(scene, w, h, scale, "$name at $scale", frame, worst = worst, mean = mean)
         }
         return frame
     }
@@ -191,6 +192,29 @@ class PipelinesTest {
         text(accent, 20f, 122f)
         val centred = text.layout("centred", TextStyle(fontSize = 14f, color = white, align = TextAlign.Center), 120f)
         text(centred, 180f, 122f)
+    } }
+
+    // A text's soft shadow is each glyph blurred by itself and laid over its neighbours', where
+    // Skia blurs the line as one shape: where the hazes of several glyphs meet, theirs add up
+    // and these cover each other, a few steps lighter over a wide area. So the mean is allowed
+    // more here, and the worst pixel much less: faint copies of the sharp glyphs, which is
+    // what this replaced, differed by 169 in the worst pixel, with a mean of 4.9.
+    @Test
+    fun softTextShadows() { check("text-shadows", 320, 200, mean = 1.0, worst = 32) {
+        quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0x2F6FB8))
+        // Small text over a wide blur, as a date on a picture has it: the blur is several
+        // times as wide as the strokes are thick.
+        val haze = TextShadow(rgba(0, 0, 0, 0.6f), 0f, 2f, 12f)
+        val date = text.layout("Tuesday, 22 December", TextStyle(fontSize = 17f, color = rgb(0xFFFFFF), shadow = haze))
+        text(date, 16f, 16f)
+        val near = TextShadow(rgba(0, 0, 0, 0.5f), 0f, 1f, 3f)
+        text(text.layout("A close shadow under a caption", TextStyle(fontSize = 13f, color = rgb(0xFFFFFF), shadow = near)), 16.5f, 60f)
+        val hard = TextShadow(rgb(0x102040), 1f, 1f, 0f)
+        text(text.layout("And one without a blur", TextStyle(fontSize = 13f, color = rgb(0xFFFFFF), shadow = hard)), 16f, 90f)
+        val large = TextShadow(rgba(0, 0, 0, 0.45f), 0f, 4f, 16f)
+        text(text.layout("21:47", TextStyle(fontSize = 56f, fontWeight = FontWeight.SemiBold, color = rgb(0xFFFFFF), shadow = large)), 16f, 116f)
+        val glow = TextShadow(rgb(0xFFE080), 0f, 0f, 6f)
+        text(text.layout("glow", TextStyle(fontSize = 20f, color = rgb(0x203040), shadow = glow)), 230f, 60f)
     } }
 
     @Test

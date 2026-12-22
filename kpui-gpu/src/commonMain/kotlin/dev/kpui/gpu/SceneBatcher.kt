@@ -368,6 +368,37 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             }
         }
 
+        // A text's soft shadow is its glyphs blurred, one tile each, as Skia and Android blur
+        // them. The visitor's own way, faint copies of the sharp glyphs around the shadow's
+        // place, shows as so many texts once the blur is wider than the strokes are thick,
+        // which under small text is at once; it is kept for what would not fit the atlas.
+        override fun glyphShadow(run: GlyphRun, x: Float, y: Float, color: Color, offsetX: Float, offsetY: Float, blur: Float) {
+            if (color.isTransparent) return
+            val s = scale
+            val spread = blur * s
+            if (spread <= 0.5f) {
+                glyphs(run, x + offsetX, y + offsetY, color)
+                return
+            }
+            val size = run.size * s
+            if (!atlas.blursShadow(size, spread)) {
+                super.glyphShadow(run, x, y, color, offsetX, offsetY, blur)
+                return
+            }
+            val left = x + offsetX
+            val baseline = y + offsetY
+            // As for the glyphs themselves, with the blur's reach on every side.
+            val room = run.size + 1.5f * blur
+            if (!visible((left - room) * s, (baseline - room - run.size) * s, (left + run.advance + room) * s, (baseline + room) * s)) return
+            val ids = run.glyphs
+            val positions = run.positions
+            for (i in ids.indices) {
+                val tile = atlas.shadowTile(run.font, ids[i], size, spread)
+                if (tile < 0) continue
+                glyph(tile, floor((left + positions[2 * i]) * s + 0.5f).toInt(), floor((baseline + positions[2 * i + 1]) * s + 0.5f).toInt(), color)
+            }
+        }
+
         /** An instance showing [tile] of the atlas with its origin at pixel ([pixelX], [pixelY]). */
         private fun glyph(tile: Int, pixelX: Int, pixelY: Int, color: Color) {
             val left = (pixelX + atlas.tileLeft(tile)).toFloat()

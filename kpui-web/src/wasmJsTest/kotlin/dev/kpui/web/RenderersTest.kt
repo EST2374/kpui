@@ -8,6 +8,7 @@ import dev.kpui.Image
 import dev.kpui.Path
 import dev.kpui.Rect
 import dev.kpui.Scene
+import dev.kpui.TextShadow
 import dev.kpui.TextStyle
 import dev.kpui.gpu.CpuRenderer
 import dev.kpui.gpu.GlyphAtlas
@@ -159,6 +160,33 @@ class RenderersTest {
                 quad(Rect(70.4f, 4f, 0.6f, 30f), Corners.Zero, rgb(0x1B1D21))
             }
             check(with, "lines", lines, 80, 40, 1f)
+        } finally {
+            with.close()
+        }
+    }
+
+    /**
+     * A text's soft shadow comes from the atlas as blurred glyphs, tiles far larger than a glyph's
+     * that are uploaded like any other: small text over a wide blur, at one pixel per point and
+     * at a phone's 2.6.
+     */
+    @Test
+    fun softTextShadows() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            val text = with.text
+            val scene = Scene().apply {
+                quad(Rect(0f, 0f, 240f, 120f), Corners.Zero, rgb(0x2F6FB8))
+                val haze = TextShadow(rgba(0, 0, 0, 0.6f), 0f, 2f, 12f)
+                text(text.layout("Tuesday, 22 December", TextStyle(fontSize = 17f, color = rgb(0xFFFFFF), shadow = haze)), 16f, 14f)
+                val near = TextShadow(rgba(0, 0, 0, 0.5f), 0f, 1f, 3f)
+                text(text.layout("A close shadow 😀", TextStyle(fontSize = 13f, color = rgb(0xFFFFFF), shadow = near)), 16.5f, 52f)
+                val glow = TextShadow(rgb(0xFFE080), 0f, 0f, 6f)
+                text(text.layout("glow", TextStyle(fontSize = 22f, color = rgb(0x203040), shadow = glow)), 16f, 80f)
+            }
+            for (scale in listOf(1f, 2.6f)) {
+                check(with, "text-shadows-$scale", scene, (240 * scale).toInt(), (120 * scale).toInt(), scale)
+            }
         } finally {
             with.close()
         }
