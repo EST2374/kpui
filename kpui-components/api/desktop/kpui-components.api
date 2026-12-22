@@ -574,6 +574,13 @@ public final class dev/kpui/ToggleCommandPalette : dev/kpui/Action {
 	public fun getName ()Ljava/lang/String;
 }
 
+public final class dev/kpui/TopBarKt {
+	public static final fun topBar (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static final fun topBar (Ljava/lang/String;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun topBar$default (Ldev/kpui/ParentElement;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+	public static synthetic fun topBar$default (Ljava/lang/String;Lkotlin/jvm/functions/Function0;Ljava/lang/String;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
+}
+
 public final class dev/kpui/TreeRow {
 	public fun <init> (Ljava/lang/Object;Ljava/lang/String;IZZ)V
 	public synthetic fun <init> (Ljava/lang/Object;Ljava/lang/String;IZZILkotlin/jvm/internal/DefaultConstructorMarker;)V

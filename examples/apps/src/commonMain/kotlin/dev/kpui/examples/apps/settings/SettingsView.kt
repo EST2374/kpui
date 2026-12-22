@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.files.formatSize
 
 /** The settings' accent: a slate blue. */
 private val settingsAccent = rgb(0x4A6FA5)
@@ -35,6 +36,8 @@ internal object SettingsIcons {
     const val Storage = "M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.5M7 15.5h.5"
     const val Globe = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"
     const val Info = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5V8"
+    /** A keyboard: its outline, two rows of keys and the space bar. */
+    const val Keyboard = "M3 6h18v12H3zM6.5 9.5h1M10 9.5h1M13.5 9.5h1M17 9.5h.5M8 12.5h1M11.5 12.5h1M15 12.5h1M8 15.5h8"
     const val Tiles = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
     const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2.2 2.2 0 0 0 4 0"
     const val Rows = "M4 6h.5M8 6h12M4 12h.5M8 12h12M4 18h.5M8 18h12"
@@ -70,6 +73,7 @@ private fun iconOf(setting: PhoneSetting): String = when (setting) {
     PhoneSetting.Battery -> SettingsIcons.Battery
     PhoneSetting.Storage -> SettingsIcons.Storage
     PhoneSetting.Language -> SettingsIcons.Globe
+    PhoneSetting.Keyboard -> SettingsIcons.Keyboard
     PhoneSetting.DateAndTime -> AppIcons.Clock
     PhoneSetting.About -> SettingsIcons.Info
     PhoneSetting.DefaultApps -> SettingsIcons.Tiles
@@ -161,18 +165,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     // A screen's header with a way back.
     private fun Div.header(title: String) {
-        val palette = theme.palette
-        div {
-            row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-            div {
-                id("settings-back"); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer()
-                label("Back")
-                active { bg(palette.surfacePressed) }
-                onClick { model.nav.pop() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
-            }
-            text(title) { flex1(); size(22.px); weight(FontWeight.Medium) }
-        }
+        topBar(title, onBack = { model.nav.pop() })
     }
 
     /** [setting]'s own page: its knobs, what they wait for, its facts, and the system's page. */
@@ -214,7 +207,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 heading(knob.title)
                 card { choiceRows(knob, state) }
             }
-            if (model.hasList(setting)) lists(setting)
+            // The storage's list (its biggest apps) follows its facts; the others lead.
+            if (model.hasList(setting) && setting != PhoneSetting.Storage) lists(setting)
             val facts = state.facts(setting)
             if (facts.isNotEmpty()) {
                 if (knobs.isNotEmpty()) heading("About it")
@@ -228,6 +222,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     }
                 }
             }
+            if (setting == PhoneSetting.Storage && model.hasList(setting)) biggestApps()
             div { h(16.px); flexNone() }
             card { outsideRow(setting) }
         }
@@ -496,6 +491,14 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 border(0.px, Color.Transparent)
             }) { model.appQuery = it }
         }
+        if (model.needsUsageAccess) {
+            usageNote("apps-usage", "With usage access, the apps can be ordered by their size and by how long they were used.")
+        } else if (model.usage.isNotEmpty()) {
+            div {
+                px(16.px); pb(12.px); flexNone()
+                segmentedButton(AppOrder.entries, model.appOrder, label = { it.title }, style = { id("apps-order") }) { model.appOrder = it }
+            }
+        }
         val shown = model.shownApps
         if (shown.isEmpty()) {
             if (model.apps.isNotEmpty()) note("apps-none", "No app is called like that.")
@@ -512,9 +515,77 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     div {
                         col(); flex1(); minW(0.px)
                         text(app.label) { size(15.px); ellipsis() }
-                        app.version?.let { text("Version $it") { size(12.px); color(palette.textMuted) } }
+                        val use = model.usage[app.id]
+                        val detail = when {
+                            use != null && model.appOrder == AppOrder.Size -> formatSize(use.totalBytes)
+                            use != null && model.appOrder == AppOrder.ScreenTime -> "${formatUse(use.todayMillis)} today"
+                            else -> app.version?.let { "Version $it" }
+                        }
+                        detail?.let { text(it) { size(12.px); color(palette.textMuted) } }
                     }
                     icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+                }
+            }
+        }
+    }
+
+    // A note that the sizes and the screen time wait for usage access, leading to its page.
+    private fun ParentElement.usageNote(key: String, words: String) =
+        note(key, words, "Allow usage access") { model.nav.push(SettingsScreen.Unlock(Grant.UsageAccess)) }
+
+    // What [app] takes and how long it was used, or the note that this waits for usage access.
+    private fun Div.appUsage(app: InstalledApp) {
+        val palette = theme.palette
+        if (model.needsUsageAccess) {
+            div { h(16.px); flexNone() }
+            usageNote("app-usage", "With usage access, this page shows what the app takes and how long it was used.")
+            return
+        }
+        val use = model.usage[app.id] ?: return
+        fun rows(key: String, title: String, values: List<Pair<String, String>>) {
+            heading(title)
+            card {
+                for ((name, value) in values) {
+                    div {
+                        id("$key-$name"); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
+                        text(name) { flex1(); size(15.px) }
+                        text(value) { size(14.px); color(palette.textMuted) }
+                    }
+                }
+            }
+        }
+        rows(
+            "size", "Storage",
+            listOf(
+                "App" to formatSize(use.appBytes),
+                "Data" to formatSize(use.dataBytes),
+                "Cache" to formatSize(use.cacheBytes),
+                "In all" to formatSize(use.totalBytes),
+            ),
+        )
+        rows("use", "Screen time", listOf("Today" to formatUse(use.todayMillis), "Last 7 days" to formatUse(use.weekMillis)))
+    }
+
+    /** The storage page's apps that take the most, each leading to its page. */
+    private fun Div.biggestApps() {
+        val palette = theme.palette
+        if (model.needsUsageAccess) {
+            div { h(16.px); flexNone() }
+            usageNote("storage-usage", "With usage access, this page shows which apps take the most space.")
+            return
+        }
+        val biggest = model.biggestApps
+        if (biggest.isEmpty()) return
+        heading("Biggest apps")
+        card {
+            for ((app, use) in biggest) {
+                div {
+                    id("big-${app.id}"); row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.show(app) }
+                    appIcon(app, 36)
+                    text(app.label) { flex1(); minW(0.px); size(15.px); ellipsis() }
+                    text(formatSize(use.totalBytes)) { size(14.px); color(palette.textMuted) }
                 }
             }
         }
@@ -563,6 +634,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     }
                 }
             }
+            appUsage(app)
             div { h(16.px); flexNone() }
             card {
                 listRow("app-open", "Open", null, onTap = { model.launchApp(app) })
@@ -585,7 +657,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             id("unlock-${grant.name}"); col(); flex1(); minH(0.px); overflowYScroll(); gap(16.px); px(24.px); pt(8.px); pb(24.px)
             text(grant.why) { size(15.px); lineHeight(1.4f) }
             if (grant in model.grants) {
-                text("Granted. Everything it allows can be changed here now.") { size(15.px); color(green) }
+                text("Granted. What it allows works here now.") { size(15.px); color(green) }
                 button("Back") { id("unlock-back"); onClick { model.nav.pop() } }
                 return@div
             }

@@ -92,6 +92,9 @@ in parallel on branches of their own.
    And `searchField`, a rounded field with a glass and a button that clears it, Escape and
    Enter, which the launcher, files and maps apps each built on `textField`:
    `SearchFieldTest`, the components page "Text field".
+   And `topBar`, the bar at a screen's top with a back button, a title, a subtitle and the
+   screen's actions, which the messages app had copied five times (FEEDBACK.md of the apps,
+   162): `TopBarTest`, the components page "Navigation and drawer".
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
@@ -1164,7 +1167,7 @@ and cancel behave as specified.
 
 ### M8 · Accessibility
 
-- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux), part 2b (text fields) and part 2c (the JVM window) done
+- [ ] Done · Android part independent; native part depends on M6 ([#14](https://github.com/EST2374/kpui/issues/14)) · part 1 (common, Android), part 2a (native Linux), part 2b (text fields), part 2c (the JVM window) and part 2d (the browser) done
 
 **Goal.** Screen readers and keyboard users can use kpui apps.
 
@@ -1247,6 +1250,20 @@ which is its own limit. Left: NVDA and VoiceOver on the JVM window (unchecked, n
 here), TalkBack's movement by character and word, loose texts through the Text interface,
 macOS and Windows native, and Tab following the tree.
 
+**Part 2d done: the browser** (ARCHITECTURE.md, "Semantics"; steps in
+[ACCESSIBILITY.md](ACCESSIBILITY.md)). `BrowserWindow` lays its semantics over the canvas as
+ARIA elements (`BrowserSemantics`), placed where each node is drawn, so a page's screen reader
+reads and operates the gallery as it does a page of HTML. Decisions: the layer is built only
+after a screen reader presses a hidden button the page holds for it (or the page sets
+`BrowserWindow.screenReader`), since a page cannot tell whether one runs, as Flutter's web
+pages do; the elements take no pointer events; a press is a `click` on an element, focus a
+`focus`, and keys go to the window; the page's focus follows the window's, and a focused text
+field is the hidden textarea, named after it. Checked in Chromium's accessibility tree (roles,
+names, states, values, levels; Tab moves the page's focus with the window's; the mouse still
+reaches the canvas) and in `BrowserWindowTest.screenReadersFindTheWindowsElements`, not yet with
+a screen reader itself (NVDA, VoiceOver, TalkBack in Chrome). Left: a field's caret and
+selection for the screen reader beyond what the textarea mirrors, and live announcements.
+
 ### M9 · Kotlin/Native performance
 
 - [x] Done · Depends on: M0, M2, M6
@@ -1314,7 +1331,8 @@ M6 added for Kotlin/Native: fonts and shaping, a host, a renderer backend and im
   - **Host.** `BrowserWindow` behind `WindowHost` on a `<canvas>`: frames from
     `requestAnimationFrame`, size from a `ResizeObserver` and `devicePixelRatio`, pointer
     events (mouse, and touch through I4's common gestures as on Android), wheel, keys mapped to
-    kpui's key names, CSS cursors, `prefers-color-scheme` for the system theme. Text input and
+    kpui's key names, CSS cursors, `prefers-color-scheme` for the system theme, and for screen
+    readers the semantics as ARIA elements over the canvas (M8 part 2d). Text input and
     composition go through a hidden `<textarea>` placed at the caret, which also opens the soft
     keyboard on phones. `clipboardText` is synchronous and the browser's clipboard is not:
     copying writes through `navigator.clipboard`, pasting answers the `paste` event.
@@ -1959,6 +1977,35 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
 - [x] K15 A view in an input method's window
+- [x] K18 Focus and text fields from code (for the editor's panels and dialogs)
+
+**K18 · Focus and text fields from code** (for the editor; `examples/editor/FEEDBACK.md` 14,
+27 and 56 to 58).
+- The editor's panels and dialogs want what IntelliJ's do: the focus goes into the code when
+  a row of a tool window is opened, a field that is asked for again has the focus again, a
+  field opens with its text selected, and a field keeps its own keys when the view adds one.
+  None of them could be said from a view: `Window.focus` takes an `ElementId`, which a view
+  does not know.
+- **Focus handles, done** (2026-12-22). `FocusHandle`, kept in a view and given to an element
+  with `trackFocus(handle)`, as a `ScrollHandle` is: `focus()`, `blur()`, `isFocused`,
+  `containsFocus`. A request for an element that is not shown waits for the frame that paints
+  it and is dropped when focus went elsewhere before; focus follows a handle's element to
+  another id, as GPUI's focus belongs to the handle. On the way: a popover that opens on an
+  `autoFocus()` element lost the place focus returns to. `FocusHandleTest`, `SelectTest`, the
+  guide's "Focus and keys". The editor: `CodeView.focus`, Enter on a row of Find in Files,
+  Usages or Problems, the focus going with the file in front, and Find in Files' field.
+- **A field that opens selected, done** (2026-12-22). `TextInput.selectAllOnFocus()` selects
+  the text whenever the field takes focus by a key or from code (Tab, a popover that opens,
+  `autoFocus()`, a `FocusHandle`), also text a handler put into it in the same breath; a
+  press that brings the focus places the caret, a long press keeps its word.
+  `SelectAllOnFocusTest`, the guide's "Text entry". The editor's rename field and Go to Line
+  open with the old name and the caret's place selected.
+- **A field keeps its own keys, done** (2026-12-22). `onKeyDown` and `onFocusChange` on a
+  `TextInput` are kept beside the field's own handlers, where they replaced them before: the
+  caller gets a key first, what it passes on is the field's, and what the field does not use
+  goes on to the elements around. `TextInputHandlersTest`, the guide's "Text entry". The
+  editor's Find in Files has its Down into the matches again. Not done: the pointer handlers
+  of a field, which a view's `onMouseDown` still replaces.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from
@@ -2973,6 +3020,17 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
     at the caret in bold, with the first line of its documentation. It follows the caret
     along the call and closes outside it or with Escape. Picture `ide-parameter-info`.
+  - [x] Open Folder and Open File on the desktop: the window could only show the folder it
+    was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
+    palette) puts another project into the window, after asking about unsaved files (save,
+    discard, stay); Ctrl+O opens a file from anywhere in a tab, as IntelliJ does. Both ask in
+    a prompt of the editor's own (`PathPicker`, after Zed's path prompt): a path that is typed
+    or pasted, with `~`, the folder's entries narrowed by it, Tab to go in, Backspace or
+    Alt+Up to go up, places and the recent projects beside it; the same in the JVM's window and
+    in the native program. Without a path the editor starts on a screen with the recent
+    projects (`Workbench`, `RecentProjects` in `~/.config/kpui-editor/`), a project comes back
+    with its tabs, and several paths open a folder and files (`StartPlan`). Pictures
+    `start-*`, `open-folder-*`, `open-file-light`, `unsaved-dark`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

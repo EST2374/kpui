@@ -191,6 +191,9 @@ enum class PlaceKind {
 
     /** A point another app sent, or one the user pressed on. */
     Pin,
+
+    /** Wherever the phone is: the start of a route, the point resolved when the route is asked for. */
+    Here,
 }
 
 /**
