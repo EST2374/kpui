@@ -207,6 +207,9 @@ class KeyboardModel(
         var job: Job? = null
         var slid = 0
         var typed = ""
+
+        // What the key does as it lifts was done already, because another finger came down.
+        var settled = false
     }
 
     private val presses = HashMap<Int, Press>()
@@ -264,6 +267,10 @@ class KeyboardModel(
     fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f) {
         val target = target ?: return
         presses.remove(pointer)?.job?.cancel()
+        // Two thumbs overlap when typing fast: the space bar's is often still down as the next
+        // letter's lands. What a held key does as it lifts is done now, so that the text keeps
+        // the order the fingers came down in ("a b", not "ab ").
+        for ((other, held) in presses) settle(other, held)
         val press = Press(key, x, y)
         presses[pointer] = press
         held = held + (pointer to key)
@@ -361,6 +368,8 @@ class KeyboardModel(
             return
         }
         if (press.key.kind == KeyKind.Space) {
+            // Its space is written: what the thumb does on the bar now moves no caret.
+            if (press.settled) return
             // A slide starts well along the bar, not with a thumb that rolls as it taps, nor
             // with one on its way up to the keys.
             if (press.typed != "slid" && (abs(dx) < SLIDE_START || abs(dx) < 2f * abs(y - press.downY))) return
@@ -390,7 +399,7 @@ class KeyboardModel(
         val press = presses.remove(pointer) ?: return
         press.job?.cancel()
         held = held - pointer
-        val target = target ?: return
+        if (target == null) return
         val shown = alternates
         if (shown != null && shown.pointer == pointer) {
             alternates = null
@@ -404,27 +413,10 @@ class KeyboardModel(
             }
             return
         }
+        if (press.settled) return
         when (press.key.kind) {
-            KeyKind.Space -> if (press.typed.isEmpty()) {
-                val corrected = suggestions.firstOrNull { it.corrects }?.word
-                val typed = composing
-                if (corrected != null && typed.isNotEmpty()) {
-                    composing = corrected
-                    target.compose(corrected)
-                    endWord()
-                    lastCorrection = typed to corrected
-                } else {
-                    endWord()
-                }
-                target.commit(" ")
-                suggest()
-                updateAutoShift()
-            }
-            KeyKind.Action -> {
-                endWord()
-                target.perform(field.action)
-                updateAutoShift()
-            }
+            KeyKind.Space -> if (press.typed.isEmpty()) space()
+            KeyKind.Action -> act()
             KeyKind.Language -> if (press.typed != "settings") {
                 val all = KeyboardLanguage.entries
                 languageName = all[(all.indexOf(language) + 1) % all.size].name
@@ -432,6 +424,48 @@ class KeyboardModel(
             }
             else -> Unit
         }
+    }
+
+    /**
+     * Does now what [press] would do as its finger [pointer] lifts: the space of a space bar
+     * that was not slid along or held for the languages, the action of the action key.
+     */
+    private fun settle(pointer: Int, press: Press) {
+        if (press.settled || press.typed.isNotEmpty() || alternates?.pointer == pointer) return
+        when (press.key.kind) {
+            KeyKind.Space -> space()
+            KeyKind.Action -> act()
+            else -> return
+        }
+        press.job?.cancel()
+        press.job = null
+        press.settled = true
+    }
+
+    /** The space bar's space: it ends the word, corrected where a correction is offered. */
+    private fun space() {
+        val target = target ?: return
+        val corrected = suggestions.firstOrNull { it.corrects }?.word
+        val typed = composing
+        if (corrected != null && typed.isNotEmpty()) {
+            composing = corrected
+            target.compose(corrected)
+            endWord()
+            lastCorrection = typed to corrected
+        } else {
+            endWord()
+        }
+        target.commit(" ")
+        suggest()
+        updateAutoShift()
+    }
+
+    /** The action key: Enter, or what the field asks for. */
+    private fun act() {
+        val target = target ?: return
+        endWord()
+        target.perform(field.action)
+        updateAutoShift()
     }
 
     /** The system took finger [pointer]'s touch: what it typed stays, nothing more happens. */

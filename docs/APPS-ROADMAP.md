@@ -1998,6 +1998,20 @@ among what replaces Samsung's apps; this builds it.
   has to be turned on again in Android's settings once. Checked on the emulator: install, turn
   on, `hsus` becoming `Haus`, the globe held opening the settings, and kpui Settings' row
   opening them across the packages.
+- **Typing fast** (2026-12-22, sprint 4; letters went missing on the S24 at speed). Three
+  things that lose or misplace letters at speed, found in the model and the keys on the desktop;
+  whether they are all of it, the phone has to show. The gaps between the caps were 22% of
+  the keys' area, and a thumb that landed in one typed nothing: a key is now a cell that reaches
+  to its neighbours' cells, with the cap drawn inside it where it stood. A space bar writes its
+  space as the thumb lifts (it may be slid along or held), so with two thumbs overlapping the
+  next letter came first ("ab " for "a b"): another finger coming down now makes a held space
+  bar or action key do at once what it does on lifting. And a field's report of its caret after
+  the space arrived when the next word's first letter was already composed, looked like a caret
+  moved away, and ended the word after one letter, so that the rest was corrected as a word of
+  its own: `OwnEdits` keeps where each of the keyboard's edits leaves the caret and knows their
+  reports, however late (apps that answer with their next frame, as kpui's do, were hit most).
+  `KeyboardTest` and `OwnEditsTest` (11 new tests; a field that reports late). Not yet checked
+  on a phone or an emulator, and the time from a key to the field was not measured again.
 
 ### W11 · Log viewer and database client
 

@@ -175,6 +175,61 @@ class KeyboardTest {
     }
 
     @Test
+    fun aHeldSpaceBarWritesItsSpaceBeforeTheNextThumbsLetter() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        tap("key-a")
+        // Typing fast with two thumbs: the next letter lands before the space bar's thumb lifts.
+        model.down(0, key("key-space"), 200f, 0)
+        assertEquals("a", field.value, "a space bar alone waits: it may be slid along or held")
+        model.down(1, key("key-b"), 0f, 30)
+        assertEquals("a b", field.value, "in the order the thumbs came down")
+        assertEquals("b", model.composing)
+        model.move(0, 120f, 0f)
+        assertEquals(3, field.caret, "its space is written: the bar moves no caret now")
+        model.up(0)
+        model.up(1)
+        clock.advance(1000)
+        assertEquals("a b", field.value, "and no second space as it lifts")
+        assertNull(model.alternates, "nor the languages for a bar still held")
+
+        // The same with the action key: the line ends before the letter, once.
+        model.down(0, key("key-action"), 0f, 2000)
+        model.down(1, key("key-c"), 0f, 2030)
+        model.up(0)
+        model.up(1)
+        assertEquals("a b\nc", field.value)
+        assertEquals(listOf(ActionKey.Enter), field.actions)
+    }
+
+    @Test
+    fun aHeldSpaceBarCorrectsItsWordBeforeTheNextLetter() {
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("hallo" to 200, "welt" to 150)))
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("hsllo")
+        model.down(0, key("key-space"), 200f, 0)
+        model.down(1, key("key-w"), 0f, 30)
+        model.up(0)
+        model.up(1)
+        assertEquals("hallo w", field.value, "corrected as a space does, then the letter")
+    }
+
+    @Test
+    fun aSlidOrHeldSpaceBarIsLeftAloneByAnotherThumb() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("abc")
+        model.down(0, key("key-space"), 200f, 0)
+        model.move(0, 160f, 0f)
+        assertEquals(2, field.caret, "slid one step to the left")
+        model.down(1, key("key-x"), 0f, 30)
+        model.up(1)
+        model.up(0)
+        assertEquals("abxc", field.value, "a letter at the caret, and no space from the bar that slid")
+    }
+
+    @Test
     fun aLongPressOffersTheAlternatesAndTheChosenOneReplacesTheLetter() {
         val field = FakeField()
         model.start(KeyboardField(capitals = Capitals.None), field)
@@ -380,6 +435,67 @@ class KeyboardTest {
         host.window.touchUp(1, i.x + i.width / 2, i.y + i.height / 2, 60)
         host.renderFrame()
         assertTrue(model.held.isEmpty())
+    }
+
+    @Test
+    fun noTouchFallsBetweenTheKeys() {
+        val field = FakeField()
+        // A password's keys: no strip above them, and nothing composed or corrected.
+        model.start(KeyboardField(kind = FieldKind.Password, capitals = Capitals.None), field)
+        val host = HeadlessWindow(360, 400, clock = clock) { KeyboardView(model) }
+        host.renderFrame()
+        val q = host.boundsOf("key-q")
+        val w = host.boundsOf("key-w")
+        val a = host.boundsOf("key-a")
+        assertEquals(q.x + q.width, w.x, 0.01f, "a key's cell reaches to the next one's")
+        assertEquals(q.y + q.height, a.y, 0.01f, "and to the row below")
+
+        // Between the caps of q and w, nearer to w; and between two rows, nearer to the lower.
+        host.window.touchDown(0, w.x + 1f, w.y + w.height / 2, 0)
+        host.window.touchUp(0, w.x + 1f, w.y + w.height / 2, 10)
+        host.window.touchDown(0, a.x + a.width / 2, a.y + 1f, 20)
+        host.window.touchUp(0, a.x + a.width / 2, a.y + 1f, 30)
+        assertEquals("wa", field.value)
+
+        // Every place from the first row to the last types a key.
+        val space = host.boundsOf("key-space")
+        var dead = 0
+        var y = q.y
+        while (y < space.y + space.height) {
+            var x = 1f
+            while (x < 359f) {
+                host.window.touchDown(1, x, y, 0)
+                if (model.held.isEmpty()) dead++
+                host.window.touchUp(1, x, y, 10)
+                // A layer key was among them: back to the letters, whose keys are being counted.
+                if (model.layer != Layer.Letters) {
+                    model.start(KeyboardField(kind = FieldKind.Password, capitals = Capitals.None), field)
+                    host.renderFrame()
+                }
+                x += 3f
+            }
+            y += 3f
+        }
+        assertEquals(0, dead, "touches that typed nothing")
+    }
+
+    @Test
+    fun aPreviewStandsOverItsCap() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        val host = HeadlessWindow(360, 400, clock = clock) { KeyboardView(model) }
+        host.renderFrame()
+        val h = host.boundsOf("key-h")
+        // In the cell's corner, between the caps: still this key, and its preview in the middle.
+        host.window.touchDown(0, h.x + 1f, h.y + 1f, 0)
+        host.renderFrame()
+        val letters = host.find { it.text == "h" }.map { it.bounds }
+        assertEquals(2, letters.size, "on the key and in its preview")
+        val preview = letters.minBy { it.y }
+        assertTrue(preview.y + preview.height < h.y + 3f, "above the cap")
+        assertEquals(h.x + h.width / 2, preview.x + preview.width / 2, 0.6f, "over its middle")
+        host.screenshot(java.io.File("build/keyboard/keys-preview.png").also { it.parentFile.mkdirs() })
+        host.window.touchUp(0, h.x + 1f, h.y + 1f, 30)
     }
 
     @Test

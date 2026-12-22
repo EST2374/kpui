@@ -1,0 +1,220 @@
+package dev.kpui.examples.keyboard
+
+import dev.kpui.*
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * A field in another app, as the keyboard's service sees one: every edit is made at once, and
+ * the field's report of where its caret is then waits until the test [deliver]s it, as an
+ * app's answer waits for its thread or its next frame.
+ */
+private class LateField(
+    private val model: KeyboardModel,
+    private val edits: OwnEdits,
+    private val inner: FakeField = FakeField(),
+) : TextTarget by inner {
+    var now = 0L
+    private val reports = ArrayList<IntArray>()
+
+    /** How often a report was taken for a caret that had moved. */
+    var moves = 0
+
+    val value: String get() = inner.value
+
+    private fun report() {
+        reports += intArrayOf(inner.caret, inner.caret, inner.composingStart, inner.composingEnd)
+    }
+
+    override fun compose(text: String) {
+        inner.compose(text)
+        edits.composed(text.length, now)
+        report()
+    }
+
+    override fun finishComposing() {
+        inner.finishComposing()
+        edits.finished(now)
+        report()
+    }
+
+    override fun commit(text: String) {
+        inner.commit(text)
+        edits.committed(text.length, now)
+        report()
+    }
+
+    override fun deleteBefore(count: Int) {
+        inner.deleteBefore(count)
+        edits.deleted(count, now)
+        report()
+    }
+
+    override fun moveCaret(steps: Int) {
+        inner.moveCaret(steps)
+        edits.lost()
+        report()
+    }
+
+    /** The user taps into the field at [caret]. */
+    fun tapAt(caret: Int) {
+        inner.caret = caret
+        report()
+    }
+
+    /** An edit whose report the app never sends. */
+    fun dropReports() = reports.clear()
+
+    /** The reports made so far reach the keyboard, in their order. */
+    fun deliver() {
+        // Taking one may make the keyboard edit, which reports again: those wait for the next call.
+        val arrived = ArrayList(reports)
+        reports.clear()
+        for (r in arrived) if (model.fieldReported(edits, r[0], r[1], r[2], r[3], now)) moves++
+    }
+}
+
+/** The keyboard's own edits told from a moved caret, as its service does on Android. */
+class OwnEditsTest {
+    private val clock = VirtualClock()
+    private val saved = Kpui.uiDispatcher
+
+    init {
+        Kpui.uiDispatcher = clock
+    }
+
+    @AfterTest
+    fun restore() {
+        Kpui.uiDispatcher = saved
+    }
+
+    private val model = KeyboardModel()
+    private val edits = OwnEdits()
+
+    private fun type(text: String) {
+        for (c in text) {
+            val key = model.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-${c.lowercaseChar()}" }
+            model.down(0, key, 0f, 0)
+            model.up(0)
+        }
+    }
+
+    private fun started(at: Int = 0): LateField {
+        val field = LateField(model, edits)
+        edits.start(at)
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        return field
+    }
+
+    @Test
+    fun aSpacesLateReportDoesNotEndTheNextWordAfterOneLetter() {
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("hallo" to 200, "welt" to 150)))
+        val field = started()
+        // Faster than the app answers: nothing of "hallo w" is reported before the w is typed.
+        type("hallo w")
+        assertEquals("w", model.composing)
+        field.deliver()
+        assertEquals(0, field.moves, "all of them the keyboard's own")
+        assertEquals("w", model.composing, "the word goes on")
+        type("rlt")
+        assertEquals("wrlt", model.composing, "as one word")
+        field.deliver()
+        type(" ")
+        assertEquals("hallo welt ", field.value, "which the space corrects whole")
+        field.deliver()
+        assertEquals(0, field.moves)
+    }
+
+    @Test
+    fun aTapIntoTheFieldIsAMovedCaret() {
+        val field = started()
+        type("hallo welt")
+        field.deliver()
+        assertEquals("welt", model.composing)
+        field.tapAt(2)
+        field.deliver()
+        assertEquals(1, field.moves)
+        assertEquals("", model.composing, "the word is kept where it is")
+        // What the keyboard did about it (it ended the word) is its own again.
+        field.deliver()
+        assertEquals(1, field.moves)
+        type("x")
+        assertEquals("haxllo welt", field.value)
+        field.deliver()
+        assertEquals(1, field.moves)
+    }
+
+    @Test
+    fun aFieldThatDoesNotSayWhereItsCaretIsIsFollowedFromItsFirstReport() {
+        val field = started(at = -1)
+        assertEquals(-1, edits.expectedCaret)
+        type("ab")
+        assertEquals(-1, edits.expectedCaret, "nothing to go by yet")
+        field.deliver()
+        assertEquals(0, field.moves, "the caret at the end of the word being typed is the keyboard's")
+        assertEquals("ab", model.composing)
+        assertEquals(2, edits.expectedCaret, "and tells the place")
+        type(" cd e")
+        field.deliver()
+        assertEquals(0, field.moves, "from there on every report is known")
+        assertEquals("e", model.composing)
+        assertEquals("ab cd e", field.value)
+    }
+
+    @Test
+    fun deletingAndASlideAlongTheSpaceBar() {
+        val field = started()
+        type("ab ")
+        val backspace = model.rows.flatten().first { it.kind == KeyKind.Backspace }
+        model.down(0, backspace, 0f, 0); model.up(0)
+        model.down(0, backspace, 0f, 0); model.up(0)
+        type("c")
+        field.deliver()
+        assertEquals(0, field.moves, "a deletion's report is the keyboard's own")
+        assertEquals("ac", field.value)
+        // Sliding moves the caret with keys the field counts itself: the place is the app's to say.
+        val space = model.rows.flatten().first { it.kind == KeyKind.Space }
+        model.down(0, space, 200f, 0)
+        model.move(0, 160f, 0f)
+        model.up(0)
+        field.deliver()
+        assertTrue(field.moves > 0)
+        field.deliver()
+        val before = field.moves
+        type("x")
+        field.deliver()
+        assertEquals(before, field.moves, "and known again from its report")
+        assertEquals("axc", field.value)
+    }
+
+    @Test
+    fun anEditNeverReportedDoesNotHideALaterTap() {
+        val field = started()
+        type("abc")
+        field.dropReports()
+        field.now = 5_000
+        // Where the caret was after the b, which the app never reported.
+        field.tapAt(2)
+        field.deliver()
+        assertEquals(1, field.moves, "the place of an edit long ago is a tap's now")
+        assertEquals("", model.composing)
+    }
+
+    @Test
+    fun reportsAreMatchedInTheirOrder() {
+        val own = OwnEdits()
+        own.start(10)
+        own.composed(1, 0)
+        own.composed(2, 0)
+        own.committed(3, 0)
+        assertEquals(13, own.expectedCaret)
+        assertTrue(own.reported(12, 12, 1), "a field may skip a report")
+        assertFalse(own.reported(11, 11, 1), "what led there is done with: 11 now is a move")
+        assertEquals(11, own.expectedCaret)
+        assertFalse(own.reported(4, 9, 1), "a selection is never the keyboard's")
+        assertEquals(-1, own.expectedCaret)
+    }
+}
