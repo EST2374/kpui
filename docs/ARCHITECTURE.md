@@ -944,6 +944,15 @@ and the caret's place in the text then, not from the handle's moving box, and ho
 it never scrolls what is below. The handles and the toolbar `keepFocus()`, so the field keeps the
 keyboard.
 
+A `TextInput` edits through the same handlers a view can set on any `Div` (`onKeyDown`,
+`onFocusChange`, the mouse handlers), and on a `Div` a second call replaces the first. So that a
+view's `onKeyDown` on a field does not take the field's keyboard away, `TextInput` overrides
+`onKeyDown` and `onFocusChange`: the caller's handler is kept beside the field's own. A key
+goes to the caller first and is its own unless it calls `propagate()`; what it passes on is
+handled by the field, and what the field does not use either goes on to the elements around.
+The caller's focus handler runs after the field's. The pointer handlers are not doubled: a
+view that sets `onMouseDown` on a field still replaces the field's.
+
 A field can open with its text selected, so that typing replaces it (`selectAllOnFocus()`,
 for a rename field or "go to line"). The field selects when the window tells it that it took
 focus, unless a press is down on it (`Window.isActive`): the window moves focus before it hands

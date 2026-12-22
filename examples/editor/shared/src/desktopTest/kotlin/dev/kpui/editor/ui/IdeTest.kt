@@ -275,6 +275,9 @@ class IdeTest {
         assertEquals(listOf("src/main/App.kt", "src/main/Util.kt"), ide.findResult!!.files.map { it.file.relative })
         assertTrue(window.shows("2 matches in 2 files"))
         assertTrue(window.shows("twice(x: Int) = 2 * x"), "the line of a match")
+        // Down goes from the field into the matches; the field had kept Backspace above.
+        window.key(Keys.Down)
+        assertEquals("findResults", window.window.focused?.key)
         // A match opens its file with the match selected.
         window.clickText("fun twice(x: Int) = 2 * x")
         window.key(Keys.Enter)

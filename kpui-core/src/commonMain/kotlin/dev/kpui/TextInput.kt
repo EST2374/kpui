@@ -172,6 +172,11 @@ class TextInput internal constructor(
     private var selectionColor: Color = rgba(59, 130, 246, 0.35f)
     private var caretColor: Color? = null
     private var submitHandler: (() -> Unit)? = null
+
+    // What the view asked to hear of, beside the field's own handling: see [onKeyDown] and
+    // [onFocusChange].
+    private var callerKeyDown: ((KeyEvent) -> Unit)? = null
+    private var callerFocusChange: ((Boolean) -> Unit)? = null
     private var enterHandler: ((EnterEvent) -> Unit)? = null
     private var handleStyle: (Div.() -> Unit)? = null
     private var toolbarStyle: (Div.(List<TextAction>) -> Unit)? = null
@@ -239,9 +244,18 @@ class TextInput internal constructor(
                 override fun imeDelete(before: Int, after: Int) = input.imeDelete(before, after)
             })
         }
-        onKeyDown { event ->
+        // The field's own handlers go to `Div` itself: its `onKeyDown` and `onFocusChange`
+        // are the caller's here, kept beside these and never in place of them.
+        super.onKeyDown { event ->
             // Typing is not touching: the handles and the toolbar go until the next touch.
             if (edit.touch) endTouch()
+            val caller = callerKeyDown
+            if (caller != null) {
+                caller(event)
+                // A key the caller took is not the field's; one it passed on is.
+                if (!event.propagating) return@onKeyDown
+                event.propagating = false
+            }
             handleKey(event)
         }
         onMouseDown { event ->
@@ -313,7 +327,7 @@ class TextInput internal constructor(
         }
         onLongPress { event -> touchSelectWord(event) }
         onDoubleTap { event -> touchSelectWord(event) }
-        onFocusChange { focused ->
+        super.onFocusChange { focused ->
             if (!focused && edit.touch) endTouch()
             // Text that only shows keeps no selection once something else has the focus.
             if (!focused && isReadOnly && hasSelection) edit.anchor = edit.cursor
@@ -325,8 +339,34 @@ class TextInput internal constructor(
                 edit.selectAll = true
             }
             restartBlink()
+            callerFocusChange?.invoke(focused)
         }
     }
+
+    /**
+     * Called for a key before the field uses it. As with any handler the key is the handler's
+     * unless it calls [InputEvent.propagate]; a key it passes on is the field's as if there were
+     * no handler (the caret, deleting, the clipboard, Enter), and what the field does not use
+     * either goes on to the elements around it. So a field above a list hands Down to the list
+     * and keeps the rest of its keyboard:
+     *
+     * ```
+     * textInput(query, { query = it }) {
+     *     onKeyDown { event -> if (event.key == Keys.Down) list.focus() else event.propagate() }
+     * }
+     * ```
+     *
+     * Typed characters do not come here but through the field's text input. A second call
+     * replaces the first handler, never the field's own.
+     */
+    override fun onKeyDown(handler: (KeyEvent) -> Unit): TextInput = apply { callerKeyDown = handler }
+
+    /**
+     * Called when the field takes or loses focus, after the field has done its own part (the
+     * caret's blink, [selectAllOnFocus], a finger's handles going). A second call replaces the
+     * first handler, never the field's own.
+     */
+    override fun onFocusChange(handler: (Boolean) -> Unit): TextInput = apply { callerFocusChange = handler }
 
     fun placeholder(text: String): TextInput = apply { placeholder = text }
 
@@ -490,7 +530,12 @@ class TextInput internal constructor(
      */
     fun selectAllOnFocus(): TextInput = apply { selectsAllOnFocus = true }
 
-    /** Called when Enter is pressed; in a text area, where Enter breaks the line, Ctrl+Enter (Cmd+Enter on a Mac). */
+    /**
+     * Called when Enter is pressed; in a text area, where Enter breaks the line, Ctrl+Enter
+     * (Cmd+Enter on a Mac). The handler is made in `render` and can run before the next frame,
+     * right after a key that changed the text: a value `render` copied into a local is then
+     * the one of the frame before. Read the state in the handler, not around it.
+     */
     fun onSubmit(handler: () -> Unit): TextInput = apply { submitHandler = handler }
 
     /**

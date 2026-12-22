@@ -2000,6 +2000,12 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   press that brings the focus places the caret, a long press keeps its word.
   `SelectAllOnFocusTest`, the guide's "Text entry". The editor's rename field and Go to Line
   open with the old name and the caret's place selected.
+- **A field keeps its own keys, done** (2026-12-22). `onKeyDown` and `onFocusChange` on a
+  `TextInput` are kept beside the field's own handlers, where they replaced them before: the
+  caller gets a key first, what it passes on is the field's, and what the field does not use
+  goes on to the elements around. `TextInputHandlersTest`, the guide's "Text entry". The
+  editor's Find in Files has its Down into the matches again. Not done: the pointer handlers
+  of a field, which a view's `onMouseDown` still replaces.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from
