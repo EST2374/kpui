@@ -1,5 +1,7 @@
-package dev.kpui.examples.android
+package dev.kpui.examples.keyboard.android
 
+import android.content.Context
+import android.content.Intent
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.text.InputType
@@ -10,25 +12,29 @@ import android.view.View as AndroidView
 import android.view.inputmethod.EditorInfo
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
-import dev.kpui.examples.apps.keyboard.ActionKey
-import dev.kpui.examples.apps.keyboard.Capitals
-import dev.kpui.examples.apps.keyboard.FieldKind
-import dev.kpui.examples.apps.keyboard.KeyboardField
-import dev.kpui.examples.apps.keyboard.KeyboardModel
-import dev.kpui.examples.apps.keyboard.KeyboardView
-import dev.kpui.examples.apps.keyboard.TextTarget
+import dev.kpui.examples.keyboard.ActionKey
+import dev.kpui.examples.keyboard.Capitals
+import dev.kpui.examples.keyboard.EditKey
+import dev.kpui.examples.keyboard.FieldKind
+import dev.kpui.examples.keyboard.KeyboardField
+import dev.kpui.examples.keyboard.KeyboardLanguage
+import dev.kpui.examples.keyboard.WordList
+import dev.kpui.examples.keyboard.KeyboardModel
+import dev.kpui.examples.keyboard.KeyboardView
+import dev.kpui.examples.keyboard.TextTarget
 
 /**
- * kpui's soft keyboard (APPS-ROADMAP.md, W10): the model and keys of `examples/apps/keyboard`
+ * kpui's soft keyboard (APPS-ROADMAP.md, W10): the model and keys of `examples/keyboard`
  * in an input method's window (K15). Turned on in the system's settings, never by itself.
  *
- * It runs in a process of its own (`:keyboard` in the manifest), as `KpuiView.isInputMethod`
- * asks; that process opens no connection and logs nothing typed. With
+ * Its app is its own package, so it runs in a process of its own, as `KpuiView.isInputMethod`
+ * asks, with no activity of another app beside it; the package has no network permission and
+ * logs nothing typed. With
  * `adb shell setprop log.tag.KpuiKeyboard DEBUG` it logs how long each key took from its press
  * to the field, without the key.
  */
 class KeyboardService : InputMethodService() {
-    private val model by lazy { KeyboardModel(Kpui.settings("keyboard")) }
+    private val model by lazy { keyboardModel(this) }
     private var view: KpuiView? = null
 
     override fun onCreateInputView(): AndroidView {
@@ -67,10 +73,7 @@ class KeyboardService : InputMethodService() {
         if (!own) model.selectionMoved()
     }
 
-    override fun onDestroy() {
-        model.release()
-        super.onDestroy()
-    }
+    // The model stays for the process (the settings share it), so it is not released here.
 
     /** The field as the keyboard sees it, from what the app says of it. */
     private fun fieldOf(info: EditorInfo): KeyboardField {
@@ -79,6 +82,10 @@ class KeyboardService : InputMethodService() {
         val kind = when (type and InputType.TYPE_MASK_CLASS) {
             InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_DATETIME -> FieldKind.Number
             InputType.TYPE_CLASS_PHONE -> FieldKind.Phone
+            // Code, as kpui's editor describes it (TextKind.Code): several lines of web text that
+            // asks for no corrections. Other apps' code fields look like any text.
+            InputType.TYPE_CLASS_TEXT if variation == InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT &&
+                type and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0 && type and InputType.TYPE_TEXT_FLAG_AUTO_CORRECT == 0 -> FieldKind.Code
             InputType.TYPE_CLASS_TEXT -> when (variation) {
                 InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> FieldKind.Email
                 InputType.TYPE_TEXT_VARIATION_URI -> FieldKind.Url
@@ -111,7 +118,9 @@ class KeyboardService : InputMethodService() {
             else -> Capitals.None
         }
         val learns = kind != FieldKind.Password && options and IME_FLAG_NO_PERSONALIZED_LEARNING == 0
-        return KeyboardField(kind, action, capitals, learns)
+        val suggests = type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0 &&
+            variation != InputType.TYPE_TEXT_VARIATION_FILTER && variation != InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+        return KeyboardField(kind, action, capitals, learns, suggests)
     }
 
     /** The focused field, through the connection the system gives the keyboard for it. */
@@ -156,6 +165,37 @@ class KeyboardService : InputMethodService() {
             }
         }
 
+        override fun press(key: EditKey, control: Boolean) {
+            val code = when (key) {
+                EditKey.Tab -> KeyEvent.KEYCODE_TAB
+                EditKey.Escape -> KeyEvent.KEYCODE_ESCAPE
+                EditKey.Left -> KeyEvent.KEYCODE_DPAD_LEFT
+                EditKey.Up -> KeyEvent.KEYCODE_DPAD_UP
+                EditKey.Down -> KeyEvent.KEYCODE_DPAD_DOWN
+                EditKey.Right -> KeyEvent.KEYCODE_DPAD_RIGHT
+            }
+            sendKey(code, if (control) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0)
+            measured()
+        }
+
+        override fun pressWithControl(letter: Char) {
+            if (letter !in 'a'..'z') return
+            sendKey(KeyEvent.KEYCODE_A + (letter - 'a'), KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
+        }
+
+        /** A key down and up with [meta] held, as a hardware keyboard sends it. */
+        private fun sendKey(code: Int, meta: Int) {
+            val connection = currentInputConnection ?: return
+            val now = SystemClock.uptimeMillis()
+            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
+            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+        }
+
+        override fun openSettings() {
+            requestHideSelf(0)
+            startActivity(Intent(this@KeyboardService, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+
         override fun keyFeedback() {
             touchedAt = SystemClock.uptimeMillis()
             view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -169,10 +209,28 @@ class KeyboardService : InputMethodService() {
         }
     }
 
-    private companion object {
-        const val TAG = "KpuiKeyboard"
+    companion object {
+        private const val TAG = "KpuiKeyboard"
+        private var shared: KeyboardModel? = null
+
+        /**
+         * The keyboard's model, one for its process: the keys and the settings
+         * ([KeyboardSettingsActivity], in the same process) see the same height and learned
+         * words, which a second model would overwrite.
+         */
+        fun keyboardModel(context: Context): KeyboardModel = shared ?: run {
+            val assets = context.applicationContext.assets
+            KeyboardModel(Kpui.settings("keyboard"), loadWords = { language ->
+                // Made by scripts/keyboard_words.py from AOSP LatinIME's lists (Apache 2.0).
+                val name = if (language == KeyboardLanguage.German) "de" else "en"
+                val started = SystemClock.uptimeMillis()
+                val list = assets.open("keyboard/$name.txt").use { WordList.parse(it.readBytes().decodeToString()) }
+                if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$name words loaded in ${SystemClock.uptimeMillis() - started} ms")
+                list
+            }).also { shared = it }
+        }
 
         // EditorInfo's constant from API 26 on; the flag is only read, so older systems never set it.
-        const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000
+        private const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000
     }
 }

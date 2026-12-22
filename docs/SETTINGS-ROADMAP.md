@@ -113,7 +113,7 @@ leaves kpui. Today 21 of 21.
 - [ ] SE0 Measure on the S24 · Depends on: — · AOSP checked on the emulator, the S24 still open
 - [x] SE1 Pages, controls and the access model · Depends on: U1, U4
 - [ ] SE2 Everything tier A allows · Depends on: SE1 · all but the storage breakdown and the ringtone list done
-- [ ] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` and DND done, usage access open
+- [ ] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS`, DND and usage access done; font size and schedules open
 - [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode moved to SE5
 - [ ] SE5 A shell: Shizuku (B2, a decision first) · Depends on: SE4
 - [ ] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow and "More in Android's settings" done
@@ -233,9 +233,22 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   not disturb access: off, priority only, alarms only, total silence, and silent for the
   ringer. Each grant is a page that says what it allows and opens the system's page for kpui
   (`ACTION_MANAGE_WRITE_SETTINGS` with the package, `ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS`).
-  Left: usage access, font size, and kpui's own schedules. While adaptive brightness is on,
+  Left then: usage access, font size, and kpui's own schedules. While adaptive brightness is on,
   the slider's setting is what the light sensor starts from on AOSP; One UI may treat it
   otherwise (SE0).
+
+- **Usage access built (2026-12-21).** `Grant.UsageAccess` leads to Android's page for it
+  (`ACTION_USAGE_ACCESS_SETTINGS`, for kpui where the phone opens it so); kpui reads it as the
+  `GET_USAGE_STATS` app op. With it, all apps can be ordered by name, size or today's screen
+  time, each app's page shows its app, data and cache (`StorageStatsManager`, the cache split
+  out of the data so the three add up) and its screen time today and in the last seven days
+  (`UsageStatsManager`, the visible time from Android 10), and the storage page lists the five
+  biggest apps after its facts. Without it the three places say what it would show and lead to
+  its page. Five new cases in `PhoneSettingsTest`, three new screenshots
+  (`settings-apps-size-dark`, `settings-storage`, `settings-storage-usage-access`; `settings-app`
+  shows the sizes now). On the emulator only the way to it was tried (the storage page's note
+  and the grant's page): another session was using the emulator. Left: per-app battery and
+  mobile data, font size, and kpui's own schedules.
 
 ### SE4 · The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`)
 
