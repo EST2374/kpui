@@ -15,6 +15,7 @@ import dev.kpui.Window
 import dev.kpui.WindowHost
 import dev.kpui.boundsOf
 import dev.kpui.click
+import dev.kpui.dropFiles
 import dev.kpui.clickText
 import dev.kpui.find
 import dev.kpui.hoverText
@@ -258,6 +259,9 @@ class HeadlessWindow(
 
     /** Moves the pointer onto the line of text that reads [text]. */
     fun hoverText(text: String) = input { current().hoverText(text) }
+
+    /** Lets go of dragged files over the element that was given `id(key)`; see [Window.dropFiles]. */
+    fun dropFiles(key: Any, vararg paths: String) = input { current().dropFiles(key, *paths) }
 
     /** Clicks at ([x], [y]), in logical pixels. */
     fun click(x: Float, y: Float) = input { current().click(x, y) }
