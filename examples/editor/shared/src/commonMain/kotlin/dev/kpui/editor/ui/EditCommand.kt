@@ -29,6 +29,12 @@ enum class EditCommand(
     /** Ctrl+Shift+/: a block comment around the selection, or none. */
     BlockComment,
 
+    /** Alt+Insert: what can be generated in the class at the caret, constructors and the like. */
+    Generate,
+
+    /** Ctrl+Alt+O: the imports sorted, duplicates and (in Kotlin) unused ones taken out. */
+    OptimizeImports,
+
     /** Ctrl+W: the next larger piece of code around the selection. */
     ExtendSelection(readsOnly = true),
 

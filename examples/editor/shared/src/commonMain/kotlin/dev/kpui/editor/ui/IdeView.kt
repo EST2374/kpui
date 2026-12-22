@@ -3,7 +3,13 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.EditorSettings
+import dev.kpui.editor.model.CSharpCode
+import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.FileIndex
+import dev.kpui.editor.model.ImportLanguage
+import dev.kpui.editor.model.ImportSymbol
+import dev.kpui.editor.model.ImportSymbols
+import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.FileMatch
 import dev.kpui.editor.model.FileSearch
 import dev.kpui.editor.model.IdeSession
@@ -414,6 +420,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
                 editor.code.otherFiles = { otherTexts(editor) }
+                editor.code.projectClasses = { projectClasses() }
+                editor.code.projectImports = { projectImports(path) }
                 apply(settings, editor)
                 editor.open(path)
             }
@@ -1724,6 +1732,81 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         SymbolKind.Property -> "property"
     }
 
+    // The C# classes of the project, for Generate: open files as they are in their editors,
+    // the others as on disk.
+    private suspend fun projectClasses(): List<CsClass> {
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            index.scan()
+        }
+        val sources = index.files.filter { it.path.endsWith(".cs") }.take(MAX_GENERATE_FILES)
+        val out = ArrayList<CsClass>()
+        for (file in sources) {
+            val rope = open[file.path] ?: try {
+                Rope.of(fs.read(file.path))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                continue
+            }
+            out += withContext(Dispatchers.Default) { CSharpCode.classes(rope) }
+        }
+        return out
+    }
+
+    // What each file of the project offers for imports, as last read from disk; open files
+    // are read from their editors each time. Forgotten when the folder changes.
+    private class Scanned(val symbols: List<ImportSymbol>, val implicit: Set<String>)
+
+    private val scannedFiles = HashMap<String, Scanned>()
+
+    // The names the project's files declare for imports, and the namespaces the C# file at
+    // [forPath] has without a using: the implicit ones of its own project file and the global
+    // usings beside it, not those of another project in the same folder.
+    private suspend fun projectImports(forPath: String): ProjectImports {
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            scannedFiles.clear()
+            index.scan()
+        }
+        val symbols = ArrayList<ImportSymbol>()
+        val implicit = HashSet<String>()
+        val sources = index.files.filter { ImportLanguage.of(it.name) != null || it.name.endsWith(".csproj") }.take(MAX_IMPORT_FILES)
+        // The folder of the project file nearest above a path; "" where there is none.
+        val projects = sources.filter { it.name.endsWith(".csproj") }.map { it.path.substringBeforeLast('/') + "/" }
+        fun projectOf(path: String) = projects.filter { path.startsWith(it) }.maxByOrNull { it.length } ?: ""
+        val own = projectOf(forPath)
+        for (file in sources) {
+            val rope = open[file.path]
+            val scanned = if (rope != null) scan(file.path, rope) else scannedFiles[file.path] ?: run {
+                val text = try {
+                    fs.read(file.path)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    return@run null
+                }
+                scan(file.path, Rope.of(text)).also { scannedFiles[file.path] = it }
+            }
+            if (scanned == null) continue
+            symbols += scanned.symbols
+            if (scanned.implicit.isNotEmpty() && projectOf(file.path) == own) implicit += scanned.implicit
+        }
+        return ProjectImports(symbols, implicit)
+    }
+
+    private suspend fun scan(path: String, rope: Rope): Scanned = withContext(Dispatchers.Default) {
+        when {
+            path.endsWith(".csproj") -> Scanned(emptyList(), ImportSymbols.implicitUsings(rope.toString()))
+            path.endsWith(".cs") -> Scanned(ImportSymbols.scan(path, rope), ImportSymbols.globalUsings(rope))
+            else -> Scanned(ImportSymbols.scan(path, rope), emptySet())
+        }
+    }
+
     // The texts of the open files but [editor]'s, whose names its completion proposes.
     private fun otherTexts(editor: EditorView): List<Rope> =
         editors.values.mapNotNull { if (it === editor || it.loading) null else it.code.document.rope }
@@ -2032,6 +2115,12 @@ enum class BottomTool { Problems, Usages, Find }
 
 // How long Find in Files waits for typing to rest before it looks.
 private const val FIND_DELAY_MILLIS = 150L
+
+// The most C# files Generate reads for base classes and entities.
+private const val MAX_GENERATE_FILES = 2000
+
+// The most files read for the names a project offers to import.
+private const val MAX_IMPORT_FILES = 4000
 
 /** What Find usages found: the [name] looked for, its [locations], and the line of code at each, where it could be read. */
 class Usages(val name: String, val locations: List<LspLocation>, val lines: Map<LspLocation, String> = emptyMap())

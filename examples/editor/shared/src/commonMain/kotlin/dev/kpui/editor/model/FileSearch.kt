@@ -38,7 +38,7 @@ class FileIndex(private val fs: ProjectFs, val root: String) {
 
     companion object {
         /** Folders a search leaves out: version control, build output and tools' caches. */
-        val skipped = setOf(".git", ".gradle", ".idea", ".kotlin", "build", "out", "node_modules", ".cxx")
+        val skipped = setOf(".git", ".gradle", ".idea", ".kotlin", "build", "out", "node_modules", ".cxx", "bin", "obj", ".vs")
     }
 }
 
