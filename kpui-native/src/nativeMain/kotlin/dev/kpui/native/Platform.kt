@@ -11,8 +11,8 @@ import kotlinx.cinterop.MemScope
  */
 
 /**
- * What tells screen readers about an [SdlWindow]. AccessKit's Unix adapter on Linux; none on
- * Windows yet, where AccessKit's adapter is a different one (roadmap M8).
+ * What tells screen readers about an [SdlWindow] (roadmap M8): AccessKit's Unix adapter on Linux,
+ * its Windows adapter, which subclasses the window's HWND, on Windows.
  */
 internal interface WindowAccessibility {
     /** Does what the screen reader asked for, on the UI thread; the loop calls it when woken for it. */

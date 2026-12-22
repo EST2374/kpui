@@ -7,8 +7,8 @@ Linux and DirectWrite on Windows), the SDL3 host and the WebGPU renderer (roadma
 Test with `./gradlew :kpui-native:linuxX64Test` and look at the pictures in
 `build/native-gallery/`; `/native-check` runs the whole round. The code is in `nativeMain` and
 `nativeTest`, shared by every target: no file may depend on the CPU or the OS. What differs per
-OS is declared in `nativeMain/Platform.kt` and given in `linuxMain` (AccessKit's Unix adapter,
-Wayland and X11 surfaces, fontconfig) and `mingwMain` (the `HWND` surface, DirectWrite).
+OS is declared in `nativeMain/Platform.kt` and given in `linuxMain` (Wayland and X11 surfaces,
+fontconfig) and `mingwMain` (the `HWND` surface and AccessKit's adapter on it, DirectWrite).
 
 - Each OS builds its own targets, since the bindings come from the build machine's headers:
   Linux `linuxX64` and `linuxArm64`, Windows `mingwX64` (only with `-Pkpui.allNativeTargets`,
@@ -36,11 +36,14 @@ Wayland and X11 surfaces, fontconfig) and `mingwMain` (the `HWND` surface, Direc
   forces the slow CPU reference. wgpu's callbacks pass structs by value, which Kotlin/Native
   callbacks cannot take: wait for them in C, as `wgpu.def` does. Keep cinterop types out of
   `kpui-native`'s public API (they need an opt-in); make such members `internal`.
-- `kpui-native` loads AccessKit (`libaccesskit.so`, screen readers through AT-SPI) with
-  `dlopen`, so nothing links it and only the functions in `accesskit.def`'s C part are bound;
-  a new AccessKit function goes there, with its address looked up in `kpui_ak_load`. The root
+- `kpui-native` loads AccessKit (`libaccesskit.so`, screen readers through AT-SPI, with
+  `dlopen`; `accesskit.dll`, UI Automation, with `LoadLibrary`), so nothing links it and only
+  the functions in `accesskit.def`'s C part are bound; a new AccessKit function goes there, with
+  its address looked up in `kpui_ak_load`, and what differs on Windows under `_WIN32`. The root
   project fetches it (`gradle/accesskit.gradle.kts`) into `build/accesskit/`, which the tests'
-  and debug programs' run paths name.
+  and debug programs' run paths name (on Windows their `PATH`). `NativeAccessibility` is shared:
+  Windows' adapter subclasses the window's HWND, so it is made before the window is shown, and
+  `NativeAccessibilityTest` opens a real window there (SDL's offscreen driver has no HWND).
 - `linuxArm64` (roadmap M11) is cross-compiled against Debian's arm64 packages, which the root
   project fetches into `~/.gradle/kpui/linux-arm64-sysroot/` (see the root AGENTS.md); its include
   directories are named in `build.gradle.kts` (`headers`), since pkg-config cannot look into a

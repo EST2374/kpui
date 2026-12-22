@@ -141,7 +141,6 @@ kotlin {
     }
 
     // Windows (roadmap M6, part 6), only where it is built: its bindings need MSYS2's headers.
-    // No AccessKit yet: its Windows adapter is another one than the Unix adapter accesskit.def binds.
     if (windowsTarget) mingwX64 {
         compilations.getByName("main").cinterops.create("text") {
             definitionFile.set(project.file("src/nativeInterop/cinterop/text.def"))
@@ -162,6 +161,13 @@ kotlin {
             definitionFile.set(project.file("src/nativeInterop/cinterop/sdl.def"))
             packageName("dev.kpui.native.sdl")
             compilerOpts(mingwHeaders(listOf("sdl3")))
+        }
+        // Screen readers: AccessKit's Windows adapter, which speaks UI Automation (roadmap M8).
+        // accesskit.dll is loaded at run time, as libaccesskit.so is on Linux.
+        compilations.getByName("main").cinterops.create("accesskit") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/accesskit.def"))
+            packageName("dev.kpui.native.accesskit")
+            compilerOpts(listOf("-I${accessKitDirectory.resolve("include")}") + mingwHeaders(listOf("sdl3")))
         }
         binaries.all {
             // wgpu-native's Windows release is built with MSVC; the MinGW linker takes its import library.
@@ -188,9 +194,12 @@ kotlin {
 tasks.matching { it.name == "linuxX64Test" || it.name == "linuxArm64Test" || it.name == "mingwX64Test" }.configureEach {
     mustRunAfter(":examples:desktop:screenshots")
 }
-// Windows finds a program's libraries next to it or on PATH: MSYS2's and wgpu-native's are put on it.
+// Windows finds a program's libraries next to it or on PATH: MSYS2's, wgpu-native's and AccessKit's are put on it.
 tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().matching { it.name == "mingwX64Test" }.configureEach {
-    val path = listOf(mingwPrefix.resolve("bin").path, wgpuNativeDirectory.resolve("lib").path, System.getenv("PATH").orEmpty())
+    val path = listOf(
+        mingwPrefix.resolve("bin").path, wgpuNativeDirectory.resolve("lib").path, accessKitDirectory.resolve("lib").path,
+        System.getenv("PATH").orEmpty(),
+    )
     environment("PATH", path.joinToString(File.pathSeparator))
 }
 tasks.matching { it.name.startsWith("cinteropWgpu") }.configureEach { dependsOn(":fetchWgpuNative") }
@@ -201,7 +210,7 @@ tasks.matching { it.name.startsWith("link") && it.name.endsWith("LinuxArm64") }.
 }
 // The tests load AccessKit from where the build fetched it.
 tasks.matching { it.name.startsWith("link") && !it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchAccessKit") }
-tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative") }
+tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
 
 mavenPublishing {
     pom {

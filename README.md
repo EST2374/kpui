@@ -250,7 +250,7 @@ the soft keyboard, drag scrolling, theme switching). Not there yet:
   selected and edited)
 - blurred shadows on Android below API 28 (they render with hard edges)
 - iOS; Safari (unchecked; browsers without WebGPU draw with WebGL 2); screen readers on
-  Windows and macOS (Android has TalkBack, Linux AT-SPI)
+  macOS (Android has TalkBack, Linux AT-SPI, Windows UI Automation in native windows)
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
 IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in

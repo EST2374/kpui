@@ -3,16 +3,17 @@ import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 // AccessKit's C library, through which kpui-native's windows talk to screen readers (roadmap M8):
-// AT-SPI on Linux, so Orca. Applied by the root project, so the archive is fetched once for the
-// build, into build/accesskit/<version>: its header in include/ and its Linux library in lib/.
+// AT-SPI on Linux, so Orca; UI Automation on Windows, so NVDA and Narrator. Applied by the root
+// project, so the archive is fetched once for the build, into build/accesskit/<version>: its
+// header in include/ and its Linux and Windows libraries in lib/.
 //
 // It is not on Maven Central: its release archive (one for every platform) is fetched from
 // GitHub and checked against the checksum GitHub lists for it. Programs load the library when
-// they start (dlopen), so a program without it runs, only without a screen reader.
+// they start (dlopen, LoadLibrary), so a program without it runs, only without a screen reader.
 val accessKitVersion = "0.23.2"
 val accessKitSha256 = "c7fa84f8f34fca909f662375737a54f98b17cf9eae51fffd94ab3d9f662e3681"
 
-/** Downloads the AccessKit C release, checks it and unpacks its header and Linux library. */
+/** Downloads the AccessKit C release, checks it and unpacks its header and its Linux and Windows libraries. */
 abstract class FetchAccessKit : DefaultTask() {
     @get:Input abstract val url: Property<String>
     @get:Input abstract val sha256: Property<String>
@@ -25,10 +26,13 @@ abstract class FetchAccessKit : DefaultTask() {
         check(digest == sha256.get()) { "AccessKit from ${url.get()} has the checksum $digest, not ${sha256.get()}" }
         val out = destination.get().asFile
         out.deleteRecursively()
-        // Only these two: the archive also has every other platform's libraries, the sources and examples.
+        // Only these: the archive also has every other platform's libraries, the sources and examples.
+        // Windows takes the MinGW build, which needs no more than the system and msvcrt (the MSVC
+        // one needs Visual C++'s runtime, which not every machine has).
         val wanted = mapOf(
             "include/accesskit.h" to "include/accesskit.h",
             "lib/linux/x86_64/shared/libaccesskit.so" to "lib/libaccesskit.so",
+            "lib/windows/x86_64/mingw/shared/accesskit.dll" to "lib/accesskit.dll",
         )
         ZipInputStream(bytes.inputStream()).use { zip ->
             while (true) {

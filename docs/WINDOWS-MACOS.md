@@ -180,4 +180,6 @@ for the JVM on the same machine, so nothing reads `C:\Windows\Fonts` at the star
 shows its first frame in under a second. The gallery test
 holds the native pictures to the JVM's screenshots of the same machine, which on Windows have
 DirectWrite's glyphs, hinted otherwise than FreeType's: there it allows a mean of 0.6 per
-channel and checks no single pixel. No screen reader yet (AccessKit's Windows adapter is open).
+channel and checks no single pixel. Screen readers reach the native windows through AccessKit's
+Windows adapter (UI Automation): `accesskit.dll` goes into the zip and on the tests' `PATH`; see
+[ACCESSIBILITY.md](ACCESSIBILITY.md).

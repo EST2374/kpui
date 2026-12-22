@@ -70,7 +70,7 @@ kotlin {
 }
 
 tasks.matching { it.name.startsWith("link") && !it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
-tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative") }
+tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
 tasks.matching { it.name.startsWith("link") && it.name.endsWith("LinuxArm64") }.configureEach {
     dependsOn(":fetchLinuxArm64Sysroot", ":fetchWgpuNativeLinuxArm64")
 }
@@ -83,9 +83,12 @@ tasks.matching { it.name == "runReleaseExecutableLinuxX64" }.configureEach {
     )
 }
 
-// On Windows the same through PATH: MSYS2's libraries and wgpu-native's.
+// On Windows the same through PATH: MSYS2's libraries, wgpu-native's and AccessKit's.
 tasks.matching { it.name.startsWith("run") && it.name.endsWith("ExecutableMingwX64") }.configureEach {
-    val path = listOf(mingwPrefix.resolve("bin").path, wgpuNativeDirectory.resolve("lib").path, System.getenv("PATH").orEmpty())
+    val path = listOf(
+        mingwPrefix.resolve("bin").path, wgpuNativeDirectory.resolve("lib").path, accessKitDirectory.resolve("lib").path,
+        System.getenv("PATH").orEmpty(),
+    )
     (this as AbstractExecTask<*>).environment("PATH", path.joinToString(File.pathSeparator))
 }
 
@@ -219,7 +222,8 @@ abstract class CollectWindowsDlls : DefaultTask() {
 }
 
 // The gallery to run on another Windows machine, without MSYS2 (roadmap M6 part 6): the program,
-// wgpu-native's DLL and MSYS2's DLLs it needs. Fonts are DirectWrite's, which Windows brings.
+// wgpu-native's DLL, AccessKit's (loaded at run time for screen readers, so no import names it)
+// and MSYS2's DLLs it needs. Fonts are DirectWrite's, which Windows brings.
 if (windowsTarget) {
     val collectWindowsDlls = tasks.register<CollectWindowsDlls>("collectWindowsDlls") {
         description = "Copies the MSYS2 DLLs the Windows native gallery needs into build/dist/dlls."
@@ -235,10 +239,11 @@ if (windowsTarget) {
     tasks.register<Zip>("windowsZip") {
         group = "distribution"
         description = "Packs the Windows native gallery with its DLLs into build/dist/kpui-gallery-windows-x86_64.zip."
-        dependsOn(":fetchWgpuNative", "linkReleaseExecutableMingwX64")
+        dependsOn(":fetchWgpuNative", ":fetchAccessKit", "linkReleaseExecutableMingwX64")
         from(layout.buildDirectory.file("bin/mingwX64/releaseExecutable/kpui-gallery.exe"))
         from(collectWindowsDlls)
         from(wgpuNativeDirectory.resolve("lib")) { include("wgpu_native.dll") }
+        from(accessKitDirectory.resolve("lib")) { include("accesskit.dll") }
         into("kpui-gallery")
         archiveFileName.set("kpui-gallery-windows-x86_64.zip")
         destinationDirectory.set(layout.buildDirectory.dir("dist"))

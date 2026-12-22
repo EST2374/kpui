@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: screen readers in native Windows windows (roadmap M8): AccessKit's Windows
+  adapter answers UI Automation, which NVDA and Narrator read, through the same tree as AT-SPI
+  on Linux. `accesskit.dll` is loaded at run time; without it a program runs as before.
 - `kpui-native`: on Windows fonts are found with DirectWrite, as Skia finds them for the JVM
   there, instead of fontconfig: Windows programs no longer link or ship fontconfig, start sooner
   and build no font cache on their first start. Linux keeps fontconfig.

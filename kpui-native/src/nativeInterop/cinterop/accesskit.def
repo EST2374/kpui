@@ -1,17 +1,24 @@
 # AccessKit, through which the native windows talk to screen readers (roadmap M8): its Unix
-# adapter speaks AT-SPI, which Orca reads. Its header is fetched by the root project
-# (gradle/accesskit.gradle.kts); only the functions below are bound, none of the header's.
+# adapter speaks AT-SPI, which Orca reads, and its Windows adapter UI Automation, which NVDA and
+# Narrator read. Its header is fetched by the root project (gradle/accesskit.gradle.kts); only
+# the functions below are bound, none of the header's.
 #
-# The library is loaded when a window first wants it (dlopen), not linked: a program that does
-# not ship libaccesskit.so next to itself runs as before, without a screen reader. It is looked
-# for where the program's run path and LD_LIBRARY_PATH say.
+# The library is loaded when a window first wants it (dlopen, LoadLibrary), not linked: a program
+# that does not ship libaccesskit.so or accesskit.dll next to itself runs as before, without a
+# screen reader. It is looked for where the program's run path and LD_LIBRARY_PATH say, on
+# Windows next to the program and on PATH.
 headerFilter = kpui_accesskit_glue_only
-linkerOpts = -ldl -lpthread
+linkerOpts.linux = -ldl -lpthread
 
 ---
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <dlfcn.h>
 #include <pthread.h>
+#endif
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,15 +77,39 @@ enum {
     KPUI_AK_ACTION = 3,
 };
 
+/* A lock: Windows' slim reader/writer lock there, pthread's elsewhere. */
+#ifdef _WIN32
+typedef SRWLOCK kpui_ak_mutex;
+#define KPUI_AK_MUTEX_INITIALIZER SRWLOCK_INIT
+static void kpui_ak_mutex_init(kpui_ak_mutex *mutex) { InitializeSRWLock(mutex); }
+static void kpui_ak_mutex_destroy(kpui_ak_mutex *mutex) { (void) mutex; }
+static void kpui_ak_lock(kpui_ak_mutex *mutex) { AcquireSRWLockExclusive(mutex); }
+static void kpui_ak_unlock(kpui_ak_mutex *mutex) { ReleaseSRWLockExclusive(mutex); }
+#else
+typedef pthread_mutex_t kpui_ak_mutex;
+#define KPUI_AK_MUTEX_INITIALIZER PTHREAD_MUTEX_INITIALIZER
+static void kpui_ak_mutex_init(kpui_ak_mutex *mutex) { pthread_mutex_init(mutex, NULL); }
+static void kpui_ak_mutex_destroy(kpui_ak_mutex *mutex) { pthread_mutex_destroy(mutex); }
+static void kpui_ak_lock(kpui_ak_mutex *mutex) { pthread_mutex_lock(mutex); }
+static void kpui_ak_unlock(kpui_ak_mutex *mutex) { pthread_mutex_unlock(mutex); }
+#endif
+
 /* The library's functions, found when it is loaded. */
 static struct {
     int tried;
     int loaded;
+#ifdef _WIN32
+    __typeof__(accesskit_windows_subclassing_adapter_new) *windows_adapter_new;
+    __typeof__(accesskit_windows_subclassing_adapter_free) *windows_adapter_free;
+    __typeof__(accesskit_windows_subclassing_adapter_update_if_active) *windows_adapter_update_if_active;
+    __typeof__(accesskit_windows_queued_events_raise) *windows_queued_events_raise;
+#else
     __typeof__(accesskit_unix_adapter_new) *unix_adapter_new;
     __typeof__(accesskit_unix_adapter_free) *unix_adapter_free;
     __typeof__(accesskit_unix_adapter_set_root_window_bounds) *unix_adapter_set_root_window_bounds;
     __typeof__(accesskit_unix_adapter_update_if_active) *unix_adapter_update_if_active;
     __typeof__(accesskit_unix_adapter_update_window_focus_state) *unix_adapter_update_window_focus_state;
+#endif
     __typeof__(accesskit_node_new) *node_new;
     __typeof__(accesskit_node_set_label) *node_set_label;
     __typeof__(accesskit_node_set_value) *node_set_value;
@@ -113,22 +144,35 @@ static struct {
     __typeof__(accesskit_action_request_free) *action_request_free;
 } kpui_ak;
 
-static pthread_mutex_t kpui_ak_load_mutex = PTHREAD_MUTEX_INITIALIZER;
+static kpui_ak_mutex kpui_ak_load_mutex = KPUI_AK_MUTEX_INITIALIZER;
 
 /* Loads the library once; whether it is there with every function this file uses. */
 static int kpui_ak_load(void) {
-    pthread_mutex_lock(&kpui_ak_load_mutex);
+    kpui_ak_lock(&kpui_ak_load_mutex);
     if (!kpui_ak.tried) {
         kpui_ak.tried = 1;
+#ifdef _WIN32
+        HMODULE library = LoadLibraryW(L"accesskit.dll");
+#define KPUI_AK_SYMBOL(name) ((void *) GetProcAddress(library, #name))
+#else
         void *library = dlopen("libaccesskit.so", RTLD_NOW | RTLD_LOCAL);
+#define KPUI_AK_SYMBOL(name) dlsym(library, #name)
+#endif
         int ok = library != NULL;
 #define KPUI_AK_FIND(field, name) \
-        if (ok) { *(void **)&kpui_ak.field = dlsym(library, #name); ok = kpui_ak.field != NULL; }
+        if (ok) { *(void **)&kpui_ak.field = KPUI_AK_SYMBOL(name); ok = kpui_ak.field != NULL; }
+#ifdef _WIN32
+        KPUI_AK_FIND(windows_adapter_new, accesskit_windows_subclassing_adapter_new)
+        KPUI_AK_FIND(windows_adapter_free, accesskit_windows_subclassing_adapter_free)
+        KPUI_AK_FIND(windows_adapter_update_if_active, accesskit_windows_subclassing_adapter_update_if_active)
+        KPUI_AK_FIND(windows_queued_events_raise, accesskit_windows_queued_events_raise)
+#else
         KPUI_AK_FIND(unix_adapter_new, accesskit_unix_adapter_new)
         KPUI_AK_FIND(unix_adapter_free, accesskit_unix_adapter_free)
         KPUI_AK_FIND(unix_adapter_set_root_window_bounds, accesskit_unix_adapter_set_root_window_bounds)
         KPUI_AK_FIND(unix_adapter_update_if_active, accesskit_unix_adapter_update_if_active)
         KPUI_AK_FIND(unix_adapter_update_window_focus_state, accesskit_unix_adapter_update_window_focus_state)
+#endif
         KPUI_AK_FIND(node_new, accesskit_node_new)
         KPUI_AK_FIND(node_set_label, accesskit_node_set_label)
         KPUI_AK_FIND(node_set_value, accesskit_node_set_value)
@@ -162,11 +206,16 @@ static int kpui_ak_load(void) {
         KPUI_AK_FIND(string_free, accesskit_string_free)
         KPUI_AK_FIND(action_request_free, accesskit_action_request_free)
 #undef KPUI_AK_FIND
+#undef KPUI_AK_SYMBOL
+#ifdef _WIN32
+        if (!ok && library != NULL) FreeLibrary(library);
+#else
         if (!ok && library != NULL) dlclose(library);
+#endif
         kpui_ak.loaded = ok;
     }
     int loaded = kpui_ak.loaded;
-    pthread_mutex_unlock(&kpui_ak_load_mutex);
+    kpui_ak_unlock(&kpui_ak_load_mutex);
     return loaded;
 }
 
@@ -277,8 +326,12 @@ typedef struct {
 #define KPUI_AK_QUEUE_SIZE 64
 
 typedef struct {
+#ifdef _WIN32
+    struct accesskit_windows_subclassing_adapter *adapter;
+#else
     struct accesskit_unix_adapter *adapter;
-    pthread_mutex_t mutex;
+#endif
+    kpui_ak_mutex mutex;
     uint32_t event_type;
     uint32_t window;
     KpuiAkRequest queue[KPUI_AK_QUEUE_SIZE];
@@ -296,18 +349,22 @@ static void kpui_ak_wake(KpuiAccessKit *ak) {
 
 /* Queues [request]; a full queue drops it, as a screen reader repeats what got no answer. */
 static void kpui_ak_queue(KpuiAccessKit *ak, KpuiAkRequest request) {
-    pthread_mutex_lock(&ak->mutex);
+    kpui_ak_lock(&ak->mutex);
     if (ak->count < KPUI_AK_QUEUE_SIZE) {
         ak->queue[(ak->head + ak->count) % KPUI_AK_QUEUE_SIZE] = request;
         ak->count++;
     } else {
         free(request.text);
     }
-    pthread_mutex_unlock(&ak->mutex);
+    kpui_ak_unlock(&ak->mutex);
     kpui_ak_wake(ak);
 }
 
-/* A screen reader came: the tree follows from the UI thread, so none is given here. */
+/*
+ * A screen reader came: the tree follows from the UI thread, so none is given here. On Windows
+ * this is called on the UI thread itself, from the window's WM_GETOBJECT, which AccessKit answers
+ * with a placeholder until the first update.
+ */
 static struct accesskit_tree_update *kpui_ak_on_activate(void *data) {
     KpuiAkRequest request = { .kind = KPUI_AK_ACTIVATED };
     kpui_ak_queue(data, request);
@@ -342,18 +399,29 @@ static void kpui_ak_on_action(struct accesskit_action_request *action, void *dat
 
 /*
  * An adapter for the SDL window [window]; its handlers wake the loop with events of
- * [event_type]. NULL when the library is missing.
+ * [event_type]. On Windows [native_window] is the window's HWND, which AccessKit subclasses to
+ * answer UI Automation: that must happen before the window is shown, on the thread that owns it.
+ * NULL when the library is missing, or on Windows without an HWND.
  */
-static KpuiAccessKit *kpui_ak_new(uint32_t event_type, uint32_t window) {
+static KpuiAccessKit *kpui_ak_new(uint32_t event_type, uint32_t window, void *native_window) {
+#ifdef _WIN32
+    if (native_window == NULL) return NULL;
+#else
+    (void) native_window;
+#endif
     if (!kpui_ak_load()) return NULL;
     KpuiAccessKit *ak = calloc(1, sizeof(KpuiAccessKit));
     if (ak == NULL) return NULL;
-    pthread_mutex_init(&ak->mutex, NULL);
+    kpui_ak_mutex_init(&ak->mutex);
     ak->event_type = event_type;
     ak->window = window;
+#ifdef _WIN32
+    ak->adapter = kpui_ak.windows_adapter_new((HWND) native_window, kpui_ak_on_activate, ak, kpui_ak_on_action, ak);
+#else
     ak->adapter = kpui_ak.unix_adapter_new(kpui_ak_on_activate, ak, kpui_ak_on_action, ak, kpui_ak_on_deactivate, ak);
+#endif
     if (ak->adapter == NULL) {
-        pthread_mutex_destroy(&ak->mutex);
+        kpui_ak_mutex_destroy(&ak->mutex);
         free(ak);
         return NULL;
     }
@@ -362,22 +430,26 @@ static KpuiAccessKit *kpui_ak_new(uint32_t event_type, uint32_t window) {
 
 /* Ends the adapter; its thread calls no handler after this returns. */
 static void kpui_ak_free(KpuiAccessKit *ak) {
+#ifdef _WIN32
+    kpui_ak.windows_adapter_free(ak->adapter);
+#else
     kpui_ak.unix_adapter_free(ak->adapter);
+#endif
     for (int i = 0; i < ak->count; i++) free(ak->queue[(ak->head + i) % KPUI_AK_QUEUE_SIZE].text);
-    pthread_mutex_destroy(&ak->mutex);
+    kpui_ak_mutex_destroy(&ak->mutex);
     free(ak);
 }
 
 /* Takes the oldest request into [out]; 0 when there is none. */
 static int kpui_ak_take(KpuiAccessKit *ak, KpuiAkRequest *out) {
-    pthread_mutex_lock(&ak->mutex);
+    kpui_ak_lock(&ak->mutex);
     int taken = ak->count > 0;
     if (taken) {
         *out = ak->queue[ak->head];
         ak->head = (ak->head + 1) % KPUI_AK_QUEUE_SIZE;
         ak->count--;
     }
-    pthread_mutex_unlock(&ak->mutex);
+    kpui_ak_unlock(&ak->mutex);
     return taken;
 }
 
@@ -420,19 +492,38 @@ static struct accesskit_tree_update *kpui_ak_factory(void *data) {
  */
 static int kpui_ak_send(KpuiAccessKit *ak, void *update) {
     KpuiAkPending pending = { update, 0 };
+#ifdef _WIN32
+    /* Windows hands back the events the update raises, to be raised outside AccessKit's lock. */
+    struct accesskit_windows_queued_events *events =
+        kpui_ak.windows_adapter_update_if_active(ak->adapter, kpui_ak_factory, &pending);
+    if (events != NULL) kpui_ak.windows_queued_events_raise(events);
+#else
     kpui_ak.unix_adapter_update_if_active(ak->adapter, kpui_ak_factory, &pending);
+#endif
     if (!pending.taken) kpui_ak.tree_update_free(update);
     return pending.taken;
 }
 
+/* On Windows the subclassed window tells AccessKit itself. */
 static void kpui_ak_set_window_focused(KpuiAccessKit *ak, int focused) {
+#ifdef _WIN32
+    (void) ak; (void) focused;
+#else
     kpui_ak.unix_adapter_update_window_focus_state(ak->adapter, focused != 0);
+#endif
 }
 
-/* Where the window is on the screen, with ([outer]) and without its frame. Only X11 knows. */
+/*
+ * Where the window is on the screen, with ([outer]) and without its frame. Only X11 knows; on
+ * Windows AccessKit asks the HWND.
+ */
 static void kpui_ak_set_window_bounds(KpuiAccessKit *ak, double ox0, double oy0, double ox1, double oy1,
                                       double ix0, double iy0, double ix1, double iy1) {
+#ifdef _WIN32
+    (void) ak; (void) ox0; (void) oy0; (void) ox1; (void) oy1; (void) ix0; (void) iy0; (void) ix1; (void) iy1;
+#else
     struct accesskit_rect outer = { ox0, oy0, ox1, oy1 };
     struct accesskit_rect inner = { ix0, iy0, ix1, iy1 };
     kpui_ak.unix_adapter_set_root_window_bounds(ak->adapter, outer, inner);
+#endif
 }
