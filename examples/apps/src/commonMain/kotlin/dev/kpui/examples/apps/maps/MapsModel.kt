@@ -593,7 +593,6 @@ class MapsModel(
      * this asks for nothing: nobody pressed anything yet.
      */
     internal fun journeyRestored() {
-        platform?.keepScreenOn(true)
         place = null
         turning = true
         following = wanted
