@@ -10,9 +10,12 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import kotlin.math.roundToInt
 
 /**
@@ -308,6 +311,54 @@ class VectorTiles(
             while (read.size > KEPT_TILES) read.remove(read.keys.first())
         }
         return decoded
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Kept before they are looked at
+    // ---------------------------------------------------------------------------------------------
+
+    /** The deepest level the server has tiles of. */
+    suspend fun deepestLevel(): Int = source()?.maxZoom ?: DEFAULT_MAX_ZOOM
+
+    /**
+     * How many bytes [ids] are in the store, which are vector tiles and not the map's; `null`
+     * when one is missing. Those after the first [most] bytes are not asked about.
+     */
+    suspend fun keptBytes(ids: List<TileId>, most: Long): Long? {
+        val from = source() ?: return null
+        return withContext(Dispatchers.IO) {
+            var sum = 0L
+            for (id in ids) {
+                if (sum >= most) break
+                sum += from.tiles.keptSize(id) ?: return@withContext null
+            }
+            sum
+        }
+    }
+
+    /**
+     * Fetches the vector tiles [ids] into the store, in their order, until [most] bytes have
+     * come. [onKept] hears how many are there and how large they are together, on the
+     * caller's thread, which has to be one (the UI's). Fails with an [IOException] in words
+     * for the user; what has come by then stays.
+     */
+    suspend fun save(ids: List<TileId>, most: Long, onKept: (Int, Long) -> Unit) = coroutineScope {
+        val from = source() ?: throw IOException(trouble ?: "No connection to the map server")
+        var next = 0
+        var count = 0
+        var bytes = 0L
+        repeat(WebTiles.PARALLEL) {
+            launch {
+                while (next < ids.size && bytes < most) {
+                    val id = ids[next++]
+                    // Not in one statement: the sum would be read before the wait and lose
+                    // what the other one adds meanwhile.
+                    val size = withContext(Dispatchers.IO) { from.tiles.keep(id) }
+                    bytes += size
+                    onKept(++count, bytes)
+                }
+            }
+        }
     }
 
     override fun names(camera: MapCamera, width: Float, height: Float): List<MapLabel> {

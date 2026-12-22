@@ -1470,6 +1470,7 @@ private fun appShots(shot: Shot) {
         safe: Edges = Edges.Zero,
         here: dev.kpui.examples.apps.maps.MapFix = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f),
         pointing: Float? = null,
+        store: dev.kpui.examples.apps.maps.TileStore? = null,
         step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> },
     ) {
         // A phone's bars over the window, which the app's surface keeps clear.
@@ -1499,7 +1500,7 @@ private fun appShots(shot: Shot) {
         }
         // A fixed morning in Vienna, so that the routes' times stay the same from run to run.
         val morning = java.time.Instant.parse("2026-12-21T07:45:00Z").toEpochMilli()
-        val model = dev.kpui.examples.apps.maps.MapsModel(server, null, settings, phone, user, clock = { morning }, zone = java.time.ZoneId.of("Europe/Vienna"))
+        val model = dev.kpui.examples.apps.maps.MapsModel(server, store, settings, phone, user, clock = { morning }, zone = java.time.ZoneId.of("Europe/Vienna"))
         shot(name, width, height, mode, { dev.kpui.examples.apps.maps.MapsView(model, dev.kpui.examples.apps.maps.mapsThemes(it)) }) { window ->
             step(model, window)
             // The tiles are drawn off the UI thread: wait until none is on its way.
@@ -1594,6 +1595,27 @@ private fun appShots(shot: Shot) {
         route(model, window)
         model.directions.choose(0)
     }
+    // The same with the map along the route saved for offline.
+    val saved = java.nio.file.Files.createTempDirectory("maps-shot").toFile()
+    maps(
+        "maps-route-saved", ThemeMode.Light, width = 384, height = 832, safe = s24,
+        store = dev.kpui.examples.apps.maps.TileStore(saved),
+    ) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        fun wait(state: dev.kpui.examples.apps.maps.OfflineState) {
+            for (attempt in 0 until 400) {
+                window.advance(0)
+                window.renderFrame()
+                if (model.offline.state == state) return
+                Thread.sleep(10)
+            }
+        }
+        wait(dev.kpui.examples.apps.maps.OfflineState.Missing)
+        model.offline.save()
+        wait(dev.kpui.examples.apps.maps.OfflineState.Kept)
+    }
+    saved.deleteRecursively()
     fun journey(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
         route(model, window)
         model.directions.choose(0)

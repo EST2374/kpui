@@ -293,6 +293,12 @@ class MapsModel(
     /** A route being travelled; started from a route's details with [Journey.start]. */
     val journey = Journey(this, clock, settings)
 
+    /** The map along the route shown in detail, saved for where there is no connection. */
+    val offline = OfflineMap(this)
+
+    /** Whether there is a place on the disk for the map's tiles. */
+    internal val keepsTiles: Boolean get() = store != null
+
     /** The search the directions' fields use: the map's own. */
     internal val placeSearch: MapSearch? get() = search
 
@@ -993,6 +999,7 @@ class MapsModel(
         trouble = null
         backdrop = null
         tileCredit = null
+        offline.forget()
         val drawn = platform?.drawTiles
         tiles = when {
             !usableTiles(tileServer) -> null

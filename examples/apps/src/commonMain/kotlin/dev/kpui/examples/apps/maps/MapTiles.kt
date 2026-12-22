@@ -165,6 +165,23 @@ class TileStore(private val directory: File, private val maxBytes: Long = 96L * 
         }
     }
 
+    /** How large the tile kept under [name] is, in bytes, without reading it; `null` when none is. */
+    fun size(name: String): Long? = file(name).takeIf { it.isFile }?.length()
+
+    /** Until when the server called the tile kept under [name] fresh; 0 when nothing says. */
+    fun freshUntil(name: String): Long = try {
+        File(file(name).path + ABOUT).takeIf { it.isFile }?.useLines { it.firstOrNull() }?.toLongOrNull() ?: 0L
+    } catch (e: IOException) {
+        0L
+    }
+
+    /** Counts what is kept under [name] as written just now, so that [trim] takes others first. */
+    fun touch(name: String) {
+        val now = System.currentTimeMillis()
+        file(name).setLastModified(now)
+        File(file(name).path + ABOUT).setLastModified(now)
+    }
+
     /**
      * Deletes the tiles written longest ago until three quarters of [maxBytes] are left, when
      * there are more than that. Walks the whole directory: call it once, off the UI thread.
@@ -381,18 +398,41 @@ class WebTiles(
     /** The bytes of [tile]'s picture, from the store or the server; `null` when neither has it. */
     suspend fun bytes(tile: TileId, dense: Boolean = false): ByteArray? {
         val twice = dense && hasDense
-        val name = "$folder/${tile.level}/${tile.x}/${tile.y}" + if (twice) "@2x" else ""
+        val name = name(tile) + if (twice) "@2x" else ""
         val kept = store?.read(name)
         if (kept != null && kept.expires > clock()) return kept.bytes
         if (clock() < pausedUntil) return kept?.bytes
-        val headers = HashMap<String, String>()
-        headers["Accept"] = accept
-        if (gzip) headers["Accept-Encoding"] = "gzip"
-        if (kept?.etag != null) headers["If-None-Match"] = kept.etag
-        if (kept?.lastModified != null) headers["If-Modified-Since"] = kept.lastModified
         stay(tile.level)
         // Up to here a tile nobody waits for any more is let go; from here on it is kept.
-        return gate.withPermit { withContext(NonCancellable) { ask(tile, twice, name, kept, headers) } }
+        return gate.withPermit { withContext(NonCancellable) { ask(tile, twice, name, kept) } }
+    }
+
+    private fun name(tile: TileId) = "$folder/${tile.level}/${tile.x}/${tile.y}"
+
+    /** How large [tile] is in the store, in bytes; `null` when it is not there. */
+    fun keptSize(tile: TileId): Long? = store?.size(name(tile))
+
+    /**
+     * Sees to it that [tile] is in the store and fresh, and returns how large it is there, in
+     * bytes; 0 for a tile the server does not have. Fails with an [IOException] that says why
+     * where that cannot be.
+     */
+    suspend fun keep(tile: TileId): Long {
+        val store = store ?: throw IOException("There is no place to save the map")
+        val name = name(tile)
+        val size = store.size(name)
+        if (size != null && store.freshUntil(name) > clock()) {
+            store.touch(name)
+            return size
+        }
+        gate.withPermit {
+            if (clock() < pausedUntil) throw IOException(trouble ?: "The map server wants to be left alone")
+            val got = withContext(NonCancellable) { ask(tile, twice = false, name, store.read(name)) }
+            // Words of before are gone once a tile came; what is said now is about this one.
+            trouble?.let { throw IOException(it) }
+            if (got == null) return 0L
+        }
+        return store.size(name)?.also { store.touch(name) } ?: throw IOException("There is no room to save the map")
     }
 
     // The level asked for last, and since when, in nanoseconds.
@@ -413,7 +453,12 @@ class WebTiles(
         if (waited < LEVEL_REST_MILLIS) delay(LEVEL_REST_MILLIS - waited)
     }
 
-    private suspend fun ask(tile: TileId, twice: Boolean, name: String, kept: StoredTile?, headers: Map<String, String>): ByteArray? {
+    private suspend fun ask(tile: TileId, twice: Boolean, name: String, kept: StoredTile?): ByteArray? {
+        val headers = HashMap<String, String>()
+        headers["Accept"] = accept
+        if (gzip) headers["Accept-Encoding"] = "gzip"
+        if (kept?.etag != null) headers["If-None-Match"] = kept.etag
+        if (kept?.lastModified != null) headers["If-Modified-Since"] = kept.lastModified
         val answer = try {
             requests++
             http.get(url(tile, twice), headers)
