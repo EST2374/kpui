@@ -286,6 +286,34 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     night, fog in the colour of the far hills, and soft shadows that follow the hour. The
     camera frames the house as wide as the 2D one was. The whole page paints in about 0.7 ms
     on the laptop with it (`WeatherTest`). Not yet looked at on a phone.
+- **K17 · Models and animations from files** (added 2026-12-22). K16's meshes are written in
+  Kotlin, which nobody who models or animates does. The maintainer wants artists to bring
+  their work as it leaves their tools, so a scene reads the format every 3D tool writes:
+  glTF 2.0 (`.glb`, or `.gltf` with its buffers), which is what Blender's exporter makes.
+  - *Reading.* `Model3D.gltf(bytes)` in common code, without a dependency: the container, a
+    small JSON reader, accessors of every number type (packed, interleaved, sparse), triangle
+    lists, strips and fans, the node tree, and per material one colour (base colour times the
+    vertices' own, moved from linear to sRGB; what glows or is unlit is not shaded). A file
+    that cannot be read says why in words (`ModelFormatException`); compressed meshes (Draco,
+    meshopt) are refused by name.
+  - *Moving.* Animations by name: translation, rotation, scale and morph weights, stepped,
+    linear or cubic. Skins with up to four bones per vertex and morph targets, both worked out
+    on the CPU into a mesh the pose keeps, so every renderer draws them. A `ModelPose` is one
+    figure: `pose.rest().animate(walk, seconds)`, a second animation with a `weight` to blend
+    or to lay a wave over a walk, and `nodeTransform(name)` for what a hand holds.
+    `scene3d { model(pose, transform) }` draws it, with shadows as any mesh.
+  - *Costs and tests.* A pose that did not change is not bent again and its calls stay in
+    K16's cache; one that did allocates nothing. Files written number by number in
+    `commonTest`; Khronos' sample models and a file from Blender for the pictures; the
+    gallery's 3D section shows a figure rigged and animated in Blender
+    (`examples/gallery/models/walker.py` makes it).
+    *Done* as above: the figure (1400 triangles, 13 bones) costs about half a millisecond a frame on the desktop
+    in a new pose, and 48 bytes.
+  - *Not yet.* Textures: kpui's triangles carry colours, not pictures, so a textured model
+    comes out in its materials' colours. Baking a texture into vertex colours when a file is
+    read would cover low-poly models; drawing textured triangles needs every renderer.
+    Cameras and lights of a file, more than four bones per vertex, and animated pictures
+    for 2D (animated WebP and GIF through `img`, Lottie) are items of their own.
 
 ## Shared groundwork
 

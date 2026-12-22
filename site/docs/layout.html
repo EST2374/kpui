@@ -228,10 +228,47 @@ keeps its position by item key when the data changes.</p>
 }</code></pre>
 <p>For drawing of your own, <code>canvas(draw = { … })</code> paints with rectangles, paths and
 text, and inside it <code>scene3d(camera) { mesh(Mesh.box(…), transform) }</code> draws simple 3D
-shapes, lit and sorted back to front. A drawing that moves by itself computes its phase from
+shapes, lit and sorted back to front (models from files are <a href="#models">below</a>). A drawing that moves by itself computes its phase from
 <code>frameTimeNanos</code> and calls <code>nextFrame()</code> in every frame that should be followed by
 another, as the turning <code>progressCircle</code> does; <code>icon(…)</code> draws SVG path data; <code>img(…)</code>
 shows a picture.</p>
+<h2 id="models">Models and animations from Blender</h2>
+<p>A figure does not have to be written in Kotlin. <code>Model3D.gltf(bytes)</code> reads glTF 2.0,
+the format Blender and every other 3D tool exports, with its meshes, bones and animations. A
+<code>ModelPose</code> is one figure made from it: put it into a pose, then draw it.</p>
+<pre class="code"><code class="language-kotlin">class Figure(file: ByteArray) : View() {
+    private val model = Model3D.gltf(file)
+    private val pose = model.pose()
+    private val walk = model.animation(&quot;Walk&quot;)
+    private val place = Transform3D()
+
+    override fun render() = canvas({ size(240.px) }) {
+        if (walk != null) {
+            pose.rest().animate(walk, frameTimeNanos / 1e9f)
+            nextFrame()
+        }
+        val camera = Camera(Point3D(0f, 1.2f, 5f), target = Point3D(0f, 0.9f, 0f))
+        scene3d(camera, Lighting()) {
+            model(pose, place.reset().rotateY(30f), castsShadow = true)
+        }
+    }
+}</code></pre>
+<p>In Blender: <em>File › Export › glTF 2.0</em>, format <em>glTF Binary (.glb)</em>. Give
+every action a name and stash it (or push it down to an NLA track), so that the file has all of
+them and not only the one that is open; <code>model.animation("Walk")</code> finds each by that
+name. A pose takes more than one: <code>animate(wave, seconds, weight = 0.5f)</code> after the
+walk goes half of the way to the wave, and an action that moves only an arm leaves the legs
+walking. <code>pose.nodeTransform("Hand.R", into)</code> says where a bone is, for what a hand
+holds.</p>
+<p>What comes across: meshes in their materials' base colours and vertex colours, the
+armature with up to four bones per vertex, shape keys, and animations of position, rotation,
+scale and shape keys. Textures do not: kpui's triangles carry colours, so paint a model with
+materials or vertex colours. Turn on <em>Backface Culling</em> in the materials of closed
+shapes and keep a figure to a few thousand triangles, since the 3D work is done on the CPU for
+every renderer. A file that cannot be read throws a <code>ModelFormatException</code> that says
+why. The gallery's walking figure is made by a script,
+<a href="https://github.com/EST2374/kpui/blob/main/examples/gallery/models/walker.py"><code>examples/gallery/models/walker.py</code></a>,
+which shows every step from mesh to export.</p>
 <p class="next">Next: <a href="styles.html">Colour, type, spacing and shape</a></p>
     </main>
   </div>

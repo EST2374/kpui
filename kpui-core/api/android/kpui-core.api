@@ -1223,6 +1223,50 @@ public final class dev/kpui/MinMax : dev/kpui/GridTrack {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class dev/kpui/Model3D {
+	public static final field Companion Ldev/kpui/Model3D$Companion;
+	public final fun animation (Ljava/lang/String;)Ldev/kpui/ModelAnimation;
+	public final fun getAnimations ()Ljava/util/List;
+	public final fun getMax ()Ldev/kpui/Point3D;
+	public final fun getMin ()Ldev/kpui/Point3D;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getNodeNames ()Ljava/util/List;
+	public final fun getTriangleCount ()I
+	public final fun pose ()Ldev/kpui/ModelPose;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/Model3D$Companion {
+	public final fun gltf ([BLkotlin/jvm/functions/Function1;)Ldev/kpui/Model3D;
+	public static synthetic fun gltf$default (Ldev/kpui/Model3D$Companion;[BLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Model3D;
+}
+
+public final class dev/kpui/Model3DKt {
+	public static final fun model (Ldev/kpui/Scene3DScope;Ldev/kpui/Model3D;Ldev/kpui/Transform3D;ZIZ)V
+	public static final fun model (Ldev/kpui/Scene3DScope;Ldev/kpui/ModelPose;Ldev/kpui/Transform3D;ZIZ)V
+	public static synthetic fun model$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Model3D;Ldev/kpui/Transform3D;ZIZILjava/lang/Object;)V
+	public static synthetic fun model$default (Ldev/kpui/Scene3DScope;Ldev/kpui/ModelPose;Ldev/kpui/Transform3D;ZIZILjava/lang/Object;)V
+}
+
+public final class dev/kpui/ModelAnimation {
+	public final fun getDuration ()F
+	public final fun getName ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/ModelFormatException : java/lang/IllegalArgumentException {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+}
+
+public final class dev/kpui/ModelPose {
+	public final fun animate (Ldev/kpui/ModelAnimation;FZF)Ldev/kpui/ModelPose;
+	public static synthetic fun animate$default (Ldev/kpui/ModelPose;Ldev/kpui/ModelAnimation;FZFILjava/lang/Object;)Ldev/kpui/ModelPose;
+	public final fun getModel ()Ldev/kpui/Model3D;
+	public final fun nodeTransform (Ljava/lang/String;Ldev/kpui/Transform3D;)Z
+	public final fun rest ()Ldev/kpui/ModelPose;
+}
+
 public final class dev/kpui/Modifiers {
 	public static final field Companion Ldev/kpui/Modifiers$Companion;
 	public fun <init> ()V
