@@ -16,7 +16,6 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
-import android.view.WindowManager
 import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
@@ -126,13 +125,6 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
             runCatching { manager.requestLocationUpdates(provider, UPDATE_MILLIS, UPDATE_METRES, listener, Looper.getMainLooper()) }
         }
         return AutoCloseable { runCatching { manager.removeUpdates(listener) } }
-    }
-
-    // A journey: the screen stays on, through the window's own flag, which Android drops by
-    // itself when the activity leaves the screen.
-    override fun keepScreenOn(on: Boolean) {
-        if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     override fun open(link: String): Boolean {

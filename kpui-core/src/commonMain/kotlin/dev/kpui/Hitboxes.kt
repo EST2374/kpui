@@ -59,6 +59,10 @@ internal class HitboxList {
     var gestureExclusions = 0
         private set
 
+    /** How many of the elements keep the screen on ([Div.keepScreenOn]). */
+    var screenOnHolders = 0
+        private set
+
     // -----------------------------------------------------------------------------------------
     // Turns: the hitboxes of what is painted in a turned layer (`rotate()`) keep the box the
     // element has before the turn, as its draw operations do. A turn says which of them these
@@ -264,6 +268,7 @@ internal class HitboxList {
         hasOwnClips = false
         backHandlers = 0
         gestureExclusions = 0
+        screenOnHolders = 0
         turnCount = 0
         openTurn = -1
     }
@@ -290,6 +295,7 @@ internal class HitboxList {
         clipDepths[index] = clipDepth
         if (element.backHandler != null) backHandlers++
         if (element.excludesSystemGestures) gestureExclusions++
+        if (element.keepsScreenOn) screenOnHolders++
         val at = index * 8
         rects[at] = bounds.x
         rects[at + 1] = bounds.y
@@ -421,6 +427,7 @@ internal class HitboxList {
         }
         backHandlers = if (source.backHandlers == 0) 0 else source.countFrom(first) { it.backHandler != null }
         gestureExclusions = if (source.gestureExclusions == 0) 0 else source.countFrom(first) { it.excludesSystemGestures }
+        screenOnHolders = if (source.screenOnHolders == 0) 0 else source.countFrom(first) { it.keepsScreenOn }
         size = count
     }
 
@@ -463,6 +470,7 @@ internal class HitboxList {
         size = first + count
         backHandlers += view.backHandlers
         gestureExclusions += view.gestureExclusions
+        screenOnHolders += view.screenOnHolders
         if (view.turnCount > 0) appendTurns(view, first)
     }
 
@@ -532,6 +540,9 @@ internal class HitboxList {
         }
         if (view.gestureExclusions > 0) {
             for (i in first until size) if (toElements[i]!!.excludesSystemGestures) gestureExclusions++
+        }
+        if (view.screenOnHolders > 0) {
+            for (i in first until size) if (toElements[i]!!.keepsScreenOn) screenOnHolders++
         }
     }
 

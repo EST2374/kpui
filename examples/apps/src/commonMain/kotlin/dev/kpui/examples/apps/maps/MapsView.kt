@@ -483,6 +483,8 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             credit(narrow = size.width < NARROW)
         }
         if (journeying) {
+            // The screen stays on while the journey's panels show (FEEDBACK 192).
+            keepScreenOn()
             with(travel) { panels(size.width) }
         } else if (routing) {
             with(panels) { panels(size.width, size.height) }

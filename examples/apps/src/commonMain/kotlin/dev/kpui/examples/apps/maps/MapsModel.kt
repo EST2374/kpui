@@ -57,9 +57,6 @@ interface MapsPlatform {
      * pictures from a server instead ([MapDefaults.TILES]). Called off the UI thread.
      */
     val drawTiles: ((TilePicture) -> Image?)? get() = null
-
-    /** Keeps the screen on while [on], as a journey asks ([Journey]); does nothing by default. */
-    fun keepScreenOn(on: Boolean) {}
 }
 
 /**
@@ -570,9 +567,8 @@ class MapsModel(
 
     // ---- the journey ----
 
-    /** A journey began: the screen stays on, and the map follows the phone, close in, or shows the first leg. */
+    /** A journey began: the map follows the phone, close in, or shows the first leg. */
     internal fun journeyStarted() {
-        platform?.keepScreenOn(true)
         press()
         place = null
         turning = true
@@ -609,9 +605,8 @@ class MapsModel(
         if (!following || fix == null) showLeg()
     }
 
-    /** The journey ended: the screen may go dark again, and the route's details show. */
+    /** The journey ended: the route's details show. */
     internal fun journeyEnded() {
-        platform?.keepScreenOn(false)
         upright()
         directions.shown?.box?.let(::fitRoute)
     }
@@ -987,7 +982,6 @@ class MapsModel(
     }
 
     override fun release() {
-        if (journey.active) platform?.keepScreenOn(false)
         journey.release()
         directions.release()
         updates?.close()
