@@ -136,8 +136,19 @@ the thirteen example apps (the launcher's in its settings): a form (wish, bug or
 text, whether the app, kpui's version and the platform go along) that opens a new issue of the
 project in the browser, filled in and labelled `feedback`, for the sender to look over and send.
 GitHub mails the maintainer each new issue, so one press makes both; the app holds no token and
-sends nothing itself. Left: a way without a GitHub account (a small service of our own, see the
-privacy track), and a screenshot of the window. `FeedbackTest`, screenshot `feedback-form`.
+sends nothing itself.
+The second part (2026-12-22, the maintainer's decision: "both, the service as soon as it
+runs") is for the people without an account on GitHub, who are most of the apps' users. The
+form's main button now needs no account: where a build names the project's feedback service
+(`Feedback.server`) the app sends the report itself and says that it arrived; without one, or
+when the service does not answer, the report opens as a filled-in mail to the project's
+mailbox in the sender's mail app; and where no mail app takes it, the form shows the address
+and copies the text. The issue on GitHub stays as a line under the form. Nothing leaves the
+device that the sender has not seen. What a sender sees, where the reports arrive, what a build
+sets and the service's whole contract are in [USER-FEEDBACK.md](USER-FEEDBACK.md).
+Left: the service itself (kpui-backend; until it runs no build names one and the reports go by
+mail), and a screenshot of the window. `FeedbackTest`, screenshots `feedback-form` and
+`feedback-service`.
 
 Also for later (noted 2026-12-08): languages. Today every text of the apps is English and
 written into the code. kpui needs a way to keep an app's texts per language (English, German,
