@@ -43,8 +43,12 @@ class FakeField(initial: String = "") : TextTarget {
         caret += text.length
     }
 
+    // In code points, as Android's deleteSurroundingTextInCodePoints.
     override fun deleteBefore(count: Int) {
-        val start = (caret - count).coerceAtLeast(0)
+        var start = caret
+        repeat(count) {
+            if (start >= 2 && text[start - 1].isLowSurrogate() && text[start - 2].isHighSurrogate()) start -= 2 else if (start > 0) start--
+        }
         text.delete(start, caret)
         caret = start
     }
@@ -957,13 +961,7 @@ class KeyboardTest {
         val flag = "\uD83C\uDDE6\uD83C\uDDF9"
         val hand = "\uD83D\uDC4D\uD83C\uDFFD"
         val field = FakeField("a$family$flag$hand")
-        // As Android deletes: by code points.
-        val target = object : TextTarget by field {
-            override fun deleteBefore(count: Int) {
-                repeat(count) { field.deleteBefore(if (field.caret >= 2 && field.text[field.caret - 1].isLowSurrogate()) 2 else 1) }
-            }
-        }
-        model.start(KeyboardField(capitals = Capitals.None), target)
+        model.start(KeyboardField(capitals = Capitals.None), field)
         tap("key-backspace")
         assertEquals("a$family$flag", field.value, "the hand with its colour")
         tap("key-backspace")

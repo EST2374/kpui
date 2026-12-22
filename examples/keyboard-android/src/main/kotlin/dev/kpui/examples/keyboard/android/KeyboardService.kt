@@ -2,6 +2,7 @@ package dev.kpui.examples.keyboard.android
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
 import android.text.InputType
@@ -15,6 +16,7 @@ import dev.kpui.android.KpuiView
 import dev.kpui.examples.keyboard.ActionKey
 import dev.kpui.examples.keyboard.Capitals
 import dev.kpui.examples.keyboard.EditKey
+import dev.kpui.examples.keyboard.EmojiList
 import dev.kpui.examples.keyboard.FieldKind
 import dev.kpui.examples.keyboard.KeyboardField
 import dev.kpui.examples.keyboard.KeyboardLanguage
@@ -248,6 +250,15 @@ class KeyboardService : InputMethodService() {
                 val started = SystemClock.uptimeMillis()
                 val list = assets.open("keyboard/$name.txt").use { WordList.parse(it.readBytes().decodeToString()) }
                 if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "$name words loaded in ${SystemClock.uptimeMillis() - started} ms")
+                list
+            }, loadEmoji = {
+                // Made by scripts/keyboard_emoji.py from emojibase-data (MIT; Unicode's names).
+                // Only what this phone's font can draw: a newer emoji would be an empty box here
+                // and in the app it is written into.
+                val started = SystemClock.uptimeMillis()
+                val paint = Paint()
+                val list = assets.open("keyboard/emoji.txt").use { EmojiList.parse(it.readBytes().decodeToString()) }.only(paint::hasGlyph)
+                if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "${list.all.size} emoji loaded in ${SystemClock.uptimeMillis() - started} ms")
                 list
             }).also { shared = it }
         }

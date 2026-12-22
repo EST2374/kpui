@@ -11,6 +11,9 @@ import dev.kpui.*
  * A key is a cell that reaches to its neighbours' cells, with the cap drawn inside it: the gaps
  * between the caps are a fifth of the keys' area, and a thumb that lands in one while typing
  * fast must still type the nearer key.
+ *
+ * The emoji ([Layer.Emoji]) are no keys: a grid that scrolls, in the keys' place and as tall as
+ * they are, under the tabs of its parts. There a tap is a tap and a drag scrolls, as in a list.
  */
 class KeyboardView(
     private val model: KeyboardModel,
@@ -18,6 +21,9 @@ class KeyboardView(
 ) : View() {
     // Where the keys held by each finger are, for their previews: from the touch's own event.
     private var keyBounds by state(emptyMap<Int, Rect>())
+
+    // The emoji a long press was on, for its skin tones above it.
+    private var tonesAt by state<Rect?>(null)
 
     // Not a surface: that fills the window with its colour, and the room above the keys must
     // let the app show through.
@@ -32,7 +38,15 @@ class KeyboardView(
             pb((GAP / 2f + SystemAppearance.safeArea.bottom).px)
             bg(palette.window)
             inputMethodArea()
-            if (model.field.corrects) {
+            if (model.layer == Layer.Emoji) {
+                emojiPanel(palette)
+                return@div
+            }
+            if (model.emojiQuery != null) {
+                // The letters search for an emoji: what was typed and what it found, where the
+                // suggestions are otherwise.
+                div { py((GAP / 2f).px); emojiSearch(palette) }
+            } else if (model.field.corrects) {
                 div { py((GAP / 2f).px); suggestionStrip(palette) }
             } else if (model.field.codeKeys) {
                 // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
@@ -47,6 +61,134 @@ class KeyboardView(
             }
         }
         popups(palette)
+        tones(palette)
+    }
+
+    /** The emoji: the tabs of their parts, the part shown as a grid that scrolls, and a row of keys. */
+    private fun ParentElement.emojiPanel(palette: Palette) {
+        div {
+            py((GAP / 2f).px)
+            div {
+                id("emoji-tabs"); row(); h(STRIP.px); itemsCenter(); role(Role.TabList)
+                for (group in EmojiGroup.entries) div {
+                    id("emoji-tab-${group.name.lowercase()}"); flex1(); hFull(); col(); center()
+                    if (group == model.emojiGroup) drop(palette.surface, 10f)
+                    text(group.sign) { size(20.px) }
+                    label(group.label); role(Role.Tab)
+                    onClick { model.showEmoji(group) }
+                }
+            }
+        }
+        // As tall as the letters it stands for, so that the keyboard does not jump.
+        val letters = keyRows(Layer.Letters, model.language, model.field, model.numberRow).size
+        val strip = model.field.corrects || model.field.codeKeys
+        val height = maxOf((letters - 1) * (model.rowHeight + GAP) - if (strip) 0f else STRIP + GAP, 3 * CELL)
+        val shown = model.emojiShown
+        // Read here, not as a row is built: rows come into view long after this view rendered.
+        val written = shown.map { model.written(it) }
+        val language = model.language
+        if (shown.isEmpty()) {
+            div {
+                id("emoji-none"); h(height.px); col(); center()
+                if (model.emoji != null) text("The emoji you use show here.") { size(14.px); textColor(palette.textMuted) }
+            }
+        } else {
+            // An id for each part, so that each starts at its top.
+            uniformList((shown.size + COLUMNS - 1) / COLUMNS, CELL.px, block = {
+                id("emoji-${model.emojiGroup.name.lowercase()}"); h(height.px)
+            }) { line ->
+                row()
+                for (column in 0 until COLUMNS) {
+                    val index = line * COLUMNS + column
+                    if (index < shown.size) emoji(shown[index], written[index], language, palette) else div { flex1() }
+                }
+            }
+        }
+        div {
+            row()
+            for (key in model.rows.last()) key(key, palette)
+        }
+    }
+
+    /** One emoji of the grid: a tap writes it, a long press offers its skin tones. */
+    private fun ParentElement.emoji(emoji: Emoji, written: String, language: KeyboardLanguage, palette: Palette) = div {
+        id("emoji-${emoji.text}"); flex1(); h(CELL.px); col(); center(); rounded(10.px)
+        active { bg(palette.surfacePressed) }
+        text(written) { size(28.px) }
+        label(emoji.name(language)); role(Role.Button)
+        onClick { model.typeEmoji(emoji) }
+        if (emoji.tones) onLongPress { event ->
+            tonesAt = event.bounds
+            model.offerTones(emoji)
+        }
+    }
+
+    /**
+     * What was typed to find an emoji and what it found, in a row that scrolls sideways; the
+     * emoji used last while nothing is typed.
+     */
+    private fun ParentElement.emojiSearch(palette: Palette) = div {
+        id("emoji-search"); row(); h(STRIP.px); itemsCenter(); gap(4.px)
+        div {
+            id("emoji-search-close"); w(40.px); hFull(); row(); center(); flexNone(); rounded(10.px)
+            label("Back to the emoji"); role(Role.Button)
+            active { bg(palette.surfacePressed) }
+            onClick { model.endEmojiSearch() }
+            icon(SettingsIcons.Back) { size(20.px); stroke(2f); color(palette.text) }
+        }
+        val query = model.emojiQuery.orEmpty()
+        div {
+            id("emoji-query"); row(); itemsCenter(); flexNone(); maxW(150.px); overflowHidden()
+            label("Search emoji")
+            if (query.isNotEmpty()) text(query) { size(16.px) }
+            // A caret, so that the row reads as the place the letters go to.
+            div { w(2.px); h(20.px); mx(1.px); flexNone(); bg(palette.accent) }
+            if (query.isEmpty()) text("Search emoji") { size(16.px); textColor(palette.textMuted) }
+        }
+        div { w(1.px); h(20.px); mx(4.px); flexNone(); bg(palette.border) }
+        val found = model.emojiFound
+        val language = model.language
+        div {
+            id("emoji-found"); row(); flex1(); minW(0.px); hFull(); itemsCenter(); overflowXScroll()
+            for (emoji in found) div {
+                id("found-${emoji.text}"); w(42.px); hFull(); flexNone(); col(); center(); rounded(10.px)
+                active { bg(palette.surfacePressed) }
+                text(model.written(emoji)) { size(26.px) }
+                label(emoji.name(language)); role(Role.Button)
+                onClick { model.typeEmoji(emoji) }
+            }
+            if (found.isEmpty() && query.isNotBlank() && model.emoji != null) {
+                text("Nothing found") { size(14.px); textColor(palette.textMuted) }
+            }
+        }
+    }
+
+    /** The skin tones of a long-pressed emoji in a row above it; a tap elsewhere puts them away. */
+    private fun ParentElement.tones(palette: Palette) {
+        val offered = model.emojiTones ?: return
+        val at = tonesAt ?: return
+        val width = TONE * offered.choices.size
+        val most = (windowSize().width - width - 4f).coerceAtLeast(4f)
+        val left = (at.x + at.width / 2f - width / 2f).coerceIn(4f, most)
+        // Within the keys: the room above them belongs to the app below, touches too.
+        val top = (at.y - CELL - 8f).coerceAtLeast(PREVIEW + 2f)
+        div {
+            id("emoji-tones-away"); absolute(); left(0.px); top(PREVIEW.px); right(0.px); bottom(0.px)
+            onClick { model.dismissTones() }
+        }
+        div {
+            id("emoji-tones"); absolute(); left(left.px); top(top.px); h((CELL + 4f).px); w(width.px); row()
+            drop(palette.surface, 12f); border(1.px, palette.border)
+            offered.choices.forEachIndexed { tone, choice ->
+                div {
+                    id("emoji-tone-$tone"); w(TONE.px); hFull(); col(); center(); rounded(10.px)
+                    active { bg(palette.surfacePressed) }
+                    text(choice) { size(26.px) }
+                    label(if (tone == 0) "No skin tone" else "Skin tone $tone of 5"); role(Role.Button)
+                    onClick { model.typeEmoji(offered.emoji, tone) }
+                }
+            }
+        }
     }
 
     /**
@@ -147,6 +289,8 @@ class KeyboardView(
     private fun glyphOf(key: Key): Pair<String, Boolean>? = when (key.kind) {
         KeyKind.Backspace -> BACKSPACE to true
         KeyKind.Language -> GLOBE to true
+        KeyKind.EmojiSearch -> SEARCH to true
+        KeyKind.Layer -> if (key.layer == Layer.Emoji) SMILEY to true else null
         KeyKind.Shift -> when (model.shift) {
             ShiftState.Off -> SHIFT to true
             ShiftState.Once -> SHIFT to false
@@ -165,10 +309,12 @@ class KeyboardView(
         }
         KeyKind.Backspace -> "⌫"
         KeyKind.Space -> if (model.layer == Layer.Letters) model.language.label else ""
-        KeyKind.Action -> model.field.action.label
+        // Among the search's letters the action key ends the search.
+        KeyKind.Action -> if (model.emojiQuery != null) ActionKey.Done.label else model.field.action.label
         KeyKind.Layer -> key.label
         KeyKind.Language -> key.label
         KeyKind.Edit, KeyKind.Control -> key.label
+        KeyKind.EmojiSearch -> "Search"
     }
 
     /** What a screen reader says for [key]. */
@@ -178,7 +324,12 @@ class KeyboardView(
         KeyKind.Backspace -> "Delete"
         KeyKind.Space -> "Space"
         KeyKind.Action -> if (model.field.action == ActionKey.Enter) "Enter" else model.field.action.label
-        KeyKind.Layer -> if (key.layer == Layer.Letters) "Letters" else "Symbols"
+        KeyKind.Layer -> when (key.layer) {
+            Layer.Letters -> "Letters"
+            Layer.Emoji -> "Emoji"
+            else -> "Symbols"
+        }
+        KeyKind.EmojiSearch -> "Search emoji"
         KeyKind.Language -> "Next language"
         KeyKind.Edit -> when (key.edit) {
             EditKey.Tab -> "Tab"
@@ -244,6 +395,12 @@ class KeyboardView(
         const val BACKSPACE = "M9 5H21V19H9L2 12Z M12 9L18 15 M18 9L12 15"
         const val SHIFT = "M12 3L3 12H8V20H16V12H21Z"
         const val CAPS_LOCK = "M12 2L3 11H8V16H16V11H21Z M8 18.5H16V21H8Z"
+        // How tall an emoji's cell is, how many stand in a row, and how wide a skin tone is.
+        const val CELL = 44f
+        const val COLUMNS = 8
+        const val TONE = 44f
+        const val SMILEY = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M8 14C9 16 10.5 17 12 17S15 16 16 14 M9 9V10.5 M15 9V10.5"
+        const val SEARCH = "M10.5 4.5C7.2 4.5 4.5 7.2 4.5 10.5S7.2 16.5 10.5 16.5S16.5 13.8 16.5 10.5S13.8 4.5 10.5 4.5Z M15 15L20 20"
         const val GLOBE = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M3 12H21 M12 3C9 6 9 18 12 21 M12 3C15 6 15 18 12 21"
     }
 }
