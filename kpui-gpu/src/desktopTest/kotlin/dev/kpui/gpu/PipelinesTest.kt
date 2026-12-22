@@ -281,7 +281,10 @@ class PipelinesTest {
         // A layer's picture is made upright and put into the frame turned, with a filter between
         // its pixels, where Skia draws the shapes turned: edges and letters differ by a part of
         // a pixel everywhere, so the mean is that of grownLayers and more pixels are over 8.
-        val frame = check("turned-layers", 320, 200, mean = 0.6, share = 0.02) {
+        // At 1.5 the card's text has its baseline on a half pixel, which the upright picture and
+        // Skia, drawing the word turned, round to different sides: the whole word stands one
+        // pixel aside, and its edge differs by up to 105.
+        val frame = check("turned-layers", 320, 200, mean = 0.6, share = 0.02, worst = 110) {
             quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0xF0F1F3))
             // A compass needle, a twelfth of a turn around its middle.
             pushLayer(1f, 1f, 70f, 70f, 30f)
