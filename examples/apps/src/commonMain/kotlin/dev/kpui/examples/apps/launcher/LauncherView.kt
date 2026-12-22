@@ -1753,7 +1753,7 @@ class LauncherView(
     private fun Div.choice(key: String, label: String, selected: Boolean, pick: () -> Unit) {
         val chip = Div()
         chip.apply {
-            id(key)
+            id(key); selected(selected)
             flex1(); minW(0.px); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
             if (selected) bg(LauncherColors.Accent) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }
