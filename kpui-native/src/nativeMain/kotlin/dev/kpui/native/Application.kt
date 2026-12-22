@@ -7,11 +7,17 @@ import dev.kpui.SystemAppearance
 import dev.kpui.View
 import dev.kpui.native.sdl.*
 import kotlinx.cinterop.*
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.channels.Channel
 import platform.posix.memset
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Starts a native desktop application, as `dev.kpui.desktop.application` does on the JVM. Open
@@ -126,6 +132,7 @@ internal class EventLoop private constructor() {
             }
             if (window.deadline < deadline) deadline = window.deadline
         }
+        if (dispatcher.nextDue < deadline) deadline = dispatcher.nextDue
         val untilTimer = if (deadline == Long.MAX_VALUE) -1 else (deadline - nowMillis()).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
         return when {
             max < 0 -> untilTimer
@@ -197,20 +204,75 @@ internal class EventLoop private constructor() {
 /**
  * The UI thread's dispatcher: tasks wait in a queue until the [EventLoop] runs them between
  * events. Dispatching from another thread wakes the loop.
+ *
+ * It keeps the time of `delay` and `withTimeout` itself: the loop sleeps until the next of them
+ * is due and runs it. Left to kotlinx.coroutines, each waits on a thread that wakes ten times a
+ * second for as long as it is pending, so a clock that waits for the next minute would keep the
+ * processor from sleeping.
  */
-internal class UiDispatcher(private val loop: EventLoop) : CoroutineDispatcher() {
+@OptIn(InternalCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+internal class UiDispatcher(private val loop: EventLoop) : CoroutineDispatcher(), Delay {
+    // kotlinx.coroutines marks Delay as internal, and it is how a dispatcher takes over `delay`,
+    // as its own dispatchers for Swing and Android do and VirtualClock in kpui-core. The version
+    // is pinned in the build, and SdlWindowTest would show a change.
     private val queue = Channel<Runnable>(Channel.UNLIMITED)
+
+    /** What waits for its time, the soonest first; only the loop's thread touches the list. */
+    private val timers = ArrayList<Timer>()
+
+    private inner class Timer(val due: Long, @kotlin.concurrent.Volatile var block: Runnable?) : DisposableHandle {
+        override fun dispose() {
+            // What it holds on to is let go at once, the entry when the loop's thread gets to it.
+            block = null
+            if (loop.isLoopThread) timers.remove(this) else dispatch(EmptyCoroutineContext, Runnable { timers.remove(this) })
+        }
+    }
+
+    /** When the next `delay` or timeout is due, in [nowMillis]; `Long.MAX_VALUE` while none waits. */
+    val nextDue: Long get() = timers.firstOrNull()?.due ?: Long.MAX_VALUE
 
     override fun dispatch(context: CoroutineContext, block: Runnable) {
         queue.trySend(block)
         loop.wake()
     }
 
-    /** Runs what is queued, including what those tasks queue in turn. */
+    override fun scheduleResumeAfterDelay(timeMillis: Long, continuation: CancellableContinuation<Unit>) {
+        // It is due on the loop's thread, where the coroutine runs: no need to queue it again.
+        val timer = schedule(timeMillis, Runnable { with(continuation) { resumeUndispatched(Unit) } })
+        continuation.invokeOnCancellation { timer.dispose() }
+    }
+
+    override fun invokeOnTimeout(timeMillis: Long, block: Runnable, context: CoroutineContext): DisposableHandle =
+        schedule(timeMillis, block)
+
+    private fun schedule(timeMillis: Long, block: Runnable): Timer {
+        val now = nowMillis()
+        // A wait without an end (`withTimeout(Long.MAX_VALUE)`) must not wrap around into the past.
+        val wait = maxOf(0L, timeMillis)
+        val timer = Timer(if (wait > Long.MAX_VALUE - now) Long.MAX_VALUE else now + wait, block)
+        if (loop.isLoopThread) add(timer) else dispatch(EmptyCoroutineContext, Runnable { add(timer) })
+        return timer
+    }
+
+    private fun add(timer: Timer) {
+        if (timer.block == null) return
+        // Behind those due at the same time, which were asked for first.
+        var at = timers.size
+        while (at > 0 && timers[at - 1].due > timer.due) at--
+        timers.add(at, timer)
+    }
+
+    /** Runs what is queued and what is due, including what those tasks queue in turn. */
     fun runAll() {
         while (true) {
-            val task = queue.tryReceive().getOrNull() ?: return
-            task.run()
+            val task = queue.tryReceive().getOrNull()
+            if (task != null) {
+                task.run()
+                continue
+            }
+            val timer = timers.firstOrNull()?.takeIf { it.due <= nowMillis() } ?: return
+            timers.removeAt(0)
+            timer.block?.run()
         }
     }
 }

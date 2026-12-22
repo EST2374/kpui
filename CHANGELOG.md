@@ -89,6 +89,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `LayerLevel`, `LayerEdge` and `LayerKeyboard`, `SdlWindow.resizeLayer`,
   `SdlWindow.setLayerInput` and `SdlWindow.setLayerKeyboard`. Their background may be
   transparent. Experimental; the example `examples/shell` is a desktop shell made with it.
+- `kpui-native`: `delay` and `withTimeout` on `Kpui.uiDispatcher` are kept by the window's event
+  loop, which sleeps until the next one is due. Before, each waited on a thread of
+  kotlinx.coroutines that wakes ten times a second for as long as it is pending, so a program
+  with a clock never let the processor rest.
 - `aspectRatio(width / height)` on `Styled` (`Style.aspectRatio`): a box with one side known
   gets the other from the ratio, as a page, a photo or a video needs.
 - `kpui-web`: a character that no font of the page has (an emoji a person types, a name in

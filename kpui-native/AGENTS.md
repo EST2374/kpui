@@ -48,6 +48,11 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
   protocol is written out there and libwayland-client loaded with `dlopen`, so the module needs
   no Wayland headers and CI's SDL without Wayland still builds it. It can only be tried in a
   compositor with wlr-layer-shell; `examples/shell` is the program that uses all of it.
+- `delay` and `withTimeout` on the UI dispatcher are the event loop's own timers
+  (`UiDispatcher` implements kotlinx.coroutines' `Delay`): the loop sleeps until the next is
+  due. Do not move waiting to `Dispatchers.Default` or `IO` in a program that should rest:
+  on Kotlin/Native each of their threads wakes ten times a second once it exists, and a
+  pending `delay` there as often.
 - Native release programs find `libwgpu_native.so` next to themselves only (no path of the
   build machine in them); `runReleaseExecutableLinuxX64` sets `LD_LIBRARY_PATH`, debug builds
   and tests also look in `build/wgpu-native/`. A native run task is an `Exec` task without
