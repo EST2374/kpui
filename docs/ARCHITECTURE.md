@@ -1207,7 +1207,13 @@ frame's arrays), keyed by its place among the frame's calls, the mesh (by identi
 edition that every change of shape or colour moves on), the transform's sixteen numbers and
 its other arguments. A frame whose camera and light work out to the same numbers as the last
 one's copies a call that matches instead of working it out again; any other frame drops all
-that was kept. A call is kept only once it came twice the same, so a mesh that moves every
+that was kept. The lamps are no part of the frame's numbers but of each call's: only those
+that reach the ball around the mesh, which are also the only ones its vertices are lit by.
+So a fire that flickers has the few things about it lit again and not the whole scene. The
+shadow a mesh casts is kept as a call of its own (`castShadow`): no lamp changes it, and a
+scene can cast it with a simpler mesh, or in coarser steps, than the mesh it belongs to. The
+same ball (`Mesh.measure`, found once per shape) tells whether any of a mesh can be on the
+canvas at all; one that cannot is skipped before its vertices are moved. A call is kept only once it came twice the same, so a mesh that moves every
 frame costs no copying. Projecting, sorting and writing the scene stay per frame: they depend
 on every triangle. In the weather's scene this halved the 3D part of a frame while the person
 moves (about 175 µs to 87 µs on the laptop); leaving the sort out where the renderer has a

@@ -2177,6 +2177,7 @@ final class dev.kpui/Scene3DScope { // dev.kpui/Scene3DScope|null[0]
     final var width // dev.kpui/Scene3DScope.width|{}width[0]
         final fun <get-width>(): kotlin/Float // dev.kpui/Scene3DScope.width.<get-width>|<get-width>(){}[0]
 
+    final fun castShadow(dev.kpui/Mesh, dev.kpui/Transform3D? = ...) // dev.kpui/Scene3DScope.castShadow|castShadow(dev.kpui.Mesh;dev.kpui.Transform3D?){}[0]
     final fun ground(dev.kpui/Mesh, dev.kpui/Transform3D? = ..., kotlin/Boolean = ...) // dev.kpui/Scene3DScope.ground|ground(dev.kpui.Mesh;dev.kpui.Transform3D?;kotlin.Boolean){}[0]
     final fun mesh(dev.kpui/Mesh, dev.kpui/Transform3D? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // dev.kpui/Scene3DScope.mesh|mesh(dev.kpui.Mesh;dev.kpui.Transform3D?;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
     final fun project(dev.kpui/Point3D): dev.kpui/Point? // dev.kpui/Scene3DScope.project|project(dev.kpui.Point3D){}[0]
