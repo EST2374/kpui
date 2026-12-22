@@ -27,7 +27,14 @@ object KotlinCode {
         var i = m.range.last + 1
         // Type parameters, then modifiers of the constructor, then its parameters.
         i = skipSpaces(code, i)
-        if (i < code.length && code[i] == '<') i = (matching(code, i, '<', '>') ?: return null) + 1
+        var generics = ""
+        if (i < code.length && code[i] == '<') {
+            val end = matching(code, i, '<', '>') ?: return null
+            generics = code.substring(i, end + 1)
+            i = end + 1
+        }
+        val isObject = m.groupValues[2] == "object"
+        val isEnum = Regex("""\benum\b""").containsMatchIn(modifiers)
         val members = ArrayList<CsMember>()
         var hasPrimary = false
         val parenAt = code.indexOf('(', i).takeIf { it >= 0 && code.substring(i, it).isBlank() || it >= 0 && CONSTRUCTOR_HEAD.matches(code.substring(i, it)) }
@@ -61,7 +68,7 @@ object KotlinCode {
         val headerEnd = code.substring(0, j).trimEnd().length
         if (j >= code.length || code[j] != '{') {
             return CsClass(name, "abstract" in modifiers, null, members, emptyList(), -1, -1, start, headerEnd = headerEnd,
-                isData = "data" in modifiers, hasPrimaryParameters = hasPrimary)
+                isData = "data" in modifiers, hasPrimaryParameters = hasPrimary, typeParameters = generics, isObject = isObject, isEnum = isEnum)
         }
         val open = j
         val close = matching(code, open, '{', '}') ?: return null
@@ -99,6 +106,7 @@ object KotlinCode {
         return CsClass(
             name, "abstract" in modifiers, null, members, emptyList(), open, close, first, lastProperty, lastConstructor,
             isData = "data" in modifiers, hasPrimaryParameters = hasPrimary, headerEnd = headerEnd,
+            typeParameters = generics, isObject = isObject, isEnum = isEnum,
         )
     }
 

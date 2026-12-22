@@ -49,6 +49,20 @@ data class CsClass(
     val headerEnd: Int = -1,
     /** C++: whether what goes at the end of the body is public (a struct, or after `public:`). */
     val publicAtEnd: Boolean = true,
+    /** C# and Kotlin: the type parameters as written after the name, `<TKey>`; empty without any. */
+    val typeParameters: String = "",
+    /** C#: a sealed class, in which nothing can be protected. */
+    val isSealed: Boolean = false,
+    /** Kotlin: an `object`, which nobody constructs and which is equal to itself alone. */
+    val isObject: Boolean = false,
+    /** Kotlin: an enum class, whose equals and hashCode are final. */
+    val isEnum: Boolean = false,
+    /** C#: a static class, which has no objects: nothing to construct, compare or print. */
+    val isStatic: Boolean = false,
+    /** C#: a struct, which EF Core does not make and which cannot have a protected member. */
+    val isStruct: Boolean = false,
+    /** C#: a class declared inside another one. */
+    val isNested: Boolean = false,
 )
 
 /**
@@ -66,9 +80,12 @@ object CSharpCode {
         for (match in header.findAll(code)) {
             // `record class X` and `record struct X` name the type after the second keyword.
             if (match.groupValues[2] == "class" || match.groupValues[2] == "struct") continue
-            readClass(code, match.range.first, match.groupValues[2], match.range.last + 1)?.let { out += it }
+            readClass(code, match.range.first, match.groupValues[2], match.range.last + 1)?.let { found ->
+                out += if (match.groupValues[1] == "struct") found.copy(isStruct = true) else found
+            }
         }
-        return out
+        // A class whose braces lie inside another's is nested.
+        return out.map { c -> if (out.any { it.openBrace < c.openBrace && c.closeBrace < it.closeBrace }) c.copy(isNested = true) else c }
     }
 
     /** The innermost class whose body, or header line, holds [offset]. */
@@ -126,6 +143,19 @@ object CSharpCode {
         val baseClass = first?.takeIf { it.isNotEmpty() && !(it.length > 1 && it[0] == 'I' && it[1].isUpperCase()) }
         val lineStart = code.lastIndexOf('\n', keywordAt) + 1
         val isAbstract = Regex("""\babstract\b""").containsMatchIn(code.substring(lineStart, keywordAt))
+        val isStatic = Regex("""\bstatic\b""").containsMatchIn(code.substring(lineStart, keywordAt))
+        // `Entity<TKey>`: the parameters right after the name, which a use of the type repeats.
+        var generics = ""
+        if (code.getOrNull(afterName) == '<') {
+            var d = 0
+            for (k in afterName until open) {
+                if (code[k] == '<') d++
+                if (code[k] == '>' && --d == 0) {
+                    generics = code.substring(afterName, k + 1)
+                    break
+                }
+            }
+        }
         val members = ArrayList<CsMember>()
         val constructors = ArrayList<List<CsParameter>>()
         var firstMember = close
@@ -162,7 +192,11 @@ object CSharpCode {
             }
             i++
         }
-        return CsClass(name, isAbstract, baseClass, members, constructors, open, close, firstMember, lastField, lastConstructor)
+        return CsClass(
+            name, isAbstract, baseClass, members, constructors, open, close, firstMember, lastField, lastConstructor,
+            typeParameters = generics, isStatic = isStatic,
+            isSealed = Regex("""\bsealed\b""").containsMatchIn(code.substring(lineStart, keywordAt)),
+        )
     }
 
     private val MODIFIERS = setOf(

@@ -144,4 +144,18 @@ class GenerateOtherTest {
         assertEquals("int main() {\n    \n    return 0;\n}", Templates.expand(Templates.find(CTokenizer, "main")!!, "", "    ").text)
         assertEquals("#include <stdio.h>", Templates.expand(Templates.find(CTokenizer, "inc")!!, "", "    ").text)
     }
+
+    @Test
+    fun kotlinKnowsObjectsEnumsAndGenericClasses() {
+        val text = "package a\n\nabstract class Base<T : Any, R> {\n    var value: T? = null\n}\n\nobject Cash\n\nenum class State(val code: Int) { Open(1) }\n"
+        val rope = Rope.of(text)
+        val classes = KotlinCode.classes(rope).associateBy { it.name }
+        assertEquals(true, classes.getValue("Cash").isObject)
+        assertEquals(true, classes.getValue("State").isEnum)
+        val base = classes.getValue("Base")
+        assertEquals("<T : Any, R>", base.typeParameters)
+        // `other !is Base` does not compile for a generic class.
+        val made = Generate.kotlinEquality(rope, base, base.members, "    ", 0)
+        assertEquals(true, "        if (other !is Base<*, *>) return false\n" in made.text, made.text)
+    }
 }

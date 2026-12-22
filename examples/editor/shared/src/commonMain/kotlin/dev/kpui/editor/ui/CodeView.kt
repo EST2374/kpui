@@ -281,6 +281,10 @@ class CodeView : View() {
     private var completion: Completion? by state(null)
     private var completionJob: Job? = null
 
+    // Whether the list was asked for (Ctrl+Space) or moved in with the arrows: then Tab takes
+    // its proposal even while a template is filled in.
+    private var listChosen = false
+
     // The start of a name the server's list was incomplete for and matched nothing typed
     // since: it is asked again as the name goes on, as the protocol wants, until it does.
     private var askAgainAt = -1
@@ -1250,6 +1254,7 @@ class CodeView : View() {
         // A list open for the same name keeps its width and the proposal chosen in it: an
         // incomplete one is asked for again at every letter, and answers come late.
         val open = completion?.takeIf { it.start == start }
+        if (open == null) listChosen = explicit
         val width = max(open?.width ?: 0f, completionWidth(items))
         var next = filtered(Completion(pointAt(start, below = true), start, items, incomplete, emptyList(), 0, 0, width))
         val chosen = open?.shown?.getOrNull(open.selected)?.label
@@ -1504,7 +1509,7 @@ class CodeView : View() {
         // The live templates whose abbreviation starts with what is typed, from its second
         // letter on: after the other proposals, first only when typed in full, so that `t`
         // still lists names and `prop` takes the template, as in IntelliJ.
-        val templates = if (prefix.length < 2) emptyList() else Templates.of(tokenizer).filter { it.abbreviation.startsWith(prefix) }.map {
+        val templates = if (prefix.length < 2 || !templatesAt(list.start)) emptyList() else Templates.of(tokenizer).filter { it.abbreviation.startsWith(prefix) }.map {
             CompletionItem(it.abbreviation, it.description, SNIPPET_KIND, it.abbreviation, null, TEMPLATE_SORT, it.abbreviation)
         }
         val (exact, others) = templates.partition { it.label == prefix }
@@ -1774,20 +1779,26 @@ class CodeView : View() {
             items += title to { chooseMembers(title, cls, ticked) { names -> generate { c, rope, at -> make(c, rope, at, membersNamed(c, names)) } } }
         }
         when (language) {
-            ImportLanguage.CSharp -> {
+            // A static class has no objects: nothing to construct, compare or print.
+            ImportLanguage.CSharp -> if (!cls.isStatic) {
                 items += "Constructor" to { chooseMembers("Constructor", cls, Generate.preselected(cls.members)) { names -> generateConstructor(names) } }
-                if (cls.constructors.none { it.isEmpty() }) items += "Constructor for EF Core" to { generate { c, rope, at -> Generate.efConstructor(rope, c, unit, at) } }
+                // EF Core makes classes, and a struct cannot have a protected constructor.
+                if (cls.constructors.none { it.isEmpty() } && !cls.isStruct) {
+                    items += "Constructor for EF Core" to { generate { c, rope, at -> Generate.efConstructor(rope, c, unit, at) } }
+                }
                 offer("Equals and GetHashCode") { c, rope, at, m -> Generate.equality(rope, c, m, unit, at) }
                 offer("ToString") { c, rope, at, m -> Generate.toStringOf(rope, c, m, unit, at) }
                 if (cls.baseClass == "DbContext") items += "DbSet properties" to { chooseEntities(cls) }
             }
             ImportLanguage.Kotlin -> {
-                if (!cls.hasPrimaryParameters) {
+                // Nobody constructs an object, and an enum's entries are its constructors' callers.
+                if (!cls.hasPrimaryParameters && !cls.isObject && !cls.isEnum) {
                     val settable = cls.members.map { it.mutable && it.type.isNotEmpty() }
                     offer("Secondary constructor", settable) { c, rope, at, m -> Generate.kotlinConstructor(rope, c, m, unit, at) }
                 }
                 if (!cls.isData) {
-                    offer("equals() and hashCode()") { c, rope, at, m -> Generate.kotlinEquality(rope, c, m, unit, at) }
+                    // An enum's equals and hashCode are final, and an object is equal to itself alone.
+                    if (!cls.isEnum && !cls.isObject) offer("equals() and hashCode()") { c, rope, at, m -> Generate.kotlinEquality(rope, c, m, unit, at) }
                     offer("toString()") { c, rope, at, m -> Generate.kotlinToString(rope, c, m, unit, at) }
                 }
             }
@@ -1821,7 +1832,7 @@ class CodeView : View() {
             then(emptyList())
             return
         }
-        val rows = cls.members.map { "${it.name}: ${it.type}" }
+        val rows = cls.members.map { if (it.type.isEmpty()) it.name else "${it.name}: ${it.type}" }
         picker = Picker(pointAt(document.primary.head, below = true), title, rows, ticked, 0) { picked -> then(picked.map { cls.members[it].name }) }
     }
 
@@ -1855,15 +1866,24 @@ class CodeView : View() {
                 emptyList()
             }
             val existing = cls.members.map { it.type }.toSet()
-            val entities = classes.filter { it.name != cls.name && it.baseClass != "DbContext" && "DbSet<${it.name}>" !in existing }
-                .distinctBy { it.name }.sortedBy { it.name }
+            // What a DbSet can be of: a class of its own, not static, not generic, not a struct.
+            val entities = classes.filter {
+                it.name != cls.name && it.baseClass != "DbContext" && "DbSet<${it.name}>" !in existing &&
+                    !it.isStatic && !it.isStruct && !it.isNested && it.typeParameters.isEmpty()
+            }.distinctBy { it.name }.sortedBy { it.name }
             if (entities.isEmpty()) {
                 note("No classes for a DbSet", document.primary.head)
                 return@launch
             }
             picker = Picker(
                 pointAt(document.primary.head, below = true), "DbSet properties", entities.map { it.name },
-                entities.map { e -> e.members.any { it.name == "Id" } }, 0,
+                // Ticked: the classes with a key of their own, or one from a base class that
+                // gets no set itself (`Entity<TKey>`); a class under a ticked one shares its set.
+                entities.map { e ->
+                    e.members.any { it.name == "Id" } ||
+                        entities.none { it.name == e.baseClass } && generateSequence(e) { c -> classes.firstOrNull { it.name == c.baseClass && it !== c } }
+                            .take(8).any { c -> c.members.any { it.name == "Id" } }
+                }, 0,
             ) { picked -> generate { c, rope, at -> Generate.dbSets(rope, c, picked.map { entities[it].name }, document.indentUnit, at) } }
         }
     }
@@ -1940,9 +1960,18 @@ class CodeView : View() {
         val caret = doc.primary.head
         val start = nameStart(caret)
         if (start >= caret || caret < doc.rope.length && isNamePart(doc.rope[caret])) return false
+        if (!templatesAt(start)) return false
         val template = Templates.find(tokenizer, doc.rope.substring(start, caret)) ?: return false
         expand(template, start, caret)
         return true
+    }
+
+    // Whether a template can stand where the word at [start] is: in code, as a word of its
+    // own. `// for` in a comment, "for" in a string and `items.for` are not abbreviations.
+    private fun templatesAt(start: Int): Boolean {
+        val rope = document.rope
+        if (start > 0 && rope[start - 1] == '.') return false
+        return !inCommentOrString(start)
     }
 
     // Puts [template] in place of the text from [start] to [end] and starts visiting its stops.
@@ -2735,12 +2764,18 @@ class CodeView : View() {
             when {
                 event.key == Keys.Up && !word && !shift -> {
                     completion = open.select((open.selected - 1 + open.shown.size) % open.shown.size)
+                    listChosen = true
                     return
                 }
                 event.key == Keys.Down && !word && !shift -> {
                     completion = open.select((open.selected + 1) % open.shown.size)
+                    listChosen = true
                     return
                 }
+                // In a template Tab goes on to the next stop, whatever the list proposes for
+                // the name being typed there; it takes a proposal only once one was asked
+                // for or picked with the arrows. Enter takes it as everywhere.
+                event.key == Keys.Tab && !word && !shift && snippet != null && !listChosen -> closeCompletion()
                 (event.key == Keys.Enter || event.key == Keys.Tab) && !word && !shift -> {
                     accept(open.shown[open.selected], open)
                     return
