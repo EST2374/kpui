@@ -60,6 +60,7 @@ include(":examples:desktop")
 include(":examples:native")
 include(":examples:web")
 include(":examples:android")
+include(":examples:isle-android")
 include(":examples:keyboard")
 include(":examples:keyboard-android")
 // The editor of roadmap track E: the shared model and views, the desktop program and the native one (E4).
