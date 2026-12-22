@@ -237,9 +237,7 @@ class Workbench(
         asking = null
         current.saveAll()
         later {
-            // Each file is written by its own editor: the project is left once all of them are.
-            var waited = 0
-            while (leaving.files.any { current.editorOf(it)?.isSaving == true } && waited++ < SAVE_WAIT_STEPS) delay(SAVE_WAIT_MILLIS)
+            written(current, leaving.files)
             val left = modified()
             if (left.isEmpty()) {
                 leaving.go()
@@ -267,9 +265,45 @@ class Workbench(
         return current.groups.flatMap { it.paths }.filter { current.editorOf(it)?.isModified == true }
     }
 
+    /**
+     * Lets the window close: [close] is called once the project's files are written and what
+     * was open is noted. Files that do not save themselves, or could not be, are asked about first.
+     */
+    fun quit(close: () -> Unit) = leaving {
+        keep()
+        close()
+    }
+
+    /** What a program does that cannot put off its end: writes what saves itself and notes what was open. */
+    suspend fun finish() {
+        val current = ide ?: return
+        keep()
+        if (current.settings.autoSave) current.finishSaving()
+    }
+
     private fun leaving(go: () -> Unit) {
         val files = modified()
-        if (files.isEmpty()) go() else asking = Leaving(files, go)
+        val current = ide
+        when {
+            files.isEmpty() || current == null -> go()
+            // Nothing to ask where files save themselves, unless one of them cannot be written
+            // or changed on disk as well.
+            current.settings.autoSave -> {
+                current.saveAllUnasked()
+                later {
+                    written(current, files)
+                    val left = modified()
+                    if (left.isEmpty()) go() else asking = Leaving(left, go)
+                }
+            }
+            else -> asking = Leaving(files, go)
+        }
+    }
+
+    // Each file is written by its own editor: the project is left once all of them are.
+    private suspend fun written(current: IdeView, files: List<String>) {
+        var waited = 0
+        while (files.any { current.editorOf(it)?.isSaving == true } && waited++ < SAVE_WAIT_STEPS) delay(SAVE_WAIT_MILLIS)
     }
 
     private fun show(root: String, files: List<String> = emptyList()) {

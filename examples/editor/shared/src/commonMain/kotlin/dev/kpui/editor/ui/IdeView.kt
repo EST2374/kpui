@@ -360,6 +360,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         for (editor in editors.values) if (editor.isModified) editor.save()
     }
 
+    /**
+     * Saves the open files as they save themselves: one that changed on disk meanwhile stays
+     * unsaved ([EditorView.changedOnDisk]).
+     */
+    fun saveAllUnasked() {
+        for (editor in editors.values) editor.saveUnasked()
+    }
+
+    /** The same, back once everything is written: for a program that ends right after. */
+    suspend fun finishSaving() {
+        for (editor in editors.values.toList()) editor.finishSaving()
+    }
+
     /** The open files, the one in front and their carets, to [restore] after a restart. */
     fun session(): IdeSession {
         val paths = groupList.flatMap { it.paths }
@@ -638,11 +651,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         open(path)
     }
 
-    /** Closes the tab at [index] of [group], saving its file first when it has changes. */
+    /**
+     * Closes the tab at [index] of [group], saving its file first when it has changes. A file
+     * that waits for an answer because it changed on disk as well comes to the front instead:
+     * closing it would lose one of the two.
+     */
     fun close(index: Int, group: Int = activeGroup) {
         val files = groupList.getOrNull(group) ?: return
         val path = files.paths.getOrNull(index) ?: return
         val editor = editors[path]
+        if (editor != null && editor.isModified && editor.changedOnDisk) {
+            activate(index, group)
+            return
+        }
         if (editor != null && editor.isModified) editor.save()
         files.close(index)
         editors.remove(path)
@@ -710,6 +731,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun apply(settings: EditorSettings, editor: EditorView) {
         editor.code.fontSize = settings.fontSize
         editor.code.tabSize = settings.tabSize
+        editor.autoSave = settings.autoSave
     }
 
     /** Lists the declarations of the file in front, as Ctrl+F12 does; nothing without a file. */
@@ -2603,6 +2625,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             stepper(this, "Tab size", "${now.tabSize} spaces",
                 { if (now.tabSize > 1) changeSettings(now.copy(tabSize = now.tabSize - 1)) },
                 { if (now.tabSize < 16) changeSettings(now.copy(tabSize = now.tabSize + 1)) })
+            checkbox(now.autoSave, "Save files automatically") { changeSettings(now.copy(autoSave = it)) }
             text("For every open file; not kept after the editor closes yet.") { textColor(palette.textMuted); textSize(12.px) }
         }
     }
@@ -2644,6 +2667,17 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** The bar at the bottom: the file in front, relative to the project, and where its caret is. */
     private inner class StatusBar : View() {
+        // One of the two answers to a file that was changed here and on disk.
+        private fun choice(box: Div, key: String, name: String, take: () -> Unit) {
+            val accent = theme.palette.accent
+            box.div {
+                id(key); shrink0(); cursorPointer(); keepFocus()
+                role(Role.Button); label(name)
+                text(name) { color(accent) }
+                onClick { take() }
+            }
+        }
+
         override fun render(): Element {
             val palette = theme.palette
             val editor = activeEditor
@@ -2660,6 +2694,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 textSize(12.px); textColor(palette.textMuted)
                 text(relative ?: rootName) { maxLines(1) }
                 if (failure != null) text(failure) { color(palette.danger); maxLines(1) }
+                if (editor != null && editor.changedOnDisk) {
+                    choice(this, "keepMine", "Keep mine") { editor.save() }
+                    choice(this, "loadFromDisk", "Load from disk") { editor.reload() }
+                }
                 spacer()
                 if (editor != null) {
                     val (errors, warnings) = editor.problemCounts()

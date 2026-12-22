@@ -3112,6 +3112,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     project opens in the window after the question about unsaved files. An editor without a
     file lists what opens one, each line with its keys and a click away. Pictures
     `project-menu-*`, `main-menu-*`, `empty-editor-*`.
+  - [x] Files save themselves: a second after the last change, when their project is left and
+    when the window closes (which used to drop what was not saved). Ctrl+S still works, and
+    the settings turn it off. A save that nobody asked for compares the file with what it held
+    when it was read or written last (`FileMark`): one that another program changed, or
+    deleted, or that is not UTF-8, is left alone, and the status bar offers "Keep mine" and
+    "Load from disk". A word an input method is composing goes on through a save. The JVM's
+    window asks before it closes where a file could not be written; SDL's cannot be kept open,
+    so the native program writes what it can and ends. Pictures `ide-changed-on-disk*`,
+    `ide-settings-autosave`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

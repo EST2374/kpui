@@ -1,6 +1,7 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.FileMark
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
@@ -9,13 +10,21 @@ import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.lsp.LanguageService
 import dev.kpui.editor.model.lsp.LspDocument
 import dev.kpui.editor.model.lsp.LspLocation
+import dev.kpui.editor.model.lsp.LspPosition
 import dev.kpui.editor.model.lsp.LspRange
 import dev.kpui.editor.model.lsp.SemanticTokens
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.offsetsOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** How long after the last change a file saves itself ([EditorView.autoSave]), in milliseconds. */
+const val AUTO_SAVE_DELAY = 1000L
 
 /**
  * The editor of stage E1: one file under a bar with its name, whether it has unsaved changes,
@@ -72,7 +81,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         val carets = document.selections.size
         return when {
             loading -> "Opening…"
-            saving -> "Saving…"
+            saving > 0 -> "Saving…"
             problem != null && !problem.startsWith("Not saved") -> ""
             name == null -> ""
             else -> {
@@ -111,10 +120,47 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     private var opened = 0
     private var filePath: String? = null
-    private var saving by state(false)
 
-    /** Whether [save] is still writing the file. */
-    val isSaving: Boolean get() = saving
+    // How many saves are still writing: all of them, and those somebody asked for, which the
+    // bar mentions. One that comes by itself every few words would only flicker there.
+    private var writes = 0
+    private var saving by state(0)
+
+    /** Whether the file is still being written. */
+    val isSaving: Boolean get() = writes > 0
+
+    /**
+     * Whether changes are written back by themselves, [AUTO_SAVE_DELAY] after the last one. A
+     * file that changed on disk meanwhile is left alone, see [changedOnDisk].
+     */
+    var autoSave: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) saveSoon() else unschedule()
+        }
+
+    /**
+     * Whether the file was left unsaved because another program changed it since it was read:
+     * [save] writes over that, [reload] takes it. The IDE's status bar offers both.
+     */
+    var changedOnDisk: Boolean by state(false)
+        private set
+
+    private var scheduled: Job? = null
+
+    // What the file held when it was last read or written, `null` before it was read. A save's
+    // number keeps an older one that comes late from undoing a newer one. Both belong to
+    // whoever holds the lock, which is taken off the UI thread: a program that waits for its
+    // last save on that thread would otherwise wait for itself.
+    private val writing = Mutex()
+    private var onDisk: FileMark? = null
+    private var written = 0
+    private var saves = 0
+
+    // Text that was read with characters missing (a file that is not UTF-8) is not written back
+    // unasked: every one of them would be lost in the file.
+    private var damaged = false
     private var revealOnOpen: LspRange? = null
     private var offsetOnOpen = -1
     private var lengthOnOpen = 0
@@ -129,6 +175,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         fileName = name
         code.accessibilityName = name
         error = null
+        changedOnDisk = false
         loading = false
         closeFind()
         connect(from)
@@ -227,7 +274,12 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             try {
                 name = files.displayName(path)
                 // Building the rope of a large file takes milliseconds too: off the UI thread.
-                val rope = withContext(Dispatchers.Default) { Rope.of(files.read(path)) }
+                val rope = withContext(Dispatchers.Default) {
+                    val text = files.read(path)
+                    writing.withLock { onDisk = FileMark.of(text) }
+                    damaged = '\uFFFD' in text
+                    Rope.of(text)
+                }
                 show(name, rope, path)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -243,29 +295,103 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
      * Writes the text back to the file it was opened from, as Ctrl+S does; text that was only
      * [show]n has nowhere to go and stays as it is.
      */
-    fun save() {
+    fun save() = startSave(asked = true)
+
+    /** Saves as [autoSave] does, but now, where there are changes: when the file is being left. */
+    fun saveUnasked() {
+        if (code.document.isModified) startSave(asked = false)
+    }
+
+    private fun startSave(asked: Boolean) {
+        if (fs == null || filePath == null) return
+        // Counted before the coroutine starts, for who waits for [isSaving] right after this.
+        writes++
+        if (asked) saving++
+        launch {
+            try {
+                write(asked)
+            } finally {
+                writes--
+                if (asked) saving--
+                code.refresh()
+            }
+        }
+    }
+
+    /**
+     * Writes the changes, if there are any, and returns once they are in the file, for a program
+     * that is about to end; it needs no other thread's help, so the UI thread may block on it.
+     */
+    suspend fun finishSaving() {
+        if (code.document.isModified) write(asked = false)
+    }
+
+    private suspend fun write(asked: Boolean) {
         val files = fs ?: return
         val target = filePath ?: return
         val document = code.document
         val rope = document.rope
-        saving = true
-        launch {
-            try {
-                val text = withContext(Dispatchers.Default) { rope.toString() }
-                files.write(target, text)
-                // Only what was written counts as saved: typing while it was written stays modified.
-                if (document.rope === rope) document.markSaved()
-                language?.saved()
-                error = null
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                error = "Not saved: " + (failure.message ?: failure::class.simpleName)
-            } finally {
-                saving = false
-                code.refresh()
+        val number = ++saves
+        unschedule()
+        try {
+            withContext(Dispatchers.Default) {
+                val text = rope.toString()
+                writing.withLock {
+                    if (number < written) return@withLock
+                    if (!asked) {
+                        if (damaged) throw IllegalStateException("the file is not UTF-8, and characters would be lost. Ctrl+S saves it all the same")
+                        // Reading it also fails where it was deleted: it does not come back unasked.
+                        if (onDisk != FileMark.of(files.read(target))) throw ChangedOnDisk()
+                    }
+                    files.write(target, text)
+                    onDisk = FileMark.of(text)
+                    written = number
+                }
             }
+            // Only what was written counts as saved: typing while it was written stays modified.
+            if (document.rope === rope) document.markSaved(composing = !asked)
+            if (asked) damaged = false
+            language?.saved()
+            changedOnDisk = false
+            error = null
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            changedOnDisk = failure is ChangedOnDisk
+            error = "Not saved: " + (failure.message ?: failure::class.simpleName)
         }
+    }
+
+    private class ChangedOnDisk : Exception("the file changed on disk")
+
+    /** Reads the file again and drops the changes made here; the caret stays on its line. */
+    fun reload() {
+        val path = filePath ?: return
+        unschedule()
+        val document = code.document
+        val at = LspPosition(document.rope.lineOf(document.primary.head), 0)
+        open(path)
+        reveal(LspRange(at, at))
+    }
+
+    // Each change puts the save off again, so that it comes when the typing pauses.
+    private fun saveSoon() {
+        unschedule()
+        if (!autoSave || fs == null || filePath == null || !code.document.isModified) return
+        scheduled = launch {
+            delay(AUTO_SAVE_DELAY)
+            scheduled = null
+            saveUnasked()
+        }
+    }
+
+    private fun unschedule() {
+        scheduled?.cancel()
+        scheduled = null
+    }
+
+    init {
+        code.onTextChanged = { saveSoon() }
     }
 
     // -----------------------------------------------------------------------------------------

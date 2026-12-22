@@ -244,6 +244,9 @@ class CodeView : View() {
      */
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
 
+    /** Called after each change of the text, typed or not: a file that saves itself waits from here. */
+    var onTextChanged: (() -> Unit)? = null
+
     /**
      * Makes the edits of a rename or a code action, which may reach into other files; returns
      * whether it could. Without a handler only the edits of this file are made.
@@ -679,7 +682,10 @@ class CodeView : View() {
     }
 
     init {
-        document.onTextChange = { rope, fromLine -> highlighter.edited(rope, fromLine) }
+        document.onTextChange = { rope, fromLine ->
+            highlighter.edited(rope, fromLine)
+            onTextChanged?.invoke()
+        }
     }
 
     /** The height of a line, from the font size; rows are this tall. */

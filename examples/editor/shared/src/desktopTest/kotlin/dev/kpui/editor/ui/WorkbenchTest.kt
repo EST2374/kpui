@@ -280,6 +280,7 @@ class WorkbenchTest {
         val fs = disk()
         val bench = bench(fs, recents(kpui, site))
         val window = open(bench, kpui)
+        saveByHand(bench)
         val path = changeUtil(bench, window)
         window.press("projectName")
         window.press("recent:$site")
@@ -446,11 +447,15 @@ class WorkbenchTest {
         return path
     }
 
+    // Files that wait for Ctrl+S, as the settings offer.
+    private fun saveByHand(bench: Workbench) = bench.ide!!.let { it.changeSettings(it.settings.copy(autoSave = false)) }
+
     @Test
     fun anotherProjectAsksAboutUnsavedFilesFirst() {
         val fs = disk()
         val bench = bench(fs)
         val window = open(bench, kpui)
+        saveByHand(bench)
         val path = changeUtil(bench, window)
         val before = fs.contents.getValue(path)
         // Cancel: the project and the change stay.
@@ -478,6 +483,7 @@ class WorkbenchTest {
         val fs = disk()
         val bench = bench(fs)
         val window = open(bench, kpui)
+        saveByHand(bench)
         val path = changeUtil(bench, window)
         val before = fs.contents.getValue(path)
         // The disk refuses: the project stays open and says why.
@@ -497,6 +503,57 @@ class WorkbenchTest {
         window.press("unsavedDiscard")
         assertEquals(site, bench.ide?.root)
         assertEquals(before, fs.contents[path])
+    }
+
+    @Test
+    fun filesThatSaveThemselvesAreWrittenOnTheWayOutWithoutAQuestion() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        assertFalse("re" in fs.contents.getValue(path).substringBefore('('), "not yet: ${fs.contents[path]}")
+        bench.openFolder(site)
+        settle(window)
+        assertEquals(site, bench.ide?.root)
+        assertEquals(emptyList(), bench.unsaved)
+        assertTrue("re" in fs.contents.getValue(path), "written: ${fs.contents[path]}")
+    }
+
+    @Test
+    fun theWindowClosesOnceTheFilesAreWrittenAndAsksWhereOneCannotBe() {
+        val fs = disk()
+        val store = MemoryStore()
+        val bench = bench(fs, store)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        var closed = 0
+        // The disk refuses: the window stays and asks.
+        fs.failWrites = true
+        bench.quit { closed++ }
+        settle(window)
+        assertEquals(0, closed)
+        assertEquals(listOf(path), bench.unsaved)
+        assertTrue(window.shows("Save changes?"))
+        window.press("unsavedCancel")
+        assertEquals(0, closed)
+        // It has room again.
+        fs.failWrites = false
+        bench.quit { closed++ }
+        settle(window)
+        assertEquals(1, closed)
+        assertTrue("re" in fs.contents.getValue(path), "written: ${fs.contents[path]}")
+        assertTrue(path in store.texts.getValue(EditorStore.sessionOf(kpui)), "and what was open is noted")
+    }
+
+    @Test
+    fun aProgramThatCannotWaitStillWritesTheFiles() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        // On the UI thread, which then runs nothing else.
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(5000) { bench.finish() } }
+        assertTrue("re" in fs.contents.getValue(path), "written: ${fs.contents[path]}")
     }
 
     @Test

@@ -33,6 +33,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import javax.swing.SwingUtilities
+import javax.swing.WindowConstants
 import kotlin.system.exitProcess
 
 /**
@@ -99,9 +100,11 @@ fun main(args: Array<String>) {
         val bench = Workbench(NioProjectFs, servers, home, FileStore(File(home, ".config/kpui-editor"))) { File(it).exists() }
         val window = window(title = titleOf(plan.root), width = 1200, height = 800) { bench }
         bench.onProjectChange = { root -> window.frame.title = titleOf(root) }
-        // Which files were open is written down before the window goes, on the UI thread.
+        // The window goes once the files are written and which were open is noted; it stays
+        // where one could not be, and asks.
+        window.frame.defaultCloseOperation = WindowConstants.DO_NOTHING_ON_CLOSE
         window.frame.addWindowListener(object : WindowAdapter() {
-            override fun windowClosing(event: WindowEvent) = bench.keep()
+            override fun windowClosing(event: WindowEvent) = bench.quit { window.frame.dispose() }
         })
         searchOnDoubleShift(window.frame, bench)
         bench.start(plan)
