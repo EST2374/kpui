@@ -6,11 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
-- `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs the UI
-  thread less. A single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a
-  line and an evenly rounded box as one, without a path object of Android's each; and a blur
-  thinner than four pixels on the screen (a streak of light, a small drop) is drawn from a
-  kept picture too, where so far only the wide ones were.
+- `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
+  single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
+  into place and an evenly rounded box as one, without a path object of Android's each; and
+  a blurred circle or a blur thinner than four pixels on the screen (a drop, a streak of
+  light) is drawn from a kept picture too, where so far only the wide ones were.
 - `kpui-core`: the semantics of a window are no longer built again for a frame in which nothing
   but a canvas that moves by itself (`PaintScope.nextFrame`) was painted: with a screen reader
   or another accessibility service on, drifting clouds had the whole tree built and compared

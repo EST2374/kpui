@@ -21,11 +21,13 @@ import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Path as AndroidPath
 import android.graphics.Rect as AndroidRect
@@ -242,10 +244,10 @@ class AndroidSceneRenderer : SceneVisitor {
         val largest = max(max(topLeft, topRight), max(bottomRight, bottomLeft))
         if (largest == 0f) return false
         val reach = 3f * sigma
-        // What Android has a formula for: a circle, and a box whose straight edges are longer
-        // than the blur is wide (the test its renderer makes, in logical pixels here).
-        val round = width == height && min(min(topLeft, topRight), min(bottomRight, bottomLeft)) >= width / 2f
-        if (round) return false
+        // What Android has a formula for: a box whose straight edges are longer than the blur is
+        // wide (the test its renderer makes, in logical pixels here). It has one for a circle
+        // too, but works it out for each circle on its own: forty blurred drops on a pane cost
+        // more that way than from their pictures.
         val sameCorners = topLeft == topRight && topRight == bottomRight && bottomRight == bottomLeft
         if (sameCorners && width > 2f * largest + 2f * reach && height > 2f * largest + 2f * reach) return false
         // The shape's size and corners in halves of the picture's pixels: shapes of nearly the
@@ -369,8 +371,21 @@ class AndroidSceneRenderer : SceneVisitor {
         ) {
             if (stroke.isTransparent) return
             val p = path.coordinates
-            strokePaint(stroke, strokeWidth)
-            canvas.drawLine(x + p[0], y + p[1], x + p[2], y + p[3], paint)
+            val dx = p[2] - p[0]
+            val dy = p[3] - p[1]
+            val length = sqrt(dx * dx + dy * dy)
+            val half = strokeWidth / 2f
+            // With its round ends the stroke is a pill along the line. Turned into place, a
+            // pill is drawn from a formula, many of them in one go; a line with round ends
+            // goes the way of any path, worked out one by one on the render thread.
+            resetPaint()
+            paint.color = stroke.argb
+            val x0 = x + p[0]
+            val y0 = y + p[1]
+            canvas.save()
+            canvas.rotate(atan2(dy, dx) * 180f / PI.toFloat(), x0, y0)
+            canvas.drawRoundRect(x0 - half, y0 - half, x0 + length + half, y0 + half, half, half, paint)
+            canvas.restore()
             return
         }
         val native = path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
