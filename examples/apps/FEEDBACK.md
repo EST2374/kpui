@@ -1455,3 +1455,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Android blur for real and show a haze. Seen in Chromium with WebGL at one and at 2.6
     pixels per point; not worked around. *Would help:* more copies as the blur grows against
     the text's size, or the shadow drawn from a blurred copy of the glyphs in the atlas.
+204. **What moves a little kept the window drawing all the time (isle).** The island's sea,
+    clouds and fire asked for the next frame in every frame (`nextFrame()`), as there was
+    nothing else to ask for: on a screen of 120 Hz that is 120 frames a second for a motion
+    that 30 show as well, and in a browser a calm island cost four fifths of a processor
+    core. *Done:* `PaintScope.nextFrame(afterMillis)`, made for the weather's scene. The
+    island asks for a frame every 33 ms while nothing but that moves, and for every frame
+    while a finger is on it, the camera glides or the Studio measures. Found on the way: a
+    later frame that came a moment before its time (a timer counts whole milliseconds) was
+    taken as too early, nothing asked for another, and the canvas stood still until a frame
+    came for something else; `Window` now takes such a frame as the one that was asked for.
