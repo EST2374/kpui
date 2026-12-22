@@ -347,6 +347,44 @@ class IsleTest {
     }
 
     @Test
+    fun aCalmIslandIsDrawnThirtyTimesASecond() {
+        val (model, window) = open()
+        // What the 3D scene put where: it differs between two frames in which the sea moved.
+        fun drawn(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { op ->
+            var sum = 0.0
+            for (i in 0 until op.count * 6) sum += op.xy[i]
+            sum
+        }
+        window.run(4000)
+        // Nothing is on its way: the island asks for a later frame, not for the next one.
+        var before = drawn(window.renderFrame())
+        assertFalse(window.frameRequested, "the calm island waits")
+        // On a screen of 120 Hz three frames of four show the island as it was painted.
+        var painted = 0
+        repeat(120) {
+            window.advance(1000L / 120)
+            val now = drawn(window.renderFrame())
+            if (now != before) painted++
+            before = now
+        }
+        assertTrue(painted in 28..31, "30 frames in a second, not 120: $painted")
+
+        // On the way to another page every frame counts, and afterwards it is calm again.
+        model.show(IslePage.Apps)
+        window.renderFrame()
+        assertTrue(window.frameRequested, "the camera glides")
+        window.run(4000)
+        window.renderFrame()
+        assertFalse(window.frameRequested, "the ring in front of one is calm too")
+
+        // The Studio measures how fast frames come, so there they come as fast as they can.
+        model.show(IslePage.Studio)
+        window.run(4000)
+        window.renderFrame()
+        assertTrue(window.frameRequested, "the Studio's meter")
+    }
+
+    @Test
     fun withLessMotionNothingAsksForFrames() {
         SystemAppearance.motion = MotionPreference.None
         val (model, window) = open()
