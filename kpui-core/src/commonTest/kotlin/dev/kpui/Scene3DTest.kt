@@ -86,11 +86,14 @@ class Scene3DTest {
         val view = SceneView(draw, { camera }, lighting)
         val window = Window(FakeHost(), view)
 
-        fun frame(copied: Int, change: () -> Unit = {}) {
+        // How many frames in a row the window's scene has given what it wrote before.
+        var unchanged = 0
+        fun frame(copied: Int?, change: () -> Unit = {}) {
             change()
             view.frame++
             window.draw(100f, 100f)
-            assertEquals(copied, scope!!.copiedCalls, "calls copied")
+            if (copied != null) assertEquals(copied, scope!!.copiedCalls, "calls copied")
+            unchanged = scope!!.unchangedFrames
             val drawn = window.scene.ops.filterIsInstance<DrawOp.Triangles>()
             val fresh = triangles(camera, lighting(), draw)
             assertEquals(fresh.size, drawn.size)
@@ -105,8 +108,14 @@ class Scene3DTest {
         frame(0)
         frame(0)
         frame(5)
+        // With every call copied the frame is the last one's: it is not sorted and written
+        // again, and what the scene gets is still what drawing afresh gives.
+        assertEquals(1, unchanged)
+        frame(5)
+        assertEquals(2, unchanged)
         // The box turns: it is worked out again, every frame, and the rest copied.
         frame(4) { angle = 50f }
+        assertEquals(0, unchanged)
         frame(4) { angle = 80f }
         frame(4)
         frame(5)
@@ -127,6 +136,9 @@ class Scene3DTest {
         frame(4)
         // The same camera and light made anew: still the same.
         frame(4) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f) }
+        // A wider lens from the same place: what stood still is seen anew.
+        frame(null) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f, fieldOfView = 70f) }
+        repeat(3) { frame(null) }
     }
 
     /**
@@ -212,6 +224,32 @@ class Scene3DTest {
     // -----------------------------------------------------------------------------------------
     // Meshes
     // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aRoundedBoxFillsItsBoundsWithRoundEdgesAndFacesOutwards() {
+        val box = Mesh.roundedBox(2f, 1f, 0.6f, 0.2f, Color.White, segments = 3)
+        assertFacesOutwards(box, Point3D(0f, 0.5f, 0f), "rounded box")
+        var lo = Point3D(Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE)
+        var hi = Point3D(-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE)
+        for (v in 0 until box.vertexCount) {
+            val p = box.position(v)
+            lo = Point3D(minOf(lo.x, p.x), minOf(lo.y, p.y), minOf(lo.z, p.z))
+            hi = Point3D(maxOf(hi.x, p.x), maxOf(hi.y, p.y), maxOf(hi.z, p.z))
+            // Nothing beyond the round of an edge: a corner's points lie on a ball of the radius.
+            val dx = maxOf(0f, abs(p.x) - 0.8f); val dy = maxOf(0f, abs(p.y - 0.5f) - 0.3f); val dz = maxOf(0f, abs(p.z) - 0.1f)
+            assertNear(0.2f, kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).let { if (it == 0f) 0.2f else it }, 0.0005f, "on the round")
+        }
+        assertNear(-1f, lo.x); assertNear(1f, hi.x)
+        assertNear(0f, lo.y); assertNear(1f, hi.y)
+        assertNear(-0.3f, lo.z); assertNear(0.3f, hi.z)
+        // A face's middle is flat and faces straight out; the corners are cut off.
+        assertTrue((0 until box.vertexCount).none { abs(box.position(it).x) > 0.9f && abs(box.position(it).y - 0.5f) > 0.45f && abs(box.position(it).z) > 0.25f })
+
+        // As thick as twice the radius it is a capsule standing up, without flat strips.
+        val capsule = Mesh.roundedBox(0.2f, 1f, 0.2f, 0.1f, Color.White, segments = 3)
+        assertFacesOutwards(capsule, Point3D(0f, 0.5f, 0f), "capsule")
+        assertTrue(capsule.triangleCount < box.triangleCount)
+    }
 
     /**
      * Every triangle turns anticlockwise about its vertices' normals, and those point away

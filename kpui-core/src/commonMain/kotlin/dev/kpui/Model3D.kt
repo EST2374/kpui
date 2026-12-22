@@ -95,12 +95,23 @@ class Model3D internal constructor(
          * triangle meshes with their normals, the base colour of their materials and their
          * vertex colours, the node tree, skins (up to four bones a vertex), morph targets
          * (shape keys), and animations of position, rotation, scale and morph weights, stepped,
-         * linear or as cubic splines. Left out are textures, cameras and lights, and meshes
-         * packed with Draco or meshopt, which are refused.
+         * linear or as cubic splines. Left out are cameras and lights, and meshes packed with
+         * Draco or meshopt, which are refused.
+         *
+         * A material's picture (its base colour texture) gives each vertex the colour at the
+         * place the vertex points to, since kpui's triangles carry a colour per corner and no
+         * picture: a sheet of colour fields comes out exactly, a painted skin as finely as the
+         * mesh is cut. The picture is in the file, or beside it and asked from [resource] like
+         * a buffer. PNG is read on every platform, JPEG and WebP with Skia and on Android; a
+         * picture that is missing or cannot be read is left out and the material keeps its colour.
          *
          * @throws ModelFormatException when the file is not glTF 2.0 or is broken
          */
         fun gltf(bytes: ByteArray, resource: ((uri: String) -> ByteArray?)? = null): Model3D = GltfReader(bytes, resource).read()
+
+        /** [gltf] with its own way to [decode] a picture's bytes, for tests on platforms that have none. */
+        internal fun gltf(bytes: ByteArray, resource: ((uri: String) -> ByteArray?)?, decode: (ByteArray) -> TexturePixels?): Model3D =
+            GltfReader(bytes, resource, decode).read()
     }
 }
 

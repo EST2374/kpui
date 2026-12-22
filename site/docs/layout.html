@@ -166,6 +166,10 @@ whatever their content. A form lines up its labels and fields this way:</p>
 <code>opacity(…)</code> do what they say. Text styles (<code>textSize</code>,
 <code>bold()</code>, <code>textColor</code>, <code>lineHeight</code>) are inherited by the text
 inside an element, as in CSS.</p>
+<p><code>rotate(degrees)</code> paints an element and what is in it turned around its middle,
+clockwise, as CSS's <code>transform: rotate()</code> does: the layout keeps the element's room,
+and a click lands where the element is drawn. Its handlers get positions along its own axes,
+so a slider on its side is dragged up and down by the same code.</p>
 <p>A stretch of a text can look its own way: <code>span(…) { }</code> takes the calls of a
 text's look (colour, weight, slant, family, underline, a background) for a part of it. The text
 stays one paragraph, shaped once and wrapped where a line is full, so a bold word in the middle
@@ -262,8 +266,10 @@ walking. <code>pose.nodeTransform("Hand.R", into)</code> says where a bone is, f
 holds.</p>
 <p>What comes across: meshes in their materials' base colours and vertex colours, the
 armature with up to four bones per vertex, shape keys, and animations of position, rotation,
-scale and shape keys. Textures do not: kpui's triangles carry colours, so paint a model with
-materials or vertex colours. Turn on <em>Backface Culling</em> in the materials of closed
+scale and shape keys. An image texture on the base colour comes across as a colour per
+vertex, taken from the picture where the vertex's UVs point: the usual way of colouring
+low-poly models, one small sheet of colour fields with each face's UVs inside its field, looks
+as it does in Blender, and a painted texture is as fine as the mesh. Turn on <em>Backface Culling</em> in the materials of closed
 shapes and keep a figure to a few thousand triangles, since the 3D work is done on the CPU for
 every renderer. A file that cannot be read throws a <code>ModelFormatException</code> that says
 why. The gallery's walking figure is made by a script,

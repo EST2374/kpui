@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.weather.WeatherWidgetLook
 import dev.kpui.examples.apps.weather.OpenMeteo
 import dev.kpui.examples.apps.weather.Place
 import dev.kpui.examples.apps.weather.SampleWeather
+import dev.kpui.examples.apps.weather.SceneEffect
 import dev.kpui.examples.apps.weather.WeatherKind
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherPlatform
@@ -186,6 +187,66 @@ class WeatherTest {
     }
 
     @Test
+    fun theSceneMovesWhileItIsSeenAndDrawsNothingOutOfSight() {
+        val model = WeatherModel(service, SettingsStore.inMemory(), clock = { now })
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { WeatherView(model) }
+        host = window
+        model.resume()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        model.sceneEffect = SceneEffect.Cloudy
+        // Where the clouds are: the soft shapes of the scene.
+        fun clouds(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Shadow>().filter { it.shadow.blur == 30f }.map { it.bounds.x }
+        fun ground(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { it.count }
+        val first = clouds(window.renderFrame())
+        assertEquals(8, first.size, "a lid of clouds")
+        // The scene's time is that of the frames it is painted in: clouds drift on with them.
+        repeat(24) { window.advance(1000L / 24); window.renderFrame() }
+        val later = window.renderFrame()
+        val drifted = clouds(later).zip(first).map { (now, before) -> now - before }
+        assertTrue(drifted.all { it > 2.5f && it < 7.5f }, "3 to 7 px in a second: $drifted")
+        assertTrue(ground(later) > 300)
+        // Scrolled away, it is left out of the frame: no sky, no ground, nothing to draw.
+        window.window.scroll(195f, 400f, 0f, 3000f)
+        window.advance(100)
+        val away = window.renderFrame()
+        assertEquals(0, ground(away))
+        assertEquals(emptyList(), clouds(away))
+        // And back in sight it goes on from where it was, not from where the time has gone.
+        window.advance(60_000)
+        window.window.scroll(195f, 400f, 0f, -3000f)
+        val back = window.renderFrame()
+        assertTrue(ground(back) > 300)
+        val since = clouds(back).zip(clouds(later)).map { (now, before) -> now - before }
+        assertTrue(since.all { it >= 0f && it < 2f }, "a pause is not caught up: $since")
+    }
+
+    @Test
+    fun theSceneIsPicturedAtTheHoursOfTheDayInEveryWeather() {
+        // Pictures to look at and to compare before and after a change to how the scene is
+        // drawn (build/weather/scenes): asleep at three, on the train, at work, out for a run
+        // and reading, each in every weather the scene can be set to.
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val folder = java.io.File("build/weather/scenes")
+        folder.mkdirs()
+        for (hour in listOf(-10, -5, 0, 5, 8)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            for (effect in SceneEffect.entries) {
+                model.sceneEffect = effect
+                window.renderFrame()
+                val file = java.io.File(folder, "at${13 + hour}-${effect.name.lowercase()}.png")
+                window.screenshot(file)
+                assertTrue(file.length() > 10_000, "$file is a picture")
+            }
+        }
+        model.sceneEffect = SceneEffect.Auto
+    }
+
+    @Test
     fun readsOpenMeteosForecastAndPlaces() {
         val forecast = OpenMeteo.read(SampleWeather.forecastText(vienna, now), fetched = now)
         assertEquals(3600, forecast.offset)
@@ -250,6 +311,98 @@ class WeatherTest {
         assertEquals("https://warnungen.zamg.at/wsapp/api/getWarningsForCoords?lon=15.44&lat=47.07&lang=en", GeoSphereWarnings.url(graz))
     }
 
+    // The scene and the next hours fill a phone's screen; the cards are under them.
+    private fun HeadlessWindow.toCards() {
+        toTop()
+        window.scroll(195f, 400f, 0f, 560f)
+        renderFrame()
+    }
+
+    // Scrolls the page down in small steps until [text] shows; whether it did.
+    private fun HeadlessWindow.scrollUntil(text: String): Boolean {
+        repeat(40) {
+            if (shows(text)) return true
+            window.scroll(195f, 400f, 0f, 60f)
+            renderFrame()
+        }
+        return shows(text)
+    }
+
+    private fun HeadlessWindow.toTop() {
+        // Past the wheel's latch, so the wheel finds the page under it again.
+        advance(1000)
+        window.scroll(195f, 400f, 0f, -5000f)
+        renderFrame()
+    }
+
+    @Test
+    fun theCardsOfThePageAreOneSet() {
+        // Tall enough for the whole page: the hours over the scene, the days and the details
+        // under it.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(window.renderPng()))
+            fun light(x: Int, y: Int): Int {
+                val argb = picture.getRGB(x, y)
+                return ((argb shr 16) and 0xFF) + ((argb shr 8) and 0xFF) + (argb and 0xFF)
+            }
+            // Every card is the same pane of glass, so each has the same fine bright edge, 12 px
+            // from the page's: down the page, the stretches where that column is brighter than
+            // the page beside it are the cards' straight left edges, between their round corners.
+            val edges = ArrayList<IntRange>()
+            var from = -1
+            for (y in 0 until picture.height) {
+                val edge = light(12, y) - light(9, y) > 12
+                if (edge && from < 0) from = y
+                if (!edge && from >= 0) {
+                    if (y - from >= 16) edges.add(from until y)
+                    from = -1
+                }
+            }
+            assertEquals(5, edges.size, "the hours, the days and three rows of details: $edges")
+            // Corners of the same size and the same space between the cards.
+            val between = edges.zipWithNext { above, below -> below.first - above.last - 1 }
+            assertTrue(between.all { it == between[0] }, "the same space between all of them: $between of $edges")
+            // 12 px and, on each side of it, the part of a corner of 20 that leaves the column.
+            assertTrue(between[0] in 12 + 20..12 + 40, "12 px and two corners: $between")
+            java.io.File("build/weather").mkdirs()
+            window.screenshot(java.io.File("build/weather/cards.png"))
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun theHoursLieOnGlassOverTheSceneWhoseWeatherCanBePicked() {
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        java.io.File("build/weather").mkdirs()
+        window.screenshot(java.io.File("build/weather/scene-auto.png"))
+        // On the card a line of what is coming as its title, then each hour with its chance of rain.
+        assertTrue(window.find { it.text?.contains(". Low ") == true }.isNotEmpty(), "the summary of the hours")
+        assertTrue(window.shows("Now"))
+        assertTrue(window.find { it.text?.endsWith("%") == true }.isNotEmpty(), "the chance of rain per hour")
+        java.io.File("build/weather").mkdirs()
+        // The scene in each weather, then the choice of it at the end of the places.
+        for (effect in listOf(SceneEffect.Clear, SceneEffect.Cloudy, SceneEffect.Rain, SceneEffect.HeavyRain)) {
+            model.sceneEffect = effect
+            window.renderFrame()
+            window.screenshot(java.io.File("build/weather/scene-${effect.name.lowercase()}.png"))
+        }
+        model.sceneEffect = SceneEffect.Auto
+        model.openPlaces()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.window.scroll(195f, 400f, 0f, 3000f)
+        window.renderFrame()
+        window.click("effect-HeavyRain")
+        window.renderFrame()
+        assertEquals(SceneEffect.HeavyRain, model.sceneEffect)
+    }
+
     @Test
     fun warningsShowForThePlaceAndAreKeptUntilTheyAreOver() {
         val settings = SettingsStore.inMemory()
@@ -257,10 +410,14 @@ class WeatherTest {
         model.add(lisbon)
         window.advance(0)
         assertEquals(0, warnings.fetches, "nobody is asked about Lisbon")
+        window.toCards()
         assertFalse(window.shows("2 warnings"))
         model.add(graz)
         window.advance(0)
         assertEquals(1, warnings.fetches)
+        window.toTop()
+        assertTrue(window.shows("Orange wind warning · 1 more"), "the most severe one under the weather now")
+        window.toCards()
         assertTrue(window.shows("2 warnings"))
         // The most severe first, in its colour, and when it holds on Graz's clock.
         assertEquals(listOf(WarningLevel.Orange, WarningLevel.Yellow), model.warningsFor(graz).map { it.level })
@@ -271,14 +428,12 @@ class WeatherTest {
         window.click("warning-0")
         window.renderFrame()
         assertTrue(window.shows("What to expect"))
-        assertTrue(window.shows("Orange wind warning · 1 more"), "the most severe one under the weather now")
         java.io.File("build/weather").mkdirs()
         window.screenshot(java.io.File("build/weather/weather-warnings-top.png"))
-        window.window.scroll(195f, 600f, 0f, 420f)
-        window.renderFrame()
+        // Down the open warning, a little at a time, as its length depends on the page above.
+        assertTrue(window.scrollUntil("What to do"))
+        assertTrue(window.scrollUntil("Sample warnings, made up"), "the source is credited under them")
         window.screenshot(java.io.File("build/weather/weather-warnings.png"))
-        assertTrue(window.shows("Sample warnings, made up"), "the source is credited under them")
-        assertTrue(window.shows("What to do"))
         host!!.dispose()
 
         // Offline later the same evening: the kept warnings show without a fetch.
@@ -288,6 +443,7 @@ class WeatherTest {
         val (window2, model2) = open(settings, warningService = warnings)
         model2.select(graz)
         window2.advance(0)
+        window2.toCards()
         assertTrue(window2.shows("2 warnings"))
         // Once the wind is over, only the black ice is left; after it, nothing.
         now += 13 * 3_600_000L
@@ -324,7 +480,8 @@ class WeatherTest {
         assertEquals(WeatherScreen.Home, model.nav.top)
         assertTrue(window.shows("Graz"))
         assertTrue(window.shows("Updated just now"))
-        assertTrue(window.shows("Next 24 hours"))
+        assertTrue(window.shows("Now"), "the next hours, on their card over the scene")
+        window.toCards()
         assertTrue(window.shows("Today"))
         assertEquals(1, service.fetches)
     }
