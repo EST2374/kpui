@@ -639,16 +639,21 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
 - **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
   drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
   data are only switched on the system's own pages.
+- **Groups and players.** Notifications that their app or Android put in one group (a chat's
+  messages) share a card that names the first three and counts the rest; a tap unfolds it into
+  the single cards, "Show less" folds it, a swipe takes the whole group away, and all are folded
+  again when the panel comes back. A player's buttons are the pictures its app drew, up to
+  five side by side, as in Android's own panel; a screen reader still hears their words.
 - **What it leaves out.** A notification with a layout of its own (a timer) stands under its
   app's name, without what it draws; buttons that ask for a typed answer are not shown.
 - **On the S24 (2026-12-21).** Pull, flick, buttons and the camera in full screen work with
   One UI. Idle on the home screen the app took about 0.23 s of CPU in 90 s with the bar on and
   0.03 s with it off, the 700 ms check included. The panel ends above the navigation buttons,
   and One UI's second posting of the playing music is left out.
-- **Open.** The cost over a whole day on battery; icons for media buttons, whose words are cut
-  off; answers typed into a notification; groups of notifications.
+- **Open.** The cost over a whole day on battery; answers typed into a notification; groups and
+  a player's buttons on a real phone (built and tested without one).
 - Tests: `StatusBarTest` (the wallpaper behind the bar, pull, flick, back, tiles, notifications,
-  the switch).
+  groups, a player's buttons, the switch).
 
 ## How each item is checked
 

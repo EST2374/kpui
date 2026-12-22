@@ -184,12 +184,12 @@ private val WIFI_PARTS = listOf(
 class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpuiThemes()) : View() {
     private val content = Content()
 
-    // The press in progress. The rows only say which notification it started on; what it becomes
+    // The press in progress. The rows only say which notifications it started on; what it becomes
     // is decided here, where it arrives last.
     private var downX = 0f
     private var downY = 0f
     private var width = 0f
-    private var pressedNote: BarNotification? = null
+    private var pressed: NoteStack? = null
     private var gesture = Gesture.None
 
     // A finger that dragged and lifts over the button it started on did not tap it.
@@ -245,9 +245,8 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         if (gesture == Gesture.None) {
             if (hypot(dx, dy) <= SLOP) return
             dragged = true
-            val note = pressedNote
             gesture = when {
-                abs(dx) > abs(dy) -> if (note != null && note.clearable) Gesture.Swipe else Gesture.Ignored
+                abs(dx) > abs(dy) -> if (pressed?.clearable == true) Gesture.Swipe else Gesture.Ignored
                 dy < 0f -> Gesture.Close
                 else -> Gesture.Ignored
             }
@@ -256,7 +255,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         }
         when (gesture) {
             Gesture.Close -> model.pullBy(dy)
-            Gesture.Swipe -> { content.swiped = pressedNote?.key; content.swipe = dx }
+            Gesture.Swipe -> { content.swiped = pressed?.key; content.swipe = dx }
             else -> {}
         }
     }
@@ -266,7 +265,7 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             Gesture.Close -> model.release(velocityY)
             Gesture.Swipe -> {
                 val far = abs(content.swipe) > width * SWIPE_AWAY || abs(velocityX) > SWIPE_FLING
-                if (far) pressedNote?.let { model.dismiss(it) }
+                if (far) pressed?.let { model.dismiss(it) }
                 content.swiped = null
                 content.swipe = 0f
             }
@@ -285,12 +284,12 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
 
     private fun forget() {
         gesture = Gesture.None
-        pressedNote = null
+        pressed = null
     }
 
     /** What the panel shows, a view of its own: a finger pulling the panel moves it unrendered. */
     private inner class Content : View() {
-        /** The notification under a sideways finger, and how far it is. */
+        /** The card under a sideways finger, by its stack's key, and how far it is. */
         var swiped: String? by state(null)
         var swipe: Float by state(0f)
 
@@ -395,28 +394,91 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
                     text("Clear all") { size(13.px) }
                 }
             }
-            for (notification in all) note(notification)
+            for (stack in model.stacks) {
+                when {
+                    stack.notes.size == 1 -> note(stack.notes[0])
+                    stack.key in model.unfolded -> unfolded(stack)
+                    else -> folded(stack)
+                }
+            }
+        }
+
+        /** Several of a kind as one card: who they are from and how each begins. */
+        private fun ParentElement.folded(stack: NoteStack) = div {
+            val palette = theme.palette
+            val first = stack.notes[0]
+            id("stack-${stack.key}")
+            role(Role.Button); label("${first.app}, ${stack.notes.size} notifications")
+            row(); gap(12.px); p(14.px); drop(palette.surface, 18f); flexNone(); cursorPointer()
+            slides(stack.key)
+            onMouseDown { event -> pressed = stack; event.propagate() }
+            onClick { if (!dragged) model.unfold(stack) }
+            disc(first)
+            div {
+                col(); gap(3.px); flex1(); minW(0.px)
+                text(listOf(first.app, stack.notes.size.toString(), first.age).filter { it.isNotEmpty() }.joinToString(" · ")) {
+                    size(12.px); color(palette.textMuted); ellipsis()
+                }
+                for (note in stack.notes.take(FOLDED_LINES)) div {
+                    row(); gap(8.px); minW(0.px)
+                    if (note.title.isNotEmpty()) text(note.title) { size(14.px); weight(FontWeight.Medium); maxW(FOLDED_NAME.px); flexNone(); ellipsis() }
+                    text(note.text) { size(14.px); color(palette.textMuted); flex1(); minW(0.px); ellipsis() }
+                }
+                val more = stack.notes.size - FOLDED_LINES
+                if (more > 0) text("+ $more more") { size(12.px); color(palette.textMuted) }
+            }
+            icon(CHEVRON_DOWN) { size(16.px); stroke(2f); color(palette.textMuted); flexNone(); mt(8.px) }
+        }
+
+        /** The same group, each of it a card of its own, under a line that folds it again. */
+        private fun ParentElement.unfolded(stack: NoteStack) = div {
+            val palette = theme.palette
+            id("unfolded-${stack.key}")
+            col(); gap(12.px); flexNone()
+            animate(1f, UNFOLD_MILLIS, Easing.EaseOut, from = 0f) { t -> opacity(t) }
+            div {
+                row(); itemsCenter(); h(32.px); pl(4.px); flexNone()
+                text("${stack.notes[0].app} · ${stack.notes.size}") { size(13.px); color(palette.textMuted); flex1(); ellipsis() }
+                div {
+                    id("fold-${stack.key}")
+                    role(Role.Button)
+                    h(32.px); px(12.px); row(); itemsCenter(); gap(4.px); drop(palette.surface, 12f); cursorPointer(); active { opacity(0.6f) }
+                    onClick { if (!dragged) model.fold(stack) }
+                    text("Show less") { size(13.px) }
+                    icon(CHEVRON_UP) { size(14.px); stroke(2f); color(palette.text) }
+                }
+            }
+            for (notification in stack.notes) note(notification)
+        }
+
+        /** A card follows the finger that swipes it, and fades as it goes. */
+        private fun Div.slides(key: String) {
+            val moved = swiped == key
+            animate(if (moved) swipe else 0f, if (moved) 0 else 180, Easing.EaseOut) { x ->
+                translate(x.px, 0.px)
+                if (x != 0f) opacity((1f - abs(x) / width.coerceAtLeast(1f)).coerceIn(0f, 1f))
+            }
+        }
+
+        /** Whose notification it is: the app's small icon on a disc. */
+        private fun ParentElement.disc(notification: BarNotification) = div {
+            val palette = theme.palette
+            size(32.px); roundedFull(); row(); center(); flexNone(); bg(palette.text.withAlpha(0.08f))
+            val glyph = notification.glyph
+            if (glyph != null) img(glyphFor(glyph)) { size(18.px) }
+            else icon(SettingsIcons.Bell) { size(18.px); stroke(1.8f); color(palette.text) }
         }
 
         private fun ParentElement.note(notification: BarNotification) = div {
             val palette = theme.palette
             id("note-${notification.key}")
             col(); gap(10.px); p(14.px); drop(palette.surface, 18f); flexNone(); cursorPointer()
-            val moved = swiped == notification.key
-            animate(if (moved) swipe else 0f, if (moved) 0 else 180, Easing.EaseOut) { x ->
-                translate(x.px, 0.px)
-                if (x != 0f) opacity((1f - abs(x) / width.coerceAtLeast(1f)).coerceIn(0f, 1f))
-            }
-            onMouseDown { event -> pressedNote = notification; event.propagate() }
+            slides(notification.key)
+            onMouseDown { event -> pressed = NoteStack(notification.key, listOf(notification)); event.propagate() }
             onClick { if (!dragged) model.open(notification) }
             div {
                 row(); gap(12.px)
-                div {
-                    size(32.px); roundedFull(); row(); center(); flexNone(); bg(palette.text.withAlpha(0.08f))
-                    val glyph = notification.glyph
-                    if (glyph != null) img(glyphFor(glyph)) { size(18.px) }
-                    else icon(SettingsIcons.Bell) { size(18.px); stroke(1.8f); color(palette.text) }
-                }
+                disc(notification)
                 div {
                     col(); gap(2.px); flex1(); minW(0.px)
                     text(listOf(notification.app, notification.age).filter { it.isNotEmpty() }.joinToString(" · ")) {
@@ -429,12 +491,22 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
             }
             if (notification.actions.isNotEmpty()) div {
                 row(); gap(8.px); pl(44.px)
-                notification.actions.take(MOST_ACTIONS).forEachIndexed { i, name ->
+                // A player's buttons are pictures, as its app drew them: five words do not fit
+                // side by side, and "Previous" cut off says nothing.
+                val pictures = notification.hasPictureButtons
+                notification.actions.take(if (pictures) MOST_PICTURES else MOST_ACTIONS).forEachIndexed { i, name ->
                     div {
                         id("act-$i")
-                        h(36.px); px(12.px); row(); itemsCenter(); minW(0.px); drop(palette.accent.withAlpha(0.14f), 12f); active { opacity(0.6f) }
+                        role(Role.Button); label(name)
+                        active { opacity(0.6f) }
                         onClick { if (!dragged) model.act(notification, i) }
-                        text(name) { size(13.px); color(palette.accent); ellipsis() }
+                        if (pictures) {
+                            size(40.px); row(); center(); flexNone(); roundedFull(); bg(palette.text.withAlpha(0.08f))
+                            img(glyphFor(notification.actionGlyphs[i]!!)) { size(20.px) }
+                        } else {
+                            h(36.px); px(12.px); row(); itemsCenter(); minW(0.px); drop(palette.accent.withAlpha(0.14f), 12f)
+                            text(name) { size(13.px); color(palette.accent); ellipsis() }
+                        }
                     }
                 }
             }
@@ -460,6 +532,18 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
 
     private companion object {
         const val MOST_ACTIONS = 3
+
+        /** A player has up to five: Android's own panel shows as many. */
+        const val MOST_PICTURES = 5
+
+        /** How many of a folded group are named; the rest are a number. */
+        const val FOLDED_LINES = 3
+
+        /** The widest a sender's name gets in a folded group, so that what was written shows too. */
+        const val FOLDED_NAME = 120f
+        const val UNFOLD_MILLIS = 180
+        const val CHEVRON_DOWN = "M5 9l7 7 7-7"
+        const val CHEVRON_UP = "M5 15l7-7 7 7"
         const val TORCH = "M7 3h10v3l-2.5 4v11h-5V10L7 6zM7 6h10M12 13v2"
         const val ROTATE = "M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5"
     }

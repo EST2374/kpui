@@ -14,6 +14,7 @@ import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.BarNotification
 import dev.kpui.examples.apps.statusbar.BarStatus
 import dev.kpui.examples.apps.statusbar.Cutout
+import dev.kpui.examples.apps.statusbar.Glyph
 import dev.kpui.examples.apps.statusbar.ShadePanelView
 import dev.kpui.examples.apps.statusbar.StatusBarModel
 import dev.kpui.examples.apps.statusbar.StatusBarPlatform
@@ -187,6 +188,108 @@ class StatusBarTest {
         window.click("note-c"); window.settle()
         assertTrue("open c" in done)
         assertFalse(model.showing)
+    }
+
+    @Test
+    fun notificationsOfAKindShareACardUntilItIsUnfolded() {
+        val (model, window) = open()
+        model.notifications = listOf(
+            BarNotification("m1", "Chat", "Anna", "Are you coming to the market later?", "now", group = "chat"),
+            BarNotification("b", "Calendar", "Dentist", "Tomorrow, 08:30", "12 min"),
+            BarNotification("m2", "Chat", "Ben", "See you there", "2 min", group = "chat"),
+            BarNotification("m3", "Chat", "Clara of the long name next door", "Bring the big basket", "5 min", group = "chat"),
+            BarNotification("m4", "Chat", "Dora", "Fine with me", "9 min", group = "chat"),
+            // A group of one is a card like any other.
+            BarNotification("s", "Shop", "Your parcel", "Arrives today", group = "shop"),
+        )
+        model.openPanel(); window.settle()
+        assertEquals(listOf("chat" to 4, "b" to 1, "s" to 1), model.stacks.map { it.key to it.notes.size })
+        assertTrue(window.shows("+ 1 more"))
+        assertFalse(window.shows("Fine with me"), "the fourth is a number until the group is unfolded")
+        window.screenshot(File("build/statusbar/stack-folded.png"))
+
+        window.click("stack-chat"); window.settle()
+        assertFalse(done.any { it.startsWith("open") }, "a tap on a group unfolds it and opens nothing")
+        assertTrue(window.shows("Fine with me"))
+        window.screenshot(File("build/statusbar/stack-unfolded.png"))
+        window.drag("note-m4", 220f, 0f); window.settle()
+        assertTrue("dismiss m4" in done)
+        assertEquals(3, model.stacks.first().notes.size)
+
+        window.click("fold-chat"); window.settle()
+        assertTrue(model.unfolded.isEmpty())
+        window.drag("stack-chat", 220f, 0f); window.settle()
+        assertEquals(listOf("b", "s"), model.notifications.map { it.key })
+        assertTrue(listOf("dismiss m1", "dismiss m2", "dismiss m3").all { it in done })
+    }
+
+    @Test
+    fun aGroupIsFoldedAgainWhenThePanelComesBack() {
+        val (model, window) = open()
+        model.notifications = listOf(
+            BarNotification("m1", "Chat", "Anna", "One", group = "chat"),
+            BarNotification("m2", "Chat", "Ben", "Two", group = "chat"),
+            BarNotification("r", "Music", "Night Drive", "Playing", clearable = false, group = "chat-running"),
+        )
+        model.openPanel(); window.settle()
+        window.click("stack-chat"); window.settle()
+        assertEquals(setOf("chat"), model.unfolded)
+        model.close(); window.settle()
+        model.openPanel(); window.settle()
+        assertTrue(model.unfolded.isEmpty())
+        assertEquals(1, window.find { it.key == "stack-chat" }.size)
+    }
+
+    @Test
+    fun aGroupThatMayNotGoStaysUnderASwipe() {
+        val (model, window) = open()
+        model.notifications = listOf(
+            BarNotification("d1", "Files", "Copying photos", "61 %", clearable = false, group = "files"),
+            BarNotification("d2", "Files", "Copying music", "12 %", clearable = false, group = "files"),
+        )
+        model.openPanel(); window.settle()
+        window.drag("stack-files", 220f, 0f); window.settle()
+        assertEquals(2, model.notifications.size)
+        assertFalse(done.any { it.startsWith("dismiss") })
+    }
+
+    @Test
+    fun aPlayersButtonsArePicturesAndStillSayWhatTheyDo() {
+        val (model, window) = open()
+        val play = Glyph(onDark = mark(java.awt.Color.WHITE), onLight = mark(java.awt.Color.BLACK))
+        model.notifications = listOf(
+            BarNotification(
+                "p", "Music", "Night Drive", "The Midnight", clearable = false,
+                actions = listOf("Previous", "Pause", "Next", "Add to favourites", "Close"),
+                actionGlyphs = listOf(play, play, play, play, play),
+            ),
+            // One picture missing: words, as before.
+            BarNotification("a", "kpui Messages", "Anna", "Hello", "now", actions = listOf("Mark as read", "Mute"), actionGlyphs = listOf(play, null)),
+        )
+        model.openPanel(); window.settle()
+        window.screenshot(File("build/statusbar/player.png"))
+        assertFalse(window.shows("Pause"))
+        assertFalse(window.shows("Add to favourites"))
+        assertTrue(window.shows("Mark as read"))
+        // All five side by side, none pushed out of the card.
+        val card = window.boundsOf("note-p")
+        val last = window.boundsOf("act-4")
+        assertTrue(last.x + last.width <= card.x + card.width, "the fifth button ends at ${last.x + last.width}, the card at ${card.x + card.width}")
+        assertEquals(40f, last.width)
+        window.click("act-3")
+        assertTrue("act p 3" in done)
+    }
+
+    /** A filled triangle in [ink], as a player's "play" comes from its app. */
+    private fun mark(ink: java.awt.Color): Image {
+        val picture = java.awt.image.BufferedImage(40, 40, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = picture.createGraphics()
+        g.color = ink
+        g.fillPolygon(intArrayOf(10, 32, 10), intArrayOf(6, 20, 34), 3)
+        g.dispose()
+        val bytes = java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(picture, "png", bytes)
+        return decodeImage(bytes.toByteArray())
     }
 
     @Test

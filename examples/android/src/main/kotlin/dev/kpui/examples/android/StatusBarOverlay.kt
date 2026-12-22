@@ -570,6 +570,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         } else {
             ""
         }
+        val buttons = buttons(sbn.notification)
         return BarNotification(
             key = sbn.key,
             app = appName(sbn),
@@ -577,12 +578,21 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             title = if (title.isEmpty() && text.isEmpty()) appName(sbn) else title,
             text = listOf(text, progress).filter { it.isNotEmpty() }.joinToString(" · "),
             age = age(sbn.postTime),
-            glyph = glyph(sbn),
+            glyph = sbn.notification.smallIcon?.let { glyph(sbn, it) },
             picture = sbn.notification.getLargeIcon()?.let { icon -> picture(sbn, icon) },
-            actions = buttons(sbn.notification).map { it.title.toString() },
+            actions = buttons.map { it.title.toString() },
             clearable = sbn.isClearable,
+            // Only a player's buttons are pictures in Android's own panel too; other apps often
+            // give none, or one that was never meant to be seen.
+            actionGlyphs = if (isPlayer(sbn.notification)) buttons.map { button -> button.getIcon()?.let { glyph(sbn, it) } } else emptyList(),
+            // Also what Android grouped by itself, an app's fourth notification without a group.
+            group = if (sbn.isGroup) sbn.groupKey else "",
         )
     }
+
+    private fun isPlayer(notification: Notification): Boolean =
+        notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
+            notification.extras.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MediaStyle") == true
 
     /** The buttons that only need a press; one that wants an answer typed needs a field first. */
     private fun buttons(notification: Notification): List<Notification.Action> =
@@ -610,8 +620,8 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             ?: appInfo(sbn)?.let { quiet { service.packageManager.getApplicationLabel(it).toString() } }
             ?: sbn.packageName
 
-    private fun glyph(sbn: StatusBarNotification): Glyph? {
-        val icon = sbn.notification.smallIcon ?: return null
+    /** [icon] of [sbn]'s app in the bar's two inks: its small icon, or a button's. */
+    private fun glyph(sbn: StatusBarNotification, icon: Icon): Glyph? {
         val name = if (Build.VERSION.SDK_INT >= 28 && icon.type == Icon.TYPE_RESOURCE) "${sbn.packageName}/${icon.resId}" else null
         if (name != null) glyphs[name]?.let { return it }
         val drawable = load(sbn, icon) ?: return null

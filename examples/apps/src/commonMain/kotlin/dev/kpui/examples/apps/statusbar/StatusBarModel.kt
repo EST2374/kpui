@@ -53,7 +53,31 @@ data class BarNotification(
     val actions: List<String> = emptyList(),
     /** Whether the user may swipe it away; a running call or download may not be. */
     val clearable: Boolean = true,
-)
+    /**
+     * The pictures of [actions], by their place, where the app shows its buttons as pictures: a
+     * player's "previous", "pause", "next", whose words do not fit side by side.
+     */
+    val actionGlyphs: List<Glyph?> = emptyList(),
+    /**
+     * What it belongs to, where its app posts several of a kind (a chat's messages, a shop's
+     * parcels): those with the same name share a card until it is unfolded. Empty for one that
+     * stands alone.
+     */
+    val group: String = "",
+) {
+    /** Whether its buttons are shown as pictures: every one of them has one. */
+    val hasPictureButtons: Boolean
+        get() = actions.isNotEmpty() && actionGlyphs.size >= actions.size && actionGlyphs.take(actions.size).all { it != null }
+}
+
+/**
+ * The notifications of one [BarNotification.group], the newest first, at the place of the first
+ * of them; one that stands alone is a stack of one.
+ */
+data class NoteStack(val key: String, val notes: List<BarNotification>) {
+    /** Whether a swipe may take any of it away. */
+    val clearable: Boolean get() = notes.any { it.clearable }
+}
 
 /** The punch hole or notch at the top, in logical pixels from the left: the bar keeps out of it. */
 data class Cutout(val left: Float, val right: Float)
@@ -122,6 +146,24 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
 
     /** What is posted, the most important first. */
     var notifications: List<BarNotification> by state(emptyList())
+
+    /** The groups the user has unfolded, by name; all fold again when the panel goes. */
+    var unfolded: Set<String> by state(emptySet())
+        private set
+
+    /**
+     * [notifications] as the panel lists them: those of a group together, where the first of
+     * them stood. The order within a group stays the phone's.
+     */
+    val stacks: List<NoteStack>
+        get() {
+            val all = notifications
+            if (all.none { it.group.isNotEmpty() }) return all.map { NoteStack(it.key, listOf(it)) }
+            val grouped = LinkedHashMap<String, MutableList<BarNotification>>()
+            // A lone one is filed under a name that no group has.
+            for (note in all) grouped.getOrPut(if (note.group.isEmpty()) "\u0000${note.key}" else note.group) { ArrayList() } += note
+            return grouped.map { (name, notes) -> if (notes.size == 1) NoteStack(notes[0].key, notes) else NoteStack(name, notes) }
+        }
 
     /** Whether kpui may read the notifications at all. */
     var notificationAccess: Boolean by state(true)
@@ -234,6 +276,7 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
         stopWatching = null
         if (!showing) return
         showing = false
+        unfolded = emptySet()
         platform.showPanel(false)
     }
 
@@ -343,6 +386,24 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
         // Gone here at once; the platform's own list follows.
         notifications = notifications.filter { it.key != notification.key }
         platform.dismiss(notification)
+    }
+
+    /** Shows every notification of [stack] as a card of its own. */
+    fun unfold(stack: NoteStack) {
+        unfolded = unfolded + stack.key
+    }
+
+    fun fold(stack: NoteStack) {
+        unfolded = unfolded - stack.key
+    }
+
+    /** Takes away what of [stack] may go: a swipe on the folded card means all of it. */
+    fun dismiss(stack: NoteStack) {
+        val gone = stack.notes.filter { it.clearable }
+        if (gone.isEmpty()) return
+        val keys = gone.mapTo(HashSet()) { it.key }
+        notifications = notifications.filter { it.key !in keys }
+        for (notification in gone) platform.dismiss(notification)
     }
 
     fun clearAll() {
