@@ -486,8 +486,9 @@ internal class SemanticsBuilder(private val window: Window) {
             enabled = element.enabled,
             focusable = element.focusable,
             focused = window.isFocused(elementId),
-            bounds = box,
-            visibleBounds = visible,
+            // Where it is drawn: the upright box around an element that is painted turned.
+            bounds = window.inWindow(elementId, box),
+            visibleBounds = window.inWindow(elementId, visible),
             actions = actions,
             editable = (input != null && !input.isReadOnly) || (drawn != null && props?.setText != null),
             text = input?.semanticsText(box) ?: drawn?.placedIn(box),

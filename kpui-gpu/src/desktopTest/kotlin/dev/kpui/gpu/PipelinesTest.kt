@@ -109,18 +109,24 @@ class PipelinesTest {
         javax.imageio.ImageIO.write(image, "png", File(dir, "$name.png"))
     }
 
-    private fun check(name: String, width: Int, height: Int, mean: Double = MEAN, build: Scene.() -> Unit): GpuFrame {
+    private fun check(
+        name: String, width: Int, height: Int, mean: Double = MEAN, share: Double = SHARE, worst: Int = WORST,
+        build: Scene.() -> Unit,
+    ): GpuFrame {
         val frame = GpuFrame()
         for (scale in listOf(1f, 1.5f, 2f)) {
             val scene = Scene().apply(build)
             val w = ceil(width * scale).toInt()
             val h = ceil(height * scale).toInt()
-            assertSame(scene, w, h, scale, "$name at $scale", frame, mean = mean)
+            assertSame(scene, w, h, scale, "$name at $scale", frame, worst = worst, mean = mean, share = share)
         }
         return frame
     }
 
-    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame, worst: Int = WORST, mean: Double = MEAN) {
+    private fun assertSame(
+        scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame,
+        worst: Int = WORST, mean: Double = MEAN, share: Double = SHARE,
+    ) {
         val expected = skia(scene, w, h, scale)
         val actual = gpu(scene, w, h, scale, frame)
         val difference = compare(expected, actual)
@@ -128,7 +134,7 @@ class PipelinesTest {
         save("$name-skia".replace(' ', '-'), expected, w, h)
         save("$name-gpu".replace(' ', '-'), actual, w, h)
         assertTrue(difference.mean <= mean, "$name: $difference")
-        assertTrue(difference.over <= difference.total * SHARE, "$name: $difference")
+        assertTrue(difference.over <= difference.total * share, "$name: $difference")
         assertTrue(difference.worst <= worst, "$name: $difference")
     }
 
@@ -244,6 +250,56 @@ class PipelinesTest {
         }
         val kinds = (0 until frame.commandCount).map { frame.kind(it) }
         assertEquals(2, kinds.count { it == GpuFrame.BEGIN_LAYER })
+    }
+
+    @Test
+    fun turnedLayers() {
+        // A layer's picture is made upright and put into the frame turned, with a filter between
+        // its pixels, where Skia draws the shapes turned: edges and letters differ by a part of
+        // a pixel everywhere, so the mean is that of grownLayers and more pixels are over 8.
+        // At 1.5 the card's text has its baseline on a half pixel, which the upright picture and
+        // Skia, drawing the word turned, round to different sides: the whole word stands one
+        // pixel aside, and its edge differs by up to 105.
+        val frame = check("turned-layers", 320, 200, mean = 0.6, share = 0.02, worst = 110) {
+            quad(Rect(0f, 0f, 320f, 200f), Corners.Zero, rgb(0xF0F1F3))
+            // A compass needle, a twelfth of a turn around its middle.
+            pushLayer(1f, 1f, 70f, 70f, 30f)
+            quad(Rect(20f, 64f, 100f, 12f), Corners.all(6f), rgb(0xD63B30))
+            quad(Rect(64f, 64f, 12f, 12f), Corners.all(6f), rgb(0xFFFFFF))
+            popLayer()
+            // A card on its side, half faded, with text in it. A quarter turn keeps the pixels.
+            pushLayer(0.5f, 1f, 190f, 70f, 90f)
+            quad(Rect(140f, 50f, 100f, 40f), Corners.all(6f), rgb(0x2F6FEB))
+            text(text.layout("Continue", TextStyle(fontSize = 14f, color = rgb(0xFFFFFF))), 160f, 60f)
+            popLayer()
+            // Turned the other way and smaller, around a point outside of it.
+            pushLayer(1f, 0.75f, 300f, 20f, -45f)
+            quad(Rect(240f, 20f, 60f, 24f), Corners.all(4f), rgb(0x0F9D6E))
+            popLayer()
+            // In a rounded clip, which stays upright and cuts the turned picture; what comes
+            // after the layer is cut by it as before.
+            pushClip(Rect(20f, 130f, 120f, 60f), Corners.all(12f))
+            quad(Rect(20f, 130f, 120f, 60f), Corners.Zero, rgb(0xFFFFFF))
+            pushLayer(1f, 1f, 80f, 160f, 20f)
+            quad(Rect(10f, 150f, 140f, 20f), Corners.Zero, rgb(0x7C3AED))
+            // A clip inside the layer turns with it.
+            pushClip(Rect(60f, 140f, 40f, 40f))
+            quad(Rect(40f, 145f, 80f, 30f), Corners.Zero, rgb(0xE0672B))
+            popClip()
+            popLayer()
+            quad(Rect(0f, 180f, 320f, 6f), Corners.Zero, rgb(0x1B1D21))
+            popClip()
+            // A turn inside a turn: three eighths in all for the inner square.
+            pushLayer(1f, 1f, 230f, 160f, 45f)
+            quad(Rect(190f, 140f, 80f, 40f), Corners.all(4f), rgb(0xDDE0E5), Edges.all(1f), rgb(0x1B1D21))
+            pushLayer(0.8f, 1f, 250f, 160f, 90f)
+            quad(Rect(235f, 155f, 30f, 10f), Corners.Zero, rgb(0xD63B30))
+            popLayer()
+            popLayer()
+        }
+        val kinds = (0 until frame.commandCount).map { frame.kind(it) }
+        assertEquals(6, kinds.count { it == GpuFrame.BEGIN_LAYER })
+        assertEquals(6, kinds.count { it == GpuFrame.END_LAYER })
     }
 
     private val layerScene: Scene.() -> Unit = {

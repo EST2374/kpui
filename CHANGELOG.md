@@ -34,6 +34,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   speed) or scrolls a container around it; with the plain `onScrollWheel` the element counts as
   scrollable and takes the swipe as scroll events. The Maps example uses it, so one finger
   moves the map and only two zoom it.
+- `kpui-core`: `rotate(degrees)` on `Styled` (`Style.rotation`) paints an element and what is
+  in it turned around its middle, clockwise, without changing layout, as CSS's
+  `transform: rotate()`. Input follows the picture: a pointer finds a turned element where it
+  is drawn, and its handlers get positions, wheel deltas and drag speeds along the element's
+  own axes. In a canvas, `PaintScope.rotate(degrees, around) { }` turns part of a drawing.
+  Under it `Scene.pushLayer(opacity, scale, originX, originY, rotation)`,
+  `SceneVisitor.pushLayer` with a rotation and `DrawOp.PushLayer.rotation`; the Skia and
+  Android renderers turn the canvas, the GPU renderers (WebGPU on the JVM, Kotlin/Native and
+  in the browser, WebGL 2, the CPU reference) turn the layer's picture, which holds only what
+  was inside the window before the turn. `MouseEvent.position`, `ScrollEvent.position`,
+  `deltaX`, `deltaY`, `PinchEvent.position`, `panX`, `panY` and `TouchEvent.position` are now
+  `var`s that only the window sets. `kpui-gpu`: a layer's instance grows from 4 to 16 floats
+  (`GpuFrame.LAYER_FLOATS`, `layerInstance`, `layerRotation`), and WebGL 2 now draws layers at
+  another size, which it left out.
 - `kpui-core`: `Mesh.roundedBox(width, height, depth, radius, color, segments)`, a box with
   rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
 - The weather's scene is smoother and clearer, rounded models in pastel colours, and when it

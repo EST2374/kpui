@@ -1254,8 +1254,13 @@ open class Div : Element(), Styled, ParentElement {
         if (cx.inspector != null) cx.inspectBox(elementId, bounds, if (key != null) "$kind #$key" else kind)
         cx.pushId(elementId)
 
-        val layered = s.opacity < 1f
-        if (layered) cx.scene.pushLayer(s.opacity)
+        val turned = s.rotation != 0f
+        val layered = !turned && s.opacity < 1f
+        if (turned) {
+            cx.pushTurn(s.opacity, bounds.x + bounds.width / 2f, bounds.y + bounds.height / 2f, s.rotation)
+        } else if (layered) {
+            cx.scene.pushLayer(s.opacity)
+        }
 
         val radii = sides.radii.clampTo(bounds.width, bounds.height)
         val shadows = s.shadows
@@ -1313,7 +1318,7 @@ open class Div : Element(), Styled, ParentElement {
         // What is painted is what a press can grab: a scrollbar nobody sees takes no input.
         if (state != null) state.scrollbarsShown = showScrollbars && paintScrollbars(bounds, state, s, cx)
         if (interactive) cx.popHitbox()
-        if (layered) cx.scene.popLayer()
+        if (turned) cx.popTurn() else if (layered) cx.scene.popLayer()
 
         // After the hitbox is in the frame: focus goes to an element of it.
         focusHandle?.attach(cx, elementId)
