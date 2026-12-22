@@ -90,6 +90,13 @@ interface FileSource {
     /** What the storage is called: "Internal storage". */
     val name: String
 
+    /**
+     * Whether the files are made up for a demo ([SampleFiles]): names and sizes with nothing in
+     * them. The app then opens none of them in another program, which could only fail on an
+     * empty file, or start it.
+     */
+    val madeUp: Boolean get() = false
+
     /** The entries of the folder [path]; hidden ones too, the app filters them. */
     suspend fun list(path: String): List<FileItem>
 
@@ -168,6 +175,29 @@ interface FileSource {
 }
 
 /**
+ * Whether a desktop that is asked to open [file] would start it instead of showing it: a
+ * program, an installer, a script. A file manager that hands every tapped file to the system
+ * (`Desktop.open`, `xdg-open`) must leave these out, or a tap runs what was only looked at; an
+ * `.apk` is among them, since a desktop that knows no Android takes the archive for a Java
+ * program. A file of no known kind counts when the disk marks it as a program.
+ */
+fun startsWhenOpened(file: File): Boolean {
+    val extension = file.name.substringAfterLast('.', "").lowercase()
+    if (extension in STARTED) return true
+    if (FileKind.of(file.name) == FileKind.Apk) return true
+    // Not by the mark alone: on a FAT or NTFS disk every photo carries it.
+    return FileKind.of(file.name) == FileKind.Other && !WINDOWS && file.isFile && file.canExecute()
+}
+
+private val STARTED = setOf(
+    "jar", "sh", "bash", "zsh", "fish", "run", "bin", "appimage", "desktop", "exe", "msi", "bat", "cmd", "com",
+    "ps1", "vbs", "scr", "lnk", "command", "app", "deb", "rpm", "flatpakref",
+)
+
+// There the mark says nothing: every file that can be read "can be executed".
+private val WINDOWS = System.getProperty("os.name").orEmpty().startsWith("Windows")
+
+/**
  * A [FileSource] on a folder of the disk: the phone's storage with access to all files, a
  * folder on the desktop, a test's temporary folder. The trash is the hidden folder
  * `.kpui-trash` at the root: each file keeps its content under an id, with a line of text
@@ -184,6 +214,7 @@ class DiskFiles(
      * videos only.
      */
     private val pictures: ((File, FileKind) -> ImageRequest?)? = null,
+    override val madeUp: Boolean = false,
 ) : FileSource {
     private val trashDir = File(root, TRASH)
 
