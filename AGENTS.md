@@ -37,6 +37,8 @@ new contributors.
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
+| The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
+| Put the toolbox into the desktop's application menu (Linux; `uninstallToolbox` takes it out) | `./gradlew :examples:desktop:installToolbox` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |

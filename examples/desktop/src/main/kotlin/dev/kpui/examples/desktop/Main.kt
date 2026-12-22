@@ -6,7 +6,9 @@ import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
 import dev.kpui.examples.apps.camera.SampleCamera
 import dev.kpui.*
+import dev.kpui.desktop.ApplicationScope
 import dev.kpui.desktop.DesktopStorage
+import dev.kpui.desktop.DesktopWindow
 import dev.kpui.desktop.FileImage
 import dev.kpui.desktop.application
 import dev.kpui.examples.apps.PlatformAsker
@@ -43,9 +45,12 @@ import kotlin.system.exitProcess
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
- * `--app=launcher` one of the example apps; `--app=logs` and `--app=database` the tools, on
+ * `--app=launcher` one of the example apps, as are `--app=clock` (alarms ring while it runs),
+ * `--app=phone` and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
+ * `--app=editor` the code editor of examples/editor on the folder of `--folder=...`;
+ * `--app=toolbox` shows them all on one page and opens each in a window of its own (Toolbox.kt);
  * Ctrl+Shift+I shows the inspector in any of them. With
  * `--startup` the program ends after its first frame and prints the memory it held then, for
  * comparing its start with the native program's (roadmap M6).
@@ -61,15 +66,25 @@ fun main(args: Array<String>) {
     dev.kpui.examples.apps.Feedback.open = { address ->
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
     }
-    when (args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')) {
-        "chat" -> {
-            application { window(title = "Chat", width = 1200, height = 780) { ChatView() } }
-        }
+    val app = args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')
+    application {
+        if (app == "toolbox") openToolbox(args) else openApp(app, args)
+    }
+}
+
+/**
+ * Opens the window of the example app [app] in this application and returns it; the gallery's
+ * for a name it does not know. The toolbox (`--app=toolbox`, Toolbox.kt) opens every app this
+ * way, so each must do with being one window among others: what it sets up, it sets up here.
+ */
+internal fun ApplicationScope.openApp(app: String?, args: Array<String>): DesktopWindow {
+    return when (app) {
+        "chat" -> window(title = "Chat", width = 1200, height = 780) { ChatView() }
         "music" -> {
             installMusicKeys()
-            application { window(title = "Music", width = 1280, height = 800) { MusicView() } }
+            window(title = "Music", width = 1280, height = 800) { MusicView() }
         }
-        "photos" -> application {
+        "photos" -> run {
             // The user's pictures folder, or the folder given with `--folder=...`.
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
                 ?: File(System.getProperty("user.home"), "Pictures").path
@@ -78,19 +93,20 @@ fun main(args: Array<String>) {
                 override suspend fun <A> ask(request: PlatformRequest<A>): A = asker.ask(request)
                 override suspend fun openSettings() {}
             }, FolderMedia(File(folder)), SystemDates, settings = Kpui.settings("photos"))
-            window(title = "Photos", width = 900, height = 800) { PhotosView(model) }.also { asker = it.window.asker() }
-            model.resume()
+            window(title = "Photos", width = 900, height = 800) { PhotosView(model) }.also {
+                asker = it.window.asker()
+                model.resume()
+            }
         }
-        "calculator" -> application {
+        "calculator" -> run {
             val model = CalculatorModel(Kpui.settings("calculator"))
             window(title = "Calculator", width = 400, height = 720) { CalculatorView(model) }
         }
-        "camera" -> application {
+        "camera" -> run {
             val model = CameraModel(SampleCamera(), Kpui.settings("camera"))
-            window(title = "Camera", width = 400, height = 820) { CameraView(model) }
-            model.resume()
+            window(title = "Camera", width = 400, height = 820) { CameraView(model) }.also { model.resume() }
         }
-        "notes" -> application {
+        "notes" -> run {
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
             // A folder of the user's has its pins in the user's settings; the made-up notes keep theirs in memory.
             val platform = object : NotesPlatform {
@@ -130,10 +146,9 @@ fun main(args: Array<String>) {
                 val backend = dev.kpui.backend.Backend(Kpui.settings("kpui-backend"), dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()))
                 dev.kpui.examples.apps.notes.NotesSync(model, backend, dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
-            window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }
-            model.start()
+            window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }
         }
-        "files" -> application {
+        "files" -> run {
             // A folder of the user's (`--folder=`), or a made-up phone storage in a temporary folder.
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File)
                 ?: java.nio.file.Files.createTempDirectory("kpui-files").toFile().also {
@@ -149,10 +164,9 @@ fun main(args: Array<String>) {
                     if (kind == dev.kpui.examples.apps.files.FileKind.Image) dev.kpui.desktop.FileImage(file) else null
                 }), Kpui.settings("files"), SystemDates, platform,
             )
-            window(title = "Files", width = 420, height = 800) { dev.kpui.examples.apps.files.FilesView(model) }
-            model.start()
+            window(title = "Files", width = 420, height = 800) { dev.kpui.examples.apps.files.FilesView(model) }.also { model.start() }
         }
-        "logs" -> application {
+        "logs" -> run {
             // A log file followed as it grows (`--file=...`), or a made-up service log.
             val file = args.firstOrNull { it.startsWith("--file=") }?.substringAfter('=')?.let(::File)
             val model = dev.kpui.examples.apps.logs.LogModel(file?.name ?: "service.log (made-up)")
@@ -166,14 +180,13 @@ fun main(args: Array<String>) {
             }
             window(title = "Logs", width = 1200, height = 780) { dev.kpui.examples.apps.logs.LogsView(model) }
         }
-        "database" -> application {
+        "database" -> run {
             // An SQLite file (`--file=...`), or one made with the sample tables.
             val file = args.firstOrNull { it.startsWith("--file=") }?.substringAfter('=')?.let(::File)
             val model = dev.kpui.examples.apps.db.DbModel(JdbcDatabase(file), now = System::currentTimeMillis, opener = JdbcDatabase::copyOf)
-            window(title = "Database", width = 1200, height = 780) { dev.kpui.examples.apps.db.DbView(model) }
-            model.start()
+            window(title = "Database", width = 1200, height = 780) { dev.kpui.examples.apps.db.DbView(model) }.also { model.start() }
         }
-        "weather" -> application {
+        "weather" -> run {
             // Open-Meteo for real, or made-up weather with `--sample`; the desktop cannot tell where it is.
             val sample = "--sample" in args
             val get: suspend (String) -> String = { url -> withContext(Dispatchers.IO) { java.net.URI(url).toURL().readText() } }
@@ -184,10 +197,9 @@ fun main(args: Array<String>) {
                 dev.kpui.examples.apps.weather.GeoSphereWarnings(get)
             }
             val model = WeatherModel(service, Kpui.settings("weather"), warningService = warnings)
-            window(title = "Weather", width = 420, height = 820) { WeatherView(model) }
-            model.resume()
+            window(title = "Weather", width = 420, height = 820) { WeatherView(model) }.also { model.resume() }
         }
-        "settings" -> application {
+        "settings" -> run {
             // A made-up phone: the desktop has no such settings, and no roles to hold. The
             // apps' switches are the real ones, in the files the desktop's apps read.
             lateinit var asker: PlatformAsker
@@ -199,10 +211,12 @@ fun main(args: Array<String>) {
                 },
                 { name -> Kpui.settings(name) },
             )
-            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model) }.also { asker = it.window.asker() }
-            model.resume()
+            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model) }.also {
+                asker = it.window.asker()
+                model.resume()
+            }
         }
-        "pdf" -> application {
+        "pdf" -> run {
             // A made-up document, drawn by the desktop itself: there is no PDF renderer here.
             val sample = dev.kpui.examples.apps.pdf.SamplePdf(pictures = ::samplePdfPicture)
             val model = dev.kpui.examples.apps.pdf.PdfModel(
@@ -210,10 +224,9 @@ fun main(args: Array<String>) {
                 Kpui.settings("pdf"),
                 openAddress = { address -> runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) } },
             )
-            window(title = "PDF reader", width = 520, height = 820) { dev.kpui.examples.apps.pdf.PdfView(model) }
-            model.start()
+            window(title = "PDF reader", width = 520, height = 820) { dev.kpui.examples.apps.pdf.PdfView(model) }.also { model.start() }
         }
-        "maps" -> application {
+        "maps" -> run {
             // OpenStreetMap's tiles and search for real, kept under the user's cache folder as
             // the tile server's policy asks; or, with `--sample`, an island drawn here that
             // asks nobody. The desktop cannot tell where it is, so there is no button for that.
@@ -235,22 +248,66 @@ fun main(args: Array<String>) {
             }
             val model = dev.kpui.examples.apps.maps.MapsModel(http, store, settings, platform)
             if (store != null) Thread({ store.trim() }, "kpui-maps-trim").apply { isDaemon = true }.start()
-            window(title = "Maps", width = 1000, height = 760) { dev.kpui.examples.apps.maps.MapsView(model) }
-            model.resume()
+            window(title = "Maps", width = 1000, height = 760) { dev.kpui.examples.apps.maps.MapsView(model) }.also { model.resume() }
         }
-        "launcher" -> application {
+        "launcher" -> run {
             // Made-up apps: the desktop has none a phone launcher could show.
             val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore)
-            window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }
-            model.startClock()
+            window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }
         }
-        else -> application {
+        "clock" -> run {
+            // The computer's time; alarms and the timer ring while the program runs (Toolbox.kt).
+            val platform = DesktopClockPlatform()
+            val model = dev.kpui.examples.apps.clock.ClockModel(Kpui.settings("clock"), SystemClockTime, platform)
+            platform.model = model
+            window(title = "Clock", width = 420, height = 820) { dev.kpui.examples.apps.clock.ClockView(model) }.also { opened ->
+                model.refresh()
+                model.resume()
+                opened.frame.addWindowListener(object : java.awt.event.WindowAdapter() {
+                    override fun windowClosed(event: java.awt.event.WindowEvent) {
+                        model.pause()
+                        platform.close()
+                    }
+                })
+            }
+        }
+        "phone" -> run {
+            // A made-up phone: its contacts and calls, and a line that calls nobody.
+            val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, settings = Kpui.settings("phone"))
+            window(title = "Phone", width = 420, height = 820) { dev.kpui.examples.apps.phone.PhoneView(model) }.also { model.resume() }
+        }
+        "messages" -> run {
+            // Made-up conversations, on a phone whose messages app this is.
+            val model = dev.kpui.examples.apps.messages.MessagesModel(MadeUpPhone)
+            window(title = "Messages", width = 420, height = 820) { dev.kpui.examples.apps.messages.MessagesView(model) }.also { model.resume() }
+        }
+        "editor" -> run {
+            // The code editor of examples/editor on the folder of `--folder=...`, or the one the
+            // program was started in, with the language servers that are installed. Its own
+            // program (`:examples:editor:desktop:run`) also opens single files and remote projects.
+            val folder = File(args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=') ?: ".").absoluteFile.normalize()
+            val ide = dev.kpui.editor.ui.IdeView(dev.kpui.editor.model.NioProjectFs, folder.path, dev.kpui.editor.model.lsp.ProcessLspTransport.defaults())
+            window(title = "kpui Editor — ${folder.name}", width = 1200, height = 800) { ide }
+        }
+        else -> run {
             val startup = "--startup" in args
             window(title = "kpui Gallery", width = 1100, height = 760) {
                 if (startup) FirstFrameProbe(GalleryView()) { reportAndExit() } else GalleryView()
             }
         }
     }
+}
+
+/** The phone behind the made-up phone app and messages: it allows what they ask for. */
+private object MadeUpPhone : PlatformAsker {
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
+        is PermissionRequest -> PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
+        is RoleRequest -> true as A
+        else -> request.fallback
+    }
+
+    override suspend fun openSettings() {}
 }
 
 /** The launcher's layout in the user's Java preferences, so a changed dock is there on the next run. */

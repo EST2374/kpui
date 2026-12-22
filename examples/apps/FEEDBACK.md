@@ -1429,3 +1429,21 @@ to press, and the `VirtualClock` let a test wait out the long press.
     button in the header checks `wasDrag` first. *Would help:* `claimPress()` public, or a
     `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
     a peek height, as Material's bottom sheet and Google Maps have.
+210. **A program of several windows knows little about them (toolbox).** The toolbox opens
+    every app as a window of one program. `ApplicationScope.window` returns a `DesktopWindow`
+    that can only `close()`: bringing a window back to the front and hearing that the user
+    closed it go through its AWT `frame` (`toFront`, a `WindowListener`), as the clock's
+    `pause()` does. And a second `application { }` in the same process counts its own windows:
+    closing them ends the program under the first one's. *Would help:* `DesktopWindow.toFront()`
+    and `onClosed { }`, and one window count for the process.
+211. **A grid cannot ask for "as many columns as fit" (toolbox).** The tiles should be at least
+    220 px wide and fill the row. `gridCols(count)` wants the number, so the view computes it
+    from `windowSize()` and its own margins and gaps; a flex row with `wrap()` stretches the
+    last row's tiles instead. *Would help:* `gridCols(minWidth = 220.px)`, CSS's
+    `repeat(auto-fill, minmax(220px, 1fr))`.
+212. **An icon is one path in one colour, filled by the non-zero rule (toolbox).** The apps'
+    Android icons have several layers, some of them half transparent, some lines, some fills;
+    the toolbox stacks one `icon(...)` per layer with `absolute()` (`appIcon`). The photos'
+    icon uses Android's even-odd fill for its holes; here its hills had to run the other way
+    round to stay a hole. *Would help:* `icon` taking several paths with a colour and a stroke
+    each, and an even-odd fill for a path.
