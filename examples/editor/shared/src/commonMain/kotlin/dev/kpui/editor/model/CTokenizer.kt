@@ -151,11 +151,13 @@ object CTokenizer : Tokenizer {
 
     // Where a raw string ends, after `)"`; only the plain delimiter is known.
     private fun rawEnd(line: CharSequence, from: Int): Int {
-        val at = line.indexOf(")\"", from)
-        return if (at < 0) -1 else at + 2
+        var i = from
+        while (i + 1 < line.length) {
+            if (line[i] == ')' && line[i + 1] == '"') return i + 2
+            i++
+        }
+        return -1
     }
-
-    private fun CharSequence.indexOf(text: String, from: Int): Int = toString().indexOf(text, from)
 
     private fun wordKind(line: CharSequence, start: Int, end: Int): TokenKind {
         val word = line.subSequence(start, end).toString()
