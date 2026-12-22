@@ -90,7 +90,8 @@ internal class LinuxShell : ShellSystem {
         readMedia = watcher { readPlayer() }
         readBluetooth = watcher { devices.readBluetooth() }
         readPower = watcher { devices.readPower() }
-        val readNetwork = watcher { connections.read() }
+        // One try to connect is a dozen changes within a tenth of a second, and each look starts nmcli three times.
+        val readNetwork = watcher(settle = 400) { connections.read() }
         val readLight = watcher { readLights() }
         whileShown(Page.System, millis = 1_000) { readLoad() }
         whileShown(Page.System, Page.Home, millis = 30_000) { readFacts() }

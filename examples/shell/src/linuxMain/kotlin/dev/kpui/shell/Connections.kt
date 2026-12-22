@@ -21,7 +21,8 @@ internal class Connections(private val model: ShellModel, private val onUi: susp
     private fun lines(command: String): List<List<String>> = output(command).orEmpty().lines().filter { it.isNotEmpty() }.map(::fields)
 
     suspend fun read() {
-        val connected = lines("nmcli -t -f TYPE,STATE,CONNECTION,DEVICE device").filter { it.size == 4 && it[1] == "connected" }
+        val devices = lines("nmcli -t -f TYPE,STATE,CONNECTION,DEVICE device")
+        val connected = devices.filter { it.size == 4 && it[1] == "connected" }
         val first = connected.firstOrNull { it[0] == "ethernet" } ?: connected.firstOrNull { it[0] == "wifi" }
         val address = first?.let { output("nmcli -g IP4.ADDRESS device show ${quote(it[3])}") }.orEmpty().lines().first().substringBefore('/')
         val network = when (first?.get(0)) {
@@ -31,7 +32,7 @@ internal class Connections(private val model: ShellModel, private val onUi: susp
         }
         val wifi = output("nmcli -t radio wifi")?.trim()?.let { it == "enabled" }
         // Without a Wi-Fi card there is none to switch.
-        val card = lines("nmcli -t -f TYPE device").any { it[0] == "wifi" }
+        val card = devices.any { it[0] == "wifi" }
         onUi { model.network = network; model.wifiOn = wifi.takeIf { card } }
     }
 
