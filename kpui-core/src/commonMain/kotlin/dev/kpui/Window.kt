@@ -406,6 +406,22 @@ class Window(private val host: WindowHost, private val root: View) {
     // by `focus(id)`, or a key was pressed since, not by a click or a tap.
     private var focusVisible = false
 
+    // Where focus was when the frame's elements began to paint: one of them may take it while
+    // it is painted ([Div.autoFocus], a [FocusHandle]), and a popover that opens with it wants
+    // to know where focus was before.
+    private var focusBeforePaint: ElementId? = null
+
+    // The handle of the element that has focus, if it has one: set when focus moves, and after
+    // each frame, in which another element may have come to the same id.
+    private var focusedHandle: FocusHandle? = null
+
+    /**
+     * How often focus went to an element, however it got there. A [FocusHandle] that waits for
+     * its element to be painted compares it: a request older than the last move is dropped.
+     */
+    internal var focusClaims = 0
+        private set
+
     // A touch moves focus when the finger lifts, so that one that turns into a scroll leaves it
     // (and a soft keyboard) where it was. `pendingFocus` is the target; `null` there blurs.
     private var focusPending = false
@@ -1031,6 +1047,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         hitboxes.clear()
         deferred.clear()
+        focusBeforePaint = focused
         rootElement.paint(Point.Zero, this)
         val open = paintPopovers()
         // Before the inspector's overlay, which is not part of the UI.
@@ -1046,8 +1063,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         updatePopovers(open)
         updateHover()
-        val focusedId = focused
-        if (focusedId != null && hitboxes.indexOf(focusedId) < 0) setFocus(null, visible = false)
+        keepFocusOnWhatIsShown()
         dropUnusedStates()
         text.endFrame()
         val staleReadCheck = Kpui.staleReadCheck
@@ -2180,6 +2196,18 @@ class Window(private val host: WindowHost, private val root: View) {
     fun blur() = setFocus(null, visible = false)
 
     /**
+     * Whether the element with [id] in the frame painted last is the one [handle] was given to:
+     * focus can go to it, and it is not another element that came to the same place since.
+     */
+    internal fun tracksFocus(id: ElementId, handle: FocusHandle): Boolean = elementOf(id)?.focusHandle === handle
+
+    /** Whether focus is on [id] or on an element inside it. */
+    internal fun isFocusWithin(id: ElementId): Boolean {
+        val current = focused ?: return false
+        return isInside(current, id)
+    }
+
+    /**
      * Scrolls the focused element into view, or what it last asked to have in view (a text
      * input's caret), see [scrollIntoView]. The window does it itself when focus moves by Tab or
      * [focus], and when it gets smaller or [SystemAppearance.safeArea] grows, as when a soft
@@ -2188,6 +2216,28 @@ class Window(private val host: WindowHost, private val root: View) {
     fun revealFocused() {
         val id = focused ?: return
         scrollIntoView(id, focusRevealRect)
+    }
+
+    /**
+     * After a frame: focus cannot stay on an element that is gone. One that code holds by a
+     * [FocusHandle] may only have moved, to another id (another key, another parent): focus
+     * goes with the handle then, as in GPUI, where the handle is what has focus.
+     */
+    private fun keepFocusOnWhatIsShown() {
+        val id = focused
+        if (id == null) {
+            focusedHandle = null
+            return
+        }
+        val index = hitboxes.indexOf(id)
+        if (index >= 0) {
+            focusedHandle = hitboxes.elements[index]?.focusHandle
+            return
+        }
+        val handle = focusedHandle
+        val moved = handle?.shownId(this)
+        if (moved != null) setFocus(moved, visible = focusVisible) else setFocus(null, visible = false)
+        focusedHandle = if (moved != null) handle else null
     }
 
     private fun setFocus(id: ElementId?, visible: Boolean) {
@@ -2205,12 +2255,15 @@ class Window(private val host: WindowHost, private val root: View) {
         focusVisible = visible
         val previous = focused
         focused = id
+        // Losing focus claims nothing: a handle that waits for its element still gets it.
+        if (id != null) focusClaims++
         focusRevealRect = null
         // Focus styles and carets are part of what the views of both elements painted.
         previous?.let { invalidate(it) }
         id?.let { invalidate(it) }
         previous?.let { elementOf(it) }?.focusHandler?.invoke(false)
         val target = id?.let { elementOf(it) }
+        focusedHandle = target?.focusHandle
         target?.focusHandler?.invoke(true)
         host.setTextInputActive(target?.textInputHandler != null)
         requestFrame()
@@ -2716,6 +2769,13 @@ class Window(private val host: WindowHost, private val root: View) {
                 new.restoreFocus = new.anchorId?.takeIf { elementOf(it)?.focusable == true }
                 continue
             }
+            val current = focused
+            if (old == null && current != null && isInside(current, new.id)) {
+                // An element in it took focus while it was painted, by [Div.autoFocus] or a
+                // [FocusHandle]: it keeps it, and focus returns to where it was before the frame.
+                new.restoreFocus = focusBeforePaint
+                continue
+            }
             new.restoreFocus = focused
             // An element in it that asks for focus ([Div.autoFocus]), as a select's menu has
             // the chosen option, before the first one that takes it.
@@ -2835,6 +2895,7 @@ class Window(private val host: WindowHost, private val root: View) {
             listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
             return
         }
+        var live: ArrayList<Int>? = null
         val changed = ArrayList<Int>()
         var structure = before.roots != tree.roots || before.nodes.size != tree.nodes.size
         for (node in tree.nodes) {
@@ -2847,7 +2908,16 @@ class Window(private val host: WindowHost, private val root: View) {
             if (old.parent != node.parent || old.childIds != node.childIds) structure = true
             if (!old.sameContentAs(node) || old.bounds != node.bounds || old.visibleBounds != node.visibleBounds) changed.add(node.id)
         }
-        if (changed.isNotEmpty() || structure) listener(SemanticsUpdate(changed, structure))
+        // A live region speaks when its text as a whole changed, which can be a text deep inside
+        // it, or when it appeared with something to say.
+        for (node in tree.nodes) {
+            if (node.liveRegion == null) continue
+            val said = tree.spokenText(node.id)
+            val earlier = if (before.node(node.id) == null) "" else before.spokenText(node.id)
+            if (said.isNotEmpty() && said != earlier) (live ?: ArrayList<Int>().also { live = it }).add(node.id)
+        }
+        val speaks = live ?: emptyList()
+        if (changed.isNotEmpty() || structure || speaks.isNotEmpty()) listener(SemanticsUpdate(changed, structure, speaks))
     }
 
     /** The id of [id] in the tree being built: the one it had, or a new one. */

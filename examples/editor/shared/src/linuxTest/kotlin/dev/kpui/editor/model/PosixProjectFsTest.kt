@@ -54,6 +54,26 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun saysWhatAPathNamesAlsoThroughALink() = runBlocking {
+        mkdir("$root/Über uns 日本", 0x1edu)
+        PosixProjectFs.write("$root/Über uns 日本/App.kt", "fun main() {}")
+        system("ln -s '$root/Über uns 日本' '$root/link'")
+        assertEquals(true, PosixProjectFs.isFolder("$root/Über uns 日本"))
+        assertEquals(false, PosixProjectFs.isFolder("$root/Über uns 日本/App.kt"))
+        assertEquals(true, PosixProjectFs.isFolder("$root/link"), "a link to a folder is a folder")
+        assertEquals(null, PosixProjectFs.isFolder("$root/gone"))
+        assertEquals(listOf("$root/link/App.kt"), PosixProjectFs.list("$root/link").map { it.path })
+        // The prompt on the real disk: the link among the folders, and a folder that is not there says so.
+        val picker = PathPicker(PosixProjectFs, PathPicker.Mode.Folder, root, root)
+        picker.open()
+        assertEquals(listOf("link", "Über uns 日本"), picker.matches.map { it.name })
+        picker.type("~/gone/")
+        picker.settle()
+        assertTrue("gone" in picker.problem.orEmpty(), picker.problem)
+        assertEquals(null, picker.confirm())
+    }
+
+    @Test
     fun watchReportsAddedAndWrittenFiles() = runBlocking {
         val changes = Channel<String>(Channel.UNLIMITED)
         val watch = PosixProjectFs.watch(root) { changes.trySend(it) }!!

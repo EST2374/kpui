@@ -1,0 +1,542 @@
+package dev.kpui.editor.ui
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.EditorStore
+import dev.kpui.editor.model.MemoryStore
+import dev.kpui.editor.model.RecentProjects
+import dev.kpui.editor.model.StartPlan
+import dev.kpui.editor.model.TestDisk
+import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The desktop editor's window: the start screen, Open Folder and Open File, and changing the project. */
+class WorkbenchTest {
+    private val staleReads = ArrayList<StaleRead>()
+    private var host: HeadlessWindow? = null
+    private val clock = VirtualClock()
+
+    @BeforeTest
+    fun checkStaleReads() {
+        Kpui.staleReadCheck = { staleReads.add(it) }
+    }
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        Kpui.staleReadCheck = null
+        assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    private class Themed(private val theme: Theme, private val inner: View) : View() {
+        override fun render() = themed(theme) { col(); sizeFull(); child(inner) }
+    }
+
+    private fun disk() = TestDisk(
+        "/home/me/.config/kpui-editor/token" to "",
+        "/home/me/notes.txt" to "remember the milk\n",
+        "/home/me/Work/kpui/settings.gradle.kts" to "rootProject.name = \"kpui\"\n",
+        "/home/me/Work/kpui/src/App.kt" to "fun main() {\n    println(\"Hello\")\n}\n",
+        "/home/me/Work/kpui/src/Util.kt" to "fun twice(x: Int) = 2 * x\n",
+        "/home/me/Work/kpui-site/index.html" to "<html></html>\n",
+        "/home/me/Work/Über uns/日本 語/Straße.kt" to "val straße = 1\n",
+        "/home/me/Work/notes/todo.md" to "# To do\n",
+    )
+
+    private val kpui = "/home/me/Work/kpui"
+    private val site = "/home/me/Work/kpui-site"
+
+    private fun bench(fs: TestDisk, store: EditorStore? = MemoryStore()) = Workbench(fs, emptyList(), "/home/me", store, fs::exists)
+
+    private fun open(bench: Workbench, vararg paths: String, width: Int = 1000, height: Int = 640, theme: Theme = Theme.light(), scale: Float = 1f, fs: TestDisk? = null): HeadlessWindow {
+        val window = HeadlessWindow(width, height, scale = scale, clock = clock) { Themed(theme, bench) }
+        host = window
+        val plan = if (fs == null) StartPlan(paths.firstOrNull(), paths.drop(1), emptyList(), emptyList()) else StartPlan.of(paths.toList(), fs::kind, fs::exists)
+        bench.start(plan)
+        settle(window)
+        return window
+    }
+
+    // Lets the coroutines run: listing on the UI thread, reading a file on another one.
+    private fun settle(window: HeadlessWindow) {
+        repeat(8) {
+            clock.advance(10)
+            window.renderFrame()
+            Thread.sleep(2)
+        }
+    }
+
+    private fun HeadlessWindow.key(key: String, modifiers: Modifiers = Modifiers.None) {
+        window.keyDown(key, modifiers)
+        settle(this)
+    }
+
+    private fun HeadlessWindow.type(text: String) {
+        for (c in text) window.textInput(c.toString())
+        settle(this)
+    }
+
+    private fun HeadlessWindow.press(id: Any) {
+        click(id)
+        settle(this)
+    }
+
+    private fun HeadlessWindow.doubleClick(id: Any) {
+        val at = window.find { it.key == id }.single().center
+        click(at.x, at.y)
+        window.mouseDown(at.x, at.y, clickCount = 2)
+        window.mouseUp(at.x, at.y, clickCount = 2)
+        settle(this)
+    }
+
+    private val ctrl = Modifiers(control = true)
+    private val ctrlShift = Modifiers(control = true, shift = true)
+    private val alt = Modifiers(alt = true)
+
+    @Test
+    fun withoutAPathItShowsTheStartScreenAndAFolderOpensWithTheKeys() {
+        val fs = disk()
+        val store = MemoryStore()
+        val bench = bench(fs, store)
+        val window = open(bench)
+        assertNull(bench.ide)
+        assertTrue(window.shows("kpui Editor"))
+        assertTrue(window.shows("Open Folder…") && window.shows("Open File…"))
+        assertTrue(window.shows("No project was opened yet."))
+        assertTrue(window.shows("Ctrl+Shift+O opens a folder, Ctrl+O a file"), "the keys are said")
+        // Ctrl+Shift+O asks for a folder, starting at home.
+        window.key("o", ctrlShift)
+        val picker = assertNotNull(bench.picker)
+        assertTrue(window.shows("Open Folder"))
+        assertEquals("~/", picker.text)
+        assertTrue(window.shows("Work"))
+        assertFalse(window.shows(".config"), "hidden folders stay out")
+        // Typing narrows, Tab goes into the folder, typing narrows again, Enter opens.
+        window.type("wo")
+        assertEquals("~/wo", picker.text)
+        assertEquals(listOf("Work"), picker.matches.map { it.name })
+        assertTrue(window.shows("Enter opens ~/Work · Tab or a double click goes into it"))
+        window.key(Keys.Tab)
+        assertEquals("~/Work/", picker.text)
+        window.type("kp")
+        assertEquals("~/Work/kp", picker.text, "the caret is at the end after Tab")
+        assertEquals(listOf("kpui", "kpui-site"), picker.matches.map { it.name })
+        window.key(Keys.Down)
+        assertTrue(window.shows("Enter opens ~/Work/kpui-site · Tab or a double click goes into it"))
+        window.key(Keys.Up)
+        window.key(Keys.Enter)
+        assertNull(bench.picker, "the prompt closed")
+        val ide = assertNotNull(bench.ide)
+        assertEquals(kpui, ide.root)
+        assertEquals(listOf("src", "settings.gradle.kts"), ide.tree.rows.map { it.entry.name })
+        assertTrue(window.shows("settings.gradle.kts"))
+        assertEquals(listOf(kpui), RecentProjects.decode(store.texts.getValue(EditorStore.RECENT)).paths, "remembered for the next start")
+    }
+
+    @Test
+    fun aFolderOpensWithTheMouse() {
+        val bench = bench(disk())
+        val window = open(bench)
+        window.press("openFolder")
+        val picker = assertNotNull(bench.picker)
+        // A click marks a folder, a double click goes into it, as in a file dialog.
+        window.press("pick:Work")
+        assertEquals("~/", picker.text)
+        assertEquals("Work", picker.matches[picker.selected].name)
+        window.doubleClick("pick:Work")
+        assertEquals("~/Work/", picker.text)
+        assertEquals(-1, picker.selected, "the second click did not mark what came under the pointer")
+        // The marked folder opens with the button.
+        window.press("pick:kpui-site")
+        assertEquals("~/Work/", picker.text)
+        assertTrue(window.shows("Enter opens ~/Work/kpui-site"))
+        window.press("pickerOpen")
+        assertEquals(site, bench.ide?.root)
+        assertNull(bench.picker)
+        // Gone into, the folder shown is the one the button opens.
+        window.press("projectName")
+        window.doubleClick("pick:kpui")
+        assertEquals("~/Work/kpui/", bench.picker?.text)
+        assertTrue(window.shows("Enter opens ~/Work/kpui"))
+        window.press("pickerOpen")
+        assertEquals(kpui, bench.ide?.root)
+    }
+
+    @Test
+    fun aPastedPathWithSpacesAndOtherScriptsOpens() {
+        val bench = bench(disk())
+        val window = open(bench)
+        window.key("o", ctrlShift)
+        window.key("a", ctrl)
+        window.window.clipboardText = "~/Work/Über uns/日本 語"
+        window.key("v", ctrl)
+        assertEquals("~/Work/Über uns/日本 語", bench.picker?.text)
+        window.key(Keys.Enter)
+        assertEquals("/home/me/Work/Über uns/日本 語", bench.ide?.root)
+        assertTrue(window.shows("Straße.kt"))
+    }
+
+    @Test
+    fun goingUpHiddenFoldersAndPlaces() {
+        val bench = bench(disk())
+        val window = open(bench, kpui)
+        window.key("o", ctrlShift)
+        val picker = assertNotNull(bench.picker)
+        assertEquals("~/Work/", picker.text, "a project is looked for among its neighbours")
+        assertEquals("kpui", picker.matches[picker.selected].name, "the one that is open is marked")
+        // Backspace on the slash and Alt+Up both go up.
+        window.key(Keys.Backspace)
+        assertEquals("~/", picker.text)
+        assertEquals("Work", picker.matches[picker.selected].name)
+        window.key(Keys.Up, alt)
+        assertEquals("/home/", picker.text)
+        // The places: home, the project, the top.
+        window.press("place:/home/me")
+        assertEquals("~/", picker.text)
+        assertFalse(window.shows(".config"))
+        window.key("h", ctrl)
+        assertTrue(picker.showHidden)
+        assertTrue(window.shows(".config"))
+        window.press("pickerHidden")
+        assertFalse(window.shows(".config"))
+        window.press("place:$kpui")
+        assertEquals("~/Work/kpui/", picker.text)
+        window.press("pickerUp")
+        assertEquals("~/Work/", picker.text)
+        // Escape closes it and the project stays.
+        window.key(Keys.Escape)
+        assertNull(bench.picker)
+        assertEquals(kpui, bench.ide?.root)
+    }
+
+    @Test
+    fun theProjectsNameAndTheCommandPaletteOpenAnotherFolder() {
+        val bench = bench(disk())
+        val window = open(bench, kpui)
+        window.press("projectName")
+        assertNotNull(bench.picker)
+        window.key(Keys.Escape)
+        window.key("a", ctrlShift)
+        window.type("open fo")
+        assertTrue(window.shows("Open folder…"))
+        assertTrue(window.shows("Ctrl+Shift+O"))
+        window.key(Keys.Enter)
+        val picker = assertNotNull(bench.picker, "the command asks for a folder")
+        assertEquals(dev.kpui.editor.model.PathPicker.Mode.Folder, picker.mode)
+        window.type("kpui-s")
+        window.key(Keys.Enter)
+        assertEquals(site, bench.ide?.root)
+        assertTrue(window.shows("index.html"))
+        assertFalse(window.shows("settings.gradle.kts"), "the tree is the new project's")
+    }
+
+    private fun changeUtil(bench: Workbench, window: HeadlessWindow): String {
+        val path = "$kpui/src/Util.kt"
+        bench.ide!!.open(path)
+        settle(window)
+        window.clickText("fun twice(x: Int) = 2 * x")
+        window.type("re")
+        assertTrue(bench.ide!!.editorOf(path)!!.isModified)
+        return path
+    }
+
+    @Test
+    fun anotherProjectAsksAboutUnsavedFilesFirst() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        val before = fs.contents.getValue(path)
+        // Cancel: the project and the change stay.
+        window.key("o", ctrlShift)
+        window.type("kpui-s")
+        window.key(Keys.Enter)
+        assertEquals(listOf(path), bench.unsaved)
+        assertTrue(window.shows("Save changes?"))
+        assertTrue(window.shows("Util.kt has changes that were not saved."))
+        window.press("unsavedCancel")
+        assertEquals(kpui, bench.ide?.root)
+        assertTrue(bench.ide!!.editorOf(path)!!.isModified)
+        assertEquals(before, fs.contents[path])
+        // Save all: written, then the other project.
+        bench.openFolder(site)
+        settle(window)
+        window.press("unsavedSave")
+        settle(window)
+        assertEquals(site, bench.ide?.root)
+        assertTrue("re" in fs.contents.getValue(path), "saved before leaving: ${fs.contents[path]}")
+    }
+
+    @Test
+    fun discardLeavesTheFileAsItWasAndAFailedSaveKeepsTheProject() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        val before = fs.contents.getValue(path)
+        // The disk refuses: the project stays open and says why.
+        fs.failWrites = true
+        bench.openFolder(site)
+        settle(window)
+        window.press("unsavedSave")
+        settle(window)
+        assertEquals(kpui, bench.ide?.root)
+        assertTrue(bench.notice.orEmpty().contains("the disk is full"), bench.notice)
+        assertTrue(window.shows("The project stays open."))
+        window.press("noticeOk")
+        assertNull(bench.notice)
+        // Discard: the other project, and the file as it was.
+        bench.openFolder(site)
+        settle(window)
+        window.press("unsavedDiscard")
+        assertEquals(site, bench.ide?.root)
+        assertEquals(before, fs.contents[path])
+    }
+
+    @Test
+    fun aRecentProjectComesBackWithItsTabs() {
+        val fs = disk()
+        val store = MemoryStore()
+        val bench = bench(fs, store)
+        val window = open(bench, kpui)
+        bench.ide!!.open("$kpui/src/Util.kt")
+        bench.ide!!.open("$kpui/src/App.kt")
+        settle(window)
+        bench.openFolder(site)
+        settle(window)
+        assertEquals(site, bench.ide?.root)
+        assertEquals(emptyList(), bench.ide!!.files.paths)
+        // Close project: the start screen lists both, the latest first.
+        window.key("a", ctrlShift)
+        window.type("close proj")
+        window.key(Keys.Enter)
+        assertNull(bench.ide)
+        assertEquals(listOf(site, kpui), bench.recent.paths)
+        assertTrue(window.shows("~/Work/kpui-site") && window.shows("~/Work/kpui"))
+        window.press("recent:$kpui")
+        val ide = assertNotNull(bench.ide)
+        assertEquals(kpui, ide.root)
+        assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), ide.files.paths, "its tabs are back")
+        assertEquals("$kpui/src/App.kt", ide.files.activePath)
+        assertTrue(window.shows("println(\"Hello\")"))
+        // The next start reads the same list.
+        assertEquals(listOf(kpui, site), bench(fs, store).recent.paths)
+    }
+
+    @Test
+    fun aTabOfAFileThatWasDeletedDoesNotComeBack() {
+        val fs = disk()
+        val store = MemoryStore()
+        val first = bench(fs, store)
+        val window = open(first, kpui)
+        first.ide!!.open("$kpui/src/Util.kt")
+        first.ide!!.open("$kpui/src/App.kt")
+        settle(window)
+        first.keep()
+        window.dispose()
+        fs.contents.remove("$kpui/src/App.kt")
+        val second = bench(fs, store)
+        open(second, kpui)
+        assertEquals(listOf("$kpui/src/Util.kt"), second.ide!!.files.paths)
+    }
+
+    @Test
+    fun severalPathsOpenAFolderAndFilesInTabs() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, "$kpui/src/App.kt", kpui, "/home/me/notes.txt", "/home/me/gone.txt", fs = fs)
+        val ide = assertNotNull(bench.ide)
+        assertEquals(kpui, ide.root)
+        assertEquals(listOf("$kpui/src/App.kt", "/home/me/notes.txt"), ide.files.paths)
+        assertTrue(window.shows("Not found: /home/me/gone.txt"))
+        window.press("noticeOk")
+        assertTrue(window.shows("remember the milk"), "the file from outside the project is in front")
+    }
+
+    @Test
+    fun filesAloneOpenTheirProject() {
+        val fs = disk()
+        val bench = bench(fs)
+        open(bench, "$kpui/src/App.kt", "$kpui/src/Util.kt", fs = fs)
+        assertEquals(kpui, bench.ide?.root, "the folder of the build's settings")
+        assertEquals(listOf("$kpui/src/App.kt", "$kpui/src/Util.kt"), bench.ide!!.files.paths)
+    }
+
+    @Test
+    fun aFileFromAnywhereOpensInATabOfTheProject() {
+        val bench = bench(disk())
+        val window = open(bench, kpui)
+        window.key("o", ctrl)
+        val picker = assertNotNull(bench.picker)
+        assertEquals(dev.kpui.editor.model.PathPicker.Mode.File, picker.mode)
+        assertTrue(window.shows("Open File"))
+        assertEquals("~/Work/kpui/", picker.text, "without a file open it starts in the project")
+        // A folder is gone into; a file opens.
+        window.type("sr")
+        window.key(Keys.Enter)
+        assertEquals("~/Work/kpui/src/", picker.text)
+        window.type("ut")
+        window.key(Keys.Enter)
+        assertNull(bench.picker)
+        assertEquals(listOf("$kpui/src/Util.kt"), bench.ide!!.files.paths)
+        // One from outside the project: a tab beside the project's, and the project stays.
+        window.key("o", ctrl)
+        assertEquals("~/Work/kpui/src/", bench.picker?.text, "it starts beside the file in front")
+        window.key("a", ctrl)
+        window.type("~/notes.txt")
+        window.key(Keys.Enter)
+        assertEquals(kpui, bench.ide?.root)
+        assertEquals("/home/me/notes.txt", bench.ide!!.files.activePath)
+        assertTrue(window.shows("remember the milk"))
+        // With a click.
+        window.key("o", ctrl)
+        window.press("place:$kpui")
+        window.doubleClick("pick:src")
+        assertEquals("~/Work/kpui/src/", bench.picker?.text)
+        window.press("pick:App.kt")
+        assertNotNull(bench.picker, "one click marks the file")
+        assertTrue(window.shows("Enter or a double click opens App.kt"))
+        window.doubleClick("pick:App.kt")
+        assertNull(bench.picker)
+        assertEquals("$kpui/src/App.kt", bench.ide!!.files.activePath)
+    }
+
+    @Test
+    fun aFileOpenedFromTheStartScreenBringsItsProject() {
+        val bench = bench(disk())
+        val window = open(bench)
+        window.press("openFile")
+        window.type("Work/kpui/src/App.kt")
+        window.key(Keys.Enter)
+        assertEquals(kpui, bench.ide?.root)
+        assertEquals(listOf("$kpui/src/App.kt"), bench.ide!!.files.paths)
+    }
+
+    @Test
+    fun whatCannotBeOpenedIsSaidAndNothingBreaks() {
+        val fs = disk()
+        fs.folders += "/home/me/Work/secret"
+        fs.denied += "/home/me/Work/secret"
+        val store = MemoryStore()
+        store.texts[EditorStore.RECENT] = "/home/me/Work/moved\n$kpui\n"
+        val bench = bench(fs, store)
+        val window = open(bench)
+        // A recent project that is gone is marked, says so when asked for, and can be taken off the list.
+        assertTrue(window.shows("not found"))
+        window.press("recent:/home/me/Work/moved")
+        assertNull(bench.ide)
+        assertTrue(window.shows("~/Work/moved is not there any more"))
+        window.press("noticeOk")
+        window.press("forget:/home/me/Work/moved")
+        assertEquals(listOf(kpui), bench.recent.paths)
+        assertFalse(window.shows("not found"))
+        // A folder that may not be read: in the prompt, and when it is opened.
+        window.key("o", ctrlShift)
+        window.type("Work/secret/")
+        assertTrue(window.shows("Cannot list /home/me/Work/secret: permission denied"))
+        window.key(Keys.Enter)
+        assertNotNull(bench.picker, "nothing to open: the prompt stays")
+        window.key(Keys.Escape)
+        bench.openFolder("/home/me/Work/secret")
+        settle(window)
+        assertNull(bench.ide)
+        assertTrue(window.shows("Cannot list /home/me/Work/secret: permission denied"))
+        window.press("noticeOk")
+        // A name that is not there.
+        window.key("o", ctrlShift)
+        window.type("Nowhere")
+        window.key(Keys.Enter)
+        assertTrue(window.shows("No folder named \"Nowhere\" in ~"))
+        assertNotNull(bench.picker)
+    }
+
+    @Test
+    fun aHomeFolderOfThousandsStaysOneListing() {
+        val fs = disk()
+        for (i in 0 until 4000) fs.contents["/home/me/Downloads/thing$i/deep/deeper/file$i.bin"] = ""
+        val bench = bench(fs)
+        val window = open(bench)
+        fs.listed.clear()
+        window.key("o", ctrlShift)
+        window.type("Downloads/")
+        val picker = assertNotNull(bench.picker)
+        assertEquals(4000, picker.matches.size)
+        assertTrue(window.window.find { it.text?.startsWith("thing") == true }.size < 40, "only the rows in view are built")
+        window.type("thing39")
+        assertEquals(111, picker.matches.size)
+        window.key(Keys.PageDown)
+        window.key(Keys.PageDown)
+        assertEquals(20, picker.selected)
+        assertTrue(window.shows(picker.matches[20].name), "the marked row is scrolled into view")
+        assertEquals(listOf("/home/me", "/home/me/Downloads"), fs.listed.distinct(), "nothing below is walked")
+        // Opened as a project it lists its own entries, and no more.
+        fs.listed.clear()
+        window.key(Keys.Escape)
+        bench.openFolder("/home/me/Downloads")
+        settle(window)
+        assertEquals(4000, bench.ide!!.tree.rows.size)
+        assertEquals(emptyList(), fs.listed.filter { it.startsWith("/home/me/Downloads/") }, "nothing below is walked")
+    }
+
+    @Test
+    fun pictures() {
+        val out = File("build/editor").apply { mkdirs() }
+        val shots = listOf(
+            Triple("start-light", Theme.light(), 1100 to 700),
+            Triple("start-dark", Theme.dark(), 1100 to 700),
+            Triple("start-phone", Theme.light(), 400 to 760),
+            Triple("open-folder-light", Theme.light(), 1100 to 700),
+            Triple("open-folder-dark", Theme.dark(), 1100 to 700),
+            Triple("open-folder-phone", Theme.dark(), 400 to 760),
+            Triple("open-file-light", Theme.light(), 1100 to 700),
+            Triple("open-folder-denied", Theme.light(), 1100 to 700),
+            Triple("unsaved-dark", Theme.dark(), 1100 to 700),
+        )
+        for ((name, theme, size) in shots) {
+            val fs = disk()
+            fs.folders += "/home/me/Documents"
+            fs.folders += "/home/me/Downloads"
+            fs.folders += "/home/me/Work/secret"
+            fs.denied += "/home/me/Work/secret"
+            val store = MemoryStore()
+            store.texts[EditorStore.RECENT] = "$kpui\n$site\n/home/me/Work/Über uns/日本 語\n/home/me/Work/moved\n"
+            val bench = bench(fs, store)
+            val inProject = !name.startsWith("start") && name != "open-folder-phone"
+            val window = if (inProject) open(bench, kpui, "$kpui/src/App.kt", width = size.first, height = size.second, theme = theme, scale = 2f)
+            else open(bench, width = size.first, height = size.second, theme = theme, scale = 2f)
+            when {
+                name.startsWith("open-folder-denied") -> {
+                    window.key("o", ctrlShift)
+                    window.type("secret/")
+                }
+                name.startsWith("open-folder") -> {
+                    window.key("o", ctrlShift)
+                    if (!inProject) window.type("Work/")
+                    window.type("kp")
+                    window.key(Keys.Down)
+                }
+                name.startsWith("open-file") -> {
+                    window.key("o", ctrl)
+                    window.type("u")
+                }
+                name.startsWith("unsaved") -> {
+                    changeUtil(bench, window)
+                    bench.openFolder(site)
+                    settle(window)
+                }
+            }
+            repeat(4) { settle(window) }
+            window.screenshot(File(out, "$name.png"))
+            window.dispose()
+            host = null
+        }
+        assertTrue(File(out, "start-light.png").length() > 0)
+    }
+}
