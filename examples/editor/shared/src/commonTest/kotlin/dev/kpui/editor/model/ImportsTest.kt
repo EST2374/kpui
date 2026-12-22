@@ -152,4 +152,165 @@ class ImportsTest {
         assertEquals(setOf("System", "System.IO", "System.Collections.Generic", "System.Linq", "System.Net.Http", "System.Threading", "System.Threading.Tasks", "Xunit"),
             ImportSymbols.implicitUsings("<PropertyGroup><ImplicitUsings>enable</ImplicitUsings></PropertyGroup><ItemGroup><Using Include=\"Xunit\" /></ItemGroup>"))
     }
+
+    // ---------------------------------------------------------------------------------------
+    // What a person meets (sprint 4): names that only look as if they needed an import
+    // ---------------------------------------------------------------------------------------
+
+    @Test
+    fun whatTheFileDeclaresItselfIsNotMissing() {
+        // The entries of an enum, the name after `enum class` and `record struct`, a type parameter with a bound.
+        assertEquals(
+            emptyMap(),
+            missing("package a\n\nenum class E(val n: Int) { File(1), @Deprecated(\"x\") Path(2), Date(3); fun f() = 1 }\nval e = E.File\nfun <T, Duration : Any> g(p: Duration, t: T) = p\n", ImportLanguage.Kotlin),
+        )
+        assertEquals(
+            emptyMap(),
+            missing("namespace A;\npublic enum Kind { File, Path }\npublic record struct Guid(int A);\npublic class T { Guid g; Kind k = Kind.File; }\n", ImportLanguage.CSharp),
+        )
+        assertEquals(emptyMap(), missing("enum { read, write, close };\nint main(void) { return read; }\n", ImportLanguage.C))
+        // A label is no name.
+        assertEquals(emptyMap(), missing("package a\n\nclass File2 { inner class I { fun f() = this@File2 } }\nfun g() = listOf(1).forEach { return@forEach }\n", ImportLanguage.Kotlin))
+    }
+
+    @Test
+    fun aNameTwoLibrariesHaveIsOfferedWithBoth() {
+        val kotlin = missing("package a\n\nval r = Random.nextInt()\nclass T { @Test fun x() {} }\nval i: Instant? = null\n", ImportLanguage.Kotlin)
+        assertEquals(listOf("java.util.Random", "kotlin.random.Random"), kotlin["Random"])
+        assertEquals(listOf("kotlin.test.Test", "org.junit.jupiter.api.Test", "org.junit.Test"), kotlin["Test"])
+        assertEquals(listOf("java.time.Instant", "kotlin.time.Instant"), kotlin["Instant"])
+        // Every file has kotlin.jvm's Transient.
+        assertEquals(emptyMap(), missing("package a\n\nclass T { @Transient var x = 1 }\n", ImportLanguage.Kotlin))
+        assertEquals(
+            mapOf("Timer" to listOf("System.Timers", "System.Threading")),
+            missing("namespace A;\npublic class T { Timer t; }\n", ImportLanguage.CSharp),
+        )
+    }
+
+    @Test
+    fun aCsharpAttributeIsOneOnlyBetweenItsBrackets() {
+        // Range and Index are System's types where a type stands, and annotations in brackets.
+        assertEquals(
+            mapOf("Range" to listOf("System"), "Collection" to listOf("System.Collections.ObjectModel")),
+            missing("namespace A;\npublic class T\n{\n    Range r = 1..3;\n    Collection<int> c = new();\n    int[] a = [Key, Required];\n    int b = a[Fact];\n}\n", ImportLanguage.CSharp),
+        )
+        assertEquals(
+            mapOf(
+                "[Key" to listOf("System.ComponentModel.DataAnnotations"), "[Range" to listOf("System.ComponentModel.DataAnnotations"),
+                "[Index" to listOf("Microsoft.EntityFrameworkCore"), "[Fact" to listOf("Xunit"), "[FromBody" to listOf("Microsoft.AspNetCore.Mvc"),
+                "[Audit" to listOf("App.Tools"),
+            ),
+            missing(
+                "namespace A;\n\n[Index(nameof(Name))]\npublic class T\n{\n    [Key, Range(1, 5)]\n    public int Id { get; set; }\n    public string Name { get; set; }\n" +
+                    "    [Fact]\n    [Audit]\n    public void X([FromBody] T t) { }\n}\n",
+                ImportLanguage.CSharp,
+                project = ProjectImports(listOf(ImportSymbol("AuditAttribute", "App.Tools", ImportLanguage.CSharp))),
+            ),
+        )
+    }
+
+    @Test
+    fun aCFunctionIsMeantWhereItIsCalled() {
+        // Variables, members, labels and somebody's own functions that are named like the library's.
+        assertEquals(
+            emptyMap(),
+            missing(
+                "struct tm *signal;\nNode *next; char *read;\nShape *remove2(int);\nFoo close(void);\n" +
+                    "int main(void) { int time = 0; Foo write; goto exit; exit: return time; }\n",
+                ImportLanguage.C,
+            ),
+        )
+        assertEquals(
+            mapOf("malloc" to listOf("<stdlib.h>"), "strlen" to listOf("<string.h>"), "FILE" to listOf("<stdio.h>"), "uint8_t" to listOf("<stdint.h>")),
+            // size_t comes with the headers that are coming anyway.
+            missing("int main(void) { char *p = malloc(8); size_t n = strlen(p); FILE *f; uint8_t b; return sizeof(n); }\n", ImportLanguage.C),
+        )
+        // Under `using namespace std` a name of the library where a type or a call stands, not a variable of that name.
+        assertEquals(
+            mapOf("std::vector" to listOf("<vector>"), "std::sort" to listOf("<algorithm>")),
+            missing("#include <iostream>\nusing namespace std;\nint main() { Counter count; vector<int> v; sort(v.begin(), v.end()); count++; cout << count; }\n", ImportLanguage.Cpp),
+        )
+    }
+
+    @Test
+    fun aHeaderIsThereUnderAnotherSpellingToo() {
+        assertEquals(
+            emptyMap(),
+            missing("#include <stdlib.h>\n# include \"stdio.h\"\n#include <string.h>\nint main() { malloc(1); printf(\"\"); size_t n = strlen(\"\"); }\n", ImportLanguage.Cpp),
+        )
+        // A stream comes with <iostream>.
+        assertEquals(emptyMap(), missing("#include <iostream>\nvoid f(std::ostream &o) { o << std::endl; }\n", ImportLanguage.Cpp))
+    }
+
+    @Test
+    fun aStarImportOfAnUnknownPackageLeavesDoubt() {
+        val project = ProjectImports(listOf(ImportSymbol("Thing", "app.model.Thing", ImportLanguage.Kotlin)))
+        fun certain(text: String) = Imports.missing(Rope.of(text), ImportLanguage.Kotlin, { project.targets(ImportLanguage.Kotlin, it, "/p/A.kt") }, emptySet(), project::knowsPackage)
+            .associate { it.name to it.certain }
+        // dev.kpui may have a File of its own; the project's packages and the JDK's are known.
+        assertEquals(mapOf("File" to false), certain("package a\n\nimport dev.kpui.*\n\nval f = File(\"x\")\n"))
+        assertEquals(mapOf("File" to true), certain("package a\n\nimport app.model.*\nimport java.util.*\n\nval f = File(\"x\")\n"))
+    }
+
+    @Test
+    fun aNewImportKeepsToTheFilesOrder() {
+        // Aliases stay last, as IntelliJ sorts them.
+        val aliases = Rope.of("package a\n\nimport a.Z\nimport java.io.File\nimport a.B as C\n\nclass A\n")
+        assertEquals(
+            "package a\n\nimport a.Z\nimport java.io.File\nimport kotlin.math.max\nimport a.B as C\n\nclass A\n",
+            apply(aliases, Imports.add(aliases, ImportLanguage.Kotlin, listOf("kotlin.math.max"))),
+        )
+        // A package without a line break after it, and a script's first line.
+        val bare = Rope.of("package a")
+        assertEquals("package a\n\nimport java.io.File\n", apply(bare, Imports.add(bare, ImportLanguage.Kotlin, listOf("java.io.File"))))
+        val script = Rope.of("#!/usr/bin/env kotlin\n\nprintln(1)\n")
+        assertEquals("#!/usr/bin/env kotlin\n\nimport java.io.File\n\nprintln(1)\n", apply(script, Imports.add(script, ImportLanguage.Kotlin, listOf("java.io.File"))))
+        // C#: usings sorted by name alone stay so; inside a namespace block they are indented; static and aliases stay last.
+        val byName = Rope.of("using Microsoft.EntityFrameworkCore;\nusing System.Linq;\n\nnamespace A;\n")
+        assertEquals(
+            "using Microsoft.EntityFrameworkCore;\nusing System;\nusing System.Linq;\nusing Xunit;\n\nnamespace A;\n",
+            apply(byName, Imports.add(byName, ImportLanguage.CSharp, listOf("Xunit", "System"))),
+        )
+        val block = Rope.of("namespace A\n{\n    using System;\n\n    public class T { }\n}\n")
+        assertEquals(
+            "namespace A\n{\n    using System;\n    using System.Text;\n\n    public class T { }\n}\n",
+            apply(block, Imports.add(block, ImportLanguage.CSharp, listOf("System.Text"))),
+        )
+        val kinds = Rope.of("using System;\nusing static System.Math;\nusing IO = System.IO;\n\nnamespace A;\n")
+        assertEquals(
+            "using System;\nusing System.Text;\nusing Bogus;\nusing static System.Math;\nusing IO = System.IO;\n\nnamespace A;\n",
+            apply(kinds, Imports.add(kinds, ImportLanguage.CSharp, listOf("System.Text", "Bogus"))),
+        )
+        val untidy = Rope.of("using Xunit;\nusing IO = System.IO;\nusing static System.Math;\nusing System;\n\nnamespace A;\n")
+        assertEquals(
+            "using System;\nusing Xunit;\nusing static System.Math;\nusing IO = System.IO;\n\nnamespace A;\n",
+            apply(untidy, listOf(Imports.optimize(untidy, ImportLanguage.CSharp)!!)),
+        )
+    }
+
+    @Test
+    fun anIncludeKeepsOutOfConditionsAndBehindTheFilesOwnHeader() {
+        // Not into an #ifdef block, whose includes still count as there.
+        val conditional = Rope.of("#include <stdio.h>\n#ifdef _WIN32\n#include <windows.h>\n#else\n#include <unistd.h>\n#endif\n\nint main(void) { return 0; }\n")
+        assertEquals(
+            "#include <stdio.h>\n#include <stdlib.h>\n#ifdef _WIN32\n#include <windows.h>\n#else\n#include <unistd.h>\n#endif\n\nint main(void) { return 0; }\n",
+            apply(conditional, Imports.add(conditional, ImportLanguage.C, listOf("<stdlib.h>", "<unistd.h>"))),
+        )
+        val guarded = Rope.of("#ifndef S_H\n#define S_H\n\n#include <stddef.h>\n\nstruct S { size_t w; };\n\n#ifdef __cplusplus\n#include <string>\n#endif\n\n#endif\n")
+        assertEquals(
+            "#ifndef S_H\n#define S_H\n\n#include <stddef.h>\n#include <stdint.h>\n\nstruct S { size_t w; };\n\n#ifdef __cplusplus\n#include <string>\n#endif\n\n#endif\n",
+            apply(guarded, Imports.add(guarded, ImportLanguage.C, listOf("<stdint.h>"))),
+        )
+        // shape.cpp includes shape.hpp first, and that stays so.
+        val source = Rope.of("#include \"../include/geo/shape.hpp\"\n\nnamespace geo {}\n")
+        assertEquals(
+            "#include \"../include/geo/shape.hpp\"\n\n#include <cstdio>\n#include <string>\n\nnamespace geo {}\n",
+            apply(source, Imports.add(source, ImportLanguage.Cpp, listOf("<string>", "<cstdio>"), "/p/src/shape.cpp")),
+        )
+        // In another file the same header is one of the project's, after the system's.
+        assertEquals(
+            "#include <string>\n#include \"../include/geo/shape.hpp\"\n\nnamespace geo {}\n",
+            apply(source, Imports.add(source, ImportLanguage.Cpp, listOf("<string>"), "/p/src/main.cpp")),
+        )
+    }
 }

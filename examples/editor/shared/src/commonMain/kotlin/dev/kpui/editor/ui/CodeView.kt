@@ -273,6 +273,9 @@ class CodeView : View() {
             }
             return Completion(at, start, all, incomplete, shown, index, first, width)
         }
+
+        // The same list for a name that now starts [delta] characters further on: an import came above it.
+        fun movedBy(delta: Int) = Completion(at, start + delta, all, incomplete, shown, selected, top, width)
     }
 
     private var completion: Completion? by state(null)
@@ -1278,10 +1281,13 @@ class CodeView : View() {
         val project = known ?: ProjectImports.None
         val rope = document.rope
         val out = ArrayList<CompletionItem>()
-        for (name in project.names(lang).filter { it.startsWith(prefix, ignoreCase = !c) && it[0].isUpperCase() == prefix[0].isUpperCase() && it !in have }.sorted()) {
-            for (target in project.targets(lang, name, filePath)) {
-                val edits = if (Imports.needsImport(rope, lang, name, target, project.implicitNamespaces)) {
-                    Imports.add(rope, lang, listOf(target)).map { TextEdit(LspRange(rope.positionOf(it.start), rope.positionOf(it.end)), it.text) }
+        // Between the brackets of a C# attribute only attributes stand, and nowhere else.
+        val attribute = lang == ImportLanguage.CSharp && Imports.inAttribute(rope, start)
+        for (name in project.names(lang, attribute).filter { it.startsWith(prefix, ignoreCase = !c) && it[0].isUpperCase() == prefix[0].isUpperCase() && it !in have }.sorted()) {
+            val key = if (attribute) "[$name" else name
+            for (target in project.targets(lang, key, filePath).ifEmpty { if (attribute) project.targets(lang, name + "Attribute", filePath) else emptyList() }) {
+                val edits = if (Imports.needsImport(rope, lang, key, target, project.implicitNamespaces)) {
+                    Imports.add(rope, lang, listOf(target), filePath).map { TextEdit(LspRange(rope.positionOf(it.start), rope.positionOf(it.end)), it.text) }
                 } else {
                     emptyList()
                 }
@@ -1352,13 +1358,13 @@ class CodeView : View() {
         typedTo = -1
         if (to < 0 || doc.selections.size > 1 || doc.isComposing) return emptyList()
         val (wordStart, wordEnd) = doc.wordAt(doc.primary.head)
-        val chosen = Imports.missing(rope, lang, { known.targets(lang, it, filePath) }, known.implicitNamespaces).filter { m ->
+        val chosen = Imports.missing(rope, lang, { known.targets(lang, it, filePath) }, known.implicitNamespaces, known::knowsPackage).filter { m ->
             val line = rope.lineOf(m.offset)
-            m.targets.size == 1 && line in from..to && (anyName || m.offset !in wordStart..wordEnd) && autoImports(lang, m.name)
+            m.targets.size == 1 && m.certain && line in from..to && (anyName || m.offset !in wordStart..wordEnd) && autoImports(lang, m.name)
         }
         if (chosen.isEmpty()) return emptyList()
         val targets = chosen.map { it.targets.single() }
-        applyChanges(Imports.add(rope, lang, targets))
+        applyChanges(Imports.add(rope, lang, targets, filePath))
         return targets
     }
 
@@ -1366,14 +1372,32 @@ class CodeView : View() {
     // same name may mean (a view's `launch`).
     private fun autoImports(language: ImportLanguage, name: String): Boolean = when (language) {
         ImportLanguage.Kotlin -> name.first().isUpperCase()
-        ImportLanguage.CSharp -> name.first().isUpperCase() || name.startsWith(".")
+        ImportLanguage.CSharp -> name.first().isUpperCase() || name.startsWith(".") || name.startsWith("[")
         ImportLanguage.C, ImportLanguage.Cpp -> true
     }
 
+    // Makes [changes] to the imports. What the caret is on stays where it is on screen, as in
+    // IntelliJ: the view scrolls by the lines that came or went above it. The completion list
+    // and a template's stops, which are places in the text, move with it.
     private fun applyChanges(changes: List<TextChange>) {
         if (changes.isEmpty()) return
         val sorted = changes.sortedBy { it.start }
-        document.replaceRanges(sorted.map { it.start until it.end }, sorted.map { it.text })
+        val doc = document
+        val row = doc.rowOf(doc.primary.head)
+        val length = doc.rope.length
+        val last = sorted.last().end
+        doc.replaceRanges(sorted.map { it.start until it.end }, sorted.map { it.text })
+        val delta = doc.rope.length - length
+        completion?.let { if (last <= it.start) completion = it.movedBy(delta) }
+        snippet?.let { s ->
+            if (last <= s.stops[s.index].first) {
+                for (i in s.stops.indices) s.stops[i] = (s.stops[i].first + delta)..(s.stops[i].last + delta)
+                s.end += delta
+                s.length += delta
+            }
+        }
+        val rows = doc.rowOf(doc.primary.head) - row
+        if (rows != 0 && last <= doc.primary.head) scroll.scrollToY(max(0f, scroll.scrollY + rows * lineHeight))
         refresh()
     }
 
@@ -1385,11 +1409,11 @@ class CodeView : View() {
         val word = document.rope.substring(start, end)
         val known = importsOfProject()
         val rope = document.rope
-        val found = Imports.missing(rope, lang, { known.targets(lang, it, filePath) }, known.implicitNamespaces)
-            .firstOrNull { it.name == word || it.name == ".$word" || it.name == "std::$word" } ?: return emptyList()
+        val found = Imports.missing(rope, lang, { known.targets(lang, it, filePath) }, known.implicitNamespaces, known::knowsPackage)
+            .firstOrNull { it.name == word || it.name == ".$word" || it.name == "std::$word" || it.name == "[$word" } ?: return emptyList()
         return found.targets.map { target ->
             CodeAction(Imports.actionTitle(lang, target), "quickfix.import", found.targets.size == 1, null, null, null) to {
-                applyChanges(Imports.add(document.rope, lang, listOf(target)))
+                applyChanges(Imports.add(document.rope, lang, listOf(target), filePath))
             }
         }
     }

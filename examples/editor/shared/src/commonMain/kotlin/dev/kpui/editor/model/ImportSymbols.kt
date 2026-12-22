@@ -26,13 +26,25 @@ class ProjectImports(val symbols: List<ImportSymbol>, val implicitNamespaces: Se
         return (own + StandardImports.targets(language, key)).distinct()
     }
 
-    /** The plain names [language] can import, the project's and the standard library's, for completion. */
-    fun names(language: ImportLanguage): Set<String> {
+    /**
+     * The plain names [language] can import, the project's and the standard library's, for
+     * completion; where an [attribute] of C# stands, the attributes.
+     */
+    fun names(language: ImportLanguage, attribute: Boolean = false): Set<String> {
         val out = HashSet<String>()
-        for (s in symbols) if (s.language == language || (language == ImportLanguage.Cpp && s.language == ImportLanguage.C)) out += s.name
-        out += StandardImports.names(language)
+        for (s in symbols) {
+            if (s.language != language && !(language == ImportLanguage.Cpp && s.language == ImportLanguage.C)) continue
+            if (!attribute) out += s.name else if (s.name.endsWith("Attribute") && s.name.length > 9) out += s.name.removeSuffix("Attribute")
+        }
+        out += StandardImports.names(language, attribute)
         return out
     }
+
+    /** Whether every name of the Kotlin package [name] is known here: one of the project's, or a listed one of the libraries. */
+    fun knowsPackage(name: String): Boolean = name in packages || StandardImports.knowsPackage(name)
+
+    private val packages: Set<String> =
+        symbols.mapNotNullTo(HashSet()) { if (it.language == ImportLanguage.Kotlin) it.target.substringBeforeLast('.', "") else null }
 
     companion object {
         /** Nothing of a project: the standard library alone. */
@@ -144,9 +156,9 @@ object ImportSymbols {
 
     private val HEADER_EXTENSIONS = setOf("h", "hpp", "hh", "hxx", "h++", "inl")
     private val KOTLIN_DECLARATION = Regex(
-        """^\s*((?:(?:public|internal|private|protected|data|sealed|abstract|open|enum|annotation|value|inline|expect|actual|const|suspend|operator|infix|tailrec|external)\s+)*)(class|interface|object|typealias|fun|val|var)\s+(?:<[^>]*>\s*)?((?:[\w.]+(?:<[^>]*>)?\??)\.)?([A-Za-z_]\w*)""",
+        """^\s*((?:(?:public|internal|private|protected|data|sealed|abstract|open|enum|annotation|value|inline|expect|actual|const|suspend|operator|infix|tailrec|external)\s+)*)(fun\s+interface|class|interface|object|typealias|fun|val|var)\s+(?:<[^>]*>\s*)?((?:[\w.]+(?:<[^>]*>)?\??)\.)?([A-Za-z_]\w*)""",
     )
-    private val CSHARP_TYPE = Regex("""\b(class|interface|struct|record|enum|delegate\s+[\w<>\[\],.?]+)\s+([A-Za-z_]\w*)""")
+    private val CSHARP_TYPE = Regex("""\b(record\s+struct|record\s+class|class|interface|struct|record|enum|delegate\s+[\w<>\[\],.?]+)\s+([A-Za-z_]\w*)""")
     private val GLOBAL_USING = Regex("""\bglobal\s+using\s+(?!static\b)([\w.]+)\s*;""")
     private val IMPLICIT_ON = Regex("""<ImplicitUsings>\s*(enable|true)\s*</ImplicitUsings>""", RegexOption.IGNORE_CASE)
     private val USING_ITEM = Regex("""<Using\s+Include="([\w.]+)"\s*/>""")
