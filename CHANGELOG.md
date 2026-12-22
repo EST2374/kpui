@@ -93,6 +93,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   loop, which sleeps until the next one is due. Before, each waited on a thread of
   kotlinx.coroutines that wakes ten times a second for as long as it is pending, so a program
   with a clock never let the processor rest.
+- `kpui-native`: the first page of emoji in a window no longer sorts every installed font for
+  each of them (70 emoji: 157 ms before, 3 ms now, without drawing them).
 - `aspectRatio(width / height)` on `Styled` (`Style.aspectRatio`): a box with one side known
   gets the other from the ratio, as a page, a photo or a video needs.
 - `kpui-web`: a character that no font of the page has (an emoji a person types, a name in
