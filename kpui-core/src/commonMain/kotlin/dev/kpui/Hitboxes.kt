@@ -52,6 +52,10 @@ internal class HitboxList {
     var gestureExclusions = 0
         private set
 
+    /** How many of the elements keep the screen on ([Div.keepScreenOn]). */
+    var screenOnHolders = 0
+        private set
+
     fun clear() {
         // References must go, or the list would keep elements of old frames alive.
         ids.fill(null, 0, size)
@@ -60,6 +64,7 @@ internal class HitboxList {
         hasOwnClips = false
         backHandlers = 0
         gestureExclusions = 0
+        screenOnHolders = 0
     }
 
     private fun reserve(count: Int) {
@@ -84,6 +89,7 @@ internal class HitboxList {
         clipDepths[index] = clipDepth
         if (element.backHandler != null) backHandlers++
         if (element.excludesSystemGestures) gestureExclusions++
+        if (element.keepsScreenOn) screenOnHolders++
         val at = index * 8
         rects[at] = bounds.x
         rects[at + 1] = bounds.y
@@ -171,6 +177,7 @@ internal class HitboxList {
         }
         backHandlers = if (source.backHandlers == 0) 0 else source.countFrom(first) { it.backHandler != null }
         gestureExclusions = if (source.gestureExclusions == 0) 0 else source.countFrom(first) { it.excludesSystemGestures }
+        screenOnHolders = if (source.screenOnHolders == 0) 0 else source.countFrom(first) { it.keepsScreenOn }
         size = count
     }
 
@@ -213,6 +220,7 @@ internal class HitboxList {
         size = first + count
         backHandlers += view.backHandlers
         gestureExclusions += view.gestureExclusions
+        screenOnHolders += view.screenOnHolders
     }
 
     /**
@@ -261,6 +269,9 @@ internal class HitboxList {
         }
         if (view.gestureExclusions > 0) {
             for (i in first until size) if (toElements[i]!!.excludesSystemGestures) gestureExclusions++
+        }
+        if (view.screenOnHolders > 0) {
+            for (i in first until size) if (toElements[i]!!.keepsScreenOn) screenOnHolders++
         }
     }
 

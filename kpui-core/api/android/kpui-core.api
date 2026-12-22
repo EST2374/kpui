@@ -305,6 +305,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun inputMethodArea ()Ldev/kpui/Div;
 	public final fun keepFocus (Z)Ldev/kpui/Div;
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun keepScreenOn ()Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun label (Ljava/lang/String;)Ldev/kpui/Div;
@@ -3111,6 +3112,7 @@ public final class dev/kpui/Window {
 	public final fun getImeText ()Ldev/kpui/ImeText;
 	public final fun getInfo ()Ldev/kpui/WindowInfo;
 	public final fun getInspecting ()Z
+	public final fun getKeepsScreenOn ()Z
 	public final fun getKeymap ()Ldev/kpui/Keymap;
 	public final fun getOnFrameStats ()Lkotlin/jvm/functions/Function1;
 	public final fun getOnSemanticsChanged ()Lkotlin/jvm/functions/Function1;
@@ -3206,6 +3208,7 @@ public abstract interface class dev/kpui/WindowHost {
 	public abstract fun setClipboardText (Ljava/lang/String;)V
 	public abstract fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
+	public fun setKeepScreenOn (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public abstract fun setTextInputActive (Z)V
 	public fun takePlatformPress (Ljava/lang/Object;)V
@@ -3217,6 +3220,7 @@ public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
 	public static fun setHandlesBack (Ldev/kpui/WindowHost;Z)V
+	public static fun setKeepScreenOn (Ldev/kpui/WindowHost;Z)V
 	public static fun setSystemGestureExclusion (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun takePlatformPress (Ldev/kpui/WindowHost;Ljava/lang/Object;)V
 }
@@ -3456,6 +3460,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
 	public final fun setInputMethod (Z)V
+	public fun setKeepScreenOn (Z)V
 	public final fun setOverlay (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public fun setTextInputActive (Z)V

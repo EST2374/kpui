@@ -468,6 +468,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var isInputMethodArea = false
     internal var showsPopoverOnHover = false
     internal var excludesSystemGestures = false
+    internal var keepsScreenOn = false
 
     /** Set by `provide`: the values this element's subtree sees, linked to those around it. */
     internal var provided: InheritedValues? = null
@@ -586,6 +587,7 @@ open class Div : Element(), Styled, ParentElement {
         )
         for ((name, handler) in handlers) if (handler != null) into.add(name)
         if (excludesSystemGestures) into.add("systemGestureExclusion")
+        if (keepsScreenOn) into.add("keepScreenOn")
         if (isInputMethodArea) into.add("inputMethodArea")
     }
 
@@ -840,6 +842,17 @@ open class Div : Element(), Styled, ParentElement {
     fun systemGestureExclusion(): Div = apply { excludesSystemGestures = true }
 
     /**
+     * Keeps the screen from dimming and turning off while the element is shown: for a journey
+     * on a map, slides being presented, a call, a recipe being cooked from. It holds as long as
+     * the window paints the element; a screen below the top of a `navHost`, a hidden element
+     * and an element the view no longer builds let the screen go dark again as the user set it.
+     * Android keeps its window's screen on (`View.keepScreenOn`), the browser asks for a screen
+     * wake lock; the JVM desktop and the native desktop leave it to the system for now. See
+     * [WindowHost.setKeepScreenOn].
+     */
+    fun keepScreenOn(): Div = apply { keepsScreenOn = true }
+
+    /**
      * Follows the system's back gesture while the user performs it (Android 14's predictive
      * back), so that the screen can move with the finger and show what is below before back
      * happens: [BackGesturePhase.Started], then [BackGesturePhase.Moved] as the finger goes,
@@ -1035,6 +1048,7 @@ open class Div : Element(), Styled, ParentElement {
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
+            keepsScreenOn ||
             touchHandler != null || isInputMethodArea ||
             keyContexts != null || actionHandlers != null ||
             hoverStyle != null || activeStyle != null || focusStyle != null || focusVisibleStyle != null ||
