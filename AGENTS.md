@@ -100,7 +100,8 @@ examples/editor/   the code editor of track E: shared/ (model and views, KMP), d
 docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
                    UPDATES-ROADMAP.md, DESIGN-ROADMAP.md (visual fixes, rules in DESIGN-STANDARDS.md),
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md,
-                   RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, api/ (module pages for Dokka),
+                   RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
+                   apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
 site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
 ```
