@@ -25,6 +25,9 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
   what it started when its window closes (`whenClosed` in `openApp`: `pause()` where the model
   has one, then `release()`). The toolbox itself runs once per session: a second start hands
   over to the first, which shows its page again.
+- **Isle** (`isle/`) is a second launcher, made to show what kpui can do: its own Android
+  package (`examples/isle-android`), no home app, nothing shared with the launcher but the
+  `AppCatalog` interface.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

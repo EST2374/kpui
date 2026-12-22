@@ -45,7 +45,7 @@ import kotlin.system.exitProcess
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
- * `--app=launcher` one of the example apps, as are `--app=clock` (alarms ring while it runs),
+ * `--app=launcher` one of the example apps, `--app=isle` the showcase launcher in 3D, as are `--app=clock` (alarms ring while it runs),
  * `--app=phone` and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
@@ -276,6 +276,16 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             // Made-up apps: the desktop has none a phone launcher could show.
             val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore)
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }.whenClosed { model.release() }
+        }
+        "isle" -> run {
+            // The showcase launcher, with the same made-up apps; settings of its own.
+            val today = LocalDateTime.now()
+            val model = dev.kpui.examples.apps.isle.IsleModel(
+                SampleCatalog(), systemClock, { LocalDateTime.now().let { it.hour * 60 + it.minute } },
+                dev.kpui.CalendarDate(today.year, today.monthValue, today.dayOfMonth), Kpui.settings("isle"),
+                kinds = dev.kpui.examples.apps.isle.SampleKinds,
+            )
+            window(title = "Isle", width = 430, height = 880) { dev.kpui.examples.apps.isle.IsleView(model, wheel = true) }
         }
         "clock" -> run {
             // The computer's time; alarms and the timer ring while the program runs (Toolbox.kt).

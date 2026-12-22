@@ -1519,6 +1519,7 @@ final class dev.kpui/Mesh { // dev.kpui/Mesh|null[0]
         final fun extrude(dev.kpui/Path, kotlin/Float, dev.kpui/Color, kotlin/Float = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.extrude|extrude(dev.kpui.Path;kotlin.Float;dev.kpui.Color;kotlin.Float){}[0]
         final fun lathe(kotlin.collections/List<dev.kpui/Point>, dev.kpui/Color, kotlin/Int = ..., kotlin/Boolean = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.lathe|lathe(kotlin.collections.List<dev.kpui.Point>;dev.kpui.Color;kotlin.Int;kotlin.Boolean){}[0]
         final fun plane(kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Int = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.plane|plane(kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Int){}[0]
+        final fun roundedBox(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Int = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.roundedBox|roundedBox(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Int){}[0]
         final fun sphere(kotlin/Float, dev.kpui/Color, kotlin/Int = ..., kotlin/Int = ..., kotlin/Boolean = ...): dev.kpui/Mesh // dev.kpui/Mesh.Companion.sphere|sphere(kotlin.Float;dev.kpui.Color;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
     }
 }

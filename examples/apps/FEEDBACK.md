@@ -1360,6 +1360,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `examples/keyboard` copies the few lines. *Would help:* kpui's drop corner as a styling
     call (`theme.metrics.dropCorner` exists, the shape does not) and a confirmation dialog in
     kpui-components, so that apps need no shared module of their own for them.
+173. **No box with rounded edges for 3D (W5 scene).** A scene meant to look as soft as
+    Samsung's weather is made of boxes with rounded edges and of capsules, and `Mesh` had
+    only `box` with sharp ones: a rounded box needs the corners of a sphere spread over the
+    faces of a cube, with the normals of each, which is not what an app should work out.
+    *Done:* `Mesh.roundedBox(width, height, depth, radius, color, segments)`, smooth, standing
+    on y = 0 as `box` does; at half the width and depth it is a capsule.
 174. **A `canvas` cannot be named (W8).** The route on the map is a `canvas`, but `Canvas` is
     `Styled` and not a `Div`: `id`, `role` and `label` do not exist on it, and the compiler's
     complaint ("cannot be called in this context with an implicit receiver") named the outer
@@ -1383,6 +1389,37 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the route fitted again when that changes, since the route can come before the panels are
     laid out. *Would help:* an `onLayout { bounds -> }` (GPUI's `on_layout`-like prepaint
     callback, Compose's `onGloballyPositioned`) for overlays that other parts must keep clear of.
+177. **No blur of what lies behind (W5, the hours on glass).** The design asks for a card of
+    frosted glass over the scene, as CSS's `backdrop-filter: blur()` makes it, and kpui can
+    blur a shadow but not what an element covers. Workaround: a faint white gradient with a
+    fine bright border, which reads as glass over the soft sky but not over the sharp rain
+    streaks behind it. *Would help:* `backdrop(blur = 20.px)` on `Styled`, done in the
+    renderers as a blurred copy of the frame under the element's rounded box.
+178. **A scroll handler turns a finger's drag into scrolling (isle).** The island turns under a
+    finger and comes closer with a mouse's wheel. With `onScrollWheel` on it, every touch drag
+    was cancelled after its press (`onPressCancel`) and arrived as scroll events instead; the
+    everyday launcher's code says the same in a comment. Workaround: the handler is added only
+    where the host has a mouse (`IsleView(model, wheel = true)` on the desktop). *Would help:* a
+    wheel handler that touches do not go to, or a line in `onScrollWheel`'s KDoc saying that
+    it makes the element a scroll container for fingers.
+179. **A pager in a dialog keeps the window's width (isle).** The tour's pages were laid out as
+    wide as the window and cut off at the right: the pager guesses that width before its first
+    paint, and in the dialog the guess stayed. In a page as wide as the window it does not
+    show. Workaround: each page sets its own width (`w(wide.px)`). *Would help:* the pages
+    laid out again in a popover once the pager's width is known, with a test.
+180. **3D that lies close together needs layers by hand (isle).** Windows on a wall, a sign on a
+    tile: sorted by the middle of their triangles, what is in front came out behind. Workaround:
+    a layer for each such part, up to four per tile, counted from back to front; 14 tiles
+    nearly use up the 64 layers above the ground. *Would help:* a mesh drawn "on" another one
+    (`mesh(sign, on = plate)`), sorted right after it.
+181. **A mesh cannot be tinted or faded as it is drawn (isle).** The beam of the lighthouse and
+    the smoke fade, so there are six and eight copies of their meshes in steps of alpha.
+    *Would help:* a `color` or `opacity` on `mesh(...)`; `Scene3DScope` has a tint inside
+    already, for `softShadow`.
+182. **A picture cannot lie on a 3D face (isle).** The apps' icons on their tiles are mosaics of
+    24 by 24 coloured squares. It became a look of its own, but it was not a choice. *Would
+    help:* an `Image` on a plane in `scene3d`, or at least an image in `PaintScope`, which draws
+    text and paths but no pictures.
 183. **The map zoomed under one finger (W8).** On the phone a one-finger swipe zoomed the map
     instead of moving it; on the desktop, with the mouse, all was well. Same cause as launcher 2:
     the map's `onScrollWheel` (the wheel zooms) made `Window.canScroll` count the map as
@@ -1392,6 +1429,43 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `onScrollWheel(fingers = false) { }` hears only wheels and touchpads, so a finger's drag
     over the element stays a drag; MapsTest now drives the map with `touchDown`/`touchMove`.
     Lesson for tests: drive what a finger does with the window's touch calls, not the mouse's.
+184. **Small things on large faces sort wrongly in 3D (W5, the richer models).** Books on a
+    shelf, a laptop in front of the window, the glass and doors of the town's facades: where
+    a small face lies on or just before a large one, sorting by triangle sometimes puts the
+    large one in front, and the small thing vanishes or shows as a half. Workaround: such
+    things are their own meshes on a higher `layer`, which means thinking about which layer
+    every overlapping thing needs. *Would help:* the depth buffer of K16 on the Android and
+    Skia renderers too, or a note in `scene3d`'s KDoc that `layer` is the tool for this.
+185. **What a rounded box costs is not said (W5).** Giving a room some forty rounded boxes,
+    capsules and balls took the scene from 7,000 to 35,000 triangles and the page's paint
+    from 3.4 to 5 ms before counting showed why: `roundedBox` with three segments is 588
+    triangles, a ball of 16 by 10 is 320. Workaround: plain boxes for the small things,
+    fewer segments elsewhere (12,000 triangles, back to 3.5 ms). *Would help:* the triangle
+    count per segments in the KDoc of `roundedBox` and `sphere`, and `Mesh.triangleCount`
+    mentioned there for checking.
+186. **An animated `translate` moved what is in a box, not the box (H17).** The status bar's
+    panel comes down as a blind: a clipping box slides one way, its content the other. With the
+    `translate` inside `animate { }` the content moved and the box's background, clip and
+    hitbox stayed. *Done:* `Element.boundsAt` reads the style as the frame resolved it
+    (`ZoomPanTest.anAnimatedTranslateMovesTheBoxAndNotOnlyWhatIsInIt`).
+187. **An `img` cannot be tinted (H17).** A notification's icon is a white shape to be drawn in
+    the text's colour, as `icon` does with a path. Workaround: each is rendered twice, for dark
+    and for light. *Would help:* `img(image) { tint(color) }`.
+188. **Knowing that a press became a drag takes a flag of one's own (H17).** The panel closes by
+    a drag that may start on a button, which must then not be clicked; `claimPress` does that
+    but is internal, and `holdPress` only keeps the press from scrolling. Workaround: a
+    `dragged` flag the click handlers look at. *Would help:* a public `claimPress`.
+189. **`KpuiView` in a service works, but nothing says how (H17).** `setContent` in a window of
+    the `WindowManager` needed no activity. Learned by trying: ask for
+    `FLAG_HARDWARE_ACCELERATED`, and `requestFocus()` for back. The panel also wrote its empty
+    edges into the safe area the launcher reads, whose dock slid down behind it (seen on the
+    S24). *Done* for that: `KpuiView.isOverlay`. *Would help:* a section in the
+    Android guide on overlays, beside the one on keyboards.
+190. **A model that launches in its `init` escapes the test's clock (H17).** Made before the
+    `HeadlessWindow`, its first `launch` ties it to the real clock, and every later `delay` of
+    it ignores `advance`: five tests failed on a panel that never closed, with nothing to say
+    why. Workaround: the host calls `refresh()`. *Would help:* the scope looking up the clock
+    at each launch, or a warning from `advance` that an entity runs on another clock.
 191. **`windowSize()` is not the room the app has (W8).** On the S24 the zoom buttons lay under
     the directions' card and the routes' sheet ended with an empty strip. The window is drawn
     edge to edge, so `windowSize()` holds the status bar and the keys' bar, while `surface()`
@@ -1420,6 +1494,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     then where from), and a no-break space in "Platform 1". *Would help:* `shows` matching the
     whole text of a `text(...)` across its lines, and a word-joining helper or a note in the
     text docs that `\u00A0` keeps words together.
+195. **Both system bars get the same signs (isle).** `reportContentBehindBars(dark, color)`
+    speaks for the status bar and the navigation bar together. Isle's sky wants white signs
+    above while its bar below is white by day, so the three buttons were white on white (seen on
+    the S24). Workaround: the activity sets `APPEARANCE_LIGHT_NAVIGATION_BARS` itself, after
+    kpui's first frame. *Would help:* the two told apart, `reportContentBehindBars(top = ...,
+    bottom = ...)`.
 196. **A sheet that is not modal has to follow the finger by itself (W8).** The routes' sheet
     and the place's card lie over the map and leave it usable, so `sheet(...)`, a modal popover
     with a scrim, does not fit; they have a handle that did nothing, and EST could not close
@@ -1429,6 +1509,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     button in the header checks `wasDrag` first. *Would help:* `claimPress()` public, or a
     `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
     a peek height, as Material's bottom sheet and Google Maps have.
+198. **Elements that follow a drawing (isle).** The sky's icons are elements that sit on stars a
+    canvas draws and moves in every frame. `animate(1f, 0) { translate(...) }`, an animation
+    of no length, does it: the block runs at every layout, reads where the star is, and the view
+    is not rendered again. Found by reading how `animate` works; nothing says that the block runs
+    in frames without an animation. *Would help:* a name for it, such as
+    `everyFrame { translate(...) }`, or a line in `animate`'s KDoc.
+199. **Nothing in kpui has a spring (isle).** `animate` takes a time and an easing; what a finger
+    lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
+    overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
+    `Easing`, with the speed it starts at.
 210. **A program of several windows knows little about them (toolbox).** The toolbox opens
     every app as a window of one program. `ApplicationScope.window` returns a `DesktopWindow`
     that can only `close()`; the rest goes through its AWT `frame`, and three things were

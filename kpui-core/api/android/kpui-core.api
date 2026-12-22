@@ -1207,6 +1207,8 @@ public final class dev/kpui/Mesh$Companion {
 	public static synthetic fun lathe-e8HseIU$default (Ldev/kpui/Mesh$Companion;Ljava/util/List;IIZILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun plane-CBkLLDk (FFII)Ldev/kpui/Mesh;
 	public static synthetic fun plane-CBkLLDk$default (Ldev/kpui/Mesh$Companion;FFIIILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun roundedBox-CEF0BCc (FFFFII)Ldev/kpui/Mesh;
+	public static synthetic fun roundedBox-CEF0BCc$default (Ldev/kpui/Mesh$Companion;FFFFIIILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun sphere-rFNcWLA (FIIIZ)Ldev/kpui/Mesh;
 	public static synthetic fun sphere-rFNcWLA$default (Ldev/kpui/Mesh$Companion;FIIIZILjava/lang/Object;)Ldev/kpui/Mesh;
 }
@@ -3432,6 +3434,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun getClipboardText ()Ljava/lang/String;
 	public fun getTextSystem ()Ldev/kpui/TextSystem;
 	public final fun isInputMethod ()Z
+	public final fun isOverlay ()Z
 	public final fun keepState (Ljava/lang/String;Ldev/kpui/StateSaver;)V
 	public fun onApplyWindowInsets (Landroid/view/WindowInsets;)Landroid/view/WindowInsets;
 	public fun onCheckIsTextEditor ()Z
@@ -3453,6 +3456,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
 	public final fun setInputMethod (Z)V
+	public final fun setOverlay (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public fun setTextInputActive (Z)V
 	public fun takePlatformPress (Ljava/lang/Object;)V
