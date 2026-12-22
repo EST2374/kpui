@@ -308,10 +308,14 @@ class FeedbackButton(
                 }
             }
         }
-        textArea(text, placeholder = placeholder(kind), minLines = 4, enabled = !sending) { text = it.take(Feedback.TEXT_LIMIT) }
+        // Phone keyboards compose every word until a space ends it: with one word written the
+        // button would wait for that space.
+        textArea(text, placeholder = placeholder(kind), minLines = 4, enabled = !sending, style = { id("feedback-text"); includeComposition() }) {
+            text = it.take(Feedback.TEXT_LIMIT)
+        }
         if (by == FeedbackWay.Server) {
             // A mail carries its sender's address anyway; the service knows nobody.
-            textField(contact, placeholder = "Your e-mail for an answer (optional)", enabled = !sending, style = { id("feedback-contact"); w(100.percent) }) { contact = it }
+            textField(contact, placeholder = "Your e-mail for an answer (optional)", enabled = !sending, style = { id("feedback-contact"); includeComposition(); w(100.percent) }) { contact = it }
         }
         checkbox(details, "Add the app, kpui's version and the platform (${Feedback.platform})") { details = it }
         problem?.let { said ->

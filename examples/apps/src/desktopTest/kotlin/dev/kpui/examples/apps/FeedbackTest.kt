@@ -76,6 +76,21 @@ class FeedbackTest {
     }
 
     @Test
+    fun aWordStillBeingComposedCanBeSent() {
+        val form = form()
+        form.window.click("feedback-text")
+        form.window.renderFrame()
+        // As a phone's keyboard does it: the word is composed until a space comes, and none has.
+        form.window.window.setComposition("Dunkelmodus")
+        form.window.renderFrame()
+        assertEquals("Dunkelmodus", form.button.text)
+        form.window.click("feedback-send")
+        form.window.renderFrame()
+        assertTrue(Feedback.encode("[Notes] Wish: Dunkelmodus") in mailed.single(), mailed.toString())
+        assertFalse(form.button.open)
+    }
+
+    @Test
     fun whoHasAnAccountOpensTheReportAsAFilledInIssue() {
         val form = form()
         form.window.click("feedback-bug")
