@@ -834,8 +834,23 @@ class PaintScope internal constructor(
         cx.scene.vector(path, origin.x, origin.y, 1f, 1f, fill, stroke, strokeWidth)
     }
 
-    fun line(from: Point, to: Point, color: Color, width: Float = 1f) {
-        path(Path().moveTo(from.x, from.y).lineTo(to.x, to.y), stroke = color, strokeWidth = width)
+    /** A straight stroke of [width] with round ends. */
+    fun line(from: Point, to: Point, color: Color, width: Float = 1f) = line(from.x, from.y, to.x, to.y, color, width)
+
+    /**
+     * [line] from ([x0], [y0]) to ([x1], [y1]) in plain numbers. It makes no object, neither here
+     * nor where it is drawn, so a canvas can draw hundreds in every frame (rain, a chart's bars).
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float = 1f) {
+        cx.scene.line(origin.x, origin.y, x0, y0, x1, y1, color, width)
+    }
+
+    /**
+     * A circle around ([centerX], [centerY]) filled with [color]: what [quad] draws for a square
+     * box rounded by half its side, without an object, as [line] is.
+     */
+    fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (radius > 0f) cx.scene.circle(origin.x, origin.y, centerX, centerY, radius, color)
     }
 
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {

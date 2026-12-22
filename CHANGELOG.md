@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `PaintScope.line(x0, y0, x1, y1, color, width)` and
+  `PaintScope.circle(centerX, centerY, radius, color)`, for a canvas that draws hundreds of small
+  things a frame: plain numbers all the way to the renderer, no `Point`, `Path` or `Rect` each.
+  `Scene` and `SceneVisitor` have the same two; a renderer that does not override them gets a
+  path and a box as before. The weather's heavy rain allocates 34 KB a frame instead of 150.
+- `kpui-gpu`: a line of a canvas (`PaintScope.line`) is no longer drawn into the atlas as a mask:
+  a level or upright one is a box with round corners, a slanted one some twenty triangles.
 - `kpui-core`: a `scene3d` in which one figure moves and the rest stands still sorts only the
   figure's triangles and puts them between the others, which it keeps sorted: the picture is
   the same, the weather's frame at the desk takes less than half the time to paint.

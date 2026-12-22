@@ -32,6 +32,8 @@ import org.jetbrains.skia.Surface
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -109,18 +111,18 @@ class PipelinesTest {
         javax.imageio.ImageIO.write(image, "png", File(dir, "$name.png"))
     }
 
-    private fun check(name: String, width: Int, height: Int, mean: Double = MEAN, build: Scene.() -> Unit): GpuFrame {
+    private fun check(name: String, width: Int, height: Int, mean: Double = MEAN, share: Double = SHARE, build: Scene.() -> Unit): GpuFrame {
         val frame = GpuFrame()
         for (scale in listOf(1f, 1.5f, 2f)) {
             val scene = Scene().apply(build)
             val w = ceil(width * scale).toInt()
             val h = ceil(height * scale).toInt()
-            assertSame(scene, w, h, scale, "$name at $scale", frame, mean = mean)
+            assertSame(scene, w, h, scale, "$name at $scale", frame, mean = mean, share = share)
         }
         return frame
     }
 
-    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame, worst: Int = WORST, mean: Double = MEAN) {
+    private fun assertSame(scene: Scene, w: Int, h: Int, scale: Float, name: String, frame: GpuFrame, worst: Int = WORST, mean: Double = MEAN, share: Double = SHARE) {
         val expected = skia(scene, w, h, scale)
         val actual = gpu(scene, w, h, scale, frame)
         val difference = compare(expected, actual)
@@ -128,7 +130,7 @@ class PipelinesTest {
         save("$name-skia".replace(' ', '-'), expected, w, h)
         save("$name-gpu".replace(' ', '-'), actual, w, h)
         assertTrue(difference.mean <= mean, "$name: $difference")
-        assertTrue(difference.over <= difference.total * SHARE, "$name: $difference")
+        assertTrue(difference.over <= difference.total * share, "$name: $difference")
         assertTrue(difference.worst <= worst, "$name: $difference")
     }
 
@@ -288,6 +290,40 @@ class PipelinesTest {
             // Wider than an atlas page at a scale of 2: drawn in pieces.
             vector(Path().moveTo(0f, 0f).lineTo(600f, 30f), 10f, 120f, 1f, 1f, null, rgb(0x2F6FEB), 4f)
         }
+    }
+
+    /**
+     * What a canvas draws hundreds of in a frame, without a path or an atlas mask for any. This
+     * picture is little but edges, on which the two smooth differently (Skia by how much of a
+     * pixel is covered in a few samples, the triangles by how far its centre is), so more of it
+     * may differ than of the others.
+     */
+    @Test
+    fun linesAndCircles() {
+        val frame = check("lines", 320, 200, mean = 0.4, share = 0.02) {
+            // Rain, as the weather app draws it: slanted, thin and half transparent.
+            for (i in 0 until 40) {
+                val x = 10f + i * 7.3f
+                val y = 8f + i * 13.7f % 50f
+                line(x, y, x + 3f + i * 0.1f, y + 12f + i * 0.4f, rgb(0x2F6FEB).withAlpha(0.2f + i * 0.02f), 0.6f + i * 0.03f)
+            }
+            // Level, upright and at every angle, thin and wide.
+            line(10f, 90.5f, 100f, 90.5f, rgb(0x6A707C), 1f)
+            line(110f, 85f, 110f, 110f, rgb(0xD63B30), 3f)
+            for (i in 0 until 12) {
+                val angle = i * 0.55f
+                line(180f, 130f, 180f + cos(angle) * 40f, 130f + sin(angle) * 40f, rgb(0x0F9D6E), 1f + i * 0.25f)
+            }
+            line(20f, 180f, 120f, 140f, rgb(0x7C3AED), 16f)
+            // A line of no length is a dot.
+            line(140f, 180f, 140f, 180f, rgb(0x1B1D21), 8f)
+            // Wide and see-through: nothing of it may be laid over itself.
+            line(240f, 100f, 300f, 170f, rgba(0xE0672B80), 24f)
+            for (i in 0 until 8) circle(20f + i * 13.3f, 120.4f, 0.8f + i * 0.7f, rgba(0x1B1D21AA))
+        }
+        assertEquals(0, frame.skipped)
+        assertEquals(0, frame.glyphs.count, "no line is a mask in the atlas")
+        assertTrue(frame.triangles.count < 40 * 30 + 14 * 100, "${frame.triangles.count} triangles")
     }
 
     @Test

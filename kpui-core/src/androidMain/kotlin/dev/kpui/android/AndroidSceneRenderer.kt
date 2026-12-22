@@ -445,32 +445,15 @@ class AndroidSceneRenderer : SceneVisitor {
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
     ) {
-        val canvas = target()
-        // One straight stroke (PaintScope.line) is drawn as a line: a path object of Android's
-        // for each of a few hundred streaks of rain, made anew in every frame since they
-        // move, cost the UI thread more than everything else such a frame draws.
+        // A path of one straight stroke is drawn as a line, without a path object of Android's.
         if (fill.isTransparent && scaleX == 1f && scaleY == 1f && path.verbCount == 2 &&
             path.verb(0) == Path.Verb.Move && path.verb(1) == Path.Verb.Line
         ) {
-            if (stroke.isTransparent) return
             val p = path.coordinates
-            val dx = p[2] - p[0]
-            val dy = p[3] - p[1]
-            val length = sqrt(dx * dx + dy * dy)
-            val half = strokeWidth / 2f
-            // With its round ends the stroke is a pill along the line. Turned into place, a
-            // pill is drawn from a formula, many of them in one go; a line with round ends
-            // goes the way of any path, worked out one by one on the render thread.
-            resetPaint()
-            paint.color = stroke.argb
-            val x0 = x + p[0]
-            val y0 = y + p[1]
-            canvas.save()
-            canvas.rotate(atan2(dy, dx) * 180f / PI.toFloat(), x0, y0)
-            canvas.drawRoundRect(x0 - half, y0 - half, x0 + length + half, y0 + half, half, half, paint)
-            canvas.restore()
+            line(x + p[0], y + p[1], x + p[2], y + p[3], stroke, strokeWidth)
             return
         }
+        val canvas = target()
         val native = path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
         canvas.save()
         canvas.translate(x, y)
@@ -485,6 +468,35 @@ class AndroidSceneRenderer : SceneVisitor {
             canvas.drawPath(native, paint)
         }
         canvas.restore()
+    }
+
+    // A path object for each of a few hundred streaks of rain, made anew in every frame since
+    // they move, cost the UI thread more than everything else such a frame draws.
+    override fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        if (color.isTransparent) return
+        val canvas = target()
+        val dx = x1 - x0
+        val dy = y1 - y0
+        val length = sqrt(dx * dx + dy * dy)
+        val half = width / 2f
+        // With its round ends the stroke is a pill along the line. Turned into place, a
+        // pill is drawn from a formula, many of them in one go; a line with round ends
+        // goes the way of any path, worked out one by one on the render thread.
+        resetPaint()
+        paint.color = color.argb
+        canvas.save()
+        canvas.rotate(atan2(dy, dx) * 180f / PI.toFloat(), x0, y0)
+        canvas.drawRoundRect(x0 - half, y0 - half, x0 + length + half, y0 + half, half, half, paint)
+        canvas.restore()
+    }
+
+    override fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        target().drawRoundRect(
+            centerX - radius, centerY - radius, centerX + radius, centerY + radius, radius, radius, paint,
+        )
     }
 
     private fun strokePaint(stroke: Color, strokeWidth: Float) {

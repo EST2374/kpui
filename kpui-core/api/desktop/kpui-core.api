@@ -1473,6 +1473,7 @@ public final class dev/kpui/PagerKt {
 }
 
 public final class dev/kpui/PaintScope {
+	public final fun circle-afbkNxo (FFFI)V
 	public final fun getFrameTimeNanos ()J
 	public final fun getHeight ()F
 	public final fun getInSight ()Z
@@ -1482,6 +1483,8 @@ public final class dev/kpui/PaintScope {
 	public static synthetic fun layout$default (Ldev/kpui/PaintScope;Ljava/lang/String;Ldev/kpui/TextStyle;ILjava/lang/Object;)Ldev/kpui/TextLayout;
 	public final fun line-CBkLLDk (Ldev/kpui/Point;Ldev/kpui/Point;IF)V
 	public static synthetic fun line-CBkLLDk$default (Ldev/kpui/PaintScope;Ldev/kpui/Point;Ldev/kpui/Point;IFILjava/lang/Object;)V
+	public final fun line-CEF0BCc (FFFFIF)V
+	public static synthetic fun line-CEF0BCc$default (Ldev/kpui/PaintScope;FFFFIFILjava/lang/Object;)V
 	public final fun nextFrame ()V
 	public final fun nextFrame (J)V
 	public final fun path-ImQgFxo (Ldev/kpui/Path;Ldev/kpui/Color;Ldev/kpui/Color;F)V
@@ -1931,11 +1934,13 @@ public final class dev/kpui/SavedState$Companion {
 public final class dev/kpui/Scene {
 	public fun <init> ()V
 	public final fun add (Ldev/kpui/DrawOp;)V
+	public final fun circle-afbkNxo (FFFI)V
 	public final fun clear ()V
 	public final fun getOps ()Ljava/util/List;
 	public final fun getSize ()I
 	public final fun glyphShadow (Ldev/kpui/GlyphRun;FFLdev/kpui/TextShadow;)V
 	public final fun glyphs-afbkNxo (Ldev/kpui/GlyphRun;FFI)V
+	public final fun line-CEF0BCc (FFFFIF)V
 	public final fun picture (Ldev/kpui/Image;Ldev/kpui/Rect;Ldev/kpui/Rect;Ldev/kpui/Corners;)V
 	public final fun platformView (Ljava/lang/Object;Ldev/kpui/Rect;)V
 	public final fun popClip ()V
@@ -1979,8 +1984,10 @@ public abstract interface class dev/kpui/SceneRenderer {
 }
 
 public abstract interface class dev/kpui/SceneVisitor {
+	public fun circle-afbkNxo (FFFI)V
 	public fun glyphShadow-jqYmqwM (Ldev/kpui/GlyphRun;FFIFFF)V
 	public abstract fun glyphs-afbkNxo (Ldev/kpui/GlyphRun;FFI)V
+	public fun line-CEF0BCc (FFFFIF)V
 	public abstract fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public abstract fun popClip ()V
@@ -1997,7 +2004,9 @@ public abstract interface class dev/kpui/SceneVisitor {
 }
 
 public final class dev/kpui/SceneVisitor$DefaultImpls {
+	public static fun circle-afbkNxo (Ldev/kpui/SceneVisitor;FFFI)V
 	public static fun glyphShadow-jqYmqwM (Ldev/kpui/SceneVisitor;Ldev/kpui/GlyphRun;FFIFFF)V
+	public static fun line-CEF0BCc (Ldev/kpui/SceneVisitor;FFFFIF)V
 	public static fun platformView (Ldev/kpui/SceneVisitor;Ljava/lang/Object;FFFF)V
 	public static fun pushLayer (Ldev/kpui/SceneVisitor;FFFF)V
 	public static fun triangles (Ldev/kpui/SceneVisitor;[F[IIFF[F)V
@@ -3410,8 +3419,10 @@ public final class dev/kpui/desktop/SkiaFonts : dev/kpui/FontSystem {
 
 public final class dev/kpui/desktop/SkiaSceneRenderer : dev/kpui/SceneRenderer, dev/kpui/SceneVisitor {
 	public fun <init> (Lorg/jetbrains/skia/Canvas;)V
+	public fun circle-afbkNxo (FFFI)V
 	public fun glyphShadow-jqYmqwM (Ldev/kpui/GlyphRun;FFIFFF)V
 	public fun glyphs-afbkNxo (Ldev/kpui/GlyphRun;FFI)V
+	public fun line-CEF0BCc (FFFFIF)V
 	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
 	public fun platformView (Ljava/lang/Object;FFFF)V
 	public fun popClip ()V

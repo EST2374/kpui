@@ -180,6 +180,49 @@ class Scene {
         objects[objectCount++] = null
     }
 
+    /**
+     * A straight stroke of [width] with round ends from ([x0], [y0]) to ([x1], [y1]). Unlike a
+     * [vector] of a path it makes and keeps no object, so a frame can have hundreds. [ops] shows
+     * it as the [DrawOp.Vector] that looks the same.
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) =
+        line(0f, 0f, x0, y0, x1, y1, color, width)
+
+    /**
+     * [line] between two points given from the corner ([x], [y]) of what it belongs to. The
+     * corner is kept apart for the reason [glyphs] names: only it is on a device pixel.
+     */
+    internal fun line(x: Float, y: Float, x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        val at = begin(LINE)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = x0
+        f[at + 3] = y0
+        f[at + 4] = x1
+        f[at + 5] = y1
+        f[at + 6] = width
+        ints[intCount++] = color.argb
+    }
+
+    /**
+     * A filled circle around ([centerX], [centerY]), without an object as [line] is. [ops] shows
+     * it as the [DrawOp.Quad] that looks the same.
+     */
+    fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) = circle(0f, 0f, centerX, centerY, radius, color)
+
+    /** [circle] around a point given from the corner ([x], [y]) of what it belongs to, as for [line]. */
+    internal fun circle(x: Float, y: Float, centerX: Float, centerY: Float, radius: Float, color: Color) {
+        val at = begin(CIRCLE)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = centerX
+        f[at + 3] = centerY
+        f[at + 4] = radius
+        ints[intCount++] = color.argb
+    }
+
     /** The part [source] of [image], scaled into [bounds]. */
     fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners) {
         val at = begin(PICTURE)
@@ -449,6 +492,11 @@ class Scene {
                     f[at], f[at + 1], f[at + 2], f[at + 3],
                     Color(ints[int]), Color(ints[int + 1]), f[at + 4],
                 )
+                LINE -> visitor.line(
+                    f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at] + f[at + 4], f[at + 1] + f[at + 5],
+                    Color(ints[int]), f[at + 6],
+                )
+                CIRCLE -> visitor.circle(f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at + 4], Color(ints[int]))
                 PUSH_CLIP -> visitor.pushClip(
                     f[at], f[at + 1], f[at + 2], f[at + 3],
                     f[at + 4], f[at + 5], f[at + 6], f[at + 7],
@@ -676,6 +724,21 @@ class Scene {
                         j += 2
                     }
                 }
+                LINE -> {
+                    paints = Color(ints[int]).alpha != 0
+                    val reach = f[at + 6] / 2f
+                    left = f[at] + min(f[at + 2], f[at + 4]) - reach
+                    top = f[at + 1] + min(f[at + 3], f[at + 5]) - reach
+                    right = f[at] + max(f[at + 2], f[at + 4]) + reach
+                    bottom = f[at + 1] + max(f[at + 3], f[at + 5]) + reach
+                }
+                CIRCLE -> {
+                    paints = Color(ints[int]).alpha != 0
+                    val x = f[at] + f[at + 2]
+                    val y = f[at + 1] + f[at + 3]
+                    val r = f[at + 4]
+                    left = x - r; top = y - r; right = x + r; bottom = y + r
+                }
                 PUSH_CLIP -> {
                     if (clipDepth * 4 + 4 > clipStack.size) clipStack = clipStack.copyOf(clipStack.size * 2)
                     clipStack[clipDepth * 4] = clipL
@@ -868,7 +931,7 @@ class Scene {
                     if (right != x + width + dx) f[at + 2] = right - left
                     if (bottom != y + height + dy) f[at + 3] = bottom - top
                 }
-                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR, TRIANGLES -> {
+                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR, TRIANGLES, LINE, CIRCLE -> {
                     f[at] = shifted(f[at], dx, scale)
                     f[at + 1] = shifted(f[at + 1], dy, scale)
                 }
@@ -903,11 +966,13 @@ class Scene {
         const val PLATFORM_VIEW = 10
         const val GLYPH_SHADOW = 11
         const val TRIANGLES = 12
+        const val LINE = 13
+        const val CIRCLE = 14
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 4, 0, 4, 4, 7, 6)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 4, 0, 4, 4, 7, 6, 7, 5)
+        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3, 0, 0)
 
         private const val ON_PIXEL = 0.001f
 
@@ -974,6 +1039,23 @@ interface SceneVisitor {
         path: Path,
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
+    )
+
+    /**
+     * A straight stroke of [width] with round ends from ([x0], [y0]) to ([x1], [y1]). A renderer
+     * that draws lines by themselves overrides this; the default makes a path of it, which is
+     * a new object each time.
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) =
+        vector(Path().moveTo(x0, y0).lineTo(x1, y1), 0f, 0f, 1f, 1f, Color.Transparent, color, width)
+
+    /**
+     * A filled circle around ([centerX], [centerY]). The default is a [quad] with round corners;
+     * a renderer overrides it to spare the object that [Color] becomes where a [Fill] is asked for.
+     */
+    fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) = quad(
+        centerX - radius, centerY - radius, 2f * radius, 2f * radius,
+        radius, radius, radius, radius, color, 0f, 0f, 0f, 0f, Color.Transparent,
     )
 
     /** Restricts drawing to the box until the matching [popClip]. */
