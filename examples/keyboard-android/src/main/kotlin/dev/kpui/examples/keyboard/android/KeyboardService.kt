@@ -21,7 +21,9 @@ import dev.kpui.examples.keyboard.KeyboardLanguage
 import dev.kpui.examples.keyboard.WordList
 import dev.kpui.examples.keyboard.KeyboardModel
 import dev.kpui.examples.keyboard.KeyboardView
+import dev.kpui.examples.keyboard.OwnEdits
 import dev.kpui.examples.keyboard.TextTarget
+import dev.kpui.examples.keyboard.fieldReported
 
 /**
  * kpui's soft keyboard (APPS-ROADMAP.md, W10): the model and keys of `examples/keyboard`
@@ -36,6 +38,9 @@ import dev.kpui.examples.keyboard.TextTarget
 class KeyboardService : InputMethodService() {
     private val model by lazy { keyboardModel(this) }
     private var view: KpuiView? = null
+
+    // Where the keyboard's edits leave the caret, to know the field's late reports of them.
+    private val edits = OwnEdits()
 
     override fun onCreateInputView(): AndroidView {
         val created = KpuiView(this)
@@ -55,6 +60,7 @@ class KeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        edits.start(if (info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1)
         model.start(fieldOf(info), Target(info))
     }
 
@@ -67,10 +73,9 @@ class KeyboardService : InputMethodService() {
         oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int,
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
-        // The caret at the end of the word being typed is the keyboard's own doing; anywhere
-        // else the app or a tap moved it.
-        val own = model.composing.isNotEmpty() && candidatesEnd >= 0 && newSelStart == candidatesEnd && newSelEnd == candidatesEnd
-        if (!own) model.selectionMoved()
+        // Its own edits' reports are told from a caret the app or a tap moved, however late
+        // they come (typing fast, a space's report comes after the next letter).
+        model.fieldReported(edits, newSelStart, newSelEnd, candidatesStart, candidatesEnd, SystemClock.uptimeMillis())
     }
 
     // The model stays for the process (the settings share it), so it is not released here.
@@ -130,21 +135,33 @@ class KeyboardService : InputMethodService() {
 
         override fun compose(text: String) {
             currentInputConnection?.setComposingText(text, 1)
+            edits.composed(text.length, SystemClock.uptimeMillis())
             measured()
         }
 
         override fun finishComposing() {
             currentInputConnection?.finishComposingText()
+            edits.finished(SystemClock.uptimeMillis())
         }
 
         override fun commit(text: String) {
             currentInputConnection?.commitText(text, 1)
+            edits.committed(text.length, SystemClock.uptimeMillis())
             measured()
         }
 
         override fun deleteBefore(count: Int) {
             val connection = currentInputConnection ?: return
-            if (!connection.getSelectedText(0).isNullOrEmpty()) connection.commitText("", 1) else connection.deleteSurroundingTextInCodePoints(count, 0)
+            if (!connection.getSelectedText(0).isNullOrEmpty()) {
+                connection.commitText("", 1)
+                // Where the selection began is not known here.
+                edits.lost()
+            } else {
+                connection.deleteSurroundingTextInCodePoints(count, 0)
+                // In code points, where the field counts UTF-16 units: an emoji deleted is
+                // reported two further back, and that report tells the place again.
+                edits.deleted(count, SystemClock.uptimeMillis())
+            }
             measured()
         }
 
@@ -153,11 +170,14 @@ class KeyboardService : InputMethodService() {
         override fun moveCaret(steps: Int) {
             val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
             repeat(kotlin.math.abs(steps)) { sendDownUpKeyEvents(key) }
+            edits.lost()
         }
 
         override fun capitalHere(): Boolean = (currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0) != 0
 
         override fun perform(action: ActionKey) {
+            // A new line, or a field left: the app says where the caret is then.
+            edits.lost()
             if (action == ActionKey.Enter) {
                 sendKeyChar('\n')
             } else {
@@ -175,11 +195,13 @@ class KeyboardService : InputMethodService() {
                 EditKey.Right -> KeyEvent.KEYCODE_DPAD_RIGHT
             }
             sendKey(code, if (control) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0)
+            edits.lost()
             measured()
         }
 
         override fun pressWithControl(letter: Char) {
             if (letter !in 'a'..'z') return
+            edits.lost()
             sendKey(KeyEvent.KEYCODE_A + (letter - 'a'), KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
         }
 
