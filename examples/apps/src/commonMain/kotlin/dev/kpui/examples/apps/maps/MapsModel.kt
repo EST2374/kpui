@@ -50,6 +50,13 @@ interface MapsPlatform {
      */
     val darkTiles: ((ByteArray) -> Image?)? get() = null
 
+    /**
+     * Draws a tile of the vector map: [TilePicture]'s shapes and names, in their order, into a
+     * picture of its size. `null` (the default) where the platform cannot; the map then takes
+     * pictures from a server instead ([MapDefaults.TILES]). Called off the UI thread.
+     */
+    val drawTiles: ((TilePicture) -> Image?)? get() = null
+
     /** Keeps the screen on while [on], as a journey asks ([Journey]); does nothing by default. */
     fun keepScreenOn(on: Boolean) {}
 }
@@ -83,8 +90,17 @@ class MapsModel(
     var camera: MapCamera by state(savedCamera())
         private set
 
-    /** The tile server's address with `{z}`, `{x}` and `{y}` in it; empty for none. */
-    var tileServer: String by state(settings[TILES] ?: MapDefaults.TILES)
+    /**
+     * Where the map comes from unless the settings say otherwise: OpenFreeMap's vector tiles,
+     * drawn here, where the platform can draw them, else OpenStreetMap's own pictures.
+     */
+    val defaultTiles: String get() = if (platform?.drawTiles != null) MapDefaults.VECTOR_TILES else MapDefaults.TILES
+
+    /**
+     * The tile server's address: with `{z}`, `{x}` and `{y}` in it for the tiles themselves, or
+     * a TileJSON's that names vector tiles; empty for none.
+     */
+    var tileServer: String by state(savedTiles())
         private set
 
     /** The search server's address; empty for none. */
@@ -120,6 +136,13 @@ class MapsModel(
     /** Counts the times failed tiles were given another try; the map reads it to ask for them again. */
     var retries: Int by state(0)
         private set
+
+    /** Counts the times the tiles brought new names to write over them ([MapTiles.names]); the map reads it to write them. */
+    var names: Int by state(0)
+        private set
+
+    // Whom the tiles are owed to in their server's own words, once it said so.
+    private var tileCredit: String? by state(null)
 
     // The map's box, as the view last laid it out: what a place's box is fitted into.
     private var width = 390f
@@ -334,10 +357,13 @@ class MapsModel(
         if (!force && now - lastRetry < RETRY_MILLIS) return
         var any = false
         for (placed in camera.tiles(width, height, tiles.maxLevel)) {
-            val key = tiles.picture(placed.tile).key
-            if (Kpui.images.hasFailed(key)) {
-                Kpui.images.forget(key)
-                any = true
+            // The light picture and the dark one are two.
+            for (dark in BOTH) {
+                val key = tiles.picture(placed.tile, dark, 0f).key
+                if (Kpui.images.hasFailed(key)) {
+                    Kpui.images.forget(key)
+                    any = true
+                }
             }
         }
         if (any) {
@@ -694,11 +720,37 @@ class MapsModel(
     // Settings
     // -----------------------------------------------------------------------------------------
 
-    /** Whether [template] can name tiles: an address with all three of `{z}`, `{x}` and `{y}`. */
+    /**
+     * Whether [template] can name tiles: an address with all three of `{z}`, `{x}` and `{y}`,
+     * or, where the platform draws vector tiles, one with none of them, which is a TileJSON's.
+     */
     fun usableTiles(template: String): Boolean {
         val address = template.trim()
-        return (address.startsWith("https://") || address.startsWith("http://")) &&
-            listOf("{z}", "{x}", "{y}").all { it in address }
+        if (!address.startsWith("https://") && !address.startsWith("http://")) return false
+        if (listOf("{z}", "{x}", "{y}").all { it in address }) return true
+        return platform?.drawTiles != null && '{' !in address && address.substringAfter("://").isNotEmpty()
+    }
+
+    // Whether [address] names vector tiles: a TileJSON, or tiles that end in .pbf or .mvt.
+    private fun vectorTiles(address: String): Boolean {
+        if ("{z}" !in address) return true
+        val path = address.substringBefore('?').lowercase(Locale.US)
+        return path.endsWith(".pbf") || path.endsWith(".mvt")
+    }
+
+    // The tiles' address as the settings have it. Until the map was drawn here, the settings
+    // kept OpenStreetMap's own address whenever any server was changed; that one address is
+    // taken for "the default", once, so that the map does not stay the old one by accident.
+    private fun savedTiles(): String {
+        val saved = settings[TILES]
+        if (platform?.drawTiles != null && settings[LOOK] == null) {
+            settings[LOOK] = "vector"
+            if (saved == MapDefaults.TILES) {
+                settings.remove(TILES)
+                return defaultTiles
+            }
+        }
+        return saved ?: defaultTiles
     }
 
     /**
@@ -715,13 +767,31 @@ class MapsModel(
         connect()
     }
 
-    /** Back to OpenStreetMap's own servers, and Transitous for the routes. */
-    fun resetServers() = setServers(MapDefaults.TILES, MapDefaults.SEARCH, MapDefaults.ROUTES)
+    /** Back to the map's own servers ([defaultTiles], OpenStreetMap's search), and Transitous for the routes. */
+    fun resetServers() = setServers(defaultTiles, MapDefaults.SEARCH, MapDefaults.ROUTES)
 
     private fun connect() {
         trouble = null
         backdrop = null
-        tiles = if (usableTiles(tileServer)) WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }, darken = platform?.darkTiles) else null
+        tileCredit = null
+        val drawn = platform?.drawTiles
+        tiles = when {
+            !usableTiles(tileServer) -> null
+            drawn != null && vectorTiles(tileServer) -> {
+                var made: VectorTiles? = null
+                made = VectorTiles(
+                    tileServer, http, store, drawn, clock, language,
+                    onTrouble = { trouble = it },
+                    onNames = {
+                        names++
+                        tileCredit = made?.credit
+                    },
+                )
+                made
+            }
+            "{z}" in tileServer -> WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }, darken = platform?.darkTiles)
+            else -> null
+        }
         search = if (searchServer.startsWith("https://") || searchServer.startsWith("http://")) {
             Nominatim(searchServer, http, language, clock)
         } else {
@@ -736,12 +806,24 @@ class MapsModel(
         searchNote = null
     }
 
-    /** The line that says whose map this is: OpenStreetMap's credit, and the server when it is not theirs. */
+    /**
+     * The line that says whose map this is: what the tiles' server asks to be said where it
+     * says so (a TileJSON's `attribution`), else OpenStreetMap's credit, and the server when
+     * it is not theirs.
+     */
     val credit: String
         get() {
+            tileCredit?.let { return it }
+            if (tileServer == MapDefaults.VECTOR_TILES) return MapDefaults.VECTOR_CREDIT
             val host = tileServer.substringAfter("://", "").substringBefore('/')
             return if (host.isEmpty() || host.endsWith("openstreetmap.org")) MapDefaults.CREDIT else "${MapDefaults.CREDIT}, tiles by $host"
         }
+
+    /**
+     * [credit] where there is little room: without the tile server's own name where its terms
+     * leave that out to the app (OpenFreeMap's do), so that the data's makers stay in view.
+     */
+    val shortCredit: String get() = credit.removePrefix("OpenFreeMap ").ifEmpty { credit }
 
     fun openSettings() {
         if (nav.top != MapsScreen.Settings) nav.push(MapsScreen.Settings)
@@ -822,5 +904,9 @@ class MapsModel(
         private const val ROUTES = "routes"
         private const val RECENTS = "recents"
         private const val LOCATING = "locating"
+
+        // Says that the settings were written since the map is drawn here ([savedTiles]).
+        private const val LOOK = "map-look"
+        private val BOTH = booleanArrayOf(false, true)
     }
 }

@@ -1747,8 +1747,8 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   drawn there that asks nobody, which the tests and the screenshots use too (`SampleMapServer`
   answers as a tile server and as Nominatim would). Twenty-five cases in `MapsTest`, seven
   screenshots. Left: the check on the S24 and one look at the real servers (which the cloud
-  cannot reach), sharper tiles from OpenStreetMap's own server (vector tiles would be the
-  real answer), turning the map, and what the item itself leaves for later.
+  cannot reach; done on 22 December, see below), sharper tiles (vector tiles were the
+  answer, see below), turning the map, and what the item itself leaves for later.
 - **A dark map, and tiles at the screen's density where a server has them.** In the dark
   theme the tiles go dark without a server of dark tiles: `DarkMap` inverts each colour and
   turns its hue back, so water stays blue, parks green, land a dark grey and names light, and
@@ -1809,6 +1809,43 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   under the directions' card on the S24), and on a short screen the zoom gives way before the
   crosshair does. Left: the map does not turn with the heading (`MapCamera` has no bearing),
   and a journey does not survive the app being closed.
+- **A map of its own: lighter and calmer, drawn from vector tiles** (EST after a night with
+  it: "die Karte heller und ruhiger"). The map is no longer OpenStreetMap's pictures, which
+  are made to show everything at once, but vector tiles in the OpenMapTiles schema from
+  [OpenFreeMap](https://openfreemap.org) (no key, no account, no limits; its
+  [terms](https://openfreemap.org/tos/) ask for an app's own `User-Agent`, no downloads of
+  whole areas, and the credit in view, all kept), drawn by the app in a look of its own:
+  pale land, white streets with a thin edge, soft water and green, houses only close in, no
+  shops, no house numbers, no farmland, footpaths from level 17, and names only for places,
+  water, stations, parks and streets, in the user's language where the map has it. The dark
+  theme has its own palette instead of inverted pictures. `VectorTile.kt` reads the format by
+  hand (Mapbox Vector Tile is Protocol Buffers with five messages; no library came in for
+  it), `MapStyle.kt` is the look (what is drawn from which level, in which order, how wide,
+  in which of `MapPalette`'s colours), `VectorTiles.kt` fetches: the TileJSON once (it names
+  the tiles' address, which moves to a new folder every week, their deepest level and the
+  credit), then one vector tile for the four tiles of the map it holds and for every deeper
+  level below it, through `WebTiles` with its cache, gzip asked for (a town's tile is 400 kB
+  instead of 700), and a kept tile not asked for again for two weeks. Each tile of the map is
+  drawn once into a picture by the platform (`MapsPlatform.drawTiles`: Skia on the desktop,
+  `android.graphics` on Android, some sixty lines each that only draw what `TilePicture`
+  lists) at the screen's density, up to two pixels a point (twice a server's pictures; three
+  would be 35 MB of tiles on a phone's screen), and frames show it as they showed a server's
+  picture. Streets' names are part of that picture, straight along a
+  stretch that lies wholly in the tile; places' names stand over the tiles, so no edge cuts
+  them, they keep their size while two fingers zoom, the more important one stays where two
+  would touch, and no street is named under them. The map now goes to level 20, the
+  server's last tiles (level 14) drawn larger. A platform that cannot draw keeps
+  OpenStreetMap's pictures; so does anyone who sets such a server in the settings, which
+  take a TileJSON's address or a tile address ending in `.pbf` or `.mvt` for a drawn map.
+  Settings from before move to the drawn map once. The sample's island is sent as vector
+  tiles too (`SampleVectorTiles`), so the screenshots show the real style. Thirteen cases in
+  `VectorMapTest`. Run once from the cloud against the real servers on 22 December: Vienna's
+  tiles from OpenFreeMap (four tiles of 360 to 490 kB for a phone's screen at level 15), a
+  search at Nominatim and a route from Stephansplatz to Schönbrunn at Transitous all
+  answered. Left: the check on the S24 (how long a tile takes to draw there, and the
+  battery while the map is dragged; whether three pixels a point are worth their memory); a street that runs along a tile's edge is not named
+  there; names along curved streets are left out instead of bent; no icons for stations;
+  turning the map.
 
 ### W9 · Settings (maybe)
 
