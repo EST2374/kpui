@@ -163,6 +163,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // Find in Files' field, which takes the focus each time the tool is asked for, also while
     // it shows already.
     private val findField = FocusHandle()
+
+    // Its matches, which Down in the field goes into.
+    private val findMatches = FocusHandle()
     private var findJob: Job? = null
 
     /** Whether the Find tool window replaces too (Ctrl+Shift+R). */
@@ -1294,6 +1297,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             row(); itemsCenter(); gap(4.px); px(8.px); pb(4.px); shrink0()
             textField(query.text, "Text to find", style = {
                 id("findInFiles"); trackFocus(findField); autoFocus(); includeComposition(); w(320.px); fontFamily("monospace")
+                // Down goes into the matches, as in IntelliJ; the field keeps its other keys.
+                onKeyDown { event -> if (event.key == Keys.Down) findMatches.focus() else event.propagate() }
             }) { findInFiles(findQuery.copy(text = it)) }
             findToggle(this, ".*", "Regular expression", query.regex) { findInFiles(findQuery.copy(regex = !findQuery.regex)) }
             findToggle(this, "Aa", "Match case", query.matchCase) { findInFiles(findQuery.copy(matchCase = !findQuery.matchCase)) }
@@ -1338,7 +1343,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             onToggle = { toggleFolded("find:" + (it.key as FoundFileRow).path) },
             onOpen = { row -> (row.key as? FoundRow)?.let { openAt(it.path, it.hit.offset, it.hit.length); focusCode() } },
             rowHeight = 24.px,
-            style = { id("findResults"); flex1(); textSize(12.px) },
+            style = { id("findResults"); flex1(); textSize(12.px); trackFocus(findMatches) },
         ) { row ->
             when (val key = row.key) {
                 is FoundFileRow -> {

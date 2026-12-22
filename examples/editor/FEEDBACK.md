@@ -312,7 +312,7 @@ and what would have helped. When a framework change resolves a point, mark it *D
     the line to go to was read in the popover's block, so Enter right after typing went to the
     line of the frame before (a test types and presses Enter without a frame between). The
     handler reads the state when it runs instead. Easy to get wrong in every `onSubmit`; the
-    KDoc of `onSubmit` could say that its block sees the values of its frame.
+    KDoc of `onSubmit` could say that its block sees the values of its frame. *Done:* it says so.
 56. **A field still cannot start selected (point 27).** Go to Line opens with the caret's
     `line:column` in its field, which IntelliJ selects so that typing replaces it; here typing
     adds to it, and the test selects with Ctrl+A first. *Done in kpui:* `selectAllOnFocus()`
@@ -323,6 +323,10 @@ and what would have helped. When a framework change resolves a point, mark it *D
     nothing in the field and typing still worked (that comes through `onTextInput`). Found
     by a test that typed, then deleted. *Would help:* handlers that add to each other, or a
     `TextInput` that keeps its own key handling and passes on what it does not use.
+    *Done in kpui:* a `TextInput` keeps its own key and focus handling beside the caller's
+    `onKeyDown` and `onFocusChange`: the caller gets a key first, and what it passes on with
+    `propagate()` is the field's. Find in Files' field has its handler for Down again, which
+    goes into the matches through a `FocusHandle` (point 58).
 58. **No way to give the focus to the code.** IntelliJ moves the focus to the editor when a
     match of Find in Files is opened with Enter; here it stays in the list (point 14 again:
     `Window.focus` takes an `ElementId`, which the IDE does not know for its code views), so
