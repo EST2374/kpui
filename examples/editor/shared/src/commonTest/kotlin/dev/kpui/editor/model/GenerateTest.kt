@@ -187,4 +187,84 @@ class GenerateTest {
             apply(rope, Generate.efConstructor(rope, cls, "    ", 0)),
         )
     }
+
+    // What compiling the generated code showed (sprint 4, with `dotnet build` and warnings as errors).
+
+    private val shop = """
+        |namespace Shop.Model;
+        |
+        |public abstract class Entity<TKey>
+        |{
+        |    public TKey Id { get; protected set; } = default!;
+        |}
+        |
+        |public class Order : Entity<int>
+        |{
+        |    public Customer Customer { get; set; }
+        |    public decimal Total { get; set; }
+        |    public Point Where { get; set; }
+        |    public DateTime? Paid { get; set; }
+        |}
+        |
+        |public struct Point
+        |{
+        |    public int X;
+        |}
+        |
+        |public sealed class Address
+        |{
+        |    public class Builder
+        |    {
+        |    }
+        |    public string City { get; init; } = "";
+        |}
+        |
+        |public static class Orders
+        |{
+        |}
+    """.trimMargin()
+
+    @Test
+    fun equalsNamesAGenericClassInFullAndComparesWhatHasNoOperatorWithEquals() {
+        val rope = Rope.of(shop)
+        val entity = CSharpCode.classes(rope).first { it.name == "Entity" }
+        assertEquals("<TKey>", entity.typeParameters)
+        // `Id == other.Id` does not compile for a type parameter, nor `==` for a struct without the operator.
+        assertEquals(
+            true,
+            "    public override bool Equals(object? obj) => obj is Entity<TKey> other && Equals(Id, other.Id);\n" in
+                apply(rope, Generate.equality(rope, entity, entity.members, "    ", 0)),
+        )
+        val order = CSharpCode.classes(rope).first { it.name == "Order" }
+        assertEquals(
+            true,
+            "obj is Order other && Equals(Customer, other.Customer) && Total == other.Total && Equals(Where, other.Where) && Paid == other.Paid;" in
+                apply(rope, Generate.equality(rope, order, order.members, "    ", 0)),
+        )
+    }
+
+    @Test
+    fun theKindsOfClassesAreTold() {
+        val classes = CSharpCode.classes(Rope.of(shop)).associateBy { it.name }
+        assertEquals(listOf("Point"), classes.values.filter { it.isStruct }.map { it.name })
+        assertEquals(listOf("Orders"), classes.values.filter { it.isStatic }.map { it.name })
+        assertEquals(listOf("Builder"), classes.values.filter { it.isNested }.map { it.name })
+        assertEquals(listOf("Address"), classes.values.filter { it.isSealed }.map { it.name })
+        // Nothing can be protected in a sealed class: its constructor for EF Core is private.
+        val rope = Rope.of(shop)
+        assertEquals(true, "    private Address() { }\n" in apply(rope, Generate.efConstructor(rope, classes.getValue("Address"), "    ", 0)))
+    }
+
+    @Test
+    fun aConstructorAfterTheOneForEfCoreStaysOutOfItsPragmas() {
+        var rope = Rope.of("namespace A;\n\npublic class P\n{\n    public string Name { get; set; }\n}\n")
+        fun cls() = CSharpCode.classes(rope).single()
+        rope = Rope.of(apply(rope, Generate.efConstructor(rope, cls(), "    ", 0)))
+        val after = apply(rope, Generate.constructor(rope, cls(), cls().members, emptyList(), "    ", 0))
+        assertEquals(
+            true,
+            after.contains("    protected P() { }\n    #pragma warning restore CS8618\n\n    public P(string name)\n    {\n        Name = name;\n    }\n}"),
+            after,
+        )
+    }
 }

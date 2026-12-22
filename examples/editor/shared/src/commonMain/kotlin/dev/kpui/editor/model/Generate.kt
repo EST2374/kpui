@@ -56,13 +56,14 @@ object Generate {
     /**
      * The protected constructor without parameters that EF Core uses to make the objects it
      * reads, between the pragmas that keep the compiler from warning about the non-nullable
-     * properties it leaves unset (which `TreatWarningsAsErrors` makes errors).
+     * properties it leaves unset (which `TreatWarningsAsErrors` makes errors). Private in a
+     * sealed class, where nothing can be protected; EF Core uses it all the same.
      */
     fun efConstructor(rope: Rope, cls: CsClass, indentUnit: String, caret: Int): Generated = place(
         rope, cls,
         listOf(
             "#pragma warning disable CS8618 // Non-nullable field must contain a non-null value when exiting constructor.",
-            "protected ${cls.name}() { }",
+            "${if (cls.isSealed) "private" else "protected"} ${cls.name}() { }",
             "#pragma warning restore CS8618",
         ),
         indentUnit, caret, atEnd = false, afterConstructors = true,
@@ -75,7 +76,10 @@ object Generate {
         lines += if (names.isEmpty()) {
             "public override bool Equals(object? obj) => ReferenceEquals(this, obj);"
         } else {
-            "public override bool Equals(object? obj) => obj is ${cls.name} other && ${names.joinToString(" && ") { "$it == other.$it" }};"
+            // `==` where the language defines it for the type; anything else, a type parameter
+            // or a struct of one's own among it, has it only if somebody wrote it.
+            "public override bool Equals(object? obj) => obj is ${cls.name}${cls.typeParameters} other && " +
+                members.joinToString(" && ") { if (comparesWithOperator(it.type)) "${it.name} == other.${it.name}" else "Equals(${it.name}, other.${it.name})" } + ";"
         }
         lines += ""
         when {
@@ -128,7 +132,9 @@ object Generate {
         val lines = ArrayList<String>()
         lines += "override fun equals(other: Any?): Boolean {"
         lines += "${indentUnit}if (this === other) return true"
-        lines += "${indentUnit}if (other !is ${cls.name}) return false"
+        // A generic class is checked with stars: `other !is Box<*>`.
+        val stars = if (cls.typeParameters.isEmpty()) "" else "<" + List(topLevelCommas(cls.typeParameters) + 1) { "*" }.joinToString(", ") + ">"
+        lines += "${indentUnit}if (other !is ${cls.name}$stars) return false"
         lines += "${indentUnit}return " + if (members.isEmpty()) "true" else members.joinToString(" && ") { "${it.name} == other.${it.name}" }
         lines += "}"
         lines += ""
@@ -265,6 +271,26 @@ object Generate {
         else -> name + "s"
     }
 
+    // The commas of `<A, B : Map<K, V>>` that part its own parameters.
+    private fun topLevelCommas(generics: String): Int {
+        var depth = 0
+        var commas = 0
+        for (c in generics) {
+            if (c == '<' || c == '(') depth++
+            if (c == '>' || c == ')') depth--
+            if (c == ',' && depth == 1) commas++
+        }
+        return commas
+    }
+
+    // Whether `==` compares two values of the C# type [type] by what they hold.
+    private fun comparesWithOperator(type: String): Boolean = type.removeSuffix("?") in CS_COMPARED
+
+    private val CS_COMPARED = setOf(
+        "bool", "byte", "sbyte", "char", "short", "ushort", "int", "uint", "long", "ulong", "float", "double", "decimal", "string",
+        "DateTime", "DateOnly", "TimeOnly", "TimeSpan", "DateTimeOffset", "Guid",
+    )
+
     private fun unique(name: String, used: MutableSet<String>): String {
         var candidate = name
         var n = 2
@@ -315,7 +341,12 @@ object Generate {
             return Generated(rope.lineStart(caretLine), rope.lineEnd(caretLine), code, code.length)
         }
         // A constructor goes after the others, any other member after the fields and properties.
-        val lastMember = (if (afterConstructors) maxOf(cls.lastFieldEnd, cls.lastConstructorEnd) else cls.lastFieldEnd).takeIf { it >= 0 }
+        var lastMember = (if (afterConstructors) maxOf(cls.lastFieldEnd, cls.lastConstructorEnd) else cls.lastFieldEnd).takeIf { it >= 0 }
+        // Not between a constructor and the `#pragma warning restore` that belongs to it.
+        if (lastMember != null && afterConstructors) {
+            val next = rope.lineOf(lastMember) + 1
+            if (next < rope.lineOf(cls.closeBrace) && rope.line(next).trimStart().startsWith("#pragma warning restore")) lastMember = rope.lineEnd(next)
+        }
         if (!atEnd && lastMember != null) {
             val after = if (nextLineIsCode(rope, rope.lineOf(lastMember), cls)) nl else ""
             val text = nl + nl + code + after

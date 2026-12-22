@@ -2973,6 +2973,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     new import stays out of `#ifdef` blocks, behind a source file's own header, indented in a
     namespace block and before aliases; the line typed on keeps its place on screen when the
     import arrives above it. A C++ raw string no longer ends the tokenizer.
+  - [x] Generate and templates, tried on every kind of class (sprint 4): what Generate writes
+    was compiled, C# with `dotnet build` and warnings as errors, C++ with g++, Kotlin with
+    kotlinc-native. Equals names a generic class in full and compares with `Equals(a, b)`
+    what has no `==`; Kotlin checks a generic class with stars (`other !is Box<*>`); a sealed
+    class gets a private constructor for EF Core, a struct none, a static class, an object
+    and an enum only what they can have; a constructor made after the one for EF Core stays
+    out of its pragmas; the DbSet list leaves out structs, static, generic and nested classes
+    and ticks a class whose key comes from a generic base. A template is a word of its own in
+    code (not in a comment, a string or after a dot), and while one is filled in Tab goes to
+    its next stop whatever the completion list proposes, unless a proposal was picked.
   - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
     caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
     splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
