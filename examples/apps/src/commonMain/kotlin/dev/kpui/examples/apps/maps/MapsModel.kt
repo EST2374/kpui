@@ -219,7 +219,7 @@ class MapsModel(
     val directions = Directions(this, clock, zone)
 
     /** A route being travelled; started from a route's details with [Journey.start]. */
-    val journey = Journey(this, clock)
+    val journey = Journey(this, clock, settings)
 
     /** The search the directions' fields use: the map's own. */
     internal val placeSearch: MapSearch? get() = search
@@ -233,6 +233,7 @@ class MapsModel(
 
     init {
         connect()
+        journey.restore()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -481,6 +482,17 @@ class MapsModel(
             // there; a refusal for good is left alone instead of opening the settings.
             if (location != PermissionState.DeniedForGood) locate()
         }
+    }
+
+    /**
+     * A journey from before the app was closed is on again: the map shows its leg until the
+     * phone says where it is, and follows it then, if it did before. Unlike [journeyStarted]
+     * this asks for nothing: nobody pressed anything yet.
+     */
+    internal fun journeyRestored() {
+        place = null
+        following = wanted
+        showLeg()
     }
 
     /** The journey moved on to another leg: without the phone's place, the map shows that leg. */

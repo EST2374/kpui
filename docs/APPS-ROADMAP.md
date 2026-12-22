@@ -1812,8 +1812,19 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `MapsJourneyTest` with a fake location feed, and `maps-journey*` screenshots at the S24's
   size. Same change: the map measures itself without the system's bars (the zoom buttons lay
   under the directions' card on the S24), and on a short screen the zoom gives way before the
-  crosshair does. Left: the map does not turn with the heading (`MapCamera` has no bearing),
-  and a journey does not survive the app being closed.
+  crosshair does. Left: the map does not turn with the heading (`MapCamera` has no bearing).
+- **A journey outlasts the app.** Android ends an app nobody looks at when it needs the
+  memory, and on a journey that is the moment the ticket app or a message was opened: back in
+  Maps, the journey was gone. The route travelled, its question and the directions' two ends
+  are now written to the settings when the journey starts and whenever its live data changes
+  it, how far the traveller is (leg, stops passed) at every step; a new `MapsModel` takes the
+  journey up again without asking anybody: the screen stays on, the map shows the leg until
+  the phone says where it is and follows it then, the route's live data is asked for at the
+  first tick, and "End" returns to the route's details as before. "End", the back key, an
+  arrival and a route whose arrival is an hour past let the journey go. The route is kept the
+  way MOTIS sends one (`Transitous.write`), so one reader does for both; `SavedJourney.kt`,
+  three cases in `MapsJourneyTest`. Not checked on a phone: that Android really brings the
+  activity back this way after it ended the process.
 - **A map of its own: lighter and calmer, drawn from vector tiles** (EST after a night with
   it: "die Karte heller und ruhiger"). The map is no longer OpenStreetMap's pictures, which
   are made to show everything at once, but vector tiles in the OpenMapTiles schema from
