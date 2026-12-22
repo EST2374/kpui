@@ -50,6 +50,15 @@ object GoToSymbol : Action {
     override val label: String get() = "Go to symbol"
 }
 
+/**
+ * IntelliJ's Search Everywhere: classes, files, symbols and commands by name in one place. A
+ * double Shift opens it where the program sees the keyboard's raw keys ([dev.kpui.editor.model.DoublePress]);
+ * a keymap cannot bind a modifier alone.
+ */
+object SearchEverywhere : Action {
+    override val label: String get() = "Search everywhere"
+}
+
 /** Lists the declarations of the file in front, to go to one (stage EM3). */
 object FileStructure : Action {
     override val label: String get() = "File structure"

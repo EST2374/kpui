@@ -387,6 +387,36 @@ class WorkbenchTest {
     }
 
     @Test
+    fun aDoubleShiftOfTheProgramOpensSearchEverywhere() {
+        val bench = bench(disk())
+        bench.doubleShift = true
+        val window = open(bench, kpui)
+        val ide = bench.ide!!
+        assertTrue(window.shows("Search everywhere") && window.shows("Double Shift"), "the empty editor names the keys")
+        bench.searchEverywhere()
+        settle(window)
+        assertTrue(ide.everywhereOpen)
+        window.type("util")
+        window.key(Keys.Enter)
+        assertEquals("$kpui/src/Util.kt", ide.files.activePath)
+        // The menu has it with its keys, and the magnifier at the bar's end opens it too.
+        window.press("Navigate")
+        assertTrue(window.shows("Search everywhere…") && window.shows("Double Shift"))
+        window.clickText("Search everywhere…")
+        settle(window)
+        assertTrue(ide.everywhereOpen)
+        window.key(Keys.Escape)
+        window.press("searchEverywhere")
+        assertTrue(ide.everywhereOpen)
+        window.key(Keys.Escape)
+        // Not over the prompt for a folder, which has the keys then.
+        window.key("o", ctrlShift)
+        bench.searchEverywhere()
+        settle(window)
+        assertFalse(ide.everywhereOpen)
+    }
+
+    @Test
     fun anEmptyEditorSaysHowToOpenAFile() {
         val bench = bench(disk())
         val window = open(bench, kpui)
