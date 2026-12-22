@@ -1399,6 +1399,15 @@ change it there and in the text above together.
   eight brightness steps of its colour: Skia corrects a mask for how light the text is, and so
   the mask depends on it. When the pages are full, the one used longest ago is emptied, unless
   it was used in the last 60 frames.
+- **A text's soft shadow is a blurred glyph in the atlas.** The pipelines cannot blur, so the
+  atlas does once, on the CPU: the glyph's coverage with room for the blur around it, blurred
+  with a Gaussian of half the blur (weighed out exactly below a sigma of two pixels, three
+  running averages above, which cost the same however wide), kept by glyph, size and blur to
+  half a pixel. The batcher then draws one glyph instance per glyph in the shadow's colour.
+  Neighbouring glyphs' hazes are laid over each other where Skia, which blurs the line as one
+  shape, adds them up: a few steps lighter where many meet. A tile grows with the glyph and
+  with three times the blur, so past 384 pixels a side the batcher falls back on
+  `SceneVisitor.glyphShadow`'s copies of the sharp glyph, which do under text that large.
 - **Paths are masks in the atlas**, not triangles: a `PathRasterizer` (Skia's on the desktop)
   draws a path filled or stroked, at its scale and at a quarter of a pixel, into a mask, and
   the mask is drawn like a glyph of the path's colour. A path is known by its identity and its

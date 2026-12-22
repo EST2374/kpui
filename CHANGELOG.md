@@ -18,6 +18,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `WindowHost.setKeepScreenOn` (Android's `View.keepScreenOn`, a screen wake lock in the
   browser) and `Window.keepsScreenOn`; `HeadlessWindow.screenKeptOn` for tests. The maps
   example's journey uses it instead of a callback of its own.
+- `kpui-gpu`: a text's soft shadow (`textShadow` with a blur) is drawn from blurred glyphs in
+  the atlas, `GlyphAtlas.shadowTile(font, glyph, size, blur)`, one instance per glyph, and
+  looks as Skia's and Android's does. Before, the WebGPU and WebGL renderers laid 17 faint
+  copies of the sharp glyphs around the shadow's place, which showed as copies of the text
+  under small text with a wide blur.
 - `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
   bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
   screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The

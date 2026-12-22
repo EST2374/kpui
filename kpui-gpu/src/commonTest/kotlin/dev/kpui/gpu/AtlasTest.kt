@@ -90,6 +90,110 @@ class AtlasTest {
         assertEquals(before + 1, rasterizer.requests.size)
     }
 
+    /** The values of [tile] in its page, row after row. */
+    private fun values(atlas: GlyphAtlas, tile: Int): List<Int> {
+        val page = atlas.pages[atlas.tilePage(tile)]
+        return (0 until atlas.tileHeight(tile)).flatMap { row ->
+            (0 until atlas.tileWidth(tile)).map { column ->
+                page.pixels[(atlas.tileY(tile) + row) * atlas.pageSize + atlas.tileX(tile) + column].toInt() and 0xFF
+            }
+        }
+    }
+
+    @Test
+    fun aGlyphsShadowIsItsShapeBlurredWithRoomForTheBlur() {
+        val rasterizer = BlockRasterizer()
+        val atlas = GlyphAtlas(rasterizer, pageSize = 256)
+        val font = FontId(0)
+        // A blur of 2 pixels is a Gaussian of 1, which reaches 3 pixels: the block of 4 by 6
+        // becomes a tile of 10 by 12, three pixels further up and to the left.
+        val narrow = atlas.shadowTile(font, 1, 10f, 2f)
+        assertEquals(listOf(10, 12, -3, -9), listOf(atlas.tileWidth(narrow), atlas.tileHeight(narrow), atlas.tileLeft(narrow), atlas.tileTop(narrow)))
+        val soft = values(atlas, narrow)
+        // Nothing of the shape is lost or made: it is spread out.
+        assertTrue(kotlin.math.abs(soft.sum() - 24 * 255) < 24 * 255 * 0.03, "${soft.sum()} of ${24 * 255}")
+        assertTrue(soft.max() < 255 && soft[5 * 10 + 4] > soft[2 * 10 + 4] && soft[2 * 10 + 4] > soft[0], "it fades from the middle outwards")
+        for (row in 0 until 12) for (column in 0 until 10) {
+            assertEquals(soft[row * 10 + column], soft[row * 10 + 9 - column], "the same to the left and to the right")
+            assertEquals(soft[row * 10 + column], soft[(11 - row) * 10 + column], "the same upwards and downwards")
+        }
+
+        // A wide blur is three runs of an average: 12 pixels are a Gaussian of 6.
+        val wide = atlas.shadowTile(font, 1, 10f, 12f)
+        val reach = -atlas.tileLeft(wide)
+        assertTrue(reach in 15..20, "a reach of $reach")
+        val haze = values(atlas, wide)
+        assertTrue(kotlin.math.abs(haze.sum() - 24 * 255) < 24 * 255 * 0.08, "${haze.sum()} of ${24 * 255}")
+        // Where a block of 4 by 6 is spread over a Gaussian of 6, its middle keeps 24 / (2 pi 36).
+        val middle = haze[(reach + 3) * atlas.tileWidth(wide) + reach + 2]
+        assertTrue(middle in 22..30, "the middle is $middle")
+        assertTrue(haze.first() <= 1 && haze.last() <= 1, "nothing is left at the corners")
+    }
+
+    @Test
+    fun aShadowIsBlurredOncePerGlyphSizeAndBlur() {
+        val rasterizer = BlockRasterizer()
+        val atlas = GlyphAtlas(rasterizer, pageSize = 256, keepFrames = 2)
+        val font = FontId(0)
+        atlas.beginFrame()
+        val tile = atlas.shadowTile(font, 1, 10f, 4f)
+        assertEquals(tile, atlas.shadowTile(font, 1, 10f, 4f))
+        // To half a pixel: 4.2 is 4, 4.3 is 4.5.
+        assertEquals(tile, atlas.shadowTile(font, 1, 10f, 4.2f))
+        assertNotEquals(tile, atlas.shadowTile(font, 1, 10f, 4.3f))
+        assertNotEquals(tile, atlas.shadowTile(font, 1, 12f, 4f))
+        assertNotEquals(tile, atlas.shadowTile(font, 2, 10f, 4f))
+        assertNotEquals(tile, atlas.tile(font, 1, 10f, 0, 0), "the glyph itself is another tile")
+        assertEquals(-1, atlas.shadowTile(font, 0, 10f, 4f), "what has no pixels casts no shadow")
+        assertEquals(listOf("1@0.0/0", "1@0.0/0", "1@0.0/0", "2@0.0/0", "1@0.0/0", "0@0.0/0"), rasterizer.requests)
+        assertEquals(-1, atlas.shadowTile(font, 0, 10f, 4f))
+        assertEquals(6, rasterizer.requests.size, "and is asked for once")
+
+        // Too large for a page: not drawn, and a renderer is told so beforehand.
+        assertTrue(atlas.blursShadow(17f, 31f))
+        assertTrue(!atlas.blursShadow(200f, 40f) && !atlas.blursShadow(20f, 150f))
+        assertEquals(-1, atlas.shadowTile(font, 1, 10f, 200f))
+    }
+
+    @Test
+    fun aPageThatIsEmptiedTakesItsShadowsAlong() {
+        val rasterizer = BlockRasterizer()
+        // A shadow with a blur of 4 is a tile of 12 by 14; a page of 64 holds 16 at most.
+        val atlas = GlyphAtlas(rasterizer, pageSize = 64, keepFrames = 2)
+        val font = FontId(0)
+        atlas.beginFrame()
+        var glyph = 1
+        while (atlas.pages.size < 2) atlas.shadowTile(font, glyph++, 10f, 4f)
+        assertTrue(glyph in 8..18, "${glyph - 2} shadows on the first page")
+        // Three frames on, the first page was not used for long enough: it is emptied when the
+        // second is full, and its shadows are blurred again when they are asked for.
+        repeat(3) { atlas.beginFrame() }
+        repeat(glyph) { atlas.shadowTile(font, 100 + it, 10f, 4f) }
+        assertEquals(2, atlas.pages.size)
+        val before = rasterizer.requests.size
+        assertTrue(atlas.shadowTile(font, 1, 10f, 4f) >= 0)
+        assertEquals(before + 1, rasterizer.requests.size)
+    }
+
+    @Test
+    fun aColourGlyphCastsTheShadowOfItsShape() {
+        val emoji = object : GlyphRasterizer {
+            override fun rasterize(font: FontId, glyph: Int, size: Float, subpixelX: Float, luminance: Int, into: GlyphBitmap): Boolean {
+                into.reset(2, 2, color = true)
+                into.left = 0
+                into.top = -2
+                // Red, half clear green, and two clear pixels.
+                byteArrayOf(-1, 0, 0, -1, 0, 64, 0, 127).copyInto(into.pixels)
+                return true
+            }
+        }
+        val atlas = GlyphAtlas(emoji, pageSize = 64)
+        val tile = atlas.shadowTile(FontId(0), 1, 10f, 1f)
+        assertTrue(!atlas.pages[atlas.tilePage(tile)].color, "a shadow has no colours of its own")
+        val soft = values(atlas, tile)
+        assertTrue(kotlin.math.abs(soft.sum() - (255 + 127)) < 20, "${soft.sum()}")
+    }
+
     @Test
     fun pathMasksHavePagesOfTheirOwnThatAreEmptiedSooner() {
         val paths = BlockPathRasterizer()
