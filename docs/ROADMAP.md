@@ -2968,6 +2968,17 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
     at the caret in bold, with the first line of its documentation. It follows the caret
     along the call and closes outside it or with Escape. Picture `ide-parameter-info`.
+  - [x] Open Folder and Open File on the desktop: the window could only show the folder it
+    was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
+    palette) puts another project into the window, after asking about unsaved files (save,
+    discard, stay); Ctrl+O opens a file from anywhere in a tab, as IntelliJ does. Both ask in
+    a prompt of the editor's own (`PathPicker`, after Zed's path prompt): a path that is typed
+    or pasted, with `~`, the folder's entries narrowed by it, Tab to go in, Backspace or
+    Alt+Up to go up, places and the recent projects beside it; the same in the JVM's window and
+    in the native program. Without a path the editor starts on a screen with the recent
+    projects (`Workbench`, `RecentProjects` in `~/.config/kpui-editor/`), a project comes back
+    with its tabs, and several paths open a folder and files (`StartPlan`). Pictures
+    `start-*`, `open-folder-*`, `open-file-light`, `unsaved-dark`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
