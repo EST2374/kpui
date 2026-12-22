@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.messages.MessagePermissions
 import dev.kpui.examples.apps.notes.MemoryNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.settings.AppRole
+import dev.kpui.examples.apps.settings.AppOrder
 import dev.kpui.examples.apps.settings.AppSwitch
 import dev.kpui.examples.apps.settings.BrightnessCurve
 import dev.kpui.examples.apps.settings.Control
@@ -29,6 +30,7 @@ import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
 import dev.kpui.examples.apps.settings.describe
 import dev.kpui.examples.apps.settings.facts
+import dev.kpui.examples.apps.settings.formatUse
 import dev.kpui.examples.apps.settings.settingsThemes
 import kotlinx.coroutines.Dispatchers
 import java.nio.file.Files
@@ -803,5 +805,107 @@ class PhoneSettingsTest {
         again.slideDone()
         assertEquals(SettingsScreen.App("com.example.maps"), restored.nav.top)
         assertTrue(again.shows("11.140"))
+    }
+
+    @Test
+    fun usageAccessOrdersTheAppsBySizeAndScreenTime() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        window.click("setting-AllApps")
+        window.slideDone()
+        assertTrue(window.showsStart("With usage access"))
+        assertFalse(window.shows("Screen time"), "no order without the sizes")
+        window.click("apps-usage-action")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.UsageAccess), model.nav.top)
+        window.click("unlock-open")
+        assertEquals(listOf(Grant.UsageAccess), phone.unlocked)
+
+        // Granted on Android's page; kpui comes back to the front.
+        phone.granted.add(Grant.UsageAccess)
+        model.pause()
+        model.resume()
+        window.settle()
+        assertTrue(window.shows("Granted. What it allows works here now."))
+        window.click("unlock-back")
+        window.slideDone()
+        assertFalse(window.showsStart("With usage access"))
+        window.clickText("Size")
+        window.settle()
+        assertEquals(listOf("WhatsApp", "Firefox", "Maps", "DB Navigator", "kpui"), model.shownApps.map { it.label })
+        assertTrue(window.shows("4.4 GB"))
+        window.clickText("Screen time")
+        window.settle()
+        assertEquals(listOf("kpui", "Firefox", "WhatsApp", "Maps", "DB Navigator"), model.shownApps.map { it.label })
+        assertTrue(window.shows("3 h 40 min today"))
+        assertTrue(window.shows("Not used today"))
+        model.appQuery = "ma"
+        window.settle()
+        assertEquals(listOf("Maps"), model.shownApps.map { it.label }, "the search still finds")
+        model.appQuery = ""
+        window.clickText("Name")
+        window.settle()
+        assertEquals(AppOrder.Name, model.appOrder)
+        assertTrue(window.shows("Version 2.26.24"))
+    }
+
+    @Test
+    fun anAppsPageShowsWhatItTakesAndHowLongItWasUsed() {
+        val withoutAccess = SamplePhoneSettings()
+        val (first, _) = open(withoutAccess)
+        first.click("setting-AllApps")
+        first.slideDone()
+        first.click("app-org.mozilla.firefox")
+        first.slideDone()
+        assertTrue(first.shows("Allow usage access"))
+        assertFalse(first.shows("Last 7 days"))
+        first.dispose()
+
+        val (window, _) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess)))
+        window.click("setting-AllApps")
+        window.slideDone()
+        window.click("app-org.mozilla.firefox")
+        window.slideDone()
+        assertFalse(window.shows("Allow usage access"))
+        for (name in listOf("App", "Data", "Cache", "In all", "Today", "Last 7 days")) assertTrue(window.shows(name), name)
+        assertTrue(window.shows("1 h 35 min"))
+        assertTrue(window.shows("11 h 00 min"))
+        assertTrue(window.shows("1.5 GB"), "260 + 820 + 410 MB")
+    }
+
+    @Test
+    fun theStorageListsTheBiggestAppsAfterItsFacts() {
+        val (window, model) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess)))
+        window.click("setting-Storage")
+        window.slideDone()
+        assertTrue(window.shows("Biggest apps"))
+        assertEquals(listOf("WhatsApp", "Firefox", "Maps", "DB Navigator", "kpui"), model.biggestApps.map { it.first.label })
+        val facts = window.find { it.text == "Free" }.single().bounds
+        val biggest = window.boundsOf("big-com.whatsapp")
+        assertTrue(facts.y < biggest.y, "the facts come first")
+        window.click("big-com.whatsapp")
+        window.slideDone()
+        assertEquals(SettingsScreen.App("com.whatsapp"), model.nav.top)
+        assertTrue(window.shows("4.4 GB"))
+    }
+
+    @Test
+    fun theStorageAsksForUsageAccessBeforeItsApps() {
+        val (window, model) = open()
+        window.click("setting-Storage")
+        window.slideDone()
+        assertTrue(window.shows("41.3 GB"))
+        assertFalse(window.shows("Biggest apps"))
+        window.click("storage-usage-action")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.UsageAccess), model.nav.top)
+    }
+
+    @Test
+    fun screenTimeReadsAsPeopleSayIt() {
+        assertEquals("Not used", formatUse(0))
+        assertEquals("Under a minute", formatUse(59_000))
+        assertEquals("12 min", formatUse(12 * 60_000L + 30_000))
+        assertEquals("2 h 05 min", formatUse(125 * 60_000L))
     }
 }
