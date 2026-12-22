@@ -1,10 +1,17 @@
 package dev.kpui
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 /** One entry of a [HitboxList] as an object, made when input has to be delivered to it. */
-internal class Hitbox(val id: ElementId, val bounds: Rect, val element: Div)
+internal class Hitbox(val id: ElementId, val bounds: Rect, val element: Div) {
+    /**
+     * The turn the element was painted in ([HitboxList.beginTurn]), or -1: its [bounds] are as it
+     * lies before the turn, and a pointer is brought there before the element hears of it.
+     */
+    var turn = -1
+}
 
 /**
  * The areas that take input, in paint order. Every interactive element registers one per frame,
@@ -52,6 +59,207 @@ internal class HitboxList {
     var gestureExclusions = 0
         private set
 
+    /** How many of the elements keep the screen on ([Div.keepScreenOn]). */
+    var screenOnHolders = 0
+        private set
+
+    // -----------------------------------------------------------------------------------------
+    // Turns: the hitboxes of what is painted in a turned layer (`rotate()`) keep the box the
+    // element has before the turn, as its draw operations do. A turn says which of them these
+    // are, a stretch of the list, and how they were turned, so that a pointer can be brought
+    // to where it is for them. Turns nest as the layers do. Most windows have none.
+    // -----------------------------------------------------------------------------------------
+
+    /** How many turns the list has. */
+    var turnCount = 0
+        private set
+
+    /** The turn that is being painted in, or -1. */
+    var openTurn = -1
+        private set
+
+    // Three per turn: its first hitbox, one past its last (while it is open, -1), and the turn
+    // around it or -1.
+    private var turnRanges = IntArray(0)
+
+    // Eight per turn: the point it turns around, the cosine and the sine of its angle
+    // (clockwise), and the clip around it (left, top, right, bottom), all as the turn around
+    // it has them, or the window.
+    private var turnNumbers = FloatArray(0)
+
+    /** Where [toLocal] and [toWindow] put the point they worked out. */
+    var mappedX = 0f
+        private set
+    var mappedY = 0f
+        private set
+
+    /**
+     * Begins a turn by the angle with the cosine [cos] and the sine [sin], clockwise, around
+     * ([pivotX], [pivotY]): the hitboxes added until [endTurn] are inside it. [clip] is what
+     * is visible of the turned content, in the coordinates around the turn; `null` for all.
+     */
+    fun beginTurn(pivotX: Float, pivotY: Float, cos: Float, sin: Float, clip: Rect?) {
+        if (turnCount * 3 == turnRanges.size) {
+            val capacity = max(4, turnCount * 2)
+            turnRanges = turnRanges.copyOf(capacity * 3)
+            turnNumbers = turnNumbers.copyOf(capacity * 8)
+        }
+        val index = turnCount++
+        turnRanges[index * 3] = size
+        turnRanges[index * 3 + 1] = -1
+        turnRanges[index * 3 + 2] = openTurn
+        val at = index * 8
+        val n = turnNumbers
+        n[at] = pivotX
+        n[at + 1] = pivotY
+        n[at + 2] = cos
+        n[at + 3] = sin
+        n[at + 4] = clip?.left ?: Float.NEGATIVE_INFINITY
+        n[at + 5] = clip?.top ?: Float.NEGATIVE_INFINITY
+        n[at + 6] = clip?.right ?: Float.POSITIVE_INFINITY
+        n[at + 7] = clip?.bottom ?: Float.POSITIVE_INFINITY
+        openTurn = index
+    }
+
+    /** Ends the turn begun last. One that nothing in it takes input in is forgotten. */
+    fun endTurn() {
+        val index = openTurn
+        if (index < 0) return
+        openTurn = turnRanges[index * 3 + 2]
+        if (turnRanges[index * 3] == size && index == turnCount - 1) {
+            turnCount--
+        } else {
+            turnRanges[index * 3 + 1] = size
+        }
+    }
+
+    /** The innermost turn the hitbox at [index] is in, or -1. */
+    fun turnOf(index: Int): Int {
+        val ranges = turnRanges
+        // The turn begun last at or before the hitbox is the innermost, if it has not ended
+        // before it; else one of the turns around that one.
+        var turn = turnCount - 1
+        while (turn >= 0 && ranges[turn * 3] > index) turn--
+        while (turn >= 0) {
+            val end = ranges[turn * 3 + 1]
+            if (end < 0 || end > index) return turn
+            turn = ranges[turn * 3 + 2]
+        }
+        return -1
+    }
+
+    /**
+     * Brings the window's point ([x], [y]) to where it is for what was painted in [turn], into
+     * [mappedX] and [mappedY]. Returns `false` when the point is outside what a clip around one
+     * of the turns leaves visible: nothing in the turn is under it then. Without [clipped] the
+     * clips are not asked, as for a drag that goes on outside them.
+     */
+    fun toLocal(turn: Int, x: Float, y: Float, clipped: Boolean = true): Boolean {
+        if (turn < 0) {
+            mappedX = x
+            mappedY = y
+            return true
+        }
+        if (!toLocal(turnRanges[turn * 3 + 2], x, y, clipped)) return false
+        val n = turnNumbers
+        val at = turn * 8
+        val px = mappedX
+        val py = mappedY
+        if (clipped && (px < n[at + 4] || px >= n[at + 6] || py < n[at + 5] || py >= n[at + 7])) return false
+        val dx = px - n[at]
+        val dy = py - n[at + 1]
+        // Back by the angle.
+        mappedX = n[at] + dx * n[at + 2] + dy * n[at + 3]
+        mappedY = n[at + 1] + dy * n[at + 2] - dx * n[at + 3]
+        return true
+    }
+
+    /**
+     * Brings a distance ([dx], [dy]) in the window, as a wheel's or a fling's, to what it is for
+     * what was painted in [turn], into [mappedX] and [mappedY]: turned back, wherever it is.
+     */
+    fun toLocalDistance(turn: Int, dx: Float, dy: Float) {
+        var x = dx
+        var y = dy
+        var current = turn
+        val n = turnNumbers
+        // Turns only add up, so the order does not matter.
+        while (current >= 0) {
+            val cos = n[current * 8 + 2]
+            val sin = n[current * 8 + 3]
+            val nx = x * cos + y * sin
+            y = y * cos - x * sin
+            x = nx
+            current = turnRanges[current * 3 + 2]
+        }
+        mappedX = x
+        mappedY = y
+    }
+
+    /** Brings the point ([x], [y]) of what was painted in [turn] to where it is in the window, into [mappedX] and [mappedY]. */
+    fun toWindow(turn: Int, x: Float, y: Float) {
+        var px = x
+        var py = y
+        var current = turn
+        val n = turnNumbers
+        while (current >= 0) {
+            val at = current * 8
+            val dx = px - n[at]
+            val dy = py - n[at + 1]
+            px = n[at] + dx * n[at + 2] - dy * n[at + 3]
+            py = n[at + 1] + dx * n[at + 3] + dy * n[at + 2]
+            current = turnRanges[current * 3 + 2]
+        }
+        mappedX = px
+        mappedY = py
+    }
+
+    /**
+     * The smallest upright rectangle of the window around [rect] of what was painted in [turn],
+     * cut to what the clips around the turns leave; [rect] itself without a turn.
+     */
+    fun toWindow(turn: Int, rect: Rect): Rect {
+        if (turn < 0) return rect
+        var left = rect.left
+        var top = rect.top
+        var right = rect.right
+        var bottom = rect.bottom
+        var current = turn
+        val n = turnNumbers
+        while (current >= 0) {
+            val at = current * 8
+            val cos = n[at + 2]
+            val sin = n[at + 3]
+            // The box around the four corners, turned.
+            val cx = (left + right) / 2f - n[at]
+            val cy = (top + bottom) / 2f - n[at + 1]
+            val halfWidth = (right - left) / 2f
+            val halfHeight = (bottom - top) / 2f
+            val middleX = n[at] + cx * cos - cy * sin
+            val middleY = n[at + 1] + cx * sin + cy * cos
+            val reachX = abs(halfWidth * cos) + abs(halfHeight * sin)
+            val reachY = abs(halfWidth * sin) + abs(halfHeight * cos)
+            left = max(middleX - reachX, n[at + 4])
+            top = max(middleY - reachY, n[at + 5])
+            right = max(left, min(middleX + reachX, n[at + 6]))
+            bottom = max(top, min(middleY + reachY, n[at + 7]))
+            current = turnRanges[current * 3 + 2]
+        }
+        return Rect(left, top, right - left, bottom - top)
+    }
+
+    /** Where the hitbox at [index] lies in the window: its [bounds], or the upright box around them once turned. */
+    fun windowBounds(index: Int): Rect {
+        val box = bounds(index)
+        return if (turnCount == 0) box else toWindow(turnOf(index), box)
+    }
+
+    /** [visibleBounds] as [windowBounds] has the bounds. */
+    fun windowVisibleBounds(index: Int): Rect {
+        val box = visibleBounds(index)
+        return if (turnCount == 0) box else toWindow(turnOf(index), box)
+    }
+
     fun clear() {
         // References must go, or the list would keep elements of old frames alive.
         ids.fill(null, 0, size)
@@ -60,6 +268,9 @@ internal class HitboxList {
         hasOwnClips = false
         backHandlers = 0
         gestureExclusions = 0
+        screenOnHolders = 0
+        turnCount = 0
+        openTurn = -1
     }
 
     private fun reserve(count: Int) {
@@ -84,6 +295,7 @@ internal class HitboxList {
         clipDepths[index] = clipDepth
         if (element.backHandler != null) backHandlers++
         if (element.excludesSystemGestures) gestureExclusions++
+        if (element.keepsScreenOn) screenOnHolders++
         val at = index * 8
         rects[at] = bounds.x
         rects[at + 1] = bounds.y
@@ -122,7 +334,11 @@ internal class HitboxList {
         return Rect(rects[at], rects[at + 1], rects[at + 2], rects[at + 3])
     }
 
-    fun hitbox(index: Int): Hitbox = Hitbox(ids[index]!!, bounds(index), elements[index]!!)
+    fun hitbox(index: Int): Hitbox {
+        val hitbox = Hitbox(ids[index]!!, bounds(index), elements[index]!!)
+        if (turnCount > 0) hitbox.turn = turnOf(index)
+        return hitbox
+    }
 
     /** The hitbox registered last for [id], or -1. */
     fun indexOf(id: ElementId): Int {
@@ -133,6 +349,7 @@ internal class HitboxList {
 
     /** The topmost hitbox whose visible part contains the point, or -1. */
     fun indexAt(x: Float, y: Float): Int {
+        if (turnCount > 0) return turnedIndexAt(x, y)
         val r = rects
         for (i in size - 1 downTo 0) {
             val at = i * 8 + 4
@@ -141,13 +358,52 @@ internal class HitboxList {
         return -1
     }
 
+    /** [indexAt] for a list with turns: the point is brought into each turn its hitboxes are tested in. */
+    private fun turnedIndexAt(x: Float, y: Float): Int {
+        val r = rects
+        var turn = -2
+        var inside = true
+        var px = x
+        var py = y
+        for (i in size - 1 downTo 0) {
+            val own = turnOf(i)
+            if (own != turn) {
+                turn = own
+                inside = toLocal(own, x, y)
+                px = mappedX
+                py = mappedY
+            }
+            if (!inside) continue
+            val at = i * 8 + 4
+            if (px >= r[at] && px < r[at] + r[at + 2] && py >= r[at + 1] && py < r[at + 1] + r[at + 3]) return i
+        }
+        return -1
+    }
+
     /**
      * Makes this list a copy of the hitboxes of [source] from [first] on, as a cached view keeps
      * them: parents inside the range count from [first], those outside become -1, and clip
-     * depths count from [clipDepth].
+     * depths count from [clipDepth]. The turns of [source] from [firstTurn] on, those begun
+     * since the view began, come along.
      */
-    fun assign(source: HitboxList, first: Int, clipDepth: Int) {
+    fun assign(source: HitboxList, first: Int, clipDepth: Int, firstTurn: Int = source.turnCount) {
         clear()
+        val turns = source.turnCount - firstTurn
+        if (turns > 0) {
+            if (turns * 3 > turnRanges.size) {
+                turnRanges = IntArray(turns * 3)
+                turnNumbers = FloatArray(turns * 8)
+            }
+            for (t in 0 until turns) {
+                val from = (firstTurn + t) * 3
+                val around = source.turnRanges[from + 2]
+                turnRanges[t * 3] = source.turnRanges[from] - first
+                turnRanges[t * 3 + 1] = source.turnRanges[from + 1] - first
+                turnRanges[t * 3 + 2] = if (around >= firstTurn) around - firstTurn else -1
+            }
+            source.turnNumbers.copyInto(turnNumbers, 0, firstTurn * 8, source.turnCount * 8)
+            turnCount = turns
+        }
         val count = source.size - first
         if (count > parents.size) {
             // Exactly as large as needed: thousands of views keep one of these each.
@@ -171,6 +427,7 @@ internal class HitboxList {
         }
         backHandlers = if (source.backHandlers == 0) 0 else source.countFrom(first) { it.backHandler != null }
         gestureExclusions = if (source.gestureExclusions == 0) 0 else source.countFrom(first) { it.excludesSystemGestures }
+        screenOnHolders = if (source.screenOnHolders == 0) 0 else source.countFrom(first) { it.keepsScreenOn }
         size = count
     }
 
@@ -213,6 +470,28 @@ internal class HitboxList {
         size = first + count
         backHandlers += view.backHandlers
         gestureExclusions += view.gestureExclusions
+        screenOnHolders += view.screenOnHolders
+        if (view.turnCount > 0) appendTurns(view, first)
+    }
+
+    /** Appends the turns of a cached view whose hitboxes now begin at [first]; the outermost are inside [openTurn]. */
+    private fun appendTurns(view: HitboxList, first: Int) {
+        val base = turnCount
+        val total = base + view.turnCount
+        if (total * 3 > turnRanges.size) {
+            val capacity = max(total, turnCount * 2)
+            turnRanges = turnRanges.copyOf(capacity * 3)
+            turnNumbers = turnNumbers.copyOf(capacity * 8)
+        }
+        for (t in 0 until view.turnCount) {
+            val around = view.turnRanges[t * 3 + 2]
+            val to = (base + t) * 3
+            turnRanges[to] = first + view.turnRanges[t * 3]
+            turnRanges[to + 1] = first + view.turnRanges[t * 3 + 1]
+            turnRanges[to + 2] = if (around < 0) openTurn else base + around
+        }
+        view.turnNumbers.copyInto(turnNumbers, base * 8, 0, view.turnCount * 8)
+        turnCount = total
     }
 
     /**
@@ -262,6 +541,9 @@ internal class HitboxList {
         if (view.gestureExclusions > 0) {
             for (i in first until size) if (toElements[i]!!.excludesSystemGestures) gestureExclusions++
         }
+        if (view.screenOnHolders > 0) {
+            for (i in first until size) if (toElements[i]!!.keepsScreenOn) screenOnHolders++
+        }
     }
 
     /** Turns an index into one list into an index into another. */
@@ -282,7 +564,7 @@ internal class HitboxList {
         val areas = ArrayList<Rect>(gestureExclusions)
         for (i in 0 until size) {
             if (!elements[i]!!.excludesSystemGestures) continue
-            val area = visibleBounds(i)
+            val area = windowVisibleBounds(i)
             if (area.width > 0f && area.height > 0f) areas.add(area)
         }
         return areas
@@ -296,7 +578,7 @@ internal class HitboxList {
         var bottom = Float.NEGATIVE_INFINITY
         for (i in 0 until size) {
             if (!elements[i]!!.isInputMethodArea) continue
-            val area = visibleBounds(i)
+            val area = windowVisibleBounds(i)
             if (area.width <= 0f || area.height <= 0f) continue
             left = min(left, area.x); top = min(top, area.y)
             right = max(right, area.x + area.width); bottom = max(bottom, area.y + area.height)

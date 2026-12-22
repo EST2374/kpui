@@ -433,6 +433,20 @@ class CalculatorTest {
         assertFalse(window.window.acceptsTextInput)
     }
 
+    /** The signs with keys of their own are typed, as a number block's are. */
+    @Test
+    fun aKeyboardThatNamesTheSignsTypesThem() {
+        val (window, model) = open()
+        for (key in listOf("1", ",", "5", "*", "4", "-", "1", "/", "2")) window.window.keyDown(key)
+        assertEquals("1.5×4−1÷2", model.expression)
+        window.window.keyDown(Keys.Enter)
+        assertEquals("5.5", model.expression)
+        window.window.keyDown("+")
+        window.window.keyDown("2")
+        window.window.keyDown("=")
+        assertEquals("7.5", model.expression)
+    }
+
     @Test
     fun aGermanPhoneShowsADecimalComma() {
         val model = CalculatorModel()

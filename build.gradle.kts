@@ -212,6 +212,9 @@ tasks.register("verify") {
     // canvas host, and the gallery's page compiled.
     dependsOn(":kpui-core:wasmJsBrowserTest", ":kpui-gpu:wasmJsBrowserTest", ":kpui-web:wasmJsBrowserTest")
     dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
+    // Isle and the example apps as a page: the part of examples/apps that is compiled for the
+    // browser, and its stand-in for Java's decimals against what the JVM gives.
+    dependsOn(":examples:isle-web:wasmJsBrowserTest")
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":examples:gallery")) {
         dependsOn("$module:compileKotlinLinuxX64", "$module:compileKotlinLinuxArm64")
         if (allNativeTargets) {

@@ -116,6 +116,23 @@ class SelectTest {
     }
 
     @Test
+    fun theFieldHasFocusAgainOnceItsMenuCloses() {
+        val view = Language()
+        val window = open(view)
+        window.window.keyDown(Keys.Tab)
+        window.window.keyDown(Keys.Down, Modifiers(alt = true))
+        window.settle()
+        assertTrue(view.open)
+        window.window.keyDown(Keys.Escape)
+        window.settle()
+        assertFalse(view.open)
+        // The menu opened on its chosen option, which took focus itself; the field gets it back.
+        window.window.keyDown(Keys.Down)
+        window.renderFrame()
+        assertEquals("Italian", view.language, "Down goes to the field again")
+    }
+
+    @Test
     fun aScreenReaderHearsTheNameTheChoiceAndWhetherItIsOpen() {
         val view = Language()
         val window = open(view)

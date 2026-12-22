@@ -54,6 +54,8 @@ internal class JourneyPanels(val model: MapsModel) {
         val leg = journey.current ?: return@div
         val arrived = journey.arrived
         id("journey-card"); col(); gap(6.px); p(14.px); drop(16f); bg(palette.surface); shadowLg(); flexNone()
+        // A TalkBack user hears the next step when the journey moves on by itself (FEEDBACK 193).
+        liveRegion()
         div {
             row(); itemsCenter(); gap(10.px)
             when {

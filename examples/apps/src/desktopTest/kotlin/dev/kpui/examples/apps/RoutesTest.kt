@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.maps.Directions
+import dev.kpui.examples.apps.maps.DirectionsPanels
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.HttpAnswer
 import dev.kpui.examples.apps.maps.LegMode
@@ -37,6 +38,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -628,7 +630,7 @@ class RoutesTest {
     }
 
     @Test
-    fun theRoutesSheetClosesWithItsButtonGoesDownAndAwayWhenDraggedAndOnBack() {
+    fun theRoutesSheetClosesWithItsButtonAndOnBackAndADragOnlyLowersIt() {
         val (window, model) = open().let { it.window to it.model }
         val directions = model.directions
         fun routes() {
@@ -686,20 +688,46 @@ class RoutesTest {
         window.click("zoom-in")
         window.settle()
         assertTrue(model.camera.zoom > zoom, "the zoom button is pressed, not the sheet")
-        // From there, a drag further down takes it off the map: the directions close.
+        // From there, a drag further down does not take it off the map: the header stays where
+        // it is, and the route with it.
+        val shown = directions.shown
+        assertNotNull(shown)
         window.drag("routes-sheet-top", 120f)
-        assertFalse(directions.open)
-        assertNull(directions.shown)
-        assertTrue(window.find { it.key == "routes-sheet" }.isEmpty())
+        assertTrue(directions.open, "a drag down never closes the directions")
+        assertTrue(directions.collapsed)
+        assertSame(shown, directions.shown)
+        assertEquals(down, window.boundsOf("routes-sheet-top").y)
+        assertTrue(window.find { it.key == "route" }.isNotEmpty(), "the route is still on the map")
+        // While the finger pulls on it there, it gives a little and no more.
+        val top = window.boundsOf("routes-sheet-top")
+        window.window.mouseDown(top.center.x, top.y + 12f)
+        window.window.mouseMove(top.center.x, top.y + 40f)
+        window.window.mouseMove(top.center.x, top.y + 300f)
+        window.renderFrame()
+        val pulled = window.boundsOf("routes-sheet-top").y
+        assertTrue(pulled > down && pulled <= down + DirectionsPanels.GIVE, "gives a little: $down -> $pulled")
+        window.window.mouseUp(top.center.x, top.y + 300f)
+        window.settle()
+        assertTrue(directions.open)
+        assertEquals(down, window.boundsOf("routes-sheet-top").y)
 
-        // A flick goes one step: down to the header, then away.
-        routes()
+        // A flick down lowers it, and a second one leaves it there.
+        directions.expand()
+        window.settle()
         window.swipe("routes-sheet-top", 0f, 120f)
         window.settle()
         assertTrue(directions.collapsed)
         window.swipe("routes-sheet-top", 0f, 60f)
         window.settle()
+        assertTrue(directions.open, "a flick down never closes the directions")
+        assertTrue(directions.collapsed)
+        assertSame(shown, directions.shown)
+        // The cross on the lowered header is the way out.
+        window.click("routes-close")
+        window.settle()
         assertFalse(directions.open)
+        assertNull(directions.shown)
+        assertTrue(window.find { it.key == "routes-sheet" }.isEmpty())
 
         // A route's details have the cross too, beside "Start".
         routes()
