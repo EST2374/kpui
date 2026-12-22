@@ -266,8 +266,10 @@ walking. <code>pose.nodeTransform("Hand.R", into)</code> says where a bone is, f
 holds.</p>
 <p>What comes across: meshes in their materials' base colours and vertex colours, the
 armature with up to four bones per vertex, shape keys, and animations of position, rotation,
-scale and shape keys. Textures do not: kpui's triangles carry colours, so paint a model with
-materials or vertex colours. Turn on <em>Backface Culling</em> in the materials of closed
+scale and shape keys. An image texture on the base colour comes across as a colour per
+vertex, taken from the picture where the vertex's UVs point: the usual way of colouring
+low-poly models, one small sheet of colour fields with each face's UVs inside its field, looks
+as it does in Blender, and a painted texture is as fine as the mesh. Turn on <em>Backface Culling</em> in the materials of closed
 shapes and keep a figure to a few thousand triangles, since the 3D work is done on the CPU for
 every renderer. A file that cannot be read throws a <code>ModelFormatException</code> that says
 why. The gallery's walking figure is made by a script,
