@@ -1431,11 +1431,29 @@ to press, and the `VirtualClock` let a test wait out the long press.
     a peek height, as Material's bottom sheet and Google Maps have.
 210. **A program of several windows knows little about them (toolbox).** The toolbox opens
     every app as a window of one program. `ApplicationScope.window` returns a `DesktopWindow`
-    that can only `close()`: bringing a window back to the front and hearing that the user
-    closed it go through its AWT `frame` (`toFront`, a `WindowListener`), as the clock's
-    `pause()` does. And a second `application { }` in the same process counts its own windows:
-    closing them ends the program under the first one's. *Would help:* `DesktopWindow.toFront()`
-    and `onClosed { }`, and one window count for the process.
+    that can only `close()`; the rest goes through its AWT `frame`, and three things were
+    missing there:
+    - *Bringing a window back to the front.* The host has no call for it, and AWT's do not
+      work on a Wayland desktop, where its windows are X windows (XWayland): `toFront` only
+      restacks them among each other, and `requestFocus` moves X's input focus to a window
+      the compositor does not hold active. On Hyprland the second click on a tile raised
+      nothing, and the toolbox, still looking active, got no keys until it was clicked. The
+      X way of asking (`_NET_ACTIVE_WINDOW`) only marks the window urgent there unless
+      `misc:focus_on_activate` is set. The example now asks Hyprland over its socket to focus
+      the window, found by the program's pid and the window's title (`raise` in the desktop's
+      `Toolbox.kt`), and keeps `toFront` for other desktops.
+    - *Hearing that a window was closed*, to stop what its app started: a `WindowListener`
+      (`whenClosed` in `Main.kt`), which every app's branch now uses to `pause()` and
+      `release()` its model. Before, a closed weather went on animating and a closed clock
+      went on ticking in the toolbox's program.
+    - *One count of windows.* A second `application { }` in the same process counts its own
+      windows: closing them ends the program under the first one's.
+
+    The closing itself threw: Skiko's layer is disposed inside `Frame.dispose`, a moment
+    before the window hears of it, and a frame asked for in between ended in `SkiaLayer is
+    disposed` (fixed in `DesktopWindow`). *Would help:* `DesktopWindow.toFront()` that knows
+    the compositors, `DesktopWindow.onClosed { }`, a root model released with its window, and
+    one window count for the process.
 211. **A grid cannot ask for "as many columns as fit" (toolbox).** The tiles should be at least
     220 px wide and fill the row. `gridCols(count)` wants the number, so the view computes it
     from `windowSize()` and its own margins and gaps; a flex row with `wrap()` stretches the
@@ -1447,3 +1465,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     icon uses Android's even-odd fill for its holes; here its hills had to run the other way
     round to stay a hole. *Would help:* `icon` taking several paths with a colour and a stroke
     each, and an even-odd fill for a path.
+213. **A Swing dialog is half as large as the kpui window beside it (toolbox).** Where the
+    compositor leaves XWayland's windows unscaled (Hyprland's `xwayland:force_zero_scaling`),
+    a kpui window multiplies by the screen's scale itself (`desktopScale`); Swing knows nothing
+    of that, so the editor's folder chooser was 251x163 px on a screen scaled by 2, its text
+    half the size. The toolbox makes Swing's fonts, icons and bars larger while its chooser is
+    open (`sizedForScreen` in the desktop's `Toolbox.kt`), from `desktopScale` over AWT's own
+    scale; the factor itself, `awtUnitsPerPixel`, is internal. The host's own `pickFiles` and
+    the notes' export folder still open the small dialog. *Would help:* the host sizing its
+    file dialog itself, a `PickFolderRequest` beside `PickFilesRequest` so that apps need no
+    Swing, and in the end a file dialog drawn by kpui.

@@ -145,7 +145,7 @@ tasks.register("installToolbox") {
             Exec=env ${quoted("JAVA_HOME=" + javaHome.get())} ${quoted(home.get() + "/bin/desktop")} --app=toolbox
             Icon=${home.get()}/kpui-toolbox.png
             Terminal=false
-            Categories=Utility;Development;
+            Categories=Utility;
             StartupWMClass=dev-kpui-examples-desktop-MainKt
             """.trimIndent() + "\n",
         )

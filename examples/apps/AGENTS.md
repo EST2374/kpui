@@ -21,7 +21,10 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
 - **A new app** gets a branch in `openApp` of `examples/desktop` (`Main.kt`), which returns its
   window, and a line in `ToolboxApps` (`toolbox/Toolbox.kt`) with its icon in `ToolboxIcons`,
   the drawing of its Android icon once more. In the toolbox it is one window among others of
-  the same program: it must not end the program or count on being alone in it.
+  the same program: it must not end the program or count on being alone in it, and it ends
+  what it started when its window closes (`whenClosed` in `openApp`: `pause()` where the model
+  has one, then `release()`). The toolbox itself runs once per session: a second start hands
+  over to the first, which shows its page again.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

@@ -67,8 +67,10 @@ fun main(args: Array<String>) {
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
     }
     val app = args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')
+    // One toolbox for the session: started again, it tells the one that runs and ends here.
+    val instance = if (app == "toolbox") ToolboxInstance.claim() ?: exitProcess(0) else null
     application {
-        if (app == "toolbox") openToolbox(args) else openApp(app, args)
+        if (app == "toolbox") openToolbox(args, instance) else openApp(app, args)
     }
 }
 

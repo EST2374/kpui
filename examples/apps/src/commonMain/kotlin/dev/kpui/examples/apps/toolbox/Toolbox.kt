@@ -58,7 +58,9 @@ fun interface ToolboxHost {
 
 /**
  * The toolbox: every example app and tool on one page, found by typing and started with a
- * click. It keeps no settings; what is [running] is what its [host] reported.
+ * click. It keeps no settings; what is [running] is what its [host] reported. The model
+ * outlives its page: a host that closes the page's window while apps run and opens it again
+ * later shows the same model ([reset]), and the apps' dots are there.
  */
 class ToolboxModel(
     private val host: ToolboxHost,
@@ -109,6 +111,16 @@ class ToolboxModel(
     /** Starts the first app the search leaves: what Enter does in the search field. */
     fun openFirst() {
         shown.firstOrNull()?.let(::open)
+    }
+
+    /**
+     * The page is shown anew, in a window opened after the last one was closed: the search is
+     * empty and a failure that nobody read is forgotten. What is [running] stays, since the
+     * apps went on without the page.
+     */
+    fun reset() {
+        query = ""
+        failure = null
     }
 
     /** The host opened a window of the app [id]. */

@@ -81,6 +81,31 @@ class ToolboxTest {
     }
 
     @Test
+    fun aPageOpenedAgainShowsWhatIsStillOpen() {
+        val model = model()
+        val first = window(model)
+        first.clickText("Calculator")
+        first.clickText("Notes")
+        first.window.textInput("zzz")
+        first.renderPng()
+        // The page's window is closed; the apps run on, and one of them is closed meanwhile.
+        first.dispose()
+        model.closed("notes")
+        model.reset()
+        val second = window(model)
+        assertEquals("", model.query)
+        assertTrue(second.shows("${ToolboxApps.all.size} apps and tools, 1 open"))
+        // The dot takes no input, so it is found by what a screen reader hears of its tile.
+        val labels = second.window.semantics().nodes.mapNotNull { it.label }
+        assertTrue(labels.any { it.startsWith("Calculator, open.") }, "the open app is marked: $labels")
+        assertTrue(labels.any { it.startsWith("Notes.") }, "the closed one is not: $labels")
+        // A click on it asks the host again, which brings its window to the front.
+        second.clickText("Calculator")
+        assertEquals(listOf("calculator", "notes", "calculator"), started)
+        assertTrue(second.shows("${ToolboxApps.all.size} apps and tools, 1 open"))
+    }
+
+    @Test
     fun typingFindsAppsByNameAboutAndKeywords() {
         val model = model()
         model.query = "ca"
