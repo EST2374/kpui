@@ -866,6 +866,8 @@ final class dev.kpui/AnimatedImage { // dev.kpui/AnimatedImage|null[0]
             final fun <get-MAX_BYTES>(): kotlin/Int // dev.kpui/AnimatedImage.Companion.MAX_BYTES.<get-MAX_BYTES>|<get-MAX_BYTES>(){}[0]
 
         final fun gif(kotlin/ByteArray): dev.kpui/AnimatedImage // dev.kpui/AnimatedImage.Companion.gif|gif(kotlin.ByteArray){}[0]
+        final fun read(kotlin/ByteArray): dev.kpui/AnimatedImage // dev.kpui/AnimatedImage.Companion.read|read(kotlin.ByteArray){}[0]
+        final fun webp(kotlin/ByteArray): dev.kpui/AnimatedImage // dev.kpui/AnimatedImage.Companion.webp|webp(kotlin.ByteArray){}[0]
     }
 }
 

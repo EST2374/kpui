@@ -5,8 +5,7 @@ import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
 
 internal actual fun imageOfPixels(width: Int, height: Int, argb: IntArray): Image {
-    // Skia's own order on every desktop: blue first. Clear pixels are all zero and the others
-    // opaque, so the colours are premultiplied as they are.
+    // Skia's own order on every desktop: blue first. The frames are composed premultiplied.
     val bytes = ByteArray(argb.size * 4)
     for (i in argb.indices) {
         val c = argb[i]

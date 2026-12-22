@@ -69,6 +69,8 @@ public final class dev/kpui/AnimatedImage {
 
 public final class dev/kpui/AnimatedImage$Companion {
 	public final fun gif ([B)Ldev/kpui/AnimatedImage;
+	public final fun read ([B)Ldev/kpui/AnimatedImage;
+	public final fun webp ([B)Ldev/kpui/AnimatedImage;
 }
 
 public final class dev/kpui/AnimatedImageKt {

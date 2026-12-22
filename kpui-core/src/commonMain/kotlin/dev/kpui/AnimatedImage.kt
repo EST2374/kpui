@@ -3,9 +3,10 @@ package dev.kpui
 import kotlin.math.max
 
 /**
- * A picture that moves: the frames of an animated GIF, each with the time it is shown (roadmap
- * K17). [gif] reads one, `img(animation)` plays it, and [frame] with [frameAt] gives a canvas
- * the frame of a moment to draw itself.
+ * A picture that moves: the frames of an animated GIF or WebP, each with the time it is shown
+ * (roadmap K17). [gif] and [webp] read one, [read] either by its first bytes,
+ * `img(animation)` plays it, and [frame] with [frameAt] gives a canvas the frame of a moment to
+ * draw itself.
  *
  * It is meant for small loops, a sticker or a spinner an artist made: every frame is kept as an
  * [Image] of its own once it was shown, which costs `width * height * 4` bytes each. A file
@@ -19,7 +20,7 @@ class AnimatedImage internal constructor(
     val height: Int,
     /** How often it plays before it stops on its last frame; 0 is for ever. */
     val loops: Int,
-    private var source: GifFrames?,
+    private var source: AnimationFrames?,
     // The source frame that each frame shows, and the end of each frame in the loop's time.
     private val shown: IntArray,
     private val ends: IntArray,
@@ -64,7 +65,8 @@ class AnimatedImage internal constructor(
 
     /**
      * Frame [index] as a picture. A frame is worked out when it is first asked for, with those
-     * before it, since a GIF's frame is drawn over the one before; after that it is kept.
+     * before it, since a GIF's or a WebP's frame is drawn over the one before; after that it is
+     * kept.
      */
     fun frame(index: Int): Image {
         images[index]?.let { return it }
@@ -100,8 +102,39 @@ class AnimatedImage internal constructor(
          */
         fun gif(bytes: ByteArray): AnimatedImage = gif(bytes, MAX_BYTES)
 
-        internal fun gif(bytes: ByteArray, maxBytes: Int): AnimatedImage {
-            val frames = GifFrames(bytes)
+        internal fun gif(bytes: ByteArray, maxBytes: Int): AnimatedImage = of(GifFrames(bytes), maxBytes)
+
+        /**
+         * Reads an animated WebP, as Android, browsers and tools such as `img2webp` or
+         * ImageMagick write them (a still one gives a single frame). The file's frames, their
+         * places, times and how they are laid over each other are read here; each frame's
+         * pixels are decoded, as it is first shown, by the platform's image decoder: Skia on the
+         * desktop's JVM, Android's own; the first frame is decoded here, the others as they
+         * are shown. The native desktop and the browser decode only PNG so far and refuse a
+         * WebP. Bytes that are not a WebP, or one that is cut off, damaged in its first frame
+         * or larger than 4096 pixels a side, throw an [IllegalArgumentException] that says why.
+         */
+        fun webp(bytes: ByteArray): AnimatedImage = webp(bytes, ::decodeStillPixels)
+
+        internal fun webp(bytes: ByteArray, decode: (ByteArray) -> StillPixels): AnimatedImage {
+            val frames = WebpFrames(bytes, decode)
+            // The first frame now: a file the platform cannot decode is refused here, not while
+            // it is being painted.
+            frames.composeUpTo(0)
+            return of(frames, MAX_BYTES)
+        }
+
+        /**
+         * Reads a GIF or a WebP, whichever [bytes] are by their first bytes (see [gif] and
+         * [webp]); anything else throws an [IllegalArgumentException].
+         */
+        fun read(bytes: ByteArray): AnimatedImage = when {
+            bytes.size >= 3 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() -> gif(bytes)
+            WebpFrames.isWebp(bytes) -> webp(bytes)
+            else -> throw IllegalArgumentException("This is neither a GIF nor a WebP")
+        }
+
+        internal fun of(frames: AnimationFrames, maxBytes: Int): AnimatedImage {
             val count = frames.count
             // Too many pixels for all frames: every second one, or third, ..., for the time of all.
             val each = frames.width.toLong() * frames.height * 4
@@ -120,15 +153,39 @@ class AnimatedImage internal constructor(
     }
 }
 
-/** An [Image] of [width] × [height] pixels from [argb], row after row; its alpha is 0 or 255. */
+/** An [Image] of [width] × [height] pixels from [argb], row after row, premultiplied. */
 internal expect fun imageOfPixels(width: Int, height: Int, argb: IntArray): Image
+
+/**
+ * The frames of an animation file as [AnimatedImage] plays them: how many, how long each is
+ * shown, and the picture so far, which [composeUpTo] moves on frame by frame.
+ */
+internal interface AnimationFrames {
+    val width: Int
+    val height: Int
+
+    /** How often it plays; 0 is for ever. */
+    val loops: Int
+
+    /** How many frames it has. */
+    val count: Int
+
+    /** How long each frame is shown, in milliseconds. */
+    val delays: IntArray
+
+    /** The picture after the frame last composed, as premultiplied ARGB; clear where nothing was drawn. */
+    val canvas: IntArray
+
+    /** Moves [canvas] on to the picture after frame [index], starting over if it is behind it. */
+    fun composeUpTo(index: Int)
+}
 
 /** [argb] as the bytes the GPU renderers keep an image in: RGBA, row after row. */
 internal fun rgbaBytes(argb: IntArray): ByteArray {
     val bytes = ByteArray(argb.size * 4)
     for (i in argb.indices) {
         val c = argb[i]
-        // Clear pixels are all zero and the others opaque, so this is premultiplied as it is.
+        // The canvas is premultiplied already, as the GPU renderers keep images.
         bytes[i * 4] = (c shr 16).toByte()
         bytes[i * 4 + 1] = (c shr 8).toByte()
         bytes[i * 4 + 2] = c.toByte()
@@ -142,16 +199,15 @@ internal fun rgbaBytes(argb: IntArray): ByteArray {
  * [composeUpTo] moves on frame by frame as the format has it (each frame is a rectangle drawn
  * over the last, after that one was left, cleared or taken back).
  */
-internal class GifFrames(private val bytes: ByteArray) {
-    val width: Int
-    val height: Int
-    var loops = 1
+internal class GifFrames(private val bytes: ByteArray) : AnimationFrames {
+    override val width: Int
+    override val height: Int
+    override var loops = 1
         private set
-    var count = 0
+    override var count = 0
         private set
 
-    /** How long each frame is shown, in milliseconds. */
-    var delays = IntArray(8)
+    override var delays = IntArray(8)
         private set
 
     // Per frame: where its image descriptor starts, how it is disposed of, and its clear colour
@@ -162,8 +218,8 @@ internal class GifFrames(private val bytes: ByteArray) {
     private val globalTable: Int
     private val globalColors: Int
 
-    /** The picture after the frame [composed], as ARGB; clear where nothing was drawn. */
-    val canvas: IntArray
+    // A GIF's colours are opaque or clear, so its ARGB is premultiplied as it is.
+    override val canvas: IntArray
     private var composed = -1
     private var kept: IntArray? = null
 
@@ -284,8 +340,7 @@ internal class GifFrames(private val bytes: ByteArray) {
         }
     }
 
-    /** Moves [canvas] on to the picture after frame [index], starting over if it is behind it. */
-    fun composeUpTo(index: Int) {
+    override fun composeUpTo(index: Int) {
         if (index < composed) {
             canvas.fill(0)
             composed = -1
