@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- The island's lighthouse with its light on, over the sea. -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M47,44 h14 l4,30 h-22 z M48,34 h12 v7 h-12 z M46,32 l8,-7 l8,7 z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.5" android:strokeLineCap="round"
+        android:pathData="M41,36 L30,32 M41,40 L30,44 M67,36 L78,32 M67,40 L78,44 M28,79 c6,-5 11,-5 17,0 c6,5 12,5 18,0 c6,-5 11,-5 17,0" />
+</vector>

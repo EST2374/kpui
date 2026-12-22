@@ -15,12 +15,16 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -30,8 +34,11 @@ import android.provider.MediaStore
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.format.DateFormat
+import android.view.WindowInsets
 import dev.kpui.Image
+import dev.kpui.Kpui
 import dev.kpui.Rect
+import dev.kpui.Subscription
 import dev.kpui.android.setKpuiContent
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.apps.contacts.Contact
@@ -44,8 +51,11 @@ import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.WallpaperTone
+import dev.kpui.examples.apps.statusbar.Backdrop
+import dev.kpui.examples.apps.statusbar.StatusBarSwitch
 import java.util.Date
 import java.util.Locale
+import kotlin.concurrent.thread
 
 /**
  * The launcher example as a home screen: Android offers it when the home button is pressed, and
@@ -78,6 +88,12 @@ class LauncherActivity : Activity() {
         }
     }
 
+    // What kpui's own status bar needs to know: whether this is in front, and what it is over.
+    private var inFront = false
+    private var barHidden = false
+    private val signs = ArrayList<Subscription>()
+    private var lightTop: Boolean? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val catalog = AndroidAppCatalog(this)
@@ -89,19 +105,109 @@ class LauncherActivity : Activity() {
         )
         view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
         widgets.view = view
+        // With kpui's status bar the system's is hidden (placeStatusBar), but its room is not
+        // free: the insets go on saying so, or the home screen would move up into it.
+        if (Build.VERSION.SDK_INT >= 30) view.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = WindowInsets.Type.statusBars()
+            v.onApplyWindowInsets(
+                if (StatusBarOverlay.current == null) insets
+                else WindowInsets.Builder(insets).setInsets(bars, insets.getInsetsIgnoringVisibility(bars)).build(),
+            )
+        }
+        StatusBarOverlay.onCurrent = ::placeStatusBar
+        signs += model.observe(::placeStatusBar)
+        signs += model.observeDrawer(::placeStatusBar)
         // With three-button navigation Android puts a scrim behind the buttons for contrast; a
         // home screen shows the wallpaper there instead. Only after the content is set: building
         // the window's decor reads the theme's value and would overwrite this one.
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         model.startClock()
-        if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { model.wallpaperTone = it }
+        if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { tone ->
+            model.wallpaperTone = tone
+            readWallpaperTop()
+        }
         BadgeListener.onChange = { showBadges(it) }
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
         getSystemService(LauncherApps::class.java).registerCallback(packages, Handler(Looper.getMainLooper()))
     }
 
+    /**
+     * Over the home screen kpui's status bar lets the wallpaper through, which takes the
+     * system's away below it. Without kpui's bar the system's is there as ever.
+     */
+    private fun placeStatusBar() {
+        val bar = StatusBarOverlay.current
+        val hidden = bar != null && !bar.covering
+        if (barHidden != hidden) {
+            barHidden = hidden
+            hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
+        }
+        val light = if (model.drawerOpen) false else lightTop ?: model.darkSigns
+        // Before Android 11 hideSystemBar leaves the system's where it is.
+        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(light) else null)
+    }
+
+    /**
+     * Looks how bright the wallpaper is behind the bar itself. Android tells an app only about
+     * the picture as a whole, which can be dark below a white sky, and shows the picture to
+     * those that may manage all files, as kpui's file manager asks to; without that the
+     * whole picture's tone has to do.
+     */
+    private fun readWallpaperTop() {
+        if (Build.VERSION.SDK_INT < 30 || !Environment.isExternalStorageManager()) return
+        val size = resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+        thread(name = "wallpaper-top") {
+            val light = try {
+                val manager = WallpaperManager.getInstance(applicationContext)
+                // A live one has a picture too, but not the one that is seen.
+                if (manager.wallpaperInfo != null) null
+                else (manager.drawable as? BitmapDrawable)?.bitmap?.let { isTopLight(it, size.first, size.second) }
+            } catch (e: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                lightTop = light
+                placeStatusBar()
+            }
+        }
+    }
+
+    /** Whether the strip of [picture] behind the status bar is light, filled to a screen of [width] by [height]. */
+    private fun isTopLight(picture: Bitmap, width: Int, height: Int): Boolean {
+        val scale = maxOf(width / picture.width.toFloat(), height / picture.height.toFloat())
+        val shown = (width / scale).toInt().coerceIn(1, picture.width)
+        val left = (picture.width - shown) / 2
+        val top = ((picture.height - height / scale) / 2).toInt().coerceAtLeast(0)
+        val strip = (height * BAR_SHARE / scale).toInt().coerceIn(1, picture.height - top)
+        // The hardware bitmap has no pixels to read; one small copy averages them.
+        val readable = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
+        val part = Bitmap.createBitmap(readable, left, top, shown, strip)
+        val small = Bitmap.createScaledBitmap(part, 16, 2, true)
+        // Each end by itself: dark signs on a dark half cannot be read, while white ones have a
+        // shade behind them.
+        return listOf(0 until 8, 8 until 16).all { half ->
+            half.sumOf { x -> (0 until 2).sumOf { y -> Color.luminance(small.getPixel(x, y)).toDouble() } } / 16 > LIGHT_LUMINANCE
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Turned, another strip of the wallpaper is behind the bar.
+        readWallpaperTop()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        inFront = false
+        placeStatusBar()
+    }
+
     override fun onDestroy() {
+        // A second launcher activity may have taken over already.
+        if (StatusBarOverlay.onCurrent == ::placeStatusBar) StatusBarOverlay.onCurrent = null
+        signs.forEach { it.cancel() }
         wallpaper?.stop()
         BadgeListener.onChange = null
         getSystemService(LauncherApps::class.java).unregisterCallback(packages)
@@ -110,6 +216,8 @@ class LauncherActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        inFront = true
+        placeStatusBar()
         if (packagesChanged) {
             packagesChanged = false
             pinsChanged = false
@@ -165,6 +273,12 @@ class LauncherActivity : Activity() {
     }
 
     companion object {
+        /** The status bar's part of the screen's height, about. */
+        private const val BAR_SHARE = 0.045f
+
+        /** From here on black is easier to read on a colour than white, by WCAG's contrast (0.18), and a bit. */
+        private const val LIGHT_LUMINANCE = 0.3
+
         /**
          * Whether a shortcut was pinned or unpinned since the launcher last looked: set by
          * [PinShortcutActivity] and by Android's callback, read when the launcher comes back.
@@ -280,7 +394,13 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         start(intent)
     }
 
+    override fun statusBar(): Boolean = StatusBarSwitch.isOn(Kpui.settings(StatusBarSwitch.STORE))
+
+    override fun setStatusBar(on: Boolean) = StatusBarSwitch.set(Kpui.settings(StatusBarSwitch.STORE), on)
+
     override fun showNotifications() {
+        // With kpui's own status bar on, its panel comes instead of the system's.
+        if (LockService.openPanel()) return
         // StatusBarManager.expandNotificationsPanel is hidden API, but on the list that apps may
         // call (launchers do, for this very gesture); it needs EXPAND_STATUS_BAR, which is granted
         // at install. A system that refuses it leaves the swipe without effect.

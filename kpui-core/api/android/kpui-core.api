@@ -3434,6 +3434,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun getClipboardText ()Ljava/lang/String;
 	public fun getTextSystem ()Ldev/kpui/TextSystem;
 	public final fun isInputMethod ()Z
+	public final fun isOverlay ()Z
 	public final fun keepState (Ljava/lang/String;Ldev/kpui/StateSaver;)V
 	public fun onApplyWindowInsets (Landroid/view/WindowInsets;)Landroid/view/WindowInsets;
 	public fun onCheckIsTextEditor ()Z
@@ -3455,6 +3456,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
 	public final fun setInputMethod (Z)V
+	public final fun setOverlay (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public fun setTextInputActive (Z)V
 	public fun takePlatformPress (Ljava/lang/Object;)V

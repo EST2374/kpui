@@ -60,6 +60,7 @@ include(":examples:desktop")
 include(":examples:native")
 include(":examples:web")
 include(":examples:android")
+include(":examples:isle-android")
 include(":examples:keyboard")
 include(":examples:keyboard-android")
 // Types into a plain text field through the installed keyboard, to check it (W10).
