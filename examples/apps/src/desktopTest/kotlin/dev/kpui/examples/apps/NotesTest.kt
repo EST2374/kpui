@@ -411,6 +411,17 @@ class NotesTest {
     }
 
     @Test
+    fun checklistItemsKeepTheirBulletWhenTheNoteIsWrittenBack() {
+        // Written back, every item became "- [ ]": a tick in the reading view, or an edit
+        // anywhere in the note, changed the bullets of all its `*` and `+` items.
+        val body = "* [ ] eggs\n+ [x] milk\n- [ ] bread"
+        var id = 0
+        val blocks = NoteText.blocks(body) { id++ }
+        assertEquals(body, NoteText.write(blocks))
+        assertEquals("* [x] eggs\n+ [x] milk\n- [ ] bread", NoteText.write(listOf(blocks[0].copy(checked = true)) + blocks.drop(1)))
+    }
+
+    @Test
     fun aChecklistItemInAQuoteOrACalloutTicksItsOwnLine() {
         // Shown with a tick that could be tapped, but the tap changed nothing: the quote's mark
         // kept the line from being read as an item, and a callout counted its lines from its
