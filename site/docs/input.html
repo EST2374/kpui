@@ -234,6 +234,21 @@ line on screen, Page Up and Page Down move by what shows. It is <code>minLines</
 grows with its text and scrolls once it reaches a height or maximum height you give it; lines
 wrap at its width unless you call <code>wrap(false)</code>. Composing text on Android is an
 open item of the roadmap.</p>
+<p>A field that opens with something to overwrite, a name to change or a line number,
+calls <code>selectAllOnFocus()</code>: whenever it takes focus by a key or from code (Tab, a
+dialog that opens, <code>autoFocus()</code>, a <code>FocusHandle</code>) its text is selected
+and typing replaces it. A click or a tap that brings the focus puts the caret where it
+landed.</p>
+<pre class="code"><code class="language-kotlin">class RenameField : View() {
+    private var name by state(&quot;Untitled&quot;)
+    private var saved by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(name, style = { autoFocus(); selectAllOnFocus(); onSubmit { saved = name } }) { name = it }
+        caption(if (saved.isEmpty()) &quot;Enter renames&quot; else &quot;Renamed to $saved&quot;)
+    }
+}</code></pre>
 <p>The caret moves by characters as a reader counts them: an emoji of several code points, a
 letter with its accents, a flag are one step, one click target and one press of Delete;
 Backspace takes a whole emoji but only the last accent of a letter. Code that keeps a caret of

@@ -58,6 +58,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Android: long press, double tap, two-finger pinch and touch text selection work in the
   browser too, and a fling decays as on the phone. Before, the page knew only taps and
   one-finger scrolling.
+- `kpui-core`: `TextInput.selectAllOnFocus()` (roadmap K18): the field's text is selected
+  whenever it takes focus by a key or from code, so that typing replaces it, as a rename field
+  or "go to line" wants; a press that brings the focus puts the caret where it pressed.
 - `kpui-core`: `FocusHandle`, focus from code (roadmap K18). A view keeps one and gives it to
   an element with `Div.trackFocus(handle)`; `focus()` moves focus there, at once or, for an
   element that only shows with the next frame, when it is painted; `blur()`, `isFocused` and

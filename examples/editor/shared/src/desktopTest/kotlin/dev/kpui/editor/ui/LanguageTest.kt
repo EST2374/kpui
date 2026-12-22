@@ -610,7 +610,8 @@ class LanguageTest {
         val code = ide.activeEditor!!.code
         assertTrue(code.renameOpen)
         assertTrue(window.shows("Rename twice to"))
-        code.typeNewName("double")
+        // The field holds the old name, selected: typing replaces it.
+        for (c in "double") window.window.textInput(c.toString())
         settle(window)
         // Enter goes to the field, which has the focus, and not to the code.
         window.window.keyDown(Keys.Enter)

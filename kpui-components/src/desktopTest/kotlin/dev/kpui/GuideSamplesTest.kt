@@ -258,6 +258,17 @@ class Finder : View() {
     }
 }
 
+class RenameField : View() {
+    private var name by state("Untitled")
+    private var saved by state("")
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(name, style = { autoFocus(); selectAllOnFocus(); onSubmit { saved = name } }) { name = it }
+        caption(if (saved.isEmpty()) "Enter renames" else "Renamed to $saved")
+    }
+}
+
 val editorKeys = Keymap {
     bind("ctrl-s", Save, context = "Editor")
     bind("ctrl-k ctrl-m", OpenMenu)
@@ -817,6 +828,17 @@ class GuideSamplesTest {
         window.window.textInput("x")
         window.renderFrame()
         assertTrue(window.shows("x"), "typing goes on in the field")
+        window.dispose()
+    }
+
+    @Test
+    fun theRenameFieldOpensSelectedAndTypingReplacesTheName() {
+        val window = HeadlessWindow(400, 200) { RenameField() }
+        window.renderFrame()
+        window.window.textInput("Notes")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        assertTrue(window.shows("Renamed to Notes"))
         window.dispose()
     }
 

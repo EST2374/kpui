@@ -1656,7 +1656,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             bg(palette.surface); border(1.px); borderColor(palette.border); rounded(8.px); shadowMd()
             role(Role.Dialog); label("Go to line")
             text("Go to Line:Column") { textSize(12.px); medium(); textColor(palette.textMuted) }
-            textField(query, "Line:Column", style = { id("lineQuery"); fontFamily("monospace"); onSubmit { go() } }) { lineQuery = it }
+            textField(query, "Line:Column", style = { id("lineQuery"); fontFamily("monospace"); selectAllOnFocus(); onSubmit { go() } }) { lineQuery = it }
             val hint = if (target == null && query.isNotBlank()) "A line number, or line:column" else "$lines lines"
             text(hint) { textSize(11.px); textColor(palette.textMuted) }
         }.motion(theme.motion.dialog)

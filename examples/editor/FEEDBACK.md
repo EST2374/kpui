@@ -142,6 +142,9 @@ and what would have helped. When a framework change resolves a point, mark it *D
     IntelliJ selects it, so typing replaces it. `TextInput` has no select-all that code can
     call, so the caret starts at the end. *Would help:* `selectAll()` on a text input, or a
     `selectOnFocus()` style.
+    *Done in kpui:* `TextInput.selectAllOnFocus()`: the text is selected whenever the field
+    takes focus by a key or from code, and a press that brings the focus puts the caret where
+    it pressed. The rename field and Go to Line (point 56) use it.
 28. **A split pane fixes the first pane, never the second.** The tool window under the editors
     should keep its height when the window grows, as IntelliJ's does, but `splitPane` sizes
     the first pane and gives the rest to the second. The tool window has a divider of its own,
@@ -312,7 +315,8 @@ and what would have helped. When a framework change resolves a point, mark it *D
     KDoc of `onSubmit` could say that its block sees the values of its frame.
 56. **A field still cannot start selected (point 27).** Go to Line opens with the caret's
     `line:column` in its field, which IntelliJ selects so that typing replaces it; here typing
-    adds to it, and the test selects with Ctrl+A first.
+    adds to it, and the test selects with Ctrl+A first. *Done in kpui:* `selectAllOnFocus()`
+    (point 27); the test types the place right away.
 57. **`onKeyDown` on a text field takes its keys away.** Find in Files' field had an
     `onKeyDown` for Down, to go into the list; `TextInput` handles its keys with an
     `onKeyDown` of its own, which the second call replaced, so Backspace and the arrows did

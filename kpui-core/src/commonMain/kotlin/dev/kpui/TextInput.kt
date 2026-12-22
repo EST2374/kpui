@@ -20,6 +20,13 @@ private class EditState {
     /** The caret moved by an edit or a selection and should be scrolled into view when painted. */
     var reveal = false
 
+    /**
+     * Focus selected all of the text ([TextInput.selectAllOnFocus]) and nothing moved the caret
+     * since: the next layout selects all of the text it is given, which may be other text than
+     * the field had when it took focus (a handler that fills the field and focuses it).
+     */
+    var selectAll = false
+
     /** Text after edits that happened since the last frame, before the owner re-rendered. */
     var pending: String? = null
 
@@ -148,6 +155,7 @@ class TextInput internal constructor(
         get() = edit.pending ?: edit.liveValue?.takeIf { boundValue == edit.liveShown } ?: boundValue
 
     private var includesComposition = false
+    private var selectsAllOnFocus = false
 
     private val composing: Boolean get() = edit.composition.isNotEmpty()
 
@@ -309,6 +317,13 @@ class TextInput internal constructor(
             if (!focused && edit.touch) endTouch()
             // Text that only shows keeps no selection once something else has the focus.
             if (!focused && isReadOnly && hasSelection) edit.anchor = edit.cursor
+            if (!focused) edit.selectAll = false
+            // Not for a press, which is still down when it brings the focus: the mouse puts the
+            // caret where it pressed, a finger where it tapped or on the word it held.
+            if (focused && selectsAllOnFocus && window?.isActive(elementId) != true) {
+                select(0, value.length)
+                edit.selectAll = true
+            }
             restartBlink()
         }
     }
@@ -466,6 +481,15 @@ class TextInput internal constructor(
      */
     fun includeComposition(): TextInput = apply { includesComposition = true }
 
+    /**
+     * Selects all of the text whenever the field takes focus by a key or from code (Tab, a
+     * popover that opens with focus in it, [Div.autoFocus], a [FocusHandle]), so that typing
+     * replaces it: a field that opens with a name to change or a number to overwrite, as a
+     * rename field or "go to line" does. A press that brings the focus puts the caret where it
+     * pressed, as in any field.
+     */
+    fun selectAllOnFocus(): TextInput = apply { selectsAllOnFocus = true }
+
     /** Called when Enter is pressed; in a text area, where Enter breaks the line, Ctrl+Enter (Cmd+Enter on a Mac). */
     fun onSubmit(handler: () -> Unit): TextInput = apply { submitHandler = handler }
 
@@ -518,6 +542,7 @@ class TextInput internal constructor(
         if (submitHandler != null) into.add("onSubmit")
         if (enterHandler != null) into.add("onEnter")
         if (includesComposition) into.add("includeComposition")
+        if (selectsAllOnFocus) into.add("selectAllOnFocus")
         super.describe(into)
     }
 
@@ -541,6 +566,13 @@ class TextInput internal constructor(
             edit.initialised = true
             edit.cursor = value.length
             edit.anchor = value.length
+        }
+        if (edit.selectAll) {
+            // What focus selected is all of the text shown now, once; the owner may have put
+            // other text into the field in the handler that focused it.
+            edit.selectAll = false
+            edit.anchor = 0
+            edit.cursor = value.length
         }
         edit.cursor = edit.cursor.coerceIn(0, value.length)
         edit.anchor = edit.anchor.coerceIn(0, value.length)
@@ -944,6 +976,7 @@ class TextInput internal constructor(
 
     private fun select(anchor: Int, cursor: Int, upstream: Boolean = false, touched: Boolean = false) {
         if (touched) edit.touch = true
+        edit.selectAll = false
         edit.anchor = anchor.coerceIn(0, value.length)
         edit.cursor = cursor.coerceIn(0, value.length)
         edit.upstream = upstream
@@ -959,6 +992,7 @@ class TextInput internal constructor(
      */
     private fun replace(start: Int, end: Int, replacement: String, upstream: Boolean) {
         val updated = value.substring(0, start) + replacement + value.substring(end)
+        edit.selectAll = false
         edit.cursor = start + replacement.length
         edit.anchor = edit.cursor
         edit.upstream = upstream

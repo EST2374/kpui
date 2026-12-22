@@ -987,7 +987,8 @@ class CodeView : View() {
             }
             text("Rename ${rename.old} to") { textColor(palette.textMuted); shrink0() }
             textInput(newName, { newName = it }) {
-                id("rename-text"); w(220.px); fontFamily(MONOSPACE)
+                // The old name is selected, as in IntelliJ: typing replaces it.
+                id("rename-text"); w(220.px); fontFamily(MONOSPACE); selectAllOnFocus()
                 onSubmit { finishRename() }
             }
         }
