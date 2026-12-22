@@ -1096,9 +1096,36 @@ class Scene3DScope internal constructor() {
         spare = to
     }
 
+    // What the last frame that was written out consisted of, and how many triangles it gave
+    // the scene: a frame like it leaves [xy] and its siblings as they are.
+    private var writtenCalls = -1
+    private var writtenTriangles = 0
+    private var writtenWidth = 0f
+    private var writtenHeight = 0f
+    private var writtenFocalX = 0f
+    private var writtenFocalY = 0f
+    private var writtenGround = 0
+    private var writtenShadows = 0
+    private var writtenRest = 0
+
+    /** How many frames in a row gave the scene what was written before, without sorting; for tests. */
+    internal var unchangedFrames = 0
+        private set
+
     /** Projects, sorts and writes what was drawn into [scene], at ([x], [y]) on it. */
     internal fun finish(scene: Scene, x: Float, y: Float) {
         if (triangles == 0) return
+        // Nothing moved: every call copied what it added to the frame before (so the camera and
+        // the light are that frame's too), and the canvas is as large. Projected and sorted,
+        // this would come out as it did then, and that is still in the arrays.
+        if (copiedCalls == call && call == writtenCalls && triangles == writtenTriangles &&
+            width == writtenWidth && height == writtenHeight && focalX == writtenFocalX && focalY == writtenFocalY
+        ) {
+            unchangedFrames++
+            emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
+            return
+        }
+        unchangedFrames = 0
         val halfW = width / 2f
         val halfH = height / 2f
         val scaleX = halfW * focalX
@@ -1153,6 +1180,20 @@ class Scene3DScope internal constructor() {
         // Flat on the ground, the shadows have no use for depths.
         val shadows = if (cast > 0) write(under, under + cast, shadowXy, shadowColors, null) else 0
         val rest = write(under + cast, triangles, xy, colors, depthsOut)
+        writtenCalls = call
+        writtenTriangles = triangles
+        writtenWidth = width
+        writtenHeight = height
+        writtenFocalX = focalX
+        writtenFocalY = focalY
+        writtenGround = ground
+        writtenShadows = shadows
+        writtenRest = rest
+        emit(scene, x, y, ground, shadows, rest)
+    }
+
+    /** Gives [scene] the triangles written for the ground, the shadows cast and the rest, at ([x], [y]). */
+    private fun emit(scene: Scene, x: Float, y: Float, ground: Int, shadows: Int, rest: Int) {
         if (ground + shadows + rest == 0) return
         scene.pushClip(x, y, width, height)
         if (ground > 0) scene.trianglesWithin(groundXy, groundColors, ground, x, y, 0f, 0f, width, height, groundDepths)

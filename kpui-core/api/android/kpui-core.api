@@ -3288,6 +3288,7 @@ public final class dev/kpui/android/AndroidNotifications$Companion {
 
 public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor {
 	public fun <init> ()V
+	public final fun getScale ()F
 	public fun glyphShadow-jqYmqwM (Ldev/kpui/GlyphRun;FFIFFF)V
 	public fun glyphs-afbkNxo (Ldev/kpui/GlyphRun;FFI)V
 	public fun picture (Ldev/kpui/Image;FFFFFFFFFFFF)V
@@ -3299,6 +3300,7 @@ public final class dev/kpui/android/AndroidSceneRenderer : dev/kpui/SceneVisitor
 	public fun pushLayer (FFFF)V
 	public fun quad-4uBMfFY (FFFFFFFFLdev/kpui/Fill;FFFFI)V
 	public final fun render (Landroid/graphics/Canvas;Ldev/kpui/Scene;)V
+	public final fun setScale (F)V
 	public fun shadow (FFFFFFFFLdev/kpui/BoxShadow;)V
 	public fun text (Ldev/kpui/TextLayout;FF)V
 	public fun triangles ([F[IIFF)V

@@ -187,6 +187,66 @@ class WeatherTest {
     }
 
     @Test
+    fun theSceneMovesWhileItIsSeenAndDrawsNothingOutOfSight() {
+        val model = WeatherModel(service, SettingsStore.inMemory(), clock = { now })
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { WeatherView(model) }
+        host = window
+        model.resume()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        model.sceneEffect = SceneEffect.Cloudy
+        // Where the clouds are: the soft shapes of the scene.
+        fun clouds(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Shadow>().filter { it.shadow.blur == 30f }.map { it.bounds.x }
+        fun ground(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { it.count }
+        val first = clouds(window.renderFrame())
+        assertEquals(8, first.size, "a lid of clouds")
+        // The scene's time is that of the frames it is painted in: clouds drift on with them.
+        repeat(24) { window.advance(1000L / 24); window.renderFrame() }
+        val later = window.renderFrame()
+        val drifted = clouds(later).zip(first).map { (now, before) -> now - before }
+        assertTrue(drifted.all { it > 2.5f && it < 7.5f }, "3 to 7 px in a second: $drifted")
+        assertTrue(ground(later) > 300)
+        // Scrolled away, it is left out of the frame: no sky, no ground, nothing to draw.
+        window.window.scroll(195f, 400f, 0f, 3000f)
+        window.advance(100)
+        val away = window.renderFrame()
+        assertEquals(0, ground(away))
+        assertEquals(emptyList(), clouds(away))
+        // And back in sight it goes on from where it was, not from where the time has gone.
+        window.advance(60_000)
+        window.window.scroll(195f, 400f, 0f, -3000f)
+        val back = window.renderFrame()
+        assertTrue(ground(back) > 300)
+        val since = clouds(back).zip(clouds(later)).map { (now, before) -> now - before }
+        assertTrue(since.all { it >= 0f && it < 2f }, "a pause is not caught up: $since")
+    }
+
+    @Test
+    fun theSceneIsPicturedAtTheHoursOfTheDayInEveryWeather() {
+        // Pictures to look at and to compare before and after a change to how the scene is
+        // drawn (build/weather/scenes): asleep at three, on the train, at work, out for a run
+        // and reading, each in every weather the scene can be set to.
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val folder = java.io.File("build/weather/scenes")
+        folder.mkdirs()
+        for (hour in listOf(-10, -5, 0, 5, 8)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            for (effect in SceneEffect.entries) {
+                model.sceneEffect = effect
+                window.renderFrame()
+                val file = java.io.File(folder, "at${13 + hour}-${effect.name.lowercase()}.png")
+                window.screenshot(file)
+                assertTrue(file.length() > 10_000, "$file is a picture")
+            }
+        }
+        model.sceneEffect = SceneEffect.Auto
+    }
+
+    @Test
     fun readsOpenMeteosForecastAndPlaces() {
         val forecast = OpenMeteo.read(SampleWeather.forecastText(vienna, now), fetched = now)
         assertEquals(3600, forecast.offset)

@@ -587,6 +587,17 @@ class Window(private val host: WindowHost, private val root: View) {
     // The time the host was last asked to draw a frame at for them.
     private var wakeAskedNanos = Long.MAX_VALUE
 
+    // How often a view was marked for the next frame ([markPath]) or a frame set out to render
+    // or lay out everything, and how many of those marks were for a canvas whose time had come
+    // ([wakeViews]). Such a canvas draws something else and nothing more: its view's elements,
+    // their places and their states are those of the frame before. So a frame that began with
+    // no other mark since the frame before ([frameChanges] is the same) shows a screen reader
+    // what that one showed, and the semantics are not built again for it: a drawing that moves
+    // by itself (clouds, a clock's hand) would have them built for each of its frames.
+    private var marks = 0L
+    private var wakeMarks = 0L
+    private var frameChanges = 0L
+
     /**
      * Has the view being painted painted again in the first frame at or after [atNanos], or in
      * the next frame, whatever asks for it, with [WAKE_WHEN_DRAWN]; the earliest of what its
@@ -620,6 +631,7 @@ class Window(private val host: WindowHost, private val root: View) {
                 cache.waking = false
                 cache.wakeNanos = 0L
                 markStale(cache)
+                wakeMarks++
             } else {
                 waking[kept++] = cache
             }
@@ -686,6 +698,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * so on. Where a mark is found, the rest of the way has one already.
      */
     internal fun markPath(cache: ViewCache) {
+        marks++
         var current = cache
         while (true) {
             var element: Element? = current.element ?: return
@@ -1059,9 +1072,12 @@ class Window(private val host: WindowHost, private val root: View) {
         if (refreshRequested) {
             refreshRequested = false
             epoch++
+            marks++
         } else if (rescaled) {
             epoch++
+            marks++
         }
+        if (resized) marks++
         this.width = width
         this.height = height
         this.scale = scale
@@ -1073,6 +1089,7 @@ class Window(private val host: WindowHost, private val root: View) {
         animating = false
         if (waking.isNotEmpty()) wakeViews()
         markChanges()
+        frameChanges = marks - wakeMarks
         val stats = frameStats
         val started = if (stats != null) statsNanos() else 0L
         stats?.reset()
@@ -2803,7 +2820,11 @@ class Window(private val host: WindowHost, private val root: View) {
     private var building: HashMap<ElementId, Int>? = null
     private var nextSemanticId = 1
     private var builtSemantics: SemanticsTree? = null
-    private var builtSemanticsFrame = -1L
+
+    // [frameChanges] of the frame [builtSemantics] was built for, and of the one whose tree
+    // [onSemanticsChanged] heard about last: while it is the same, so is the tree.
+    private var builtSemanticsChanges = -1L
+    private var reportedChanges = -1L
     private var reportedSemantics: SemanticsTree? = null
 
     /**
@@ -2821,11 +2842,12 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * What a screen reader is told about the frame painted last: the elements that have a
      * [Div.role] or take input, with their labels, values and bounds, and the texts around
-     * them, in reading order. Built when asked, once per frame.
+     * them, in reading order. Built when asked, once for a frame and those after it in which
+     * nothing but a canvas that moves by itself ([PaintScope.nextFrame]) was painted again.
      */
     fun semantics(): SemanticsTree {
         val built = builtSemantics
-        if (built != null && builtSemanticsFrame == frame) return built
+        if (built != null && builtSemanticsChanges == frameChanges) return built
         val ids = HashMap<ElementId, Int>()
         building = ids
         val tree = try {
@@ -2838,16 +2860,19 @@ class Window(private val host: WindowHost, private val root: View) {
         for ((elementId, id) in ids) elements[id] = elementId
         semanticElements = elements
         builtSemantics = tree
-        builtSemanticsFrame = frame
+        builtSemanticsChanges = frameChanges
         return tree
     }
 
     /** Tells [onSemanticsChanged] what differs from the tree it heard about last. */
     private fun reportSemantics() {
         val listener = onSemanticsChanged ?: return
-        val tree = semantics()
         val before = reportedSemantics
+        // Nothing but a canvas of its own motion was painted again: the tree is the one told.
+        if (before != null && reportedChanges == frameChanges) return
+        val tree = semantics()
         reportedSemantics = tree
+        reportedChanges = frameChanges
         if (before == null) {
             listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
             return

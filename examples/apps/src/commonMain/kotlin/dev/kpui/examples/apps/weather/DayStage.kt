@@ -27,8 +27,11 @@ internal class DayStage {
     private val part = Transform3D()
     private val place = Transform3D()
 
-    // The room's window shows the sky of the hour: four corners recoloured each frame.
+    // The room's window shows the sky of the hour: four corners, recoloured when the sky's
+    // colours change and left alone otherwise, since a mesh that was touched is worked out anew.
     private val window = Mesh()
+    private var windowTop = 0
+    private var windowLow = 0
 
     // Where 2D lights and particles go on the canvas, found while the 3D is drawn.
     private var lampAt: Point? = null
@@ -169,14 +172,18 @@ internal class DayStage {
         // its walls, floor or ceiling, and their large faces would sort badly against it.
         mesh(if (office) Models.office else Models.room, castsShadow = true, layer = -1)
         mesh(Models.windowFrame, layer = 1)
-        window.clear()
         val top = sky.top.argb
         val low = sky.horizon.argb
-        val a = window.vertex(-0.65f, 0.55f, 0f, 0f, 0f, 1f, Color(low))
-        val b = window.vertex(0.65f, 0.55f, 0f, 0f, 0f, 1f, Color(low))
-        val c = window.vertex(0.65f, 1.65f, 0f, 0f, 0f, 1f, Color(top))
-        val d = window.vertex(-0.65f, 1.65f, 0f, 0f, 0f, 1f, Color(top))
-        window.triangle(a, b, c).triangle(a, c, d)
+        if (window.triangleCount == 0 || top != windowTop || low != windowLow) {
+            windowTop = top
+            windowLow = low
+            window.clear()
+            val a = window.vertex(-0.65f, 0.55f, 0f, 0f, 0f, 1f, Color(low))
+            val b = window.vertex(0.65f, 0.55f, 0f, 0f, 0f, 1f, Color(low))
+            val c = window.vertex(0.65f, 1.65f, 0f, 0f, 0f, 1f, Color(top))
+            val d = window.vertex(-0.65f, 1.65f, 0f, 0f, 0f, 1f, Color(top))
+            window.triangle(a, b, c).triangle(a, c, d)
+        }
         mesh(window, place.reset().translate(1.9f, 0.6f, -1.53f), lit = false, layer = 2)
         mesh(Models.windowBars, layer = 3)
         mesh(Models.furnishing)

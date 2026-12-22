@@ -14,6 +14,19 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   dialog, a page with `onBack`), instead of leaving the page. `BrowserStorage.install(app)`
   keeps `Kpui.settings` in the browser's `localStorage` (`LocalStorageSettingsHost`), so a
   page's settings are there again on the next visit.
+- `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
+  single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
+  into place and an evenly rounded box as one, without a path object of Android's each; and
+  a blurred circle or a blur thinner than four pixels on the screen (a drop, a streak of
+  light) is drawn from a kept picture too, where so far only the wide ones were.
+- `kpui-core`: the semantics of a window are no longer built again for a frame in which nothing
+  but a canvas that moves by itself (`PaintScope.nextFrame`) was painted: with a screen reader
+  or another accessibility service on, drifting clouds had the whole tree built and compared
+  for each of their frames. `Window.semantics()` returns the same tree for such frames.
+- `kpui-core` on Android: `AndroidSceneRenderer.scale`, the device pixels a logical one is, which
+  a host sets before it renders. A shadow whose blur is wide for its shape (a pill's, the soft
+  shapes of `PaintScope.soft`) is drawn from a small kept picture of the blurred shape instead
+  of being rendered off screen and blurred in every frame it moves in.
 - `kpui-core`: `PaintScope.nextFrame(afterMillis)`, for a canvas that moves more slowly than the
   screen refreshes (`nextFrame(1000L / 24)`): between its frames it is shown from its kept
   picture. `PaintScope.inSight` says whether any of the canvas shows; out of sight `nextFrame`
