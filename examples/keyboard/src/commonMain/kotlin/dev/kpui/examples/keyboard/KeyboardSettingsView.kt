@@ -3,8 +3,9 @@ package dev.kpui.examples.keyboard
 import dev.kpui.*
 
 /**
- * The keyboard's settings (W10): how tall its keys are, with the keys shown at that height, and
- * the words it learned on this phone, each to forget or all at once. Opened by a long press on
+ * The keyboard's settings (W10): how tall its keys are, with the keys shown at that height,
+ * what it does by itself while typing (corrections, the point two spaces make, the row of
+ * digits, the keys' tick), and the words it learned on this phone, each to forget or all at once. Opened by a long press on
  * the keyboard's globe, from kpui Settings and from Android's list of keyboards; [onClose] is
  * the header's way back.
  */
@@ -44,12 +45,28 @@ class KeyboardSettingsView(
                 }
                 preview(palette)
             }
+            heading("Typing")
+            div {
+                col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
+                toggle("correct", "Correct words", "A space puts the word meant in place of a mistyped one.", model.autoCorrect) {
+                    model.autoCorrect = it
+                }
+                toggle("point", "Point after two spaces", "Two spaces after a word end the sentence.", model.pointAfterSpaces) {
+                    model.pointAfterSpaces = it
+                }
+                toggle("digits", "Row of digits", "Above the letters; without it, hold a key of the first row.", model.numberRow) {
+                    model.numberRow = it
+                }
+                toggle("ticks", "Tick on every key", "As strong as the phone's settings make it.", model.keyTicks) {
+                    model.keyTicks = it
+                }
+            }
             heading("Learned words")
             learned(palette)
         }
         // Asked first, as every app asks before it deletes, so that a stray tap loses nothing.
         dialog(askingToForget, onClose = { askingToForget = false }, title = "Forget everything learned?") {
-            text("The keyboard offers only its own word lists again, and no next words until you type more.") {
+            text("The keyboard offers only its own word lists again, no next words until you type more, and no emoji as used last.") {
                 color(theme.palette.textMuted)
             }
             div {
@@ -70,7 +87,7 @@ class KeyboardSettingsView(
     private fun ParentElement.preview(palette: Palette) = div {
         id("keyboard-preview"); col(); gap(6.px); p(4.px); drop(12f); bg(palette.window)
         label("Preview of the keys")
-        for (row in keyRows(Layer.Letters, model.language, KeyboardField()).drop(1)) div {
+        for (row in keyRows(Layer.Letters, model.language, KeyboardField(), numberRow = false)) div {
             row(); gap(6.px)
             for (key in row) div {
                 h(model.rowHeight.px); flex1(); grow(key.width); col(); center()
@@ -81,6 +98,7 @@ class KeyboardSettingsView(
                     KeyKind.Shift -> KeyboardView.SHIFT
                     KeyKind.Backspace -> KeyboardView.BACKSPACE
                     KeyKind.Language -> KeyboardView.GLOBE
+                    KeyKind.Layer -> if (key.layer == Layer.Emoji) KeyboardView.SMILEY else null
                     else -> null
                 }
                 if (glyph != null) icon(glyph) { size(18.px); color(ink); stroke(1.7f) }
@@ -101,11 +119,12 @@ class KeyboardSettingsView(
     private fun ParentElement.learned(palette: Palette) {
         val words = model.learnedWords
         val pairs = model.learnedPairs
+        val emoji = model.recentEmojiCount
         text(
-            "Words the keyboard did not know and you typed, and which word you typed after which. " +
-                "They stay on this phone; fields that ask for privacy teach nothing.",
+            "Words the keyboard did not know and you typed, which word you typed after which, and the emoji " +
+                "you used last. They stay on this phone; fields that ask for privacy teach nothing.",
         ) { mx(24.px); mb(8.px); size(13.px); color(palette.textMuted) }
-        if (words.isEmpty() && pairs == 0) {
+        if (words.isEmpty() && pairs == 0 && emoji == 0) {
             text("Nothing learned yet.") { mx(24.px); size(15.px) }
             return
         }
@@ -125,7 +144,10 @@ class KeyboardSettingsView(
         }
         div {
             row(); itemsCenter(); gap(12.px); mx(24.px); mt(12.px)
-            text(listOfNotNull(counted(words.size, "word"), counted(pairs, "pair").takeIf { pairs > 0 }).joinToString(" · ")) {
+            val kept = listOfNotNull(
+                counted(words.size, "word"), counted(pairs, "pair").takeIf { pairs > 0 }, counted(emoji, "emoji", "emoji").takeIf { emoji > 0 },
+            )
+            text(kept.joinToString(" · ")) {
                 flex1(); size(13.px); color(palette.textMuted)
             }
             button("Forget all", ButtonVariant.Danger) {
@@ -135,6 +157,20 @@ class KeyboardSettingsView(
                 }
             }
         }
+    }
+
+    /** A row with a switch: the whole row turns it, as the phone's own settings have it. */
+    private fun ParentElement.toggle(id: String, title: String, about: String, on: Boolean, change: (Boolean) -> Unit) = div {
+        id("keyboard-$id"); row(); itemsCenter(); gap(12.px); minH(64.px); px(16.px); py(10.px); bg(theme.palette.surface)
+        cursorPointer()
+        active { bg(theme.palette.surfacePressed) }
+        onClick { change(!on) }
+        div {
+            col(); flex1(); gap(2.px)
+            text(title) { size(16.px) }
+            text(about) { size(13.px); color(theme.palette.textMuted) }
+        }
+        switch(on, style = { id("keyboard-$id-switch"); label(title) }, onChange = change)
     }
 
     private fun ParentElement.heading(title: String) = text(title) {

@@ -27,6 +27,7 @@ class BadgeListener : NotificationListenerService() {
         if (connected === this) connected = null
         counts = emptyMap()
         onChange?.invoke(counts)
+        onPosted?.invoke()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = publish()
@@ -61,6 +62,7 @@ class BadgeListener : NotificationListenerService() {
         }
         counts = countBadges(posted)
         onChange?.invoke(counts)
+        onPosted?.invoke()
     }
 
     /**
@@ -94,6 +96,31 @@ class BadgeListener : NotificationListenerService() {
         var onChange: ((Map<String, Int>) -> Unit)? = null
 
         private var connected: BadgeListener? = null
+
+        /** Told that the notifications changed, on the main thread: the status bar reads them with [posted]. */
+        var onPosted: (() -> Unit)? = null
+
+        /** What is posted now, in the order the system ranks it; empty without the user's leave. */
+        fun posted(): List<StatusBarNotification> {
+            val listener = connected ?: return emptyList()
+            return try {
+                val order = listener.currentRanking.orderedKeys
+                val rank = HashMap<String, Int>(order.size)
+                order.forEachIndexed { i, key -> rank[key] = i }
+                listener.activeNotifications.orEmpty().sortedBy { rank[it.key] ?: Int.MAX_VALUE }
+            } catch (e: SecurityException) {
+                emptyList()
+            }
+        }
+
+        /** Takes the notification [key] away, as a swipe in the system's shade does. */
+        fun dismiss(key: String) {
+            try {
+                connected?.cancelNotification(key)
+            } catch (e: SecurityException) {
+                // Access was taken back a moment ago.
+            }
+        }
 
         /** Whether the user allowed this listener in the system's settings. */
         fun isAllowed(context: Context): Boolean {

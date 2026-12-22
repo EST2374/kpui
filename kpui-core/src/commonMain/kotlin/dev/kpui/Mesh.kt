@@ -117,6 +117,18 @@ class Transform3D {
         result.copyInto(m)
     }
 
+    /** [multiply] by the matrix whose sixteen numbers start at [at] of [other], in columns. */
+    internal fun multiply(other: FloatArray, at: Int): Transform3D = apply {
+        val result = scratch ?: FloatArray(16).also { scratch = it }
+        for (c in 0 until 4) {
+            for (r in 0 until 4) {
+                result[c * 4 + r] = m[r] * other[at + c * 4] + m[4 + r] * other[at + c * 4 + 1] +
+                    m[8 + r] * other[at + c * 4 + 2] + m[12 + r] * other[at + c * 4 + 3]
+            }
+        }
+        result.copyInto(m)
+    }
+
     /** Where [point] ends up. Makes a new point; [PaintScope.scene3d] does this without objects. */
     fun apply(point: Point3D): Point3D = Point3D(
         m[0] * point.x + m[4] * point.y + m[8] * point.z + m[12],
@@ -273,6 +285,17 @@ class Mesh {
         vertexCount += other.vertexCount
         triangleCount += other.triangleCount
         edition++
+    }
+
+    /**
+     * Says that the positions or normals were written in place (a pose that bends the mesh),
+     * so that what was worked out from them is worked out again.
+     */
+    internal fun moved() {
+        // Its triangles still meet along the same edges, which are costly to find.
+        val edgesKept = edgesEdition == edition
+        edition++
+        if (edgesKept) edgesEdition = edition
     }
 
     /** Gives every vertex [color]; returns the mesh. */

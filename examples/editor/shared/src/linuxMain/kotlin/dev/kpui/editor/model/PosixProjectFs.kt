@@ -116,6 +116,13 @@ object PosixProjectFs : ProjectFs {
         }
     }
 
+    override suspend fun isFolder(path: String): Boolean? = withContext(Dispatchers.IO) {
+        memScoped {
+            val info = alloc<stat>()
+            if (stat(path, info.ptr) != 0) null else (info.st_mode.toInt() and S_IFMT) == S_IFDIR
+        }
+    }
+
     // Watched folders by inotify's watch descriptor; replaced as a whole, so the reading thread
     // and the UI thread never see one half changed.
     private class Watch(val folder: String, val listeners: List<(String) -> Unit>)
