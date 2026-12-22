@@ -50,6 +50,7 @@ internal fun mapBox(): Size {
 /** The maps app's own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object MapsIcons {
     const val Locate = "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v4M12 18v4M2 12h4M18 12h4"
+    const val Facing = "M12 3l7 17l-7-4l-7 4z"
     const val Minus = "M5 12h14"
     const val Settings = "M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"
     const val Pin = "M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21zM12 7.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 0 0 0-4.6z"
@@ -85,6 +86,35 @@ internal class MapCompass(val model: MapsModel) : View() {
 }
 
 /**
+ * The wedge on the phone's dot that shows which way it points ([MapsModel.facing]). A view of
+ * its own, so that a phone turned in the hand draws this and not the map anew.
+ */
+internal class HereWedge(val model: MapsModel) : View() {
+    override fun render(): Element = div {
+        size((REACH * 2).px)
+        val facing = model.facing ?: return@div
+        id("here-heading")
+        val turn = facing * PI.toFloat() / 180f
+        canvas({ size((REACH * 2).px) }) {
+            // Clockwise from north, with y growing downwards.
+            fun at(angle: Float, radius: Float) = (REACH + sin(angle) * radius) to (REACH - cos(angle) * radius)
+            val (tipX, tipY) = at(turn, REACH - 1f)
+            val (leftX, leftY) = at(turn - 0.7f, DOT + 1f)
+            val (rightX, rightY) = at(turn + 0.7f, DOT + 1f)
+            path(Path().moveTo(leftX, leftY).lineTo(tipX, tipY).lineTo(rightX, rightY).close(), fill = hereBlue.withAlpha(0.8f))
+        }
+    }
+
+    companion object {
+        /** The dot's radius. */
+        const val DOT = 9f
+
+        /** How far from the dot's middle the wedge reaches. */
+        const val REACH = 22f
+    }
+}
+
+/**
  * The map itself: the tiles under the camera, the phone's place and the marker of the place
  * shown. A view of its own, so that a drag, which moves the camera many times a second,
  * renders this and not the search and the buttons over it.
@@ -96,6 +126,8 @@ internal class MapSurface(val model: MapsModel) : View() {
     private var lastY = 0f
     private var pressed = false
     private var dragged = false
+
+    private val wedge = HereWedge(model)
 
     override fun render(): Element = div {
         val accent = theme.palette.accent
@@ -163,7 +195,7 @@ internal class MapSurface(val model: MapsModel) : View() {
                 }
             }
             (model.journey.route ?: model.directions.shown)?.let { routeOnMap(camera, wide, high, it) }
-            // The wedge on the phone's dot points the way it goes on the ground: up, on a map
+            // The wedge on the phone's dot points the way it points on the ground: up, on a map
             // that turns with it.
             model.fix?.let { here(camera, it) }
         }
@@ -206,20 +238,10 @@ internal class MapSurface(val model: MapsModel) : View() {
                 roundedFull(); bg(hereBlue.withAlpha(0.14f)); border(1.px, hereBlue.withAlpha(0.35f))
             }
         }
-        // Where it is heading, while it moves: a wedge in front of the dot.
-        fix.bearing?.let { bearing ->
-            val turn = bearing * PI.toFloat() / 180f
-            val box = Div()
-            box.apply { id("here-heading"); absolute(); left((x - HEADING).px); top((y - HEADING).px); size((HEADING * 2).px) }
-            add(box)
-            box.canvas({ size((HEADING * 2).px) }) {
-                // Clockwise from north, with y growing downwards.
-                fun at(angle: Float, radius: Float) = (HEADING + sin(angle) * radius) to (HEADING - cos(angle) * radius)
-                val (tipX, tipY) = at(turn, HEADING - 1f)
-                val (leftX, leftY) = at(turn - 0.7f, DOT + 1f)
-                val (rightX, rightY) = at(turn + 0.7f, DOT + 1f)
-                path(Path().moveTo(leftX, leftY).lineTo(tipX, tipY).lineTo(rightX, rightY).close(), fill = hereBlue.withAlpha(0.8f))
-            }
+        // Which way it points: a wedge in front of the dot.
+        div {
+            absolute(); left((x - HereWedge.REACH).px); top((y - HereWedge.REACH).px); size((HereWedge.REACH * 2).px)
+            child(wedge)
         }
         div {
             id("here"); absolute(); left((x - DOT).px); top((y - DOT).px); size((DOT * 2).px)
@@ -390,8 +412,7 @@ internal class MapSurface(val model: MapsModel) : View() {
     private fun focusY(position: Point, bounds: Rect): Float = position.y - bounds.y - bounds.height / 2f
 
     private companion object {
-        const val DOT = 9f
-        const val HEADING = 22f
+        const val DOT = HereWedge.DOT
         const val HEAD = 26f
         const val STEM = 12f
 
@@ -599,9 +620,15 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             val refused = model.location == PermissionState.DeniedForGood
             div {
                 drop(14f); bg(palette.surface); shadowMd(); overflowHidden()
+                val turns = model.following && model.canTurn && !model.journey.active
                 mapButton(
-                    "locate", MapsIcons.Locate,
-                    if (refused) "Allow the location in the settings" else "Show my place",
+                    "locate", if (model.headingUp) MapsIcons.Facing else MapsIcons.Locate,
+                    when {
+                        refused -> "Allow the location in the settings"
+                        model.headingUp -> "North up"
+                        turns -> "Turn the map with the phone"
+                        else -> "Show my place"
+                    },
                     tint = if (model.following) hereBlue else if (model.locating) palette.text else palette.textMuted,
                 ) { model.locate() }
             }
