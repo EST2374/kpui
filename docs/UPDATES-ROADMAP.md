@@ -270,8 +270,14 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   version or an unreadable one; `ChatCapture` writes its file afresh only when it is of its own
   version and otherwise only adds to it. `FormatsTest` loads the fixtures in
   `examples/apps/src/desktopTest/resources/formats/` (the launcher's version 1 and 2, the latter
-  with every kind of line). Left: the other apps' files as they get version lines, "What's
-  new", the receivers.
+  with every kind of line). Left: the other apps' files as they get version lines.
+- **"What's new" built** (2026-12-22): `WhatsNew.kt` in `examples/apps`, one line for the
+  calculator, the clock (over the alarms), the photos and the launcher's settings. The text is the
+  English changelog of F-Droid's texts; `examples/released-apps` puts the one of its versionCode into
+  the APK (`assets/whats-new.txt`), so there is one text to write per release. It shows after an
+  update until it is closed, never after an install, and never in the development APK, whose
+  version is kpui's. The receiver the clock needs is there since W1 (`MY_PACKAGE_REPLACED` in
+  `ClockAndroid.kt`); launcher, calculator and photos arm nothing.
 - On the phone, once per app with a role: update during an incoming SMS and MMS (nothing lost),
   update of the launcher while it is the home app (One UI starts it again, the layout is there),
   update of the phone app (never during a call when R8 or F-Droid install; checked by hand).

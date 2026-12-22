@@ -107,6 +107,24 @@ dependencies {
     implementation(project(":examples:android-shared"))
 }
 
+/** Puts the changelog of an app's version into its APK, where the app shows it once after an update (R5). */
+abstract class BundleChangelog : DefaultTask() {
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val changelog: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun bundle() {
+        val file = assets.file("whats-new.txt").get().asFile
+        // The next version has none until it is written; release.py wants one before a release.
+        if (changelog.isPresent) changelog.get().asFile.copyTo(file, overwrite = true) else file.delete()
+    }
+}
+
 /**
  * Compares the manifest that goes into an app's APK with the two it is written after:
  *
@@ -187,6 +205,13 @@ androidComponents {
             development.set(rootProject.layout.projectDirectory.file("examples/android/src/main/AndroidManifest.xml"))
             report.set(layout.buildDirectory.file("permissions/${variant.name}.txt"))
         }
+        val changelog = tasks.register<BundleChangelog>("bundle${name}Changelog") {
+            // The apps speak English only so far; the German text is for F-Droid and GitHub.
+            val text = file("src/$app/fastlane/metadata/android/en-US/changelogs/${versionOf(app).second}.txt")
+            if (text.isFile) changelog.set(text)
+        }
+        variant.sources.assets!!.addGeneratedSourceDirectory(changelog, BundleChangelog::assets)
+
         // Every APK that is built is checked, and so is `check`.
         tasks.matching { it.name == "assemble$name" || it.name == "check" }.configureEach { dependsOn(check) }
     }
