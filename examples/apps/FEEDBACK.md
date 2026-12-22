@@ -1418,6 +1418,29 @@ to press, and the `VirtualClock` let a test wait out the long press.
     fewer segments elsewhere (12,000 triangles, back to 3.5 ms). *Would help:* the triangle
     count per segments in the KDoc of `roundedBox` and `sphere`, and `Mesh.triangleCount`
     mentioned there for checking.
+186. **An animated `translate` moved what is in a box, not the box (H17).** The status bar's
+    panel comes down as a blind: a clipping box slides one way, its content the other. With the
+    `translate` inside `animate { }` the content moved and the box's background, clip and
+    hitbox stayed. *Done:* `Element.boundsAt` reads the style as the frame resolved it
+    (`ZoomPanTest.anAnimatedTranslateMovesTheBoxAndNotOnlyWhatIsInIt`).
+187. **An `img` cannot be tinted (H17).** A notification's icon is a white shape to be drawn in
+    the text's colour, as `icon` does with a path. Workaround: each is rendered twice, for dark
+    and for light. *Would help:* `img(image) { tint(color) }`.
+188. **Knowing that a press became a drag takes a flag of one's own (H17).** The panel closes by
+    a drag that may start on a button, which must then not be clicked; `claimPress` does that
+    but is internal, and `holdPress` only keeps the press from scrolling. Workaround: a
+    `dragged` flag the click handlers look at. *Would help:* a public `claimPress`.
+189. **`KpuiView` in a service works, but nothing says how (H17).** `setContent` in a window of
+    the `WindowManager` needed no activity. Learned by trying: ask for
+    `FLAG_HARDWARE_ACCELERATED`, and `requestFocus()` for back. The panel also wrote its empty
+    edges into the safe area the launcher reads, whose dock slid down behind it (seen on the
+    S24). *Done* for that: `KpuiView.isOverlay`. *Would help:* a section in the
+    Android guide on overlays, beside the one on keyboards.
+190. **A model that launches in its `init` escapes the test's clock (H17).** Made before the
+    `HeadlessWindow`, its first `launch` ties it to the real clock, and every later `delay` of
+    it ignores `advance`: five tests failed on a panel that never closed, with nothing to say
+    why. Workaround: the host calls `refresh()`. *Would help:* the scope looking up the clock
+    at each launch, or a warning from `advance` that an entity runs on another clock.
 191. **`windowSize()` is not the room the app has (W8).** On the S24 the zoom buttons lay under
     the directions' card and the routes' sheet ended with an empty strip. The window is drawn
     edge to edge, so `windowSize()` holds the status bar and the keys' bar, while `surface()`
