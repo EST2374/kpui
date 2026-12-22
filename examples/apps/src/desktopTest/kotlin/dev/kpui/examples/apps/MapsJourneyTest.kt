@@ -193,6 +193,10 @@ class MapsJourneyTest {
         window.settle()
         assertEquals(4, journey.leg)
         assertTrue(window.shows("Walk to Harbour"), window.text())
+        // The card is a live region: a screen reader says the next step when it changes.
+        val semantics = window.window.semantics()
+        val card = semantics.nodes.single { it.liveRegion == LiveRegion.Polite && "Walk to Harbour" in semantics.spokenText(it.id) }
+        assertTrue(card.bounds.width > 0f)
         window.click("journey-next")
         window.settle()
         assertTrue(journey.arrived)
