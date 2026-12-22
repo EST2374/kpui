@@ -198,6 +198,14 @@ object PhoneNumbers {
      * network. Android asks the SIM and the network instead (`TelephonyManager`).
      */
     val emergency: Set<String> = setOf("112", "911", "999", "000", "110", "118", "119", "08")
+
+    /**
+     * The country numbers are written for, as two upper-case letters: the first of [candidates]
+     * that names one (on Android the network's, the SIM's, then the language's). Empty when none
+     * does, a phone without a SIM in a language without a region: numbers then stay as typed.
+     */
+    fun country(vararg candidates: String?): String =
+        candidates.firstOrNull { it != null && it.length == 2 && it.all(Char::isLetter) }?.uppercase() ?: ""
 }
 
 /**
