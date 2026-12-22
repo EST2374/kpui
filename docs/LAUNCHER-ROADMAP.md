@@ -636,6 +636,13 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
   whole picture decides, and white signs lie on a soft shade. Android brings a hidden bar in
   with every swipe from the edge, so from the finger on the bar to the end of the panel the
   bar is opaque with the system's below it, as in apps.
+- **What plays** stands beside the clock, as in One UI's bar: a drop with the cover and the
+  title. A tap on it opens the player's card below the bar: the cover, the song, the headphones
+  it is heard on, a line that waves while the music plays and takes a finger to any place in the
+  song, the usual three buttons and the first two of the player's own. The same card stands in
+  the panel, in place of the player's notification. A paused song keeps its pill for a minute.
+  `PlayerWatcher` follows the media sessions, which Android shows to an app that may read the
+  notifications. Not there: choosing the headphones from the card.
 - **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
   drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
   data are only switched on the system's own pages.
@@ -652,8 +659,8 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
   and One UI's second posting of the playing music is left out.
 - **Open.** The cost over a whole day on battery; answers typed into a notification; groups and
   a player's buttons on a real phone (built and tested without one).
-- Tests: `StatusBarTest` (the wallpaper behind the bar, pull, flick, back, tiles, notifications,
-  groups, a player's buttons, the switch).
+- Tests: `StatusBarTest` (the wallpaper behind the bar, the player, pull, flick, back, tiles,
+  notifications, groups, a player's buttons, the switch).
 
 ## How each item is checked
 

@@ -79,6 +79,31 @@ data class NoteStack(val key: String, val notes: List<BarNotification>) {
     val clearable: Boolean get() = notes.any { it.clearable }
 }
 
+/** A button of a player beyond the usual three, as its app drew it: "like", "shuffle". */
+data class MediaButton(val name: String, val glyph: Glyph)
+
+/** The buttons every player has. */
+enum class MediaKey { Previous, PlayPause, Next }
+
+/** What plays on the phone, or was just paused: the player that a headphone's button would reach. */
+data class BarMedia(
+    val app: String,
+    val title: String,
+    val artist: String = "",
+    val playing: Boolean = true,
+    val cover: Image? = null,
+    /** What it is heard on: "JBL Tune Flex". */
+    val output: String = "",
+    /** The song's length in milliseconds, 0 for one without an end (a radio). */
+    val duration: Long = 0,
+    val canSeek: Boolean = false,
+    val canPrevious: Boolean = true,
+    val canNext: Boolean = true,
+    val buttons: List<MediaButton> = emptyList(),
+    /** The [BarNotification.key] of the player's own notification, which its card stands for. */
+    val note: String? = null,
+)
+
 /** The punch hole or notch at the top, in logical pixels from the left: the bar keeps out of it. */
 data class Cutout(val left: Float, val right: Float)
 
@@ -94,6 +119,22 @@ interface StatusBarPlatform {
     fun act(notification: BarNotification, index: Int)
 
     fun dismiss(notification: BarNotification)
+
+    /** Puts the player's card below the bar on the screen, in a window of its own, or takes it off. */
+    fun showMedia(shown: Boolean)
+
+    /** Where the song is now, in milliseconds. */
+    fun mediaPosition(): Long
+
+    fun press(key: MediaKey)
+
+    /** Presses the button at [index] of the player's [BarMedia.buttons]. */
+    fun pressMedia(index: Int)
+
+    fun seekMedia(position: Long)
+
+    /** Opens the player's app. */
+    fun openMedia()
 
     /** Turns the flashlight on or off; its state comes back through [StatusBarModel.torch]. */
     fun setTorch(on: Boolean)
@@ -153,17 +194,51 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
 
     /**
      * [notifications] as the panel lists them: those of a group together, where the first of
-     * them stood. The order within a group stays the phone's.
+     * them stood. The order within a group stays the phone's. The player's own notification is
+     * not among them: its card says more.
      */
     val stacks: List<NoteStack>
         get() {
-            val all = notifications
+            val all = listed
             if (all.none { it.group.isNotEmpty() }) return all.map { NoteStack(it.key, listOf(it)) }
             val grouped = LinkedHashMap<String, MutableList<BarNotification>>()
             // A lone one is filed under a name that no group has.
             for (note in all) grouped.getOrPut(if (note.group.isEmpty()) "\u0000${note.key}" else note.group) { ArrayList() } += note
             return grouped.map { (name, notes) -> if (notes.size == 1) NoteStack(notes[0].key, notes) else NoteStack(name, notes) }
         }
+
+    /** [notifications] but the one that [media] stands for. */
+    val listed: List<BarNotification>
+        get() = media?.note.let { note -> if (note == null) notifications else notifications.filter { it.key != note } }
+
+    /** What plays, for the pill beside the clock and the card; `null` while no app has a player. */
+    var media: BarMedia?
+        get() = playing
+        set(value) {
+            if (value == playing) return
+            playing = value
+            // Before the pill goes: what it opened goes with it.
+            if (value == null) closeMedia()
+            followMedia()
+            keepPill()
+        }
+    private var playing: BarMedia? by state(null)
+
+    /** Where the song is, in milliseconds, while a card shows it. */
+    var mediaPosition: Long by state(0L)
+        private set
+
+    /** Whether the pill with the song stands beside the clock. */
+    var pill: Boolean by state(false)
+        private set
+
+    /** Whether the player's card is open below the bar, or on its way there. */
+    var mediaOpen: Boolean by state(false)
+        private set
+
+    /** Whether that card is on the screen at all: open, or still closing. */
+    var mediaShowing: Boolean by state(false)
+        private set
 
     /** Whether kpui may read the notifications at all. */
     var notificationAccess: Boolean by state(true)
@@ -246,16 +321,20 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
         pull = -1f
         open = false
         hide()
+        hideMedia()
     }
 
     private fun show() {
         closing?.cancel()
         closing = null
         if (showing) return
+        // The panel has the card in it.
+        hideMedia()
         showing = true
         refresh()
         stopWatching = phone.watch(::changedElsewhere)
         platform.showPanel(true)
+        followMedia()
     }
 
     private fun settle(open: Boolean) {
@@ -278,6 +357,7 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
         showing = false
         unfolded = emptySet()
         platform.showPanel(false)
+        followMedia()
     }
 
     /**
@@ -371,6 +451,100 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     }
 
     // -----------------------------------------------------------------------------------------
+    // The player
+    // -----------------------------------------------------------------------------------------
+
+    private var following: Job? = null
+    private var pillGoes: Job? = null
+    private var mediaCloses: Job? = null
+
+    /** A tap on the pill: opens the player's card below it, or closes it. */
+    fun toggleMedia() {
+        if (mediaOpen) closeMedia() else openMedia()
+    }
+
+    private fun openMedia() {
+        if (media == null || showing) return
+        mediaCloses?.cancel()
+        mediaCloses = null
+        mediaOpen = true
+        if (!mediaShowing) {
+            mediaShowing = true
+            platform.showMedia(true)
+        }
+        followMedia()
+    }
+
+    fun closeMedia() {
+        if (!mediaOpen) return
+        mediaOpen = false
+        mediaCloses = launch {
+            delay(MEDIA_MILLIS.toLong())
+            hideMedia()
+        }
+        keepPill()
+    }
+
+    private fun hideMedia() {
+        mediaCloses?.cancel()
+        mediaCloses = null
+        mediaOpen = false
+        if (!mediaShowing) return
+        mediaShowing = false
+        platform.showMedia(false)
+        followMedia()
+        keepPill()
+    }
+
+    // The position is asked for only while a card shows it, and once while the song rests.
+    private fun followMedia() {
+        following?.cancel()
+        following = null
+        val now = media ?: return
+        if (!showing && !mediaShowing) return
+        mediaPosition = platform.mediaPosition()
+        if (now.playing) following = launch {
+            while (true) {
+                delay(POSITION_MILLIS)
+                mediaPosition = platform.mediaPosition()
+            }
+        }
+    }
+
+    // A paused song keeps its pill for a while, to be played on; then the bar has the room.
+    private fun keepPill() {
+        pillGoes?.cancel()
+        pillGoes = null
+        val now = media
+        when {
+            now == null -> pill = false
+            now.playing || mediaOpen -> pill = true
+            pill -> pillGoes = launch {
+                delay(PAUSED_MILLIS)
+                pill = false
+            }
+        }
+    }
+
+    fun press(key: MediaKey) = platform.press(key)
+
+    fun pressMedia(index: Int) = platform.pressMedia(index)
+
+    /** Plays on from [position], in milliseconds. */
+    fun seekMedia(position: Long) {
+        val end = media?.duration ?: return
+        // Shown at once, so that the line stays under the finger.
+        mediaPosition = position.coerceIn(0, end)
+        platform.seekMedia(mediaPosition)
+    }
+
+    fun openPlayer() {
+        platform.openMedia()
+        closeMedia()
+        close()
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Notifications
     // -----------------------------------------------------------------------------------------
 
@@ -407,8 +581,9 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
     }
 
     fun clearAll() {
-        val gone = notifications.filter { it.clearable }
-        notifications = notifications.filter { !it.clearable }
+        // Not the player's: its card is still there.
+        val gone = listed.filter { it.clearable }
+        notifications = notifications - gone.toSet()
         for (notification in gone) platform.dismiss(notification)
     }
 
@@ -440,5 +615,12 @@ class StatusBarModel(private val phone: PhoneSettings, private val platform: Sta
         /** How fast a flick decides by its direction, in logical pixels a second. */
         private const val FLING = 400f
         private const val REST_MILLIS = 250L
+
+        /** How long the player's card takes to come out of the pill, and back. */
+        const val MEDIA_MILLIS = 200
+        private const val POSITION_MILLIS = 500L
+
+        /** How long a paused song keeps its pill in the bar. */
+        const val PAUSED_MILLIS = 60_000L
     }
 }

@@ -11,10 +11,14 @@ import dev.kpui.examples.apps.settings.Grant
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.statusbar.Backdrop
+import dev.kpui.examples.apps.statusbar.BarMedia
 import dev.kpui.examples.apps.statusbar.BarNotification
 import dev.kpui.examples.apps.statusbar.BarStatus
 import dev.kpui.examples.apps.statusbar.Cutout
 import dev.kpui.examples.apps.statusbar.Glyph
+import dev.kpui.examples.apps.statusbar.MediaButton
+import dev.kpui.examples.apps.statusbar.MediaCardView
+import dev.kpui.examples.apps.statusbar.MediaKey
 import dev.kpui.examples.apps.statusbar.ShadePanelView
 import dev.kpui.examples.apps.statusbar.StatusBarModel
 import dev.kpui.examples.apps.statusbar.StatusBarPlatform
@@ -33,12 +37,19 @@ class StatusBarTest {
     private val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.WriteSettings, Grant.DoNotDisturb))
     private val done = ArrayList<String>()
     private var host: HeadlessWindow? = null
+    private var position = 45_000L
 
     private val platform = object : StatusBarPlatform {
         override fun showPanel(shown: Boolean) { done += if (shown) "show" else "hide" }
         override fun open(notification: BarNotification) { done += "open ${notification.key}" }
         override fun act(notification: BarNotification, index: Int) { done += "act ${notification.key} $index" }
         override fun dismiss(notification: BarNotification) { done += "dismiss ${notification.key}" }
+        override fun showMedia(shown: Boolean) { done += if (shown) "show media" else "hide media" }
+        override fun mediaPosition(): Long = position
+        override fun press(key: MediaKey) { done += "press $key" }
+        override fun pressMedia(index: Int) { done += "extra $index" }
+        override fun seekMedia(position: Long) { done += "seek"; this@StatusBarTest.position = position }
+        override fun openMedia() { done += "player" }
         override fun setTorch(on: Boolean) { done += "torch $on" }
         override fun openSystemPanel() { done += "system" }
         override fun openSettings() { done += "settings" }
@@ -49,26 +60,28 @@ class StatusBarTest {
     private class Phone(val model: StatusBarModel, themes: Themes) : View() {
         private val bar = StatusBarView(model, themes)
         private val panel = ShadePanelView(model, themes)
+        private val card = MediaCardView(model, themes)
 
         override fun render(): Element = div {
             relative(); sizeFull(); bg(rgb(0x7A8F86))
             div { absolute(); left(0.px); right(0.px); top(0.px); child(bar) }
+            if (model.mediaShowing) div { id("card"); absolute(); left(0.px); right(0.px); bottom(0.px); top(model.barHeight.px); child(card) }
             if (model.showing) div { id("panel"); absolute(); inset(0.px); child(panel) }
         }
     }
 
-    private fun open(mode: ThemeMode = ThemeMode.Dark): Pair<StatusBarModel, HeadlessWindow> {
+    private fun open(mode: ThemeMode = ThemeMode.Dark, height: Int = 844): Pair<StatusBarModel, HeadlessWindow> {
         val model = StatusBarModel(phone, platform)
         model.status = BarStatus("09:41", "Mon, 21 December", battery = 78, wifi = 3, mobile = 4)
         model.torch = false
         model.cutout = Cutout(180f, 210f)
-        model.screenHeight = 844f
+        model.screenHeight = height.toFloat()
         model.notifications = listOf(
             BarNotification("a", "kpui Messages", "Anna", "Are you coming to the market later? We meet at six by the big tree.", "now", actions = listOf("Mark as read")),
             BarNotification("b", "Calendar", "Dentist", "Tomorrow, 08:30", "12 min"),
             BarNotification("c", "Files", "Copying 214 photos", "61 %", clearable = false),
         )
-        val window = HeadlessWindow(390, 844, scale = 2f, clock = VirtualClock()) { Phone(model, kpuiThemes(mode)) }
+        val window = HeadlessWindow(390, height, scale = 2f, clock = VirtualClock()) { Phone(model, kpuiThemes(mode)) }
         window.renderPng()
         host = window
         return model to window
@@ -81,6 +94,121 @@ class StatusBarTest {
 
     private fun HeadlessWindow.settle() {
         renderFrame(); advance(400); renderPng()
+    }
+
+    @Test
+    fun aFlickThatIsOverAfterOneMoveOpensThePanel() {
+        val (model, window) = open()
+        window.window.touchDown(1, 300f, 10f, 1000)
+        window.window.touchMove(1, 300f, 70f, 1012)
+        window.window.touchUp(1, 300f, 500f, 1100)
+        window.settle()
+        assertTrue(model.open)
+    }
+
+    private val song = BarMedia(
+        "Music", "MIRROR", "Ado", output = "JBL Tune Flex", duration = 180_000, canSeek = true, note = "c",
+        cover = cover(), buttons = listOf(MediaButton("Like", dot()), MediaButton("Shuffle", dot())),
+    )
+
+    private fun cover(): Image {
+        val picture = java.awt.image.BufferedImage(96, 96, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = picture.createGraphics()
+        g.paint = java.awt.GradientPaint(0f, 0f, java.awt.Color(0x2B2F77), 96f, 96f, java.awt.Color(0xE0567A))
+        g.fillRect(0, 0, 96, 96)
+        g.dispose()
+        return decoded(picture)
+    }
+
+    private fun dot(): Glyph {
+        fun inked(ink: Int): Image {
+            val picture = java.awt.image.BufferedImage(36, 36, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            val g = picture.createGraphics()
+            g.color = java.awt.Color(ink); g.fillOval(8, 8, 20, 20); g.dispose()
+            return decoded(picture)
+        }
+        return Glyph(inked(0xFFFFFF), inked(0x111111))
+    }
+
+    private fun decoded(picture: java.awt.image.BufferedImage): Image {
+        val bytes = java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(picture, "png", it) }.toByteArray()
+        return decodeImage(bytes)!!
+    }
+
+    @Test
+    fun aSongStandsBesideTheClockAndATapOpensItsPlayer() {
+        val (model, window) = open()
+        assertFalse(window.shows("MIRROR"))
+        model.media = song
+        window.settle()
+        window.screenshot(File("build/statusbar/media-pill.png"))
+        window.clickText("MIRROR")
+        assertTrue(model.mediaOpen)
+        assertFalse(model.showing, "a tap on the pill does not pull the panel")
+        window.settle()
+        window.screenshot(File("build/statusbar/media-card.png"))
+        assertTrue(window.shows("JBL Tune Flex") && window.shows("Ado") && window.shows("0:45") && window.shows("3:00"))
+        window.click("media-play"); window.click("media-next"); window.click("media-extra-1")
+        assertEquals(listOf("show media", "press PlayPause", "press Next", "extra 1"), done)
+        // A tap beside the card closes it, once it has gone back up.
+        window.window.touchDown(1, 200f, 700f, 5000); window.window.touchUp(1, 200f, 700f, 5050)
+        window.settle()
+        assertFalse(model.mediaShowing)
+        assertEquals("hide media", done.last())
+    }
+
+    @Test
+    fun theSongMovesOnWhileItsCardShowsAndAFingerTakesItElsewhere() {
+        val (model, window) = open()
+        model.media = song
+        model.toggleMedia()
+        window.settle()
+        position = 60_000
+        window.advance(600)
+        assertTrue(window.shows("1:00"))
+        val line = window.find { it.key == "media-line" }.single().bounds
+        val y = line.y + line.height / 2
+        window.window.touchDown(1, line.x + 20f, y, 9000)
+        window.window.touchMove(1, line.x + line.width / 2, y, 9200)
+        window.renderFrame()
+        assertTrue(window.shows("1:30"), "the line follows the finger")
+        window.window.touchUp(1, line.x + line.width / 2, y, 9250)
+        assertEquals("seek", done.last())
+        assertEquals(90_000f, position.toFloat(), 1500f)
+    }
+
+    @Test
+    fun aPausedSongKeepsItsPillForAWhileAndAGoneOneDoesNot() {
+        val (model, window) = open()
+        model.media = song
+        window.settle()
+        model.media = song.copy(playing = false)
+        window.settle()
+        assertTrue(model.pill)
+        window.advance(StatusBarModel.PAUSED_MILLIS + 100)
+        assertFalse(model.pill)
+        model.media = song
+        assertTrue(model.pill)
+        model.toggleMedia()
+        model.media = null
+        window.settle()
+        assertFalse(model.pill || model.mediaShowing)
+    }
+
+    @Test
+    fun thePanelShowsThePlayerInPlaceOfItsNotification() {
+        val (model, window) = open()
+        assertTrue(model.stacks.any { it.key == "c" })
+        model.media = song
+        model.toggleMedia()
+        model.openPanel()
+        window.settle()
+        window.screenshot(File("build/statusbar/media-panel.png"))
+        assertFalse(model.mediaShowing, "the panel has the card in it")
+        assertTrue(window.shows("JBL Tune Flex"))
+        assertFalse(window.shows("Copying 214 photos"))
+        window.click("media-song")
+        assertEquals("player", done.last { it != "hide" })
     }
 
     @Test
@@ -192,7 +320,8 @@ class StatusBarTest {
 
     @Test
     fun notificationsOfAKindShareACardUntilItIsUnfolded() {
-        val (model, window) = open()
+        // High enough for all four cards of the group.
+        val (model, window) = open(height = 1200)
         model.notifications = listOf(
             BarNotification("m1", "Chat", "Anna", "Are you coming to the market later?", "now", group = "chat"),
             BarNotification("b", "Calendar", "Dentist", "Tomorrow, 08:30", "12 min"),
