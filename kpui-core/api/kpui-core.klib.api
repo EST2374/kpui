@@ -1072,6 +1072,18 @@ final class dev.kpui/EnterEvent : dev.kpui/InputEvent { // dev.kpui/EnterEvent|n
     final fun replace(kotlin/Int, kotlin/Int, kotlin/String) // dev.kpui/EnterEvent.replace|replace(kotlin.Int;kotlin.Int;kotlin.String){}[0]
 }
 
+final class dev.kpui/FocusHandle { // dev.kpui/FocusHandle|null[0]
+    constructor <init>() // dev.kpui/FocusHandle.<init>|<init>(){}[0]
+
+    final val containsFocus // dev.kpui/FocusHandle.containsFocus|{}containsFocus[0]
+        final fun <get-containsFocus>(): kotlin/Boolean // dev.kpui/FocusHandle.containsFocus.<get-containsFocus>|<get-containsFocus>(){}[0]
+    final val isFocused // dev.kpui/FocusHandle.isFocused|{}isFocused[0]
+        final fun <get-isFocused>(): kotlin/Boolean // dev.kpui/FocusHandle.isFocused.<get-isFocused>|<get-isFocused>(){}[0]
+
+    final fun blur() // dev.kpui/FocusHandle.blur|blur(){}[0]
+    final fun focus() // dev.kpui/FocusHandle.focus|focus(){}[0]
+}
+
 final class dev.kpui/Fog { // dev.kpui/Fog|null[0]
     constructor <init>(dev.kpui/Color, kotlin/Float, kotlin/Float) // dev.kpui/Fog.<init>|<init>(dev.kpui.Color;kotlin.Float;kotlin.Float){}[0]
 
@@ -3456,6 +3468,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun selected(kotlin/Boolean): dev.kpui/Div // dev.kpui/Div.selected|selected(kotlin.Boolean){}[0]
     final fun stickToBottom(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.stickToBottom|stickToBottom(kotlin.Boolean){}[0]
     final fun systemGestureExclusion(): dev.kpui/Div // dev.kpui/Div.systemGestureExclusion|systemGestureExclusion(){}[0]
+    final fun trackFocus(dev.kpui/FocusHandle): dev.kpui/Div // dev.kpui/Div.trackFocus|trackFocus(dev.kpui.FocusHandle){}[0]
     final fun trackScroll(dev.kpui/ScrollHandle): dev.kpui/Div // dev.kpui/Div.trackScroll|trackScroll(dev.kpui.ScrollHandle){}[0]
     final fun valueText(kotlin/String): dev.kpui/Div // dev.kpui/Div.valueText|valueText(kotlin.String){}[0]
     final fun whenDisabled(kotlin/Function1<dev.kpui/StyleScope, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.whenDisabled|whenDisabled(kotlin.Function1<dev.kpui.StyleScope,kotlin.Unit>){}[0]

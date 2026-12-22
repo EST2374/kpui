@@ -78,6 +78,22 @@ a touch that turns into a scroll is not a click.</p>
 only when focus came from the keyboard (<code>focusVisible { }</code>, like CSS's
 <code>:focus-visible</code>). <code>onKey("escape") { }</code> is a shortcut for one element;
 <code>onKeyDown</code> takes every key.</p>
+<p>Code gives focus to an element through a <code>FocusHandle</code>, kept in a view and given
+to the element with <code>trackFocus(handle)</code>. <code>focus()</code> on an element that
+shows moves focus at once; on one that only shows with the next frame (a panel the same handler
+opens) it waits for that frame. <code>isFocused</code> and <code>containsFocus</code> tell a
+handler where focus is. <code>autoFocus()</code> is the short form for an element that takes
+focus once, when it appears.</p>
+<pre class="code"><code class="language-kotlin">class Finder : View() {
+    private val field = FocusHandle()
+    private var query by state(&quot;&quot;)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        textField(query, &quot;Find&quot;, style = { trackFocus(field) }) { query = it }
+        button(&quot;Clear&quot;) { onClick { query = &quot;&quot;; field.focus() } }
+    }
+}</code></pre>
 
 <h2 id="actions">Actions and keymaps</h2>
 <p>Commands are values, as in GPUI. Elements handle them with <code>onAction</code> and name a

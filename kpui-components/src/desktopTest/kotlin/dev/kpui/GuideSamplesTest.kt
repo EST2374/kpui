@@ -247,6 +247,17 @@ class Editor : View() {
     }
 }
 
+class Finder : View() {
+    private val field = FocusHandle()
+    private var query by state("")
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        textField(query, "Find", style = { trackFocus(field) }) { query = it }
+        button("Clear") { onClick { query = ""; field.focus() } }
+    }
+}
+
 val editorKeys = Keymap {
     bind("ctrl-s", Save, context = "Editor")
     bind("ctrl-k ctrl-m", OpenMenu)
@@ -788,6 +799,24 @@ class GuideSamplesTest {
         window.clickText("45")
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
+        window.dispose()
+    }
+
+    @Test
+    fun theFindersButtonClearsAndGivesTheFocusBack() {
+        val window = HeadlessWindow(400, 200) { Finder() }
+        window.renderFrame()
+        window.clickText("Find")
+        window.window.textInput("mail")
+        window.renderFrame()
+        assertTrue(window.shows("mail"))
+        // The button takes focus as it is clicked, and hands it to the field again.
+        window.clickText("Clear")
+        window.renderFrame()
+        assertTrue(window.shows("Find"), "the placeholder is back")
+        window.window.textInput("x")
+        window.renderFrame()
+        assertTrue(window.shows("x"), "typing goes on in the field")
         window.dispose()
     }
 

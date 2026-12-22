@@ -588,6 +588,23 @@ a container that was at its end in the last paint is put at its new end, which k
 line of a chat or a log in view as content arrives or the container gets shorter (the soft
 keyboard). A new `ElementState` counts as at its end, so such a list opens at the bottom.
 
+Views give focus from code through a `FocusHandle` in the same way: the view keeps one in a
+property and hands it to an element with `trackFocus(handle)`, and the element tells the handle
+its `ElementId` each time it is painted, once its hitbox is in the frame. `focus()` on an
+element of the last frame is `Window.focus(id)`. On one that is not there (a panel the same
+handler opens, a file whose view comes with the next frame) the request waits in the handle and
+is done while that element is painted, before the popovers of the frame are looked at, so a
+popover that closed in the same handler does not take focus back. A request that waits is
+dropped if focus went to another element meanwhile (`Window.focusClaims` counts those moves);
+a handle that was never painted does not know a window to ask and focuses its element when it
+first appears, which is what `autoFocus()` does. As in GPUI, focus belongs to the handle
+rather than to a place in the tree: after each frame the window notes the handle of the focused
+element, and when that element is gone but the handle was painted under another id (another
+key or parent, as the editor's code is once its file is read), focus moves there instead of
+being lost. An element without a handle loses focus with its id, as before. A handle only
+counts as focused while the element at its id is its own, so two views that show in the same
+place do not both say yes.
+
 The system's back action reaches elements through `onBack { }`. Of the elements painted with
 one, the last gets it, so a page inside a screen, or a dialog above it, wins over the screen.
 Hitbox lists count these elements, cached views' lists included, so after each frame the window
@@ -646,7 +663,9 @@ mouse closes them as it presses; a finger when it lifts, so a touch the platform
 each frame the window compares the open popovers with those of the frame before: one that
 opened with `takesFocus` gets focus on the element in it marked `autoFocus()` (a select's
 chosen option), else on its first focusable element (shown only if focus was shown), one that closed gives focus back to where it was when it opened, unless a press outside
-closed it. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
+closed it. An element in it that took focus while the popover was painted for the first time
+(`autoFocus()` does, and a `FocusHandle` that was asked) keeps it, and "where it was" is then
+where focus was before that frame. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
 it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
 and `requestFrameAfter`; touch screens have no resting pointer, so it does not show there.
