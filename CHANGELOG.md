@@ -26,6 +26,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Scene3DScope.castShadow(mesh, transform)` casts a shadow alone, so that a simpler mesh can
   cast it, or the same one in coarser steps: the soft shadow of a small moving thing costs
   more than the thing.
+- `kpui-core` (desktop): the file dialog of `Window.pickFiles` is as large as the window it
+  belongs to where AWT's unit is not a logical pixel (XWayland left unscaled by the compositor,
+  `KPUI_SCALE`); it was half the size on a screen scaled by 2. `sizedForScreen(owner) { }` and
+  `JFileChooser.fitScreen(units)` do the same for a Swing dialog of the program's own.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and

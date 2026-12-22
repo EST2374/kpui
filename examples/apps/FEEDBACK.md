@@ -1652,7 +1652,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     scale; the factor itself, `awtUnitsPerPixel`, is internal. The host's own `pickFiles` and
     the notes' export folder still open the small dialog. *Would help:* the host sizing its
     file dialog itself, a `PickFolderRequest` beside `PickFilesRequest` so that apps need no
-    Swing, and in the end a file dialog drawn by kpui.
+    Swing, and in the end a file dialog drawn by kpui. *Since then:* the host sizes its file
+    dialog, and `sizedForScreen` with `JFileChooser.fitScreen` is in `dev.kpui.desktop` for a
+    dialog of a program's own; the toolbox and the notes' export use it. The request for a
+    folder and the dialog drawn by kpui are still open.
 214. **A canvas that moves slowly needed a clock of its own (W5 scene).** The scene drifts at
     24 frames a second, and `nextFrame()` knows only "the next refresh", 120 a second on the
     S24. So the scene counted its time with a coroutine that ticked 24 times a second and set
