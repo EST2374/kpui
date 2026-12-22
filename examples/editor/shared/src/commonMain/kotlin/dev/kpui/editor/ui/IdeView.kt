@@ -160,9 +160,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var finding: Boolean by state(false)
         private set
 
-    // Counts the times Find in Files was asked for, so that its field is a new element that
-    // takes the focus each time.
-    private var findAsked by state(0)
+    // Find in Files' field, which takes the focus each time the tool is asked for, also while
+    // it shows already.
+    private val findField = FocusHandle()
     private var findJob: Job? = null
 
     /** Whether the Find tool window replaces too (Ctrl+Shift+R). */
@@ -361,6 +361,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     fun open(path: String, record: Boolean = true) {
         val from = currentPlace()
+        // The focus goes with the file in front while the code has it, as in IntelliJ: after
+        // Back or a jump to another file the next key is typed there, not lost.
+        val inCode = activeEditor?.code?.focus?.isFocused == true
         if (record && from != null && from.path != path) history.jumped(from, Place(path))
         recent.touch(path)
         val holder = groupList.indexOfFirst { path in it.paths }
@@ -386,6 +389,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
         selected = path
         tabsChanged++
+        if (inCode) editors[path]?.code?.focus?.focus()
     }
 
     /**
@@ -624,7 +628,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val text = if (!sel.isEmpty) doc.textOf(sel) else doc.wordAt(sel.head).let { (a, b) -> doc.rope.substring(a, b) }
             if (text.isNotBlank() && '\n' !in text) findQuery = findQuery.copy(text = text)
         }
-        findAsked++
+        findField.focus()
         bottomTool = BottomTool.Find
         bottomSelected = null
         findInFiles(findQuery)
@@ -717,6 +721,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         currentPlace()?.let { history.jumped(it, Place(path, offset)) }
         open(path, record = false)
         editors[path]?.revealOffset(offset, length)
+    }
+
+    // Puts the focus into the code of the file in front, as IntelliJ does when a row of a tool
+    // window is opened: the keys after the jump are the editor's. A file that shows with the
+    // next frame gets it then.
+    private fun focusCode() {
+        activeEditor?.code?.focus?.focus()
     }
 
     /** Lists the files opened lately, as Ctrl+E does. */
@@ -1252,7 +1263,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             rows, bottomSelected,
             onSelect = { bottomSelected = it.key },
             onToggle = { toggleFolded((it.key as FileRow).uri) },
-            onOpen = { row -> (row.key as? ProblemRow)?.let { navigate(LspLocation(it.uri, it.problem.range)) } },
+            onOpen = { row -> (row.key as? ProblemRow)?.let { if (navigate(LspLocation(it.uri, it.problem.range))) focusCode() } },
             rowHeight = 24.px,
             style = { flex1(); textSize(12.px) },
         ) { row ->
@@ -1278,12 +1289,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val palette = theme.palette
         val query = findQuery
         val result = findResult
-        val asked = findAsked
         foldedChanged
         box.div {
             row(); itemsCenter(); gap(4.px); px(8.px); pb(4.px); shrink0()
             textField(query.text, "Text to find", style = {
-                id("findInFiles-$asked"); autoFocus(); includeComposition(); w(320.px); fontFamily("monospace")
+                id("findInFiles"); trackFocus(findField); autoFocus(); includeComposition(); w(320.px); fontFamily("monospace")
             }) { findInFiles(findQuery.copy(text = it)) }
             findToggle(this, ".*", "Regular expression", query.regex) { findInFiles(findQuery.copy(regex = !findQuery.regex)) }
             findToggle(this, "Aa", "Match case", query.matchCase) { findInFiles(findQuery.copy(matchCase = !findQuery.matchCase)) }
@@ -1296,7 +1306,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             box.div {
                 row(); itemsCenter(); gap(4.px); px(8.px); pb(4.px); shrink0()
                 textField(replacement, "Replace with", style = {
-                    id("replaceInFiles-$asked"); includeComposition(); w(320.px); fontFamily("monospace")
+                    id("replaceInFiles"); includeComposition(); w(320.px); fontFamily("monospace")
                 }) { replaceWith = it }
                 button("Replace all", ButtonVariant.Ghost) {
                     id("replaceAll"); h(26.px); keepFocus()
@@ -1326,7 +1336,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             rows, bottomSelected,
             onSelect = { bottomSelected = it.key },
             onToggle = { toggleFolded("find:" + (it.key as FoundFileRow).path) },
-            onOpen = { row -> (row.key as? FoundRow)?.let { openAt(it.path, it.hit.offset, it.hit.length) } },
+            onOpen = { row -> (row.key as? FoundRow)?.let { openAt(it.path, it.hit.offset, it.hit.length); focusCode() } },
             rowHeight = 24.px,
             style = { id("findResults"); flex1(); textSize(12.px) },
         ) { row ->
@@ -1377,7 +1387,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             rows, bottomSelected,
             onSelect = { bottomSelected = it.key },
             onToggle = { toggleFolded((it.key as FileRow).uri) },
-            onOpen = { row -> (row.key as? UsageRow)?.let { navigate(it.location) } },
+            onOpen = { row -> (row.key as? UsageRow)?.let { if (navigate(it.location)) focusCode() } },
             rowHeight = 24.px,
             style = { flex1(); textSize(12.px) },
         ) { row ->

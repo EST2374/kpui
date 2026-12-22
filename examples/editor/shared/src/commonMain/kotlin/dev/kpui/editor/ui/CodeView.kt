@@ -294,6 +294,12 @@ class CodeView : View() {
      */
     var onFocus: (() -> Unit)? = null
 
+    /**
+     * Gives the code the focus from outside: `focus.focus()` after a jump from a tool window,
+     * as IntelliJ puts the caret into the editor when a match is opened with Enter.
+     */
+    val focus = FocusHandle()
+
     // Reads the version, so that what reads the text renders again when it changes.
     private fun track(): Int = shownVersion
 
@@ -1792,7 +1798,7 @@ class CodeView : View() {
         list.apply {
             flex1(); overflowXScroll(); itemsStart(); id("code")
             trackScroll(scroll)
-            focusable()
+            trackFocus(focus)
             onFocusChange {
                 focused = it
                 if (it) onFocus?.invoke()

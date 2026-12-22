@@ -71,7 +71,7 @@ and what would have helped. When a framework change resolves a point, mark it *D
 14. **The find bar wants focus back.** A popover that `takesFocus` gives focus back when it
     closes, which is what made the find bar a popover; a `Div` cannot ask for focus from code
     (`Window.focus` takes an `ElementId`, which a view does not know), so a bar laid out in the
-    page could not have done it.
+    page could not have done it. *Done in kpui:* `FocusHandle` and `trackFocus` (point 58).
 
 ## Stage E2 (IDE shell, part 1)
 
@@ -324,6 +324,14 @@ and what would have helped. When a framework change resolves a point, mark it *D
     `Window.focus` takes an `ElementId`, which the IDE does not know for its code views), so
     Ctrl+Alt+Left folds the list's row instead of going back. *Would help:* a handle that an
     element can be given and code can focus, as `ScrollHandle` does for scrolling.
+    *Done in kpui:* `FocusHandle`, given to an element with `trackFocus(handle)`: `focus()`,
+    `blur()`, `isFocused`, `containsFocus`. A request for an element that only shows with the
+    next frame waits for it, and focus stays with a handle's element when it moves in the tree
+    (the code's list gets another id once its file is read, which lost the focus before). The
+    code view has one (`CodeView.focus`): Enter on a row of Find in Files, Usages or Problems
+    puts the focus into the code, the focus goes with the file in front while the code has
+    it (Back, Forward, a jump to another file), and Find in Files' field takes the focus each
+    time it is asked for without being a new element each time.
 59. **Punctuation keys change with Shift.** Folding wants Ctrl+Minus and Ctrl+Shift+Minus, the
     font size Alt+Shift+Period; AWT named those keys by their character, so Shift made them `_`
     and `>` on a US keyboard and `:` on a German one. *Done:* minus, equals, plus, period and
