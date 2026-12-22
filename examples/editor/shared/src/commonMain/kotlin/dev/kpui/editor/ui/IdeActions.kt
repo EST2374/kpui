@@ -147,6 +147,12 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.UnfoldAll -> "Expand all"
             EditCommand.Reformat -> "Reformat code"
             EditCommand.ShowActions -> "Show context actions"
+            EditCommand.StartNewLine -> "Start new line"
+            EditCommand.StartNewLineAbove -> "Start new line before current"
+            EditCommand.SplitLine -> "Split line"
+            EditCommand.NextProblem -> "Next problem"
+            EditCommand.PreviousProblem -> "Previous problem"
+            EditCommand.ParameterInfo -> "Parameter info"
         }
 }
 
@@ -214,6 +220,12 @@ object IdeKeys {
             bind("primary-shift-+", EditAction(EditCommand.UnfoldAll))
             bind("primary-alt-l", EditAction(EditCommand.Reformat))
             bind("alt-enter", EditAction(EditCommand.ShowActions))
+            bind("shift-enter", EditAction(EditCommand.StartNewLine))
+            bind("primary-alt-enter", EditAction(EditCommand.StartNewLineAbove))
+            bind("primary-enter", EditAction(EditCommand.SplitLine))
+            bind("f2", EditAction(EditCommand.NextProblem))
+            bind("shift-f2", EditAction(EditCommand.PreviousProblem))
+            bind("primary-p", EditAction(EditCommand.ParameterInfo))
         }
     }
 }

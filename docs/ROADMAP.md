@@ -92,6 +92,9 @@ in parallel on branches of their own.
    And `searchField`, a rounded field with a glass and a button that clears it, Escape and
    Enter, which the launcher, files and maps apps each built on `textField`:
    `SearchFieldTest`, the components page "Text field".
+   And `topBar`, the bar at a screen's top with a back button, a title, a subtitle and the
+   screen's actions, which the messages app had copied five times (FEEDBACK.md of the apps,
+   162): `TopBarTest`, the components page "Navigation and drawer".
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to
@@ -2956,6 +2959,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     click makes the chosen one, its edits in every file it names, asking the server first
     when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
     server a note says there is nothing. Picture `ide-code-actions`.
+  - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
+    caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
+    splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
+    problem of the file, round past the end, and show it.
+  - [x] Parameter info: typing `(` or `,` (the server's trigger characters), Ctrl+P, or taking
+    a proposal that takes arguments shows the signatures of the call over the line
+    (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
+    at the caret in bold, with the first line of its documentation. It follows the caret
+    along the call and closes outside it or with Escape. Picture `ide-parameter-info`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

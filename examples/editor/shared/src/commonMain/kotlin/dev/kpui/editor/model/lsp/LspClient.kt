@@ -188,6 +188,12 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
         return WorkspaceEdit.from(rpc.request("textDocument/rename", at(uri, position) + ("newName" to newName)))
     }
 
+    /** The signatures of the call around [position], or `null` outside a call. */
+    suspend fun signatureHelp(uri: String, position: LspPosition): SignatureHelp? {
+        if (!capabilities.signatureHelp) return null
+        return SignatureHelp.from(rpc.request("textDocument/signatureHelp", at(uri, position)))
+    }
+
     /**
      * What the server offers to do at [range] of the document at [uri], with the [diagnostics]
      * there, which its fixes refer to; fixes first. Empty when it offers nothing.
@@ -272,6 +278,13 @@ class LspClient(transport: LspTransport, private val rootUri: String, private va
                 ),
                 "rename" to mapOf("prepareSupport" to true),
                 "formatting" to emptyMap<String, Any?>(),
+                "signatureHelp" to mapOf(
+                    "signatureInformation" to mapOf(
+                        "documentationFormat" to listOf("plaintext", "markdown"),
+                        "parameterInformation" to mapOf("labelOffsetSupport" to true),
+                        "activeParameterSupport" to true,
+                    ),
+                ),
                 "codeAction" to mapOf(
                     "codeActionLiteralSupport" to mapOf("codeActionKind" to mapOf("valueSet" to listOf(
                         "", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports",

@@ -52,4 +52,21 @@ enum class EditCommand(
 
     /** Alt+Enter: what the language server offers to do at the caret, fixes first. */
     ShowActions,
+
+    /** Shift+Enter: a new line below the caret's line, the caret on it. */
+    StartNewLine,
+
+    /** Ctrl+Alt+Enter: a new line above the caret's line. */
+    StartNewLineAbove,
+
+    /** Ctrl+Enter: the line breaks at the caret, which stays where it was. */
+    SplitLine,
+
+    /** F2: the caret goes to the next problem in the file, which it shows. */
+    NextProblem(readsOnly = true),
+
+    /** Shift+F2: the caret goes to the problem before. */
+    PreviousProblem(readsOnly = true),
+    /** Ctrl+P: the signatures of the call around the caret, its parameter there in bold. */
+    ParameterInfo(readsOnly = true),
 }
