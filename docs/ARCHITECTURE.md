@@ -610,6 +610,42 @@ follows the finger renders again on every step and so is a new element under the
 element hears the steps through `onBackProgress { }`. While a popover is open that back closes,
 the gesture is the popover's and no element hears it. The desktop sends no steps.
 
+### Turned elements
+
+`rotate(degrees)` paints an element and everything in it turned around the middle of its box,
+clockwise, as CSS's `transform: rotate()` does: layout does not know of it, so the element
+keeps its room and its neighbours stay where they are. `Div.paint` wraps what it paints in
+`Window.pushTurn`/`popTurn`, which is a scene layer with a rotation. Everything inside is
+written into the scene *upright*, where the layout has it, and the layer turns it; so a cached
+view inside a turning element is reused as it is, and turning something costs no render and no
+layout, only a paint of the element that turns.
+
+Input follows what is drawn. Hitboxes also keep their upright boxes; `HitboxList` has a table
+of *turns* beside them (the hitboxes a turn holds, the turn around it, pivot, cosine and sine,
+and the clip that was around it), filled by `beginTurn`/`endTurn`. To find the hitbox under a
+pointer, the point is turned back through the turns around each candidate, outermost first,
+and cut by each turn's clip on the way; then it is compared with the upright box and clip as
+always. A handler of a turned element gets the event with the position turned back the same
+way (`Window.place`), and so `localPosition`, wheel deltas, a pinch's pan and a fling's speed
+along the element's own axes: a slider turned by a quarter is dragged up and down by code that
+only knows left and right. The elements around it get the window's values for the same event.
+Lookups (`find`, `boundsOf`, `clickText`), semantics, popover anchors and the areas a host is
+told of use the upright box *around* the turned one, in window coordinates.
+
+Inside a turn the window's clip for leaving out what is out of sight is the box around the
+outer clip turned back; it errs on the side of painting. A view with a turn in its picture,
+and every view around it, is shown whole from its cache or painted anew, never put together
+around a changed view inside it (`pictureLoose`): the turns of a hitbox list are kept for the
+whole list only.
+
+Renderers differ in how they turn. Skia and Android turn the canvas, so text and edges are as
+sharp as upright and nothing is lost. The GPU renderers draw the layer upright into a texture
+of the frame's size and put it into the frame turned, filtered between its pixels and cut by
+the clip that was around the layer; what the layer had outside the frame before the turn is
+not there to be turned in. That is enough for a needle, a chevron or a card that tips; a map
+that turns under a fixed window needs a layer larger than the frame, which is open. Platform
+views in a turned element are not turned.
+
 ### Popovers (roadmap I3)
 
 Menus, tooltips, dialogs and sheets need to be drawn above everything and to get input first,
@@ -1160,8 +1196,9 @@ Editing code on a phone (roadmap EM1), in the editor (`dev.kpui.examples.android
 ## Scene and renderers
 
 A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector,
-triangles, clip push/pop, opacity-layer push/pop and the marker of a platform view, which
-draws nothing. `scene.text(layout, x, y)` writes a shaped layout as one
+triangles, clip push/pop, layer push/pop and the marker of a platform view, which
+draws nothing. A layer is a group drawn as one: faded (`opacity`), at another size around a
+point (a popover growing into place) or turned around a point (`rotate`, below). `scene.text(layout, x, y)` writes a shaped layout as one
 glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
 platform's own kind (Android before version 12) becomes a text operation.
 
@@ -1300,6 +1337,12 @@ change it there and in the text above together.
 - **Opacity layers** need a texture of their own only if something in them overlaps something
   else in them; otherwise each instance takes the opacity, which gives the same pixels. A
   disabled button (text on a box) is a layer; two boxes side by side are not.
+- **Layers at another size or turned** always have a texture: the layer's picture is drawn
+  upright and laid into the frame through the inverse of its scale and rotation, with a
+  filter between its four nearest pixels. Each layer's instance is four vectors: opacity,
+  scale and the point it turns around; cosine and sine; and the clip that was around the
+  layer with its corner radii, which cuts the picture in the frame, since inside a turned
+  layer clips lie as the layer does and begin anew (`GpuFrame.layerInstance`).
 - **Glyph atlas.** Pages of 1024 × 1024, one byte per pixel, four for colour glyphs, packed
   along a skyline. A glyph is drawn at one of four positions between two pixels and in one of
   eight brightness steps of its colour: Skia corrects a mask for how light the text is, and so

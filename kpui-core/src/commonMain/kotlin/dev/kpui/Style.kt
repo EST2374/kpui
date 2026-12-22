@@ -165,6 +165,11 @@ data class Style(
      * ([scrollPadding]), such as the part a floating button covers. Zero for none.
      */
     var scrollPadding: Edges = Edges.Zero,
+    /**
+     * By how many degrees, clockwise, this element is painted turned around the middle of its
+     * box ([rotate]). Its layout stays as it is; 0 for upright.
+     */
+    var rotation: Float = 0f,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||

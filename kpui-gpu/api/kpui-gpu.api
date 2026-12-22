@@ -84,6 +84,7 @@ public final class dev/kpui/gpu/GpuFrame {
 	public static final field DRAW_SHADOWS I
 	public static final field DRAW_TRIANGLES I
 	public static final field END_LAYER I
+	public static final field LAYER_FLOATS I
 	public fun <init> ()V
 	public final fun count (I)I
 	public final fun first (I)I
@@ -98,8 +99,10 @@ public final class dev/kpui/gpu/GpuFrame {
 	public final fun getTriangles ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getWidth ()I
 	public final fun kind (I)I
+	public final fun layerInstance (I[FI)V
 	public final fun layerOriginX (I)F
 	public final fun layerOriginY (I)F
+	public final fun layerRotation (I)F
 	public final fun layerScale (I)F
 	public final fun opacity (I)F
 	public final fun texture (I)I
@@ -107,6 +110,7 @@ public final class dev/kpui/gpu/GpuFrame {
 
 public final class dev/kpui/gpu/GpuFrame$Companion {
 	public final fun isDraw (I)Z
+	public final fun plainLayerInstance (F[FI)V
 }
 
 public final class dev/kpui/gpu/ImageInstance {
