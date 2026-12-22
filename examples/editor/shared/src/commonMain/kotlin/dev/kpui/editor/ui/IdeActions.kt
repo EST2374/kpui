@@ -5,6 +5,27 @@ import dev.kpui.*
 /** Writes the file in front to disk. */
 object SaveFile : Action
 
+/**
+ * Asks for a folder and opens it as the project of this window, in place of the one that is open.
+ * IntelliJ's File | Open has no key of its own; Ctrl+Shift+O is free in the editor.
+ */
+object OpenFolder : Action {
+    override val label: String get() = "Open folder…"
+}
+
+/** Asks for a file from anywhere and opens it in a tab. Ctrl+O, which is free in the editor. */
+object OpenFile : Action {
+    override val label: String get() = "Open file…"
+}
+
+/** Closes the project and shows the start screen with the recent projects (IntelliJ's File | Close Project, which has no key). */
+object CloseProject : Action {
+    override val label: String get() = "Close project"
+}
+
+/** The keys the IDE's keymap has for [action], as the command palette writes them ("Ctrl+Shift+O"); empty without any. */
+internal fun keysOf(action: Action): String = Kpui.keymap.bindings.firstOrNull { it.action == action }?.keys?.label().orEmpty()
+
 /** Closes the tab in front, saving it first when it has changes. */
 object CloseTab : Action
 
@@ -183,6 +204,9 @@ object IdeKeys {
             bind("ctrl-tab", NextTab)
             bind("ctrl-shift-tab", PreviousTab)
             bind("primary-shift-n", GoToFile)
+            // Not IntelliJ's, which has no keys for File | Open: the keys of most other programs.
+            bind("primary-shift-o", OpenFolder)
+            bind("primary-o", OpenFile)
             bind("primary-shift-a", ToggleCommandPalette)
             bind("alt-1", ToggleProjectTool)
             bind("primary-alt-s", OpenSettings)

@@ -120,6 +120,19 @@ class BrowserWindow private constructor(
     /** Modifiers of a paste shortcut whose key went down, waiting for the `paste` event it causes. */
     private var pendingPaste: Modifiers? = null
 
+    /** What screen readers find of the window; made once there is a window. */
+    private val semantics: BrowserSemantics
+
+    /**
+     * Whether screen readers find the window's elements (roadmap M8): its semantics as ARIA
+     * elements laid over the canvas. Off until a screen reader presses the hidden button that
+     * the page holds for it, or the page turns it on; a page cannot tell whether one runs, and
+     * keeping the elements costs a semantics tree a frame.
+     */
+    var screenReader: Boolean
+        get() = semantics.enabled
+        set(value) { semantics.enabled = value }
+
     init {
         window = Window(this, root)
         val area = textarea
@@ -135,6 +148,7 @@ class BrowserWindow private constructor(
                 override fun describe(kind: TextKind?) = describe(area, kind)
             },
         )
+        semantics = BrowserSemantics(window, canvas, area, ::key)
         SystemAppearance.isDark = jsPrefersDark()
         SystemAppearance.motion = motionPreference(jsPrefersReducedMotion())
         jsAttach(
@@ -161,6 +175,7 @@ class BrowserWindow private constructor(
     fun close() {
         if (closed) return
         closed = true
+        semantics.close()
         jsDetach(canvas, textarea)
         jsGlUnwatch(canvas)
         window.dispose()
@@ -187,6 +202,10 @@ class BrowserWindow private constructor(
         this.cursor = cursor
         jsSetCursor(canvas, cssCursor(cursor))
     }
+
+    // A screen wake lock, which the browser drops whenever the page is hidden: it is asked for
+    // again when the page shows, for as long as the window still wants it.
+    override fun setKeepScreenOn(on: Boolean) = jsKeepScreenOn(canvas, on)
 
     override fun setTextInputActive(active: Boolean) {
         if (active == textInput) return
@@ -224,6 +243,7 @@ class BrowserWindow private constructor(
         // What the frame's models and coroutines did to the focused field reaches the keyboard.
         if (textInput) mirror.sync()
         placeTextarea()
+        semantics.afterFrame()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         if (gpuRenderer != null) {
             gpuRenderer.render(frame, jsCurrentView(surface!!), clear)
@@ -588,6 +608,27 @@ private fun jsAnimationFrame(callback: () -> Unit) { js("requestAnimationFrame((
 private fun jsTimeout(millis: Int, callback: () -> Unit) { js("setTimeout(() => callback(), millis)") }
 
 private fun jsSetCursor(canvas: JsAny, cursor: String) { js("canvas.style.cursor = cursor") }
+
+private fun jsKeepScreenOn(canvas: JsAny, on: Boolean) {
+    js(
+        """{
+        const s = canvas.kpuiWake || (canvas.kpuiWake = { on: false, lock: null, asking: false });
+        s.on = on;
+        const take = () => {
+            if (!s.on || s.lock || s.asking || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+            s.asking = true;
+            navigator.wakeLock.request('screen').then(lock => {
+                s.asking = false;
+                if (!s.on) { lock.release(); return; }
+                s.lock = lock;
+                lock.addEventListener('release', () => { s.lock = null; });
+            }).catch(() => { s.asking = false; });
+        };
+        if (!s.listening) { s.listening = true; document.addEventListener('visibilitychange', take); }
+        if (on) take(); else if (s.lock) { s.lock.release(); s.lock = null; }
+    }""",
+    )
+}
 
 private fun jsFocus(element: JsAny) { js("element.focus({ preventScroll: true })") }
 

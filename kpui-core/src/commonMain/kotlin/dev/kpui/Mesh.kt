@@ -8,6 +8,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tan
 
 // ---------------------------------------------------------------------------------------------
 // 3D for canvases (K16): points, transforms and meshes. Scene3D.kt draws them.
@@ -411,6 +412,67 @@ class Mesh {
                 quad(-w, height, d, width, 0f, 0f, 0f, 0f, -depth, color) // top, +y
                 quad(-w, 0f, -d, width, 0f, 0f, 0f, 0f, depth, color) // bottom, -y
             }
+        }
+
+        /**
+         * A box like [box] whose edges and corners are rounded with [radius], at most half its
+         * smallest side, shaded smooth: a cushion, a phone, a carriage, the body of a toy. Each
+         * rounding is [segments] steps of a quarter circle. With the radius half the width and
+         * the depth it is a capsule standing up: an arm, a leg.
+         */
+        fun roundedBox(width: Float, height: Float, depth: Float, radius: Float, color: Color, segments: Int = 3): Mesh {
+            require(segments >= 1) { "A rounded box needs at least one segment" }
+            val r = min(max(radius, 0f), min(width, min(height, depth)) / 2f)
+            // How far the flat part of each face reaches from the middle, along x, y and z.
+            val inner = floatArrayOf(width / 2f - r, height / 2f - r, depth / 2f - r)
+            // Along each axis of a face: the steps of the roundings, from one side to the other,
+            // twice at the middle where the face is flat between them (once where it is not).
+            fun steps(flat: Float): Pair<FloatArray, FloatArray> {
+                val t = ArrayList<Float>()
+                val side = ArrayList<Float>()
+                for (i in 0..segments) { t.add(-1f + i.toFloat() / segments); side.add(-1f) }
+                for (i in (if (flat > 0f) 0 else 1)..segments) { t.add(i.toFloat() / segments); side.add(1f) }
+                // Even angles rather than even steps on the cube's face; the ends exactly at one,
+                // where the faces meet, so that the vertices they share are the same.
+                val even = FloatArray(t.size) {
+                    val x = t[it]
+                    if (x == -1f || x == 1f || x == 0f) x else tan(x * PI.toFloat() / 4f)
+                }
+                return even to FloatArray(side.size) { side[it] }
+            }
+            val mesh = Mesh()
+            // Each face: the axis it faces along, which way, and the two across it, such that
+            // u × v points out of it.
+            val faces = intArrayOf(0, 1, 1, 2, 0, -1, 2, 1, 1, 1, 2, 0, 1, -1, 0, 2, 2, 1, 0, 1, 2, -1, 1, 0)
+            val c = FloatArray(3)
+            for (f in 0 until 6) {
+                val axis = faces[f * 4]; val sign = faces[f * 4 + 1].toFloat()
+                val u = faces[f * 4 + 2]; val v = faces[f * 4 + 3]
+                val (tu, su) = steps(inner[u])
+                val (tv, sv) = steps(inner[v])
+                val first = mesh.vertexCount
+                for (i in tu.indices) {
+                    for (j in tv.indices) {
+                        c[axis] = sign; c[u] = tu[i]; c[v] = tv[j]
+                        val l = sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2])
+                        val nx = c[0] / l; val ny = c[1] / l; val nz = c[2] / l
+                        val ox = (if (axis == 0) sign else if (u == 0) su[i] else sv[j]) * inner[0]
+                        val oy = (if (axis == 1) sign else if (u == 1) su[i] else sv[j]) * inner[1]
+                        val oz = (if (axis == 2) sign else if (u == 2) su[i] else sv[j]) * inner[2]
+                        mesh.vertex(ox + nx * r, height / 2f + oy + ny * r, oz + nz * r, nx, ny, nz, color)
+                    }
+                }
+                val across = tv.size
+                for (i in 0 until tu.size - 1) {
+                    for (j in 0 until across - 1) {
+                        val a = first + i * across + j
+                        val b = a + across
+                        mesh.triangle(a, b, b + 1)
+                        mesh.triangle(a, b + 1, a + 1)
+                    }
+                }
+            }
+            return mesh
         }
 
         /**

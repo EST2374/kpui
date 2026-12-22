@@ -64,6 +64,7 @@ once people other than the maintainer depend on the apps.
 - [ ] R8 An update check in the launcher (maybe) · Depends on: R3, H11
 - [ ] R9 Apps and the backend: versions that stay compatible · Depends on: backend B4
 - [ ] R10 F-Droid's main repository (completes X1) · Depends on: R2, R3, X4
+- [ ] R11 Google's developer verification: the apps registered before it reaches Europe · Depends on: R1, R2
 
 Work order: R0 at once, it is small and stops the reinstalls between machines. R1 needs the
 maintainer's decisions (below) and comes before any public build, since application ids and
@@ -148,6 +149,11 @@ These cannot be changed once a build is out, so they are made before the first o
   Android and the desktop instead of a fixed "0.1.0". `phone_check.py` explains
   `INSTALL_FAILED_VERSION_DOWNGRADE` (a checkout older than the install) instead of leaving an
   uninstall as the way out.
+- The keyboard (APPS-ROADMAP.md, W10) is the first app with an id of its own,
+  `dev.kpui.keyboard`, in its own module `examples/keyboard-android`: a permission belongs to a
+  whole package, and the keyboard must have none. It still builds with the development key; the
+  versionCode rule and that key are shared with the gallery APK in
+  `gradle/android-dev-app.gradle.kts`, where the release config of this item can join them.
 
 ### R2 · Release builds from CI
 
@@ -268,6 +274,59 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
   compares with the project's APK and ships the project's signature (rule 7).
 - Requires X4's audit (no proprietary libraries, no tracking) and R2's reproducible builds.
 - When it is in, X1's checkbox is ticked.
+
+### R11 · Google's developer verification
+
+Looked into on 2026-12-21. From 2026-09-30 in Brazil, Indonesia, Singapore and Thailand, and
+everywhere from 2027, a certified Android phone (8.0 and later, so the maintainer's Galaxy S24
+and most phones people buy) installs and updates an app from outside Google Play only when its
+package name and signing key are registered with Google by a verified developer. Otherwise only
+`adb install` works, or the user's "advanced flow": developer options, a check that nobody is
+coaching them, a restart, a one-time wait of a day, then unverified apps for 7 days or for good,
+with a warning on each install. Updates of an unregistered app fail while that flow is off.
+Phones without Google's certification (GrapheneOS, LineageOS and /e/OS without Google's apps,
+X6) are not affected. Sources: Google's FAQ
+(https://developer.android.com/developer-verification/guides/faq), F-Droid's open letter
+against it (https://f-droid.org/en/2026/02/24/open-letter-opposing-developer-verification.html).
+
+What it means here:
+
+- **Development is not touched.** `adb install` is exempt: `phone_check.py`, the device checks,
+  emulators and CI keep working, and the development APK `dev.kpui.examples.gallery` with its
+  debug key stays unregistered. An APK handed to a phone as a file (a download, the project's
+  files) needs adb, the advanced flow, or a limited distribution account (below).
+- **The released apps would be blocked for most users.** Installs and updates through the
+  project's repository (R3), Obtainium, a browser download or the launcher's updater (R8) all go
+  through the check; F-Droid's unattended updates would fail. The project's target users
+  include people who are not technical, and the advanced flow is not something to ask of them.
+- **The setup already fits registration.** One release key whose fingerprint is known (R1), one
+  package name per app (`dev.kpui.<app>`), and reproducible builds that let F-Droid ship the
+  project's own signature (R2, R10): registering each package with that one key covers every
+  channel. So reproducibility stays a must: an APK signed with F-Droid's key would not be
+  registered, and F-Droid does not register with Google.
+- **Package names are claimed per key.** Google prefers the developer whose build has the most
+  installs when two claim one name. Registering `dev.kpui.<app>` before the first public
+  release keeps the names ours. Losing the release key would make registering impossible.
+
+**Decided on 2026-12-21: no account with Google for now.** The apps exist to get away from
+Google, and their first users are people who are at home with technology or run a phone without
+Google (X6), whom the check does not reach. Registering means giving Google the developer's
+identity, which F-Droid asks developers to refuse; it is weighed again when the apps are released
+broadly to people who are not technical, who could not be asked to go through the advanced flow.
+Until then nothing may make registering impossible later: the release key is kept safe and the
+builds stay reproducible. The page for users below comes with the first public release either
+way.
+
+Steps, if the apps are registered then:
+
+- An account in the Android Developer Console: a full distribution account (identity check, a
+  one-time fee of 25 US dollars) for public releases. A limited distribution account (free, an
+  email address, a set number of devices: 50 in the FAQ of 2026-12, 20 when announced) is
+  enough for testers until then. The maintainer decides which, since the full one costs an
+  identity check with Google, which F-Droid asks developers to refuse.
+- Each released package registered with the release certificate (R1's fingerprint).
+- A page on the site for users: which phones are affected, that kpui's apps are registered, and
+  how the advanced flow works for anyone who installs a build that is not.
 
 ## Not planned
 
