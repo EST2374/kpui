@@ -675,6 +675,61 @@ class MapsTest {
     }
 
     @Test
+    fun oneFingerMovesTheMapAndTwoZoomIt() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val box = window.boundsOf("map")
+        val x = box.x + box.width / 2f
+        val y = box.y + box.height / 2f
+        val touch = window.window
+
+        // One finger up and a little sideways, slowly: the map follows it and keeps its zoom.
+        val before = model.camera
+        touch.touchDown(0, x, y, 0)
+        for (step in 1..10) touch.touchMove(0, x + step * 3f, y - step * 20f, step * 16L)
+        touch.touchUp(0, x + 30f, y - 200f, 600)
+        window.settle()
+        assertEquals(before.zoom, model.camera.zoom, "a finger's swipe does not zoom")
+        near(30.0, model.camera.offsetX(before.center).toDouble(), 0.5)
+        near(-200.0, model.camera.offsetY(before.center).toDouble(), 0.5)
+        window.loaded()
+
+        // A fast flick glides on, and still only moves.
+        val flicked = model.camera
+        touch.touchDown(0, x, y, 1_000)
+        for (step in 1..5) touch.touchMove(0, x, y + step * 30f, 1_000 + step * 10L)
+        touch.touchUp(0, x, y + 150f, 1_060)
+        repeat(100) { window.advance(MapsModel.FRAME_MILLIS) }
+        assertEquals(flicked.zoom, model.camera.zoom)
+        assertTrue(model.camera.offsetY(flicked.center) > 200f, "glided ${model.camera.offsetY(flicked.center)} pixels")
+        window.loaded()
+
+        // Two fingers spreading to twice their distance zoom one level closer.
+        val pinched = model.camera
+        touch.touchDown(0, x - 40f, y, 3_000)
+        touch.touchDown(1, x + 40f, y, 3_010)
+        for (step in 1..8) {
+            touch.touchMove(0, x - 40f - step * 5f, y, 3_010 + step * 16L)
+            touch.touchMove(1, x + 40f + step * 5f, y, 3_010 + step * 16L)
+        }
+        touch.touchUp(1, x + 80f, y, 3_200)
+        touch.touchUp(0, x - 80f, y, 3_210)
+        window.settle()
+        near(pinched.zoom + 1.0, model.camera.zoom.toDouble(), 1e-3)
+        window.loaded()
+
+        // Two quick taps of one finger go a level closer, as the wheel and the buttons do.
+        val tapped = model.camera.zoom
+        touch.touchDown(0, x, y, 5_000)
+        touch.touchUp(0, x, y, 5_060)
+        touch.touchDown(0, x, y, 5_150)
+        touch.touchUp(0, x, y, 5_210)
+        window.advance(MapsModel.ZOOM_MILLIS + MapsModel.FRAME_MILLIS)
+        assertEquals(kotlin.math.round(tapped) + 1f, model.camera.zoom)
+        window.loaded()
+    }
+
+    @Test
     fun theWheelZoomsAboutThePointerAndTheButtonsGlide() {
         val opened = open()
         val (window, model) = opened.window to opened.model

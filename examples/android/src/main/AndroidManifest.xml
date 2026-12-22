@@ -105,6 +105,9 @@
         android:networkSecurityConfig="@xml/network_security"
         android:theme="@style/Theme.Kpui">
 
+        <!-- Where the feedback buttons send their reports; empty for "by mail" (ExamplesApplication). -->
+        <meta-data android:name="dev.kpui.feedback.server" android:value="${kpuiFeedbackServer}" />
+
         <!-- kpui redraws itself on these changes, so the activity (and its state) can stay. -->
         <activity
             android:name=".MainActivity"
@@ -727,7 +730,8 @@
             </intent-filter>
         </service>
         <!-- Locks the screen for the launcher's double tap: Android lets only an accessibility
-             service do that. The user turns it on in the accessibility settings. -->
+             service do that. It also holds the windows of kpui's own status bar. The user turns
+             it on in the accessibility settings. -->
         <service
             android:name=".LockService"
             android:label="@string/launcher_name"

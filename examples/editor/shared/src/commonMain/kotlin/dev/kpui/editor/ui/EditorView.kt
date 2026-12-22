@@ -112,6 +112,9 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     private var opened = 0
     private var filePath: String? = null
     private var saving by state(false)
+
+    /** Whether [save] is still writing the file. */
+    val isSaving: Boolean get() = saving
     private var revealOnOpen: LspRange? = null
     private var offsetOnOpen = -1
     private var lengthOnOpen = 0
@@ -119,6 +122,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     private fun show(name: String, rope: Rope, from: String?) {
         code.tokenizer = Tokenizer.forFile(name)
+        code.filePath = from ?: name
         code.rope = rope
         code.documentKey = ++opened
         filePath = from

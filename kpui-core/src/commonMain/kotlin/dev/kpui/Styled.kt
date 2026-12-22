@@ -467,6 +467,26 @@ fun <S : Styled> S.aspectRatio(ratio: Float): S = apply {
  */
 fun <S : Styled> S.translate(x: Px, y: Px): S = apply { style.translateX = x.value; style.translateY = y.value }
 
+/**
+ * Paints this element and everything in it turned by [degrees], clockwise, around the middle
+ * of its box, as a map turns with the way one is heading or a needle with what it shows:
+ *
+ * ```
+ * div { size(48.px); rotate(heading); child(arrow) }
+ * ```
+ *
+ * Only the paint turns. The layout stays as it is: the element takes the room of its upright
+ * box, and what it covers once turned may lie over its neighbours or be cut by a clip around
+ * it. A press, a hover or a finger lands on what is drawn, and the handlers of the element and
+ * of what is in it get the position as it is for them, before the turn, so
+ * `event.localPosition` and [InputEvent.bounds] go together as they do upright.
+ *
+ * Canvas renderers (Skia, Android) turn what is drawn itself. The GPU renderers turn a picture
+ * of the element as large as the window: what of it lay outside the window before the turn is
+ * missing from it.
+ */
+fun <S : Styled> S.rotate(degrees: Float): S = apply { style.rotation = degrees }
+
 fun <S : Styled> S.overflowHidden(): S = apply {
     style.overflowX = Overflow.Hidden; style.overflowY = Overflow.Hidden
 }
@@ -475,6 +495,20 @@ fun <S : Styled> S.overflowScroll(): S = apply {
 }
 fun <S : Styled> S.overflowXScroll(): S = apply { style.overflowX = Overflow.Scroll }
 fun <S : Styled> S.overflowYScroll(): S = apply { style.overflowY = Overflow.Scroll }
+
+/**
+ * Of a scroll container: what is brought into view in it (the caret of a field being written
+ * in, a focused control) stays [bottom] (and [top], [right], [left]) clear of its edges, as CSS's
+ * `scroll-padding`. For what floats over the container's edge, such as an action button:
+ *
+ * ```
+ * div { overflowYScroll(); pb(76.px); scrollPadding(bottom = 76.px) }
+ * ```
+ *
+ * Give it bottom padding as well, so that the last line can scroll that far.
+ */
+fun <S : Styled> S.scrollPadding(top: Px = 0.px, right: Px = 0.px, bottom: Px = 0.px, left: Px = 0.px): S =
+    apply { style.scrollPadding = Edges(top.value, right.value, bottom.value, left.value) }
 
 fun <S : Styled> S.cursor(cursor: Cursor): S = apply { style.cursor = cursor }
 fun <S : Styled> S.cursorPointer(): S = apply { style.cursor = Cursor.Pointer }
