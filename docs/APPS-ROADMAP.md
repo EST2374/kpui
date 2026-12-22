@@ -1812,7 +1812,7 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `MapsJourneyTest` with a fake location feed, and `maps-journey*` screenshots at the S24's
   size. Same change: the map measures itself without the system's bars (the zoom buttons lay
   under the directions' card on the S24), and on a short screen the zoom gives way before the
-  crosshair does. Left: the map does not turn with the heading (`MapCamera` has no bearing).
+  crosshair does.
 - **A journey outlasts the app.** Android ends an app nobody looks at when it needs the
   memory, and on a journey that is the moment the ticket app or a message was opened: back in
   Maps, the journey was gone. The route travelled, its question and the directions' two ends
@@ -1860,8 +1860,37 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   search at Nominatim and a route from Stephansplatz to Schönbrunn at Transitous all
   answered. Left: the check on the S24 (how long a tile takes to draw there, and the
   battery while the map is dragged; whether three pixels a point are worth their memory); a street that runs along a tile's edge is not named
-  there; names along curved streets are left out instead of bent; no icons for stations;
-  turning the map.
+  there; names along curved streets are left out instead of bent; no icons for stations.
+- **On a journey the way the phone goes is up.** `MapCamera` has a `bearing`, the compass
+  direction at the top of the box. The ground (tiles, the route, the phone's dot with its
+  wedge) is still drawn with north up, in one layer that kpui turns as a whole
+  (`rotate(-bearing)`, the core's turned elements); the names over the map and the pin stand
+  upright at their turned places, and the names find their room by where they stand on the
+  screen, anew every 15 degrees. A turned map draws more of itself than the box is wide and
+  high, for the box's corners (`coveredWidth`, `coveredHeight`: half as many tiles again on a
+  phone at 45 degrees). Fingers keep to the box: a drag, a pinch's middle and a long press are
+  turned into the map's axes by the camera, so the map goes where the finger goes. While a
+  journey follows the phone, each new direction it reports (none while it stands) turns the
+  map in a third of a second, the shorter way round, around the phone's dot, which stays
+  where it is; changes under 4 degrees are a phone's trembling and turn nothing. A compass
+  appears over the zoom buttons as soon as north is not up, its red half pointing north; a
+  tap turns the map north and keeps it there for the rest of the journey, the crosshair gives
+  it back to the way the phone goes. A route shown whole, a place and the journey's end are
+  north up. The streets' names, which are part of a tile's picture, would turn with it and
+  stand on their heads: a turned map's tiles are drawn without them (pictures of their own,
+  the ones of before lying under them for the moment that takes), and the map writes the
+  names over the tiles itself, each along its street as it now lies and the way round that
+  reads from the left (`PaintScope.rotate`; `TilePicture.streetNames`, kept for 512 tiles).
+  With north up nothing changes: the names stay in the pictures and cost nothing in a frame.
+  Cases in `MapsJourneyTest` (`onAJourneyTheWayThePhoneGoesIsUp`,
+  `aTurnedCameraKeepsTheBoxAndTheMapTogether`) and `VectorMapTest`; the `maps-journey*`
+  screenshots show a map that looks west and one that looks south-south-west. Left: turning
+  the map by hand with two fingers (a pinch reports no angle); a street's name can meet a
+  place's on a turned map, since their room was shared out with north up; on the GPU
+  renderers a turned layer is a picture of the window's size and a pass of its own, so the
+  corners of a turned map stay empty there and its streets' names are costly (Android and
+  the desktop's Skia turn the canvas); and the look at it on the S24, above all how steady a
+  phone's direction is while walking and what a frame with the names costs.
 
 ### W9 · Settings (maybe)
 

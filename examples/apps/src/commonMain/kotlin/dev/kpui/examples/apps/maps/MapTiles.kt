@@ -198,6 +198,20 @@ interface MapTiles {
      */
     fun picture(tile: TileId, dark: Boolean, shown: Float): ImageRequest = picture(tile)
 
+    /**
+     * The same for a map that may be turned: with [turned], tiles that are drawn here come
+     * without their streets' names, which would turn with the picture and stand on their
+     * heads; the map writes them over the tiles instead ([streetNames]). Tiles that are
+     * pictures from a server have their names as they are.
+     */
+    fun picture(tile: TileId, dark: Boolean, shown: Float, turned: Boolean): ImageRequest = picture(tile, dark, shown)
+
+    /**
+     * The streets' names of the tiles that cover [width] × [height] pixels of the map along
+     * its own axes where [camera] looks, of those that [picture] has drawn without them.
+     */
+    fun streetNames(camera: MapCamera, width: Float, height: Float): List<MapStreetName> = emptyList()
+
     /** Whether [picture] makes its tiles dark itself in a dark theme. */
     val darkens: Boolean get() = false
 

@@ -2,11 +2,14 @@ package dev.kpui.examples.apps.maps
 
 import dev.kpui.Color
 import dev.kpui.rgb
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * The colours of the map kpui Maps draws itself from vector tiles: a light map that stays in
@@ -91,7 +94,31 @@ class TileText(val text: String, val x: Float, val y: Float, val angle: Float, v
  * [pixels] filled with [background], then [shapes] in their order, then [texts]. Everything
  * about what the map looks like is decided before; a platform only draws.
  */
-class TilePicture(val pixels: Int, val background: Color, val shapes: List<TileShape>, val texts: List<TileText>)
+class TilePicture(val pixels: Int, val background: Color, val shapes: List<TileShape>, val texts: List<TileText>) {
+    /**
+     * The same picture without its names, for a turned map: there the names are written over
+     * the tiles, each along its street but never on its head ([streetNames]).
+     */
+    fun withoutNames(): TilePicture = TilePicture(pixels, background, shapes, emptyList())
+
+    /**
+     * The names of this picture of [tile] as the map writes them itself when it is turned:
+     * each at its point in [Mercator]'s square, with its angle on a map with north up and
+     * its size in points.
+     */
+    fun streetNames(tile: TileId): List<MapStreetName> {
+        val count = (1 shl tile.level).toDouble()
+        val points = Mercator.TILE.toFloat() / pixels
+        return texts.map { MapStreetName(it.text, (tile.x + it.x.toDouble() / pixels) / count, (tile.y + it.y.toDouble() / pixels) / count, it.angle, it.size * points) }
+    }
+}
+
+/**
+ * A street's name on a turned map: [text] with its middle on [x], [y] of [Mercator]'s square,
+ * written at [angle] degrees (clockwise from left to right) on a map with north up, [size]
+ * points high.
+ */
+class MapStreetName(val text: String, val x: Double, val y: Double, val angle: Float, val size: Float)
 
 /** What a name on the map names; it decides how the name is written. */
 enum class LabelKind { Country, City, Town, Village, Suburb, Water, Station, Stop, Park }
@@ -839,10 +866,14 @@ object MapStyle {
      * Which of [labels] show on the map at [level], so that none touches another: the more
      * important first. Decided in the pixels of that level, wherever the map then stands, so a
      * name does not come and go while the map is dragged. Widths are taken from the letters'
-     * count; a name needs room, not a measure.
+     * count; a name needs room, not a measure. On a map with [bearing] at its top the names
+     * still stand upright, so their points are turned before their room is looked at.
      */
-    fun arrange(labels: Collection<MapLabel>, level: Int, most: Int = 48): List<MapLabel> {
+    fun arrange(labels: Collection<MapLabel>, level: Int, most: Int = 48, bearing: Float = 0f): List<MapLabel> {
         val world = Mercator.TILE * (1 shl level).toDouble()
+        val turn = bearing * PI / 180.0
+        val cosine = cos(turn)
+        val sine = sin(turn)
         val shown = ArrayList<MapLabel>()
         val boxes = ArrayList<DoubleArray>()
         // Where each name already stands: neighbouring tiles both hold a name near their edge,
@@ -853,8 +884,10 @@ object MapStyle {
             // The map shows a level from 0.71 to 1.41 of its size; names keep clear at the smallest.
             val halfWidth = (label.text.length * label.size * LETTER + label.size) / 2.0 * SPREAD
             val halfHeight = label.size * 0.8 * SPREAD
-            val x = label.x * world + if (label.dotted) halfWidth else 0.0
-            val y = label.y * world
+            // Around the world's corner, which is as good a point as any: only where the
+            // names lie to each other counts.
+            val x = label.x * world * cosine + label.y * world * sine + if (label.dotted) halfWidth else 0.0
+            val y = -label.x * world * sine + label.y * world * cosine
             val same = places.getOrPut(label.text) { ArrayList() }
             if (same.any { abs(it[0] - x) < SAME_PLACE && abs(it[1] - y) < SAME_PLACE }) continue
             if (boxes.any { abs(it[0] - x) < it[2] + halfWidth && abs(it[1] - y) < it[3] + halfHeight }) continue

@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -84,7 +85,48 @@ class MapsModel(
     val nav = Nav(MapsScreen.Map)
 
     /** What the map shows. */
-    var camera: MapCamera by state(savedCamera())
+    var camera: MapCamera
+        get() = shownCamera
+        private set(value) {
+            shownCamera = value
+            val away = value.bearing != 0f
+            if (away != turned) {
+                turned = away
+                // A turned map's tiles are other pictures, without their streets' names: the
+                // ones of before lie under them until they have had the time to be drawn.
+                changing = true
+                changed?.cancel()
+                changed = launch {
+                    delay(SWAP_MILLIS)
+                    changing = false
+                }
+            }
+        }
+
+    private var shownCamera: MapCamera by state(savedCamera())
+
+    /**
+     * Whether another way than north is up. Apart from [camera], so that the buttons over the
+     * map, which show a compass then, are not rendered at every step of a drag.
+     */
+    var turned: Boolean by state(false)
+        private set
+
+    /**
+     * Whether [turned] has just changed. A turned map's tiles are other pictures than the ones
+     * with north up ([MapTiles.picture]), and the ones of before then lie under the new ones
+     * until those have had the time to be drawn, instead of the bare ground.
+     */
+    var changing: Boolean by state(false)
+        private set
+
+    private var changed: Job? = null
+
+    /**
+     * Whether a journey turns the map so that the way the phone goes is up. The compass turns
+     * it off ([north]), the crosshair on again ([locate]).
+     */
+    var turning: Boolean by state(true)
         private set
 
     /**
@@ -227,6 +269,7 @@ class MapsModel(
     private var wanted = settings.boolean(LOCATING) ?: false
     private var updates: AutoCloseable? = null
     private var motion: Job? = null
+    private var turn: Job? = null
     private var searchJob: Job? = null
     private var restJob: Job? = null
     private var lastRetry = 0L
@@ -354,10 +397,10 @@ class MapsModel(
         val now = clock()
         if (!force && now - lastRetry < RETRY_MILLIS) return
         var any = false
-        for (placed in camera.tiles(width, height, tiles.maxLevel)) {
+        for (placed in camera.tiles(camera.coveredWidth(width, height), camera.coveredHeight(width, height), tiles.maxLevel)) {
             // The light picture and the dark one are two.
             for (dark in BOTH) {
-                val key = tiles.picture(placed.tile, dark, 0f).key
+                val key = tiles.picture(placed.tile, dark, 0f, turned).key
                 if (Kpui.images.hasFailed(key)) {
                     Kpui.images.forget(key)
                     any = true
@@ -386,6 +429,8 @@ class MapsModel(
     /** Shows [shown] with a marker and a card, the map on it; at [zoom] when given, else as large as the place is. */
     fun show(shown: MapPlace, zoom: Float? = null) {
         press()
+        turn?.cancel()
+        turn = null
         following = false
         backdrop = null
         place = shown
@@ -446,6 +491,9 @@ class MapsModel(
     /** Shows all of [box], a route, in the part of the map the directions' panels leave free. */
     internal fun fitRoute(box: GeoBox, maxZoom: Float = MapCamera.MAX_ZOOM) {
         press()
+        // A route is shown whole with north up, as its list of steps reads.
+        turn?.cancel()
+        turn = null
         following = false
         backdrop = null
         val fitting = MapCamera.fitting(box, (width - coverLeft - coverRight).coerceAtLeast(64f), (height - coverTop - coverBottom).coerceAtLeast(64f))
@@ -461,7 +509,60 @@ class MapsModel(
     // the right edge are no panel to move away from: on a phone the dot stays in the middle.
     private fun centreOn(point: GeoPoint, zoom: Float) {
         val dx = if (coverLeft > 0f) (coverLeft - coverRight) / 2f else 0f
-        camera = MapCamera(point, zoom).moved(dx, (coverTop - coverBottom) / 2f)
+        camera = MapCamera(point, zoom).turned(camera.bearing).moved(dx, (coverTop - coverBottom) / 2f)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Which way is up
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * North up again, and for the rest of a journey: the compass's button. The crosshair
+     * ([locate]) lets a journey turn the map again.
+     */
+    fun north() {
+        turning = false
+        turnTo(0f)
+    }
+
+    // Glides to [target] at the top, the shorter way round. While the map follows the phone,
+    // it turns around the phone's dot, which stays where it is; else around its middle.
+    private fun turnTo(target: Float) {
+        val from = camera.bearing
+        val by = ((target - from) % 360f + 540f) % 360f - 180f
+        // A phone's sense of direction trembles; the map does not tremble with it.
+        if (abs(by) < MIN_TURN && target != 0f) return
+        if (by == 0f) return
+        turn?.cancel()
+        turn = launch {
+            var elapsed = 0L
+            while (elapsed < TURN_MILLIS) {
+                delay(FRAME_MILLIS)
+                elapsed += FRAME_MILLIS
+                val t = (elapsed.toFloat() / TURN_MILLIS).coerceAtMost(1f)
+                // Fast at first, slowing into place.
+                val eased = 1f - (1f - t) * (1f - t)
+                face(if (t == 1f) target else from + by * eased)
+            }
+            turn = null
+        }
+    }
+
+    private fun face(bearing: Float) {
+        val known = fix
+        if (following && known != null) {
+            camera = camera.turned(bearing)
+            centreOn(known.point, camera.zoom)
+        } else {
+            camera = camera.turned(bearing)
+        }
+    }
+
+    // Straight to north, without the glide: for a map that is about to show something whole.
+    private fun upright() {
+        turn?.cancel()
+        turn = null
+        if (camera.bearing != 0f) camera = camera.turned(0f)
     }
 
     // ---- the journey ----
@@ -470,11 +571,13 @@ class MapsModel(
     internal fun journeyStarted() {
         press()
         place = null
+        turning = true
         val known = fix
         if (locating && known != null) {
             following = true
             backdrop = null
             centreOn(known.point, JOURNEY_ZOOM)
+            known.bearing?.let(::turnTo)
             settle()
         } else {
             showLeg()
@@ -491,6 +594,7 @@ class MapsModel(
      */
     internal fun journeyRestored() {
         place = null
+        turning = true
         following = wanted
         showLeg()
     }
@@ -502,6 +606,7 @@ class MapsModel(
 
     /** The journey ended: the route's details show. */
     internal fun journeyEnded() {
+        upright()
         directions.shown?.box?.let(::fitRoute)
     }
 
@@ -651,10 +756,13 @@ class MapsModel(
         val asker = asker ?: return
         if (platform == null) return
         val known = fix
+        // On a journey the crosshair also gives the map back to the way the phone goes.
+        if (journey.active) turning = true
         if (locating && known != null) {
             following = true
             backdrop = null
             centreOn(known.point, max(camera.zoom, if (journey.active) JOURNEY_ZOOM else FIX_ZOOM))
+            if (journey.active) known.bearing?.let(::turnTo)
             settle()
             return
         }
@@ -699,6 +807,9 @@ class MapsModel(
                 backdrop = null
                 val close = if (journey.active) JOURNEY_ZOOM else FIX_ZOOM
                 centreOn(found.point, if (first) max(camera.zoom, close) else camera.zoom)
+                // On a journey the way the phone goes is up; standing still, it says no way,
+                // and the map stays as it is.
+                if (journey.active && turning) found.bearing?.let(::turnTo)
                 if (first) settle()
             }
         }
@@ -891,6 +1002,15 @@ class MapsModel(
 
         /** How close the map shows the phone's place when it was further out. */
         const val FIX_ZOOM = 16f
+
+        /** How long the map takes to turn to another way up. */
+        const val TURN_MILLIS = 320L
+
+        /** How long the tiles of before lie under a turned map's, or under the ones of a map that is north up again. */
+        const val SWAP_MILLIS = 700L
+
+        /** The least change of the phone's direction, in degrees, that the map turns for. */
+        const val MIN_TURN = 4f
 
         /** How close the map follows the phone on a journey. */
         const val JOURNEY_ZOOM = 17f

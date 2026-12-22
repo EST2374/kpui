@@ -99,6 +99,15 @@ class VectorTiles(
     // tile brought since: what a frame shows may only change together with a word that it did.
     private var announced: Map<TileId, List<MapLabel>> = emptyMap()
 
+    // The streets' names of the tiles drawn without them, for a turned map: kept as the
+    // places' names are, and told of in the same way.
+    private val streets = LinkedHashMap<TileId, List<MapStreetName>>(64, 0.75f, true)
+
+    @Volatile
+    private var streetsCount = 0
+    private var toldStreets = 0
+    private var announcedStreets: Map<TileId, List<MapStreetName>> = emptyMap()
+
     // What [names] last gave, and for which level and tiles.
     private var arrangedFor: Any? = null
     private var arranged: List<MapLabel> = emptyList()
@@ -107,8 +116,10 @@ class VectorTiles(
 
     override fun picture(tile: TileId, dark: Boolean, shown: Float): ImageRequest = Picture(tile, dark, shown)
 
-    private inner class Picture(val tile: TileId, val dark: Boolean, val shown: Float) : ImageRequest() {
-        override val key: Any = Triple(address, tile, dark)
+    override fun picture(tile: TileId, dark: Boolean, shown: Float, turned: Boolean): ImageRequest = Picture(tile, dark, shown, turned)
+
+    private inner class Picture(val tile: TileId, val dark: Boolean, val shown: Float, val turned: Boolean = false) : ImageRequest() {
+        override val key: Any = if (turned) listOf(address, tile, dark, "turned") else Triple(address, tile, dark)
 
         override suspend fun load(width: Int, height: Int): Image? {
             // As many pixels as the screen has for the tile, in steps: a picture is drawn once
@@ -128,7 +139,18 @@ class VectorTiles(
                     } else {
                         val over = synchronized(lock) { named[sourceId] }
                         withContext(Dispatchers.Default) {
-                            draw(MapStyle.picture(vector, sourceId, tile, pixels, palette(dark), language, over))
+                            val picture = MapStyle.picture(vector, sourceId, tile, pixels, palette(dark), language, over)
+                            if (turned) {
+                                val names = picture.streetNames(tile)
+                                synchronized(lock) {
+                                    streets[tile] = names
+                                    while (streets.size > KEPT_STREETS) streets.remove(streets.keys.first())
+                                    streetsCount++
+                                }
+                                draw(picture.withoutNames())
+                            } else {
+                                draw(picture)
+                            }
                         }
                     }
                 }
@@ -145,10 +167,14 @@ class VectorTiles(
                 onTrouble(now)
             }
             val count = namesCount
-            if (count != toldNames) {
+            val streetsNow = streetsCount
+            if (count != toldNames || streetsNow != toldStreets) {
+                // What [names] and [streetNames] give changes here and nowhere else: with the
+                // word that it did.
+                if (count != toldNames) announced = synchronized(lock) { HashMap(named) }
+                if (streetsNow != toldStreets) announcedStreets = synchronized(lock) { HashMap(streets) }
                 toldNames = count
-                // What [names] gives changes here and nowhere else: with the word that it did.
-                announced = synchronized(lock) { HashMap(named) }
+                toldStreets = streetsNow
                 onNames()
             }
             return image
@@ -283,16 +309,32 @@ class VectorTiles(
         val maxZoom = source?.maxZoom ?: DEFAULT_MAX_ZOOM
         val sources = LinkedHashSet<TileId>()
         for (placed in camera.tiles(width, height, maxLevel)) sources.add(MapStyle.sourceOf(placed.tile, maxZoom))
-        val key = Triple(level, sources, toldNames)
+        // A turned map's names find their room anew every few degrees, not at every frame of
+        // a turn: they would come and go as it turns.
+        val turn = (camera.bearing / TURN_STEP).roundToInt() % (360f / TURN_STEP).toInt()
+        val key = listOf(level, sources, toldNames, turn)
         if (key == arrangedFor) return arranged
         val all = ArrayList<MapLabel>()
         for (id in sources) announced[id]?.let(all::addAll)
-        arranged = MapStyle.arrange(all, level, MOST_NAMES)
+        arranged = MapStyle.arrange(all, level, MOST_NAMES, turn * TURN_STEP)
         arrangedFor = key
         return arranged
     }
 
+    override fun streetNames(camera: MapCamera, width: Float, height: Float): List<MapStreetName> {
+        if (announcedStreets.isEmpty()) return emptyList()
+        val found = ArrayList<MapStreetName>()
+        for (placed in camera.tiles(width, height, maxLevel)) announcedStreets[placed.tile]?.let(found::addAll)
+        return found
+    }
+
     companion object {
+        /** Of how many tiles the streets' names are kept for a turned map: more than pictures are. */
+        const val KEPT_STREETS = 512
+
+        /** The step, in degrees, in which a turned map's names find their room anew. */
+        const val TURN_STEP = 15f
+
         /** How long a vector tile on the disk is not asked for again: the map changes slowly. */
         const val KEEP_MILLIS = 14L * 24 * 60 * 60 * 1000
 

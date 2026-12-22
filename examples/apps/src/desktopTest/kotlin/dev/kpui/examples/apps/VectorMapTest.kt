@@ -211,6 +211,21 @@ class VectorMapTest {
             assertEquals(MapPalette.Light.streetText, text.color)
         }
         val harbour = picture.texts.first { it.text == "Harbour Road" }
+        // For a turned map the picture comes without its names, and the names apart: each
+        // with its place in the world, its angle with north up and its size in points.
+        val bare = picture.withoutNames()
+        assertTrue(bare.texts.isEmpty())
+        assertEquals(picture.shapes, bare.shapes)
+        val tile = middle
+        val apart = picture.streetNames(tile)
+        assertEquals(picture.texts.map { it.text }, apart.map { it.text })
+        assertEquals(picture.texts.map { it.angle }, apart.map { it.angle })
+        val count = (1 shl tile.level).toDouble()
+        for ((written, name) in picture.texts.zip(apart)) {
+            assertEquals(tile.x + written.x / picture.pixels.toDouble(), name.x * count, 1e-6)
+            assertEquals(tile.y + written.y / picture.pixels.toDouble(), name.y * count, 1e-6)
+            assertEquals(written.size * 256f / picture.pixels, name.size, 0.001f)
+        }
         assertTrue(harbour.angle in 30f..50f, "down to the right, and never upside down: ${harbour.angle}")
         // No street's name under a place's: Glyph Lane passes the Central Station, whose name stands over the map.
         val north = TileId(14, 8191, 8191)
@@ -299,6 +314,11 @@ class VectorMapTest {
         assertEquals(listOf("Beta"), MapStyle.arrange(listOf(apart, b), 12).map { it.text })
         assertEquals(listOf("Beta", "Alpha"), MapStyle.arrange(listOf(apart, b), 20).map { it.text })
         assertEquals(1, MapStyle.arrange(listOf(a, b, c), 12, most = 1).size)
+        // On a map with east at the top, names that stood side by side stand one above the
+        // other: both have their room.
+        val beside = label("Alpha", 0.5 + 60.0 / (256.0 * (1 shl 12)), 2)
+        assertEquals(listOf("Beta"), MapStyle.arrange(listOf(beside, b), 12).map { it.text })
+        assertEquals(listOf("Beta", "Alpha"), MapStyle.arrange(listOf(beside, b), 12, bearing = 90f).map { it.text })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -339,6 +359,25 @@ class VectorMapTest {
         assertEquals("Sample map", tiles.credit, "the credit in the server's own words")
         assertEquals(1, named, "names came with the vector tile, once")
         assertNull(tiles.trouble)
+
+        // For a turned map the same tiles are other pictures, without their streets' names;
+        // the names come apart, with a word that they are there, and nothing is fetched.
+        val view = MapCamera.at(0.5, 0.5, 15f)
+        assertTrue(tiles.streetNames(view, 390f, 800f).isEmpty())
+        val written = drawn.pictures.flatMap { picture -> picture.texts.map { it.text } }.sorted()
+        assertTrue(written.isNotEmpty())
+        val fetched = tiles.requests
+        val told = named
+        for (dx in 0..1) for (dy in 0..1) {
+            val turned = tiles.picture(TileId(15, 16384 + dx, 16384 + dy), dark = false, shown = 256f, turned = true)
+            assertFalse(turned.key == tiles.picture(TileId(15, 16384 + dx, 16384 + dy), dark = false, shown = 256f).key)
+            assertNotNull(turned.load(512, 512))
+            assertTrue(drawn.pictures.last().texts.isEmpty() && drawn.pictures.last().shapes.isNotEmpty())
+        }
+        assertEquals(written, tiles.streetNames(view, 1000f, 1000f).map { it.text }.sorted())
+        assertTrue(named > told, "the map hears of them")
+        assertEquals(fetched, tiles.requests)
+        drawn.pictures.subList(4, drawn.pictures.size).clear()
 
         // Deeper than the server's tiles go, the same vector tile is drawn larger; the dark map is another picture of it.
         assertNotNull(tiles.picture(TileId(18, 131072, 131072), dark = true, shown = 256f).load(768, 768))
