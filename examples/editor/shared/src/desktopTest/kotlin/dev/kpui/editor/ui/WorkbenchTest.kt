@@ -557,6 +557,8 @@ class WorkbenchTest {
         bench.ide!!.open(path)
         settle(window)
         window.clickText("fun twice(x: Int) = 2 * x")
+        // The click lands on the middle of a letter: which side of it depends on the font.
+        window.key(Keys.End)
         window.type("re")
         assertTrue(bench.ide!!.editorOf(path)!!.isModified)
         return path
@@ -626,7 +628,7 @@ class WorkbenchTest {
         val bench = bench(fs)
         val window = open(bench, kpui)
         val path = changeUtil(bench, window)
-        assertFalse("re" in fs.contents.getValue(path).substringBefore('('), "not yet: ${fs.contents[path]}")
+        assertFalse("re" in fs.contents.getValue(path), "not yet: ${fs.contents[path]}")
         bench.openFolder(site)
         settle(window)
         assertEquals(site, bench.ide?.root)
@@ -690,7 +692,7 @@ class WorkbenchTest {
         assertFalse(path in fs.contents)
         assertTrue("re" in fs.contents.getValue(now), "it saved itself under its new name")
         assertNull(ide.editorOf(now)!!.error)
-        window.clickText("fun twice(x: reInt) = 2 * x")
+        window.clickText("fun twice(x: Int) = 2 * xre")
         window.type("x")
         ide.openDeleteFile()
         ide.confirmDelete()
