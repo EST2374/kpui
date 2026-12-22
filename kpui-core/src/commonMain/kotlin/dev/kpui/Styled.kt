@@ -476,6 +476,20 @@ fun <S : Styled> S.overflowScroll(): S = apply {
 fun <S : Styled> S.overflowXScroll(): S = apply { style.overflowX = Overflow.Scroll }
 fun <S : Styled> S.overflowYScroll(): S = apply { style.overflowY = Overflow.Scroll }
 
+/**
+ * Of a scroll container: what is brought into view in it (the caret of a field being written
+ * in, a focused control) stays [bottom] (and [top], [right], [left]) clear of its edges, as CSS's
+ * `scroll-padding`. For what floats over the container's edge, such as an action button:
+ *
+ * ```
+ * div { overflowYScroll(); pb(76.px); scrollPadding(bottom = 76.px) }
+ * ```
+ *
+ * Give it bottom padding as well, so that the last line can scroll that far.
+ */
+fun <S : Styled> S.scrollPadding(top: Px = 0.px, right: Px = 0.px, bottom: Px = 0.px, left: Px = 0.px): S =
+    apply { style.scrollPadding = Edges(top.value, right.value, bottom.value, left.value) }
+
 fun <S : Styled> S.cursor(cursor: Cursor): S = apply { style.cursor = cursor }
 fun <S : Styled> S.cursorPointer(): S = apply { style.cursor = Cursor.Pointer }
 

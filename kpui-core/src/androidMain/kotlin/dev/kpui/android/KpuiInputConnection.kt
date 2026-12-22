@@ -198,6 +198,11 @@ internal class KpuiInputConnection(
     override fun performEditorAction(actionCode: Int): Boolean = edit {
         window.keyDown(Keys.Enter)
         window.keyUp(Keys.Enter)
+        // The keyboard's Done ends the typing: it goes away and the field keeps its focus, as
+        // with an EditText (TextView.onEditorAction); a tap on the field brings it back.
+        if (actionCode == EditorInfo.IME_ACTION_DONE && kind != TextKind.Prose && kind != TextKind.Code) {
+            manager.hideSoftInputFromWindow(view.windowToken, 0)
+        }
         true
     }
 

@@ -305,6 +305,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun inputMethodArea ()Ldev/kpui/Div;
 	public final fun keepFocus (Z)Ldev/kpui/Div;
 	public static synthetic fun keepFocus$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
+	public final fun keepScreenOn ()Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun keyContext (Ljava/lang/String;Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun label (Ljava/lang/String;)Ldev/kpui/Div;
@@ -321,10 +322,10 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onComposition (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onContextMenu (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
-	public final fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onHover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
-	public final fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onKeyUp (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onLongPress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onMouseDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -333,6 +334,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onPinch (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onPressCancel (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onScrollWheel (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onScrollWheel (ZLkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onTextInput (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onTouch (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
@@ -345,6 +347,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun stickToBottom (Z)Ldev/kpui/Div;
 	public static synthetic fun stickToBottom$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun systemGestureExclusion ()Ldev/kpui/Div;
+	public final fun trackFocus (Ldev/kpui/FocusHandle;)Ldev/kpui/Div;
 	public final fun trackScroll (Ldev/kpui/ScrollHandle;)Ldev/kpui/Div;
 	public final fun valueText (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun whenDisabled (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -631,6 +634,14 @@ public final class dev/kpui/FlexDirection : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/FlexDirection;
 	public static fun values ()[Ldev/kpui/FlexDirection;
+}
+
+public final class dev/kpui/FocusHandle {
+	public fun <init> ()V
+	public final fun blur ()V
+	public final fun focus ()V
+	public final fun getContainsFocus ()Z
+	public final fun isFocused ()Z
 }
 
 public final class dev/kpui/Fog {
@@ -1206,6 +1217,8 @@ public final class dev/kpui/Mesh$Companion {
 	public static synthetic fun lathe-e8HseIU$default (Ldev/kpui/Mesh$Companion;Ljava/util/List;IIZILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun plane-CBkLLDk (FFII)Ldev/kpui/Mesh;
 	public static synthetic fun plane-CBkLLDk$default (Ldev/kpui/Mesh$Companion;FFIIILjava/lang/Object;)Ldev/kpui/Mesh;
+	public final fun roundedBox-CEF0BCc (FFFFII)Ldev/kpui/Mesh;
+	public static synthetic fun roundedBox-CEF0BCc$default (Ldev/kpui/Mesh$Companion;FFFFIIILjava/lang/Object;)Ldev/kpui/Mesh;
 	public final fun sphere-rFNcWLA (FIIIZ)Ldev/kpui/Mesh;
 	public static synthetic fun sphere-rFNcWLA$default (Ldev/kpui/Mesh$Companion;FIIIZILjava/lang/Object;)Ldev/kpui/Mesh;
 }
@@ -2247,8 +2260,8 @@ public abstract interface class dev/kpui/StateSaver {
 
 public final class dev/kpui/Style {
 	public fun <init> ()V
-	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FIILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ldev/kpui/Display;
 	public final fun component10 ()Ldev/kpui/Length;
 	public final fun component11 ()Ldev/kpui/Length;
@@ -2301,12 +2314,13 @@ public final class dev/kpui/Style {
 	public final fun component54 ()F
 	public final fun component55 ()Ldev/kpui/TextDirection;
 	public final fun component56 ()F
+	public final fun component57 ()Ldev/kpui/Edges;
 	public final fun component6 ()Ldev/kpui/Length;
 	public final fun component7 ()Ldev/kpui/Length;
 	public final fun component8 ()Ldev/kpui/Length;
 	public final fun component9 ()Ldev/kpui/Length;
-	public final fun copy-lLrkJZw (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;F)Ldev/kpui/Style;
-	public static synthetic fun copy-lLrkJZw$default (Ldev/kpui/Style;Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FIILjava/lang/Object;)Ldev/kpui/Style;
+	public final fun copy-Q6BbgHo (Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;)Ldev/kpui/Style;
+	public static synthetic fun copy-Q6BbgHo$default (Ldev/kpui/Style;Ldev/kpui/Display;Ldev/kpui/Position;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/Length;Ldev/kpui/FlexDirection;ZFFLdev/kpui/Length;Ldev/kpui/Align;Ldev/kpui/Align;Ldev/kpui/Justify;Ldev/kpui/Align;Ldev/kpui/Align;Ljava/util/List;Ljava/util/List;Ldev/kpui/GridTrack;IIIIFFLdev/kpui/Edges;Ldev/kpui/Edges;Ldev/kpui/Edges;ILdev/kpui/Fill;Ldev/kpui/Corners;Ljava/util/List;FLdev/kpui/Overflow;Ldev/kpui/Overflow;Ldev/kpui/Cursor;Ldev/kpui/Color;Ljava/lang/Float;Ldev/kpui/FontWeight;Ljava/lang/String;Ljava/lang/Boolean;Ljava/lang/Float;Ldev/kpui/TextAlign;Ljava/lang/Boolean;Ljava/lang/Boolean;Ldev/kpui/TextShadow;FFLdev/kpui/TextDirection;FLdev/kpui/Edges;IILjava/lang/Object;)Ldev/kpui/Style;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlignItems ()Ldev/kpui/Align;
 	public final fun getAlignSelf ()Ldev/kpui/Align;
@@ -2351,6 +2365,7 @@ public final class dev/kpui/Style {
 	public final fun getPosition ()Ldev/kpui/Position;
 	public final fun getRadii ()Ldev/kpui/Corners;
 	public final fun getRight ()Ldev/kpui/Length;
+	public final fun getScrollPadding ()Ldev/kpui/Edges;
 	public final fun getShadows ()Ljava/util/List;
 	public final fun getShrink ()F
 	public final fun getStrikethrough ()Ljava/lang/Boolean;
@@ -2408,6 +2423,7 @@ public final class dev/kpui/Style {
 	public final fun setPosition (Ldev/kpui/Position;)V
 	public final fun setRadii (Ldev/kpui/Corners;)V
 	public final fun setRight (Ldev/kpui/Length;)V
+	public final fun setScrollPadding (Ldev/kpui/Edges;)V
 	public final fun setShadows (Ljava/util/List;)V
 	public final fun setShrink (F)V
 	public final fun setStrikethrough (Ljava/lang/Boolean;)V
@@ -2560,6 +2576,8 @@ public final class dev/kpui/StyledKt {
 	public static final fun row (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun rowSpan (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 	public static final fun rowStart (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
+	public static final fun scrollPadding-T-lafHE (Ldev/kpui/Styled;FFFF)Ldev/kpui/Styled;
+	public static synthetic fun scrollPadding-T-lafHE$default (Ldev/kpui/Styled;FFFFILjava/lang/Object;)Ldev/kpui/Styled;
 	public static final fun selfBaseline (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun selfCenter (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun selfEnd (Ldev/kpui/Styled;)Ldev/kpui/Styled;
@@ -2767,10 +2785,15 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public final fun magnifier (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun minLines (I)Ldev/kpui/TextInput;
 	public final fun onEnter (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public synthetic fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
+	public synthetic fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public fun onKeyDown (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun onSubmit (Lkotlin/jvm/functions/Function0;)Ldev/kpui/TextInput;
 	public final fun password ()Ldev/kpui/TextInput;
 	public final fun placeholder (Ljava/lang/String;)Ldev/kpui/TextInput;
 	public final fun placeholderColor-pUXEatA (I)Ldev/kpui/TextInput;
+	public final fun selectAllOnFocus ()Ldev/kpui/TextInput;
 	public final fun selectionColor-pUXEatA (I)Ldev/kpui/TextInput;
 	public final fun selectionHandle (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun selectionToolbar (Lkotlin/jvm/functions/Function2;)Ldev/kpui/TextInput;
@@ -3103,6 +3126,7 @@ public final class dev/kpui/Window {
 	public final fun getImeText ()Ldev/kpui/ImeText;
 	public final fun getInfo ()Ldev/kpui/WindowInfo;
 	public final fun getInspecting ()Z
+	public final fun getKeepsScreenOn ()Z
 	public final fun getKeymap ()Ldev/kpui/Keymap;
 	public final fun getOnFrameStats ()Lkotlin/jvm/functions/Function1;
 	public final fun getOnSemanticsChanged ()Lkotlin/jvm/functions/Function1;
@@ -3198,6 +3222,7 @@ public abstract interface class dev/kpui/WindowHost {
 	public abstract fun setClipboardText (Ljava/lang/String;)V
 	public abstract fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
+	public fun setKeepScreenOn (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public abstract fun setTextInputActive (Z)V
 	public fun takePlatformPress (Ljava/lang/Object;)V
@@ -3209,6 +3234,7 @@ public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
 	public static fun setHandlesBack (Ldev/kpui/WindowHost;Z)V
+	public static fun setKeepScreenOn (Ldev/kpui/WindowHost;Z)V
 	public static fun setSystemGestureExclusion (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun takePlatformPress (Ldev/kpui/WindowHost;Ljava/lang/Object;)V
 }
@@ -3426,6 +3452,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun getClipboardText ()Ljava/lang/String;
 	public fun getTextSystem ()Ldev/kpui/TextSystem;
 	public final fun isInputMethod ()Z
+	public final fun isOverlay ()Z
 	public final fun keepState (Ljava/lang/String;Ldev/kpui/StateSaver;)V
 	public fun onApplyWindowInsets (Landroid/view/WindowInsets;)Landroid/view/WindowInsets;
 	public fun onCheckIsTextEditor ()Z
@@ -3447,6 +3474,8 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun setCursor (Ldev/kpui/Cursor;)V
 	public fun setHandlesBack (Z)V
 	public final fun setInputMethod (Z)V
+	public fun setKeepScreenOn (Z)V
+	public final fun setOverlay (Z)V
 	public fun setSystemGestureExclusion (Ljava/util/List;)V
 	public fun setTextInputActive (Z)V
 	public fun takePlatformPress (Ljava/lang/Object;)V

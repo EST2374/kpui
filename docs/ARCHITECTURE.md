@@ -588,6 +588,23 @@ a container that was at its end in the last paint is put at its new end, which k
 line of a chat or a log in view as content arrives or the container gets shorter (the soft
 keyboard). A new `ElementState` counts as at its end, so such a list opens at the bottom.
 
+Views give focus from code through a `FocusHandle` in the same way: the view keeps one in a
+property and hands it to an element with `trackFocus(handle)`, and the element tells the handle
+its `ElementId` each time it is painted, once its hitbox is in the frame. `focus()` on an
+element of the last frame is `Window.focus(id)`. On one that is not there (a panel the same
+handler opens, a file whose view comes with the next frame) the request waits in the handle and
+is done while that element is painted, before the popovers of the frame are looked at, so a
+popover that closed in the same handler does not take focus back. A request that waits is
+dropped if focus went to another element meanwhile (`Window.focusClaims` counts those moves);
+a handle that was never painted does not know a window to ask and focuses its element when it
+first appears, which is what `autoFocus()` does. As in GPUI, focus belongs to the handle
+rather than to a place in the tree: after each frame the window notes the handle of the focused
+element, and when that element is gone but the handle was painted under another id (another
+key or parent, as the editor's code is once its file is read), focus moves there instead of
+being lost. An element without a handle loses focus with its id, as before. A handle only
+counts as focused while the element at its id is its own, so two views that show in the same
+place do not both say yes.
+
 The system's back action reaches elements through `onBack { }`. Of the elements painted with
 one, the last gets it, so a page inside a screen, or a dialog above it, wins over the screen.
 Hitbox lists count these elements, cached views' lists included, so after each frame the window
@@ -646,7 +663,9 @@ mouse closes them as it presses; a finger when it lifts, so a touch the platform
 each frame the window compares the open popovers with those of the frame before: one that
 opened with `takesFocus` gets focus on the element in it marked `autoFocus()` (a select's
 chosen option), else on its first focusable element (shown only if focus was shown), one that closed gives focus back to where it was when it opened, unless a press outside
-closed it. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
+closed it. An element in it that took focus while the popover was painted for the first time
+(`autoFocus()` does, and a `FocusHandle` that was asked) keeps it, and "where it was" is then
+where focus was before that frame. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
 it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
 and `requestFrameAfter`; touch screens have no resting pointer, so it does not show there.
@@ -925,6 +944,24 @@ and the caret's place in the text then, not from the handle's moving box, and ho
 it never scrolls what is below. The handles and the toolbar `keepFocus()`, so the field keeps the
 keyboard.
 
+A `TextInput` edits through the same handlers a view can set on any `Div` (`onKeyDown`,
+`onFocusChange`, the mouse handlers), and on a `Div` a second call replaces the first. So that a
+view's `onKeyDown` on a field does not take the field's keyboard away, `TextInput` overrides
+`onKeyDown` and `onFocusChange`: the caller's handler is kept beside the field's own. A key
+goes to the caller first and is its own unless it calls `propagate()`; what it passes on is
+handled by the field, and what the field does not use either goes on to the elements around.
+The caller's focus handler runs after the field's. The pointer handlers are not doubled: a
+view that sets `onMouseDown` on a field still replaces the field's.
+
+A field can open with its text selected, so that typing replaces it (`selectAllOnFocus()`,
+for a rename field or "go to line"). The field selects when the window tells it that it took
+focus, unless a press is down on it (`Window.isActive`): the window moves focus before it hands
+a mouse's press to the field and before it hands over a finger's lift, and both then place the
+caret, or keep the word a long press chose. A handler may put other text into the field in the
+same breath as it focuses it; the element that hears of the focus still holds the old text, so
+it also notes the wish in its `ElementState` (`selectAll`), and the next `prepare` selects all of
+the text it has then. Any move of the caret before that drops the note.
+
 Text that is selected but not edited (`readOnlyText`, `selectableText`) is the same element with
 `isReadOnly`, not an element of its own, so mouse, keys, handles and toolbar stay one piece of
 code. It sets no `onTextInput`/`onComposition`, which is what hosts look at to open a soft
@@ -972,6 +1009,18 @@ program that does not ship the library runs as before. A change of structure sen
 tree, which AccessKit compares with the last one itself; other frames send the nodes that
 changed. A slider's number (`rangeValue`) becomes AT-SPI's Value interface; setting it moves the
 slider one step towards the number, since kpui's sliders know their steps.
+
+In the browser, `BrowserSemantics` (kpui-web) lays the tree over the canvas as `<div>`s with
+ARIA roles and states, one per node, nested as the nodes are and placed where each is drawn, so
+that exploring by touch finds them; they take no pointer events, so the mouse and fingers still
+reach the canvas. A page cannot tell whether a screen reader runs, so the layer holds only a
+button for screen readers ("Turn on screen reader support") until one presses it, as Flutter's
+pages do; from then on each frame's changes are applied after the frame, outside the window's
+drawing, since moving the page's focus runs the window's focus handling. A screen reader's
+press is a `click` on an element (`performAccessibilityAction`), its focus a `focus` on one
+(`focusAccessibilityNode`), and keys sent to a focused element go to the window as the canvas's
+do. The page's focus follows the window's onto the node's element, so Tab is read; a focused
+text field keeps the hidden textarea, which then carries the field's name.
 
 A text field also tells where its caret and selection are and where each character lies
 (`SemanticsNode.text`, a `SemanticsText` taken from the field's layout, relative to its hitbox so

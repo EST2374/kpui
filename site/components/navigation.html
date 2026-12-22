@@ -62,7 +62,7 @@
       </ul>
     </nav>
     <main class="docs-main">
-<p class="eyebrow">Component · <code>Nav</code>, <code>navHost</code>, <code>drawer</code>, <code>edgeSwipe</code></p>
+<p class="eyebrow">Component · <code>Nav</code>, <code>navHost</code>, <code>topBar</code>, <code>drawer</code>, <code>edgeSwipe</code></p>
 <h1>Navigation and drawer</h1>
 <p class="lead">An app with more than one screen keeps them in a <code>Nav</code>, a stack of plain values, and shows the top one with <code>navHost</code>, which slides a new screen in and an old one out and answers the system's back. A drawer slides in from the left edge with places to go, opened by a button or by a swipe from the window's edge.</p>
 <figure class="demo">
@@ -121,6 +121,28 @@
 </table>
 <p>Everything else is in the <a href="../api/">API reference</a> of <code>kpui-components</code>.</p>
 
+<h2 id="top-bar">Top bar</h2>
+<p><code>topBar(title)</code> is the bar at the top of a screen, 60 pixels high: the title and, in the trailing block, the screen's actions, such as an <code>iconButton</code>. Given <code>onBack</code>, it starts with a round back button and a smaller title, for a screen the user went into. <code>subtitle</code> goes under the title (a contact's number under their name), <code>leading</code> between the back button and the title (their picture). A title too long for the bar ends in an ellipsis, and the actions keep their room. Put the bar first in the screen's column.</p>
+<pre class="code"><code class="language-kotlin">class TopBarSample : View() {
+    private val nav = Nav(&quot;Settings&quot;)
+
+    override fun render() = surface {
+        col()
+        navHost(nav) { page -&gt;
+            if (page == &quot;Settings&quot;) {
+                topBar(&quot;Settings&quot;) {
+                    iconButton(Icons.Search, &quot;Search&quot;) { onClick { nav.push(&quot;Search&quot;) } }
+                }
+                button(&quot;Display&quot;, ButtonVariant.Ghost) { onClick { nav.push(&quot;Display&quot;) } }
+            } else {
+                topBar(page, onBack = { nav.pop() })
+                text(&quot;The $page page&quot;) { px(20.px) }
+            }
+        }
+    }
+}</code></pre>
+<p>The back button only calls <code>onBack</code>; the system's back stays with <code>navHost</code>. A screen reader hears the title as a heading and a &quot;Back&quot; button, whose id is <code>back</code> for tests.</p>
+
 <h2 id="styles">Style selectors</h2>
 <p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
 <table>
@@ -129,6 +151,9 @@
     <tr><td><code>navhost</code></td><td>the host</td></tr>
     <tr><td><code>navhost.screen</code></td><td>the box around each screen, which moves and casts the shadow</td></tr>
     <tr><td><code>drawer</code></td><td>the drawer's box</td></tr>
+    <tr><td><code>topbar</code></td><td>the top bar</td></tr>
+    <tr><td><code>topbar.title</code></td><td>the box of its title and subtitle; its text size and weight are the title's</td></tr>
+    <tr><td><code>topbar.back</code></td><td>its back button</td></tr>
   </tbody>
 </table>
 <p class="next">Next: <a href="../docs/testing.html">Testing</a></p>

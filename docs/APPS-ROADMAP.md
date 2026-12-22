@@ -1550,6 +1550,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   run in the park, a book in the armchair, and to bed again (`DayScene`, `Activity`). The page
   below takes the sky's deep tone, with cards of frosted glass; six screenshots
   `weather-scene-*` through the day.
+  From the maintainer's notes (2026-12-21): the 3D ground less blocky, smooth and clean as
+  Samsung's, and drops on the glass when it rains. The models are rounded now (walls, roof
+  slabs, furniture, the carriage and the town as `Mesh.roundedBox`, limbs as capsules, trees as
+  clusters of round crowns, round things with enough segments to shade smooth), in clearer
+  pastel colours under a brighter ambient light. In the rain, drops land on the glass in front
+  of the scene, sit, and the larger ones run down faster and faster, wandering a little and
+  leaving a wet trail (`dropsOnGlass`).
   Home-screen widgets in three kinds (the maintainer's wish of 2026-12-18): the weather and
   the next four days (4×2, as Samsung's on the phone's second page), a small one with the
   temperature and the place (2×1), and the weather beside the time and the date (4×2). Each
@@ -1563,7 +1570,20 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   from its edit mode (`WeatherWidgetSettings`, `weather-widget-settings`). The small one is
   2×2, and stands left, in the middle or right on kpui's launcher as on others. A 2×1 one
   ("Weather, one row", the maintainer's wish of 2026-12-18) shows the sky, the temperature,
-  the place and the day's range in one row.
+  the place and the day's range in one row. Then, from a design brief the same day: the place's weather now in large thin type with a
+soft shadow behind it, the weekday and the time under it; the next hours on a card of glass
+lying over the scene's lower part, with a line of what is coming above it, per hour the time,
+a white icon and the temperature, a soft curve with a dot through the temperatures and the
+chance of rain with a drop; a calm lake between the hills; rain that falls at many depths,
+blurred by its motion and slanted by gusts of wind, while the larger drops on the glass take
+in the ones they run into; and in the places' settings a choice of what the scene shows
+(Auto, clear, cloudy, rain, heavy rain) to see the effects whatever the sky does. Later the models got
+their details and colours: boards on the floor, panelling, a bookcase of coloured spines, a
+picture, a clock, curtains and a cross in the window, a rug and a large plant in every room; a
+garden with bushes in flower, flowers along the front and stepping stones; a scarf, a belt and
+trainers on the person; drawers and things on the desk, a nightstand, a cushioned armchair; the
+train with doors and a pantograph, the town with cornices, doors and glass, trees before it;
+benches, firs and flower beds in the park, all at about the triangles the plainer scene had.
 
 ### W6 · Camera
 
@@ -1742,6 +1762,53 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   OpenStreetMap's own server has one size, and fetching the next level's four tiles in its
   place would ask it four times as much as the map shows, which its policy asks apps not to
   do; there the tiles stay as they are, drawn larger. Four cases in `MapsTest`.
+- **Directions from A to B, by public transport first** (Refs #208). A "Directions" button on
+  a place's card and beside the search opens a card with the two ends (a place searched for,
+  the phone's place, or a point pressed on the map), a swap button, the way (transit, walk,
+  bike, car) and the time (leave now, depart at, arrive by, today or tomorrow, on the time
+  picker); below it the routes found (when, how long, how often one changes, the lines as
+  badges in their own colours, the minutes on foot, a delay in red) and one route in detail
+  (each leg with its stops, platforms, times with the timetable's struck through when live
+  data says otherwise, the stops in between to open). The map draws the route, a line per leg
+  in the line's colour, walks as dots, and fits itself into what the card and the sheet leave
+  free; in a window wider than 720 pixels the same is a column on the left. When no answer
+  comes, the last routes stay with a line that says why and from when; no routes and refusals
+  are said plainly. "Earlier" and "Later" around the list ask for the page of connections
+  before or after with the answer's `pageCursor`, one request a tap. The routes come from [Transitous](https://transitous.org), the
+  community's MOTIS server over Europe's timetables (`Routes.kt`), whose
+  [usage policy](https://transitous.org/api/) is kept in code: free and open-source apps that
+  sell nothing (kpui is under the Apache licence), the app's User-Agent with a contact,
+  routes asked for only when the user changed the question (never per key, never ahead), the
+  same question answered from memory for a minute and a second between requests, a link to
+  [its sources](https://transitous.org/sources/) under every list and to its donations page
+  in the settings, where the server can also be changed or switched off. Walking, cycling and
+  driving go to the same server (`directModes`, up to an hour), which the policy allows. The
+  model is common code (`Directions.kt`); the island of the sample has a tram and a bus that
+  `SampleMapServer` answers for as MOTIS would. Sixteen cases in `RoutesTest`, three of them
+  reading answers recorded once from the real server (Graz to Vienna, Stephansplatz to
+  Schönbrunn, and Munich with live delays), seven screenshots (`maps-route*`). Left: the
+  check on the S24 against the real server; tickets and fares (MOTIS has `withFares`, few
+  feeds carry them); live data is only where the operators publish it (Munich's S-Bahn had
+  it, Vienna's Wiener Linien and Graz had none on 21 December); car routes are OpenStreetMap's
+  streets without traffic; and an app with many
+  users would have to talk to Transitous first, as its policy asks above 720 routes a day.
+- **Start a journey** (EST on the S24: "mach noch einen Start journey funktion"). "Start" on
+  a route's details: the map follows the phone close in (zoom 17), a wedge on its dot shows
+  where it is going; a card at the top says what to do now (walk to the stop, the line's badge
+  and where it goes, when it leaves with its delay and from which platform, where to get off,
+  the stops left by the phone's place or the timetable, the next line's departure during a
+  walk); a bar at the bottom the arrival, the time left, "Next" and "End". The journey moves on
+  when the phone is within a platform's length of a leg's end (a change of platform at the same
+  stop is passed straight away), or by "Next"; "End" and the back key return to the details.
+  The screen stays on meanwhile (`MapsPlatform.keepScreenOn`, the window's flag on Android).
+  While a line ahead has live data the route is asked for again once a minute with the same
+  question, through Transitous's memory and its second between requests; a route without live
+  data is never asked again. Common code in `Journey.kt` and `JourneyView.kt`; four cases in
+  `MapsJourneyTest` with a fake location feed, and `maps-journey*` screenshots at the S24's
+  size. Same change: the map measures itself without the system's bars (the zoom buttons lay
+  under the directions' card on the S24), and on a short screen the zoom gives way before the
+  crosshair does. Left: the map does not turn with the heading (`MapCamera` has no bearing),
+  and a journey does not survive the app being closed.
 
 ### W9 · Settings (maybe)
 
@@ -1788,6 +1855,9 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   permissions kpui holds (asked for or given back there) and all apps with a page each
   (open, uninstall, Android's page). The system's dark mode stays a jump: Android applies it
   only for a shell (SE5).
+- **Usage access** (2026-12-21, SE3): once granted on Android's page, all apps can be ordered by
+  size or screen time, each app's page shows its app, data and cache and its screen time, and
+  the storage page its biggest apps.
 
 ### W10 · Keyboard
 
@@ -1850,6 +1920,229 @@ among what replaces Samsung's apps; this builds it.
   symbols, the action key, the previews; 0 to 2 ms from a key's press to the field. Not yet:
   suggestions and autocorrection (the word lists, the strip above the keys), the editor's row
   for code, the height setting's screen, emoji, and the S24 (after the sprint's merge).
+- **Suggestions and corrections** (2026-12-21, on the first version). `Suggestions.kt`:
+  `WordList` (the 50,000 most frequent words of AOSP LatinIME's German and English lists,
+  Apache 2.0, made into `examples/android/src/main/assets/keyboard/` by
+  `scripts/keyboard_words.py` without the words LatinIME marks offensive; completions by
+  prefix, corrections by first letter and length), `KeyNeighbours` (a weighted edit distance:
+  a neighbouring key 0.45, an umlaut without its dots 0.2, two letters swapped 0.6, a letter
+  more or less 0.8) and `LearnedWords` (words the list lacks, offered once typed twice, kept
+  in the keyboard's settings on the phone, never from a password field or one that sets
+  `IME_FLAG_NO_PERSONALIZED_LEARNING`). A strip above the keys offers three words, the best
+  in the middle; a space puts a correction in place of a mistyped word, and a backspace right
+  after takes it back and learns the typed word. Only in text fields that allow suggestions:
+  not in addresses, passwords, names or filters. The list loads away from the UI thread the
+  first time a field is typed in (480 ms on the emulator), and the keyboard's process then
+  holds 49 MB instead of 44. `KeyboardTest` has eight tests more, one of them on the real
+  German list (`mussen` → `müssen`, `nivht` → `nicht`). Checked on the emulator in kpui's
+  and Android's settings: `hsus` becomes `Haus`, as with Gboard. Not yet: the next word
+  after a space, a screen to forget learned words, the editor's words.
+- **From the first test on the S24** (2026-12-21): the space bar's slide was too eager; it
+  now starts after 28 px along the bar (not 16), moves the caret every 14 px, and not when the
+  thumb goes up more than along. A word of three letters is corrected for one slip only (on
+  the emulator `hsu` became `neu`). Done not closing the keyboard was kpui's field, fixed
+  apart in `fix/android-done-hides-keyboard`.
+- **The space bar's languages and what was checked** (2026-12-21, sprint 3). A slide along
+  the bar moves the caret, so no swipe on it can switch the language too: held still for
+  350 ms the bar offers the languages in a row above it, the one in use chosen, and the finger
+  slides to another and lifts (as Gboard's long press on the bar). The globe key still
+  switches with a tap. A slide now also ends the word's suggestions, and where a finger lifts
+  counts as its last move. The action key sends `performEditorAction` with the field's own
+  action, so Done closes the keyboard in other apps' fields as their `TextView` does it, and in
+  kpui's since `fix/android-done-hides-keyboard`. The word lists add 560 KB to the APK (1.3 MB
+  unpacked); the README and `assets/keyboard/NOTICE.txt` name LatinIME and its licence.
+  `KeyboardTest` has 24 tests. **Open** (met since, see below): the rule "no `INTERNET` in its manifest" is not met:
+  the keyboard is a service of the one test APK, which asks for `INTERNET` for the apps that
+  go online (the weather among them), and a permission belongs to the whole package, not to
+  the `:keyboard` process. The keyboard's process opens no connection itself; the rule holds once
+  it is a package of its own (with R4 of UPDATES-ROADMAP.md, or before it as a small APK of its
+  own if the maintainer wants that sooner).
+- **Next words, the editor's row and the settings** (2026-12-21, sprint 3). After a space the
+  strip offers the words the user typed after the word before (`NextWords`, up to 1,000 pairs
+  in the keyboard's settings, learned only where words are learned; LatinIME's word lists have
+  no pairs, so none come with the keyboard). A short word is corrected only close by (three
+  letters for one cheap slip, four for one slip, longer words as before), the first
+  candidate within that reach wins rather than the most frequent, and an abbreviation in
+  capitals is never a correction; `EverydayWords` adds what the top 50,000 lack (`WiFi`,
+  `WhatsApp`, `Emoji`, `WLAN`, `Akku`, `login` ...), so `wifu` becomes `WiFi`, not `with`. In
+  kpui's editor (`TextKind.Code`, which the service reads as multi-line web text without
+  auto-correct) the strip makes room for Esc, Tab, Ctrl, the four arrows (repeating when held)
+  and `(){}[]`, sent as key events (Ctrl with a letter as `META_CTRL_ON`), and nothing is
+  corrected. The globe held, the input method's settings link and kpui Settings > Keyboard
+  open `KeyboardSettingsView`: the keys' height (40 to 64) with a preview of the keys, and the
+  learned words, each forgotten with one tap or all at once after a confirmation. The settings
+  activity runs in `:keyboard` beside the service and shares its model, so neither overwrites
+  the other's words; there kpui's preferences need `Kpui.settingsHost` set by hand
+  (FEEDBACK 171). `KeyboardTest` has 29 tests. Checked on the emulator: `see you` offered
+  after `see`, the settings from the globe, a lower keyboard after the slider, forgetting one
+  word and all, kept after the app was stopped, and the code row in the editor (arrows,
+  brackets, Tab). The editor shows its own row of the same keys above any keyboard; with
+  kpui's both are there, which the editor could skip once it knows the keyboard has one.
+- **An app of its own, without any permission** (2026-12-21, sprint 3; the maintainer chose it
+  so that nothing typed can ever reach the network). The model, keys, word lists and settings
+  moved from `examples/apps/keyboard/` into the module `examples/keyboard` (package
+  `dev.kpui.examples.keyboard`, only kpui-components below it; the few pieces of the apps' look
+  it uses are copied in `Look.kt`), and the service, its settings activity, the word lists and
+  their `NOTICE.txt` into the app `examples/keyboard-android`, id `dev.kpui.keyboard` after R1 of
+  UPDATES-ROADMAP.md, with the same development key and versionCode rule as the gallery APK
+  (`gradle/android-dev-app.gradle.kts`, shared by both). Its manifest asks for nothing, and
+  `checkDebugPermissions` / `checkReleasePermissions` read the merged manifest that goes into
+  the APK and fail the build on any `uses-permission`, so a library cannot bring INTERNET in
+  unnoticed (`verify` runs both; `aapt2 dump permissions` on the built APKs lists none). The
+  gallery APK no longer has a keyboard; kpui Settings > Keyboard opens the keyboard app's
+  settings, or Android's list of keyboards where it is not installed. The service and its
+  settings now share the package's main process, so kpui's preferences work without the
+  workaround of FEEDBACK 171. The release APK is 2.2 MB (debug 3.0 MB); the gallery APK lost
+  0.36 MB. Following R4, the released keyboard starts empty: the learned words and the height
+  kept in the development APK do not move over (a day of testing on the S24), and the keyboard
+  has to be turned on again in Android's settings once. Checked on the emulator: install, turn
+  on, `hsus` becoming `Haus`, the globe held opening the settings, and kpui Settings' row
+  opening them across the packages.
+- **What typing a message needs** (2026-12-22, sprint 4, on `fix/keyboard-fast-typing`). A
+  second space within 1.1 s of a word's makes a point of the two, and a backspace right after
+  gives the two spaces back; the space the keyboard writes after a picked suggestion goes behind
+  a `.,!?:;` typed next (`Haus. `, not `Haus .`), a space bar after that adds no second one, and
+  a space after a picked word makes the point. In the symbols a space or the action key after a
+  sign brings the letters back, and the symbols' key held while another thumb types a sign is a
+  shift for it. An apostrophe typed in a word stays in it, one left out is put in (`dont` →
+  `don't`, `im` → `I'm` rather than `in`, `gehts` → `geht's`; a known word only where the other
+  is far more usual, `cant` but not `its` or `ill`), and a quote's end is never corrected away.
+  A word typed small that the list has only with a capital gets it (`haus` → `Haus`, `berlin`,
+  the English `i`; not an abbreviation of two letters, and not `essen` or `frage`, which are
+  verbs too); a backspace takes that back as any correction and the word is kept small from
+  then on. LatinIME's German list reads like an encyclopedia and lacked `hallo`, `danke`,
+  `Abend`, `Mama` and most verbs as `ich` and `du` say them, so a message's words were
+  corrected into others: `EverydayWords` has some 330 of them now, written for the keyboard.
+  The backspace deletes a character as a reader counts it (`Graphemes`), so an emoji of
+  several code points goes whole. The settings have a part "Typing": corrections by
+  themselves (off, they are only offered), the point after two spaces, the row of digits
+  (without it the first row's keys have their digit on a long press, hinted in the corner),
+  and the keys' tick. `KeyboardTest` has eight tests more, one on the real German list with a
+  message; `KeyboardPicturesTest` draws the keys and the settings into `build/keyboard/`. Not
+  checked on a phone or an emulator: built where there is neither.
+- **Emoji** (2026-12-22, sprint 4, on the above; the first of "Later, maybe"). A key beside
+  the globe, in fields of text only, shows the emoji in the letters' place and exactly as tall:
+  tabs for those used last and Unicode's nine groups, the part shown as a grid of eight in a
+  row that scrolls (`uniformList`, so of the 390 people only the rows in view are built; a tap
+  writes, a drag scrolls), and below it one row of keys: back to the letters, the search, the
+  space, the backspace and the action key. The search brings the letters up; they write into
+  a row above the keys, not into the field, and the row shows what was found beside it, by a
+  word's start in the names and search words of Unicode CLDR in English and German at once
+  (`herz`, `pizza`, `daumen hoch`), a name that starts so first; a tap writes one and the
+  search stays, the action key, the arrow or a backspace with nothing left end it. A long
+  press on a hand or a person offers the five skin tones above it, and the one chosen is kept
+  for that emoji. The 40 used last and the tones are kept in the keyboard's settings, not
+  from a field that asks for privacy, and "Forget all" forgets them too. `emoji.txt` (1,923
+  emoji, 74 KB in the APK, which is 2.3 MB now) is made by `scripts/keyboard_emoji.py` from
+  emojibase-data (MIT; Unicode's order, groups and names), named in `NOTICE.txt`; the service
+  loads it away from the UI thread when the emoji are first opened and keeps only what the
+  phone's font can draw (`Paint.hasGlyph`), so a newer emoji is no empty box. `EmojiTest`
+  (eight tests: the list and its search, the field, the search's letters, the window, the
+  tones, the scrolling, the real list with every emoji in every tone being one character to
+  the backspace) and seven pictures more. Not checked on a phone or an emulator. Left of
+  "Later, maybe": a clipboard row, voice input, swipe typing; and for the emoji the pairs of
+  people that take two tones.
+- **The space bar moves the caret both ways** (2026-12-22, sprint 4, on the above; asked for
+  by the maintainer). Held for 350 ms, or slid along as before, the space bar is a touchpad
+  for the caret: 14 px of the finger's way are a character, 26 px a line up or down, from
+  where the finger is when it begins, and the finger may leave the bar and the keyboard's
+  window. A sweep that leans less than about 35 degrees counts for its direction only, so a
+  thumb's arc along the bar changes no line. A finger that rests within 10 px of the window's
+  left, right or lower edge keeps the caret going (a character every 60 ms, a line every
+  180 ms): the bar is at the lower edge, and there is little room below it. The other keys
+  fade to 30 % and the bar shows four arrows meanwhile; a key under another finger ends it and
+  types at the caret, so a thumb that slides while typing fast costs no letter. The word being
+  typed is kept as it begins, and the suggestions and the capital are worked out once, as the
+  finger lifts, not for every step the field reports. Lines are arrow keys up and down
+  (`TextTarget.moveCaretLines`), which the service sends only where there is text before or
+  after the caret: at a field's start or end the app would move its focus with them, and the
+  same check now keeps a slide to the left from leaving the field. Every step ticks lightly
+  (`TEXT_HANDLE_MOVE`), under the switch for the keys' ticks. The languages the held bar
+  offered before are the globe's alone now (a tap switches). `KeyboardTest`: five tests for
+  it (both directions, the lean, the edges, another key, the window); pictures `caret-light`
+  and `caret-dark`. Not checked on a phone: how arrow keys up and down behave in other apps'
+  fields (a web page, Compose), and whether the lower edge is reached with gesture navigation.
+- **How typing feels** (2026-12-22, sprint 4, on the above; asked for by the maintainer). What
+  stood between a finger and its key, measured on the desktop with the real German list (136
+  keys of a message typed six times through a window, the last four counted), before and after:
+  - *The app was asked on the keys' path.* A space asked the field four times (the text before
+    the caret three times, the capital once), a sign as often, a backspace twice: 553 questions
+    for 816 keys, each answered when the other app's UI thread gets to it, which is behind the
+    frame it draws for the letter just written. The keyboard now keeps what is before the
+    caret itself (`RememberedField`: it follows its own edits and asks again only after the
+    caret was moved by the app or an arrow key, or after two seconds without a key), works out
+    where a capital belongs from that by the rules of `TextUtils.getCapsMode` (which is what
+    fields answer `getCursorCapsMode` with), and the service knows from the field's reports
+    whether there is a selection for a backspace: **one** question for the 816 keys.
+  - *The list was searched under the finger.* The words for a long word took up to 10 ms
+    within the key's handler (p50 0.35 ms, p90 1.7 ms, p99 5.5 ms). They are worked out 30 ms
+    after the last key now, when its frame is out, keys that follow closely together; a
+    space that needs the correction before that works it out itself. The handler: p50 0.08 ms,
+    p90 0.14 ms, p99 0.3 to 0.5 ms. `KeyboardModel.suggestions` is always current,
+    `suggestionsShown` is what the strip shows.
+  - *Every key rendered every key.* A finger down or up rendered the whole keyboard, because a
+    view depends on the entities it read, not on single properties, and `held` was the
+    model's. What changes with a key is kept in entities of its own now, and what shows of a
+    press (the cap darker, the preview, the alternates) and the strip of words are views of
+    their own above the keys: a letter renders one or two small views and none of the fifty
+    keys. The window's share of a frame: 0.28 ms to 0.14 ms at p50, 0.57 to 0.36 at p90.
+  - *A quick tap showed nothing.* Down and up within a frame or two left no picture. A key
+    shows as pressed for 70 ms after its finger lifted, every key darkens under the finger
+    (the action key did not), and the preview says the letter as it was typed (it showed the
+    small letter for a capital, the shift being used up by then).
+  `KeyboardTest` has five tests more (the words after the key's frame, one question for a run
+  of keys, the capital's rules, the kept text against the field through 8,000 random edits,
+  what a press renders); pictures `pressed-light` and `pressed-dark`. The numbers are a
+  desktop JVM's, with a field that answers at once: a phone is slower throughout and its apps
+  answer later, so the gain there should be larger, and is **not measured** (`adb shell
+  setprop log.tag.KpuiKeyboard DEBUG` logs key to field). Not done: haptics of its own
+  strength (the system's `KEYBOARD_TAP` is used), a key's sound, and weighing a correction by
+  where in its cell the finger landed.
+- **Typing fast** (2026-12-22, sprint 4; letters went missing on the S24 at speed). Three
+  things that lose or misplace letters at speed, found in the model and the keys on the desktop;
+  whether they are all of it, the phone has to show. The gaps between the caps were 22% of
+  the keys' area, and a thumb that landed in one typed nothing: a key is now a cell that reaches
+  to its neighbours' cells, with the cap drawn inside it where it stood. A space bar writes its
+  space as the thumb lifts (it may be slid along or held), so with two thumbs overlapping the
+  next letter came first ("ab " for "a b"): another finger coming down now makes a held space
+  bar or action key do at once what it does on lifting. And a field's report of its caret after
+  the space arrived when the next word's first letter was already composed, looked like a caret
+  moved away, and ended the word after one letter, so that the rest was corrected as a word of
+  its own: `OwnEdits` keeps where each of the keyboard's edits leaves the caret and knows their
+  reports, however late (apps that answer with their next frame, as kpui's do, were hit most).
+  `KeyboardTest` and `OwnEditsTest` (11 new tests; a field that reports late). Not yet checked
+  on a phone or an emulator, and the time from a key to the field was not measured again.
+- **Typing fast, on an emulator** (2026-12-22, sprint 4; the measurement to the entry above).
+  `examples/keyboard-check` is a small app with a plain Android field, a field of kpui's and an
+  instrumentation that injects touches as a touch screen's, each finger with its own pointer
+  id, and `examples/keyboard-android/scripts/typing_check.py` types 377 characters of common
+  German words with it at six speeds (from 150 ms a key with the fingers apart to 30 ms with
+  two overlapping), in the keys' middle and scattered over each key's cell as a thumb scatters
+  (9 dp), and compares the field. On main, release build: 11 of 377 touches (2.9 %) landed in a
+  gap and their letters were lost at every speed; with two fingers overlapping every space
+  stood behind the letter after it (63 to 67 of 68); in a field that corrects, typing at 60 ms
+  a key without any overlap changed 11 letters (`telEgon`, `sTaft`, `fintern`), the halves of
+  words the late reports had cut being corrected apart, and the halves were learned as words
+  (`dasi`, `astaturw` in the settings' list: forget them once after this). With the fix above:
+  nothing lost, swapped or changed in any of the 24 runs, nor in a message field (capitals,
+  corrections asked for), a password field or kpui's own field, so the service's use of
+  `OwnEdits` works where it runs. Three things neither the model's tests nor the first runs
+  had caught were added: a key still held does nothing to what is typed after it (a thumb
+  resting on a letter brought its alternates up and lifting wrote `aä` for `ab`; shift twice
+  within 300 ms locked the capitals with a letter between); a word begun right after Enter is
+  not ended by Enter's late report (2 of 377 characters wrong at 60 and at 30 ms a key with
+  Enter after every third word, none since), and a field more than 16 edits or two seconds
+  behind is still followed; and a key asks the field for its text once, not three times
+  (`RememberedField`; the keyboard's own log has a space in the field 7 ms sooner). From the touch to
+  the field a letter took 10 ms in the median and 17 ms at the 95th percentile at 150 ms a key
+  (11 and 19 on main), a space 12 and 16 (15 and 23 on main); a key draws two frames, and the
+  keyboard's process used 15 s of processor time for 377 keys in 63 s on the emulator, most of
+  it drawing without a real GPU. What the emulator cannot say: the battery (its estimate,
+  0.0005 mAh for those 377 keys, comes from a made-up power profile), and the S24's touch
+  screen and thumbs. Seen on the way, not changed here: in landscape the keyboard with its
+  rows of digits and of code keys is as tall as the screen; the languages of a held space bar
+  are picked by where the finger is sideways even when it has left the keyboard upwards; a
+  kpui field that has the focus before its window never hears the keyboard (FEEDBACK 220).
 
 ### W11 · Log viewer and database client
 
