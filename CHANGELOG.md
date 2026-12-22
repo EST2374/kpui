@@ -11,6 +11,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Window.dropFiles` (AWT's drop target, SDL's drop events); `Window.acceptsFiles` tells a host
   whether a point would take them, and `Window.dropFiles("id", path)` drops in a test
   (`HeadlessWindow.dropFiles` too).
+- `kpui-core`: a desktop window asks its views before it closes: `Div.onCloseRequest { }`
+  hears that the user closed the window and can keep it open (`CloseRequestEvent.keepOpen`,
+  for "Save changes?"), and `Window.close()` closes it afterwards without asking
+  (`WindowHost.closeWindow`). Hosts call `Window.closeRequested()`; the AWT and the SDL window
+  do. `DesktopWindow.close()` closes without asking, as before; `HeadlessWindow.isClosed`
+  says in a test whether a view closed the window.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
