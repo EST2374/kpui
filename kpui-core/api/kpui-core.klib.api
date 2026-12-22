@@ -572,6 +572,7 @@ abstract interface dev.kpui/WindowHost { // dev.kpui/WindowHost|null[0]
     abstract fun setCursor(dev.kpui/Cursor) // dev.kpui/WindowHost.setCursor|setCursor(dev.kpui.Cursor){}[0]
     abstract fun setTextInputActive(kotlin/Boolean) // dev.kpui/WindowHost.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
     open fun ask(dev.kpui/PlatformRequest<*>, kotlin/Function1<kotlin/Any?, kotlin/Unit>) // dev.kpui/WindowHost.ask|ask(dev.kpui.PlatformRequest<*>;kotlin.Function1<kotlin.Any?,kotlin.Unit>){}[0]
+    open fun closeWindow() // dev.kpui/WindowHost.closeWindow|closeWindow(){}[0]
     open fun performHaptic(dev.kpui/Haptic) // dev.kpui/WindowHost.performHaptic|performHaptic(dev.kpui.Haptic){}[0]
     open fun placePlatformViews(kotlin.collections/List<dev.kpui/PlatformViewBox>) // dev.kpui/WindowHost.placePlatformViews|placePlatformViews(kotlin.collections.List<dev.kpui.PlatformViewBox>){}[0]
     open fun resetInputMethod() // dev.kpui/WindowHost.resetInputMethod|resetInputMethod(){}[0]
@@ -1005,6 +1006,15 @@ final class dev.kpui/CastShadows { // dev.kpui/CastShadows|null[0]
         final const val MAX_LENGTH // dev.kpui/CastShadows.Companion.MAX_LENGTH|{}MAX_LENGTH[0]
             final fun <get-MAX_LENGTH>(): kotlin/Float // dev.kpui/CastShadows.Companion.MAX_LENGTH.<get-MAX_LENGTH>|<get-MAX_LENGTH>(){}[0]
     }
+}
+
+final class dev.kpui/CloseRequestEvent : dev.kpui/InputEvent { // dev.kpui/CloseRequestEvent|null[0]
+    constructor <init>() // dev.kpui/CloseRequestEvent.<init>|<init>(){}[0]
+
+    final var isKeptOpen // dev.kpui/CloseRequestEvent.isKeptOpen|{}isKeptOpen[0]
+        final fun <get-isKeptOpen>(): kotlin/Boolean // dev.kpui/CloseRequestEvent.isKeptOpen.<get-isKeptOpen>|<get-isKeptOpen>(){}[0]
+
+    final fun keepOpen() // dev.kpui/CloseRequestEvent.keepOpen|keepOpen(){}[0]
 }
 
 final class dev.kpui/CompositionEvent : dev.kpui/InputEvent { // dev.kpui/CompositionEvent|null[0]
@@ -3394,6 +3404,8 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun canScroll(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float): kotlin/Boolean // dev.kpui/Window.canScroll|canScroll(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     final fun cancelComposition(): kotlin/Boolean // dev.kpui/Window.cancelComposition|cancelComposition(){}[0]
     final fun cancelPress() // dev.kpui/Window.cancelPress|cancelPress(){}[0]
+    final fun close() // dev.kpui/Window.close|close(){}[0]
+    final fun closeRequested(): kotlin/Boolean // dev.kpui/Window.closeRequested|closeRequested(){}[0]
     final fun commitComposition(kotlin/String = ...): kotlin/Boolean // dev.kpui/Window.commitComposition|commitComposition(kotlin.String){}[0]
     final fun contentHeight(kotlin/Float): kotlin/Float // dev.kpui/Window.contentHeight|contentHeight(kotlin.Float){}[0]
     final fun deleteSurroundingText(kotlin/Int, kotlin/Int, kotlin/Boolean = ...): kotlin/Boolean // dev.kpui/Window.deleteSurroundingText|deleteSurroundingText(kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
@@ -3620,6 +3632,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onBack(kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onBack|onBack(kotlin.Function0<kotlin.Unit>){}[0]
     final fun onBackProgress(kotlin/Function1<dev.kpui/BackGestureEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onBackProgress|onBackProgress(kotlin.Function1<dev.kpui.BackGestureEvent,kotlin.Unit>){}[0]
     final fun onClick(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onClick|onClick(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
+    final fun onCloseRequest(kotlin/Function1<dev.kpui/CloseRequestEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onCloseRequest|onCloseRequest(kotlin.Function1<dev.kpui.CloseRequestEvent,kotlin.Unit>){}[0]
     final fun onComposition(kotlin/Function1<dev.kpui/CompositionEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onComposition|onComposition(kotlin.Function1<dev.kpui.CompositionEvent,kotlin.Unit>){}[0]
     final fun onContextMenu(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onContextMenu|onContextMenu(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onDoubleTap(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDoubleTap|onDoubleTap(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]

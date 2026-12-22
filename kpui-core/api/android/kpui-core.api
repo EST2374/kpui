@@ -204,6 +204,12 @@ public final class dev/kpui/CastShadows {
 public final class dev/kpui/CastShadows$Companion {
 }
 
+public final class dev/kpui/CloseRequestEvent : dev/kpui/InputEvent {
+	public fun <init> ()V
+	public final fun isKeptOpen ()Z
+	public final fun keepOpen ()V
+}
+
 public final class dev/kpui/Color : dev/kpui/Fill {
 	public static final field Companion Ldev/kpui/Color$Companion;
 	public static final synthetic fun box-impl (I)Ldev/kpui/Color;
@@ -357,6 +363,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onBack (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onBackProgress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onClick (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onCloseRequest (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onComposition (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onContextMenu (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -3243,6 +3250,8 @@ public final class dev/kpui/Window {
 	public final fun canScroll (FFFF)Z
 	public final fun cancelComposition ()Z
 	public final fun cancelPress ()V
+	public final fun close ()V
+	public final fun closeRequested ()Z
 	public final fun commitComposition (Ljava/lang/String;)Z
 	public static synthetic fun commitComposition$default (Ldev/kpui/Window;Ljava/lang/String;ILjava/lang/Object;)Z
 	public final fun contentHeight (F)F
@@ -3367,6 +3376,7 @@ public final class dev/kpui/Window {
 
 public abstract interface class dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public fun closeWindow ()V
 	public abstract fun getClipboardText ()Ljava/lang/String;
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
 	public fun performHaptic (Ldev/kpui/Haptic;)V
@@ -3385,6 +3395,7 @@ public abstract interface class dev/kpui/WindowHost {
 
 public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public static fun closeWindow (Ldev/kpui/WindowHost;)V
 	public static fun performHaptic (Ldev/kpui/WindowHost;Ldev/kpui/Haptic;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
@@ -3604,6 +3615,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public static synthetic fun addPlatformView$default (Ldev/kpui/android/KpuiView;Ljava/lang/Object;Landroid/view/View;ZILjava/lang/Object;)V
 	public final fun ask (Ldev/kpui/PlatformRequest;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public fun closeWindow ()V
 	public final fun computeInsets (Landroid/inputmethodservice/InputMethodService$Insets;)V
 	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z
 	public fun getAccessibilityNodeProvider ()Landroid/view/accessibility/AccessibilityNodeProvider;

@@ -244,6 +244,15 @@ class DesktopWindow internal constructor(
         surface.accessibleContext = AwtAccessibility(window, focusTarget(layer), unitsPerPixel = ::unitsPerPixel).root
 
         frame.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+        // The frame acts on its close operation after every listener heard of the request, so
+        // the answer of the views goes there, and a program's own listeners still hear of it.
+        frame.addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(event: WindowEvent) {
+                val goes = closingUnasked || window.closeRequested()
+                closingUnasked = false
+                frame.defaultCloseOperation = if (goes) WindowConstants.DISPOSE_ON_CLOSE else WindowConstants.DO_NOTHING_ON_CLOSE
+            }
+        })
         frame.isResizable = resizable
         val units = unitsPerPixel()
         frame.contentPane.preferredSize = Dimension((width * units).roundToInt(), (height * units).roundToInt())
@@ -266,9 +275,16 @@ class DesktopWindow internal constructor(
         surface.requestFrame()
     }
 
+    // Set while [close] closes the window: the views are not asked about that.
+    private var closingUnasked = false
+
+    /** Closes the window without asking its views ([dev.kpui.Div.onCloseRequest]), as [Window.close] does. */
     fun close() {
+        closingUnasked = true
         frame.dispatchEvent(WindowEvent(frame, WindowEvent.WINDOW_CLOSING))
     }
+
+    override fun closeWindow() = close()
 
     // -----------------------------------------------------------------------------------------
     // WindowHost
