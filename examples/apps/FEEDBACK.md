@@ -1406,11 +1406,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and its frame takes the UI thread 0.9 ms on the S24. At the desk, where only the arms
     move, it takes 3 ms, and out for a run 5 ms, though the park's trees, benches and lamp
     stand still and only the runner crosses it: 22 CPU seconds a minute against 16 asleep.
-    Not looked into yet; the sort and the writing of every triangle run again as soon as one
-    moved, and so do the soft rims of the shadows that the runner's limbs cast. *Would help:*
-    numbers from `scene3d` beside the frame's (triangles copied and worked out, time for the
-    sort and for the shadows), so that an app sees what a moving mesh costs, and a sort that
-    keeps the order of what stood still.
+    The sort and the writing of every triangle ran again as soon as one moved. *Done:*
+    `scene3d` keeps the order of what stood still and sorts what moves into it: the frame at
+    the desk paints in less than half the time, waking up in a bit more than half. The runner
+    gains little, as a third of the triangles are the runner's: 5,800, most of them the
+    shadows of the limbs and their soft rims. *Would still help:* numbers from `scene3d`
+    beside the frame's (triangles copied and worked out), so that an app sees what a moving
+    mesh costs, and a coarser mesh to cast the shadow of a fine one.
 
 171. **`Kpui.settings` forgets in a second process (W10).** The keyboard runs in `:keyboard`;
     kpui finds the preferences through `KpuiInitProvider`, which Android starts in the main

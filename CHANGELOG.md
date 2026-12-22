@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a `scene3d` in which one figure moves and the rest stands still sorts only the
+  figure's triangles and puts them between the others, which it keeps sorted: the picture is
+  the same, the weather's frame at the desk takes less than half the time to paint.
 - `kpui-core` on Android: a frame in which only a canvas moves (the weather's scene, an island in
   3D, a spinner) no longer has the system draw the whole window again. What is painted before
   the canvas and after it is kept as two pictures on the GPU from the third such frame on, and

@@ -1226,11 +1226,21 @@ edition that every change of shape or colour moves on), the transform's sixteen 
 its other arguments. A frame whose camera and light work out to the same numbers as the last
 one's copies a call that matches instead of working it out again; any other frame drops all
 that was kept. A call is kept only once it came twice the same, so a mesh that moves every
-frame costs no copying. Projecting, sorting and writing the scene stay per frame: they depend
-on every triangle. In the weather's scene this halved the 3D part of a frame while the person
+frame costs no copying. In the weather's scene this halved the 3D part of a frame while the person
 moves (about 175 µs to 87 µs on the laptop); leaving the sort out where the renderer has a
 depth buffer would have saved a tenth, and on the GPU only. On Android's runtime, `coerceIn` and the private functions of a companion object
 are calls, so the per-vertex loops clamp by hand and use functions at the top of the file.
+
+Projecting, sorting and writing depend on every triangle, but what stood still comes out of
+them as it did before. So from the third frame on that copies the same calls, the scene has
+the sorted triangles of all of those as they were written, with their sort keys. It projects
+and sorts the triangles of the other calls alone, finds the place of each among the kept ones
+and copies the stretches between them (`merge`). That gives, bit for bit, what sorting all of
+them gives, which holds only while the frame spans the same distances, as the keys and the
+depths are relative to those: a figure that comes nearer than everything else is sorted with
+the rest as before. A frame of the weather's person at the desk, 320 of 13,300 triangles in
+motion, paints in less than half the time (0.72 ms to 0.29 ms on the JVM).
+
 The triangles operation keeps those arrays rather than copies, which is safe because only a
 new paint of the same canvas changes them.
 

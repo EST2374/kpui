@@ -2,6 +2,7 @@ package dev.kpui
 
 import kotlin.math.abs
 import kotlin.math.sqrt
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -139,6 +140,64 @@ class Scene3DTest {
         // A wider lens from the same place: what stood still is seen anew.
         frame(null) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f, fieldOfView = 70f) }
         repeat(3) { frame(null) }
+    }
+
+    /**
+     * While a figure moves through a scene that stands still, only the figure's triangles are
+     * sorted and put between the others: every frame must look as if all of them were sorted.
+     */
+    @Test
+    fun whatStoodStillIsNotSortedAgainAndLooksTheSame() {
+        var merged = 0
+        for (seed in 0 until 30) {
+            val random = Random(seed)
+            val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 6)
+            val ball = Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 12, rings = 8)
+            val box = Mesh.box(0.5f, 1.5f, 0.5f, rgb(0xD9603B))
+            // Things that stand in the scene, some with a shadow, some on a layer of their own;
+            // the figure is drawn after some of them and before the others.
+            val things = List(8) { floatArrayOf(random.nextFloat() * 8 - 4, random.nextFloat(), random.nextFloat() * 8 - 5) }
+            val layers = List(8) { if (random.nextInt(4) == 0) random.nextInt(-1, 3) else 0 }
+            val casts = List(8) { random.nextInt(3) == 0 }
+            val figureAt = random.nextInt(9)
+            val figureLayer = if (random.nextInt(3) == 0) random.nextInt(0, 5) else 0
+            val figureCasts = random.nextBoolean()
+            var x = -3f
+            var scope: Scene3DScope? = null
+            val draw: Scene3DScope.() -> Unit = {
+                scope = this
+                ground(floor)
+                for (i in 0..8) {
+                    if (i == figureAt) {
+                        mesh(box, Transform3D().translate(x, 0.8f, 0.3f).rotateY(x * 40f), layer = figureLayer, castsShadow = figureCasts)
+                        mesh(ball, Transform3D().translate(x, 1.9f, 0.3f).scale(0.5f), layer = figureLayer, castsShadow = figureCasts)
+                    }
+                    if (i < 8) mesh(ball, Transform3D().translate(things[i][0], things[i][1], things[i][2]), layer = layers[i], castsShadow = casts[i])
+                }
+            }
+            val camera = Camera(Point3D(0f, 2.5f, 7f), target = Point3D(0f, 0.5f, 0f), near = 1.5f)
+            val lighting = Lighting(shadows = CastShadows(softness = if (seed % 2 == 0) 0.2f else 0f), fog = Fog(Color.White, 5f, 15f))
+            val view = SceneView(draw, { camera }, { lighting })
+            val window = Window(FakeHost(), view)
+            for (frame in 0 until 14) {
+                // Now and then it stands for a frame, or something else moves as well.
+                if (frame != 7) x += 0.31f
+                if (frame == 10) things[3][0] += 0.5f
+                view.frame++
+                window.draw(100f, 100f)
+                merged += if (scope!!.mergedFrames > 0) 1 else 0
+                val drawn = window.scene.ops
+                val fresh = ops(camera, lighting, draw)
+                assertEquals(fresh.map { it::class }, drawn.map { it::class }, "seed $seed, frame $frame")
+                for ((a, b) in drawn.filterIsInstance<DrawOp.Triangles>().zip(fresh.filterIsInstance<DrawOp.Triangles>())) {
+                    assertEquals(b.count, a.count, "seed $seed, frame $frame")
+                    assertContentEquals(b.xy, a.xy, "seed $seed, frame $frame")
+                    assertContentEquals(b.colors, a.colors, "seed $seed, frame $frame")
+                    assertContentEquals(b.depths, a.depths, "seed $seed, frame $frame")
+                }
+            }
+        }
+        assertTrue(merged > 100, "$merged of 420 frames sorted the figure alone")
     }
 
     /**
