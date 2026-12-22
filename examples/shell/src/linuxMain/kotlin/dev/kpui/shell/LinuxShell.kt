@@ -1,0 +1,709 @@
+package dev.kpui.shell
+
+import dev.kpui.*
+import dev.kpui.shell.nightlight.night_off
+import dev.kpui.shell.nightlight.night_on
+import kotlin.math.roundToInt
+import kotlinx.cinterop.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import platform.posix.*
+
+/**
+ * The system behind [ShellModel]: Hyprland over its sockets, D-Bus for notifications, tray,
+ * media, Bluetooth and power, /proc and /sys, and for the rest the tools a Wayland desktop has
+ * (pactl, brightnessctl, nmcli, wl-clipboard). What a machine lacks is left out of the bar.
+ *
+ * Nothing is asked again and again while nobody looks: the bar's own state follows what the
+ * system tells (D-Bus signals, `pactl subscribe`, Hyprland's events, the kernel for the
+ * backlight), with a look every [FALLBACK] milliseconds in case something was missed, and what
+ * only a page of the control center shows is read while that page is open. The model changes on
+ * the UI thread, where the waiting is done too; what blocks runs on [Threads].
+ */
+internal class LinuxShell : ShellSystem {
+    private val hyprland = Hyprland.current()
+    private val pictures = Pictures()
+    private val session = Bus(system = false)
+    private val machine = Bus(system = true)
+    private val home = environment("HOME").orEmpty()
+    private val stateFile = (environment("XDG_STATE_HOME") ?: "$home/.local/state") + "/kpui-shell/settings"
+    // One per Wayland session, as the shell is: a second session of the same user must not clear the first one's.
+    private val clipFolder = "${environment("XDG_RUNTIME_DIR") ?: "/tmp"}/kpui-shell-${environment("WAYLAND_DISPLAY") ?: "wayland-0"}"
+    private val pictureFolder = userDirectory(readText((environment("XDG_CONFIG_HOME") ?: "$home/.config") + "/user-dirs.dirs").orEmpty(), "PICTURES", home) ?: "$home/Pictures"
+    private lateinit var model: ShellModel
+    private lateinit var scope: CoroutineScope
+    private lateinit var notifier: Notifier
+    private lateinit var devices: Devices
+    private lateinit var connections: Connections
+
+    /** The commands that set something, one after another; of a dragged slider's only the last that waits. */
+    private val setters = HashMap<String, Channel<String>>()
+    /** When a slider was last moved: what is read just after may still be the value before. */
+    private var touched = 0L
+
+    private var readAudio: () -> Unit = {}
+    private var readMedia: () -> Unit = {}
+    private var readBluetooth: () -> Unit = {}
+    private var readPower: () -> Unit = {}
+
+    private val saved = HashMap<String, String>()
+
+    /** What was kept from the last time, read before the first frame. */
+    fun restore(model: ShellModel, look: Themes) {
+        this.model = model
+        for (line in readText(stateFile).orEmpty().lines()) if ('=' in line) saved[line.substringBefore('=')] = line.substringAfter('=')
+        ThemeMode.entries.find { it.name == saved["mode"] }?.let { look.mode = it }
+        model.quiet = saved["quiet"] == "true"
+        model.uses = saved["uses"].orEmpty().split('\t').filter { '=' in it }
+            .associate { it.substringBeforeLast('=') to (it.substringAfterLast('=').toIntOrNull() ?: 0) }
+        model.lastEmojis = saved["emojis"].orEmpty().split(' ').filter { it.isNotEmpty() }
+        model.wallpaper = saved["wallpaper"]?.let(::Wallpaper)?.takeIf { exists(it.path) }
+        useLocalNames()
+        model.clock = now()
+    }
+
+    override fun save(key: String, value: String) {
+        saved[key] = value.replace('\n', ' ')
+        val text = saved.entries.joinToString("\n") { "${it.key}=${it.value}" }
+        later {
+            makeDirectories(stateFile.substringBeforeLast('/'))
+            writeText(stateFile, text)
+        }
+    }
+
+    fun start(onCommand: (String) -> Unit) {
+        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
+        devices = Devices(model, machine, ::onUi)
+        connections = Connections(model, ::onUi)
+        scope.launch {
+            while (true) {
+                delay(millisToNextMinute())
+                model.clock = now()
+            }
+        }
+        scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
+        scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
+        // Who and where: there before the control center opens for the first time.
+        scope.launch { withContext(Threads.reads) { readFacts() } }
+
+        readAudio = watcher { readSound() }
+        readMedia = watcher { readPlayer() }
+        readBluetooth = watcher { devices.readBluetooth() }
+        readPower = watcher { devices.readPower() }
+        val readNetwork = watcher { connections.read() }
+        val readLight = watcher { readLights() }
+        whileShown(Page.System, millis = 1_000) { readLoad() }
+        whileShown(Page.System, Page.Home, millis = 30_000) { readFacts() }
+        // The position of what plays, and a keyboard's light, tell nobody that they changed.
+        whileShown(Page.Media, Page.Home, millis = 1_000) { readPlayer() }
+        whileShown(Page.Display, millis = 2_000) { readLights() }
+
+        notifier = Notifier(model, scope, session, pictures, { readMedia() }, onCommand)
+        notifier.start { read -> watcher(read = read) }
+        val changes = BusListener(
+            system = true, names = emptyList(),
+            rules = listOf(Devices.BLUEZ, Devices.UPOWER, Devices.PROFILES).map { "type='signal',sender='$it'" } +
+                "type='signal',sender='org.freedesktop.NetworkManager',path='/org/freedesktop/NetworkManager'",
+        ) {
+            when {
+                it.path == "/" || it.path.startsWith("/org/bluez") -> readBluetooth()
+                it.path.startsWith("/org/freedesktop/UPower") -> readPower()
+                it.path.startsWith("/org/freedesktop/NetworkManager") -> readNetwork()
+            }
+        }
+        Threads.forever("kpui-shell-system-bus") { changes.run() }
+        // Its own asking makes "client" events, which say nothing about the sound.
+        listenTo("pactl subscribe", '\n', { readAudio() }) { if ("client" !in it) readAudio() }
+        watchClipboard()
+        // The kernel tells of the screen's light, and of a keyboard's where its own keys change it.
+        Threads.forever("kpui-shell-backlight") {
+            followFiles(listOfNotNull(backlight?.let { "/sys/class/backlight/$it/actual_brightness" }, keyboard?.let { "/sys/class/leds/$it/brightness_hw_changed" })) { readLight() }
+        }
+
+        if (hyprland != null) {
+            // A change of workspace is several events at once, and one look shows them all.
+            val readWindows = watcher(millis = NEVER, settle = 0) { readWindows(hyprland) }
+            Threads.forever("kpui-shell-hyprland") { hyprland.events { name -> if (name in WINDOW_EVENTS) readWindows() } }
+        }
+        scope.launch {
+            while (true) {
+                // Again soon after a failure, such as a network that is not up yet.
+                delay(if (Threads.aside { readWeather() }) 30 * 60_000L else 60_000L)
+            }
+        }
+        if (saved["nightLight"] == "true") model.toggleNightLight()
+    }
+
+    /**
+     * Runs [read] now, whenever the function it returns is called, however often that is, and
+     * every [millis] in case nobody called. Changes come in bunches: it waits [settle]
+     * milliseconds for the rest of one.
+     */
+    private fun watcher(millis: Long = FALLBACK, settle: Long = 60, read: suspend () -> Unit): () -> Unit {
+        val asked = Channel<Unit>(Channel.CONFLATED)
+        scope.launch {
+            while (true) {
+                withContext(Threads.reads) { read() }
+                if (millis == NEVER) asked.receive() else withTimeoutOrNull(millis) { asked.receive() }
+                if (settle > 0) delay(settle)
+            }
+        }
+        return { asked.trySend(Unit) }
+    }
+
+    /** The control center's page that shows, null while it is closed. Only the UI thread touches it. */
+    private var looking: Page? = null
+    private val lookers = ArrayList<Channel<Unit>>()
+
+    /** Runs [read] every [millis] while one of [pages] shows, and at once when one comes up. */
+    private fun whileShown(vararg pages: Page, millis: Long, read: suspend () -> Unit) {
+        val turned = Channel<Unit>(Channel.CONFLATED).also(lookers::add)
+        scope.launch {
+            while (true) {
+                if (looking !in pages) { turned.receive(); continue }
+                withContext(Threads.reads) { read() }
+                withTimeoutOrNull(millis) { turned.receive() }
+            }
+        }
+    }
+
+    private fun look(page: Page?) {
+        looking = page
+        for (looker in lookers) looker.trySend(Unit)
+    }
+
+    /**
+     * Follows what a program prints, for as long as the shell lives: it ends with the shell. One
+     * that ends by itself, as `pactl subscribe` does when the sound server starts anew, is
+     * started again after a [pause], and [onStart] says so: what it would have told in between is lost.
+     */
+    private fun listenTo(command: String, end: Char, onStart: () -> Unit = {}, onPiece: (String) -> Unit) {
+        Threads.forever("kpui-shell-${command.substringBefore(' ')}") {
+            var seconds = 0
+            while (true) {
+                val began = millis()
+                onStart()
+                val code = follow("exec setpriv --pdeathsig TERM $command", end.code.toByte()) { onPiece(it.decodeToString()) }
+                seconds = pause(seconds, ran = millis() - began, installed = code != NOT_FOUND)
+                sleep(seconds.toUInt())
+            }
+        }
+    }
+
+    private suspend fun onUi(block: () -> Unit) = withContext(Kpui.uiDispatcher) { block() }
+
+    /** Does [action] soon, after what was asked for before it. */
+    private fun later(action: suspend () -> Unit) {
+        scope.launch(Threads.sets) { action() }
+    }
+
+    /** Does [action] by itself, see [Threads.aside]. */
+    private fun aside(action: suspend () -> Unit) {
+        scope.launch { Threads.aside(action) }
+    }
+
+    private fun set(what: String, command: String) {
+        touched = millis()
+        setters.getOrPut(what) {
+            Channel<String>(Channel.CONFLATED).also { channel -> scope.launch { for (next in channel) withContext(Threads.sets) { output(next) } } }
+        }.trySend(command)
+    }
+
+    private fun percent(share: Float) = (share * 100).roundToInt()
+
+    private val settled: Boolean get() = millis() - touched > 900
+
+    // -----------------------------------------------------------------------------------------
+    // Windows, applications, session
+    // -----------------------------------------------------------------------------------------
+
+    override fun focusWorkspace(id: Int) = later { hyprland?.focusWorkspace(id) }
+
+    // Hyprland starts it, not this program: the app outlives the bar.
+    override fun launch(app: App) = later { hyprland?.run(app.command) }
+
+    override fun session(action: SessionAction) = aside {
+        when (action) {
+            SessionAction.Lock -> lock()
+            SessionAction.LogOut -> hyprland?.exit()
+            SessionAction.Suspend -> output("systemctl suspend")
+            SessionAction.Reboot -> output("systemctl reboot")
+            SessionAction.ShutDown -> output("systemctl poweroff")
+        }
+    }
+
+    /**
+     * This shell has no lock screen of its own: it runs the command `KPUI_SHELL_LOCK` names, or
+     * else a locker that is installed, or else asks the session to lock, which a program that
+     * waits for that (hypridle, swayidle) answers.
+     */
+    private suspend fun lock() {
+        val named = environment("KPUI_SHELL_LOCK")
+        if (named != null) { if (output(named) != null) return } else {
+            for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { hyprland?.run(locker) ?: output("$locker &"); return }
+            if (output("loginctl lock-session") != null) return
+        }
+        onUi { model.notify(Notice(-1, "kpui shell", "Not locked", "There is no screen locker. Install hyprlock or swaylock, or name a command in KPUI_SHELL_LOCK.", urgent = true)) }
+    }
+
+    private suspend fun readWindows(hyprland: Hyprland) {
+        val workspaces = parseJson(hyprland.request("j/workspaces") ?: return) as? List<*> ?: return
+        val active = (parseJson(hyprland.request("j/activeworkspace") ?: return).at("id") as? Double)?.toInt() ?: return
+        val title = parseJson(hyprland.request("j/activewindow") ?: return).at("title") as? String ?: ""
+        val known = workspaces.map { Workspace((it.at("id") as? Double)?.toInt() ?: 0, (it.at("windows") as? Double)?.toInt() ?: 0) }
+        onUi {
+            model.workspaces = known
+            model.activeWorkspace = active
+            model.windowTitle = title
+        }
+    }
+
+    /** The applications of the system and the user; the user's file wins over one of the same name. */
+    private fun readApps(): List<App> {
+        val own = environment("XDG_DATA_HOME") ?: "$home/.local/share"
+        val shared = (environment("XDG_DATA_DIRS") ?: "/usr/local/share:/usr/share").split(':')
+        val files = LinkedHashMap<String, String>()
+        for (directory in listOf(own) + shared) {
+            for (file in listFiles("$directory/applications")) {
+                if (file.endsWith(".desktop") && file !in files) files[file] = "$directory/applications/$file"
+            }
+        }
+        return files.values.mapNotNull { path -> readText(path)?.let(::parseDesktopEntry) }
+            .distinctBy { it.name }.sortedBy { it.name.lowercase() }
+    }
+
+    override fun picture(source: String): ImageRequest? = pictures.request(source)
+
+    // -----------------------------------------------------------------------------------------
+    // Sound
+    // -----------------------------------------------------------------------------------------
+
+    override fun setVolume(volume: Float) = set("volume", "pactl set-sink-volume @DEFAULT_SINK@ ${percent(volume)}%")
+    override fun setMuted(muted: Boolean) = set("mute", "pactl set-sink-mute @DEFAULT_SINK@ ${if (muted) 1 else 0}")
+    override fun setMicrophone(volume: Float) = set("microphone", "pactl set-source-volume @DEFAULT_SOURCE@ ${percent(volume)}%")
+    override fun setMicrophoneMuted(muted: Boolean) = set("microphone mute", "pactl set-source-mute @DEFAULT_SOURCE@ ${if (muted) 1 else 0}")
+    override fun chooseOutput(id: String) = set("output", "pactl set-default-sink ${quote(id)}")
+    override fun chooseInput(id: String) = set("input", "pactl set-default-source ${quote(id)}")
+    override fun setStream(id: Int, volume: Float) = set("stream $id", "pactl set-sink-input-volume $id ${percent(volume)}%")
+    override fun muteStream(id: Int, muted: Boolean) = set("stream mute $id", "pactl set-sink-input-mute $id ${if (muted) 1 else 0}")
+
+    private suspend fun readSound() {
+        val info = parseJson(output("LC_ALL=C pactl -f json info") ?: return)
+        val sinks = parseJson(output("LC_ALL=C pactl -f json list sinks") ?: return) as? List<*> ?: return
+        val sources = (parseJson(output("LC_ALL=C pactl -f json list sources") ?: return) as? List<*>).orEmpty()
+            .filter { !(it.at("name") as? String).orEmpty().endsWith(".monitor") }
+        val playing = (parseJson(output("LC_ALL=C pactl -f json list sink-inputs") ?: return) as? List<*>).orEmpty()
+        fun volume(of: Any?) = ((of.at("volume") as? Map<*, *>)?.values?.firstOrNull().at("value_percent") as? String)?.trim()?.removeSuffix("%")?.toFloatOrNull()?.div(100f)
+        // "Meteor Lake-P HD Audio Controller Speaker": what all of a card's names begin with says nothing.
+        fun devices(all: List<*>): List<AudioDevice> {
+            val names = all.map { it.at("description") as? String ?: "" }
+            val shared = if (names.size < 2) "" else names.reduce { a, b -> a.commonPrefixWith(b) }.substringBeforeLast(' ', "")
+            return all.mapIndexed { i, it -> AudioDevice(it.at("name") as? String ?: "", names[i].removePrefix(shared).trim().ifEmpty { names[i] }) }
+        }
+        val output = info.at("default_sink_name") as? String ?: ""
+        val input = info.at("default_source_name") as? String ?: ""
+        val sink = sinks.find { it.at("name") == output }
+        val source = sources.find { it.at("name") == input }
+        val streams = playing.mapNotNull {
+            val name = it.at("properties", "application.name") ?: it.at("properties", "media.name")
+            AudioStream((it.at("index") as? Double)?.toInt() ?: return@mapNotNull null, name as? String ?: "Application", volume(it) ?: 0f, it.at("mute") == true)
+        }
+        if (!settled) { delay(1_000); readAudio(); return }
+        onUi {
+            model.volume = volume(sink)?.coerceIn(0f, 1f)
+            model.muted = sink.at("mute") == true
+            model.microphone = volume(source)?.coerceIn(0f, 1f)
+            model.microphoneMuted = source.at("mute") == true
+            model.audio = Audio(devices(sinks), devices(sources), output, input, streams)
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Media (MPRIS)
+    // -----------------------------------------------------------------------------------------
+
+    override fun media(player: String, command: MediaCommand) = later {
+        session.call(player, MPRIS_PATH, MPRIS_PLAYER, command.name)
+        delay(150)
+        readMedia()
+    }
+
+    override fun seek(player: String, seconds: Float) {
+        touched = millis()
+        val track = track
+        later { session.call(player, MPRIS_PATH, MPRIS_PLAYER, "SetPosition", "ox", track ?: return@later, (seconds * 1e6f).toLong()) }
+    }
+
+    override fun setShuffle(player: String, on: Boolean) = later { session.set(player, MPRIS_PATH, MPRIS_PLAYER, "Shuffle", "b", on) }
+    override fun setLoop(player: String, loop: Media.Loop) = later { session.set(player, MPRIS_PATH, MPRIS_PLAYER, "LoopStatus", "s", loop.name) }
+
+    private var track: String? = null
+
+    /** What plays now, or else what is paused, of the players on the session bus. */
+    private suspend fun readPlayer() {
+        val names = session.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames")?.firstOrNull() as? List<*> ?: return
+        val found = names.filterIsInstance<String>().filter { it.startsWith("org.mpris.MediaPlayer2.") }.mapNotNull { player ->
+            val all = session.properties(player, MPRIS_PATH, MPRIS_PLAYER) ?: return@mapNotNull null
+            val data = all["Metadata"] as? Map<*, *> ?: return@mapNotNull null
+            val title = data["xesam:title"] as? String
+            if (title.isNullOrEmpty() || all["PlaybackStatus"] == "Stopped") return@mapNotNull null
+            fun seconds(value: Any?) = ((value as? Number)?.toDouble() ?: 0.0).div(1e6).toFloat()
+            // Changes do not tell the position; it is asked for by itself.
+            val position = session.call(player, MPRIS_PATH, Bus.PROPERTIES, "Get", "ss", MPRIS_PLAYER, "Position", seconds = 1)?.firstOrNull()
+            val art = data["mpris:artUrl"] as? String ?: ""
+            data["mpris:trackid"] as? String to Media(
+                player, title, (data["xesam:artist"] as? List<*>).orEmpty().filterIsInstance<String>().joinToString(", "),
+                all["PlaybackStatus"] == "Playing", data["xesam:album"] as? String ?: "", art, seconds(data["mpris:length"]), seconds(position),
+                all["Shuffle"] == true, Media.Loop.entries.find { it.name == all["LoopStatus"] } ?: Media.Loop.None,
+            )
+        }
+        val shown = found.firstOrNull { it.second.playing } ?: found.firstOrNull()
+        if (settled) onUi { track = shown?.first; model.media = shown?.second }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Light and power
+    // -----------------------------------------------------------------------------------------
+
+    private val backlight = listFiles("/sys/class/backlight").firstOrNull()
+    private val keyboard = listFiles("/sys/class/leds").firstOrNull { it.endsWith("kbd_backlight") }
+
+    override fun setBrightness(brightness: Float) = set("brightness", "brightnessctl -d ${quote(backlight.orEmpty())} set ${percent(brightness)}%")
+    override fun setKeyLight(brightness: Float) = set("keyboard", "brightnessctl -d ${quote(keyboard.orEmpty())} set ${percent(brightness)}%")
+
+    private suspend fun readLights() {
+        fun share(directory: String): Float? {
+            val most = firstLine("$directory/max_brightness")?.toFloatOrNull() ?: return null
+            return firstLine("$directory/brightness")?.toFloatOrNull()?.takeIf { most > 0f }?.div(most)
+        }
+        val screen = backlight?.let { share("/sys/class/backlight/$it") }
+        val keys = keyboard?.let { share("/sys/class/leds/$it") }
+        if (settled) onUi { model.brightness = screen; model.keyLight = keys }
+    }
+
+    override fun setNightLight(on: Boolean) = later {
+        // About 4000 K.
+        if (!on) night_off() else if (night_on(1.0, 0.83, 0.62) == 0) onUi { model.nightLight = false }
+    }
+
+    private var awake: CPointer<FILE>? = null
+
+    override fun setCaffeine(on: Boolean) {
+        // It holds the inhibitor until its input ends, which it does with this program at the latest.
+        if (on && awake == null) awake = popen("exec systemd-inhibit --what=idle --who='kpui shell' --why='Caffeine is on' cat >/dev/null 2>&1", "we")
+        else if (!on) { awake?.let { pclose(it) }; awake = null }
+    }
+
+    override fun setProfile(name: String) = later { devices.setProfile(name) }
+    override fun limitCharging(on: Boolean) = aside { devices.limitCharging(on) }
+
+    // -----------------------------------------------------------------------------------------
+    // Network and Bluetooth
+    // -----------------------------------------------------------------------------------------
+
+    override fun setWifi(on: Boolean) = aside { connections.setWifi(on) }
+    override fun scanWifi() = aside { connections.readWifis(search = true) }
+    override fun connect(wifi: Wifi, password: String?) = aside { connections.connect(wifi, password) }
+    override fun disconnect(network: Network) = aside { connections.disconnect(network) }
+    override fun forget(wifi: Wifi) = aside { connections.forget(wifi) }
+
+    override fun setBluetooth(on: Boolean) = later { devices.setAdapter("Powered", on) }
+    override fun setDiscoverable(on: Boolean) = later { devices.setAdapter("Discoverable", on) }
+    override fun searchBluetooth(on: Boolean) = later { devices.search(on) }
+    override fun connect(device: BluetoothDevice, on: Boolean) = aside { devices.ask(device, if (on) "Connect" else "Disconnect") }
+    override fun pair(device: BluetoothDevice) = aside { devices.ask(device, "Pair") }
+    override fun forget(device: BluetoothDevice) = later { devices.forget(device) }
+
+    // -----------------------------------------------------------------------------------------
+    // Notifications and tray
+    // -----------------------------------------------------------------------------------------
+
+    override fun closed(notice: Notice, reason: CloseReason) = notifier.closed(notice, reason)
+    override fun invoke(notice: Notice, action: String) = notifier.invoke(notice, action)
+    override fun activate(item: TrayItem) = later { notifier.activate(item) }
+    override fun openMenu(item: TrayItem) = later { notifier.openMenu(item) }
+    override fun choose(item: TrayItem, entry: TrayEntry) = later { notifier.choose(item, entry) }
+
+    // -----------------------------------------------------------------------------------------
+    // Clipboard: kept in memory, pictures in the session's own folder, which is no disk
+    // -----------------------------------------------------------------------------------------
+
+    private fun watchClipboard() {
+        makeDirectories(clipFolder)
+        for (old in listFiles(clipFolder)) if (old.startsWith("clip-")) unlink("$clipFolder/$old")
+        listenTo("wl-paste --watch sh -c 'cat >/dev/null; echo \"\$CLIPBOARD_STATE\"'", '\n') { if (it == "data") readClip() }
+    }
+
+    private fun readClip() {
+        val types = output("wl-paste --list-types").orEmpty().lines()
+        // Password managers mark what they copy.
+        if (types.any { "password" in it.lowercase() }) return
+        val clip = if ("image/png" in types) {
+            val part = "$clipFolder/part"
+            output("umask 077; wl-paste --type image/png > ${quote(part)}") ?: return
+            // Named by its content, so that copying it again finds the same one.
+            val sum = output("sha256sum ${quote(part)}")?.take(16) ?: return
+            val path = "$clipFolder/clip-$sum.png"
+            rename(part, path)
+            Clip("Picture", path)
+        } else {
+            val text = output("wl-paste --no-newline --type text | head -c 200000") ?: return
+            Clip(text)
+        }
+        scope.launch { model.copied(clip) }
+    }
+
+    override fun copy(clip: Clip) = later {
+        if (clip.picture != null) output("wl-copy --type image/png < ${quote(clip.picture)}")
+        else feed("wl-copy --type 'text/plain;charset=utf-8'", clip.text.encodeToByteArray())
+    }
+
+    override fun dropped(clip: Clip) { clip.picture?.let { unlink(it) } }
+
+    // -----------------------------------------------------------------------------------------
+    // Wallpapers and monitors
+    // -----------------------------------------------------------------------------------------
+
+    private fun readWallpapers(): List<Wallpaper> {
+        val folder = listOfNotNull(environment("KPUI_SHELL_WALLPAPERS"), "$pictureFolder/Wallpapers", "$pictureFolder/wallpapers", "/usr/share/backgrounds").firstOrNull(::exists) ?: return emptyList()
+        return listFiles(folder).filter { it.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp") }.sortedBy { it.lowercase() }.map { Wallpaper("$folder/$it") }
+    }
+
+    private val monitorFile = environment("KPUI_SHELL_MONITORS") ?: "$home/.config/hypr/config/monitors.lua"
+    private var confirming: Job? = null
+
+    override fun readMonitors() = later {
+        val live = parseJson(hyprland?.request("j/monitors all") ?: return@later) as? List<*> ?: return@later
+        fun whole(value: Any?) = (value as? Double)?.toInt() ?: 0
+        val monitors = live.map {
+            Monitor(
+                it.at("name") as? String ?: "", it.at("description") as? String ?: "", whole(it.at("width")), whole(it.at("height")),
+                (it.at("refreshRate") as? Double ?: 0.0).toFloat(), whole(it.at("x")), whole(it.at("y")), (it.at("scale") as? Double ?: 1.0).toFloat(),
+                whole(it.at("transform")), it.at("disabled") == true, (it.at("availableModes") as? List<*>).orEmpty().filterIsInstance<String>(),
+            )
+        }
+        val text = readText(monitorFile)
+        onUi {
+            model.monitors = monitors
+            model.monitorRules = text?.let { MonitorConfig.parse(it).rules }.orEmpty()
+            model.monitorTrouble = if (text == null) "$monitorFile is not there, so nothing can be changed" else ""
+        }
+    }
+
+    override fun applyMonitors(rules: List<MonitorRule>) = aside {
+        val old = readText(monitorFile) ?: return@aside
+        val new = MonitorConfig.parse(old).write(rules)
+        if (new == old) return@aside
+        if (!writeText("$monitorFile.kpui-old", old) || !writeText(monitorFile, new)) return@aside onUi { model.monitorTrouble = "Could not write $monitorFile" }
+        hyprland?.request("reload")
+        delay(800)
+        readMonitors()
+        scope.launch {
+            confirming?.cancel()
+            confirming = scope.launch {
+                for (left in 15 downTo 1) { model.confirmSeconds = left; delay(1_000) }
+                confirming = null
+                keepMonitors(false)
+            }
+        }
+    }
+
+    override fun keepMonitors(keep: Boolean) {
+        confirming?.cancel()
+        confirming = null
+        model.confirmSeconds = 0
+        if (!keep) aside {
+            rename("$monitorFile.kpui-old", monitorFile)
+            hyprland?.request("reload")
+            delay(800)
+            readMonitors()
+        }
+    }
+
+    override fun screenshot(kind: Screenshot) = aside {
+        val folder = "$pictureFolder/Screenshots"
+        makeDirectories(folder)
+        val file = "$folder/${output("date +%F_%H-%M-%S")?.trim() ?: return@aside}.png"
+        val taken = when (kind) {
+            Screenshot.Screen -> output("grim ${quote(file)}")
+            // Escape ends slurp with a failure, and nothing is taken.
+            Screenshot.Region -> output("area=\$(slurp) && grim -g \"\$area\" ${quote(file)}")
+            Screenshot.Annotate -> output("grim - | satty --filename - --fullscreen --early-exit --copy-command wl-copy --output-filename ${quote(file)}")
+        }
+        if (taken == null || !exists(file)) return@aside
+        if (kind != Screenshot.Annotate) output("wl-copy --type image/png < ${quote(file)}")
+        // What was drawn on is copied by the tool itself, if its user asks for that.
+        onUi { model.notify(Notice(-2, "Screenshot", if (kind == Screenshot.Annotate) "Saved" else "Saved and copied", file.substringAfterLast('/'), icon = file)) }
+    }
+
+    override fun opened(panel: Panel, page: Page) {
+        look(page.takeIf { panel == Panel.Control })
+        when {
+            panel == Panel.Emoji -> if (model.emojis.isEmpty()) later {
+                val list = EMOJI_FILES.firstNotNullOfOrNull { path -> readText(path)?.let(::parseEmojis)?.takeIf { it.isNotEmpty() } }.orEmpty()
+                onUi { model.emojis = list }
+            }
+            panel == Panel.Monitors -> readMonitors()
+            panel == Panel.Wallpapers -> scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
+            panel == Panel.Launcher -> scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
+            panel == Panel.Control && page == Page.Network -> aside { connections.readWifis(search = false); connections.readWifis(search = true) }
+            panel == Panel.Control && page == Page.Bluetooth -> readBluetooth()
+        }
+    }
+
+    override fun closedPanel() = look(null)
+
+    // -----------------------------------------------------------------------------------------
+    // Weather, from open-meteo.com
+    // -----------------------------------------------------------------------------------------
+
+    private suspend fun readWeather(): Boolean {
+        // The place somebody asked for, or else the time zone's city: no service is asked where this machine is.
+        val place = saved["place"]?.split('\t')?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1].toFloat(), it[2].toFloat()) }
+            ?: placeOfZone(readText("/usr/share/zoneinfo/zone1970.tab").orEmpty(), zone()) ?: return false
+        val url = "https://api.open-meteo.com/v1/forecast?latitude=${place.second}&longitude=${place.third}&timezone=auto&forecast_days=7" +
+            "&current=temperature_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,wind_direction_10m" +
+            "&hourly=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max"
+        val now = now()
+        fun two(value: Int) = value.toString().padStart(2, '0')
+        val weather = output("curl -fsS --max-time 20 --url ${quote(url)}")?.let { parseWeather(it, place.first, "${now.year}-${two(now.month)}-${two(now.day)}T${two(now.hour)}") }
+        onUi { if (weather != null) model.weather = weather; model.weatherTrouble = if (weather == null) "The weather could not be read" else "" }
+        return weather != null
+    }
+
+    private fun zone(): String = memScoped {
+        val path = allocArray<ByteVar>(512)
+        val length = readlink("/etc/localtime", path, 511u).toInt()
+        if (length <= 0) "" else path.readBytes(length).decodeToString().substringAfter("zoneinfo/")
+    }
+
+    override fun findPlace(name: String) = aside {
+        val answer = output("curl -fsS --max-time 20 --url ${quote("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=${encoded(name)}")}")
+        val found = parseJson(answer ?: return@aside onUi { model.weatherTrouble = "The place could not be looked up" }).at("results", 0)
+        val latitude = found.at("latitude") as? Double ?: return@aside onUi { model.weatherTrouble = "No place called $name" }
+        val label = listOfNotNull(found.at("name") as? String, found.at("country") as? String).joinToString(", ")
+        onUi { save("place", "$label\t$latitude\t${found.at("longitude")}") }
+        readWeather()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The machine
+    // -----------------------------------------------------------------------------------------
+
+    private var busyBefore = 0L
+    private var allBefore = 0L
+    private var bytesBefore: Pair<Long, Long>? = null
+    private var readAt = 0L
+    private val sensor = listFiles("/sys/class/hwmon").map { "/sys/class/hwmon/$it" }.firstOrNull { firstLine("$it/name") in setOf("coretemp", "k10temp", "zenpower") }
+
+    private suspend fun readLoad() {
+        // Read only while its page shows: what was counted before a pause says nothing about now.
+        val fresh = millis() - readAt > 3_000
+        if (fresh) { allBefore = 0L; bytesBefore = null }
+        val times = firstLine("/proc/stat")?.split(' ')?.mapNotNull { it.toLongOrNull() } ?: return
+        // user nice system idle iowait irq softirq steal; the guests' are counted in user already.
+        val all = times.take(8).sum()
+        val busy = all - times[3] - times[4]
+        val cpu = if (allBefore == 0L || all == allBefore) null else (busy - busyBefore).toFloat() / (all - allBefore)
+        busyBefore = busy
+        allBefore = all
+        val memory = memory()
+        val share = 1f - (memory["MemAvailable"] ?: 0f) / (memory["MemTotal"] ?: return)
+
+        // Real network cards only: what goes through a bridge or a VPN would count twice.
+        val cards = readText("/proc/net/dev").orEmpty().lines().drop(2).filter { ':' in it && exists("/sys/class/net/${it.substringBefore(':').trim()}/device") }
+            .map { line -> line.substringAfter(':').trim().split(Regex("\\s+")).map { it.toLongOrNull() ?: 0L } }
+        val bytes = cards.sumOf { it[0] } to cards.sumOf { it[8] }
+        val seconds = (millis() - readAt) / 1000f
+        val before = bytesBefore
+        readAt = millis()
+        bytesBefore = bytes
+        val heat = sensor?.let { firstLine("$it/temp1_input")?.toIntOrNull()?.div(1000) }
+        onUi {
+            if (fresh) model.clearLoad()
+            if (cpu != null) model.addLoad(cpu, share)
+            if (before != null) model.addTraffic(((bytes.first - before.first) / seconds).coerceAtLeast(0f), ((bytes.second - before.second) / seconds).coerceAtLeast(0f))
+            model.temperature = heat
+        }
+    }
+
+    /** /proc/meminfo in kB. */
+    private fun memory(): Map<String, Float> = readText("/proc/meminfo").orEmpty().lines().mapNotNull { line ->
+        line.substringAfter(':').trim().substringBefore(' ').toFloatOrNull()?.let { line.substringBefore(':') to it }
+    }.toMap()
+
+    private suspend fun readFacts() {
+        val memory = memory()
+        fun used(total: String, free: String): String {
+            val all = (memory[total] ?: 0f) / 1048576f
+            val left = (memory[free] ?: 0f) / 1048576f
+            return "${((all - left) * 10).roundToInt() / 10f} / ${(all * 10).roundToInt() / 10f} GiB"
+        }
+        val seconds = firstLine("/proc/uptime")?.substringBefore('.')?.toLongOrNull() ?: 0L
+        val disk = output("df -B1 --output=used,size /")?.lines()?.getOrNull(1)?.trim()?.split(Regex("\\s+"))?.mapNotNull { it.toDoubleOrNull() }
+        val name = readText("/etc/os-release").orEmpty().lines().firstOrNull { it.startsWith("PRETTY_NAME=") }?.substringAfter('=')?.trim('"')
+        val processor = readText("/proc/cpuinfo").orEmpty().lines().firstOrNull { it.startsWith("model name") }?.substringAfter(':')?.trim()?.replace(Regex("\\((R|TM)\\)"), "")
+        val version = parseJson(hyprland?.request("j/version") ?: "").at("version") as? String
+        val facts = Facts(
+            environment("USER").orEmpty(), firstLine("/proc/sys/kernel/hostname").orEmpty(), duration(seconds),
+            listOfNotNull(name?.let { "System" to it }, "Kernel" to firstLine("/proc/sys/kernel/osrelease").orEmpty(), version?.let { "Hyprland" to it }, processor?.let { "Processor" to it }),
+            listOfNotNull(
+                "Load" to firstLine("/proc/loadavg").orEmpty().split(' ').take(3).joinToString(" / "), "Memory" to used("MemTotal", "MemAvailable"),
+                "Swap" to used("SwapTotal", "SwapFree"), disk?.takeIf { it.size == 2 }?.let { "Disk" to "${(it[0] / 1e9).roundToInt()} / ${(it[1] / 1e9).roundToInt()} GB" },
+            ),
+        )
+        onUi { model.facts = facts }
+    }
+
+    /** The days' and months' names in the language the system writes dates in. */
+    private fun useLocalNames() = memScoped {
+        setlocale(LC_TIME, "") ?: return@memScoped
+        val buffer = allocArray<ByteVar>(128)
+        val date = alloc<tm>()
+        fun name(format: String): String { strftime(buffer, 128u, format, date.ptr); return buffer.toKString() }
+        // C counts from Sunday.
+        WEEKDAYS = (1..7).map { date.tm_wday = it % 7; name("%A") }
+        MONTHS = (0..11).map { date.tm_mon = it; name("%B") }
+    }
+
+    private fun now(): ClockTime = memScoped {
+        val seconds = alloc<time_tVar>()
+        time(seconds.ptr)
+        val local = alloc<tm>()
+        localtime_r(seconds.ptr, local.ptr)
+        // C counts weekdays from Sunday, months from 0 and years from 1900.
+        ClockTime(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, (local.tm_wday + 6) % 7, local.tm_hour, local.tm_min)
+    }
+
+    private fun millis(): Long = memScoped {
+        val time = alloc<timespec>()
+        clock_gettime(CLOCK_MONOTONIC, time.ptr)
+        time.tv_sec * 1_000L + time.tv_nsec / 1_000_000L
+    }
+
+    private fun millisToNextMinute(): Long = memScoped {
+        val time = alloc<timespec>()
+        clock_gettime(CLOCK_REALTIME, time.ptr)
+        60_000L - (time.tv_sec % 60) * 1_000L - time.tv_nsec / 1_000_000L + 5L
+    }
+
+    private companion object {
+        /** There is no standard place for their names; other shells bring a list. */
+        val EMOJI_FILES = listOfNotNull(environment("KPUI_SHELL_EMOJI"), "/usr/share/noctalia/assets/emoji.json")
+        const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
+        const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
+
+        /** How often what is told anyway is looked at all the same, in milliseconds. */
+        const val FALLBACK = 300_000L
+        const val NEVER = Long.MAX_VALUE
+
+        /** What a shell and setpriv end with when there is no such program. */
+        const val NOT_FOUND = 127
+
+        /** The events after which workspaces, the active window or its title may differ. */
+        val WINDOW_EVENTS = setOf(
+            "workspace", "createworkspace", "destroyworkspace", "focusedmon", "activewindow",
+            "openwindow", "closewindow", "movewindow", "windowtitle",
+        )
+    }
+}

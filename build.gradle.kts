@@ -201,6 +201,8 @@ tasks.register("verify") {
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":kpui-native", ":kpui-wgpu")) {
         if (!allNativeTargets || module == ":kpui-native" || module == ":kpui-wgpu") dependsOn("$module:checkKotlinAbi")
     }
+    // The desktop shell's model and views, which use kpui-native's layers; it links libsystemd.
+    dependsOn(":examples:shell:linuxX64Test")
     // The gallery and the editor (roadmap E4) as native programs with an SDL3 window.
     dependsOn(":examples:native:linkDebugExecutableLinuxX64", ":examples:editor:native:linkDebugExecutableLinuxX64")
     // The browser (roadmap M10): the common tests in a headless Chrome, the gallery drawn with

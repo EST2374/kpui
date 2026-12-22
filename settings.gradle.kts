@@ -58,6 +58,8 @@ include(":examples:backend-client")
 include(":examples:apps")
 include(":examples:desktop")
 include(":examples:native")
+// A Linux desktop shell as a prototype: a bar and a wallpaper on Wayland's layer shell.
+include(":examples:shell")
 include(":examples:web")
 include(":examples:android")
 include(":examples:isle-android")
