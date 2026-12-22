@@ -9,6 +9,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: a one-line `textInput` without the focus shows the start of its text, as
   Android's and a browser's fields do, instead of the end where its caret waits; a tap puts the
   caret where it lands, and the focus from the keyboard brings the caret into view as before.
+- `kpui-core`: `Div.keepScreenOn()` keeps the screen on while the element is shown, through
+  `WindowHost.setKeepScreenOn` (Android's `View.keepScreenOn`, a screen wake lock in the
+  browser) and `Window.keepsScreenOn`; `HeadlessWindow.screenKeptOn` for tests. The maps
+  example's journey uses it instead of a callback of its own.
 - `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
   bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
   screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The

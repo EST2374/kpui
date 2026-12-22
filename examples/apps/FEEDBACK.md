@@ -1486,6 +1486,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     *Would help:* `Kpui.keepScreenOn` (or an element modifier `keepScreenOn()` that holds while
     the element is shown), which the Android host turns into the window's flag and the desktop
     into an inhibitor of the screensaver.
+    *Done:* `keepScreenOn()` on an element keeps the screen on while the window shows it; the
+    journey's panels have it, and `MapsPlatform.keepScreenOn` is gone. Android sets the view's
+    `keepScreenOn`, the browser holds a screen wake lock; the desktop is still left out.
 193. **A card that changes by itself says nothing to a screen reader (W8).** The journey's card
     moves to the next leg when the phone reaches a stop; a TalkBack user does not hear it,
     since kpui has no live region and no `Role` for a status. *Would help:* a `liveRegion()`

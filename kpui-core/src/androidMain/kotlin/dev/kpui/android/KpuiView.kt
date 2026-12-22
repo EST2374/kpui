@@ -721,6 +721,15 @@ class KpuiView @JvmOverloads constructor(
         performHapticFeedback(constant)
     }
 
+    // The flag of the window this view is in, held while the view is attached and visible, so
+    // an activity in the background or a view taken away lets the screen go dark again.
+    // WindowHost's function has View's own signature, so this overrides View.setKeepScreenOn
+    // too: `keepScreenOn = on` would call itself until the stack ran out (a journey's Start in
+    // Maps crashed the whole app on a phone). View's flag is set through super.
+    override fun setKeepScreenOn(on: Boolean) {
+        super<ViewGroup>.setKeepScreenOn(on)
+    }
+
     // From Android 10 on, gesture navigation takes swipes from the left and right edge as back;
     // these boxes keep it off (a drawer's edge strip). The system honours 200 dp of each edge.
     override fun setSystemGestureExclusion(areas: List<Rect>) {

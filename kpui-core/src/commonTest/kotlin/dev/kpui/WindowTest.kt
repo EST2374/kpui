@@ -70,6 +70,14 @@ internal class FakeHost : WindowHost {
         gestureExclusionReports++
     }
 
+    /** What the window last said of the screen, and how often it said so. */
+    var screenOn = false
+    var screenOnReports = 0
+    override fun setKeepScreenOn(on: Boolean) {
+        screenOn = on
+        screenOnReports++
+    }
+
     /** What placePlatformViews said last, and how often it was called. */
     var platformViews: List<PlatformViewBox> = emptyList()
     var placements = 0
