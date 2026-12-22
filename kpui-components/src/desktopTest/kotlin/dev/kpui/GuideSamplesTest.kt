@@ -269,6 +269,22 @@ class RenameField : View() {
     }
 }
 
+class QuickOpen : View() {
+    private val matches = FocusHandle()
+    private var query by state("")
+    private var opened by state("")
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(query, "File name", style = {
+            onKeyDown { event -> if (event.key == Keys.Down) matches.focus() else event.propagate() }
+        }) { query = it }
+        button("App.kt") { trackFocus(matches); onClick { opened = "App.kt" } }
+        button("Util.kt") { onClick { opened = "Util.kt" } }
+        caption(if (opened.isEmpty()) "Down goes to the files" else "Opened $opened")
+    }
+}
+
 val editorKeys = Keymap {
     bind("ctrl-s", Save, context = "Editor")
     bind("ctrl-k ctrl-m", OpenMenu)
@@ -839,6 +855,22 @@ class GuideSamplesTest {
         window.window.keyDown(Keys.Enter)
         window.renderFrame()
         assertTrue(window.shows("Renamed to Notes"))
+        window.dispose()
+    }
+
+    @Test
+    fun quickOpensFieldKeepsItsKeysAndDownGoesToTheFiles() {
+        val window = HeadlessWindow(400, 240) { QuickOpen() }
+        window.renderFrame()
+        window.clickText("File name")
+        window.window.textInput("apt")
+        window.window.keyDown(Keys.Backspace)
+        window.renderFrame()
+        assertTrue(window.find { it.text == "ap" }.isNotEmpty(), "Backspace is still the field's")
+        window.window.keyDown(Keys.Down)
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        assertTrue(window.shows("Opened App.kt"))
         window.dispose()
     }
 

@@ -249,6 +249,25 @@ landed.</p>
         caption(if (saved.isEmpty()) &quot;Enter renames&quot; else &quot;Renamed to $saved&quot;)
     }
 }</code></pre>
+<p><code>onKeyDown</code> on a field hears a key before the field uses it. A key the handler
+takes is gone; one it passes on with <code>propagate()</code> is the field's as ever (the caret,
+deleting, the clipboard, Enter), and what the field has no use for goes on to the elements
+around it. <code>onFocusChange</code> on a field is called after the field's own part.</p>
+<pre class="code"><code class="language-kotlin">class QuickOpen : View() {
+    private val matches = FocusHandle()
+    private var query by state(&quot;&quot;)
+    private var opened by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(query, &quot;File name&quot;, style = {
+            onKeyDown { event -&gt; if (event.key == Keys.Down) matches.focus() else event.propagate() }
+        }) { query = it }
+        button(&quot;App.kt&quot;) { trackFocus(matches); onClick { opened = &quot;App.kt&quot; } }
+        button(&quot;Util.kt&quot;) { onClick { opened = &quot;Util.kt&quot; } }
+        caption(if (opened.isEmpty()) &quot;Down goes to the files&quot; else &quot;Opened $opened&quot;)
+    }
+}</code></pre>
 <p>The caret moves by characters as a reader counts them: an emoji of several code points, a
 letter with its accents, a flag are one step, one click target and one press of Delete;
 Backspace takes a whole emoji but only the last accent of a letter. Code that keeps a caret of

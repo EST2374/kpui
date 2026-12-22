@@ -785,7 +785,13 @@ open class Div : Element(), Styled, ParentElement {
      * method it changes nothing. See [Window.inputMethodArea].
      */
     fun inputMethodArea(): Div = apply { isInputMethodArea = true }
-    fun onKeyDown(handler: (KeyEvent) -> Unit): Div = apply { keyDownHandler = handler }
+
+    /**
+     * Called for a key pressed while the element, or one inside it that passed the key on, has
+     * focus. A second call replaces the first handler. A [TextInput] keeps its own keys beside
+     * the caller's, see [TextInput.onKeyDown].
+     */
+    open fun onKeyDown(handler: (KeyEvent) -> Unit): Div = apply { keyDownHandler = handler }
     fun onKeyUp(handler: (KeyEvent) -> Unit): Div = apply { keyUpHandler = handler }
 
     /** Receives typed characters while the element is focused; implies [focusable]. */
@@ -812,7 +818,12 @@ open class Div : Element(), Styled, ParentElement {
      */
     fun imeEditable(editable: ImeEditable): Div = apply { imeEditableValue = editable }
 
-    fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
+    /**
+     * Called with `true` when the element takes keyboard focus and with `false` when it loses
+     * it. A second call replaces the first handler; a [TextInput] calls the caller's after its
+     * own, see [TextInput.onFocusChange].
+     */
+    open fun onFocusChange(handler: (Boolean) -> Unit): Div = apply { focusHandler = handler }
 
     /**
      * Takes the system's back action while the element is shown: Android's back gesture or
