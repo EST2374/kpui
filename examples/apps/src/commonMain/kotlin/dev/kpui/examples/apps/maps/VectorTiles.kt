@@ -4,8 +4,12 @@ import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.examples.apps.weather.Json
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -87,7 +91,16 @@ class VectorTiles(
 
     // The vector tiles read last, the newest last; and those on their way, for the pictures that wait for the same one.
     private val read = LinkedHashMap<TileId, VectorTile>(16, 0.75f, true)
-    private val reading = HashMap<TileId, CompletableDeferred<VectorTile?>>()
+    private val reading = HashMap<TileId, Reading>()
+
+    // A vector tile on its way: fetched for all the pictures that need it and for none of them
+    // in particular, so that the one that asked first can leave the screen without the others
+    // going empty. With the last of them it is let go.
+    private class Reading(val tile: Deferred<VectorTile?>) {
+        var waiting = 0
+    }
+
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     // The names of the vector tiles seen, the ones looked at last kept.
     private val named = LinkedHashMap<TileId, List<MapLabel>>(64, 0.75f, true)
@@ -266,42 +279,35 @@ class VectorTiles(
 
     // The vector tile [id], read: from memory, or fetched and read once however many pictures wait for it.
     private suspend fun vectorTile(from: Source, id: TileId): VectorTile? {
-        val mine: CompletableDeferred<VectorTile?>
-        val theirs: CompletableDeferred<VectorTile?>?
-        synchronized(lock) {
+        val shared = synchronized(lock) {
             read[id]?.let { return it }
-            theirs = reading[id]
-            mine = CompletableDeferred()
-            if (theirs == null) reading[id] = mine
+            reading.getOrPut(id) { Reading(work.async(start = CoroutineStart.LAZY) { fetch(from, id) }) }.also { it.waiting++ }
         }
-        if (theirs != null) return theirs.await()
-        var tile: VectorTile? = null
         try {
-            val bytes = withContext(Dispatchers.IO) { from.tiles.bytes(id) }
-            if (bytes != null) {
-                tile = withContext(Dispatchers.Default) {
-                    val decoded = VectorTile.decode(bytes, MapStyle.LAYERS)
-                    val names = MapStyle.labels(decoded, id, language)
-                    synchronized(lock) {
-                        if (named.put(id, names) == null) namesCount++
-                        while (named.size > KEPT_NAMES) named.remove(named.keys.first())
-                    }
-                    decoded
-                }
-            }
-            return tile
+            return shared.tile.await()
         } finally {
             synchronized(lock) {
-                reading.remove(id)
-                if (tile != null) {
-                    read[id] = tile
-                    while (read.size > KEPT_TILES) read.remove(read.keys.first())
+                shared.waiting--
+                if (shared.waiting == 0) {
+                    if (reading[id] === shared) reading.remove(id)
+                    // Without effect on one that is done.
+                    shared.tile.cancel()
                 }
             }
-            // Whoever waited gets the tile, or nothing when this one was called off: its
-            // picture counts as failed and is asked for again when the map comes to rest.
-            mine.complete(tile)
         }
+    }
+
+    private suspend fun fetch(from: Source, id: TileId): VectorTile? {
+        val bytes = withContext(Dispatchers.IO) { from.tiles.bytes(id) } ?: return null
+        val decoded = VectorTile.decode(bytes, MapStyle.LAYERS)
+        val names = MapStyle.labels(decoded, id, language)
+        synchronized(lock) {
+            if (named.put(id, names) == null) namesCount++
+            while (named.size > KEPT_NAMES) named.remove(named.keys.first())
+            read[id] = decoded
+            while (read.size > KEPT_TILES) read.remove(read.keys.first())
+        }
+        return decoded
     }
 
     override fun names(camera: MapCamera, width: Float, height: Float): List<MapLabel> {

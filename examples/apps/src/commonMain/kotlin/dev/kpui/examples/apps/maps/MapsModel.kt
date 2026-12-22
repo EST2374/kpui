@@ -913,6 +913,7 @@ class MapsModel(
     /** The app is on screen: shows the phone's place again if it did when the app was left. */
     fun resume() {
         retry(force = true)
+        journey.resume()
         val asker = asker ?: return
         if (!wanted || platform == null) return
         launch {
@@ -925,6 +926,7 @@ class MapsModel(
     fun pause() {
         updates?.close()
         updates = null
+        journey.pause()
         hushCompass()
         ride?.cancel()
         ride = null
