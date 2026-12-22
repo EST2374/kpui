@@ -988,6 +988,37 @@ class WindowTest {
     // -----------------------------------------------------------------------------------------
 
     @Test
+    fun tabInAMenuDoesNotScrollTheListItsAnchorIsIn() {
+        // The menu is painted above the window, not inside the list: an entry below the list's
+        // visible part is in view, and scrolling the list for it moved the menu's anchor out
+        // of view, which closed the menu and lost focus.
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div {
+                    id("list"); h(60.px); overflowYScroll()
+                    div {
+                        id("anchor"); h(20.px); onClick {}
+                        popover(open = true, onClose = {}) {
+                            for (i in 0 until 3) div { id("entry$i"); w(80.px); h(30.px); focusable() }
+                        }
+                    }
+                    div { h(200.px) }
+                }
+            }
+        }
+        window.redraw()
+        assertEquals("entry0", window.focused?.key)
+        val top = window.boundsOf("anchor").y
+        repeat(2) {
+            window.keyDown(Keys.Tab)
+            window.redraw()
+        }
+        assertEquals("entry2", window.focused?.key)
+        assertEquals(top, window.boundsOf("anchor").y, "the list stays where it was")
+    }
+
+    @Test
     fun aPopoverIsPaintedAboveEverythingAndTakesInputFirstWithoutTakingRoom() {
         val (window, view, _) = window {
             div {
