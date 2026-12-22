@@ -1314,6 +1314,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     so that Enter goes on to the text and the title stays one line; a long title is then read
     whole, which suits a note. *Would help:* an unfocused one-line
     field showing the start of its text, and the caret starting where a tap puts it.
+    *Done:* a one-line field nobody is in shows where its text starts (the right end of one
+    read from the right), and a tap there puts the caret under the finger without scrolling;
+    the focus from the keyboard still brings the caret into view (`ShapedTextTest`).
 167. **A tab that is not shown loses its place (G4).** Switching from the albums to the photos
     and back put the albums at their top again, and the photos too: the page not shown is not
     built, and its lists' element state goes after two frames. Closing an album had the same
