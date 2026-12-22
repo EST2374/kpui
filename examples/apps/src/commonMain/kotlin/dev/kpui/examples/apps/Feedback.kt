@@ -36,6 +36,12 @@ object Feedback {
     /** The most characters of a report: more is a document, and a service has to cap it anyway. */
     const val TEXT_LIMIT = 8000
 
+    // The most characters of a sender's address, whatever they typed.
+    private const val CONTACT_LIMIT = 200
+
+    // This machine and nothing that only begins like it.
+    private val LOCAL = Regex("^http://(localhost|127\\.0\\.0\\.1)(:\\d+)?(/|$)")
+
     /** Opens an address in the platform's browser; the tests record it. */
     var open: (String) -> Unit = {}
 
@@ -70,8 +76,7 @@ object Feedback {
     /** Whether [address] can be the feedback service's. */
     fun usableServer(address: String?): Boolean {
         if (address.isNullOrBlank()) return false
-        return address.startsWith("https://") && address.length > 8 ||
-            address.startsWith("http://localhost") || address.startsWith("http://127.0.0.1")
+        return address.startsWith("https://") && address.length > 8 || LOCAL.containsMatchIn(address)
     }
 
     /** A report's subject: "[Notes] Bug: " and its first line, cut where it is long. */
@@ -119,7 +124,9 @@ object Feedback {
             append(",\"kpui\":").append(quote(version))
             append(",\"platform\":").append(quote(platform))
         }
-        if (contact.isNotBlank()) append(",\"contact\":").append(quote(contact.trim().take(200)))
+        // One line, as the service wants it: a tab that was pasted along must not cost the report.
+        val line = contact.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().take(CONTACT_LIMIT)
+        if (line.isNotEmpty()) append(",\"contact\":").append(quote(line))
         append('}')
     }
 
