@@ -18,13 +18,15 @@ class ExamplesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Feedback.platform = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.MODEL})"
-        // The APK's versionName is kpui's version (examples/android/build.gradle.kts).
-        packageManager.getPackageInfo(packageName, 0).versionName?.let { Feedback.version = it }
+        val named = runCatching { packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData }.getOrNull()
+        // The development APK's versionName is kpui's version (examples/android/build.gradle.kts).
+        // A released app has a version of its own and names the kpui in it beside that.
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        val kpui = named?.getString("dev.kpui.version")
+        if (kpui != null) Feedback.version = "$kpui ($packageName $version)" else if (version != null) Feedback.version = version
         // Where a build names the project's feedback service (the manifest's meta-data, from
         // -Pkpui.feedbackServer=...); without one the reports go by mail.
-        Feedback.server = runCatching {
-            packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData?.getString("dev.kpui.feedback.server")
-        }.getOrNull()?.takeIf { it.isNotBlank() }
+        Feedback.server = named?.getString("dev.kpui.feedback.server")?.takeIf { it.isNotBlank() }
         Feedback.open = { address ->
             val view = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
