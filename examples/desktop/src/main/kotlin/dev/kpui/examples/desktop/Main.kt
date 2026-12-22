@@ -79,10 +79,14 @@ fun main(args: Array<String>) {
  */
 internal fun ApplicationScope.openApp(app: String?, args: Array<String>): DesktopWindow {
     return when (app) {
-        "chat" -> window(title = "Chat", width = 1200, height = 780) { ChatView() }
-        "music" -> {
+        "chat" -> run {
+            val model = dev.kpui.examples.apps.chat.ChatModel()
+            window(title = "Chat", width = 1200, height = 780) { ChatView(model) }.whenClosed { model.release() }
+        }
+        "music" -> run {
             installMusicKeys()
-            window(title = "Music", width = 1280, height = 800) { MusicView() }
+            val model = dev.kpui.examples.apps.music.MusicModel()
+            window(title = "Music", width = 1280, height = 800) { MusicView(model) }.whenClosed { model.release() }
         }
         "photos" -> run {
             // The user's pictures folder, or the folder given with `--folder=...`.
@@ -96,7 +100,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             window(title = "Photos", width = 900, height = 800) { PhotosView(model) }.also {
                 asker = it.window.asker()
                 model.resume()
-            }
+            }.whenClosed { model.release() }
         }
         "calculator" -> run {
             val model = CalculatorModel(Kpui.settings("calculator"))
@@ -104,7 +108,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
         }
         "camera" -> run {
             val model = CameraModel(SampleCamera(), Kpui.settings("camera"))
-            window(title = "Camera", width = 400, height = 820) { CameraView(model) }.also { model.resume() }
+            window(title = "Camera", width = 400, height = 820) { CameraView(model) }.also { model.resume() }.whenClosed {
+                model.pause()
+                model.release()
+            }
         }
         "notes" -> run {
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
@@ -146,7 +153,11 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 val backend = dev.kpui.backend.Backend(Kpui.settings("kpui-backend"), dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()))
                 dev.kpui.examples.apps.notes.NotesSync(model, backend, dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
-            window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }
+            window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }.whenClosed {
+                // The note being written is saved by it.
+                model.release()
+                sync?.release()
+            }
         }
         "files" -> run {
             // A folder of the user's (`--folder=`), or a made-up phone storage in a temporary folder.
@@ -164,7 +175,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                     if (kind == dev.kpui.examples.apps.files.FileKind.Image) dev.kpui.desktop.FileImage(file) else null
                 }), Kpui.settings("files"), SystemDates, platform,
             )
-            window(title = "Files", width = 420, height = 800) { dev.kpui.examples.apps.files.FilesView(model) }.also { model.start() }
+            window(title = "Files", width = 420, height = 800) { dev.kpui.examples.apps.files.FilesView(model) }.also { model.start() }.whenClosed { model.release() }
         }
         "logs" -> run {
             // A log file followed as it grows (`--file=...`), or a made-up service log.
@@ -178,13 +189,16 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             } else {
                 model.append(dev.kpui.examples.apps.logs.SampleLogs.text(20_000))
             }
-            window(title = "Logs", width = 1200, height = 780) { dev.kpui.examples.apps.logs.LogsView(model) }
+            window(title = "Logs", width = 1200, height = 780) { dev.kpui.examples.apps.logs.LogsView(model) }.whenClosed { model.release() }
         }
         "database" -> run {
             // An SQLite file (`--file=...`), or one made with the sample tables.
             val file = args.firstOrNull { it.startsWith("--file=") }?.substringAfter('=')?.let(::File)
             val model = dev.kpui.examples.apps.db.DbModel(JdbcDatabase(file), now = System::currentTimeMillis, opener = JdbcDatabase::copyOf)
-            window(title = "Database", width = 1200, height = 780) { dev.kpui.examples.apps.db.DbView(model) }.also { model.start() }
+            window(title = "Database", width = 1200, height = 780) { dev.kpui.examples.apps.db.DbView(model) }.also { model.start() }.whenClosed {
+                model.release()
+                runCatching { model.database.close() }
+            }
         }
         "weather" -> run {
             // Open-Meteo for real, or made-up weather with `--sample`; the desktop cannot tell where it is.
@@ -197,7 +211,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 dev.kpui.examples.apps.weather.GeoSphereWarnings(get)
             }
             val model = WeatherModel(service, Kpui.settings("weather"), warningService = warnings)
-            window(title = "Weather", width = 420, height = 820) { WeatherView(model) }.also { model.resume() }
+            window(title = "Weather", width = 420, height = 820) { WeatherView(model) }.also { model.resume() }.whenClosed { model.release() }
         }
         "settings" -> run {
             // A made-up phone: the desktop has no such settings, and no roles to hold. The
@@ -214,6 +228,9 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model) }.also {
                 asker = it.window.asker()
                 model.resume()
+            }.whenClosed {
+                model.pause()
+                model.release()
             }
         }
         "pdf" -> run {
@@ -224,7 +241,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 Kpui.settings("pdf"),
                 openAddress = { address -> runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) } },
             )
-            window(title = "PDF reader", width = 520, height = 820) { dev.kpui.examples.apps.pdf.PdfView(model) }.also { model.start() }
+            window(title = "PDF reader", width = 520, height = 820) { dev.kpui.examples.apps.pdf.PdfView(model) }.also { model.start() }.whenClosed { model.release() }
         }
         "maps" -> run {
             // OpenStreetMap's tiles and search for real, kept under the user's cache folder as
@@ -248,12 +265,15 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             }
             val model = dev.kpui.examples.apps.maps.MapsModel(http, store, settings, platform)
             if (store != null) Thread({ store.trim() }, "kpui-maps-trim").apply { isDaemon = true }.start()
-            window(title = "Maps", width = 1000, height = 760) { dev.kpui.examples.apps.maps.MapsView(model) }.also { model.resume() }
+            window(title = "Maps", width = 1000, height = 760) { dev.kpui.examples.apps.maps.MapsView(model) }.also { model.resume() }.whenClosed {
+                model.pause()
+                model.release()
+            }
         }
         "launcher" -> run {
             // Made-up apps: the desktop has none a phone launcher could show.
             val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore)
-            window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }
+            window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }.whenClosed { model.release() }
         }
         "clock" -> run {
             // The computer's time; alarms and the timer ring while the program runs (Toolbox.kt).
@@ -263,12 +283,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             window(title = "Clock", width = 420, height = 820) { dev.kpui.examples.apps.clock.ClockView(model) }.also { opened ->
                 model.refresh()
                 model.resume()
-                opened.frame.addWindowListener(object : java.awt.event.WindowAdapter() {
-                    override fun windowClosed(event: java.awt.event.WindowEvent) {
-                        model.pause()
-                        platform.close()
-                    }
-                })
+            }.whenClosed {
+                model.pause()
+                platform.close()
+                model.release()
             }
         }
         "phone" -> run {
@@ -279,7 +297,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
         "messages" -> run {
             // Made-up conversations, on a phone whose messages app this is.
             val model = dev.kpui.examples.apps.messages.MessagesModel(MadeUpPhone)
-            window(title = "Messages", width = 420, height = 820) { dev.kpui.examples.apps.messages.MessagesView(model) }.also { model.resume() }
+            window(title = "Messages", width = 420, height = 820) { dev.kpui.examples.apps.messages.MessagesView(model) }.also { model.resume() }.whenClosed {
+                model.pause()
+                model.release()
+            }
         }
         "editor" -> run {
             // The code editor of examples/editor on the folder of `--folder=...`, or the one the
@@ -296,6 +317,18 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             }
         }
     }
+}
+
+/**
+ * Runs [block] once this window is closed, and returns the window. In a program of several
+ * windows (Toolbox.kt) an app's model outlives its window, and so does what it started: every
+ * app ends that here, so that nothing of a closed app loads, ticks or rings on.
+ */
+internal fun DesktopWindow.whenClosed(block: () -> Unit): DesktopWindow {
+    frame.addWindowListener(object : java.awt.event.WindowAdapter() {
+        override fun windowClosed(event: java.awt.event.WindowEvent) = block()
+    })
+    return this
 }
 
 /** The phone behind the made-up phone app and messages: it allows what they ask for. */
