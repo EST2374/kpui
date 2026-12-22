@@ -85,6 +85,53 @@ class TouchTest {
     }
 
     @Test
+    fun aHandlerOnlyForWheelsLeavesTheFingerADrag() {
+        // A map: the wheel zooms, a finger moves it.
+        val moves = ArrayList<Boolean>()
+        val window = window {
+            div {
+                size(200.px)
+                onScrollWheel(fingers = false) { log += "wheel ${it.deltaY}" }
+                onMouseMove { moves += it.isDragging }
+            }
+        }
+        window.touchDown(0, 100f, 150f, 0)
+        window.touchMove(0, 100f, 120f, 16)
+        window.touchMove(0, 100f, 80f, 32)
+        assertFalse(window.isTouchScrolling, "nothing scrolls under the finger")
+        assertEquals(listOf(false, true, true), moves)
+        window.touchUp(0, 100f, 80f, 48)
+        assertEquals(emptyList(), log, "the handler heard nothing of the finger")
+        // The wheel still reaches it.
+        window.scroll(100f, 100f, 0f, 40f)
+        assertEquals(listOf("wheel 40.0"), log)
+
+        // The same handler for fingers too takes the drag as a scroll: what the map did before.
+        log.clear()
+        val taken = window {
+            div { size(200.px); onScrollWheel { log += "scroll" } }
+        }
+        taken.touchDown(0, 100f, 150f, 0)
+        taken.touchMove(0, 100f, 120f, 16)
+        assertTrue(taken.isTouchScrolling)
+        assertEquals(listOf("scroll"), log)
+        taken.touchUp(0, 100f, 120f, 32)
+    }
+
+    @Test
+    fun aFingerOverAHandlerOnlyForWheelsScrollsTheListAroundIt() {
+        val handle = ScrollHandle()
+        val window = window { list(handle) { i -> if (i == 3) onScrollWheel(fingers = false) { log += "wheel" } } }
+        window.touchDown(0, 50f, 150f, 0)
+        window.touchMove(0, 50f, 100f, 16)
+        assertTrue(window.isTouchScrolling)
+        window.draw(200f, 400f)
+        assertEquals(50f, handle.scrollY)
+        window.touchUp(0, 50f, 100f, 32)
+        assertEquals(emptyList(), log)
+    }
+
+    @Test
     fun aFastLiftFlingsSlowerAndSlowerUntilItStops() {
         val handle = ScrollHandle()
         val window = window { list(handle) }

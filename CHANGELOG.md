@@ -17,6 +17,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `scrollPadding(top, right, bottom, left)` on `Styled` (`Style.scrollPadding`), as
   CSS's `scroll-padding`: a scroll container keeps what it brings into view, such as the caret
   of a field being written in, that far from its edges, clear of a floating button over it.
+- `kpui-core`: `Div.onScrollWheel(fingers = false) { }` hears only a wheel or a touchpad. A
+  finger's drag that starts on the element stays a drag (`onMouseMove`, `onMouseUp` with its
+  speed) or scrolls a container around it; with the plain `onScrollWheel` the element counts as
+  scrollable and takes the swipe as scroll events. The Maps example uses it, so one finger
+  moves the map and only two zoom it.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and

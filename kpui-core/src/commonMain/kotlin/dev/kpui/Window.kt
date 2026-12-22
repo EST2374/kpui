@@ -3712,12 +3712,12 @@ class Window(private val host: WindowHost, private val root: View) {
         } ?: -1
         scrollLatchNanos = now
         if (latched >= 0) {
-            for (hitbox in pointerChain(chainFrom(latched))) if (scrollOne(hitbox, event)) return true
+            for (hitbox in pointerChain(chainFrom(latched))) if (scrollOne(hitbox, event, touch)) return true
             return false
         }
         scrollLatch = null
         for (hitbox in chainAt(point)) {
-            if (scrollOne(hitbox, event)) {
+            if (scrollOne(hitbox, event, touch)) {
                 scrollLatch = hitbox.id
                 scrollLatchTouch = touch
                 scrollLatchX = x
@@ -3729,9 +3729,10 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /** Gives [event] to [hitbox]'s wheel handler or scrolls it; `true` if that took the event. */
-    private fun scrollOne(hitbox: Hitbox, event: ScrollEvent): Boolean {
+    private fun scrollOne(hitbox: Hitbox, event: ScrollEvent, touch: Boolean): Boolean {
         val element = hitbox.element
-        val handler = element.scrollHandler
+        // A handler that takes only wheels lets a finger's scroll pass on to the containers around.
+        val handler = element.scrollHandler?.takeIf { !touch || element.scrollFingers }
         if (handler != null) {
             event.bounds = hitbox.bounds
             event.window = this
@@ -3766,7 +3767,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (pressHeld) return false
         for (hitbox in chainAt(Point(x, y))) {
             val element = hitbox.element
-            if (element.scrollHandler != null) return true
+            if (element.scrollHandler != null && element.scrollFingers) return true
             val state = states[hitbox.id] ?: continue
             if (element.style.overflowX == Overflow.Scroll && deltaX != 0f &&
                 (state.scrollX + deltaX).coerceIn(0f, state.maxScrollX) != state.scrollX

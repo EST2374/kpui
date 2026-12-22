@@ -3451,6 +3451,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onMouseUp(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onMouseUp|onMouseUp(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onPinch(kotlin/Function1<dev.kpui/PinchEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onPinch|onPinch(kotlin.Function1<dev.kpui.PinchEvent,kotlin.Unit>){}[0]
     final fun onPressCancel(kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onPressCancel|onPressCancel(kotlin.Function0<kotlin.Unit>){}[0]
+    final fun onScrollWheel(kotlin/Boolean, kotlin/Function1<dev.kpui/ScrollEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onScrollWheel|onScrollWheel(kotlin.Boolean;kotlin.Function1<dev.kpui.ScrollEvent,kotlin.Unit>){}[0]
     final fun onScrollWheel(kotlin/Function1<dev.kpui/ScrollEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onScrollWheel|onScrollWheel(kotlin.Function1<dev.kpui.ScrollEvent,kotlin.Unit>){}[0]
     final fun onTextInput(kotlin/Function1<kotlin/String, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onTextInput|onTextInput(kotlin.Function1<kotlin.String,kotlin.Unit>){}[0]
     final fun onTouch(kotlin/Function1<dev.kpui/TouchEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onTouch|onTouch(kotlin.Function1<dev.kpui.TouchEvent,kotlin.Unit>){}[0]
