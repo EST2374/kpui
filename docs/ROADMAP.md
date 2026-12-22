@@ -1994,6 +1994,12 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   `autoFocus()` element lost the place focus returns to. `FocusHandleTest`, `SelectTest`, the
   guide's "Focus and keys". The editor: `CodeView.focus`, Enter on a row of Find in Files,
   Usages or Problems, the focus going with the file in front, and Find in Files' field.
+- **A field that opens selected, done** (2026-12-22). `TextInput.selectAllOnFocus()` selects
+  the text whenever the field takes focus by a key or from code (Tab, a popover that opens,
+  `autoFocus()`, a `FocusHandle`), also text a handler put into it in the same breath; a
+  press that brings the focus places the caret, a long press keeps its word.
+  `SelectAllOnFocusTest`, the guide's "Text entry". The editor's rename field and Go to Line
+  open with the old name and the caret's place selected.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from

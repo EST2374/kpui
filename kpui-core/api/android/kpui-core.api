@@ -2780,6 +2780,7 @@ public final class dev/kpui/TextInput : dev/kpui/Div {
 	public final fun password ()Ldev/kpui/TextInput;
 	public final fun placeholder (Ljava/lang/String;)Ldev/kpui/TextInput;
 	public final fun placeholderColor-pUXEatA (I)Ldev/kpui/TextInput;
+	public final fun selectAllOnFocus ()Ldev/kpui/TextInput;
 	public final fun selectionColor-pUXEatA (I)Ldev/kpui/TextInput;
 	public final fun selectionHandle (Lkotlin/jvm/functions/Function1;)Ldev/kpui/TextInput;
 	public final fun selectionToolbar (Lkotlin/jvm/functions/Function2;)Ldev/kpui/TextInput;

@@ -944,6 +944,15 @@ and the caret's place in the text then, not from the handle's moving box, and ho
 it never scrolls what is below. The handles and the toolbar `keepFocus()`, so the field keeps the
 keyboard.
 
+A field can open with its text selected, so that typing replaces it (`selectAllOnFocus()`,
+for a rename field or "go to line"). The field selects when the window tells it that it took
+focus, unless a press is down on it (`Window.isActive`): the window moves focus before it hands
+a mouse's press to the field and before it hands over a finger's lift, and both then place the
+caret, or keep the word a long press chose. A handler may put other text into the field in the
+same breath as it focuses it; the element that hears of the focus still holds the old text, so
+it also notes the wish in its `ElementState` (`selectAll`), and the next `prepare` selects all of
+the text it has then. Any move of the caret before that drops the note.
+
 Text that is selected but not edited (`readOnlyText`, `selectableText`) is the same element with
 `isReadOnly`, not an element of its own, so mouse, keys, handles and toolbar stay one piece of
 code. It sets no `onTextInput`/`onComposition`, which is what hosts look at to open a soft
