@@ -2232,6 +2232,10 @@ among what replaces Samsung's apps; this builds it.
   221,000 forms in a dictionary of German that the list lacks, 33 are torn apart when typed
   without a slip ("Karneval ist"). `MissedSpaceTest`. Not checked on a phone: how often real
   thumbs miss the bar, and where they land then.
+- **The system's icons under the keys** (2026-12-22, sprint 5, on the above). With gesture
+  navigation Android draws two buttons below the keyboard (hide it, the next one), which were
+  white on its light ground. The service tells the system whether it is light or dark there.
+  Not checked on a phone.
 
 ### W11 · Log viewer and database client
 

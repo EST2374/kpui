@@ -13,6 +13,7 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View as AndroidView
+import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
@@ -72,6 +73,20 @@ class KeyboardService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         measureScreen(newConfig)
         super.onConfigurationChanged(newConfig)
+        colorSystemIcons(newConfig)
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        colorSystemIcons(resources.configuration)
+    }
+
+    // The system draws its buttons (hide, next keyboard) below the keys, white unless it is told
+    // that the keyboard is light there; it is as light or dark as the system is.
+    private fun colorSystemIcons(configuration: Configuration) {
+        val night = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.window?.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
     }
 
     private fun measureScreen(configuration: Configuration) =
