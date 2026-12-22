@@ -114,6 +114,10 @@ internal class RememberedField(private val target: TextTarget, private val capit
     override fun perform(action: ActionKey) {
         target.perform(action)
         forget()
+        // Asked at once, the app may answer with the line as it was before it got to Enter, and
+        // the next line began small. That a line begins here is known without it, and a field
+        // that Enter emptied (a message sent) begins with a capital as well.
+        if (action == ActionKey.Enter) before = StringBuilder("\n")
     }
 
     override fun press(key: EditKey, control: Boolean) {
