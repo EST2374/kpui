@@ -1135,6 +1135,8 @@ private fun appShots(shot: Shot) {
         model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
     }
     logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    // Half of a tiled screen: too narrow for the levels beside the field, so they get a row of their own.
+    logs("logs-half", 736, 780, ThemeMode.Light) { model, _ -> model.append(dev.kpui.examples.apps.logs.SampleLogs.text(15_000)) }
     // W11's next steps: a line looked at with its Copy button, pressed once.
     logs("logs-copy", 1200, 780, ThemeMode.Light) { model, window ->
         window.click("level-error")
