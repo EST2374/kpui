@@ -18,10 +18,11 @@ interface Tokenizer {
     val blockComment: Pair<String, String>? get() = null
 
     companion object {
-        /** The tokenizer for a file named [name]: Kotlin for `.kt` and `.kts`, C# for `.cs` and `.csx`, else plain text. */
+        /** The tokenizer for a file named [name]: Kotlin for `.kt` and `.kts`, C# for `.cs` and `.csx`, C and C++ for theirs, else plain text. */
         fun forFile(name: String): Tokenizer = when {
             name.endsWith(".kt") || name.endsWith(".kts") -> KotlinTokenizer
             name.endsWith(".cs") || name.endsWith(".csx") -> CSharpTokenizer
+            ImportLanguage.of(name) == ImportLanguage.C || ImportLanguage.of(name) == ImportLanguage.Cpp -> CTokenizer
             else -> PlainTokenizer
         }
     }

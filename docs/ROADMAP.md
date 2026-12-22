@@ -2988,6 +2988,29 @@ renderer. It is where the input track and M7's Android part get their acceptance
     click makes the chosen one, its edits in every file it names, asking the server first
     when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
     server a note says there is nothing. Picture `ide-code-actions`.
+  - [x] Generate and live templates for C#: Alt+Insert offers, for the class at the caret, a
+    constructor from the fields and properties ticked in a list (the key, foreign keys beside
+    their navigation property and collections unticked), handing the base class's parameters
+    on with `: base(...)` from wherever in the project it is; the protected parameterless
+    constructor EF Core needs, between the pragmas `TreatWarningsAsErrors` asks for; Equals
+    and GetHashCode; ToString; and in a DbContext the DbSet properties of the project's
+    classes (`CSharpCode`, `Generate`). Live templates expand with Tab, or from the completion
+    list where they come first, and Tab visits their stops: `prop`, `propg`, `ctor`, `efctor`,
+    `class`, `record`, `fact`, `throws`, `foreach`, `try` and the like, and EF Core's `unique`,
+    `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
+    Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
+    with warnings as errors and its grading tests pass. Picture `ide-generate`.
+  - [x] Imports without a server, and Generate in every language with classes: a name typed
+    that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
+    extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),
+    sorted where IntelliJ, Rider and CLion put it; Alt+Enter offers each import of the name
+    at the caret; the completion list proposes the classes of the project and the standard
+    libraries with their import; Ctrl+Alt+O sorts the imports and takes out duplicates and
+    Kotlin's unused ones (`Imports`, `StandardImports`, `ImportSymbols`, C#'s global and
+    implicit usings known). Generate writes Kotlin's secondary constructor, equals and
+    hashCode and toString, and C++'s constructor, getters and setters, equality operators and
+    `operator<<`, and imports what the generated code uses; C and C++ files are highlighted
+    and have live templates. Picture `ide-imports`.
   - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
     caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
     splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
