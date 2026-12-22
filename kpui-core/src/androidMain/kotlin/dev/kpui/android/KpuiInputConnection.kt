@@ -262,16 +262,13 @@ internal class KpuiInputConnection(
 
     override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? {
         if (!live()) return null
-        val current = state
-        val end = current.selectionStart
-        return current.text.substring((end - n.coerceAtLeast(0)).coerceAtLeast(0), end)
+        return state.textBefore(n)
     }
 
     override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? {
         if (!live()) return null
-        val current = state
-        val start = current.selectionEnd
-        return current.text.substring(start, (start + n.coerceAtLeast(0)).coerceAtMost(current.text.length))
+        // Asked for everything with Int.MAX_VALUE, the end once wrapped around and threw.
+        return state.textAfter(n)
     }
 
     override fun getSelectedText(flags: Int): CharSequence? {
@@ -284,8 +281,8 @@ internal class KpuiInputConnection(
     override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? {
         if (!live()) return null
         val current = state
-        val from = (current.selectionStart - beforeLength.coerceAtLeast(0)).coerceAtLeast(0)
-        val to = (current.selectionEnd + afterLength.coerceAtLeast(0)).coerceAtMost(current.text.length)
+        val from = current.selectionStart - current.textBefore(beforeLength).length
+        val to = current.selectionEnd + current.textAfter(afterLength).length
         return SurroundingText(current.text.substring(from, to), current.selectionStart - from, current.selectionEnd - from, current.offset + from)
     }
 
