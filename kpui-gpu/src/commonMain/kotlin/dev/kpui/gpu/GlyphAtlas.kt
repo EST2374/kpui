@@ -2,8 +2,12 @@ package dev.kpui.gpu
 
 import dev.kpui.FontId
 import dev.kpui.Path
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Packs rectangles into a page of [width] by [height] pixels, bottom-left first along a skyline:
@@ -252,6 +256,7 @@ class GlyphAtlas(
     private var frame = 0L
     private val bitmap = GlyphBitmap()
     private val keys = LongIntMap()
+    private val shadowKeys = LongIntMap()
 
     // The tiles, by index: where in which page, and where the glyph's origin is relative to it.
     private var tileXs = IntArray(256)
@@ -449,6 +454,158 @@ class GlyphAtlas(
         return index
     }
 
+    /**
+     * Whether [shadowTile] makes the blurred shadow of glyphs of [size] device pixels for a
+     * blur of [blur] device pixels. A tile holds the glyph and the blur's reach around it, so
+     * it grows with both; past [MAX_SHADOW_SIDE] pixels a side a renderer is better off with
+     * copies of the sharp glyph, which are not told apart under text that large.
+     */
+    fun blursShadow(size: Float, blur: Float): Boolean = size * 1.5f + 3f * blur + 4f <= MAX_SHADOW_SIDE
+
+    /**
+     * The tile of the shadow of [glyph] of [font] at [size] device pixels: the glyph's shape,
+     * blurred as a shadow with a blur of [blur] device pixels is (a Gaussian of half the blur,
+     * as Skia and CSS have it), drawing it first if need be. One tile serves every colour and,
+     * since a blur leaves nothing of a quarter pixel, every position between two pixels; the
+     * blur is taken to half a pixel. A colour glyph casts the shadow of its shape. Returns the
+     * tile's index, or -1 if the glyph has no pixels or its shadow does not fit a page.
+     */
+    fun shadowTile(font: FontId, glyph: Int, size: Float, blur: Float): Int {
+        val halves = (blur * 2f + 0.5f).toInt().coerceIn(1, 0x3FF)
+        val eighths = (size * 8f + 0.5f).toInt().coerceIn(0, 0xFFFF)
+        val key = (font.value.toLong() shl 42) or ((glyph.toLong() and 0xFFFF) shl 26) or (eighths.toLong() shl 10) or halves.toLong()
+        val known = shadowKeys.get(key)
+        if (known != LongIntMap.ABSENT) {
+            if (known >= 0) pageList[tilePages[known]].lastUsed = frame
+            return known
+        }
+        if (!rasterizer.rasterize(font, glyph, size, 0f, 0, bitmap) || bitmap.width <= 0 || bitmap.height <= 0) {
+            shadowKeys.put(key, NO_PIXELS)
+            return -1
+        }
+        val reach = blurred(bitmap, halves / 4f)
+        val width = bitmap.width + 2 * reach
+        val height = bitmap.height + 2 * reach
+        val (page, position) = place(width, height, color = false, masks = false) ?: run {
+            shadowKeys.put(key, NO_PIXELS)
+            return -1
+        }
+        val x = position ushr 16
+        val y = position and 0xFFFF
+        for (row in 0 until height) {
+            val to = (y + row) * pageSize + x
+            for (column in 0 until width) page.pixels[to + column] = (blurA[row * width + column] * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
+        }
+        page.touch(x, y, x + width, y + height)
+        val index = newTile()
+        tileXs[index] = x
+        tileYs[index] = y
+        tileWidths[index] = width
+        tileHeights[index] = height
+        tileLefts[index] = bitmap.left - reach
+        tileTops[index] = bitmap.top - reach
+        tilePages[index] = page.id
+        page.lastUsed = frame
+        shadowKeys.put(key, index)
+        return index
+    }
+
+    // Two pictures of one shadow while it is blurred, row after row, values from 0 to 1.
+    private var blurA = FloatArray(0)
+    private var blurB = FloatArray(0)
+    private val boxes = IntArray(3)
+
+    /**
+     * Blurs the shape in [source] with a Gaussian of [sigma] pixels into [blurA], with room of
+     * the returned number of pixels on every side, which is as far as the blur reaches.
+     */
+    private fun blurred(source: GlyphBitmap, sigma: Float): Int {
+        // A narrow blur is weighed out pixel by pixel. A wide one is three runs of a plain
+        // average, which come as close to a Gaussian as makes no difference to the eye and
+        // cost the same however wide they are.
+        val exact = sigma < EXACT_SIGMA
+        val reach = if (exact) {
+            ceil(sigma * 3f).toInt()
+        } else {
+            // Three boxes whose widths give the variance asked for ("Fast Almost-Gaussian
+            // Filtering", Kovesi): `lower` wide, or two wider, as many of each as it takes.
+            var lower = floor(sqrt(4f * sigma * sigma + 1f)).toInt()
+            if (lower % 2 == 0) lower--
+            val narrow = ((12f * sigma * sigma - 3f * lower * lower - 12f * lower - 9f) / (-4f * lower - 4f) + 0.5f).toInt().coerceIn(0, 3)
+            for (i in 0 until 3) boxes[i] = (if (i < narrow) lower else lower + 2) / 2
+            boxes[0] + boxes[1] + boxes[2]
+        }
+        val width = source.width + 2 * reach
+        val height = source.height + 2 * reach
+        if (blurA.size < width * height) {
+            blurA = FloatArray(width * height)
+            blurB = FloatArray(width * height)
+        } else {
+            blurA.fill(0f, 0, width * height)
+        }
+        // The shape alone: how much of each pixel the glyph covers, whatever its colours.
+        val bytes = if (source.color) 4 else 1
+        for (row in 0 until source.height) {
+            for (column in 0 until source.width) {
+                val value = source.pixels[(row * source.width + column) * bytes + bytes - 1].toInt() and 0xFF
+                blurA[(row + reach) * width + column + reach] = value / 255f
+            }
+        }
+        if (exact) {
+            val weights = FloatArray(reach + 1)
+            var sum = 0f
+            for (i in 0..reach) {
+                weights[i] = exp(-(i * i) / (2f * sigma * sigma))
+                sum += if (i == 0) weights[i] else 2f * weights[i]
+            }
+            for (i in 0..reach) weights[i] /= sum
+            weigh(blurA, blurB, width, height, 1, width, weights)
+            weigh(blurB, blurA, height, width, width, 1, weights)
+        } else {
+            for (box in boxes) {
+                average(blurA, blurB, width, height, 1, width, box)
+                average(blurB, blurA, height, width, width, 1, box)
+            }
+        }
+        return reach
+    }
+
+    /**
+     * Along each of [lines] lines of [length] values ([step] from one value to the next,
+     * [stride] from one line to the next): the average of the values up to [radius] away.
+     */
+    private fun average(from: FloatArray, to: FloatArray, length: Int, lines: Int, step: Int, stride: Int, radius: Int) {
+        val share = 1f / (2 * radius + 1)
+        for (line in 0 until lines) {
+            val start = line * stride
+            var sum = 0f
+            for (i in 0..min(radius, length - 1)) sum += from[start + i * step]
+            for (i in 0 until length) {
+                to[start + i * step] = sum * share
+                val enters = i + radius + 1
+                val leaves = i - radius
+                if (enters < length) sum += from[start + enters * step]
+                if (leaves >= 0) sum -= from[start + leaves * step]
+            }
+        }
+    }
+
+    /** As [average], with the values [weights]`[d]` at a distance of d instead of equal shares. */
+    private fun weigh(from: FloatArray, to: FloatArray, length: Int, lines: Int, step: Int, stride: Int, weights: FloatArray) {
+        val radius = weights.size - 1
+        for (line in 0 until lines) {
+            val start = line * stride
+            for (i in 0 until length) {
+                var sum = from[start + i * step] * weights[0]
+                for (d in 1..radius) {
+                    if (i - d >= 0) sum += from[start + (i - d) * step] * weights[d]
+                    if (i + d < length) sum += from[start + (i + d) * step] * weights[d]
+                }
+                to[start + i * step] = sum
+            }
+        }
+    }
+
     fun tileX(tile: Int): Int = tileXs[tile]
     fun tileY(tile: Int): Int = tileYs[tile]
     fun tileWidth(tile: Int): Int = tileWidths[tile]
@@ -497,6 +654,7 @@ class GlyphAtlas(
         page.pixels.fill(0)
         page.touch(0, 0, pageSize, pageSize)
         keys.removeIf { tile -> tile >= 0 && tilePages[tile] == page.id }
+        shadowKeys.removeIf { tile -> tile >= 0 && tilePages[tile] == page.id }
         // The keys, not the entries: on Kotlin/Native an entry is gone once the map loses one.
         val stale = masks.entries.mapNotNull { (key, tiles) -> key.takeIf { tiles.any { tilePages[it] == page.id } } }
         for (key in stale) {
@@ -545,6 +703,12 @@ class GlyphAtlas(
 
     private companion object {
         const val NO_PIXELS = -1
+
+        /** The largest side of a shadow's tile, in pixels: a seventh of a page's area at most. */
+        const val MAX_SHADOW_SIDE = 384f
+
+        /** The blur, as a Gaussian's sigma in pixels, below which it is weighed out exactly. */
+        const val EXACT_SIGMA = 2f
 
         /** Frames after which a page of path masks that was not drawn from can be emptied. */
         const val MASK_FRAMES = 3

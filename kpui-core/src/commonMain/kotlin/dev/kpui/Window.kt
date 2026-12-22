@@ -1,11 +1,14 @@
 package dev.kpui
 
 import kotlin.concurrent.Volatile
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cbrt
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.reflect.KClass
 import kotlin.time.TimeSource
 import kotlin.coroutines.resume
@@ -50,6 +53,13 @@ interface WindowHost {
      * its back gesture; the desktop and the tests have no such gestures and ignore it.
      */
     fun setSystemGestureExclusion(areas: List<Rect>) {}
+
+    /**
+     * The window started or stopped showing an element with [Div.keepScreenOn]
+     * ([Window.keepsScreenOn]). Android sets `View.keepScreenOn` on its view, the browser holds
+     * a screen wake lock meanwhile; the JVM desktop, the native desktop and the tests ignore it.
+     */
+    fun setKeepScreenOn(on: Boolean) {}
 
     /**
      * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
@@ -396,6 +406,22 @@ class Window(private val host: WindowHost, private val root: View) {
     // by `focus(id)`, or a key was pressed since, not by a click or a tap.
     private var focusVisible = false
 
+    // Where focus was when the frame's elements began to paint: one of them may take it while
+    // it is painted ([Div.autoFocus], a [FocusHandle]), and a popover that opens with it wants
+    // to know where focus was before.
+    private var focusBeforePaint: ElementId? = null
+
+    // The handle of the element that has focus, if it has one: set when focus moves, and after
+    // each frame, in which another element may have come to the same id.
+    private var focusedHandle: FocusHandle? = null
+
+    /**
+     * How often focus went to an element, however it got there. A [FocusHandle] that waits for
+     * its element to be painted compares it: a request older than the last move is dropped.
+     */
+    internal var focusClaims = 0
+        private set
+
     // A touch moves focus when the finger lifts, so that one that turns into a scroll leaves it
     // (and a soft keyboard) where it was. `pendingFocus` is the target; `null` there blurs.
     private var focusPending = false
@@ -414,6 +440,7 @@ class Window(private val host: WindowHost, private val root: View) {
     // What the host was last told by setHandlesBack and setSystemGestureExclusion.
     private var reportedBack = false
     private var reportedExclusions: List<Rect> = emptyList()
+    private var reportedScreenOn = false
 
     // The platform views of the frame painted last, and what the host was last told of them.
     private var placedViews: List<PlatformViewBox> = emptyList()
@@ -938,6 +965,11 @@ class Window(private val host: WindowHost, private val root: View) {
                     host.setSystemGestureExclusion(areas)
                 }
             }
+            val screenOn = hitboxes.screenOnHolders > 0
+            if (screenOn != reportedScreenOn) {
+                reportedScreenOn = screenOn
+                host.setKeepScreenOn(screenOn)
+            }
             if (placedViews != reportedViews) {
                 reportedViews = placedViews
                 host.placePlatformViews(placedViews)
@@ -1000,6 +1032,7 @@ class Window(private val host: WindowHost, private val root: View) {
         currentClip = null
         // A paint that threw inside a pager or a zoom left its transform pushed.
         paintDepth = 0
+        turnDepth = 0
         textStyles.clear()
         textStyles.add(defaultTextStyle)
         currentTextStyle = defaultTextStyle
@@ -1014,6 +1047,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         hitboxes.clear()
         deferred.clear()
+        focusBeforePaint = focused
         rootElement.paint(Point.Zero, this)
         val open = paintPopovers()
         // Before the inspector's overlay, which is not part of the UI.
@@ -1029,8 +1063,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         updatePopovers(open)
         updateHover()
-        val focusedId = focused
-        if (focusedId != null && hitboxes.indexOf(focusedId) < 0) setFocus(null, visible = false)
+        keepFocusOnWhatIsShown()
         dropUnusedStates()
         text.endFrame()
         val staleReadCheck = Kpui.staleReadCheck
@@ -1270,6 +1303,67 @@ class Window(private val host: WindowHost, private val root: View) {
         clips.removeAt(clips.lastIndex)
         currentClip = if (clips.isEmpty()) null else clips[clips.lastIndex]
     }
+
+    // How many turned layers are being painted in ([pushTurn]).
+    private var turnDepth = 0
+
+    /**
+     * Begins a layer of the given [opacity] that is drawn turned by [degrees], clockwise,
+     * around ([pivotX], [pivotY]), until [popTurn]. What is painted in it keeps the place its
+     * layout gives it, in the scene and for its hitboxes; the scene's layer turns what is
+     * drawn, and the hitboxes are told of the turn, so that a pointer finds them where they
+     * are drawn ([HitboxList.beginTurn]).
+     *
+     * The clip changes with it: inside, it is the upright box around what the clip outside
+     * leaves, turned back. It is not drawn with, the layer is drawn through the clips around
+     * it; it only decides what is left out as out of sight, and errs on the side of painting.
+     */
+    internal fun pushTurn(opacity: Float, pivotX: Float, pivotY: Float, degrees: Float) {
+        scene.pushLayer(opacity, 1f, pivotX, pivotY, degrees)
+        val radians = degrees * (PI / 180.0)
+        val cos = cos(radians).toFloat()
+        val sin = sin(radians).toFloat()
+        val outer = currentClip
+        hitboxes.beginTurn(pivotX, pivotY, cos, sin, outer)
+        // Turned back around the pivot: the same box as turned forth, mirrored, so its size.
+        val area = outer ?: bounds
+        val cx = area.x + area.width / 2f - pivotX
+        val cy = area.y + area.height / 2f - pivotY
+        val reachX = (area.width * abs(cos) + area.height * abs(sin)) / 2f
+        val reachY = (area.width * abs(sin) + area.height * abs(cos)) / 2f
+        val middleX = pivotX + cx * cos + cy * sin
+        val middleY = pivotY + cy * cos - cx * sin
+        val inner = Rect(middleX - reachX, middleY - reachY, 2f * reachX, 2f * reachY)
+        clips.add(inner)
+        currentClip = inner
+        turnDepth++
+        looseAround()
+    }
+
+    /** Ends the innermost [pushTurn]. */
+    internal fun popTurn() {
+        turnDepth--
+        clips.removeAt(clips.lastIndex)
+        currentClip = if (clips.isEmpty()) null else clips[clips.lastIndex]
+        hitboxes.endTurn()
+        scene.popLayer()
+    }
+
+    /**
+     * The views being painted have a turn in their pictures from here on. Such a picture is
+     * shown whole or painted anew, never put together around a view inside it that changed
+     * ([repaintAround]): where its hitboxes lie in a turn is kept for the whole of it only.
+     */
+    private fun looseAround() {
+        var view = currentView
+        while (view != null) {
+            view.pictureLoose = true
+            view = view.outer
+        }
+    }
+
+    /** Whether a turned layer is being painted in. */
+    internal val isTurned: Boolean get() = turnDepth > 0
 
     internal fun pushHitbox(id: ElementId, bounds: Rect, element: Div) {
         currentHitbox = hitboxes.add(id, element, bounds, currentClip, currentHitbox, clips.size)
@@ -1658,6 +1752,7 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.intStart = scene.intCount
         cache.objectStart = scene.objectCount
         cache.hitboxStart = hitboxes.size
+        cache.turnStart = hitboxes.turnCount
         cache.deferredStart = deferred.size
         cache.clipDepth = clips.size
         cache.painted = false
@@ -1691,7 +1786,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         if (hitboxes.size > cache.hitboxStart || cache.hitboxes != null) {
             val boxes = cache.hitboxes ?: HitboxList().also { cache.hitboxes = it }
-            boxes.assign(hitboxes, cache.hitboxStart, cache.clipDepth)
+            boxes.assign(hitboxes, cache.hitboxStart, cache.clipDepth, cache.turnStart)
         }
         cache.hitboxX = x
         cache.hitboxY = y
@@ -1856,6 +1951,7 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.intStart = scene.intCount
         cache.objectStart = scene.objectCount
         cache.hitboxStart = hitboxes.size
+        cache.turnStart = hitboxes.turnCount
         cache.deferredStart = deferred.size
         // What was left out of the picture stays left out; nothing moved.
         enterView(cache)
@@ -1976,6 +2072,9 @@ class Window(private val host: WindowHost, private val root: View) {
         if (boxesMoved && boxes != null && boxes.hasOwnClips) return false
         val popovers = cache.popovers
         if (boxesMoved && popovers != null && popovers.any { it.ownClip != null }) return false
+        // Where a popover hangs from something turned is worked out as it is painted.
+        if (turnDepth > 0 && !popovers.isNullOrEmpty()) return false
+        if (boxes != null && boxes.turnCount > 0) looseAround()
 
         // What lies outside the clip draws nothing, so it does not go into the scene at all.
         val visible = cache.drawsInto(clip ?: bounds, opsDx, opsDy)
@@ -2113,6 +2212,18 @@ class Window(private val host: WindowHost, private val root: View) {
     fun blur() = setFocus(null, visible = false)
 
     /**
+     * Whether the element with [id] in the frame painted last is the one [handle] was given to:
+     * focus can go to it, and it is not another element that came to the same place since.
+     */
+    internal fun tracksFocus(id: ElementId, handle: FocusHandle): Boolean = elementOf(id)?.focusHandle === handle
+
+    /** Whether focus is on [id] or on an element inside it. */
+    internal fun isFocusWithin(id: ElementId): Boolean {
+        val current = focused ?: return false
+        return isInside(current, id)
+    }
+
+    /**
      * Scrolls the focused element into view, or what it last asked to have in view (a text
      * input's caret), see [scrollIntoView]. The window does it itself when focus moves by Tab or
      * [focus], and when it gets smaller or [SystemAppearance.safeArea] grows, as when a soft
@@ -2121,6 +2232,28 @@ class Window(private val host: WindowHost, private val root: View) {
     fun revealFocused() {
         val id = focused ?: return
         scrollIntoView(id, focusRevealRect)
+    }
+
+    /**
+     * After a frame: focus cannot stay on an element that is gone. One that code holds by a
+     * [FocusHandle] may only have moved, to another id (another key, another parent): focus
+     * goes with the handle then, as in GPUI, where the handle is what has focus.
+     */
+    private fun keepFocusOnWhatIsShown() {
+        val id = focused
+        if (id == null) {
+            focusedHandle = null
+            return
+        }
+        val index = hitboxes.indexOf(id)
+        if (index >= 0) {
+            focusedHandle = hitboxes.elements[index]?.focusHandle
+            return
+        }
+        val handle = focusedHandle
+        val moved = handle?.shownId(this)
+        if (moved != null) setFocus(moved, visible = focusVisible) else setFocus(null, visible = false)
+        focusedHandle = if (moved != null) handle else null
     }
 
     private fun setFocus(id: ElementId?, visible: Boolean) {
@@ -2138,12 +2271,15 @@ class Window(private val host: WindowHost, private val root: View) {
         focusVisible = visible
         val previous = focused
         focused = id
+        // Losing focus claims nothing: a handle that waits for its element still gets it.
+        if (id != null) focusClaims++
         focusRevealRect = null
         // Focus styles and carets are part of what the views of both elements painted.
         previous?.let { invalidate(it) }
         id?.let { invalidate(it) }
         previous?.let { elementOf(it) }?.focusHandler?.invoke(false)
         val target = id?.let { elementOf(it) }
+        focusedHandle = target?.focusHandle
         target?.focusHandler?.invoke(true)
         host.setTextInputActive(target?.textInputHandler != null)
         requestFrame()
@@ -2214,6 +2350,12 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Called by a [Popover] while it is painted: it goes into the overlay pass of this frame. */
     internal fun deferPopover(popover: Popover, anchor: Rect) {
+        if (turnDepth > 0) {
+            // A popover is painted after the tree, upright: it hangs from the upright box
+            // around its turned anchor. The clip around the turns is in that box already.
+            deferred.add(DeferredPopover(popover, hitboxes.toWindow(hitboxes.openTurn, anchor), currentHitbox, null))
+            return
+        }
         deferred.add(DeferredPopover(popover, anchor, currentHitbox, currentClip))
     }
 
@@ -2643,6 +2785,13 @@ class Window(private val host: WindowHost, private val root: View) {
                 new.restoreFocus = new.anchorId?.takeIf { elementOf(it)?.focusable == true }
                 continue
             }
+            val current = focused
+            if (old == null && current != null && isInside(current, new.id)) {
+                // An element in it took focus while it was painted, by [Div.autoFocus] or a
+                // [FocusHandle]: it keeps it, and focus returns to where it was before the frame.
+                new.restoreFocus = focusBeforePaint
+                continue
+            }
             new.restoreFocus = focused
             // An element in it that asks for focus ([Div.autoFocus]), as a select's menu has
             // the chosen option, before the first one that takes it.
@@ -2762,6 +2911,7 @@ class Window(private val host: WindowHost, private val root: View) {
             listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
             return
         }
+        var live: ArrayList<Int>? = null
         val changed = ArrayList<Int>()
         var structure = before.roots != tree.roots || before.nodes.size != tree.nodes.size
         for (node in tree.nodes) {
@@ -2774,7 +2924,16 @@ class Window(private val host: WindowHost, private val root: View) {
             if (old.parent != node.parent || old.childIds != node.childIds) structure = true
             if (!old.sameContentAs(node) || old.bounds != node.bounds || old.visibleBounds != node.visibleBounds) changed.add(node.id)
         }
-        if (changed.isNotEmpty() || structure) listener(SemanticsUpdate(changed, structure))
+        // A live region speaks when its text as a whole changed, which can be a text deep inside
+        // it, or when it appeared with something to say.
+        for (node in tree.nodes) {
+            if (node.liveRegion == null) continue
+            val said = tree.spokenText(node.id)
+            val earlier = if (before.node(node.id) == null) "" else before.spokenText(node.id)
+            if (said.isNotEmpty() && said != earlier) (live ?: ArrayList<Int>().also { live = it }).add(node.id)
+        }
+        val speaks = live ?: emptyList()
+        if (changed.isNotEmpty() || structure || speaks.isNotEmpty()) listener(SemanticsUpdate(changed, structure, speaks))
     }
 
     /** The id of [id] in the tree being built: the one it had, or a new one. */
@@ -2796,6 +2955,25 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun visibleHitboxBounds(id: ElementId): Rect? {
         val index = hitboxes.indexOf(id)
         return if (index < 0) null else hitboxes.visibleBounds(index)
+    }
+
+    /**
+     * [rect], given as the element [id] has its box, where it is in the window: itself, or the
+     * upright box around it once the turns the element was painted in ([pushTurn]) are applied.
+     */
+    internal fun inWindow(id: ElementId, rect: Rect): Rect {
+        if (hitboxes.turnCount == 0) return rect
+        val index = hitboxes.indexOf(id)
+        return if (index < 0) rect else hitboxes.toWindow(hitboxes.turnOf(index), rect)
+    }
+
+    /** [point] as it is for the hitbox at [index]: itself, or brought back through the turns that hitbox was painted in. */
+    private fun pointFor(index: Int, point: Point): Point {
+        if (hitboxes.turnCount == 0) return point
+        val turn = hitboxes.turnOf(index)
+        if (turn < 0) return point
+        hitboxes.toLocal(turn, point.x, point.y, clipped = false)
+        return Point(hitboxes.mappedX, hitboxes.mappedY)
     }
 
     internal fun scrollStateOf(id: ElementId): ElementState? = states[id]
@@ -2834,7 +3012,8 @@ class Window(private val host: WindowHost, private val root: View) {
             AccessibilityAction.ScrollForward, AccessibilityAction.ScrollBackward -> {
                 val visible = hitboxes.visibleBounds(index)
                 val sign = if (action == AccessibilityAction.ScrollForward) 1f else -1f
-                val center = visible.center
+                // The pointer is looked up where the element is drawn.
+                val center = hitboxes.windowVisibleBounds(index).center
                 if (element.scrollsY) {
                     scroll(center.x, center.y, 0f, sign * visible.height * PAGE_FRACTION)
                 } else {
@@ -2946,6 +3125,12 @@ class Window(private val host: WindowHost, private val root: View) {
      * that back closes, so that [back] goes somewhere.
      */
     val handlesBack: Boolean get() = hitboxes.backHandlers > 0 || openPopovers.any { it.popover.dismissible }
+
+    /**
+     * Whether the last frame painted an element with [Div.keepScreenOn], which the host was
+     * told of ([WindowHost.setKeepScreenOn]).
+     */
+    val keepsScreenOn: Boolean get() = reportedScreenOn
 
     // The element that follows the back gesture in progress (Div.onBackProgress), by id: the
     // gesture usually renders its view again, which makes a new element under the same id.
@@ -3109,7 +3294,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val containerId = hitboxes.ids[current]!!
             val state = if (scrollsX || scrollsY) states[containerId] else null
             if (state != null) {
-                val viewport = hitboxes.bounds(current).inset(style.borderWidths)
+                val viewport = hitboxes.bounds(current).inset(style.borderWidths).inset(style.scrollPadding)
                 val byY = if (scrollsY) scrollBy(state, vertical = true, revealDelta(top, bottom, viewport.top, viewport.bottom)) else 0f
                 val byX = if (scrollsX) scrollBy(state, vertical = false, revealDelta(left, right, viewport.left, viewport.right)) else 0f
                 // The target moves with the content, and the next container out reveals it there.
@@ -3158,12 +3343,13 @@ class Window(private val host: WindowHost, private val root: View) {
      * A press on a scrollbar that is shown: on the thumb it starts a drag, on the track it scrolls
      * a page towards the press. Returns `false` if [point] is on no scrollbar.
      */
-    private fun pressScrollbar(point: Point): Boolean {
-        var index = hitboxes.indexAt(point.x, point.y)
+    private fun pressScrollbar(at: Point): Boolean {
+        var index = hitboxes.indexAt(at.x, at.y)
         while (index >= 0) {
             val id = hitboxes.ids[index]!!
             val state = states[id]
             if (state != null && state.scrollbarsShown) {
+                val point = pointFor(index, at)
                 val style = hitboxes.elements[index]!!.node.style
                 val inner = hitboxes.bounds(index).inset(style.borderWidths)
                 val onVertical = state.maxScrollY > 0f && style.overflowY == Overflow.Scroll &&
@@ -3198,7 +3384,7 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /** Moves the dragged thumb so that the point where it was grabbed is at [point]. */
-    private fun dragScrollbar(id: ElementId, point: Point) {
+    private fun dragScrollbar(id: ElementId, at: Point) {
         if (!draggingThumb) return
         val index = hitboxes.indexOf(id)
         val state = states[id]
@@ -3206,6 +3392,7 @@ class Window(private val host: WindowHost, private val root: View) {
             endScrollbarDrag()
             return
         }
+        val point = pointFor(index, at)
         val inner = hitboxes.bounds(index).inset(hitboxes.elements[index]!!.node.style.borderWidths)
         val vertical = dragVertical
         val start = if (vertical) inner.top else inner.left
@@ -3249,12 +3436,45 @@ class Window(private val host: WindowHost, private val root: View) {
     private fun chainOf(id: ElementId?): List<Hitbox> =
         if (id == null) emptyList() else chainFrom(hitboxes.indexOf(id))
 
+    /**
+     * Says where [event] is handled next: in the box of [hitbox]. An element painted turned
+     * ([rotate]) gets the pointer, and a wheel's, a pinch's or a fling's distance, as they are
+     * for it, before the turn, so that they go with its box; the elements around it get them
+     * as the host gave them.
+     */
+    private fun place(event: InputEvent, hitbox: Hitbox) {
+        event.bounds = hitbox.bounds
+        val turn = hitbox.turn
+        var given = event.windowPoint
+        if (turn < 0 && given == null) return
+        if (given == null) {
+            given = event.point ?: return
+            event.windowPoint = given
+            when (event) {
+                is ScrollEvent -> { event.windowDistanceX = event.deltaX; event.windowDistanceY = event.deltaY }
+                is PinchEvent -> { event.windowDistanceX = event.panX; event.windowDistanceY = event.panY }
+                is MouseEvent -> { event.windowDistanceX = event.velocityX; event.windowDistanceY = event.velocityY }
+                else -> {}
+            }
+        }
+        hitboxes.toLocal(turn, given.x, given.y, clipped = false)
+        event.point = if (turn < 0) given else Point(hitboxes.mappedX, hitboxes.mappedY)
+        if (event.windowDistanceX.isNaN()) return
+        hitboxes.toLocalDistance(turn, event.windowDistanceX, event.windowDistanceY)
+        when (event) {
+            is ScrollEvent -> { event.deltaX = hitboxes.mappedX; event.deltaY = hitboxes.mappedY }
+            is PinchEvent -> { event.panX = hitboxes.mappedX; event.panY = hitboxes.mappedY }
+            is MouseEvent -> { event.velocityX = hitboxes.mappedX; event.velocityY = hitboxes.mappedY }
+            else -> {}
+        }
+    }
+
     private inline fun <E : InputEvent> bubble(chain: List<Hitbox>, event: E, handler: (Div) -> ((E) -> Unit)?): Boolean {
         for (hitbox in chain) {
             val element = hitbox.element
             if (!element.enabled) return true
             val callback = handler(element) ?: continue
-            event.bounds = hitbox.bounds
+            place(event, hitbox)
             event.window = this
             event.propagating = false
             callback(event)
@@ -3572,7 +3792,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val handler = element.touchHandler ?: continue
             if (!element.enabled) return false
             val event = TouchEvent(pointerId, point, TouchPhase.Down, time)
-            event.bounds = hitbox.bounds
+            place(event, hitbox)
             event.window = this
             handler(event)
             if (!event.propagating) {
@@ -3594,7 +3814,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val element = current?.element ?: finger.element
         val handler = element.touchHandler ?: finger.element.touchHandler ?: return true
         val event = TouchEvent(pointerId, Point(x, y), phase, time)
-        event.bounds = current?.bounds ?: Rect.Zero
+        if (current != null) place(event, current)
         event.window = this
         handler(event)
         return true
@@ -3678,7 +3898,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val element = hitbox.element
             if (!element.enabled) return false
             val handler = element.longPressHandler ?: continue
-            event.bounds = hitbox.bounds
+            place(event, hitbox)
             event.window = this
             event.propagating = false
             handler(event)
@@ -3728,12 +3948,12 @@ class Window(private val host: WindowHost, private val root: View) {
         } ?: -1
         scrollLatchNanos = now
         if (latched >= 0) {
-            for (hitbox in pointerChain(chainFrom(latched))) if (scrollOne(hitbox, event)) return true
+            for (hitbox in pointerChain(chainFrom(latched))) if (scrollOne(hitbox, event, touch)) return true
             return false
         }
         scrollLatch = null
         for (hitbox in chainAt(point)) {
-            if (scrollOne(hitbox, event)) {
+            if (scrollOne(hitbox, event, touch)) {
                 scrollLatch = hitbox.id
                 scrollLatchTouch = touch
                 scrollLatchX = x
@@ -3745,11 +3965,13 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /** Gives [event] to [hitbox]'s wheel handler or scrolls it; `true` if that took the event. */
-    private fun scrollOne(hitbox: Hitbox, event: ScrollEvent): Boolean {
+    private fun scrollOne(hitbox: Hitbox, event: ScrollEvent, touch: Boolean): Boolean {
         val element = hitbox.element
-        val handler = element.scrollHandler
+        // A handler that takes only wheels lets a finger's scroll pass on to the containers around.
+        val handler = element.scrollHandler?.takeIf { !touch || element.scrollFingers }
+        // Also for the container's own scrolling below: a turned one scrolls along its own axes.
+        place(event, hitbox)
         if (handler != null) {
-            event.bounds = hitbox.bounds
             event.window = this
             event.propagating = false
             handler(event)
@@ -3782,7 +4004,7 @@ class Window(private val host: WindowHost, private val root: View) {
         if (pressHeld) return false
         for (hitbox in chainAt(Point(x, y))) {
             val element = hitbox.element
-            if (element.scrollHandler != null) return true
+            if (element.scrollHandler != null && element.scrollFingers) return true
             val state = states[hitbox.id] ?: continue
             if (element.style.overflowX == Overflow.Scroll && deltaX != 0f &&
                 (state.scrollX + deltaX).coerceIn(0f, state.maxScrollX) != state.scrollX
@@ -3932,7 +4154,8 @@ class Window(private val host: WindowHost, private val root: View) {
         if (key == Keys.Escape && plain && back()) return true
         if (key == "f10" && modifiers.shift && !modifiers.primary && !modifiers.alt) {
             val chain = chainOf(focused)
-            val center = chain.firstOrNull()?.bounds?.center
+            // In the window, where the element is drawn; a turned element gets it back as its own.
+            val center = chain.firstOrNull()?.let { hitboxes.toWindow(it.turn, it.bounds).center }
             if (center != null && bubble(chain, MouseEvent(center, MouseButton.Right, modifiers)) { it.contextMenuHandler }) return true
         }
         val target = chainOf(focused).firstOrNull()
