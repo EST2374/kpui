@@ -430,7 +430,7 @@ class MapsJourneyTest {
         val journey = model.journey
         assertTrue(journey.active, "the journey is on again")
         assertEquals(1, journey.leg)
-        assertTrue(phone.screenOn, "and the screen stays on again")
+        assertTrue(window.screenKeptOn, "and the screen stays on again")
         assertTrue(window.shows("towards Lighthouse"), window.text())
         assertTrue(window.shows("Get off at Town Hall"), window.text())
         assertTrue(window.shows("step 2 of 5"), window.text())
@@ -459,7 +459,7 @@ class MapsJourneyTest {
         window.click("journey-end")
         window.settle()
         assertFalse(journey.active)
-        assertFalse(phone.screenOn)
+        assertFalse(window.screenKeptOn)
         assertTrue(model.directions.open)
         assertEquals(0, model.directions.chosen)
         assertEquals("Central Station", model.directions.fromText)
