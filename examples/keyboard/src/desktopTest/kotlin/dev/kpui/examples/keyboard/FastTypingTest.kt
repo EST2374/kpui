@@ -160,4 +160,44 @@ class FastTypingTest {
         tap("key-shift", 1000); tap("key-shift", 1100)
         assertEquals(ShiftState.Locked, model.shift, "two taps with nothing between still lock")
     }
+
+    /** A field that counts how often it is asked for its text: each time waits for the app. */
+    private class Counting(private val field: FakeField) : TextTarget by field {
+        var asked = 0
+
+        override fun textBefore(length: Int): String {
+            asked++
+            return field.textBefore(length)
+        }
+    }
+
+    @Test
+    fun aKeyAsksTheFieldForItsTextAtMostOnce() {
+        val field = FakeField()
+        val counting = Counting(field)
+        val keyboard = KeyboardModel()
+        keyboard.wordLists = mapOf(KeyboardLanguage.German to WordList.parse("das\t190\nist\t197\ntag\t134\nund\t213"))
+        keyboard.start(KeyboardField(capitals = Capitals.None), counting)
+        fun tap(id: String): Int {
+            val before = counting.asked
+            val key = keyboard.rows.flatten().first { it.id == id }
+            keyboard.down(0, key, 0f, 0); keyboard.up(0)
+            return counting.asked - before
+        }
+        assertEquals(0, tap("key-d") + tap("key-a") + tap("key-s"), "letters ask nothing")
+        assertEquals(1, tap("key-space"), "a space once (it was three times): the word before, and what to offer after it")
+        for (c in "ist") tap("key-$c")
+        assertEquals(1, tap("key-space"))
+        for (c in "tag") tap("key-$c")
+        assertEquals(1, tap("key-."), "a sign that ends the word")
+        // What was kept is carried through the keyboard's own edits, and is right after them.
+        assertEquals("das ist tag.", field.value)
+        assertEquals(2, keyboard.learnedPairs, "the pairs of words are learned from what was kept: das ist, ist tag")
+        // Before the next key it is forgotten: the field may have changed by itself.
+        field.text.setLength(0); field.text.append("und "); field.caret = 4
+        keyboard.selectionMoved()
+        for (c in "das") tap("key-$c")
+        tap("key-space")
+        assertEquals(3, keyboard.learnedPairs, "und das, from the field as it is now")
+    }
 }

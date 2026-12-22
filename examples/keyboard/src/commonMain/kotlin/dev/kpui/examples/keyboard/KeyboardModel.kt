@@ -225,7 +225,8 @@ class KeyboardModel(
 
     /** The keyboard comes up for [field], writing to [target]. */
     fun start(field: KeyboardField, target: TextTarget) {
-        this.target = target
+        // Asked for its text once per key, see KeptText.
+        this.target = KeptText(target)
         this.field = field
         cancelAll()
         composing = ""
@@ -256,6 +257,7 @@ class KeyboardModel(
      * being typed is kept where it is, and the shift follows the new place.
      */
     fun selectionMoved() {
+        newKey()
         // The caret the correction's own space moved keeps it; a caret moved elsewhere does not.
         val corrected = lastCorrection
         if (corrected != null && target?.textBefore(corrected.second.length + 1) != corrected.second + " ") lastCorrection = null
@@ -272,6 +274,7 @@ class KeyboardModel(
     fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f) {
         val target = target ?: return
         downs++
+        newKey()
         presses.remove(pointer)?.job?.cancel()
         // Two thumbs overlap when typing fast: the space bar's is often still down as the next
         // letter's lands. What a held key does as it lifts is done now, so that the text keeps
@@ -407,6 +410,7 @@ class KeyboardModel(
         press.job?.cancel()
         held = held - pointer
         if (target == null) return
+        newKey()
         val shown = alternates
         if (shown != null && shown.pointer == pointer) {
             alternates = null
@@ -516,6 +520,11 @@ class KeyboardModel(
             }
             else -> Unit
         }
+    }
+
+    /** A key begins, or the field moved its caret: the field's text is asked for anew. */
+    private fun newKey() {
+        (target as? KeptText)?.forget()
     }
 
     /** A key pressed whole, as a screen reader clicks it. */
@@ -629,6 +638,7 @@ class KeyboardModel(
     /** Puts [suggestion] in place of the word being typed, with a space after it. */
     fun pick(suggestion: Suggestion) {
         val target = target ?: return
+        newKey()
         if (suggestion.typed) learn(suggestion.word, 2)
         composing = suggestion.word
         target.compose(suggestion.word)
