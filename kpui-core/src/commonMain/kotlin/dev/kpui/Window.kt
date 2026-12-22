@@ -55,6 +55,13 @@ interface WindowHost {
     fun setSystemGestureExclusion(areas: List<Rect>) {}
 
     /**
+     * The window started or stopped showing an element with [Div.keepScreenOn]
+     * ([Window.keepsScreenOn]). Android sets `View.keepScreenOn` on its view, the browser holds
+     * a screen wake lock meanwhile; the JVM desktop, the native desktop and the tests ignore it.
+     */
+    fun setKeepScreenOn(on: Boolean) {}
+
+    /**
      * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
      * to `View.performHapticFeedback`; the desktop and the tests have none and ignore it.
      */
@@ -417,6 +424,7 @@ class Window(private val host: WindowHost, private val root: View) {
     // What the host was last told by setHandlesBack and setSystemGestureExclusion.
     private var reportedBack = false
     private var reportedExclusions: List<Rect> = emptyList()
+    private var reportedScreenOn = false
 
     // The platform views of the frame painted last, and what the host was last told of them.
     private var placedViews: List<PlatformViewBox> = emptyList()
@@ -940,6 +948,11 @@ class Window(private val host: WindowHost, private val root: View) {
                     reportedExclusions = areas
                     host.setSystemGestureExclusion(areas)
                 }
+            }
+            val screenOn = hitboxes.screenOnHolders > 0
+            if (screenOn != reportedScreenOn) {
+                reportedScreenOn = screenOn
+                host.setKeepScreenOn(screenOn)
             }
             if (placedViews != reportedViews) {
                 reportedViews = placedViews
@@ -3026,6 +3039,12 @@ class Window(private val host: WindowHost, private val root: View) {
      * that back closes, so that [back] goes somewhere.
      */
     val handlesBack: Boolean get() = hitboxes.backHandlers > 0 || openPopovers.any { it.popover.dismissible }
+
+    /**
+     * Whether the last frame painted an element with [Div.keepScreenOn], which the host was
+     * told of ([WindowHost.setKeepScreenOn]).
+     */
+    val keepsScreenOn: Boolean get() = reportedScreenOn
 
     // The element that follows the back gesture in progress (Div.onBackProgress), by id: the
     // gesture usually renders its view again, which makes a new element under the same id.

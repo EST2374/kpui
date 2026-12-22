@@ -19,7 +19,7 @@ import kotlin.math.sqrt
  * towards its end and get off at a stop, how many stops are left, when the next line leaves
  * and how late it is. The journey moves on to the next leg by itself once the phone is at the
  * end of the one it is on ([moved]), or with [next] by hand; [end] leaves it. The screen
- * stays on meanwhile ([MapsPlatform.keepScreenOn]).
+ * stays on while its panels show ([keepScreenOn]).
  *
  * While a line ahead has live data, the route is asked for again once a minute
  * ([REFRESH_MILLIS]) with the question it came from, so that its delays stay current. That is
