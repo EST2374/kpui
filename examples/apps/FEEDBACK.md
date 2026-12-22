@@ -1722,3 +1722,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     padding off `event.bounds` again. *Would help:* a touch area larger than the box
     (`touchOutset(3.px)`, as React Native's `hitSlop`), or `onTouch` on the row with the nearest
     child handed in.
+227. **`themed` changes the theme but not the colour of the type (W5).** The weather's page puts
+    itself in a dark theme over the sky; every text that names no colour kept the window's,
+    since a text inherits its colour from the box around it and not from the theme. In light
+    mode the days and the values were near black on dark blue, on the phone too, and the
+    screenshots only showed the top of the page. The KDoc's sample sets `textColor` beside
+    `bg`, which is easy to read past. *Would help:* `themed` setting the text colour of its box
+    when the theme differs, as `surface` does.
