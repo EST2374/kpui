@@ -158,6 +158,16 @@ class StatusBarTest {
     }
 
     @Test
+    fun theCardIsReadableInTheLightDesignToo() {
+        val (model, window) = open(ThemeMode.Light)
+        model.media = song
+        model.toggleMedia()
+        window.settle()
+        window.screenshot(File("build/statusbar/media-card-light.png"))
+        assertTrue(window.shows("MIRROR") && window.shows("Ado"))
+    }
+
+    @Test
     fun theSongMovesOnWhileItsCardShowsAndAFingerTakesItElsewhere() {
         val (model, window) = open()
         model.media = song
