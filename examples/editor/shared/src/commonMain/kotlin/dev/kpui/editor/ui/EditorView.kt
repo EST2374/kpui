@@ -1,6 +1,7 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
@@ -237,6 +238,23 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 loading = false
             }
         }
+    }
+
+    /**
+     * Follows the file to its new path [to] after it was renamed: the text with its unsaved
+     * changes, the caret and the undo history stay, and the name decides anew how it is
+     * coloured and which language server it goes to.
+     */
+    fun moved(to: String) {
+        val name = PathText.name(to)
+        fileName = name
+        if (filePath == null) return
+        filePath = to
+        code.filePath = to
+        code.accessibilityName = name
+        code.tokenizer = Tokenizer.forFile(name)
+        connect(to)
+        code.refresh()
     }
 
     /**

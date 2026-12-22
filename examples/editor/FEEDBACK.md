@@ -427,3 +427,11 @@ and what would have helped. When a framework change resolves a point, mark it *D
     only. *Would help:* a `ModifiersChangedEvent` as GPUI has (`onModifiersChanged { }` on
     elements, sent by every host), and with it a keymap syntax for a double tap
     (`bind("shift shift", SearchEverywhere)`).
+
+## After E5 (files in the project's tree)
+
+70. **A text field cannot start with a part of its text selected.** A rename prompt selects
+    the name without its extension, so that typing keeps `.kt`; file managers and IntelliJ do
+    it the same way. `selectAllOnFocus()` is all or nothing, and the field's selection is not
+    its caller's to set. Workaround: none, the prompt selects the whole name. *Would help:*
+    `selectOnFocus(range)`, or a selection next to `value` as Compose's `TextFieldValue` has.
