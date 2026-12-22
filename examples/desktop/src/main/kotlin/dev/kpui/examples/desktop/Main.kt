@@ -141,11 +141,15 @@ fun main(args: Array<String>) {
                     dev.kpui.examples.apps.files.SampleFiles.create(it, System.currentTimeMillis())
                 }
             val platform = object : dev.kpui.examples.apps.files.FilesPlatform {
-                override fun open(item: dev.kpui.examples.apps.files.FileItem): Boolean =
-                    runCatching { java.awt.Desktop.getDesktop().open(File(folder, item.path)) }.isSuccess
+                // The system shows a file in its program; what it would start instead stays shut.
+                override fun open(item: dev.kpui.examples.apps.files.FileItem): Boolean {
+                    val file = File(folder, item.path)
+                    if (dev.kpui.examples.apps.files.startsWhenOpened(file)) return false
+                    return runCatching { java.awt.Desktop.getDesktop().open(file) }.isSuccess
+                }
             }
             val model = dev.kpui.examples.apps.files.FilesModel(
-                dev.kpui.examples.apps.files.DiskFiles(folder, folder.name, pictures = { file, kind ->
+                dev.kpui.examples.apps.files.DiskFiles(folder, folder.name, madeUp = args.none { it.startsWith("--folder=") }, pictures = { file, kind ->
                     if (kind == dev.kpui.examples.apps.files.FileKind.Image) dev.kpui.desktop.FileImage(file) else null
                 }), Kpui.settings("files"), SystemDates, platform,
             )
