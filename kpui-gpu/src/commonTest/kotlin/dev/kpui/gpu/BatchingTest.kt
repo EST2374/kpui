@@ -224,6 +224,54 @@ class BatchingTest {
     }
 
     @Test
+    fun aTurnedLayerIsKeptAndTakesTheClipAroundItWhileWhatIsInsideStartsWithoutOne() {
+        batch(scale = 2f) {
+            pushClip(Rect(10f, 10f, 100f, 60f), Corners.all(4f))
+            // Nothing inside overlaps, which would leave a plain layer out: a turned one stays.
+            pushLayer(1f, 1f, 30f, 24f, 90f)
+            quad(Rect(0f, 0f, 50f, 50f), Corners.Zero, rgb(0xFF0000))
+            pushClip(Rect(70f, 20f, 10f, 10f))
+            quad(Rect(60f, 0f, 50f, 50f), Corners.Zero, rgb(0x00FF00))
+            popClip()
+            popLayer()
+            quad(Rect(0f, 0f, 200f, 200f), Corners.Zero, rgb(0x0000FF))
+        }
+        assertEquals("[ Q2 ] Q1", commands())
+        assertEquals(90f, frame.layerRotation(0))
+        val layer = FloatArray(GpuFrame.LAYER_FLOATS)
+        frame.layerInstance(0, layer, 0)
+        // Opacity, scale and the point it turns around; a quarter turn is exactly (0, 1).
+        assertEquals(listOf(1f, 1f, 60f, 48f, 0f, 1f), layer.take(6))
+        // The clip that was around the layer cuts its picture, upright, with its corners.
+        assertEquals(listOf(20f, 20f, 220f, 140f), layer.slice(8 until 12))
+        assertEquals(listOf(8f, 8f, 8f, 8f), layer.slice(12 until 16))
+        fun clip(i: Int) = (0 until 4).map { frame.quads.data[i * QuadInstance.SIZE + QuadInstance.CLIP_RECT + it] }
+        // Inside, the clip around does not cut: it would do so before the turn.
+        assertTrue(clip(0)[0] < -1e8f && clip(0)[2] > 1e8f)
+        // A clip of the layer's own is as it was written, and turns with the picture.
+        assertEquals(listOf(140f, 40f, 160f, 60f), clip(1))
+        // After the layer, the clip around it is back.
+        assertEquals(listOf(20f, 20f, 220f, 140f), clip(2))
+    }
+
+    @Test
+    fun aLayerThatIsNotTurnedHasNoClipOfItsOwn() {
+        batch {
+            pushClip(Rect(10f, 10f, 100f, 60f))
+            pushLayer(0.5f, 0.9f, 30f, 24f)
+            quad(Rect(0f, 0f, 50f, 50f), Corners.Zero, rgb(0xFF0000))
+            popLayer()
+            popClip()
+        }
+        val layer = FloatArray(GpuFrame.LAYER_FLOATS)
+        frame.layerInstance(0, layer, 0)
+        assertEquals(listOf(0.5f, 0.9f, 30f, 24f, 1f, 0f), layer.take(6))
+        assertTrue(layer[8] < -1e8f && layer[10] > 1e8f)
+        // The quad inside is cut itself, as before.
+        assertEquals(10f, frame.quads.data[QuadInstance.CLIP_RECT])
+    }
+
+    @Test
     fun coordinatesAreInDevicePixels() {
         batch(scale = 2f) {
             quad(Rect(10f, 20f, 30f, 40f), Corners.all(5f), rgb(0xFF0000))
