@@ -26,6 +26,7 @@ new contributors.
 | `kpui-web`'s tests, or its bench, in Firefox (Nightly has WebGPU on Linux) | `FIREFOX_BIN=... ./gradlew :kpui-web:wasmJsBrowserTest -Pkpui.webBrowser=firefox` |
 | The common tests as Windows programs under Wine (Windows and macOS: `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :kpui-core:linkDebugTestMingwX64`, then `wine kpui-core/build/bin/mingwX64/debugTest/test.exe` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
+| The same on Windows, as a zip with its DLLs (needs MSYS2, `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :examples:native:windowsZip` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |

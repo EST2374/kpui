@@ -1099,8 +1099,11 @@ host.
   frame comes after about 1.3 s and a 166 MB working set, against 198 ms on Linux: fontconfig
   reads the whole of `C:\Windows\Fonts` (the very first start builds its cache, 53 s), which
   DirectWrite would not. Open on Windows: DirectWrite font discovery, IME with a real input
-  method (M7), AccessKit's Windows adapter (M8), the zip with its DLLs and fontconfig's
-  configuration, and the CI job.
+  method (M7) and AccessKit's Windows adapter (M8). The zip with its DLLs and fontconfig's
+  configuration (`:examples:native:windowsZip`) and the CI job (`native-windows` in
+  `windows-macos.yml`, which also runs the unpacked zip with only Windows' directories on
+  `PATH`) were written on 2026-12-22 without a Windows build at hand; that job's first run
+  checks both.
 
 ### M7 · IME
 

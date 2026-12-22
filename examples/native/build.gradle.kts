@@ -135,3 +135,114 @@ tasks.register<Tar>("linuxTarball") {
     archiveFileName.set("kpui-gallery-linux-x86_64.tar.gz")
     destinationDirectory.set(layout.buildDirectory.dir("dist"))
 }
+
+/**
+ * Copies the DLLs a Windows program needs from MSYS2's `bin` next to it: those it imports, and
+ * theirs, as far as they are found there. What is not there is the system's (`KERNEL32.dll`,
+ * `msvcrt.dll`, ...) or wgpu-native's, which the zip takes from where the build fetched it.
+ * The imports are read from the programs' PE headers rather than with `ntldd` or `objdump`,
+ * which MSYS2's packages that kpui-native needs do not bring.
+ */
+abstract class CollectWindowsDlls : DefaultTask() {
+    @get:InputFile abstract val program: RegularFileProperty
+    @get:Internal abstract val searchDirectory: DirectoryProperty
+    @get:OutputDirectory abstract val destination: DirectoryProperty
+
+    @TaskAction
+    fun collect() {
+        val available = searchDirectory.get().asFile.listFiles().orEmpty()
+            .filter { it.name.endsWith(".dll", ignoreCase = true) }
+            .associateBy { it.name.lowercase() }
+        val out = destination.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        val seen = HashSet<String>()
+        val pending = kotlin.collections.ArrayDeque(peImports(program.get().asFile))
+        while (pending.isNotEmpty()) {
+            val name = pending.removeFirst().lowercase()
+            if (!seen.add(name)) continue
+            val dll = available[name] ?: continue
+            dll.copyTo(out.resolve(dll.name), overwrite = true)
+            pending.addAll(peImports(dll))
+        }
+        check(out.list().orEmpty().any { it.startsWith("SDL3", ignoreCase = true) }) {
+            "No SDL3 DLL found in ${searchDirectory.get().asFile} for ${program.get().asFile.name}"
+        }
+    }
+
+    /** The names of the DLLs a PE file (a program or a DLL) imports, delay-loaded ones too. */
+    private fun peImports(file: File): List<String> {
+        val buffer = java.nio.ByteBuffer.wrap(file.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val pe = buffer.getInt(0x3C)
+        check(buffer.getInt(pe) == 0x00004550) { "$file is no PE file" }
+        val sections = buffer.getShort(pe + 6).toInt() and 0xFFFF
+        val optional = pe + 24
+        val optionalSize = buffer.getShort(pe + 20).toInt() and 0xFFFF
+        // PE32+ (0x20B) has its data directories 16 bytes further on than PE32 (0x10B).
+        val directories = optional + if (buffer.getShort(optional).toInt() == 0x20B) 112 else 96
+        val sectionTable = optional + optionalSize
+        fun offset(rva: Int): Int {
+            for (i in 0 until sections) {
+                val s = sectionTable + i * 40
+                val address = buffer.getInt(s + 12)
+                val size = maxOf(buffer.getInt(s + 8), buffer.getInt(s + 16))
+                if (rva >= address && rva < address + size) return rva - address + buffer.getInt(s + 20)
+            }
+            error("$file: address $rva is in no section")
+        }
+        fun string(rva: Int): String {
+            var at = offset(rva)
+            val text = StringBuilder()
+            while (true) {
+                val b = buffer.get(at++).toInt()
+                if (b == 0) return text.toString()
+                text.append(b.toChar())
+            }
+        }
+        val names = ArrayList<String>()
+        // Directory 1: the import table, 20 bytes per DLL, its name's address at 12, ended by zeros.
+        val imports = buffer.getInt(directories + 8)
+        if (imports != 0) {
+            var d = offset(imports)
+            while (buffer.getInt(d + 12) != 0) { names += string(buffer.getInt(d + 12)); d += 20 }
+        }
+        // Directory 13: delay-loaded imports, 32 bytes per DLL, its name's address at 4.
+        val delayed = buffer.getInt(directories + 13 * 8)
+        if (delayed != 0) {
+            var d = offset(delayed)
+            while (buffer.getInt(d + 4) != 0) { names += string(buffer.getInt(d + 4)); d += 32 }
+        }
+        return names
+    }
+}
+
+// The gallery to run on another Windows machine, without MSYS2 (roadmap M6 part 6): the program,
+// wgpu-native's DLL, MSYS2's DLLs it needs, and fontconfig's configuration. fontconfig, built as
+// a DLL, looks for it in etc\fonts beside the directory its DLL is in (that directory itself when
+// it is not called bin), so it goes there. Its cache is built on the first start, in the user's
+// local application data, as when run from the build.
+if (windowsTarget) {
+    val collectWindowsDlls = tasks.register<CollectWindowsDlls>("collectWindowsDlls") {
+        description = "Copies the MSYS2 DLLs the Windows native gallery needs into build/dist/dlls."
+        dependsOn("linkReleaseExecutableMingwX64")
+        program.set(layout.buildDirectory.file("bin/mingwX64/releaseExecutable/kpui-gallery.exe"))
+        searchDirectory.set(mingwPrefix.resolve("bin"))
+        destination.set(layout.buildDirectory.dir("dist/dlls"))
+        // MSYS2's bin is too large to hash as an input, and pacman can change it under the build:
+        // copying a few DLLs again is cheaper than packing stale ones.
+        outputs.upToDateWhen { false }
+    }
+
+    tasks.register<Zip>("windowsZip") {
+        group = "distribution"
+        description = "Packs the Windows native gallery with its DLLs into build/dist/kpui-gallery-windows-x86_64.zip."
+        dependsOn(":fetchWgpuNative", "linkReleaseExecutableMingwX64")
+        from(layout.buildDirectory.file("bin/mingwX64/releaseExecutable/kpui-gallery.exe"))
+        from(collectWindowsDlls)
+        from(wgpuNativeDirectory.resolve("lib")) { include("wgpu_native.dll") }
+        from(mingwPrefix.resolve("etc/fonts")) { into("etc/fonts") }
+        into("kpui-gallery")
+        archiveFileName.set("kpui-gallery-windows-x86_64.zip")
+        destinationDirectory.set(layout.buildDirectory.dir("dist"))
+    }
+}

@@ -165,7 +165,18 @@ otherwise):
 ```
 
 The tests and the run task put `C:\msys64\mingw64\bin` and wgpu-native's directory on `PATH`;
-a program started by hand needs them there too. The first start takes about a minute while
+a program started by hand needs them there too. To hand the gallery to a machine without MSYS2, pack it:
+
+```powershell
+.\gradlew.bat "-Pkpui.allNativeTargets" :examples:native:windowsZip
+```
+
+`examples\native\build\dist\kpui-gallery-windows-x86_64.zip` holds `kpui-gallery.exe`,
+`wgpu_native.dll`, the MSYS2 DLLs the program imports (read from its PE headers, and theirs in
+turn) and fontconfig's configuration in `etc\fonts`, where fontconfig's DLL looks for it beside
+itself. The `native-windows` job of [the workflow](../.github/workflows/windows-macos.yml) builds
+it, runs the tests of `kpui-native`, and starts the unpacked gallery with `--bench` and only
+Windows' own directories on `PATH`. The first start takes about a minute while
 fontconfig builds its cache of `C:\Windows\Fonts`; later ones about a second. The gallery test
 holds the native pictures to the JVM's screenshots of the same machine, which on Windows have
 DirectWrite's glyphs, hinted otherwise than FreeType's: there it allows a mean of 0.6 per
