@@ -185,4 +185,62 @@ class LineCommandsTest {
         // The caret stays; the rest goes to a line of its own with the line's indentation.
         assertEquals("    val a =|\n    1", after("    val a =| 1") { splitLine() })
     }
+
+    @Test
+    fun newLinesEndAsTheFilesLinesDo() {
+        // A file from Windows: every command that makes a line ends it with "\r\n" too.
+        val crlf = "class A\r\n{\r\n    int x|;\r\n}\r\n"
+        check(crlf, "class A\r\n{\r\n    int x;\r\n    |\r\n}\r\n") { startNewLine() }
+        check(crlf, "class A\r\n{\r\n    |\r\n    int x;\r\n}\r\n") { startNewLineAbove() }
+        check(crlf, "class A\r\n{\r\n    int x|\r\n    ;\r\n}\r\n") { splitLine() }
+        check(crlf, "class A\r\n{\r\n    int x\r\n    |;\r\n}\r\n") { newline() }
+        check("void f() {|}\r\n", "void f() {\r\n    |\r\n}\r\n") { newline() }
+        check(crlf, "class A\r\n{\r\n    int x;\r\n    int x|;\r\n}\r\n") { duplicate() }
+        check(crlf, "class A\r\n    int x|;\r\n{\r\n}\r\n") { moveLines(up = true) }
+        check(crlf, "class A\r\n{\r\n}\r\n    int x|;\r\n") { moveLines(up = false) }
+        check(crlf, "class A\r\n{\r\n    int xa\r\nb|;\r\n}\r\n") { paste("a\nb") }
+        // And with "\n" alone where the file has that.
+        check("a|\nb\n", "a\n|\nb\n") { startNewLine() }
+    }
+
+    @Test
+    fun theLineKeysInOddPlaces() {
+        check("|first\nsecond\n", "first\n|\nsecond\n") { startNewLine() }
+        check("|first\nsecond\n", "|\nfirst\nsecond\n") { startNewLineAbove() }
+        // The last line, without a line break after it.
+        check("first\nla|st", "first\nlast\n|") { startNewLine() }
+        check("first\nla|st", "first\n|\nlast") { startNewLineAbove() }
+        check("|", "\n|") { startNewLine() }
+        // Below the last line of a selection, above its first.
+        check("a\n    b«c\n    de|f\ng\n", "a\n    bc\n    def\n    |\ng\n") { startNewLine() }
+        check("a\n    b«c\n    de|f\ng\n", "a\n    |\n    bc\n    def\ng\n") { startNewLineAbove() }
+        // Several levels of indentation, with tabs.
+        val tabs = doc("class A {\n\tfun f() {\n\t\tx|y\n\t}\n}\n").also { it.indentUnit = "\t" }
+        tabs.startNewLine()
+        assertEquals("class A {\n\tfun f() {\n\t\txy\n\t\t|\n\t}\n}\n", tabs.marked())
+    }
+
+    @Test
+    fun aFoldedBlockIsOneLineForTheLineKeys() {
+        val text = "fun f() {\n    a\n    b\n}\nnext\n"
+        fun folded(caret: Int): Document {
+            val document = Document(Rope.of(text), clock = { 0L })
+            document.fold(Fold(text.indexOf('{') + 1, text.indexOf('}')))
+            document.setCaret(caret)
+            return document
+        }
+        // The row shows `fun f() {...}`: a new line below it comes after the block, which stays folded.
+        for (caret in listOf(0, text.indexOf('{') + 1, text.indexOf('}') + 1)) {
+            val below = folded(caret)
+            below.startNewLine()
+            assertEquals("fun f() {\n    a\n    b\n}\n\nnext\n", below.rope.toString(), "caret at $caret")
+            assertEquals(text.indexOf('}') + 2, below.primary.head)
+            assertEquals(1, below.folds.size, "still folded")
+            val above = folded(caret)
+            above.startNewLineAbove()
+            assertEquals("\n" + text, above.rope.toString(), "caret at $caret")
+            assertEquals(0, above.primary.head)
+            assertEquals(1, above.folds.size, "still folded")
+        }
+    }
 }

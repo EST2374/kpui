@@ -270,6 +270,11 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
     and a lathe against the CPU reference in `kpui-gpu`; a 3D page in the gallery.
+    *Since:* what a call of `mesh`, `ground` or `softShadow` works out is kept for the next
+    frame and copied while the call, the mesh, the camera and the light stay the same, so only
+    what moves costs its light again; the weather's scene costs half as much while the person
+    moves. Leaving the sort out with a depth buffer was measured first: a tenth of the 3D
+    work, on the GPU only, so it stays as it is.
   - *Then W5.* The scene rebuilt from low-poly models (the house, its furniture, a person
     with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
     the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather
@@ -1747,8 +1752,8 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   drawn there that asks nobody, which the tests and the screenshots use too (`SampleMapServer`
   answers as a tile server and as Nominatim would). Twenty-five cases in `MapsTest`, seven
   screenshots. Left: the check on the S24 and one look at the real servers (which the cloud
-  cannot reach), sharper tiles from OpenStreetMap's own server (vector tiles would be the
-  real answer), turning the map, and what the item itself leaves for later.
+  cannot reach; done on 22 December, see below), sharper tiles (vector tiles were the
+  answer, see below), turning the map, and what the item itself leaves for later.
 - **A dark map, and tiles at the screen's density where a server has them.** In the dark
   theme the tiles go dark without a server of dark tiles: `DarkMap` inverts each colour and
   turns its hue back, so water stays blue, parks green, land a dark grey and names light, and
@@ -1807,8 +1812,85 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `MapsJourneyTest` with a fake location feed, and `maps-journey*` screenshots at the S24's
   size. Same change: the map measures itself without the system's bars (the zoom buttons lay
   under the directions' card on the S24), and on a short screen the zoom gives way before the
-  crosshair does. Left: the map does not turn with the heading (`MapCamera` has no bearing),
-  and a journey does not survive the app being closed.
+  crosshair does.
+- **A journey outlasts the app.** Android ends an app nobody looks at when it needs the
+  memory, and on a journey that is the moment the ticket app or a message was opened: back in
+  Maps, the journey was gone. The route travelled, its question and the directions' two ends
+  are now written to the settings when the journey starts and whenever its live data changes
+  it, how far the traveller is (leg, stops passed) at every step; a new `MapsModel` takes the
+  journey up again without asking anybody: the screen stays on, the map shows the leg until
+  the phone says where it is and follows it then, the route's live data is asked for at the
+  first tick, and "End" returns to the route's details as before. "End", the back key, an
+  arrival and a route whose arrival is an hour past let the journey go. The route is kept the
+  way MOTIS sends one (`Transitous.write`), so one reader does for both; `SavedJourney.kt`,
+  three cases in `MapsJourneyTest`. Not checked on a phone: that Android really brings the
+  activity back this way after it ended the process.
+- **A map of its own: lighter and calmer, drawn from vector tiles** (EST after a night with
+  it: "die Karte heller und ruhiger"). The map is no longer OpenStreetMap's pictures, which
+  are made to show everything at once, but vector tiles in the OpenMapTiles schema from
+  [OpenFreeMap](https://openfreemap.org) (no key, no account, no limits; its
+  [terms](https://openfreemap.org/tos/) ask for an app's own `User-Agent`, no downloads of
+  whole areas, and the credit in view, all kept), drawn by the app in a look of its own:
+  pale land, white streets with a thin edge, soft water and green, houses only close in, no
+  shops, no house numbers, no farmland, footpaths from level 17, and names only for places,
+  water, stations, parks and streets, in the user's language where the map has it. The dark
+  theme has its own palette instead of inverted pictures. `VectorTile.kt` reads the format by
+  hand (Mapbox Vector Tile is Protocol Buffers with five messages; no library came in for
+  it), `MapStyle.kt` is the look (what is drawn from which level, in which order, how wide,
+  in which of `MapPalette`'s colours), `VectorTiles.kt` fetches: the TileJSON once (it names
+  the tiles' address, which moves to a new folder every week, their deepest level and the
+  credit), then one vector tile for the four tiles of the map it holds and for every deeper
+  level below it, through `WebTiles` with its cache, gzip asked for (a town's tile is 400 kB
+  instead of 700), and a kept tile not asked for again for two weeks. Each tile of the map is
+  drawn once into a picture by the platform (`MapsPlatform.drawTiles`: Skia on the desktop,
+  `android.graphics` on Android, some sixty lines each that only draw what `TilePicture`
+  lists) at the screen's density, up to two pixels a point (twice a server's pictures; three
+  would be 35 MB of tiles on a phone's screen), and frames show it as they showed a server's
+  picture. Streets' names are part of that picture, straight along a
+  stretch that lies wholly in the tile; places' names stand over the tiles, so no edge cuts
+  them, they keep their size while two fingers zoom, the more important one stays where two
+  would touch, and no street is named under them. The map now goes to level 20, the
+  server's last tiles (level 14) drawn larger. A platform that cannot draw keeps
+  OpenStreetMap's pictures; so does anyone who sets such a server in the settings, which
+  take a TileJSON's address or a tile address ending in `.pbf` or `.mvt` for a drawn map.
+  Settings from before move to the drawn map once. The sample's island is sent as vector
+  tiles too (`SampleVectorTiles`), so the screenshots show the real style. Thirteen cases in
+  `VectorMapTest`. Run once from the cloud against the real servers on 22 December: Vienna's
+  tiles from OpenFreeMap (four tiles of 360 to 490 kB for a phone's screen at level 15), a
+  search at Nominatim and a route from Stephansplatz to Schönbrunn at Transitous all
+  answered. Left: the check on the S24 (how long a tile takes to draw there, and the
+  battery while the map is dragged; whether three pixels a point are worth their memory); a street that runs along a tile's edge is not named
+  there; names along curved streets are left out instead of bent; no icons for stations.
+- **On a journey the way the phone goes is up.** `MapCamera` has a `bearing`, the compass
+  direction at the top of the box. The ground (tiles, the route, the phone's dot with its
+  wedge) is still drawn with north up, in one layer that kpui turns as a whole
+  (`rotate(-bearing)`, the core's turned elements); the names over the map and the pin stand
+  upright at their turned places, and the names find their room by where they stand on the
+  screen, anew every 15 degrees. A turned map draws more of itself than the box is wide and
+  high, for the box's corners (`coveredWidth`, `coveredHeight`: half as many tiles again on a
+  phone at 45 degrees). Fingers keep to the box: a drag, a pinch's middle and a long press are
+  turned into the map's axes by the camera, so the map goes where the finger goes. While a
+  journey follows the phone, each new direction it reports (none while it stands) turns the
+  map in a third of a second, the shorter way round, around the phone's dot, which stays
+  where it is; changes under 4 degrees are a phone's trembling and turn nothing. A compass
+  appears over the zoom buttons as soon as north is not up, its red half pointing north; a
+  tap turns the map north and keeps it there for the rest of the journey, the crosshair gives
+  it back to the way the phone goes. A route shown whole, a place and the journey's end are
+  north up. The streets' names, which are part of a tile's picture, would turn with it and
+  stand on their heads: a turned map's tiles are drawn without them (pictures of their own,
+  the ones of before lying under them for the moment that takes), and the map writes the
+  names over the tiles itself, each along its street as it now lies and the way round that
+  reads from the left (`PaintScope.rotate`; `TilePicture.streetNames`, kept for 512 tiles).
+  With north up nothing changes: the names stay in the pictures and cost nothing in a frame.
+  Cases in `MapsJourneyTest` (`onAJourneyTheWayThePhoneGoesIsUp`,
+  `aTurnedCameraKeepsTheBoxAndTheMapTogether`) and `VectorMapTest`; the `maps-journey*`
+  screenshots show a map that looks west and one that looks south-south-west. Left: turning
+  the map by hand with two fingers (a pinch reports no angle); a street's name can meet a
+  place's on a turned map, since their room was shared out with north up; on the GPU
+  renderers a turned layer is a picture of the window's size and a pass of its own, so the
+  corners of a turned map stay empty there and its streets' names are costly (Android and
+  the desktop's Skia turn the canvas); and the look at it on the S24, above all how steady a
+  phone's direction is while walking and what a frame with the names costs.
 
 ### W9 · Settings (maybe)
 
@@ -1998,6 +2080,151 @@ among what replaces Samsung's apps; this builds it.
   has to be turned on again in Android's settings once. Checked on the emulator: install, turn
   on, `hsus` becoming `Haus`, the globe held opening the settings, and kpui Settings' row
   opening them across the packages.
+- **What typing a message needs** (2026-12-22, sprint 4, on `fix/keyboard-fast-typing`). A
+  second space within 1.1 s of a word's makes a point of the two, and a backspace right after
+  gives the two spaces back; the space the keyboard writes after a picked suggestion goes behind
+  a `.,!?:;` typed next (`Haus. `, not `Haus .`), a space bar after that adds no second one, and
+  a space after a picked word makes the point. In the symbols a space or the action key after a
+  sign brings the letters back, and the symbols' key held while another thumb types a sign is a
+  shift for it. An apostrophe typed in a word stays in it, one left out is put in (`dont` →
+  `don't`, `im` → `I'm` rather than `in`, `gehts` → `geht's`; a known word only where the other
+  is far more usual, `cant` but not `its` or `ill`), and a quote's end is never corrected away.
+  A word typed small that the list has only with a capital gets it (`haus` → `Haus`, `berlin`,
+  the English `i`; not an abbreviation of two letters, and not `essen` or `frage`, which are
+  verbs too); a backspace takes that back as any correction and the word is kept small from
+  then on. LatinIME's German list reads like an encyclopedia and lacked `hallo`, `danke`,
+  `Abend`, `Mama` and most verbs as `ich` and `du` say them, so a message's words were
+  corrected into others: `EverydayWords` has some 330 of them now, written for the keyboard.
+  The backspace deletes a character as a reader counts it (`Graphemes`), so an emoji of
+  several code points goes whole. The settings have a part "Typing": corrections by
+  themselves (off, they are only offered), the point after two spaces, the row of digits
+  (without it the first row's keys have their digit on a long press, hinted in the corner),
+  and the keys' tick. `KeyboardTest` has eight tests more, one on the real German list with a
+  message; `KeyboardPicturesTest` draws the keys and the settings into `build/keyboard/`. Not
+  checked on a phone or an emulator: built where there is neither.
+- **Emoji** (2026-12-22, sprint 4, on the above; the first of "Later, maybe"). A key beside
+  the globe, in fields of text only, shows the emoji in the letters' place and exactly as tall:
+  tabs for those used last and Unicode's nine groups, the part shown as a grid of eight in a
+  row that scrolls (`uniformList`, so of the 390 people only the rows in view are built; a tap
+  writes, a drag scrolls), and below it one row of keys: back to the letters, the search, the
+  space, the backspace and the action key. The search brings the letters up; they write into
+  a row above the keys, not into the field, and the row shows what was found beside it, by a
+  word's start in the names and search words of Unicode CLDR in English and German at once
+  (`herz`, `pizza`, `daumen hoch`), a name that starts so first; a tap writes one and the
+  search stays, the action key, the arrow or a backspace with nothing left end it. A long
+  press on a hand or a person offers the five skin tones above it, and the one chosen is kept
+  for that emoji. The 40 used last and the tones are kept in the keyboard's settings, not
+  from a field that asks for privacy, and "Forget all" forgets them too. `emoji.txt` (1,923
+  emoji, 74 KB in the APK, which is 2.3 MB now) is made by `scripts/keyboard_emoji.py` from
+  emojibase-data (MIT; Unicode's order, groups and names), named in `NOTICE.txt`; the service
+  loads it away from the UI thread when the emoji are first opened and keeps only what the
+  phone's font can draw (`Paint.hasGlyph`), so a newer emoji is no empty box. `EmojiTest`
+  (eight tests: the list and its search, the field, the search's letters, the window, the
+  tones, the scrolling, the real list with every emoji in every tone being one character to
+  the backspace) and seven pictures more. Not checked on a phone or an emulator. Left of
+  "Later, maybe": a clipboard row, voice input, swipe typing; and for the emoji the pairs of
+  people that take two tones.
+- **The space bar moves the caret both ways** (2026-12-22, sprint 4, on the above; asked for
+  by the maintainer). Held for 350 ms, or slid along as before, the space bar is a touchpad
+  for the caret: 14 px of the finger's way are a character, 26 px a line up or down, from
+  where the finger is when it begins, and the finger may leave the bar and the keyboard's
+  window. A sweep that leans less than about 35 degrees counts for its direction only, so a
+  thumb's arc along the bar changes no line. A finger that rests within 10 px of the window's
+  left, right or lower edge keeps the caret going (a character every 60 ms, a line every
+  180 ms): the bar is at the lower edge, and there is little room below it. The other keys
+  fade to 30 % and the bar shows four arrows meanwhile; a key under another finger ends it and
+  types at the caret, so a thumb that slides while typing fast costs no letter. The word being
+  typed is kept as it begins, and the suggestions and the capital are worked out once, as the
+  finger lifts, not for every step the field reports. Lines are arrow keys up and down
+  (`TextTarget.moveCaretLines`), which the service sends only where there is text before or
+  after the caret: at a field's start or end the app would move its focus with them, and the
+  same check now keeps a slide to the left from leaving the field. Every step ticks lightly
+  (`TEXT_HANDLE_MOVE`), under the switch for the keys' ticks. The languages the held bar
+  offered before are the globe's alone now (a tap switches). `KeyboardTest`: five tests for
+  it (both directions, the lean, the edges, another key, the window); pictures `caret-light`
+  and `caret-dark`. Not checked on a phone: how arrow keys up and down behave in other apps'
+  fields (a web page, Compose), and whether the lower edge is reached with gesture navigation.
+- **How typing feels** (2026-12-22, sprint 4, on the above; asked for by the maintainer). What
+  stood between a finger and its key, measured on the desktop with the real German list (136
+  keys of a message typed six times through a window, the last four counted), before and after:
+  - *The app was asked on the keys' path.* A space asked the field four times (the text before
+    the caret three times, the capital once), a sign as often, a backspace twice: 553 questions
+    for 816 keys, each answered when the other app's UI thread gets to it, which is behind the
+    frame it draws for the letter just written. The keyboard now keeps what is before the
+    caret itself (`RememberedField`: it follows its own edits and asks again only after the
+    caret was moved by the app or an arrow key, or after two seconds without a key), works out
+    where a capital belongs from that by the rules of `TextUtils.getCapsMode` (which is what
+    fields answer `getCursorCapsMode` with), and the service knows from the field's reports
+    whether there is a selection for a backspace: **one** question for the 816 keys.
+  - *The list was searched under the finger.* The words for a long word took up to 10 ms
+    within the key's handler (p50 0.35 ms, p90 1.7 ms, p99 5.5 ms). They are worked out 30 ms
+    after the last key now, when its frame is out, keys that follow closely together; a
+    space that needs the correction before that works it out itself. The handler: p50 0.08 ms,
+    p90 0.14 ms, p99 0.3 to 0.5 ms. `KeyboardModel.suggestions` is always current,
+    `suggestionsShown` is what the strip shows.
+  - *Every key rendered every key.* A finger down or up rendered the whole keyboard, because a
+    view depends on the entities it read, not on single properties, and `held` was the
+    model's. What changes with a key is kept in entities of its own now, and what shows of a
+    press (the cap darker, the preview, the alternates) and the strip of words are views of
+    their own above the keys: a letter renders one or two small views and none of the fifty
+    keys. The window's share of a frame: 0.28 ms to 0.14 ms at p50, 0.57 to 0.36 at p90.
+  - *A quick tap showed nothing.* Down and up within a frame or two left no picture. A key
+    shows as pressed for 70 ms after its finger lifted, every key darkens under the finger
+    (the action key did not), and the preview says the letter as it was typed (it showed the
+    small letter for a capital, the shift being used up by then).
+  `KeyboardTest` has five tests more (the words after the key's frame, one question for a run
+  of keys, the capital's rules, the kept text against the field through 8,000 random edits,
+  what a press renders); pictures `pressed-light` and `pressed-dark`. The numbers are a
+  desktop JVM's, with a field that answers at once: a phone is slower throughout and its apps
+  answer later, so the gain there should be larger, and is **not measured** (`adb shell
+  setprop log.tag.KpuiKeyboard DEBUG` logs key to field). Not done: haptics of its own
+  strength (the system's `KEYBOARD_TAP` is used), a key's sound, and weighing a correction by
+  where in its cell the finger landed.
+- **Typing fast** (2026-12-22, sprint 4; letters went missing on the S24 at speed). Three
+  things that lose or misplace letters at speed, found in the model and the keys on the desktop;
+  whether they are all of it, the phone has to show. The gaps between the caps were 22% of
+  the keys' area, and a thumb that landed in one typed nothing: a key is now a cell that reaches
+  to its neighbours' cells, with the cap drawn inside it where it stood. A space bar writes its
+  space as the thumb lifts (it may be slid along or held), so with two thumbs overlapping the
+  next letter came first ("ab " for "a b"): another finger coming down now makes a held space
+  bar or action key do at once what it does on lifting. And a field's report of its caret after
+  the space arrived when the next word's first letter was already composed, looked like a caret
+  moved away, and ended the word after one letter, so that the rest was corrected as a word of
+  its own: `OwnEdits` keeps where each of the keyboard's edits leaves the caret and knows their
+  reports, however late (apps that answer with their next frame, as kpui's do, were hit most).
+  `KeyboardTest` and `OwnEditsTest` (11 new tests; a field that reports late). Not yet checked
+  on a phone or an emulator, and the time from a key to the field was not measured again.
+- **Typing fast, on an emulator** (2026-12-22, sprint 4; the measurement to the entry above).
+  `examples/keyboard-check` is a small app with a plain Android field, a field of kpui's and an
+  instrumentation that injects touches as a touch screen's, each finger with its own pointer
+  id, and `examples/keyboard-android/scripts/typing_check.py` types 377 characters of common
+  German words with it at six speeds (from 150 ms a key with the fingers apart to 30 ms with
+  two overlapping), in the keys' middle and scattered over each key's cell as a thumb scatters
+  (9 dp), and compares the field. On main, release build: 11 of 377 touches (2.9 %) landed in a
+  gap and their letters were lost at every speed; with two fingers overlapping every space
+  stood behind the letter after it (63 to 67 of 68); in a field that corrects, typing at 60 ms
+  a key without any overlap changed 11 letters (`telEgon`, `sTaft`, `fintern`), the halves of
+  words the late reports had cut being corrected apart, and the halves were learned as words
+  (`dasi`, `astaturw` in the settings' list: forget them once after this). With the fix above:
+  nothing lost, swapped or changed in any of the 24 runs, nor in a message field (capitals,
+  corrections asked for), a password field or kpui's own field, so the service's use of
+  `OwnEdits` works where it runs. Three things neither the model's tests nor the first runs
+  had caught were added: a key still held does nothing to what is typed after it (a thumb
+  resting on a letter brought its alternates up and lifting wrote `aä` for `ab`; shift twice
+  within 300 ms locked the capitals with a letter between); a word begun right after Enter is
+  not ended by Enter's late report (2 of 377 characters wrong at 60 and at 30 ms a key with
+  Enter after every third word, none since), and a field more than 16 edits or two seconds
+  behind is still followed; and a key asks the field for its text once, not three times
+  (`RememberedField`; the keyboard's own log has a space in the field 7 ms sooner). From the touch to
+  the field a letter took 10 ms in the median and 17 ms at the 95th percentile at 150 ms a key
+  (11 and 19 on main), a space 12 and 16 (15 and 23 on main); a key draws two frames, and the
+  keyboard's process used 15 s of processor time for 377 keys in 63 s on the emulator, most of
+  it drawing without a real GPU. What the emulator cannot say: the battery (its estimate,
+  0.0005 mAh for those 377 keys, comes from a made-up power profile), and the S24's touch
+  screen and thumbs. Seen on the way, not changed here: in landscape the keyboard with its
+  rows of digits and of code keys is as tall as the screen; the languages of a held space bar
+  are picked by where the finger is sideways even when it has left the keyboard upwards; a
+  kpui field that has the focus before its window never hears the keyboard (FEEDBACK 220).
 
 ### W11 · Log viewer and database client
 
