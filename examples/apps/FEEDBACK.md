@@ -1509,7 +1509,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     looked for the names' canvas by its `id` and got an empty list; `boundsOf` on the same id
     explains why (no hitbox, so lookups do not see it). *Would help:* the same explanation
     from `find` when a predicate on a key matches nothing but an element with that id exists.
-201. **A model that waits from its first moment on waits by the wrong clock in a test (W8).**
+203. **A model that waits from its first moment on waits by the wrong clock in a test (W8).**
     A kept journey starts its ticker in the model's constructor. `Entity.launch` takes
     `Kpui.uiDispatcher` as it is at the first `launch`, and a `HeadlessWindow` installs its
     `VirtualClock` only when it is made, which is after the model its view needs: the ticker
