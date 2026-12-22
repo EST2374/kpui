@@ -477,8 +477,20 @@ class SdlWindow internal constructor(
                 val start = event.edit.start
                 window.setComposition(text, if (start < 0) text.length else utf16Offset(text, start))
             }
+            // SDL tells of what is let go over the window one file at a time, between a begin
+            // and a complete; the window hears of all of them at once, where the pointer was.
+            SDL_EVENT_DROP_BEGIN -> droppedFiles.clear()
+            SDL_EVENT_DROP_FILE -> event.drop.data?.toKString()?.let { droppedFiles.add(it) }
+            SDL_EVENT_DROP_COMPLETE -> {
+                val paths = droppedFiles.toList()
+                droppedFiles.clear()
+                if (paths.isNotEmpty()) window.dropFiles(event.drop.x * toLogical, event.drop.y * toLogical, paths, modifiers())
+            }
         }
     }
+
+    /** The files of the drop that SDL is telling of, until it says that these were all. */
+    private val droppedFiles = ArrayList<String>()
 
     /** kpui's pointer ids of the fingers on the screen, by SDL's finger id: small, reused numbers. */
     private val fingers = HashMap<ULong, Int>()

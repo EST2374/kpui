@@ -1129,6 +1129,20 @@ final class dev.kpui/EnterEvent : dev.kpui/InputEvent { // dev.kpui/EnterEvent|n
     final fun replace(kotlin/Int, kotlin/Int, kotlin/String) // dev.kpui/EnterEvent.replace|replace(kotlin.Int;kotlin.Int;kotlin.String){}[0]
 }
 
+final class dev.kpui/FileDropEvent : dev.kpui/InputEvent { // dev.kpui/FileDropEvent|null[0]
+    constructor <init>(dev.kpui/Point, kotlin.collections/List<kotlin/String>, dev.kpui/Modifiers = ...) // dev.kpui/FileDropEvent.<init>|<init>(dev.kpui.Point;kotlin.collections.List<kotlin.String>;dev.kpui.Modifiers){}[0]
+
+    final val localPosition // dev.kpui/FileDropEvent.localPosition|{}localPosition[0]
+        final fun <get-localPosition>(): dev.kpui/Point // dev.kpui/FileDropEvent.localPosition.<get-localPosition>|<get-localPosition>(){}[0]
+    final val modifiers // dev.kpui/FileDropEvent.modifiers|{}modifiers[0]
+        final fun <get-modifiers>(): dev.kpui/Modifiers // dev.kpui/FileDropEvent.modifiers.<get-modifiers>|<get-modifiers>(){}[0]
+    final val paths // dev.kpui/FileDropEvent.paths|{}paths[0]
+        final fun <get-paths>(): kotlin.collections/List<kotlin/String> // dev.kpui/FileDropEvent.paths.<get-paths>|<get-paths>(){}[0]
+
+    final var position // dev.kpui/FileDropEvent.position|{}position[0]
+        final fun <get-position>(): dev.kpui/Point // dev.kpui/FileDropEvent.position.<get-position>|<get-position>(){}[0]
+}
+
 final class dev.kpui/FocusHandle { // dev.kpui/FocusHandle|null[0]
     constructor <init>() // dev.kpui/FocusHandle.<init>|<init>(){}[0]
 
@@ -3431,6 +3445,7 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
 
     final fun <#A1: kotlin/Any?> get(dev.kpui/Inherited<#A1>): #A1 // dev.kpui/Window.get|get(dev.kpui.Inherited<0:0>){0§<kotlin.Any?>}[0]
     final fun <#A1: kotlin/Any?> set(dev.kpui/Inherited<#A1>, #A1) // dev.kpui/Window.set|set(dev.kpui.Inherited<0:0>;0:0){0§<kotlin.Any?>}[0]
+    final fun acceptsFiles(kotlin/Float, kotlin/Float): kotlin/Boolean // dev.kpui/Window.acceptsFiles|acceptsFiles(kotlin.Float;kotlin.Float){}[0]
     final fun animate(dev.kpui/ElementId, kotlin/Any, kotlin/Float, kotlin/Int = ..., dev.kpui/Easing = ...): kotlin/Float // dev.kpui/Window.animate|animate(dev.kpui.ElementId;kotlin.Any;kotlin.Float;kotlin.Int;dev.kpui.Easing){}[0]
     final fun animate(dev.kpui/ElementId, kotlin/Any, kotlin/Float, kotlin/Int = ..., dev.kpui/Easing = ..., kotlin/Float): kotlin/Float // dev.kpui/Window.animate|animate(dev.kpui.ElementId;kotlin.Any;kotlin.Float;kotlin.Int;dev.kpui.Easing;kotlin.Float){}[0]
     final fun availableActions(): kotlin.collections/List<kotlin.reflect/KClass<out dev.kpui/Action>> // dev.kpui/Window.availableActions|availableActions(){}[0]
@@ -3450,6 +3465,7 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun dispatch(dev.kpui/Action, dev.kpui/ElementId?): kotlin/Boolean // dev.kpui/Window.dispatch|dispatch(dev.kpui.Action;dev.kpui.ElementId?){}[0]
     final fun dispose() // dev.kpui/Window.dispose|dispose(){}[0]
     final fun draw(kotlin/Float, kotlin/Float, kotlin/Float = ..., kotlin/Long = ...): dev.kpui/Scene // dev.kpui/Window.draw|draw(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Long){}[0]
+    final fun dropFiles(kotlin/Float, kotlin/Float, kotlin.collections/List<kotlin/String>, dev.kpui/Modifiers = ...): kotlin/Boolean // dev.kpui/Window.dropFiles|dropFiles(kotlin.Float;kotlin.Float;kotlin.collections.List<kotlin.String>;dev.kpui.Modifiers){}[0]
     final fun endComposition() // dev.kpui/Window.endComposition|endComposition(){}[0]
     final fun finishComposition(): kotlin/Boolean // dev.kpui/Window.finishComposition|finishComposition(){}[0]
     final fun focus(dev.kpui/ElementId) // dev.kpui/Window.focus|focus(dev.kpui.ElementId){}[0]
@@ -3671,6 +3687,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onComposition(kotlin/Function1<dev.kpui/CompositionEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onComposition|onComposition(kotlin.Function1<dev.kpui.CompositionEvent,kotlin.Unit>){}[0]
     final fun onContextMenu(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onContextMenu|onContextMenu(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onDoubleTap(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDoubleTap|onDoubleTap(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
+    final fun onFileDrop(kotlin/Function1<dev.kpui/FileDropEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onFileDrop|onFileDrop(kotlin.Function1<dev.kpui.FileDropEvent,kotlin.Unit>){}[0]
     final fun onHover(kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onHover|onHover(kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]
     final fun onKey(kotlin/String, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onKey|onKey(kotlin.String;kotlin.Function0<kotlin.Unit>){}[0]
     final fun onKeyUp(kotlin/Function1<dev.kpui/KeyEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onKeyUp|onKeyUp(kotlin.Function1<dev.kpui.KeyEvent,kotlin.Unit>){}[0]
@@ -3938,6 +3955,7 @@ final fun (dev.kpui/Window).dev.kpui/click(dev.kpui/Found) // dev.kpui/click|cli
 final fun (dev.kpui/Window).dev.kpui/click(kotlin/Any) // dev.kpui/click|click@dev.kpui.Window(kotlin.Any){}[0]
 final fun (dev.kpui/Window).dev.kpui/click(kotlin/Float, kotlin/Float) // dev.kpui/click|click@dev.kpui.Window(kotlin.Float;kotlin.Float){}[0]
 final fun (dev.kpui/Window).dev.kpui/clickText(kotlin/String) // dev.kpui/clickText|clickText@dev.kpui.Window(kotlin.String){}[0]
+final fun (dev.kpui/Window).dev.kpui/dropFiles(kotlin/Any, kotlin/Array<out kotlin/String>...): kotlin/Boolean // dev.kpui/dropFiles|dropFiles@dev.kpui.Window(kotlin.Any;kotlin.Array<out|kotlin.String>...){}[0]
 final fun (dev.kpui/Window).dev.kpui/find(kotlin/Function1<dev.kpui/Found, kotlin/Boolean> = ...): kotlin.collections/List<dev.kpui/Found> // dev.kpui/find|find@dev.kpui.Window(kotlin.Function1<dev.kpui.Found,kotlin.Boolean>){}[0]
 final fun (dev.kpui/Window).dev.kpui/hoverText(kotlin/String) // dev.kpui/hoverText|hoverText@dev.kpui.Window(kotlin.String){}[0]
 final fun (dev.kpui/Window).dev.kpui/shows(kotlin/String): kotlin/Boolean // dev.kpui/shows|shows@dev.kpui.Window(kotlin.String){}[0]
