@@ -188,7 +188,17 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     /** The editor's file, made once: building a 100 000-line string is not what is measured. */
     private val editorFile: String by lazy { SampleCode.lines(config.editorFileLines) }
 
+    /**
+     * The editor's coroutines (the imports it adds a moment after typing) run on a clock of the
+     * scenario's own that nothing moves: the native hosts have no UI dispatcher, and what is
+     * measured is the typing, the same on every platform.
+     */
+    private fun editorClock() {
+        Kpui.uiDispatcher = VirtualClock()
+    }
+
     private fun openCodeEditor(): Pair<BenchmarkWindow, CodeEditor> {
+        editorClock()
         val editor = CodeEditor()
         return instrument(host.open(CODE_WIDTH, CODE_HEIGHT) { editor }) to editor
     }
@@ -196,6 +206,7 @@ class BenchmarkRunner(private val host: BenchmarkHost, private val config: Bench
     // The same editor at a phone's size, focused by a finger, so that the extra keys show, and
     // with the caret in the middle of the file.
     private fun openPhoneEditor(): Pair<BenchmarkWindow, CodeEditor> {
+        editorClock()
         val editor = CodeEditor()
         val target = instrument(host.open(PHONE_WIDTH, PHONE_HEIGHT) { editor })
         editor.show(EDITOR_FILE, editorFile)

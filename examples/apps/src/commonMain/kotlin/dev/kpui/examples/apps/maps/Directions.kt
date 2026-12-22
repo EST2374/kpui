@@ -507,6 +507,27 @@ class Directions internal constructor(
         maps.journey.start(route, name, asked)
     }
 
+    /**
+     * The directions a kept journey was started from ([Journey.restore]): its two ends, and its
+     * route as the only one found and the one in detail, so that the journey's end shows it.
+     * Nothing is asked of the route server.
+     */
+    internal fun restore(saved: SavedJourney) {
+        open = true
+        collapsed = false
+        editing = null
+        saved.from?.let { setEnd(RouteEnd.From, it) }
+        saved.to?.let { setEnd(RouteEnd.To, it) }
+        saved.question?.let { travel = it.travel }
+        asked = saved.question
+        plan = if (saved.route.direct) RoutePlan(emptyList(), listOf(saved.route)) else RoutePlan(listOf(saved.route), emptyList())
+        answeredAt = clock()
+        keptAt = null
+        note = null
+        chosen = 0
+        expanded = emptySet()
+    }
+
     /** Lowers the sheet of routes to its header; only while it shows, not while an end is typed. */
     fun collapse() {
         if (open && editing == null && !maps.journey.active) collapsed = true

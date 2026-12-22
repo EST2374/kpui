@@ -136,8 +136,19 @@ the thirteen example apps (the launcher's in its settings): a form (wish, bug or
 text, whether the app, kpui's version and the platform go along) that opens a new issue of the
 project in the browser, filled in and labelled `feedback`, for the sender to look over and send.
 GitHub mails the maintainer each new issue, so one press makes both; the app holds no token and
-sends nothing itself. Left: a way without a GitHub account (a small service of our own, see the
-privacy track), and a screenshot of the window. `FeedbackTest`, screenshot `feedback-form`.
+sends nothing itself.
+The second part (2026-12-22, the maintainer's decision: "both, the service as soon as it
+runs") is for the people without an account on GitHub, who are most of the apps' users. The
+form's main button now needs no account: where a build names the project's feedback service
+(`Feedback.server`) the app sends the report itself and says that it arrived; without one, or
+when the service does not answer, the report opens as a filled-in mail to the project's
+mailbox in the sender's mail app; and where no mail app takes it, the form shows the address
+and copies the text. The issue on GitHub stays as a line under the form. Nothing leaves the
+device that the sender has not seen. What a sender sees, where the reports arrive, what a build
+sets and the service's whole contract are in [USER-FEEDBACK.md](USER-FEEDBACK.md).
+Left: the service itself (kpui-backend; until it runs no build names one and the reports go by
+mail), and a screenshot of the window. `FeedbackTest`, screenshots `feedback-form` and
+`feedback-service`.
 
 Also for later (noted 2026-12-08): languages. Today every text of the apps is English and
 written into the code. kpui needs a way to keep an app's texts per language (English, German,
@@ -2988,6 +2999,59 @@ renderer. It is where the input track and M7's Android part get their acceptance
     click makes the chosen one, its edits in every file it names, asking the server first
     when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
     server a note says there is nothing. Picture `ide-code-actions`.
+  - [x] Generate and live templates for C#: Alt+Insert offers, for the class at the caret, a
+    constructor from the fields and properties ticked in a list (the key, foreign keys beside
+    their navigation property and collections unticked), handing the base class's parameters
+    on with `: base(...)` from wherever in the project it is; the protected parameterless
+    constructor EF Core needs, between the pragmas `TreatWarningsAsErrors` asks for; Equals
+    and GetHashCode; ToString; and in a DbContext the DbSet properties of the project's
+    classes (`CSharpCode`, `Generate`). Live templates expand with Tab, or from the completion
+    list where they come first, and Tab visits their stops: `prop`, `propg`, `ctor`, `efctor`,
+    `class`, `record`, `fact`, `throws`, `foreach`, `try` and the like, and EF Core's `unique`,
+    `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
+    Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
+    with warnings as errors and its grading tests pass. Picture `ide-generate`.
+  - [x] Imports without a server, and Generate in every language with classes: a name typed
+    that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
+    extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),
+    sorted where IntelliJ, Rider and CLion put it; Alt+Enter offers each import of the name
+    at the caret; the completion list proposes the classes of the project and the standard
+    libraries with their import; Ctrl+Alt+O sorts the imports and takes out duplicates and
+    Kotlin's unused ones (`Imports`, `StandardImports`, `ImportSymbols`, C#'s global and
+    implicit usings known). Generate writes Kotlin's secondary constructor, equals and
+    hashCode and toString, and C++'s constructor, getters and setters, equality operators and
+    `operator<<`, and imports what the generated code uses; C and C++ files are highlighted
+    and have live templates. Picture `ide-imports`.
+  - [x] Imports, tried as a person types (sprint 4): what the file declares itself is not
+    missing (an enum's entries, the name after `enum class` or `record struct`); a C function
+    counts where it is called, a C# attribute between its brackets, so `Range r` is System's
+    and `[Range(1, 5)]` the annotation; a name two libraries have (`Random`, `Test`, `Timer`)
+    is asked about, never given; a Kotlin star import of a package the editor cannot look
+    into holds the import back; implicit usings are those of the file's own project file. A
+    new import stays out of `#ifdef` blocks, behind a source file's own header, indented in a
+    namespace block and before aliases; the line typed on keeps its place on screen when the
+    import arrives above it. A C++ raw string no longer ends the tokenizer.
+  - [x] Generate and templates, tried on every kind of class (sprint 4): what Generate writes
+    was compiled, C# with `dotnet build` and warnings as errors, C++ with g++, Kotlin with
+    kotlinc-native. Equals names a generic class in full and compares with `Equals(a, b)`
+    what has no `==`; Kotlin checks a generic class with stars (`other !is Box<*>`); a sealed
+    class gets a private constructor for EF Core, a struct none, a static class, an object
+    and an enum only what they can have; a constructor made after the one for EF Core stays
+    out of its pragmas; the DbSet list leaves out structs, static, generic and nested classes
+    and ticks a class whose key comes from a generic base. A template is a word of its own in
+    code (not in a comment, a string or after a dot), and while one is filled in Tab goes to
+    its next stop whatever the completion list proposes, unless a proposal was picked.
+  - [x] The popups over the code (sprint 4): a note or a problem's card that closes leaves
+    the focus in the code (it took it along, and nothing typed afterwards arrived); every
+    popup hangs from its row of the document, so on the last row in view it goes above the
+    row instead of over it, follows the text when it scrolls and moves down with it when an
+    import arrives above; the completion list is never wider than the code, also at phone
+    width; a note goes when typing goes on. Pictures `ide-popup-last-row`, `ide-popup-phone`.
+  - [x] Line breaks and folded rows (sprint 4): in a file that ends its lines with `\r\n`,
+    Enter, Shift+Enter, Ctrl+Alt+Enter, Ctrl+Enter, duplicating and moving lines and pasting
+    end theirs the same way (they wrote a bare `\n` into such files); on a row that shows a
+    folded block, Shift+Enter starts its line below the block and Ctrl+Alt+Enter above its
+    first line, and the block stays folded.
   - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
     caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
     splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
@@ -2997,6 +3061,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
     at the caret in bold, with the first line of its documentation. It follows the caret
     along the call and closes outside it or with Escape. Picture `ide-parameter-info`.
+  - [x] Go to Class and Go to Symbol: Ctrl+N finds a class, interface, object or enum of the
+    project by its name, Ctrl+Alt+Shift+N any declaration, with the letters typed found in
+    order as in Go to File ("KM" finds `KeyboardModel`; `Outer.inner` looks inside a class);
+    each with a letter for its kind, the class it is in and its file, and Enter puts the caret
+    on the name, as a jump Back returns from. The declarations come from the editor's own
+    outline (`ProjectSymbols`, Kotlin and C#), so they are there without a language server:
+    read once in the background (the kpui repository's 19,550 in under a second) and again
+    after files changed, open files as they are in their editors. A server's
+    `workspace/symbol` for the languages without an outline, and Search Everywhere on a
+    double Shift, later. Pictures `ide-go-to-class` and `ide-go-to-symbol`.
   - [x] Open Folder and Open File on the desktop: the window could only show the folder it
     was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
     palette) puts another project into the window, after asking about unsaved files (save,

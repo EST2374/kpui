@@ -2011,8 +2011,6 @@ class LauncherModel(
             when {
                 target == null || target == id || id in folders -> null
                 folders[target]?.apps?.contains(id) == true -> null
-                // A full folder takes no more; the app lands beside it instead (EST, 2026-12-21).
-                (folders[target]?.apps?.size ?: 0) >= FOLDER_CAPACITY -> null
                 else -> slot
             }
         }
@@ -2189,9 +2187,6 @@ class LauncherModel(
 
         /** How long the hint takes to fade in and out. */
         const val LOCK_HINT_FADE_MILLIS = 180L
-
-        /** The most apps a folder holds: four rows of four, as many as its panel shows at once. */
-        const val FOLDER_CAPACITY = 16
 
         /** The columns of a home page's grid. */
         const val COLUMNS = 4

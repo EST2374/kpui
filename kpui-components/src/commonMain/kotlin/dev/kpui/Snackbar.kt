@@ -80,6 +80,8 @@ private fun buildSnackbar(
         val lines = Div()
         lines.apply {
             col(); flex1(); minW(0.px); gap(2.px); py(8.px)
+            // Said by a screen reader when it comes, as the user's eyes may be elsewhere.
+            liveRegion()
             text(message) { maxLines(2); ellipsis() }
             content()
         }
