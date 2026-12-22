@@ -33,6 +33,7 @@ import android.window.OnBackInvokedDispatcher
 import dev.kpui.BackEdge
 import dev.kpui.Color
 import dev.kpui.Cursor
+import dev.kpui.DeadKeys
 import dev.kpui.Haptic
 import dev.kpui.Edges
 import dev.kpui.FontScale
@@ -908,11 +909,29 @@ class KpuiView @JvmOverloads constructor(
         var handled = false
         keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0) }
         val char = event.unicodeChar
-        if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed && !Character.isISOControl(char)) {
-            if (current.textInput(String(Character.toChars(char)))) handled = true
+        if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed) {
+            val typed = typedText(char)
+            if (typed == null) handled = true
+            else if (typed.isNotEmpty() && current.textInput(typed)) handled = true
         }
         inputConnection?.sync(external = false)
         return handled || super.onKeyDown(keyCode, event)
+    }
+
+    // Dead keys of a hardware keyboard (^ on a German one), whose accent goes on the next character.
+    private val deadKeys = DeadKeys { accent, char -> KeyEvent.getDeadChar(accent, char) }
+
+    /**
+     * What a key with the character [char] types; `null` for a dead key, which types nothing
+     * yet. A dead key's character carries [KeyCharacterMap.COMBINING_ACCENT], which is no code
+     * point: typed as it came, it threw and ended the app.
+     */
+    private fun typedText(char: Int): String? {
+        if (char and KeyCharacterMap.COMBINING_ACCENT != 0) {
+            deadKeys.dead(char and KeyCharacterMap.COMBINING_ACCENT_MASK)
+            return null
+        }
+        return deadKeys.typed(char)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
