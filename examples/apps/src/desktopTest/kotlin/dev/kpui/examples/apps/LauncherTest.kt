@@ -6,6 +6,8 @@ import dev.kpui.examples.apps.launcher.AppCatalog
 import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherSettings
+import dev.kpui.examples.apps.launcher.IconSize
+import dev.kpui.examples.apps.launcher.BadgeStyle
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.WidgetSpot
 import dev.kpui.examples.apps.launcher.DragSource
@@ -1921,6 +1923,41 @@ class LauncherTest {
         assertEquals(layout, LauncherLayout.parse(layout.write()))
         assertEquals(emptyList(), LauncherLayout.parse(LauncherLayout(listOf("a")).write())?.drawer)
         assertEquals(DrawerOrder.Alphabetical, LauncherSettings.of(mapOf("drawer-order" to "shuffled")).drawerOrder)
+    }
+
+    @Test
+    fun theSettingsChangeIconSizeNamesAndBadgesAndKeepThem() {
+        val store = MemoryStore()
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = store)
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        model.badges = mapOf("sample.mail" to 3)
+        host.renderPng()
+        val normal = window.boundsOf("sample.mail").width
+        assertTrue(window.shows("Mail") && window.shows("3"))
+
+        model.startEditing()
+        model.openSettings()
+        settle()
+        window.click("icon-size-large")
+        window.click("labels-off")
+        window.click("badges-dot")
+        model.closeSettings()
+        model.stopEditing()
+        settle()
+        assertTrue(window.boundsOf("sample.mail").width > normal, "a larger icon")
+        assertFalse(window.shows("Mail"), "no names on the home pages")
+        assertFalse(window.shows("3"), "a dot, not the number")
+        // The drawer keeps its names.
+        window.clickText("All apps")
+        settle()
+        assertTrue(window.shows("Mail"))
+
+        val again = LauncherSettings.of(LauncherLayout.parse(store.load())!!.settings)
+        assertEquals(IconSize.Large, again.iconSize)
+        assertFalse(again.homeLabels)
+        assertEquals(BadgeStyle.Dot, again.badgeStyle)
+        assertEquals(LauncherSettings(), LauncherSettings.of(mapOf("icon-size" to "huge", "badge-style" to "stars")), "unknown values keep the default")
     }
 
     @Test
