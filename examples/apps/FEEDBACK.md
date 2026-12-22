@@ -1519,7 +1519,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     view }` building the view (and so the model) after the clock is in place, which the
     lambda already allows when the model is made inside it, said in its KDoc; or an error
     from `VirtualClock` when something waits on a clock whose window is gone.
-202. **Something upright on turned ground is the app's own trigonometry (W8).** `rotate(-bearing)`
+204. **Something upright on turned ground is the app's own trigonometry (W8).** `rotate(-bearing)`
     on the map's anchor turned twenty tiles, the route and the phone's dot with one call, and
     nothing else in the view had to know. But a map also has what must not turn: names, a pin
     that stands on its point. Inside the turned element they would need turning back around
