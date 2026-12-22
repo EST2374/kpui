@@ -27,10 +27,12 @@ class KeyboardPicturesTest {
         return mapOf(KeyboardLanguage.German to WordList.parse(file.readText()).plus(EverydayWords.of(KeyboardLanguage.German)))
     }
 
-    private fun picture(name: String, height: Int, mode: ThemeMode, view: (Themes) -> View) {
+    private fun picture(name: String, height: Int, mode: ThemeMode, before: (HeadlessWindow) -> Unit = {}, view: (Themes) -> View) {
         val host = HeadlessWindow(390, height, scale = 2f, background = if (mode == ThemeMode.Dark) rgb(0x2A2A2A) else rgb(0xDADADA), clock = clock) {
             view(keyboardThemes(mode))
         }
+        host.renderFrame()
+        before(host)
         host.screenshot(File(out, "$name.png"))
         host.dispose()
         assertTrue(File(out, "$name.png").length() > 0)
@@ -52,5 +54,34 @@ class KeyboardPicturesTest {
         picture("keys-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
         picture("settings-light", 900, ThemeMode.Light) { KeyboardSettingsView(model, it) }
         picture("settings-dark", 900, ThemeMode.Dark) { KeyboardSettingsView(model, it) }
+    }
+
+    @Test
+    fun theEmoji() {
+        val file = File("../keyboard-android/src/main/assets/keyboard/emoji.txt")
+        if (!file.exists()) return
+        val model = KeyboardModel()
+        model.emoji = EmojiList.parse(file.readText())
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        fun tap(id: String) = model.tap(model.rows.flatten().first { it.id == id }, 0)
+        tap("key-layer-emoji")
+        picture("emoji-light", 388, ThemeMode.Light) { KeyboardView(model, it) }
+        picture("emoji-dark", 388, ThemeMode.Dark) { KeyboardView(model, it) }
+        model.showEmoji(EmojiGroup.People)
+        val thumb = "\uD83D\uDC4D"
+        picture("emoji-tones", 388, ThemeMode.Light, before = { it.drag("emoji-$thumb", 0f, 0f, millis = 0, holdMillis = 700) }) {
+            KeyboardView(model, it)
+        }
+        model.dismissTones()
+        model.showEmoji(EmojiGroup.Flags)
+        picture("emoji-flags", 388, ThemeMode.Light, before = { it.drag("emoji-flags", 0f, -600f) }) { KeyboardView(model, it) }
+        for (text in listOf("\uD83D\uDE02", thumb, "\u2764\uFE0F")) model.emoji?.find(text)?.let { model.typeEmoji(it) }
+        tap("key-layer-letters")
+        tap("key-layer-emoji")
+        picture("emoji-recent", 388, ThemeMode.Light) { KeyboardView(model, it) }
+        tap("key-emojisearch")
+        for (c in "herz") tap("key-$c")
+        picture("emoji-search", 388, ThemeMode.Light) { KeyboardView(model, it) }
+        picture("emoji-search-dark", 388, ThemeMode.Dark) { KeyboardView(model, it) }
     }
 }

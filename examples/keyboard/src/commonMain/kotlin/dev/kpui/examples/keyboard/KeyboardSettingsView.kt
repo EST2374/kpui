@@ -66,7 +66,7 @@ class KeyboardSettingsView(
         }
         // Asked first, as every app asks before it deletes, so that a stray tap loses nothing.
         dialog(askingToForget, onClose = { askingToForget = false }, title = "Forget everything learned?") {
-            text("The keyboard offers only its own word lists again, and no next words until you type more.") {
+            text("The keyboard offers only its own word lists again, no next words until you type more, and no emoji as used last.") {
                 color(theme.palette.textMuted)
             }
             div {
@@ -98,6 +98,7 @@ class KeyboardSettingsView(
                     KeyKind.Shift -> KeyboardView.SHIFT
                     KeyKind.Backspace -> KeyboardView.BACKSPACE
                     KeyKind.Language -> KeyboardView.GLOBE
+                    KeyKind.Layer -> if (key.layer == Layer.Emoji) KeyboardView.SMILEY else null
                     else -> null
                 }
                 if (glyph != null) icon(glyph) { size(18.px); color(ink); stroke(1.7f) }
@@ -118,11 +119,12 @@ class KeyboardSettingsView(
     private fun ParentElement.learned(palette: Palette) {
         val words = model.learnedWords
         val pairs = model.learnedPairs
+        val emoji = model.recentEmojiCount
         text(
-            "Words the keyboard did not know and you typed, and which word you typed after which. " +
-                "They stay on this phone; fields that ask for privacy teach nothing.",
+            "Words the keyboard did not know and you typed, which word you typed after which, and the emoji " +
+                "you used last. They stay on this phone; fields that ask for privacy teach nothing.",
         ) { mx(24.px); mb(8.px); size(13.px); color(palette.textMuted) }
-        if (words.isEmpty() && pairs == 0) {
+        if (words.isEmpty() && pairs == 0 && emoji == 0) {
             text("Nothing learned yet.") { mx(24.px); size(15.px) }
             return
         }
@@ -142,7 +144,10 @@ class KeyboardSettingsView(
         }
         div {
             row(); itemsCenter(); gap(12.px); mx(24.px); mt(12.px)
-            text(listOfNotNull(counted(words.size, "word"), counted(pairs, "pair").takeIf { pairs > 0 }).joinToString(" · ")) {
+            val kept = listOfNotNull(
+                counted(words.size, "word"), counted(pairs, "pair").takeIf { pairs > 0 }, counted(emoji, "emoji", "emoji").takeIf { emoji > 0 },
+            )
+            text(kept.joinToString(" · ")) {
                 flex1(); size(13.px); color(palette.textMuted)
             }
             button("Forget all", ButtonVariant.Danger) {

@@ -2020,6 +2020,28 @@ among what replaces Samsung's apps; this builds it.
   and the keys' tick. `KeyboardTest` has eight tests more, one on the real German list with a
   message; `KeyboardPicturesTest` draws the keys and the settings into `build/keyboard/`. Not
   checked on a phone or an emulator: built where there is neither.
+- **Emoji** (2026-12-22, sprint 4, on the above; the first of "Later, maybe"). A key beside
+  the globe, in fields of text only, shows the emoji in the letters' place and exactly as tall:
+  tabs for those used last and Unicode's nine groups, the part shown as a grid of eight in a
+  row that scrolls (`uniformList`, so of the 390 people only the rows in view are built; a tap
+  writes, a drag scrolls), and below it one row of keys: back to the letters, the search, the
+  space, the backspace and the action key. The search brings the letters up; they write into
+  a row above the keys, not into the field, and the row shows what was found beside it, by a
+  word's start in the names and search words of Unicode CLDR in English and German at once
+  (`herz`, `pizza`, `daumen hoch`), a name that starts so first; a tap writes one and the
+  search stays, the action key, the arrow or a backspace with nothing left end it. A long
+  press on a hand or a person offers the five skin tones above it, and the one chosen is kept
+  for that emoji. The 40 used last and the tones are kept in the keyboard's settings, not
+  from a field that asks for privacy, and "Forget all" forgets them too. `emoji.txt` (1,923
+  emoji, 74 KB in the APK, which is 2.3 MB now) is made by `scripts/keyboard_emoji.py` from
+  emojibase-data (MIT; Unicode's order, groups and names), named in `NOTICE.txt`; the service
+  loads it away from the UI thread when the emoji are first opened and keeps only what the
+  phone's font can draw (`Paint.hasGlyph`), so a newer emoji is no empty box. `EmojiTest`
+  (eight tests: the list and its search, the field, the search's letters, the window, the
+  tones, the scrolling, the real list with every emoji in every tone being one character to
+  the backspace) and seven pictures more. Not checked on a phone or an emulator. Left of
+  "Later, maybe": a clipboard row, voice input, swipe typing; and for the emoji the pairs of
+  people that take two tones.
 - **Typing fast** (2026-12-22, sprint 4; letters went missing on the S24 at speed). Three
   things that lose or misplace letters at speed, found in the model and the keys on the desktop;
   whether they are all of it, the phone has to show. The gaps between the caps were 22% of

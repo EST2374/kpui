@@ -102,6 +102,9 @@ enum class ShiftState { Off, Once, Locked }
  */
 data class Suggestion(val word: String, val corrects: Boolean = false, val typed: Boolean = false)
 
+/** The skin tones a long press on [emoji] offers: itself first, then light to dark. */
+data class EmojiTones(val emoji: Emoji, val choices: List<String>)
+
 /**
  * The alternates of a long-pressed key, with the one the finger is on: a letter's accents, or
  * the space bar's languages. [start] is the one chosen while the finger has not moved, [width]
@@ -139,6 +142,7 @@ class KeyboardModel(
     private val settings: SettingsStore = SettingsStore.inMemory(),
     private val loadWords: (KeyboardLanguage) -> WordList? = { null },
     private val background: CoroutineDispatcher = Dispatchers.Default,
+    private val loadEmoji: () -> EmojiList? = { null },
 ) : Entity() {
     /** Where text goes; set by the host for each field ([start]). */
     var target: TextTarget? = null
@@ -211,6 +215,39 @@ class KeyboardModel(
     var suggestions: List<Suggestion> by state(emptyList())
         private set
 
+    /**
+     * The emoji: loaded with `loadEmoji` away from the UI thread when they are first opened, or
+     * set by a test.
+     */
+    var emoji: EmojiList? by state(null)
+
+    private var loadingEmoji = false
+
+    /** The part of the emoji shown ([Layer.Emoji]). */
+    var emojiGroup: EmojiGroup by state(EmojiGroup.Smileys)
+        private set
+
+    /**
+     * What was typed to find an emoji by its name, or `null` when none is searched for. While
+     * it is not `null` the letters are up and write here, not into the field.
+     */
+    var emojiQuery: String? by state(null)
+        private set
+
+    /** The skin tones a long press on an emoji brought up, or `null`. */
+    var emojiTones: EmojiTones? by state(null)
+        private set
+
+    // The emoji used last, the newest first, and the skin tone chosen for each that has them.
+    private var recentEmoji: List<String> by state(settings.lines(EMOJI_RECENT))
+    private var chosenTones: Map<String, Int> by state(
+        settings.lines(EMOJI_TONES).mapNotNull { line ->
+            val tab = line.indexOf('\t')
+            val tone = if (tab > 0) line.substring(tab + 1).toIntOrNull() else null
+            if (tone == null) null else line.substring(0, tab) to tone
+        }.toMap(),
+    )
+
     private val learned = LearnedWords(settings)
     private val nextWords = NextWords(settings)
     private var neighbours = KeyNeighbours.of(KeyboardLanguage.German)
@@ -276,6 +313,8 @@ class KeyboardModel(
         own = Own.None
         lastSpaceAt = NEVER
         symbolTyped = false
+        emojiQuery = null
+        emojiTones = null
         suggestions = emptyList()
         if (field.corrects && language !in wordLists) load(language)
         layer = when (field.kind) {
@@ -293,6 +332,8 @@ class KeyboardModel(
         cancelAll()
         if (composing.isNotEmpty()) target?.finishComposing()
         composing = ""
+        emojiQuery = null
+        emojiTones = null
         suggestions = emptyList()
         target = null
     }
@@ -324,6 +365,7 @@ class KeyboardModel(
         downs++
         newKey()
         presses.remove(pointer)?.job?.cancel()
+        if (emojiTones != null) emojiTones = null
         // Two thumbs overlap when typing fast: the space bar's is often still down as the next
         // letter's lands. What a held key does as it lifts is done now, so that the text keeps
         // the order the fingers came down in ("a b", not "ab ").
@@ -355,12 +397,15 @@ class KeyboardModel(
                 }
             }
             KeyKind.Backspace -> {
+                val searching = emojiQuery != null
                 backspace()
                 press.job = launch {
                     delay(REPEAT_START_MILLIS)
                     var repeats = 0
-                    while (true) {
-                        if (repeats++ < WORDS_AFTER) backspace() else deleteWord()
+                    // Held over a search, it empties what was typed there and goes no further:
+                    // not on into the field's text once the search has ended.
+                    while (searching == (emojiQuery != null)) {
+                        if (repeats++ < WORDS_AFTER) backspace(held = true) else deleteWord()
                         delay(REPEAT_MILLIS)
                     }
                 }
@@ -380,7 +425,14 @@ class KeyboardModel(
                 press.layerBefore = layer
                 layer = key.layer ?: Layer.Letters
                 symbolTyped = false
+                if (layer == Layer.Emoji) openEmoji()
                 if (layer == Layer.Letters) updateAutoShift()
+            }
+            KeyKind.EmojiSearch -> {
+                endWord()
+                emojiQuery = ""
+                layer = Layer.Letters
+                updateAutoShift()
             }
             // The globe switches as it lifts; held, it opens the keyboard's settings instead.
             KeyKind.Language -> press.job = launch {
@@ -432,8 +484,9 @@ class KeyboardModel(
             return
         }
         if (press.key.kind == KeyKind.Space) {
-            // Its space is written: what the thumb does on the bar now moves no caret.
-            if (press.settled) return
+            // Its space is written: what the thumb does on the bar now moves no caret. Nor does
+            // it while an emoji is searched for: the caret is the field's, the letters the search's.
+            if (press.settled || emojiQuery != null) return
             // A slide starts well along the bar, not with a thumb that rolls as it taps, nor
             // with one on its way up to the keys.
             if (press.typed != "slid" && (abs(dx) < SLIDE_START || abs(dx) < 2f * abs(y - press.downY))) return
@@ -524,6 +577,11 @@ class KeyboardModel(
      */
     private fun space(at: Long) {
         val target = target ?: return
+        val query = emojiQuery
+        if (query != null) {
+            if (query.isNotEmpty() && !query.endsWith(" ")) emojiQuery = "$query "
+            return
+        }
         val was = own
         own = Own.None
         val before = if (composing.isEmpty()) target.textBefore(2) else ""
@@ -574,6 +632,11 @@ class KeyboardModel(
     /** The action key: Enter, or what the field asks for. */
     private fun act() {
         val target = target ?: return
+        if (emojiQuery != null) {
+            // Among the search's letters the action key ends the search.
+            endEmojiSearch()
+            return
+        }
         own = Own.None
         lastSpaceAt = NEVER
         endWord()
@@ -648,6 +711,13 @@ class KeyboardModel(
     /** Types [key]'s character and answers what was typed. */
     private fun type(key: Key): String {
         val target = target ?: return ""
+        val query = emojiQuery
+        if (query != null) {
+            // The letters write what an emoji is searched by, not into the field.
+            if (query.length < QUERY_LENGTH) emojiQuery = query + key.text.lowercase()
+            if (shift == ShiftState.Once) shift = ShiftState.Off
+            return key.text.lowercase()
+        }
         val was = own
         own = Own.None
         lastSpaceAt = NEVER
@@ -686,6 +756,11 @@ class KeyboardModel(
     /** Puts [replacement] where [typed] was just typed: a long press's alternate. */
     private fun replaceTyped(typed: String, replacement: String) {
         val target = target ?: return
+        val query = emojiQuery
+        if (query != null) {
+            if (typed.isNotEmpty() && query.endsWith(typed)) emojiQuery = query.dropLast(typed.length) + replacement.lowercase()
+            return
+        }
         if (composing.endsWith(typed) && typed.isNotEmpty()) {
             composing = composing.dropLast(typed.length)
             if (field.composes && replacement.all { it.isLetter() }) {
@@ -750,10 +825,11 @@ class KeyboardModel(
         notify()
     }
 
-    /** Forgets every word and every pair the keyboard learned. */
+    /** Forgets every word and every pair the keyboard learned, and the emoji used last. */
     fun forgetAll() {
         learned.clear()
         nextWords.clear()
+        forgetEmoji()
         notify()
     }
 
@@ -774,6 +850,106 @@ class KeyboardModel(
         suggest()
         updateAutoShift()
     }
+
+    /** The emoji of the part shown: of [emojiGroup], or those used last, each in the skin tone chosen for it. */
+    val emojiShown: List<Emoji>
+        get() {
+            val list = emoji ?: return emptyList()
+            return if (emojiGroup == EmojiGroup.Recent) recentEmoji.mapNotNull { list.find(it) } else list.of(emojiGroup)
+        }
+
+    /** The emoji found for [emojiQuery]; those used last while nothing is typed yet. */
+    val emojiFound: List<Emoji>
+        get() {
+            val list = emoji ?: return emptyList()
+            val query = emojiQuery ?: return emptyList()
+            return if (query.isBlank()) recentEmoji.mapNotNull { list.find(it) } else list.search(query, FOUND)
+        }
+
+    /** [emoji] as it is written: in the skin tone last chosen for it. */
+    fun written(emoji: Emoji): String = emoji.toned(chosenTones[emoji.text] ?: 0)
+
+    /** Shows the part [group] of the emoji. */
+    fun showEmoji(group: EmojiGroup) {
+        emojiTones = null
+        emojiGroup = group
+    }
+
+    /**
+     * Writes [emoji] into the field, in the skin tone chosen for it before, or in [tone] (0 for
+     * none, 1 light to 5 dark), which is then kept for it.
+     */
+    fun typeEmoji(emoji: Emoji, tone: Int? = null) {
+        val target = target ?: return
+        emojiTones = null
+        if (tone != null && emoji.tones && tone in 0..5) {
+            chosenTones = if (tone == 0) chosenTones - emoji.text else chosenTones + (emoji.text to tone)
+            settings.setLines(EMOJI_TONES, chosenTones.map { "${it.key}\t${it.value}" })
+        }
+        if (keyTicks) target.keyFeedback()
+        own = Own.None
+        lastSpaceAt = NEVER
+        endWord()
+        target.commit(written(emoji))
+        // A field that asks for privacy leaves no trace among the emoji used last either. One
+        // written from among them keeps its place while they show: nothing jumps under the finger.
+        val shown = layer == Layer.Emoji && emojiGroup == EmojiGroup.Recent && emoji.text in recentEmoji
+        if (field.learns && !shown) {
+            recentEmoji = (listOf(emoji.text) + recentEmoji.filter { it != emoji.text }).take(RECENT)
+            settings.setLines(EMOJI_RECENT, recentEmoji)
+        }
+        suggest()
+        updateAutoShift()
+    }
+
+    /** A long press on [emoji]: its skin tones come up, where it has them. */
+    fun offerTones(emoji: Emoji) {
+        if (!emoji.tones) return
+        target?.let { if (keyTicks) it.keyFeedback() }
+        emojiTones = EmojiTones(emoji, List(6) { emoji.toned(it) })
+    }
+
+    /** The skin tones go away without one chosen. */
+    fun dismissTones() {
+        emojiTones = null
+    }
+
+    /** Ends the search for an emoji: its part of the emoji shows again. */
+    fun endEmojiSearch() {
+        if (emojiQuery == null) return
+        emojiQuery = null
+        emojiTones = null
+        layer = Layer.Emoji
+        if (shift != ShiftState.Locked) {
+            shift = ShiftState.Off
+            autoShift = false
+        }
+    }
+
+    // The emoji come up: with those used last where there are some, and loaded the first time.
+    private fun openEmoji() {
+        emojiQuery = null
+        emojiTones = null
+        emojiGroup = if (recentEmoji.isEmpty()) EmojiGroup.Smileys else EmojiGroup.Recent
+        if (emoji != null || loadingEmoji) return
+        loadingEmoji = true
+        launch {
+            val list = withContext(background) { loadEmoji() }
+            loadingEmoji = false
+            if (list != null) emoji = list
+        }
+    }
+
+    /** Forgets the emoji used last and the skin tones chosen. */
+    fun forgetEmoji() {
+        recentEmoji = emptyList()
+        chosenTones = emptyMap()
+        settings.remove(EMOJI_RECENT)
+        settings.remove(EMOJI_TONES)
+    }
+
+    /** How many emoji the keyboard keeps as used last. */
+    val recentEmojiCount: Int get() = recentEmoji.size
 
     /** Works out [suggestions] for the word being typed. */
     private fun suggest() {
@@ -849,8 +1025,14 @@ class KeyboardModel(
         else -> word
     }
 
-    private fun backspace() {
+    private fun backspace(held: Boolean = false) {
         val target = target ?: return
+        val query = emojiQuery
+        if (query != null) {
+            // With nothing typed left, a tap on the backspace ends the search; a held one stops there.
+            if (query.isNotEmpty()) emojiQuery = query.dropLastCodePoint() else if (!held) endEmojiSearch()
+            return
+        }
         val undone = lastCorrection
         lastCorrection = null
         val was = own
@@ -888,6 +1070,10 @@ class KeyboardModel(
     /** Deletes the word before the caret, with the spaces after it. */
     private fun deleteWord() {
         val target = target ?: return
+        if (emojiQuery != null) {
+            emojiQuery = ""
+            return
+        }
         own = Own.None
         lastSpaceAt = NEVER
         if (composing.isNotEmpty()) {
@@ -913,7 +1099,7 @@ class KeyboardModel(
     private fun updateAutoShift() {
         if (shift == ShiftState.Locked) return
         val target = target ?: return
-        val wanted = layer == Layer.Letters && when (field.capitals) {
+        val wanted = layer == Layer.Letters && emojiQuery == null && when (field.capitals) {
             Capitals.None -> false
             Capitals.All -> true
             Capitals.Words, Capitals.Sentences -> composing.isEmpty() && target.capitalHere()
@@ -934,6 +1120,12 @@ class KeyboardModel(
         const val POINT_AFTER_SPACES = "keyboard.pointAfterSpaces"
         const val NUMBER_ROW = "keyboard.numberRow"
         const val KEY_TICKS = "keyboard.keyTicks"
+        const val EMOJI_RECENT = "keyboard.emoji.recent"
+        const val EMOJI_TONES = "keyboard.emoji.tones"
+        // Five rows of eight.
+        const val RECENT = 40
+        const val FOUND = 48
+        const val QUERY_LENGTH = 40
         const val NEVER = Long.MIN_VALUE
         // As LatinIME's: a second space this soon after the first is meant as a point.
         const val DOUBLE_SPACE_MILLIS = 1100L
