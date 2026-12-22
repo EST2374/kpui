@@ -16,7 +16,8 @@ package dev.kpui.web
  * - **The window's origin is at the bottom left.** Clip space is the same, so pictures are the
  *   right way up, but `gl_FragCoord` counts rows from the bottom: `pixel()` turns it into the
  *   position the WGSL shaders get. A layer's texture is read back row for row as it was
- *   written, so it needs no turning.
+ *   written, so it needs no turning over; one drawn at another size or turned counts its rows
+ *   from the top to find where a pixel came from.
  * - **One shader per stage and program**, where WGSL has one module with entry points.
  */
 internal object GlslShaders {
@@ -439,9 +440,38 @@ void main() {
 """
 
     const val LAYER_FRAGMENT = FRAGMENT + """
+// The layer's pixel in column p.x and row p.y from the top, nothing beyond its edges. The
+// texture's rows count from the bottom, as it was drawn.
+vec4 layer_texel(ivec2 p, ivec2 size) {
+    if (p.x < 0 || p.y < 0 || p.x >= size.x || p.y >= size.y) {
+        return vec4(0.0);
+    }
+    return texelFetch(u_page, ivec2(p.x, size.y - 1 - p.y), 0);
+}
+
 void main() {
-    // Row for row as the layer was drawn: both count from the bottom.
-    frag_color = texelFetch(u_page, ivec2(gl_FragCoord.xy), 0) * at(v_instance).x;
+    int first = 4 * v_instance;
+    vec4 layer = at(first);
+    vec4 turn = at(first + 1);
+    float scale = layer.y <= 0.0 ? 1.0 : layer.y;
+    if (scale == 1.0 && turn.x == 1.0 && turn.y == 0.0) {
+        // Row for row as the layer was drawn: both count from the bottom.
+        frag_color = texelFetch(u_page, ivec2(gl_FragCoord.xy), 0) * layer.x;
+        return;
+    }
+    vec2 origin = layer.zw;
+    // Back by the angle, then by the size: where this pixel came from.
+    vec2 d = pixel() - origin;
+    vec2 back = vec2(d.x * turn.x + d.y * turn.y, d.y * turn.x - d.x * turn.y);
+    vec2 source = origin + back / scale - vec2(0.5);
+    vec2 base = floor(source);
+    vec2 f = source - base;
+    ivec2 p = ivec2(base);
+    ivec2 size = textureSize(u_page, 0);
+    vec4 top = mix(layer_texel(p, size), layer_texel(p + ivec2(1, 0), size), f.x);
+    vec4 bottom = mix(layer_texel(p + ivec2(0, 1), size), layer_texel(p + ivec2(1, 1), size), f.x);
+    float clip = clip_coverage(pixel(), at(first + 2), at(first + 3));
+    frag_color = mix(top, bottom, f.y) * (layer.x * clip);
 }
 """
 }

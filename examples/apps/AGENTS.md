@@ -16,10 +16,24 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
 - **Tests** are in `src/desktopTest` per app (`./gradlew :examples:apps:desktopTest`); drive
   them through `HeadlessWindow` by what is shown (`clickText`), not by coordinates.
 - Run one on the desktop with `./gradlew :examples:desktop:runChat` / `runMusic` /
-  `runLauncher`; on a phone, `/android-device-check`.
+  `runLauncher`, or all of them from the toolbox, `runToolbox`; on a phone,
+  `/android-device-check`.
+- **A new app** gets a branch in `openApp` of `examples/desktop` (`Main.kt`), which returns its
+  window, and a line in `ToolboxApps` (`toolbox/Toolbox.kt`) with its icon in `ToolboxIcons`,
+  the drawing of its Android icon once more. In the toolbox it is one window among others of
+  the same program: it must not end the program or count on being alone in it, and it ends
+  what it started when its window closes (`whenClosed` in `openApp`: `pause()` where the model
+  has one, then `release()`). The toolbox itself runs once per session: a second start hands
+  over to the first, which shows its page again.
 - **Isle** (`isle/`) is a second launcher, made to show what kpui can do: its own Android
   package (`examples/isle-android`), no home app, nothing shared with the launcher but the
   `AppCatalog` interface.
+- **The browser.** This module is a library for the JVM, yet `examples/isle-web` compiles part
+  of it for the browser: the sources its build file lists (`appSources`), with stand-ins for
+  the few classes of Java's library they use (`examples/isle-web/src/commonMain/kotlin/java`).
+  A change that brings another Java class into one of those sources fails
+  `./gradlew :examples:isle-web:compileKotlinWasmJs`: use Kotlin's own library there, or add
+  to the stand-ins what is small and exact (`JavaMathTest` holds the decimals to the JVM's).
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

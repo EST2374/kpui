@@ -1,11 +1,15 @@
 package dev.kpui.editor.model
 
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
 import java.nio.file.Files
+import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
 import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 
 class NioProjectFsTest {
     @Test
@@ -24,6 +28,85 @@ class NioProjectFsTest {
         NioProjectFs.write(file, "val b = 3\nüber")
         assertEquals("val b = 3\nüber", NioProjectFs.read(file))
         root.toFile().deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun saysWhatAPathNamesAndWhyAFolderCannotBeListed() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor Über 日本")
+        root.resolve("src").createDirectory()
+        root.resolve("src/App.kt").writeText("fun main() {}")
+        assertEquals(true, NioProjectFs.isFolder(root.resolve("src").toString()))
+        assertEquals(false, NioProjectFs.isFolder(root.resolve("src/App.kt").toString()))
+        assertNull(NioProjectFs.isFolder(root.resolve("gone").toString()))
+        assertNull(NioProjectFs.isFolder("not\u0000a path"))
+
+        val gone = assertFailsWith<IOException> { NioProjectFs.list(root.resolve("gone").toString()) }
+        assertEquals("Cannot list ${root.resolve("gone")}: it is not there", gone.message)
+        val file = assertFailsWith<IOException> { NioProjectFs.list(root.resolve("src/App.kt").toString()) }
+        assertEquals("Cannot list ${root.resolve("src/App.kt")}: it is not a folder", file.message)
+        val unread = assertFailsWith<IOException> { NioProjectFs.read(root.resolve("gone.kt").toString()) }
+        assertEquals("Cannot read ${root.resolve("gone.kt")}: it is not there", unread.message)
+
+        // A folder without the right to read it: a message, and it still counts as a folder.
+        // Root may read everything, so there is nothing to see as root.
+        val secret = root.resolve("secret").createDirectory()
+        secret.toFile().setReadable(false, false)
+        if (!Files.isReadable(secret)) {
+            assertEquals(true, NioProjectFs.isFolder(secret.toString()))
+            val denied = assertFailsWith<IOException> { NioProjectFs.list(secret.toString()) }
+            assertEquals("Cannot list $secret: permission denied", denied.message)
+        }
+        secret.toFile().setReadable(true, false)
+        root.toFile().deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun thePromptWalksARealDiskWithLinksAndFoldersItMayNotRead() = runBlocking {
+        val home = Files.createTempDirectory("kpui-editor-home")
+        home.resolve("Work/kpui/src").createDirectories()
+        home.resolve("Work/kpui/src/App.kt").writeText("fun main() {}")
+        home.resolve("Work/Über uns 日本").createDirectories()
+        home.resolve(".config").createDirectory()
+        val secret = home.resolve("Work/secret").createDirectory()
+        // A link to a folder is a folder, listed under the link's own path; one that points nowhere is no folder.
+        Files.createSymbolicLink(home.resolve("Work/link"), home.resolve("Work/kpui"))
+        Files.createSymbolicLink(home.resolve("Work/dangling"), home.resolve("Work/nowhere"))
+        secret.toFile().setReadable(false, false)
+
+        val picker = PathPicker(NioProjectFs, PathPicker.Mode.Folder, home.toString(), home.toString())
+        picker.open()
+        assertEquals("~/", picker.text)
+        assertEquals(listOf("Work"), picker.matches.map { it.name })
+        picker.type("~/Work/")
+        picker.settle()
+        assertEquals(listOf("kpui", "link", "secret", "Über uns 日本"), picker.matches.map { it.name })
+        picker.type("~/Work/link")
+        assertEquals(PathPicker.Choice.OpenFolder("$home/Work/link"), picker.confirm())
+        assertEquals(listOf("src"), NioProjectFs.list("$home/Work/link").map { it.name })
+        assertEquals("$home/Work/link/src", NioProjectFs.list("$home/Work/link").single().path)
+        picker.type("~/Work/über")
+        assertEquals(PathPicker.Choice.OpenFolder("$home/Work/Über uns 日本"), picker.confirm())
+        if (!Files.isReadable(secret)) {
+            picker.type("~/Work/secret/")
+            picker.settle()
+            assertEquals("Cannot list $secret: permission denied", picker.problem)
+            assertNull(picker.confirm())
+        }
+        // The folder is deleted while the prompt shows it: going on says so, nothing breaks.
+        picker.type("~/Work/kpui/")
+        picker.settle()
+        home.resolve("Work/kpui").toFile().deleteRecursively()
+        picker.type("~/Work/kpui/src/")
+        picker.settle()
+        assertEquals("Cannot list $home/Work/kpui/src: it is not there", picker.problem)
+        picker.up()
+        picker.up()
+        assertEquals(listOf("secret", "Über uns 日本"), picker.matches.map { it.name }, "the link points nowhere now")
+
+        secret.toFile().setReadable(true, false)
+        home.toFile().deleteRecursively()
         Unit
     }
 

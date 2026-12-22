@@ -38,6 +38,13 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
     private var pressed = -1
     private var pinched = 1f
 
+    // What a search last gathered, and the room it had: asked again only when one of them changes.
+    private var gathered: List<LauncherApp>? = null
+    private var gatheredIn = Rect(0f, 0f, 0f, 0f)
+    // The middle of the room a search has: above the keyboard, where there is one.
+    private var searchY = 0f
+    private val searching: Boolean get() = gathered != null
+
     override fun render(): Element = div {
         id("sky"); absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px); overflowHidden()
         val here = model.page == IslePage.Sky
@@ -50,6 +57,7 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
         middleY = head + room / 2f
         arrange(size.height > size.width)
         val glides = SystemAppearance.motion == MotionPreference.Full
+        gather(if (here) model.skyHits else null, size, head, foot)
         if (here && !shown) {
             field.jumpTo(model.constellation, null)
             if (glides) field.scatterAll() else field.restAll()
@@ -79,8 +87,26 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
             if (colours()) busy = true
             if (busy) nextFrame() else last = 0L
         }
-        for (c in field.constellations) icons(c)
+        val best = field.hits.firstOrNull()
+        for (c in field.constellations) icons(c, best)
         if (here) fingers()
+    }
+
+    /**
+     * Has the stars of [hits] fly to the middle of the room between the header and whatever is
+     * at the bottom, the keyboard too; `null` sends them home.
+     */
+    private fun gather(hits: List<LauncherApp>?, size: Size, head: Float, foot: Float) {
+        val low = max(foot + RIM, SystemAppearance.keyboardHeight + 10f)
+        val high = (size.height - low - head).coerceAtLeast(BEST + 36f)
+        val within = Rect(0f, head, size.width, high)
+        if (hits == null && gathered == null) return
+        if (hits == gathered && within == gatheredIn) return
+        gathered = hits
+        gatheredIn = within
+        searchY = head + high / 2f
+        field.gather(hits, size.width, high, down = searchY - middleY)
+        last = 0L
     }
 
     /** Sets the stars up again when the apps are others or the window was turned. */
@@ -104,6 +130,13 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
     private fun skyY(y: Float) = field.y + (y - middleY) / field.scale
 
     /** How much of [c]'s icons is to be seen, 0 to 1: all in the middle, nothing from afar. */
+    /** How much of [star]'s icon is to be seen: during a search what was found, and nothing else. */
+    private fun seen(star: Star): Float {
+        val near = near(field.constellations[star.group])
+        val search = field.gathered
+        return if (star.found >= 0) max(near, search * rise) else near * (1f - search)
+    }
+
     private fun near(c: Constellation): Float {
         // A wide window has room for more than one.
         val spare = max(0f, middleX - StarField.CELL_W / 2f) * 0.9f
@@ -131,6 +164,8 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
                 for (i in 0 until c.links.size step 2) {
                     val a = field.stars[c.links[i]]
                     val b = field.stars[c.links[i + 1]]
+                    // A star that a search took away hangs on no line.
+                    if (a.found >= 0 || b.found >= 0) continue
                     val ax = screenX(a.sx)
                     val ay = screenY(a.sy)
                     val bx = screenX(b.sx)
@@ -145,7 +180,7 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
                     if (long <= out + into) continue
                     lines.moveTo(ax + dx * out, ay + dy * out).lineTo(bx - dx * into, by - dy * into)
                 }
-                path(lines, stroke = rgb(0xB9C8F5).withAlpha((0.2f + 0.16f * near) * rise), strokeWidth = 1f)
+                path(lines, stroke = rgb(0xB9C8F5).withAlpha((0.2f + 0.16f * near) * (1f - 0.75f * field.gathered) * rise), strokeWidth = 1f)
             }
             for (i in c.first until c.end) {
                 val star = field.stars[i]
@@ -156,13 +191,16 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
                 val often = min(1f, ln(1f + (opened[star.app.id] ?: 0)) / 3f)
                 val r = (2.1f + 2.2f * often) * (0.55f + 0.45f * scale)
                 fun disc(radius: Float, fill: Color) = quad(Rect(x - radius, y - radius, 2f * radius, 2f * radius), fill, radius = radius)
-                disc(r * (4.2f + 3f * often), color.withAlpha(0.10f * rise))
-                disc(r * 2.4f, color.withAlpha(0.24f * rise))
-                disc(r, color.lighten(0.45f).withAlpha(rise))
-                if (near > 0.01f) {
-                    // The light behind an icon.
-                    val glow = ICON * (0.62f + 0.16f * often)
-                    soft(Rect(x - glow, y - glow, 2f * glow, 2f * glow), color.withAlpha((0.34f + 0.3f * often) * near), ICON * 0.7f)
+                val light = star.light * rise
+                disc(r * (4.2f + 3f * often), color.withAlpha(0.10f * light))
+                disc(r * 2.4f, color.withAlpha(0.24f * light))
+                disc(r, color.lighten(0.45f).withAlpha(light))
+                val seen = if (star.found >= 0) max(near, field.gathered * rise) else near * (1f - field.gathered)
+                if (seen > 0.01f) {
+                    // The light behind an icon; the best of a search has more of it.
+                    val side = if (star.found == 0) BEST else ICON
+                    val glow = side * (0.62f + 0.16f * often)
+                    soft(Rect(x - glow, y - glow, 2f * glow, 2f * glow), color.withAlpha((0.34f + 0.3f * often) * seen), side * 0.7f)
                 }
             }
             if (scale < 0.75f) {
@@ -180,15 +218,27 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
     private fun PaintScope.space() {
         val drop = (1f - rise) * height
         val c = field.constellations.getOrNull(model.constellation)
-        if (c != null) {
+        val best = field.hits.firstOrNull()
+        val search = field.gathered
+        if (best != null && best.argb != 0) {
+            // The whole sky takes the colour of what was found.
+            found = Color(best.argb)
+            cloudOne = cloudOne.mix(found, 0.12f)
+            cloudTwo = cloudTwo.mix(found, 0.12f)
+        } else if (c != null) {
             val one = Color(field.stars[c.first].argb)
             val two = Color(field.stars[c.end - 1].argb)
             cloudOne = if (cloudOne.argb == 0) one else cloudOne.mix(one, 0.05f)
             cloudTwo = if (cloudTwo.argb == 0) two else cloudTwo.mix(two, 0.05f)
         }
-        fun cloud(x: Float, y: Float, r: Float, color: Color) =
-            soft(Rect(x - r, y - r, 2f * r, 2f * r), color.withAlpha(0.17f * rise), r * 1.5f)
         val big = min(width, height)
+        if (search > 0.01f && found.argb != 0) {
+            quad(Rect(0f, 0f, width, height), found.withAlpha(0.09f * search * rise))
+            val r = big * 0.46f
+            soft(Rect(middleX - r, searchY - r, 2f * r, 2f * r), found.withAlpha(0.30f * search * rise), r * 1.3f)
+        }
+        fun cloud(x: Float, y: Float, r: Float, color: Color) =
+            soft(Rect(x - r, y - r, 2f * r, 2f * r), color.withAlpha((0.17f + 0.12f * search) * rise), r * 1.5f)
         val awayX = field.x * 0.05f
         val awayY = field.y * 0.05f
         cloud(width * 0.2f - awayX, height * 0.3f - awayY - drop, big * 0.36f, cloudOne)
@@ -216,6 +266,8 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
 
     private var cloudOne = Color(0)
     private var cloudTwo = Color(0)
+    // The colour of what a search found last: it stays while the search fades out.
+    private var found = Color(0)
 
     /** Looks at the icons for the stars' colours, a few in each frame; true while some are left. */
     private fun colours(): Boolean {
@@ -228,20 +280,33 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
         return false
     }
 
-    private fun Div.icons(c: Constellation) = div {
+    private fun Div.icons(c: Constellation, best: Star?) = div {
         absolute(); left(0.px); top(0.px)
-        animate(1f, 0) { val near = near(c); if (near < 0.02f) hidden() else opacity(near) }
+        animate(1f, 0) {
+            var any = near(c) >= 0.02f
+            if (!any) for (i in c.first until c.end) if (field.stars[i].found >= 0) { any = true; break }
+            if (!any) hidden()
+        }
         for (i in c.first until c.end) {
             val star = field.stars[i]
+            // The best of what a search found is larger, and so is its name.
+            val first = star === best
+            val side = if (first) BEST else ICON
+            val wide = if (first) BEST_NAME else NAME
             div {
-                id("star-${star.app.id}"); absolute(); left(0.px); top(0.px); w(NAME.px); col(); itemsCenter(); gap(3.px)
+                id("star-${star.app.id}"); absolute(); left(0.px); top(0.px); w(wide.px); col(); itemsCenter(); gap(if (first) 8.px else 3.px)
                 animate(1f, 0) {
-                    translate((screenX(star.sx) - NAME / 2f).px, (screenY(star.sy) - ICON / 2f).px)
-                    if (i == pressed) opacity(0.65f)
+                    val seen = seen(star)
+                    if (seen < 0.02f) hidden() else opacity(if (i == pressed) 0.65f * seen else seen)
+                    translate((screenX(star.sx) - wide / 2f).px, (screenY(star.sy) - side / 2f).px)
                 }
                 role(Role.Button); label(star.app.label)
-                isleIcon(star.app, ICON.px)
-                text(star.app.label) { wFull(); textCenter(); size(11.px); color(Color.White.withAlpha(0.9f)); ellipsis() }
+                isleIcon(star.app, side.px)
+                text(star.app.label) {
+                    wFull(); textCenter(); ellipsis()
+                    if (first) { size(24.px); weight(FontWeight.Light); color(Color.White); textShadow(Color.Black.withAlpha(0.35f), 10.px, offsetY = 1.px) }
+                    else { size(11.px); color(Color.White.withAlpha(0.9f)) }
+                }
             }
         }
     }
@@ -262,10 +327,11 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
             if (!down || !event.isDragging) return@onMouseMove
             val p = event.localPosition
             if (!dragging && abs(p.x - from.x) < SLOP && abs(p.y - from.y) < SLOP) return@onMouseMove
-            if (!dragging && !model.wholeSky) field.hold()
+            if (!dragging && !model.wholeSky && !searching) field.hold()
             dragging = true
             pressed = -1
-            if (!model.wholeSky) field.drag(p.x - at.x, p.y - at.y)
+            // What a search gathered stays where it is.
+            if (!model.wholeSky && !searching) field.drag(p.x - at.x, p.y - at.y)
             at = p
             notify()
         }
@@ -274,7 +340,7 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
             val dragged = dragging
             finish()
             if (dragged) {
-                if (model.wholeSky) return@onMouseUp
+                if (model.wholeSky || searching) return@onMouseUp
                 val out = field.pulledOut
                 go(field.release(event.velocityX, event.velocityY))
                 if (out) model.goHome()
@@ -293,6 +359,7 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
         }
         onPinch { event ->
             if (down) { finish(); go(field.release(0f, 0f)) }
+            if (searching) return@onPinch
             pinched *= event.scale
             if (pinched < 0.85f) { pinched = 1f; model.wholeSky = true }
             if (pinched > 1.18f) { pinched = 1f; model.wholeSky = false }
@@ -315,7 +382,7 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
     /** The star under a finger, among those that show their icon. */
     private fun starAt(p: Point): Int {
         val i = field.starAt(skyX(p.x), skyY(p.y), 36f)
-        return if (i >= 0 && near(field.constellations[field.stars[i].group]) > 0.5f) i else -1
+        return if (i >= 0 && seen(field.stars[i]) > 0.5f) i else -1
     }
 
     private fun tap(p: Point) {
@@ -327,9 +394,13 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
         val star = field.stars.getOrNull(starAt(p))
         if (star != null) {
             val half = ICON / 2f
-            model.launch(star.app, Rect(screenX(star.sx) - half, screenY(star.sy) - half, ICON, ICON))
+            val from = Rect(screenX(star.sx) - half, screenY(star.sy) - half, ICON, ICON)
+            if (model.search) model.closeSearch()
+            model.launch(star.app, from)
             return
         }
+        // A tap beside what was found: one has seen enough.
+        if (model.search) { model.closeSearch(); return }
         val far = field.starAt(skyX(p.x), skyY(p.y), 70f)
         if (far >= 0 && field.stars[far].group != model.constellation) go(field.stars[far].group) else field.poke(skyX(p.x), skyY(p.y))
         notify()
@@ -339,6 +410,10 @@ internal class IsleSkyView(private val model: IsleModel, private val stage: Isle
         const val SLOP = 8f
         const val ICON = 48f
         const val NAME = 74f
+
+        // The best of what a search found.
+        const val BEST = 64f
+        const val BEST_NAME = 240f
         const val HEAD = 72f
         const val RIM = 52f
         const val DUST = 90

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The toolbox's icon for the desktop's application menu: ToolboxIcons.Toolbox of examples/apps
+     in kpui's drop shape. kpui-toolbox.png beside it is this file at 256 px. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="256" height="256">
+  <defs>
+    <linearGradient id="green" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4FB283"/>
+      <stop offset="1" stop-color="#1F6E47"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#green)" d="M38,18 h47 a5,5 0 0 1 5,5 v47 a20,20 0 0 1 -20,20 h-32 a20,20 0 0 1 -20,-20 v-32 a20,20 0 0 1 20,-20 z"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M44,40 v-4 a4,4 0 0 1 4,-4 h12 a4,4 0 0 1 4,4 v4"/>
+    <path d="M33,40 h42 a4,4 0 0 1 4,4 v26 a4,4 0 0 1 -4,4 h-42 a4,4 0 0 1 -4,-4 v-26 a4,4 0 0 1 4,-4 z"/>
+    <path d="M29,54 h17 M62,54 h17 M46,50 h16 v8 h-16 z"/>
+  </g>
+</svg>

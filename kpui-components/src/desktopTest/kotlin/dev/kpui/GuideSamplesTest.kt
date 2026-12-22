@@ -2,6 +2,9 @@ package dev.kpui
 
 import dev.kpui.desktop.HeadlessWindow
 import kotlinx.coroutines.delay
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -160,6 +163,36 @@ class Notice(private val saved: Int, private val files: Int, private val openGui
     }
 }
 
+class Figure(file: ByteArray) : View() {
+    private val model = Model3D.gltf(file)
+    private val pose = model.pose()
+    private val walk = model.animation("Walk")
+    private val place = Transform3D()
+
+    override fun render() = canvas({ size(240.px) }) {
+        if (walk != null) {
+            pose.rest().animate(walk, frameTimeNanos / 1e9f)
+            nextFrame()
+        }
+        val camera = Camera(Point3D(0f, 1.2f, 5f), target = Point3D(0f, 0.9f, 0f))
+        scene3d(camera, Lighting()) {
+            model(pose, place.reset().rotateY(30f), castsShadow = true)
+        }
+    }
+}
+
+class Sticker(file: ByteArray) : View() {
+    private val animation = AnimatedImage.gif(file)
+    private var playing by state(true)
+
+    override fun render() = div {
+        img(animation, playing) {
+            size(96.px)
+            onClick { playing = !playing }
+        }
+    }
+}
+
 // --- Colour, type, spacing and shape (site/docs/styles.html) ------------------------------------
 
 class OrderCard : View() {
@@ -244,6 +277,44 @@ class Editor : View() {
                 item("Delete", danger = true) { }
             }
         }
+    }
+}
+
+class Finder : View() {
+    private val field = FocusHandle()
+    private var query by state("")
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        textField(query, "Find", style = { trackFocus(field) }) { query = it }
+        button("Clear") { onClick { query = ""; field.focus() } }
+    }
+}
+
+class RenameField : View() {
+    private var name by state("Untitled")
+    private var saved by state("")
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(name, style = { autoFocus(); selectAllOnFocus(); onSubmit { saved = name } }) { name = it }
+        caption(if (saved.isEmpty()) "Enter renames" else "Renamed to $saved")
+    }
+}
+
+class QuickOpen : View() {
+    private val matches = FocusHandle()
+    private var query by state("")
+    private var opened by state("")
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(query, "File name", style = {
+            onKeyDown { event -> if (event.key == Keys.Down) matches.focus() else event.propagate() }
+        }) { query = it }
+        button("App.kt") { trackFocus(matches); onClick { opened = "App.kt" } }
+        button("Util.kt") { onClick { opened = "Util.kt" } }
+        caption(if (opened.isEmpty()) "Down goes to the files" else "Opened $opened")
     }
 }
 
@@ -686,6 +757,45 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theFigureFromAFileWalks() {
+        // A triangle that an animation called "Walk" moves one to the right in a second.
+        val file = """{"asset":{"version":"2.0"},"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],""" +
+            """"animations":[{"name":"Walk","channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}],"samplers":[{"input":1,"output":2}]}],""" +
+            """"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]},""" +
+            """{"bufferView":1,"componentType":5126,"count":2,"type":"SCALAR"},{"bufferView":2,"componentType":5126,"count":2,"type":"VEC3"}],""" +
+            """"bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":8},{"buffer":0,"byteOffset":44,"byteLength":24}],""" +
+            """"buffers":[{"byteLength":68,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAA="}]}"""
+        val window = HeadlessWindow(240, 240) { Figure(file.encodeToByteArray()) }
+        val standing = window.renderPng(maxFrames = 1)
+        assertTrue(window.frameRequested, "a figure with a walk asks for the next frame")
+        window.advance(500)
+        val stepped = window.renderPng(maxFrames = 1)
+        assertTrue(!standing.contentEquals(stepped), "half a second on, it is somewhere else")
+        window.dispose()
+    }
+
+    @Test
+    fun theStickerPlaysUntilItIsClicked() {
+        // Eight pixels a side, red for a tenth of a second, then blue, and round again.
+        val file = Base64.decode(
+            "R0lGODlhCAAIAIEAAOY8PAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAACAAIAAAIDwABCBxIsKDBgwgTKkwYEAAh" +
+                "+QQBCgABACwAAAAACAAIAIFGbvAAAAAAAAAAAAAIDwABCBxIsKDBgwgTKkwYEAA7",
+        )
+        val window = HeadlessWindow(96, 96) { Sticker(file) }
+        fun colour(): Int = ImageIO.read(ByteArrayInputStream(window.renderPng(maxFrames = 1))).getRGB(48, 48) and 0xFFFFFF
+        assertEquals(0xE63C3C, colour())
+        window.advance(100)
+        assertEquals(0x466EF0, colour(), "a tenth of a second on, the second frame")
+        window.click(48f, 48f)
+        window.advance(100)
+        assertEquals(0x466EF0, colour(), "clicked, it holds still")
+        window.click(48f, 48f)
+        window.advance(100)
+        assertEquals(0xE63C3C, colour(), "and clicked again, it goes on from there")
+        window.dispose()
+    }
+
+    @Test
     fun theMailScreensGoForwardAndBack() {
         val model = MailModel()
         val window = HeadlessWindow(360, 480, clock = VirtualClock()) { MailView(model) }
@@ -788,6 +898,51 @@ class GuideSamplesTest {
         window.clickText("45")
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
+        window.dispose()
+    }
+
+    @Test
+    fun theFindersButtonClearsAndGivesTheFocusBack() {
+        val window = HeadlessWindow(400, 200) { Finder() }
+        window.renderFrame()
+        window.clickText("Find")
+        window.window.textInput("mail")
+        window.renderFrame()
+        assertTrue(window.shows("mail"))
+        // The button takes focus as it is clicked, and hands it to the field again.
+        window.clickText("Clear")
+        window.renderFrame()
+        assertTrue(window.shows("Find"), "the placeholder is back")
+        window.window.textInput("x")
+        window.renderFrame()
+        assertTrue(window.shows("x"), "typing goes on in the field")
+        window.dispose()
+    }
+
+    @Test
+    fun theRenameFieldOpensSelectedAndTypingReplacesTheName() {
+        val window = HeadlessWindow(400, 200) { RenameField() }
+        window.renderFrame()
+        window.window.textInput("Notes")
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        assertTrue(window.shows("Renamed to Notes"))
+        window.dispose()
+    }
+
+    @Test
+    fun quickOpensFieldKeepsItsKeysAndDownGoesToTheFiles() {
+        val window = HeadlessWindow(400, 240) { QuickOpen() }
+        window.renderFrame()
+        window.clickText("File name")
+        window.window.textInput("apt")
+        window.window.keyDown(Keys.Backspace)
+        window.renderFrame()
+        assertTrue(window.find { it.text == "ap" }.isNotEmpty(), "Backspace is still the field's")
+        window.window.keyDown(Keys.Down)
+        window.window.keyDown(Keys.Enter)
+        window.renderFrame()
+        assertTrue(window.shows("Opened App.kt"))
         window.dispose()
     }
 
