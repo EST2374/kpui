@@ -1448,7 +1448,18 @@ works the shapes out as cubic curves already in the box's pixels: Lottie's group
 precompositions are transforms that the scene does not have. The order of a shape layer's items
 is the format's own: a fill or stroke paints the shapes listed above it, a trim cuts them (also
 those in groups above, which their own paints then draw cut), a repeater makes copies of all
-above it; the first item and the first layer are on top. Each paint becomes one `vector` call.
+above it; the first item and the first layer are on top. Each paint becomes one `vector` call,
+or one `path` call where it has a gradient or is cut.
+
+`Scene.path` fills a path with a `PathPaint`: a colour or a gradient placed anywhere across it,
+and a list of clips, each "inside any of these shapes" or "outside all of those", all of which
+must let a point through. Lottie's masks (added, subtracted, intersected, one after the other)
+and mattes (a layer's shapes, or their inverse) come down to such a list, so there is no stack
+of clips to push and pop, and an operation can be moved or left out by itself. Skia and Android
+clip and shade natively and keep the native objects with the paint; the GPU renderer multiplies
+the masks of the path and its clips on the CPU as the atlas makes the tile (`MaskPainter`), and
+puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
+dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
 `lottie(animation)` is a `LottiePlayer` that keeps its start time as `AnimatedImg` does and
 asks for the file's next whole frame (`requestFrameAfter`), so a 30-frames-a-second animation
 costs 30 frames a second. A frame of the test files costs 10 to 40 µs on the desktop's JVM.

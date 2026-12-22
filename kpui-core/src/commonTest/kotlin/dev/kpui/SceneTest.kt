@@ -59,6 +59,9 @@ class SceneTest {
         assertEquals(true, covered { line(0f, 8f, 50f, 8f, Color.Black, 6f) }, "its width reaches in")
         assertEquals(false, covered { line(0f, 8f, 50f, 8f, Color.Black, 2f) })
         assertEquals(true, covered { circle(5f, 20f, 6f, Color.Black) })
+        val triangle = Path().moveTo(0f, 0f).lineTo(6f, 0f).lineTo(6f, 6f).close()
+        assertEquals(true, covered { path(triangle, 5f, 20f, PathPaint(Color.Black)) })
+        assertEquals(false, covered { path(triangle, 2f, 20f, PathPaint(Color.Black)) })
         assertEquals(false, covered { circle(5f, 20f, 4f, Color.Black) })
         assertEquals(false, covered { circle(20f, 20f, 4f, Color.Transparent) })
     }

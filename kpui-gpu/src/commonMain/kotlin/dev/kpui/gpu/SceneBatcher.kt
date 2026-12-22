@@ -7,6 +7,7 @@ import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathPaint
 import dev.kpui.Scene
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
@@ -495,6 +496,13 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             if (!stroke.isTransparent) mask(path, x, y, scaleX, scaleY, true, strokeWidth, stroke)
         }
 
+        override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+            if (paint.gradient == null && paint.color.isTransparent) return
+            if (!pathVisible(path, x, y, 1f, 1f, 0f)) return
+            // A gradient is in its tile, colours and all; a plain colour is given to the mask.
+            mask(path, x, y, 1f, 1f, false, 0f, if (paint.gradient == null) paint.color else Color(0xFF000000.toInt()), paint)
+        }
+
         /**
          * Whether [path] can reach into the frame and the clip, before it is drawn into the
          * atlas: the box of its points, which holds its curves too, widened by half its outline
@@ -527,7 +535,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
 
         private fun mask(
             path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float,
-            stroke: Boolean, strokeWidth: Float, color: Color,
+            stroke: Boolean, strokeWidth: Float, color: Color, paint: PathPaint? = null,
         ) {
             if (!atlas.drawsPaths) {
                 frame?.let { it.skipped++ }
@@ -541,7 +549,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             val pixelY = quartersY.floorDiv(SUBPIXELS)
             val tiles = atlas.mask(
                 path, scaleX * s, scaleY * s, quartersX - pixelX * SUBPIXELS, quartersY - pixelY * SUBPIXELS,
-                stroke, strokeWidth,
+                stroke, strokeWidth, paint,
             ) ?: return
             for (tile in tiles) glyph(tile, pixelX, pixelY, color)
         }

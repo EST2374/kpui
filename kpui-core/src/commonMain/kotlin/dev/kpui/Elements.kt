@@ -834,6 +834,12 @@ class PaintScope internal constructor(
         cx.scene.vector(path, origin.x, origin.y, 1f, 1f, fill, stroke, strokeWidth)
     }
 
+    /** The inside of [path] filled as [paint] says: with a gradient across it, or cut by other paths. */
+    @ExperimentalKpuiApi
+    fun path(path: Path, paint: PathPaint) {
+        cx.scene.path(path, origin.x, origin.y, paint)
+    }
+
     internal fun paintLottie(animation: Lottie, frame: Float, x: Float, y: Float, width: Float, height: Float) {
         animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height)
     }

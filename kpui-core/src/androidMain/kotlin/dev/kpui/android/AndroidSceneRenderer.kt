@@ -4,7 +4,9 @@ import android.annotation.TargetApi
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.RenderNode
@@ -18,6 +20,9 @@ import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathClip
+import dev.kpui.PathGradient
+import dev.kpui.PathPaint
 import dev.kpui.Scene
 import dev.kpui.SceneParts
 import dev.kpui.SceneVisitor
@@ -454,7 +459,7 @@ class AndroidSceneRenderer : SceneVisitor {
             return
         }
         val canvas = target()
-        val native = path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
+        val native = native(path)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(scaleX, scaleY)
@@ -469,6 +474,58 @@ class AndroidSceneRenderer : SceneVisitor {
         }
         canvas.restore()
     }
+
+    override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+        val gradient = paint.gradient
+        if (gradient == null && paint.color.isTransparent) return
+        val canvas = target()
+        canvas.save()
+        canvas.translate(x, y)
+        for (clip in paint.clips) {
+            canvas.clipPath(clip.platformClip as? AndroidPath ?: nativeClip(clip).also { clip.platformClip = it })
+        }
+        resetPaint()
+        if (gradient == null || !gradient.hasExtent) {
+            this.paint.color = (if (gradient == null) paint.color else gradient.stops.last().color).argb
+        } else {
+            this.paint.color = 0xFF000000.toInt()
+            this.paint.shader = shader(gradient)
+        }
+        canvas.drawPath(native(path), this.paint)
+        canvas.restore()
+    }
+
+    private fun shader(gradient: PathGradient): Shader {
+        val stops = gradient.stops
+        // Android refuses a gradient of one colour.
+        val count = max(2, stops.size)
+        val colors = IntArray(count) { stops[min(it, stops.size - 1)].color.argb }
+        val positions = FloatArray(count) { stops[min(it, stops.size - 1)].position }
+        val shader = if (gradient.isRadial) {
+            RadialGradient(0f, 0f, 1f, colors, positions, Shader.TileMode.CLAMP)
+        } else {
+            AndroidLinearGradient(0f, 0f, 1f, 0f, colors, positions, Shader.TileMode.CLAMP)
+        }
+        val map = Matrix()
+        map.setValues(floatArrayOf(gradient.a, gradient.c, gradient.tx, gradient.b, gradient.d, gradient.ty, 0f, 0f, 1f))
+        shader.setLocalMatrix(map)
+        return shader
+    }
+
+    /** The shape of what [clip] lets through. What lies outside a hole is a very large box without it. */
+    private fun nativeClip(clip: PathClip): AndroidPath {
+        val inside = AndroidPath()
+        for (shape in clip.shapes) inside.op(native(shape), AndroidPath.Op.UNION)
+        for (hole in clip.holes) {
+            val outside = AndroidPath().apply { addRect(-FAR, -FAR, FAR, FAR, AndroidPath.Direction.CW) }
+            outside.op(native(hole), AndroidPath.Op.DIFFERENCE)
+            inside.op(outside, AndroidPath.Op.UNION)
+        }
+        return inside
+    }
+
+    private fun native(path: Path): AndroidPath =
+        path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
 
     // A path object for each of a few hundred streaks of rain, made anew in every frame since
     // they move, cost the UI thread more than everything else such a frame draws.
@@ -577,6 +634,9 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     private companion object {
+        /** Farther than anything a window shows, for what has no edge. */
+        const val FAR = 1e5f
+
         // Pixels of a kept blur's picture per sigma: drawn larger with straight lines between
         // its pixels, it is within a third of a hundredth of the blur itself.
         const val MASK_SIGMA = 4f

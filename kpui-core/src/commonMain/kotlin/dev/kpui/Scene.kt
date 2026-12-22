@@ -259,6 +259,18 @@ class Scene {
     }
 
     /**
+     * The inside of [path], moved to ([x], [y]), filled as [paint] says: with a gradient, or cut
+     * by other paths. [ops] shows it as a [DrawOp.Vector] in the paint's plain colour.
+     */
+    fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+        val at = begin(PATH)
+        floats[at] = x
+        floats[at + 1] = y
+        objects[objectCount++] = path
+        objects[objectCount++] = paint
+    }
+
+    /**
      * [count] triangles with their corners at ([x], [y]) plus the points in [xy] (six floats a
      * triangle: x and y of each corner) and a colour per corner in [colors] (three ARGB ints a
      * triangle), blended across each triangle. They are drawn in order, without anti-aliasing,
@@ -510,6 +522,7 @@ class Scene {
                     f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at] + f[at + 4], f[at + 1] + f[at + 5],
                     Color(ints[int]), f[at + 6],
                 )
+                PATH -> visitor.path(objects[obj] as Path, f[at], f[at + 1], objects[obj + 1] as PathPaint)
                 CIRCLE -> visitor.circle(f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at + 4], Color(ints[int]))
                 PUSH_CLIP -> visitor.pushClip(
                     f[at], f[at + 1], f[at + 2], f[at + 3],
@@ -747,6 +760,22 @@ class Scene {
                         j += 2
                     }
                 }
+                PATH -> {
+                    val path = objects[obj] as Path
+                    val points = path.coordinates
+                    val count = path.coordinateCount
+                    paints = true
+                    left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
+                    right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
+                    var j = 0
+                    while (j + 1 < count) {
+                        val x = f[at] + points[j]
+                        val y = f[at + 1] + points[j + 1]
+                        left = min(left, x); right = max(right, x)
+                        top = min(top, y); bottom = max(bottom, y)
+                        j += 2
+                    }
+                }
                 LINE -> {
                     paints = Color(ints[int]).alpha != 0
                     val reach = f[at + 6] / 2f
@@ -954,7 +983,7 @@ class Scene {
                     if (right != x + width + dx) f[at + 2] = right - left
                     if (bottom != y + height + dy) f[at + 3] = bottom - top
                 }
-                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR, TRIANGLES, LINE, CIRCLE -> {
+                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR, TRIANGLES, LINE, CIRCLE, PATH -> {
                     f[at] = shifted(f[at], dx, scale)
                     f[at + 1] = shifted(f[at + 1], dy, scale)
                 }
@@ -991,11 +1020,12 @@ class Scene {
         const val TRIANGLES = 12
         const val LINE = 13
         const val CIRCLE = 14
+        const val PATH = 15
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6, 7, 5)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3, 0, 0)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6, 7, 5, 2)
+        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3, 0, 0, 2)
 
         private const val ON_PIXEL = 0.001f
 
@@ -1065,6 +1095,13 @@ interface SceneVisitor {
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
     )
+
+    /**
+     * The inside of [path], moved to ([x], [y]), filled as [paint] says. The default fills it
+     * with the paint's plain colour and leaves its clips out.
+     */
+    fun path(path: Path, x: Float, y: Float, paint: PathPaint) =
+        vector(path, x, y, 1f, 1f, paint.color, Color.Transparent, 0f)
 
     /**
      * A straight stroke of [width] with round ends from ([x0], [y0]) to ([x1], [y1]). A renderer

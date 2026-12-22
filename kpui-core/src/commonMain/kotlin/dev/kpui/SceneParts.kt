@@ -361,6 +361,7 @@ internal open class SceneParts {
             it[Scene.GLYPH_SHADOW] = 4
             it[Scene.LINE] = 1
             it[Scene.CIRCLE] = 1
+            it[Scene.PATH] = 4
         }
     }
 }

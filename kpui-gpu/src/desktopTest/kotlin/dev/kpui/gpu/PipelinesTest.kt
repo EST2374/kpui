@@ -8,7 +8,11 @@ import dev.kpui.Edges
 import dev.kpui.FontWeight
 import dev.kpui.Icons
 import dev.kpui.Image
+import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathClip
+import dev.kpui.PathGradient
+import dev.kpui.PathPaint
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextAlign
@@ -404,6 +408,52 @@ class PipelinesTest {
         assertEquals(0, frame.skipped)
         assertEquals(0, frame.glyphs.count, "no line is a mask in the atlas")
         assertTrue(frame.triangles.count < 40 * 30 + 14 * 100, "${frame.triangles.count} triangles")
+    }
+
+    /** Paths with a gradient or cut by others (Lottie): the atlas finishes their masks on the CPU. */
+    @Test
+    fun paintedPaths() {
+        fun disc(x: Float, y: Float, r: Float): Path {
+            val k = r * 0.5523f
+            return Path().moveTo(x, y - r).cubicTo(x + k, y - r, x + r, y - k, x + r, y).cubicTo(x + r, y + k, x + k, y + r, x, y + r)
+                .cubicTo(x - k, y + r, x - r, y + k, x - r, y).cubicTo(x - r, y - k, x - k, y - r, x, y - r).close()
+        }
+        fun box(x: Float, y: Float, w: Float, h: Float) =
+            Path().moveTo(x, y).lineTo(x + w, y).lineTo(x + w, y + h).lineTo(x, y + h).close()
+        val sunset = listOf(
+            LinearGradient.Stop(0f, rgb(0xFAC74D)), LinearGradient.Stop(0.5f, rgb(0xE8574F)), LinearGradient.Stop(1f, rgba(0x59338C40)),
+        )
+        val frame = check("painted-paths", 320, 200) {
+            path(box(10f, 10f, 80f, 60f), 0f, 0f, PathPaint(PathGradient.linear(10f, 10f, 90f, 70f, sunset)))
+            path(disc(0f, 0f, 35f), 140.3f, 45.6f, PathPaint(PathGradient.radial(-10f, -10f, 45f, sunset)))
+            // Squeezed and turned with its shape, and one that has no length to run over.
+            path(disc(230f, 45f, 35f), 0f, 0f, PathPaint(PathGradient.radial(0f, 0f, 1f, sunset).mapped(30f, 20f, -8f, 12f, 230f, 45f)))
+            path(box(280f, 10f, 30f, 60f), 0f, 0f, PathPaint(PathGradient.linear(5f, 5f, 5f, 5f, sunset)))
+            // Cut out, cut away, both, two of one kind, and cut to nothing.
+            val blue = rgb(0x2F6FEB)
+            path(box(10f, 90f, 60f, 60f), 0f, 0f, PathPaint(blue, clips = listOf(PathClip(listOf(disc(40f, 120f, 26f))))))
+            path(box(80f, 90f, 60f, 60f), 0f, 0f, PathPaint(blue, clips = listOf(PathClip(holes = listOf(disc(110f, 120f, 26f))))))
+            path(
+                box(150f, 90f, 60f, 60f), 0f, 0f,
+                PathPaint(blue, clips = listOf(PathClip(listOf(disc(170f, 120f, 18f), disc(195f, 120f, 18f))), PathClip(holes = listOf(box(175f, 80f, 8f, 90f))))),
+            )
+            path(
+                box(220f, 90f, 60f, 60f), 0f, 0f,
+                PathPaint(
+                    PathGradient.linear(220f, 90f, 280f, 150f, sunset),
+                    listOf(PathClip(listOf(disc(250f, 120f, 10f)), listOf(disc(250f, 120f, 24f)))),
+                ),
+            )
+            path(box(290f, 90f, 20f, 60f), 0f, 0f, PathPaint(blue, clips = listOf(PathClip(listOf(disc(40f, 120f, 26f))))))
+            // Faded as a group, and wholly within another's clip.
+            pushLayer(0.5f)
+            path(box(10f, 160f, 120f, 30f), 0f, 0f, PathPaint(PathGradient.linear(10f, 0f, 130f, 0f, sunset)))
+            popLayer()
+            pushClip(Rect(150f, 165f, 100f, 20f), Corners.all(10f))
+            path(box(140f, 160f, 120f, 30f), 0f, 0f, PathPaint(PathGradient.linear(140f, 0f, 260f, 0f, sunset)))
+            popClip()
+        }
+        assertEquals(0, frame.skipped)
     }
 
     @Test

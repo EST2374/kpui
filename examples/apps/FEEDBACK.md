@@ -1604,8 +1604,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     only to rounded rectangles, and a canvas has no transform. Workaround: the player works
     out every point in the box's pixels itself, fills a gradient with its middle colour,
     draws masked and matted layers whole and gives a stroke the average of its scale.
-    *Would help:* gradients on paths (the scene has them for rectangles), a path as a clip,
-    and stroke caps, joins and dashes on `vector`, in every renderer.
+    *Done:* `PaintScope.path(path, PathPaint(...))`, a gradient and other paths as clips in
+    every renderer; the player turns strokes with dashes or ends of their own into outlines
+    itself, so that no renderer needs to know them.
 210. **A program of several windows knows little about them (toolbox).** The toolbox opens
     every app as a window of one program. `ApplicationScope.window` returns a `DesktopWindow`
     that can only `close()`; the rest goes through its AWT `frame`, and three things were
