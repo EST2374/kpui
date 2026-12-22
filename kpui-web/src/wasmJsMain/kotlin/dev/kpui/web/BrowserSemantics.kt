@@ -1,6 +1,7 @@
 package dev.kpui.web
 
 import dev.kpui.AccessibilityAction
+import dev.kpui.LiveRegion
 import dev.kpui.Role
 import dev.kpui.SemanticsNode
 import dev.kpui.SemanticsTree
@@ -36,6 +37,7 @@ internal class BrowserSemantics(
     // the window's frame would run the window's focus handling in the middle of it.
     private var pending: HashSet<Int>? = null
     private var pendingStructure = false
+    private var pendingLive: LinkedHashSet<Int>? = null
     private var focusedNode = -1
 
     /** Whether the elements are kept up to date. Turning it on costs a semantics tree a frame. */
@@ -77,6 +79,7 @@ internal class BrowserSemantics(
         val changes = pending ?: HashSet<Int>().also { pending = it }
         changes.addAll(update.changed)
         if (update.structure) pendingStructure = true
+        if (update.live.isNotEmpty()) (pendingLive ?: LinkedHashSet<Int>().also { pendingLive = it }).addAll(update.live)
     }
 
     /** Brings the elements up to the frame just drawn; after [Window.draw]. */
@@ -87,7 +90,18 @@ internal class BrowserSemantics(
         pending = null
         val structure = pendingStructure
         pendingStructure = false
-        sync(window.semantics(), if (structure) null else changes)
+        val tree = window.semantics()
+        sync(tree, if (structure) null else changes)
+        val live = pendingLive ?: return
+        pendingLive = null
+        // The nodes' elements carry their text in labels, whose changes no browser announces:
+        // a live region of the page's own says it instead, one for each urgency.
+        for (assertive in listOf(false, true)) {
+            val said = live.mapNotNull { id ->
+                tree.node(id)?.takeIf { (it.liveRegion == LiveRegion.Assertive) == assertive }?.let { tree.spokenText(id) }
+            }
+            if (said.isNotEmpty()) jsAnnounce(layer, said.joinToString(". "), assertive)
+        }
     }
 
     /** Updates the nodes in [changed], or makes the elements match the whole [tree] when `null`. */
@@ -275,6 +289,38 @@ private fun jsPlaceLayer(canvas: JsAny, layer: JsAny) {
 }
 
 private fun jsNodesOf(layer: JsAny): JsAny = js("layer.lastElementChild")
+
+/**
+ * Has [text] said through a hidden ARIA live region, made on first use after the button that
+ * turns the layer on (the nodes stay last). A text said twice in a row is changed by a space, or
+ * the browser would not say it again; it is taken out after a while, so that it is not found
+ * when the user reads the page.
+ */
+private fun jsAnnounce(layer: JsAny, text: String, assertive: Boolean) {
+    js(
+        """{
+        const kind = assertive ? 'assertive' : 'polite';
+        let region = layer.querySelector('[data-kpui-live=' + kind + ']');
+        if (!region) {
+            region = document.createElement('div');
+            region.setAttribute('data-kpui-live', kind);
+            region.setAttribute('aria-live', kind);
+            region.setAttribute('aria-atomic', 'true');
+            if (assertive) region.setAttribute('role', 'alert');
+            Object.assign(region.style, {
+                position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)',
+                whiteSpace: 'nowrap',
+            });
+            layer.insertBefore(region, layer.firstElementChild.nextSibling);
+        }
+        const said = region.textContent === text ? text + ' ' : text;
+        // A region the page just made is not listened to yet: the text comes a moment later.
+        setTimeout(() => { region.textContent = said; }, 50);
+        clearTimeout(region.kpuiClear);
+        region.kpuiClear = setTimeout(() => { region.textContent = ''; }, 7000);
+    }""",
+    )
+}
 
 /** Shows the button that turns the layer on, or takes it out of the reading order (`hidden`). */
 private fun jsShowEnableButton(layer: JsAny, show: Boolean) {

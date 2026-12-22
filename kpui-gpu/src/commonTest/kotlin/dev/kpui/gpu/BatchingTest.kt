@@ -9,6 +9,7 @@ import dev.kpui.Image
 import dev.kpui.Path
 import dev.kpui.Rect
 import dev.kpui.Scene
+import dev.kpui.TextShadow
 import dev.kpui.rgb
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -296,6 +297,31 @@ class BatchingTest {
         // Drawn once, then taken from the atlas.
         batch { glyphs(run(1), 10.3f, 30.2f, black) }
         assertEquals(2, rasterizer.requests.size)
+    }
+
+    @Test
+    fun aSoftTextShadowIsOneBlurredTilePerGlyph() {
+        val shade = Color(0x80000000.toInt())
+        batch(scale = 2f) { glyphShadow(run(3), 10f, 30f, TextShadow(shade, 1f, 2f, 3f)) }
+        assertEquals("G3", commands(), "three instances, not copies of each glyph")
+        // 3 points are 6 pixels of blur, a Gaussian of 3, which three averages spread over 7
+        // pixels: the block of 4 by 6 on the baseline at (22, 64) becomes 18 by 20 from (15, 51).
+        val d = frame.glyphs.data
+        assertEquals(listOf(15f, 51f, 18f, 20f), listOf(d[0], d[1], d[2], d[3]))
+        assertEquals(15f + 10f, d[GlyphInstance.SIZE], "the next glyph, five points on")
+        assertEquals(listOf("1@0.0/0", "2@0.0/0", "3@0.0/0"), rasterizer.requests)
+
+        // Without a blur worth the name it is the glyphs themselves, moved.
+        batch { glyphShadow(run(1), 10f, 30f, TextShadow(shade, 1f, 2f, 0.4f)) }
+        assertEquals(listOf(11f, 26f, 4f, 6f), listOf(d[0], d[1], d[2], d[3]))
+        // Out of the frame nothing is blurred at all.
+        val before = rasterizer.requests.size
+        batch { glyphShadow(run(2, firstGlyph = 7), 900f, 30f, TextShadow(shade, 0f, 0f, 3f)) }
+        assertEquals(0, frame.glyphs.count)
+        assertEquals(before, rasterizer.requests.size)
+        // A blur too wide for a tile falls back on copies of the sharp glyph: 17 of them.
+        batch { glyphShadow(run(1), 200f, 150f, TextShadow(shade, 0f, 0f, 140f)) }
+        assertEquals(17, frame.glyphs.count)
     }
 
     @Test
