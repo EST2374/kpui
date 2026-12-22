@@ -335,8 +335,17 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     out pixel for pixel as that encoder's own decoder shows them, on the JVM and in the
     browser; a damaged file is refused in words or played, nothing else; pictures of the
     frames through Skia (`AnimatedImageTest`, `AnimatedImgSkiaTest`). *Done.*
-    *Not yet:* animated WebP (VP8 and VP8L decoding, a larger reader), APNG, Lottie; a GIF
-    asked for by address (`img(url)`) still shows its first frame.
+    *Animated WebP* (added 2026-12-22): `AnimatedImage.webp(bytes)`, the container read in
+    common code, each frame's VP8 or VP8L image decoded by the platform (Skia, Android).
+    *Acceptance:* files from libwebp's own animation encoder (through ImageMagick: lossless
+    frames cut down to what changed, lossy frames with alpha and clearing, a still file with
+    alpha) match ImageMagick's decoder cell by cell; the container's rules (offsets in twos,
+    blending, clearing, a cut-off file) tested with a stand-in decoder on every platform
+    (`AnimatedWebpTest`, `AnimatedWebpSkiaTest`, `AnimatedImgSkiaTest`). *Done* on the JVM and
+    Android. *Not yet:* the native desktop (libwebp beside libpng) and the browser (its
+    `ImageDecoder`, which is asynchronous) have no decoder for a frame and refuse the file.
+    *Not yet:* APNG; a GIF or WebP asked for by address (`img(url)`) still shows its first
+    frame.
 
 ## Shared groundwork
 

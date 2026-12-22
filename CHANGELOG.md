@@ -119,6 +119,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `img(animation, playing = false)` holds it still. Between two frames nothing is drawn, and a
   file with more pixels than `AnimatedImage.MAX_BYTES` plays with fewer frames. The reader is
   kpui's own, the same on every platform.
+- `kpui-core`: animated WebP (roadmap K17). `AnimatedImage.webp(bytes)` reads one, lossy or
+  lossless, with soft edges; `AnimatedImage.read(bytes)` takes a GIF or a WebP by its first
+  bytes. The file's frames, places, times and blending are read in common code, each frame's
+  pixels by the platform's decoder: Skia on the JVM, Android's own. The native desktop and the
+  browser cannot decode WebP yet and refuse it.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and

@@ -1395,6 +1395,16 @@ past which every second, third... frame is left out and the others shown longer)
 (`requestFrameAfter`), so between two frames of a slow animation nothing is drawn at all; one
 that has played as often as its file says asks for nothing more.
 
+An animated WebP (`AnimatedImage.webp`, `AnimatedWebp.kt`) goes the same way with one step
+handed to the platform. Its container is read in common code: the canvas, the loop count, and
+per frame (`ANMF`) its rectangle, its time, whether it is blended over the picture before or
+replaces it, and whether its rectangle is cleared after it. A frame's pixels are a WebP image of
+their own, VP8 (lossy, with an `ALPH` chunk for alpha) or VP8L (lossless); writing those two
+codecs again would be thousands of lines, so each frame is wrapped as a still file and decoded
+by `decodeStillPixels`, Skia's or Android's. The frames are composed premultiplied, since soft
+edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. Both
+readers sit behind `AnimationFrames`, which is all `AnimatedImage` needs.
+
 ## The GPU renderer (roadmap M5)
 
 Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a graphics API: none
