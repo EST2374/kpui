@@ -104,6 +104,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   and copies it in the next frame while the call, its mesh, the camera and the light are the
   same, so only what moves is lit again (roadmap K16); a canvas that is the root of its view
   now keeps its scene between frames as well. Make meshes once, outside the block.
+- `kpui-core`: models and animations from files (roadmap K17). `Model3D.gltf(bytes)` reads
+  glTF 2.0 (`.glb` or `.gltf`), which Blender and every other 3D tool exports: meshes with
+  their materials' colours, the node tree, animations (translation, rotation, scale, morph
+  weights; stepped, linear, cubic), skins and morph targets. `model.pose()` is a figure:
+  `pose.rest().animate(model.animation("Walk")!!, seconds)`, with a `weight` to blend, and
+  `scene3d { model(pose, transform, castsShadow = true) }` draws it. A file that cannot be
+  read throws `ModelFormatException` with the reason. Textures are not drawn yet.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and

@@ -1331,6 +1331,42 @@ nothing, beyond it they fade. A blurred layer would do the same in every rendere
 higher cost, and none has one. The rims of the ring in the benchmark add 0.1 ms to the
 paint.
 
+### Models from files (roadmap K17)
+
+`Model3D.gltf(bytes)` reads what 3D tools write, glTF 2.0 as `.glb` or as `.gltf` with its
+buffers (`Gltf.kt`, in common code and without a dependency: the format is JSON plus arrays of
+numbers). What it keeps is small (`Model3D.kt`): the nodes in an order that has every parent
+before its children, each with its place at rest as translation, rotation and scale; per node
+the meshes it shows, one per material, in K16's form with the material's colour times the
+vertex's own in every vertex; skins; and animations as channels of key times and values.
+Colours are moved from glTF's linear light to sRGB once, when the file is read. A material
+that is unlit or glows is drawn in its own colour (`lit = false`). Back faces are added only
+to an open mesh whose material says it has two sides: Blender marks every material so unless
+told otherwise, and doubling a closed figure would double its cost and spoil its shadow.
+
+A `ModelPose` is one figure made from a model, and several can share one. Its numbers are ten
+per node (translation, a rotation as a quaternion, scale) plus the morph weights:
+`rest()` copies the file's, `animate(animation, seconds, loop, weight)` samples the channels
+into them, and a `weight` below one goes part of the way from what the pose held, which
+blends two animations and lays one that moves few bones (a wave) over one that moves all (a
+walk). Nothing else happens until the pose is drawn or asked: then, if a number changed, the
+nodes' matrices are worked out down the tree, and every mesh with a skin or morph targets is
+shaped again into a mesh of the pose's own, on the CPU (targets first, then up to four bones
+per vertex from a palette of joint matrix times inverse bind matrix, normals by the same
+matrix and brought back to length). That is the only way every renderer can draw it, and for
+figures of a few thousand vertices it is cheap: the gallery's (760 vertices, 13 bones) costs
+about half a millisecond a frame on the desktop with its light and shadow. The shaped mesh says `moved()`, which moves its
+edition on for K16's cache but keeps its edges, since bending moves none and finding them
+allocates. A pose in the same numbers as last frame shapes nothing, so its calls are copied
+by the cache like any standing mesh's.
+
+`Scene3DScope.model(pose, transform)` is then a `mesh` call per part, with the node's matrix
+after the caller's (a skinned part takes only the caller's: its bones place it). The reader
+checks what it reads (lengths, indices within their arrays, counts that fit the file) and
+says what is wrong in a `ModelFormatException`; a model comes from an artist, a download or a
+user's folder. Textures are not read: `Scene.triangles` carries a colour per corner and no
+picture (roadmap K17, "Not yet").
+
 ## The GPU renderer (roadmap M5)
 
 Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a graphics API: none

@@ -1568,6 +1568,51 @@ final class dev.kpui/MinMax : dev.kpui/GridTrack { // dev.kpui/MinMax|null[0]
     final fun toString(): kotlin/String // dev.kpui/MinMax.toString|toString(){}[0]
 }
 
+final class dev.kpui/Model3D { // dev.kpui/Model3D|null[0]
+    final val animations // dev.kpui/Model3D.animations|{}animations[0]
+        final fun <get-animations>(): kotlin.collections/List<dev.kpui/ModelAnimation> // dev.kpui/Model3D.animations.<get-animations>|<get-animations>(){}[0]
+    final val max // dev.kpui/Model3D.max|{}max[0]
+        final fun <get-max>(): dev.kpui/Point3D // dev.kpui/Model3D.max.<get-max>|<get-max>(){}[0]
+    final val min // dev.kpui/Model3D.min|{}min[0]
+        final fun <get-min>(): dev.kpui/Point3D // dev.kpui/Model3D.min.<get-min>|<get-min>(){}[0]
+    final val name // dev.kpui/Model3D.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui/Model3D.name.<get-name>|<get-name>(){}[0]
+    final val nodeNames // dev.kpui/Model3D.nodeNames|{}nodeNames[0]
+        final fun <get-nodeNames>(): kotlin.collections/List<kotlin/String> // dev.kpui/Model3D.nodeNames.<get-nodeNames>|<get-nodeNames>(){}[0]
+    final val triangleCount // dev.kpui/Model3D.triangleCount|{}triangleCount[0]
+        final fun <get-triangleCount>(): kotlin/Int // dev.kpui/Model3D.triangleCount.<get-triangleCount>|<get-triangleCount>(){}[0]
+
+    final fun animation(kotlin/String): dev.kpui/ModelAnimation? // dev.kpui/Model3D.animation|animation(kotlin.String){}[0]
+    final fun pose(): dev.kpui/ModelPose // dev.kpui/Model3D.pose|pose(){}[0]
+    final fun toString(): kotlin/String // dev.kpui/Model3D.toString|toString(){}[0]
+
+    final object Companion { // dev.kpui/Model3D.Companion|null[0]
+        final fun gltf(kotlin/ByteArray, kotlin/Function1<kotlin/String, kotlin/ByteArray?>? = ...): dev.kpui/Model3D // dev.kpui/Model3D.Companion.gltf|gltf(kotlin.ByteArray;kotlin.Function1<kotlin.String,kotlin.ByteArray?>?){}[0]
+    }
+}
+
+final class dev.kpui/ModelAnimation { // dev.kpui/ModelAnimation|null[0]
+    final val duration // dev.kpui/ModelAnimation.duration|{}duration[0]
+        final fun <get-duration>(): kotlin/Float // dev.kpui/ModelAnimation.duration.<get-duration>|<get-duration>(){}[0]
+    final val name // dev.kpui/ModelAnimation.name|{}name[0]
+        final fun <get-name>(): kotlin/String // dev.kpui/ModelAnimation.name.<get-name>|<get-name>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/ModelAnimation.toString|toString(){}[0]
+}
+
+final class dev.kpui/ModelFormatException : kotlin/IllegalArgumentException { // dev.kpui/ModelFormatException|null[0]
+    constructor <init>(kotlin/String, kotlin/Throwable? = ...) // dev.kpui/ModelFormatException.<init>|<init>(kotlin.String;kotlin.Throwable?){}[0]
+}
+
+final class dev.kpui/ModelPose { // dev.kpui/ModelPose|null[0]
+    final val model // dev.kpui/ModelPose.model|{}model[0]
+        final fun <get-model>(): dev.kpui/Model3D // dev.kpui/ModelPose.model.<get-model>|<get-model>(){}[0]
+
+    final fun animate(dev.kpui/ModelAnimation, kotlin/Float, kotlin/Boolean = ..., kotlin/Float = ...): dev.kpui/ModelPose // dev.kpui/ModelPose.animate|animate(dev.kpui.ModelAnimation;kotlin.Float;kotlin.Boolean;kotlin.Float){}[0]
+    final fun nodeTransform(kotlin/String, dev.kpui/Transform3D): kotlin/Boolean // dev.kpui/ModelPose.nodeTransform|nodeTransform(kotlin.String;dev.kpui.Transform3D){}[0]
+    final fun rest(): dev.kpui/ModelPose // dev.kpui/ModelPose.rest|rest(){}[0]
+}
+
 final class dev.kpui/Modifiers { // dev.kpui/Modifiers|null[0]
     constructor <init>(kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // dev.kpui/Modifiers.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
 
@@ -3750,6 +3795,8 @@ final fun (dev.kpui/ParentElement).dev.kpui/textArea(kotlin/String, kotlin/Funct
 final fun (dev.kpui/ParentElement).dev.kpui/textInput(kotlin/String, kotlin/Function1<kotlin/String, kotlin/Unit>, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/textInput|textInput@dev.kpui.ParentElement(kotlin.String;kotlin.Function1<kotlin.String,kotlin.Unit>;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/uniformList(kotlin/Int, dev.kpui/Px, kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/UniformList // dev.kpui/uniformList|uniformList@dev.kpui.ParentElement(kotlin.Int;dev.kpui.Px;kotlin.Function1<dev.kpui.Div,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/zoomPan(kotlin/Float = ..., kotlin/Function1<kotlin/Float, kotlin/Unit>? = ..., kotlin/Function1<dev.kpui/ZoomPan, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/ZoomPan // dev.kpui/zoomPan|zoomPan@dev.kpui.ParentElement(kotlin.Float;kotlin.Function1<kotlin.Float,kotlin.Unit>?;kotlin.Function1<dev.kpui.ZoomPan,kotlin.Unit>;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun (dev.kpui/Scene3DScope).dev.kpui/model(dev.kpui/Model3D, dev.kpui/Transform3D? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // dev.kpui/model|model@dev.kpui.Scene3DScope(dev.kpui.Model3D;dev.kpui.Transform3D?;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
+final fun (dev.kpui/Scene3DScope).dev.kpui/model(dev.kpui/ModelPose, dev.kpui/Transform3D? = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...) // dev.kpui/model|model@dev.kpui.Scene3DScope(dev.kpui.ModelPose;dev.kpui.Transform3D?;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
 final fun (dev.kpui/Window).dev.kpui/boundsOf(kotlin/Any): dev.kpui/Rect // dev.kpui/boundsOf|boundsOf@dev.kpui.Window(kotlin.Any){}[0]
 final fun (dev.kpui/Window).dev.kpui/click(dev.kpui/Found) // dev.kpui/click|click@dev.kpui.Window(dev.kpui.Found){}[0]
 final fun (dev.kpui/Window).dev.kpui/click(kotlin/Any) // dev.kpui/click|click@dev.kpui.Window(kotlin.Any){}[0]
