@@ -392,4 +392,35 @@ class IsleTest {
         window.run(3000)
         window.picture("wide-sky")
     }
+
+    @Test
+    fun theIslandIsWalkedWithTheTabKey() {
+        val (model, window) = open()
+        fun tab(): String {
+            window.window.keyDown(Keys.Tab)
+            window.renderFrame()
+            return window.window.focused?.key.toString()
+        }
+        val stops = List(16) { tab() }.distinct()
+        assertEquals(
+            listOf("clock", "date", "summary") + model.dock.map { "dock-${it.id}" } + listOf("go-island", "go-apps", "go-sky", "go-studio"),
+            stops,
+        )
+        // Enter presses what the focus is on.
+        while (tab() != "go-sky") { /* on to the sky */ }
+        window.window.keyDown(Keys.Enter)
+        window.run(600)
+        assertEquals(IslePage.Sky, model.page)
+        while (tab() != "go-island") { /* and back */ }
+        window.window.keyDown(Keys.Enter)
+        window.run(600)
+        while (tab() != "dock-${model.dock.first().id}") { /* to the dock */ }
+        window.window.keyDown(Keys.Enter)
+        window.run(600)
+        assertEquals(model.dock.first().id, catalog.launched.last())
+        // A tap on the bar still leaves the focus where it was.
+        window.click("go-island")
+        window.run(600)
+        assertEquals("dock-${model.dock.first().id}", window.window.focused?.key.toString())
+    }
 }

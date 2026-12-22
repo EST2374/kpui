@@ -102,6 +102,7 @@ class IsleView(
             div {
                 id("clock"); role(Role.Button); label("Clock, ${model.time}"); px(16.px); rounded(20.px)
                 active { opacity(0.7f) }
+                reached()
                 onClick { model.showClock() }
                 text(model.time) {
                     size(if (short) 56.px else 92.px); weight(FontWeight.Light); lineHeight(1.05f)
@@ -111,6 +112,7 @@ class IsleView(
             div {
                 id("date"); role(Role.Button); px(16.px); py(4.px); rounded(12.px)
                 active { opacity(0.7f) }
+                reached()
                 onClick { model.showCalendar() }
                 text(model.date) { size(17.px); textShadow(shade.color, shade.blur.px, offsetY = shade.offsetY.px) }
             }
@@ -119,6 +121,7 @@ class IsleView(
                 drop(rgb(0x0B1A2C).withAlpha(0.42f), 16f)
                 hover { bg(rgb(0x0B1A2C).withAlpha(0.56f)) }
                 active { opacity(0.8f) }
+                role(Role.Button); reached()
                 onClick { model.show(IslePage.Studio) }
                 icon(if (model.night && model.weather == IsleWeather.Clear) IsleIcons.Moon else IsleIcons.of(model.weather)) { size(16.px); stroke(1.8f); color(Color.White) }
                 text(model.summary) { size(13.px) }
@@ -137,7 +140,8 @@ class IsleView(
                 id("dock-${app.id}"); role(Role.Button); label(app.label); rounded(16.px)
                 hover { translate(0.px, (-3).px) }
                 active { opacity(0.7f) }
-                focusVisible { ring() }
+                // White would be lost on the dock.
+                reached(theme.palette.accent)
                 onClick { event -> model.launch(app, event.bounds) }
                 onLongPress { event -> performHaptic(Haptic.LongPress); model.openMenu(event.position, app) }
                 onContextMenu { event -> model.openMenu(event.position, app) }
@@ -147,8 +151,14 @@ class IsleView(
         if (model.dock.isEmpty()) caption("Hold an app to put it here") { px(12.px) }
     }
 
-    private fun StyleScope.ring() {
-        border(2.px); borderColor(theme.palette.accent)
+    /**
+     * The Tab key stops here, and Enter or Space press it: an island in a browser or on a desk
+     * has a keyboard before it. The ring shows only for the keyboard, in [ink], white over the
+     * sky, and as a shadow, which moves nothing.
+     */
+    private fun Div.reached(ink: Color = Color.White.withAlpha(0.9f)) {
+        focusable()
+        focusVisible { shadow(ink, blur = 0.px, spread = 2.px) }
     }
 
     // --- Apps -------------------------------------------------------------------------------
@@ -354,6 +364,8 @@ class IsleView(
         row(); itemsCenter(); gap(14.px); px(8.px); rounded(14.px)
         hover { bg(theme.palette.surfaceHover) }
         active { bg(theme.palette.surfaceHover) }
+        focusable()
+        focusVisible { shadow(theme.palette.focusRing, blur = 0.px, spread = 2.px) }
         onClick { event -> model.closeSearch(); model.launch(app, event.bounds) }
         isleIcon(app, 38.px)
         text(app.label) { flex1(); size(16.px); ellipsis() }
