@@ -1,5 +1,7 @@
 package dev.kpui.editor.model
 
+import kotlin.coroutines.cancellation.CancellationException
+
 /**
  * The files the editor works on, behind what each platform has: `java.nio` on the desktop
  * ([NioProjectFs]), the Storage Access Framework on Android, a connection to another machine
@@ -22,6 +24,29 @@ interface ProjectFs {
      * opaque (Android's `content://` URIs) the implementation asks its provider.
      */
     suspend fun displayName(path: String): String = path.substringAfterLast('/').substringAfterLast('\\')
+
+    /**
+     * Whether [path] names a folder (`true`), a file (`false`), or nothing that can be found
+     * (`null`): what opening a typed or remembered path asks first. By default from the listing
+     * of the folder it is in, which works wherever paths are the system's own ([PathText]); an
+     * implementation that can ask directly does.
+     */
+    suspend fun isFolder(path: String): Boolean? {
+        val parent = PathText.parent(path)
+        return try {
+            if (parent == null) {
+                list(path)
+                true
+            } else {
+                val name = PathText.name(path)
+                list(parent).firstOrNull { it.name == name }?.isDirectory
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            null
+        }
+    }
 
     /**
      * Calls [changed] with the path of an entry of the folder [folder] (not below it) that was
