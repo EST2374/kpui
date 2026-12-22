@@ -1996,12 +1996,14 @@ final class dev.kpui/PickedFile { // dev.kpui/PickedFile|null[0]
 }
 
 final class dev.kpui/PinchEvent : dev.kpui/InputEvent { // dev.kpui/PinchEvent|null[0]
-    constructor <init>(dev.kpui/Point, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/GesturePhase) // dev.kpui/PinchEvent.<init>|<init>(dev.kpui.Point;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.GesturePhase){}[0]
+    constructor <init>(dev.kpui/Point, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/GesturePhase, kotlin/Float = ...) // dev.kpui/PinchEvent.<init>|<init>(dev.kpui.Point;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.GesturePhase;kotlin.Float){}[0]
 
     final val phase // dev.kpui/PinchEvent.phase|{}phase[0]
         final fun <get-phase>(): dev.kpui/GesturePhase // dev.kpui/PinchEvent.phase.<get-phase>|<get-phase>(){}[0]
     final val scale // dev.kpui/PinchEvent.scale|{}scale[0]
         final fun <get-scale>(): kotlin/Float // dev.kpui/PinchEvent.scale.<get-scale>|<get-scale>(){}[0]
+    final val turn // dev.kpui/PinchEvent.turn|{}turn[0]
+        final fun <get-turn>(): kotlin/Float // dev.kpui/PinchEvent.turn.<get-turn>|<get-turn>(){}[0]
 
     final var panX // dev.kpui/PinchEvent.panX|{}panX[0]
         final fun <get-panX>(): kotlin/Float // dev.kpui/PinchEvent.panX.<get-panX>|<get-panX>(){}[0]

@@ -960,7 +960,7 @@ on an element with `onLongPress` fires it when the window draws after the long p
 makes no click, and the window plays `Haptic.LongPress` through the host
 (`Window.performHaptic`, K4; `View.performHapticFeedback` on Android, nothing elsewhere). Two taps close in time and place give the second its `clickCount` of 2 and
 `onDoubleTap`; a second finger over an element with `onPinch` starts a pinch (`PinchEvent`,
-steps of zoom and pan) and ends the first finger's press. A finger that comes down on an
+steps of zoom, pan and turn) and ends the first finger's press. A finger that comes down on an
 element with `onTouch` is that element's alone (K15): it gets the finger's every step as a
 `TouchEvent` at once, several fingers at a time, and the gestures never see it, so a soft
 keyboard's next key can go down before the last is up. Android's `KpuiView` only translates
