@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
+  keeps the state of everything that was ever inside it after it shows again. A field there
+  that asks for the focus when it appears (`autoFocus()`) got it only the first time.
 - `kpui-core`: `Div.liveRegion(mode)` with `LiveRegion.Polite` and `Assertive`: a screen reader
   says what the element shows when it changes, without the user going there.
   `SemanticsNode.liveRegion`, `SemanticsTree.spokenText` and `SemanticsUpdate.live`; Android

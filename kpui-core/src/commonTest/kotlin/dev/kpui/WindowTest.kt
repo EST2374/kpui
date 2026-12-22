@@ -3961,6 +3961,28 @@ class WindowTest {
     }
 
     @Test
+    fun anElementThatWasHiddenOnceLetsGoOfWhatLeavesIt() {
+        // The page keeps state of its own (it scrolls), so it outlives being hidden and shown.
+        val (window, view, _) = window {
+            div {
+                id("page"); size(100.px); overflowYScroll()
+                if (count == 0) hidden()
+                if (count == 1 || count == 3) div { id("field"); size(20.px); autoFocus() }
+            }
+        }
+        view.count = 1
+        window.redraw()
+        val field = window.focused
+        assertEquals("field", field?.key)
+        view.count = 2
+        repeat(4) { window.redraw() }
+        assertEquals(null, window.focused)
+        view.count = 3
+        window.redraw()
+        assertEquals(field, window.focused, "it appears anew, and asks for the focus as the first time")
+    }
+
+    @Test
     fun aScrollHandleReadsAndMovesItsContainer() {
         val handle = ScrollHandle()
         // Asked before the list was ever painted: it waits for the first paint.
