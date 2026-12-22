@@ -270,6 +270,11 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
     and a lathe against the CPU reference in `kpui-gpu`; a 3D page in the gallery.
+    *Since:* what a call of `mesh`, `ground` or `softShadow` works out is kept for the next
+    frame and copied while the call, the mesh, the camera and the light stay the same, so only
+    what moves costs its light again; the weather's scene costs half as much while the person
+    moves. Leaving the sort out with a depth buffer was measured first: a tenth of the 3D
+    work, on the GPU only, so it stays as it is.
   - *Then W5.* The scene rebuilt from low-poly models (the house, its furniture, a person
     with jointed limbs, the train, trees) with the sun or the moon as the light on its arc,
     the lamp as a point light and the fog in the sky's colour; the 2D sky, clouds and weather
@@ -1550,6 +1555,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   run in the park, a book in the armchair, and to bed again (`DayScene`, `Activity`). The page
   below takes the sky's deep tone, with cards of frosted glass; six screenshots
   `weather-scene-*` through the day.
+  From the maintainer's notes (2026-12-21): the 3D ground less blocky, smooth and clean as
+  Samsung's, and drops on the glass when it rains. The models are rounded now (walls, roof
+  slabs, furniture, the carriage and the town as `Mesh.roundedBox`, limbs as capsules, trees as
+  clusters of round crowns, round things with enough segments to shade smooth), in clearer
+  pastel colours under a brighter ambient light. In the rain, drops land on the glass in front
+  of the scene, sit, and the larger ones run down faster and faster, wandering a little and
+  leaving a wet trail (`dropsOnGlass`).
   Home-screen widgets in three kinds (the maintainer's wish of 2026-12-18): the weather and
   the next four days (4×2, as Samsung's on the phone's second page), a small one with the
   temperature and the place (2×1), and the weather beside the time and the date (4×2). Each
@@ -1563,7 +1575,20 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   from its edit mode (`WeatherWidgetSettings`, `weather-widget-settings`). The small one is
   2×2, and stands left, in the middle or right on kpui's launcher as on others. A 2×1 one
   ("Weather, one row", the maintainer's wish of 2026-12-18) shows the sky, the temperature,
-  the place and the day's range in one row.
+  the place and the day's range in one row. Then, from a design brief the same day: the place's weather now in large thin type with a
+soft shadow behind it, the weekday and the time under it; the next hours on a card of glass
+lying over the scene's lower part, with a line of what is coming above it, per hour the time,
+a white icon and the temperature, a soft curve with a dot through the temperatures and the
+chance of rain with a drop; a calm lake between the hills; rain that falls at many depths,
+blurred by its motion and slanted by gusts of wind, while the larger drops on the glass take
+in the ones they run into; and in the places' settings a choice of what the scene shows
+(Auto, clear, cloudy, rain, heavy rain) to see the effects whatever the sky does. Later the models got
+their details and colours: boards on the floor, panelling, a bookcase of coloured spines, a
+picture, a clock, curtains and a cross in the window, a rug and a large plant in every room; a
+garden with bushes in flower, flowers along the front and stepping stones; a scarf, a belt and
+trainers on the person; drawers and things on the desk, a nightstand, a cushioned armchair; the
+train with doors and a pantograph, the town with cornices, doors and glass, trees before it;
+benches, firs and flower beds in the park, all at about the triangles the plainer scene had.
 
 ### W6 · Camera
 

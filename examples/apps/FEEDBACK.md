@@ -1340,6 +1340,32 @@ to press, and the `VirtualClock` let a test wait out the long press.
     default font, though Android's has them. Workaround: the backspace, shift, caps lock and
     globe are `icon`s drawn from SVG paths. *Would help:* a fallback font for symbols in the
     desktop's text system, as Android's has, or a set of common key icons in `Icons`.
+173. **No box with rounded edges for 3D (W5 scene).** A scene meant to look as soft as
+    Samsung's weather is made of boxes with rounded edges and of capsules, and `Mesh` had
+    only `box` with sharp ones: a rounded box needs the corners of a sphere spread over the
+    faces of a cube, with the normals of each, which is not what an app should work out.
+    *Done:* `Mesh.roundedBox(width, height, depth, radius, color, segments)`, smooth, standing
+    on y = 0 as `box` does; at half the width and depth it is a capsule.
+177. **No blur of what lies behind (W5, the hours on glass).** The design asks for a card of
+    frosted glass over the scene, as CSS's `backdrop-filter: blur()` makes it, and kpui can
+    blur a shadow but not what an element covers. Workaround: a faint white gradient with a
+    fine bright border, which reads as glass over the soft sky but not over the sharp rain
+    streaks behind it. *Would help:* `backdrop(blur = 20.px)` on `Styled`, done in the
+    renderers as a blurred copy of the frame under the element's rounded box.
+184. **Small things on large faces sort wrongly in 3D (W5, the richer models).** Books on a
+    shelf, a laptop in front of the window, the glass and doors of the town's facades: where
+    a small face lies on or just before a large one, sorting by triangle sometimes puts the
+    large one in front, and the small thing vanishes or shows as a half. Workaround: such
+    things are their own meshes on a higher `layer`, which means thinking about which layer
+    every overlapping thing needs. *Would help:* the depth buffer of K16 on the Android and
+    Skia renderers too, or a note in `scene3d`'s KDoc that `layer` is the tool for this.
+185. **What a rounded box costs is not said (W5).** Giving a room some forty rounded boxes,
+    capsules and balls took the scene from 7,000 to 35,000 triangles and the page's paint
+    from 3.4 to 5 ms before counting showed why: `roundedBox` with three segments is 588
+    triangles, a ball of 16 by 10 is 320. Workaround: plain boxes for the small things,
+    fewer segments elsewhere (12,000 triangles, back to 3.5 ms). *Would help:* the triangle
+    count per segments in the KDoc of `roundedBox` and `sphere`, and `Mesh.triangleCount`
+    mentioned there for checking.
 
 171. **`Kpui.settings` forgets in a second process (W10).** The keyboard runs in `:keyboard`;
     kpui finds the preferences through `KpuiInitProvider`, which Android starts in the main

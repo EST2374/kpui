@@ -51,8 +51,11 @@ internal class FakeHost : WindowHost {
     var inputMethodResets = 0
     var backTaken = false
 
+    /** The delays the window asked for a later frame with, oldest first. */
+    val laterFrames = ArrayList<Long>()
+
     override fun requestFrame() { frames++ }
-    override fun requestFrameAfter(delayMillis: Long) {}
+    override fun requestFrameAfter(delayMillis: Long) { laterFrames.add(delayMillis) }
     override fun setCursor(cursor: Cursor) { lastCursor = cursor }
     override fun setTextInputActive(active: Boolean) { imeActive = active }
     override fun resetInputMethod() { inputMethodResets++ }
@@ -3577,6 +3580,103 @@ class WindowTest {
         fail = false
         assertEquals(Rect(0f, 10f, 20f, 20f), window.draw(200f, 200f).quad(red).bounds)
         window.dispose()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Canvases that move by themselves
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aCanvasThatAsksForALaterFrameIsPaintedThenAndNotBefore() {
+        var paints = 0
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(40)
+            }
+        }
+        val host = FakeHost()
+        val window = Window(host, CountingView { div { child(clouds) } })
+        fun frame(millis: Long): Scene {
+            window.testNanos = millis * 1_000_000L
+            return window.draw(200f, 200f, timeNanos = millis * 1_000_000L)
+        }
+        frame(1000)
+        assertEquals(1, paints)
+        // Asked of the host once, a little early, since a frame comes with the next refresh.
+        assertEquals(listOf(36L), host.laterFrames)
+        val asked = host.frames
+        // A frame that comes sooner, for something else, shows the canvas as it was painted.
+        assertEquals(rgb(1), frame(1016).quads().single().fill)
+        assertEquals(1, paints)
+        assertEquals(listOf(36L), host.laterFrames, "the frame is asked for already")
+        assertEquals(asked, host.frames, "and no frame at once")
+        // The frame it waited for paints it again, and it asks for the one after.
+        assertEquals(rgb(2), frame(1040).quads().single().fill)
+        assertEquals(2, paints)
+        assertEquals(listOf(36L, 36L), host.laterFrames)
+        assertEquals(1, clouds.renders, "painted again, not rendered")
+        window.dispose()
+    }
+
+    @Test
+    fun aCanvasOutOfSightAsksForNoFrameAndMovesOnOnceItIsSeen() {
+        var paints = 0
+        var seen = false
+        // One that moves with every frame, and one that moves slowly.
+        for (delay in listOf(0L, 40L)) {
+            paints = 0
+            val spinner = CountingView {
+                canvas({ h(20.px) }) {
+                    paints++
+                    seen = inSight
+                    quad(Rect(0f, 0f, 20f, 20f), rgb(0xAA0000))
+                    if (delay == 0L) nextFrame() else nextFrame(delay)
+                }
+            }
+            val host = FakeHost()
+            val root = CountingView {
+                div {
+                    div {
+                        size(100.px); overflowYScroll()
+                        div { h(300.px); flexNone() }
+                        child(spinner)
+                    }
+                }
+            }
+            val window = Window(host, root)
+            var now = 0L
+            fun frame(): Scene {
+                now += 16
+                window.testNanos = now * 1_000_000L
+                return window.draw(200f, 200f, timeNanos = now * 1_000_000L)
+            }
+            frame()
+            assertFalse(seen, "300 px down in a box of 100")
+            assertEquals(1, paints)
+            val asked = host.frames
+            frame()
+            assertEquals(asked, host.frames, "no frame for what nobody sees")
+            assertEquals(emptyList<Long>(), host.laterFrames)
+            // A frame that comes anyway looks at it again: scrolled to, it is in sight and moves.
+            assertTrue(window.scroll(10f, 10f, 0f, 300f))
+            val scene = frame()
+            assertTrue(seen)
+            assertEquals(Rect(0f, 80f, 20f, 20f), scene.quad(rgb(0xAA0000)).bounds)
+            if (delay == 0L) assertTrue(host.frames > asked, "it asks for the next frame")
+            else assertEquals(listOf(36L), host.laterFrames)
+            // Scrolled away again, it rests, the slow one after the frame it had asked for.
+            assertTrue(window.scroll(10f, 10f, 0f, -300f))
+            repeat(3) { frame() }
+            assertFalse(seen)
+            val resting = host.frames
+            val later = host.laterFrames.size
+            frame()
+            assertEquals(resting, host.frames)
+            assertEquals(later, host.laterFrames.size)
+            window.dispose()
+        }
     }
 
     // -----------------------------------------------------------------------------------------

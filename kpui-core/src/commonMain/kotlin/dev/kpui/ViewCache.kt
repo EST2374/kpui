@@ -140,6 +140,17 @@ internal class ViewCache(
 
     var painted = false
 
+    /**
+     * When a canvas of this view wants to be painted again (`PaintScope.nextFrame`), on the
+     * clock of `Window.frameTimeNanos`: the first frame at or after it finds the view stale.
+     * [WAKE_WHEN_DRAWN] for a canvas out of sight, which the next frame that is drawn
+     * for another reason looks at again, and 0 for none. Taken anew each time the view paints.
+     */
+    var wakeNanos = 0L
+
+    /** Whether the window has this cache in its list of those with a [wakeNanos]. */
+    var waking = false
+
     /** [Window.paintTransformDepth] as this view began to paint, see ViewElement.paint. */
     var paintTransformDepth = 0
 
@@ -400,6 +411,7 @@ internal class ViewCache(
 
     /** Ends this cache's claim on its entities; they stop asking [window] for frames. */
     fun release() {
+        wakeNanos = 0L
         if (view.cache === this) view.cache = null
         view.releasedBy(window)
         view.hidden()
