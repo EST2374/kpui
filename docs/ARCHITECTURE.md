@@ -1405,6 +1405,20 @@ by `decodeStillPixels`, Skia's or Android's. The frames are composed premultipli
 edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. Both
 readers sit behind `AnimationFrames`, which is all `AnimatedImage` needs.
 
+A Lottie file (`Lottie.kt`) is vectors, not frames, so it is drawn anew in every frame it
+moves. `Lottie.parse` reads the JSON (the small reader glTF uses) into layers, shape items and
+properties, each fixed or a list of keyframes. Painting a frame evaluates every property at
+that frame (CSS's `cubic-bezier` for the easing, a position along its curve by length), and
+works the shapes out as cubic curves already in the box's pixels: Lottie's groups, parents and
+precompositions are transforms that the scene does not have. The order of a shape layer's items
+is the format's own: a fill or stroke paints the shapes listed above it, a trim cuts them (also
+those in groups above, which their own paints then draw cut), a repeater makes copies of all
+above it; the first item and the first layer are on top. Each paint becomes one `vector` call.
+`lottie(animation)` is a `LottiePlayer` that keeps its start time as `AnimatedImg` does and
+asks for the file's next whole frame (`requestFrameAfter`), so a 30-frames-a-second animation
+costs 30 frames a second. A frame of the test files costs 10 to 40 µs on the desktop's JVM.
+`LottieSkottieTest` holds kpui's frames against Skia's Skottie, pixel by pixel.
+
 ## The GPU renderer (roadmap M5)
 
 Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a graphics API: none

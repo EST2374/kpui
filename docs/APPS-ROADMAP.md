@@ -346,6 +346,22 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     `ImageDecoder`, which is asynchronous) have no decoder for a frame and refuse the file.
     *Not yet:* APNG; a GIF or WebP asked for by address (`img(url)`) still shows its first
     frame.
+  - *Lottie* (added 2026-12-22). What a motion designer makes in After Effects and exports
+    with Bodymovin, or takes from LottieFiles: `Lottie.parse(json)`, `lottie(animation)`, and
+    `PaintScope.lottie(animation, frame)` to draw a frame on a canvas (driven by state, a
+    scroll or a gesture). Read and drawn by kpui in common code, so it is the same on every
+    platform: shape layers (paths that change shape, rectangles, ellipses, stars and polygons,
+    groups, fills, strokes, trim paths together or one after the other, repeaters), solid and
+    null layers, parents, precompositions moved, stretched or remapped in time; keyframes eased,
+    held or moving along a curve. It asks for frames at the file's own rate.
+    *Acceptance:* files that show each part of the format
+    (`kpui-core/scripts/lottie_samples.py`), five frames each, against Skia's Skottie: less
+    than 1 % of the pixels more than 48 of 255 apart (0.0 to 0.34 % now); reading, timing,
+    easing and the player in common tests on every platform (`LottieTest`,
+    `LottieSkottieTest`). A frame costs 10 to 40 µs on the desktop. *Done.*
+    *Not yet:* masks and track mattes (drawn whole), gradients (their middle colour), dashes,
+    stroke ends other than round, image and text layers, expressions; they need paths with
+    gradients and clips in the scene (FEEDBACK 209).
 
 ## Shared groundwork
 

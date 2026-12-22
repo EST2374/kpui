@@ -1214,6 +1214,41 @@ public final class dev/kpui/LookupKt {
 	public static final fun shows (Ldev/kpui/Window;Ljava/lang/String;)Z
 }
 
+public final class dev/kpui/Lottie {
+	public static final field Companion Ldev/kpui/Lottie$Companion;
+	public final fun frameAt (JI)F
+	public static synthetic fun frameAt$default (Ldev/kpui/Lottie;JIILjava/lang/Object;)F
+	public final fun getDurationMillis ()J
+	public final fun getEndFrame ()F
+	public final fun getFirstFrame ()F
+	public final fun getFrameRate ()F
+	public final fun getHeight ()I
+	public final fun getWidth ()I
+	public final fun isOver (JI)Z
+	public static synthetic fun isOver$default (Ldev/kpui/Lottie;JIILjava/lang/Object;)Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/Lottie$Companion {
+	public final fun parse (Ljava/lang/String;)Ldev/kpui/Lottie;
+	public final fun read ([B)Ldev/kpui/Lottie;
+}
+
+public final class dev/kpui/LottieKt {
+	public static final fun lottie (Ldev/kpui/Lottie;ZILkotlin/jvm/functions/Function1;)Ldev/kpui/LottiePlayer;
+	public static final fun lottie (Ldev/kpui/PaintScope;Ldev/kpui/Lottie;FFFFF)V
+	public static final fun lottie (Ldev/kpui/ParentElement;Ldev/kpui/Lottie;ZILkotlin/jvm/functions/Function1;)Ldev/kpui/LottiePlayer;
+	public static synthetic fun lottie$default (Ldev/kpui/Lottie;ZILkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/LottiePlayer;
+	public static synthetic fun lottie$default (Ldev/kpui/PaintScope;Ldev/kpui/Lottie;FFFFFILjava/lang/Object;)V
+	public static synthetic fun lottie$default (Ldev/kpui/ParentElement;Ldev/kpui/Lottie;ZILkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/LottiePlayer;
+}
+
+public final class dev/kpui/LottiePlayer : dev/kpui/Div {
+	public fun <init> (Ldev/kpui/Lottie;ZI)V
+	public synthetic fun <init> (Ldev/kpui/Lottie;ZIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAnimation ()Ldev/kpui/Lottie;
+}
+
 public abstract interface class dev/kpui/MeasureFunction {
 	public abstract fun measure (Ljava/lang/Float;Ljava/lang/Float;FF)Ldev/kpui/Size;
 }

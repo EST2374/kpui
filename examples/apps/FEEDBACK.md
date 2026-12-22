@@ -1598,6 +1598,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Android blur for real and show a haze. Seen in Chromium with WebGL at one and at 2.6
     pixels per point; not worked around. *Would help:* more copies as the blur grows against
     the text's size, or the shadow drawn from a blurred copy of the glyphs in the atlas.
+209. **A path has one colour and no clip (K17, Lottie).** Lottie's shapes come with gradients,
+    masks, mattes, square or mitred stroke ends and strokes scaled unevenly; the scene's
+    `vector` takes one fill or stroke colour, strokes with round ends and corners, and clips
+    only to rounded rectangles, and a canvas has no transform. Workaround: the player works
+    out every point in the box's pixels itself, fills a gradient with its middle colour,
+    draws masked and matted layers whole and gives a stroke the average of its scale.
+    *Would help:* gradients on paths (the scene has them for rectangles), a path as a clip,
+    and stroke caps, joins and dashes on `vector`, in every renderer.
 210. **A program of several windows knows little about them (toolbox).** The toolbox opens
     every app as a window of one program. `ApplicationScope.window` returns a `DesktopWindow`
     that can only `close()`; the rest goes through its AWT `frame`, and three things were

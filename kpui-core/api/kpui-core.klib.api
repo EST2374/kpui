@@ -1541,6 +1541,37 @@ final class dev.kpui/LoadedImg : dev.kpui/Div { // dev.kpui/LoadedImg|null[0]
     final fun fit(dev.kpui/ObjectFit): dev.kpui/LoadedImg // dev.kpui/LoadedImg.fit|fit(dev.kpui.ObjectFit){}[0]
 }
 
+final class dev.kpui/Lottie { // dev.kpui/Lottie|null[0]
+    final val durationMillis // dev.kpui/Lottie.durationMillis|{}durationMillis[0]
+        final fun <get-durationMillis>(): kotlin/Long // dev.kpui/Lottie.durationMillis.<get-durationMillis>|<get-durationMillis>(){}[0]
+    final val endFrame // dev.kpui/Lottie.endFrame|{}endFrame[0]
+        final fun <get-endFrame>(): kotlin/Float // dev.kpui/Lottie.endFrame.<get-endFrame>|<get-endFrame>(){}[0]
+    final val firstFrame // dev.kpui/Lottie.firstFrame|{}firstFrame[0]
+        final fun <get-firstFrame>(): kotlin/Float // dev.kpui/Lottie.firstFrame.<get-firstFrame>|<get-firstFrame>(){}[0]
+    final val frameRate // dev.kpui/Lottie.frameRate|{}frameRate[0]
+        final fun <get-frameRate>(): kotlin/Float // dev.kpui/Lottie.frameRate.<get-frameRate>|<get-frameRate>(){}[0]
+    final val height // dev.kpui/Lottie.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui/Lottie.height.<get-height>|<get-height>(){}[0]
+    final val width // dev.kpui/Lottie.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui/Lottie.width.<get-width>|<get-width>(){}[0]
+
+    final fun frameAt(kotlin/Long, kotlin/Int = ...): kotlin/Float // dev.kpui/Lottie.frameAt|frameAt(kotlin.Long;kotlin.Int){}[0]
+    final fun isOver(kotlin/Long, kotlin/Int = ...): kotlin/Boolean // dev.kpui/Lottie.isOver|isOver(kotlin.Long;kotlin.Int){}[0]
+    final fun toString(): kotlin/String // dev.kpui/Lottie.toString|toString(){}[0]
+
+    final object Companion { // dev.kpui/Lottie.Companion|null[0]
+        final fun parse(kotlin/String): dev.kpui/Lottie // dev.kpui/Lottie.Companion.parse|parse(kotlin.String){}[0]
+        final fun read(kotlin/ByteArray): dev.kpui/Lottie // dev.kpui/Lottie.Companion.read|read(kotlin.ByteArray){}[0]
+    }
+}
+
+final class dev.kpui/LottiePlayer : dev.kpui/Div { // dev.kpui/LottiePlayer|null[0]
+    constructor <init>(dev.kpui/Lottie, kotlin/Boolean = ..., kotlin/Int = ...) // dev.kpui/LottiePlayer.<init>|<init>(dev.kpui.Lottie;kotlin.Boolean;kotlin.Int){}[0]
+
+    final val animation // dev.kpui/LottiePlayer.animation|{}animation[0]
+        final fun <get-animation>(): dev.kpui/Lottie // dev.kpui/LottiePlayer.animation.<get-animation>|<get-animation>(){}[0]
+}
+
 final class dev.kpui/MemorySecrets : dev.kpui/SecretsHost { // dev.kpui/MemorySecrets|null[0]
     constructor <init>(kotlin.collections/Map<kotlin/String, kotlin/String> = ...) // dev.kpui/MemorySecrets.<init>|<init>(kotlin.collections.Map<kotlin.String,kotlin.String>){}[0]
 
@@ -3814,6 +3845,7 @@ final val dev.kpui/px // dev.kpui/px|@kotlin.Int{}px[0]
     final fun (kotlin/Int).<get-px>(): dev.kpui/Px // dev.kpui/px.<get-px>|<get-px>@kotlin.Int(){}[0]
 
 final fun (dev.kpui/Div).dev.kpui/popoverOnHover(kotlin/Long = ..., dev.kpui/Placement = ..., kotlin/Float = ..., kotlin/Long = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/popoverOnHover|popoverOnHover@dev.kpui.Div(kotlin.Long;dev.kpui.Placement;kotlin.Float;kotlin.Long;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
+final fun (dev.kpui/PaintScope).dev.kpui/lottie(dev.kpui/Lottie, kotlin/Float, kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ..., kotlin/Float = ...) // dev.kpui/lottie|lottie@dev.kpui.PaintScope(dev.kpui.Lottie;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/canvas(kotlin/Function1<dev.kpui/Canvas, kotlin/Unit> = ..., kotlin/Function1<dev.kpui/PaintScope, kotlin/Unit>): dev.kpui/Canvas // dev.kpui/canvas|canvas@dev.kpui.ParentElement(kotlin.Function1<dev.kpui.Canvas,kotlin.Unit>;kotlin.Function1<dev.kpui.PaintScope,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/div(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/div|div@dev.kpui.ParentElement(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/icon(dev.kpui/Path, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon@dev.kpui.ParentElement(dev.kpui.Path;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
@@ -3822,6 +3854,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/img(dev.kpui/AnimatedImage, kotlin/B
 final fun (dev.kpui/ParentElement).dev.kpui/img(dev.kpui/Image, kotlin/Function1<dev.kpui/Img, kotlin/Unit> = ...): dev.kpui/Img // dev.kpui/img|img@dev.kpui.ParentElement(dev.kpui.Image;kotlin.Function1<dev.kpui.Img,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/img(dev.kpui/ImageRequest, kotlin/Function1<dev.kpui/LoadedImg, kotlin/Unit> = ...): dev.kpui/LoadedImg // dev.kpui/img|img@dev.kpui.ParentElement(dev.kpui.ImageRequest;kotlin.Function1<dev.kpui.LoadedImg,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/list(kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Any>? = ..., dev.kpui/Px = ..., dev.kpui/ListHandle? = ..., kotlin/Function1<dev.kpui/VirtualList, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/VirtualList // dev.kpui/list|list@dev.kpui.ParentElement(kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Any>?;dev.kpui.Px;dev.kpui.ListHandle?;kotlin.Function1<dev.kpui.VirtualList,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/lottie(dev.kpui/Lottie, kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Function1<dev.kpui/LottiePlayer, kotlin/Unit> = ...): dev.kpui/LottiePlayer // dev.kpui/lottie|lottie@dev.kpui.ParentElement(dev.kpui.Lottie;kotlin.Boolean;kotlin.Int;kotlin.Function1<dev.kpui.LottiePlayer,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/pager(kotlin/Int, kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Unit>, kotlin/Function1<kotlin/Int, kotlin/Any>? = ..., kotlin/Function1<dev.kpui/Pager, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/Pager // dev.kpui/pager|pager@dev.kpui.ParentElement(kotlin.Int;kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Unit>;kotlin.Function1<kotlin.Int,kotlin.Any>?;kotlin.Function1<dev.kpui.Pager,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/platformView(kotlin/Any, kotlin/Function1<dev.kpui/PlatformView, kotlin/Unit> = ...): dev.kpui/PlatformView // dev.kpui/platformView|platformView@dev.kpui.ParentElement(kotlin.Any;kotlin.Function1<dev.kpui.PlatformView,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/popover(kotlin/Boolean, kotlin/Function0<kotlin/Unit>, dev.kpui/Placement = ..., dev.kpui/Point? = ..., kotlin/Boolean = ..., dev.kpui/Color? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/popover|popover@dev.kpui.ParentElement(kotlin.Boolean;kotlin.Function0<kotlin.Unit>;dev.kpui.Placement;dev.kpui.Point?;kotlin.Boolean;dev.kpui.Color?;kotlin.Boolean;kotlin.Boolean;kotlin.Float;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
@@ -4004,6 +4037,7 @@ final fun dev.kpui/knownExtensionsOf(kotlin/String): kotlin.collections/List<kot
 final fun dev.kpui/linearGradient(kotlin/Float, dev.kpui/Color, dev.kpui/Color): dev.kpui/LinearGradient // dev.kpui/linearGradient|linearGradient(kotlin.Float;dev.kpui.Color;dev.kpui.Color){}[0]
 final fun dev.kpui/linearGradient(kotlin/Float, kotlin/Array<out kotlin/Pair<kotlin/Float, dev.kpui/Color>>...): dev.kpui/LinearGradient // dev.kpui/linearGradient|linearGradient(kotlin.Float;kotlin.Array<out|kotlin.Pair<kotlin.Float,dev.kpui.Color>>...){}[0]
 final fun dev.kpui/list(kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Any>? = ..., dev.kpui/Px = ..., dev.kpui/ListHandle? = ..., kotlin/Function1<dev.kpui/VirtualList, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/VirtualList // dev.kpui/list|list(kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Any>?;dev.kpui.Px;dev.kpui.ListHandle?;kotlin.Function1<dev.kpui.VirtualList,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
+final fun dev.kpui/lottie(dev.kpui/Lottie, kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Function1<dev.kpui/LottiePlayer, kotlin/Unit> = ...): dev.kpui/LottiePlayer // dev.kpui/lottie|lottie(dev.kpui.Lottie;kotlin.Boolean;kotlin.Int;kotlin.Function1<dev.kpui.LottiePlayer,kotlin.Unit>){}[0]
 final fun dev.kpui/minmax(dev.kpui/Length, dev.kpui/GridTrack): dev.kpui/MinMax // dev.kpui/minmax|minmax(dev.kpui.Length;dev.kpui.GridTrack){}[0]
 final fun dev.kpui/pager(kotlin/Int, kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Unit>, kotlin/Function1<kotlin/Int, kotlin/Any>? = ..., kotlin/Function1<dev.kpui/Pager, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/Pager // dev.kpui/pager|pager(kotlin.Int;kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Unit>;kotlin.Function1<kotlin.Int,kotlin.Any>?;kotlin.Function1<dev.kpui.Pager,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
 final fun dev.kpui/platformView(kotlin/Any, kotlin/Function1<dev.kpui/PlatformView, kotlin/Unit> = ...): dev.kpui/PlatformView // dev.kpui/platformView|platformView(kotlin.Any;kotlin.Function1<dev.kpui.PlatformView,kotlin.Unit>){}[0]

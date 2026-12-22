@@ -124,6 +124,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   bytes. The file's frames, places, times and blending are read in common code, each frame's
   pixels by the platform's decoder: Skia on the JVM, Android's own. The native desktop and the
   browser cannot decode WebP yet and refuse it.
+- `kpui-core`: Lottie animations (roadmap K17). `Lottie.parse(json)` reads what After
+  Effects' Bodymovin and LottieFiles export, `lottie(animation)` plays it at the file's own
+  frame rate, and `PaintScope.lottie(animation, frame)` draws a frame on a canvas. Read and
+  drawn in common code on every platform: shape layers (paths, rectangles, ellipses, stars,
+  groups, fills, strokes, trim paths, repeaters), solids, nulls and parents, precompositions,
+  eased, held and curved keyframes. Masks, mattes, gradients (drawn in their middle colour),
+  dashes, images and text are not drawn yet.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and

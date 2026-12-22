@@ -902,10 +902,14 @@ internal fun pixelsOfRgbaBytes(rgba: ByteArray, count: Int): IntArray? {
 }
 
 /**
- * JSON as glTF uses it, read into maps, lists, strings, doubles, booleans and `null`. kpui has
- * no JSON library to lean on, and this much of one is small.
+ * JSON as glTF and Lottie use it, read into maps, lists, strings, doubles, booleans and `null`.
+ * kpui has no JSON library to lean on, and this much of one is small. [refuse] throws what the
+ * format throws for broken JSON, given what is wrong.
  */
-internal class JsonText(private val text: String) {
+internal class JsonText(
+    private val text: String,
+    private val refuse: (String) -> Nothing = { throw ModelFormatException("This glTF file cannot be read: $it") },
+) {
     private var at = 0
 
     fun read(): Any? {
@@ -1028,7 +1032,7 @@ internal class JsonText(private val text: String) {
         fail("a string does not end")
     }
 
-    private fun fail(what: String): Nothing = throw ModelFormatException("This glTF file cannot be read: its JSON is broken near character $at: $what")
+    private fun fail(what: String): Nothing = refuse("its JSON is broken near character $at: $what")
 
     private companion object {
         const val MAX_DEPTH = 64
