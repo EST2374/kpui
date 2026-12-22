@@ -1,9 +1,12 @@
 package dev.kpui
 
 import kotlin.io.encoding.Base64
+import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
 
 // ---------------------------------------------------------------------------------------------
 // Reading glTF 2.0 (K17): the file format 3D programs export, as text with buffers (.gltf) or as
@@ -11,10 +14,19 @@ import kotlin.math.pow
 // ---------------------------------------------------------------------------------------------
 
 /** Reads one glTF file; see [Model3D.gltf] for what of it. */
-internal class GltfReader(private val bytes: ByteArray, private val resource: ((String) -> ByteArray?)?) {
+internal class GltfReader(
+    private val bytes: ByteArray,
+    private val resource: ((String) -> ByteArray?)?,
+    // How a picture's bytes (PNG, JPEG, ...) become colours; `null` for one that cannot be read.
+    private val decode: (ByteArray) -> TexturePixels? = ::decodeTexture,
+) {
     private lateinit var root: Map<String, Any?>
     private var binary: ByteArray? = null
     private var buffers = arrayOfNulls<ByteArray>(0)
+
+    // The file's pictures by their number, once asked for; one that could not be read stays `null`.
+    private val pictures = HashMap<Int, TexturePixels?>()
+    private val texel = FloatArray(4)
 
     fun read(): Model3D = try {
         parse()
@@ -351,7 +363,144 @@ internal class GltfReader(private val bytes: ByteArray, private val resource: ((
     // -----------------------------------------------------------------------------------------
 
     /** What kpui draws of a material: a colour, in linear light as the file has it, and how. */
-    private class Material(val red: Float, val green: Float, val blue: Float, val alpha: Float, val blend: Int, val cutoff: Float, val twoSided: Boolean, val lit: Boolean)
+    private class Material(
+        val red: Float, val green: Float, val blue: Float, val alpha: Float, val blend: Int, val cutoff: Float, val twoSided: Boolean, val lit: Boolean,
+        val texture: Texture? = null,
+    )
+
+    /**
+     * The picture a material takes its colour from. kpui's triangles carry a colour per corner
+     * and no picture, so the picture is looked at once per vertex while the file is read, where
+     * the vertex's texture coordinates point. That is exact for what low-poly models use a
+     * picture for, a sheet of colour fields that every face points into, and a likeness, as
+     * fine as the mesh is, of a painted one.
+     */
+    private class Texture(
+        val pixels: TexturePixels,
+        // Which of the mesh's sets of coordinates it goes by (`TEXCOORD_0`, ...).
+        val set: Int,
+        val wrapS: Int,
+        val wrapT: Int,
+        // Whether a place between four pixels mixes them, or takes the nearest.
+        val smooth: Boolean,
+        // KHR_texture_transform: (u, v) becomes (uu * u + uv * v + u0, vu * u + vv * v + v0).
+        val uu: Float, val uv: Float, val u0: Float,
+        val vu: Float, val vv: Float, val v0: Float,
+    )
+
+    /** The texture that [info] (a material's `baseColorTexture`) names, if its picture can be read. */
+    private fun texture(info: Map<String, Any?>?): Texture? {
+        if (info == null) return null
+        val textures = list(root["textures"])
+        val source = obj(textures[index(info["index"], textures.size, "texture")]) ?: return null
+        // WebP is not in glTF itself; a file that has one names it here, with or without a PNG beside it.
+        val image = source["source"] ?: obj(obj(source["extensions"])?.get("EXT_texture_webp"))?.get("source") ?: return null
+        val pixels = picture(index(image, list(root["images"]).size, "image")) ?: return null
+        val samplers = list(root["samplers"])
+        val sampler = source["sampler"]?.let { obj(samplers[index(it, samplers.size, "sampler")]) }
+        var set = info["texCoord"]?.let { index(it, MAX_SETS, "set of texture coordinates") } ?: 0
+        var uu = 1f; var uv = 0f; var u0 = 0f
+        var vu = 0f; var vv = 1f; var v0 = 0f
+        obj(obj(info["extensions"])?.get("KHR_texture_transform"))?.let { transform ->
+            val offset = transform["offset"]?.let { numbers(it, 2, "a texture's offset") }
+            val scale = transform["scale"]?.let { numbers(it, 2, "a texture's scale") }
+            val turn = transform["rotation"]?.let { number(it, "a texture's rotation") } ?: 0f
+            transform["texCoord"]?.let { set = index(it, MAX_SETS, "set of texture coordinates") }
+            // Scaled, then turned, then moved; the turn is the way Blender's exporter and
+            // three.js have it, with v pointing down.
+            val c = cos(turn)
+            val s = sin(turn)
+            val sx = scale?.get(0) ?: 1f
+            val sy = scale?.get(1) ?: 1f
+            uu = c * sx; uv = s * sy; u0 = offset?.get(0) ?: 0f
+            vu = -s * sx; vv = c * sy; v0 = offset?.get(1) ?: 0f
+        }
+        return Texture(
+            pixels, set,
+            wrapS = (sampler?.get("wrapS") as? Double)?.toInt() ?: REPEAT,
+            wrapT = (sampler?.get("wrapT") as? Double)?.toInt() ?: REPEAT,
+            smooth = (sampler?.get("magFilter") as? Double)?.toInt() != NEAREST,
+            uu, uv, u0, vu, vv, v0,
+        )
+    }
+
+    /**
+     * The colours of the file's picture [index], or `null`: a picture that is missing, in a
+     * format the platform does not decode, or damaged is left out, and the model keeps its
+     * materials' colours. Its shapes are worth showing without it.
+     */
+    private fun picture(index: Int): TexturePixels? {
+        if (pictures.containsKey(index)) return pictures[index]
+        val source = obj(list(root["images"])[index])
+        val uri = source?.get("uri") as? String
+        val data = when {
+            source == null -> null
+            uri == null -> source["bufferView"]?.let {
+                val view = view(index(it, Int.MAX_VALUE, "buffer view"), "the picture $index")
+                view.data.copyOfRange(view.offset, view.offset + view.length)
+            }
+            uri.startsWith("data:") -> {
+                val comma = uri.indexOf(',')
+                if (comma < 0 || !uri.substring(0, comma).endsWith(";base64")) fail("the picture $index is a data URI that is not base64")
+                Base64.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL).decode(uri.substring(comma + 1))
+            }
+            else -> resource?.invoke(decodeUri(uri))
+        }
+        val pixels = data?.let(decode)?.takeIf { it.width > 0 && it.height > 0 && it.argb.size.toLong() == it.width.toLong() * it.height }
+        pictures[index] = pixels
+        return pixels
+    }
+
+    /** Puts the colour of [texture] at ([u], [v]) into [texel]: red, green, blue in linear light, and alpha. */
+    private fun sample(texture: Texture, u: Float, v: Float) {
+        val pixels = texture.pixels
+        val x = (texture.uu * u + texture.uv * v + texture.u0) * pixels.width
+        val y = (texture.vu * u + texture.vv * v + texture.v0) * pixels.height
+        texel.fill(0f)
+        if (!texture.smooth) {
+            add(texture, floor(x).toInt(), floor(y).toInt(), 1f)
+        } else {
+            // A pixel's colour is at its middle; between four middles the four are mixed.
+            val left = floor(x - 0.5f)
+            val top = floor(y - 0.5f)
+            val fx = x - 0.5f - left
+            val fy = y - 0.5f - top
+            val column = left.toInt()
+            val row = top.toInt()
+            add(texture, column, row, (1f - fx) * (1f - fy))
+            add(texture, column + 1, row, fx * (1f - fy))
+            add(texture, column, row + 1, (1f - fx) * fy)
+            add(texture, column + 1, row + 1, fx * fy)
+        }
+        // Colours were added by their share and their alpha, so that a clear pixel beside a
+        // coloured one does not darken it.
+        val alpha = texel[3]
+        if (alpha > 0f) {
+            texel[0] /= alpha; texel[1] /= alpha; texel[2] /= alpha
+        }
+        // Coordinates that are no numbers, in a damaged file, give no colour at all.
+        if (!(alpha >= 0f)) texel.fill(0f)
+    }
+
+    private fun add(texture: Texture, column: Int, row: Int, share: Float) {
+        val pixels = texture.pixels
+        val argb = pixels.argb[wrap(row, pixels.height, texture.wrapT) * pixels.width + wrap(column, pixels.width, texture.wrapS)]
+        val weight = share * (argb ushr 24) / 255f
+        texel[0] += LINEAR[(argb shr 16) and 0xFF] * weight
+        texel[1] += LINEAR[(argb shr 8) and 0xFF] * weight
+        texel[2] += LINEAR[argb and 0xFF] * weight
+        texel[3] += weight
+    }
+
+    /** Where pixel [at] of a picture [size] wide lies once the picture is repeated, mirrored or held at its edge. */
+    private fun wrap(at: Int, size: Int, mode: Int): Int = when (mode) {
+        CLAMP_TO_EDGE -> at.coerceIn(0, size - 1)
+        MIRRORED_REPEAT -> {
+            val twice = at.mod(2 * size)
+            if (twice < size) twice else 2 * size - 1 - twice
+        }
+        else -> at.mod(size)
+    }
 
     private fun material(source: Map<String, Any?>): Material {
         val pbr = obj(source["pbrMetallicRoughness"])
@@ -378,6 +527,7 @@ internal class GltfReader(private val bytes: ByteArray, private val resource: ((
             cutoff = source["alphaCutoff"]?.let { number(it, "an alpha cutoff") } ?: 0.5f,
             twoSided = source["doubleSided"] == true,
             lit = lit,
+            texture = texture(obj(pbr?.get("baseColorTexture"))),
         )
     }
 
@@ -409,6 +559,10 @@ internal class GltfReader(private val bytes: ByteArray, private val resource: ((
             colorWidth = accessor.width
             colors = floats(accessor, "the colours of $what")
         }
+        val material = source["material"]?.let { materials[index(it, materials.size, "material")] } ?: DEFAULT_MATERIAL
+        val texture = material.texture
+        var places = texture?.let { attributes["TEXCOORD_${it.set}"] }?.let { floats(it, 2, "the texture coordinates of $what") }
+        if (places != null && places.size != count * 2) fail("$what has ${places.size / 2} texture coordinates for $count vertices")
         var joints = attributes["JOINTS_0"]?.let { ints(it, 4, "the bones of $what") }
         var weights = attributes["WEIGHTS_0"]?.let { floats(it, 4, "the bone weights of $what") }
         if (joints == null || weights == null || joints.size != count * 4 || weights.size != count * 4) {
@@ -451,6 +605,7 @@ internal class GltfReader(private val bytes: ByteArray, private val resource: ((
             val from = corners
             positions = gather(positions, from, 3)
             colors = colors?.let { gather(it, from, colorWidth) }
+            places = places?.let { gather(it, from, 2) }
             joints = joints?.let { gather(it, from) }
             weights = weights?.let { gather(it, from, 4) }
             targets = targets?.let { all -> Array(all.size) { gather(all[it], from, 3) } }
@@ -484,17 +639,30 @@ internal class GltfReader(private val bytes: ByteArray, private val resource: ((
             }
         }
 
-        val material = source["material"]?.let { materials[index(it, materials.size, "material")] } ?: DEFAULT_MATERIAL
         val mesh = Mesh()
         val tints = colors
+        val painted = places
         val plain = color(material, 1f, 1f, 1f, 1f)
         for (v in 0 until count) {
             val at = v * 3
-            val color = if (tints == null) {
+            val color = if (tints == null && painted == null) {
                 plain
             } else {
-                val c = v * colorWidth
-                color(material, tints[c], tints[c + 1], tints[c + 2], if (colorWidth == 4) tints[c + 3] else 1f)
+                // The material's colour times the vertex's own times the picture's, as glTF has it.
+                var red = 1f
+                var green = 1f
+                var blue = 1f
+                var alpha = 1f
+                if (tints != null) {
+                    val c = v * colorWidth
+                    red = tints[c]; green = tints[c + 1]; blue = tints[c + 2]
+                    if (colorWidth == 4) alpha = tints[c + 3]
+                }
+                if (painted != null) {
+                    sample(texture!!, painted[v * 2], painted[v * 2 + 1])
+                    red *= texel[0]; green *= texel[1]; blue *= texel[2]; alpha *= texel[3]
+                }
+                color(material, red, green, blue, alpha)
             }
             mesh.vertex(positions[at], positions[at + 1], positions[at + 2], normals[at], normals[at + 1], normals[at + 2], color)
         }
@@ -657,6 +825,20 @@ internal class GltfReader(private val bytes: ByteArray, private val resource: ((
         const val MASK = 1
         const val BLEND = 2
 
+        const val NEAREST = 9728
+        const val REPEAT = 10497
+        const val CLAMP_TO_EDGE = 33071
+        const val MIRRORED_REPEAT = 33648
+
+        // TEXCOORD_0 and TEXCOORD_1 are what files have; a few more cost nothing.
+        const val MAX_SETS = 8
+
+        // A picture's stored value, 0..255, as the share of light it stands for.
+        val LINEAR = FloatArray(256) {
+            val value = it / 255f
+            if (value <= 0.04045f) value / 12.92f else ((value + 0.055f) / 1.055f).pow(2.4f)
+        }
+
         // How bright an emission has to be for its material to show unshaded.
         const val GLOWS = 0.5f
 
@@ -672,6 +854,50 @@ internal class GltfReader(private val bytes: ByteArray, private val resource: ((
         fun int32(data: ByteArray, at: Int): Int =
             (data[at].toInt() and 0xFF) or ((data[at + 1].toInt() and 0xFF) shl 8) or
                 ((data[at + 2].toInt() and 0xFF) shl 16) or ((data[at + 3].toInt() and 0xFF) shl 24)
+    }
+}
+
+/** A picture's colours as `0xAARRGGBB`, alpha apart from the colours (not multiplied in), row after row from the top. */
+internal class TexturePixels(val width: Int, val height: Int, val argb: IntArray)
+
+/**
+ * The colours of the picture file [bytes] as the platform decodes it, or `null` if it does not:
+ * PNG everywhere, JPEG and WebP too with Skia and on Android.
+ */
+internal fun decodeTexture(bytes: ByteArray): TexturePixels? {
+    val image = try {
+        decodeImage(bytes)
+    } catch (e: Exception) {
+        return null
+    }
+    // A model's picture is a colour sheet or a painted skin; one beyond this would take
+    // hundreds of megabytes to look at, for a colour per vertex.
+    if (image.width.toLong() * image.height > MAX_TEXTURE_PIXELS) return null
+    return imagePixels(image)?.let { TexturePixels(image.width, image.height, it) }
+}
+
+private const val MAX_TEXTURE_PIXELS = 4096L * 4096L
+
+/**
+ * The colours of [image] as `0xAARRGGBB` with alpha apart from the colours, row after row from
+ * the top, or `null` if they cannot be read back.
+ */
+internal expect fun imagePixels(image: Image): IntArray?
+
+/** [rgba], the premultiplied bytes that the native desktop and the browser keep an image in, as [imagePixels] gives colours. */
+internal fun pixelsOfRgbaBytes(rgba: ByteArray, count: Int): IntArray? {
+    if (rgba.size < count * 4) return null
+    return IntArray(count) { i ->
+        val a = rgba[i * 4 + 3].toInt() and 0xFF
+        var r = rgba[i * 4].toInt() and 0xFF
+        var g = rgba[i * 4 + 1].toInt() and 0xFF
+        var b = rgba[i * 4 + 2].toInt() and 0xFF
+        if (a in 1..254) {
+            r = min(255, (r * 255 + a / 2) / a)
+            g = min(255, (g * 255 + a / 2) / a)
+            b = min(255, (b * 255 + a / 2) / a)
+        }
+        (a shl 24) or (r shl 16) or (g shl 8) or b
     }
 }
 

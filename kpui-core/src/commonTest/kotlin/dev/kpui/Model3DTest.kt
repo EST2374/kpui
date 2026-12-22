@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.io.encoding.Base64
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -520,6 +521,230 @@ class Model3DTest {
             }
         }
         assertTrue(refused > 1000 && read > 100, "$refused refused, $read read")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Pictures
+    // -----------------------------------------------------------------------------------------
+
+    // A picture as these tests write it, so that they run where no PNG is decoded: its width,
+    // its height, then four bytes a pixel, alpha first.
+    private fun picture(width: Int, vararg argb: Long): ByteArray {
+        val bytes = ByteArray(2 + argb.size * 4)
+        bytes[0] = width.toByte()
+        bytes[1] = (argb.size / width).toByte()
+        for ((i, pixel) in argb.withIndex()) for (k in 0 until 4) bytes[2 + i * 4 + k] = (pixel ushr (24 - 8 * k)).toByte()
+        return bytes
+    }
+
+    private var decoded = 0
+
+    private fun decode(bytes: ByteArray): TexturePixels? {
+        decoded++
+        if (bytes.size < 2) return null
+        val width = bytes[0].toInt()
+        val height = bytes[1].toInt()
+        if (width <= 0 || height <= 0 || bytes.size != 2 + width * height * 4) return null
+        return TexturePixels(width, height, IntArray(width * height) { i ->
+            var pixel = 0
+            for (k in 0 until 4) pixel = (pixel shl 8) or (bytes[2 + i * 4 + k].toInt() and 0xFF)
+            pixel
+        })
+    }
+
+    // Four fields: red and green above, blue and nothing below.
+    private val fields = picture(2, 0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0x00FFFFFF)
+
+    /**
+     * The colours of a triangle whose corners point at ([uvs], two numbers each) in [fields],
+     * with what a material and a sampler say; [more] is further attributes.
+     */
+    private fun painted(
+        vararg uvs: Float,
+        material: String = "",
+        texture: String = "",
+        sampler: String = """{"magFilter":9728}""",
+        more: File.() -> String = { "" },
+    ): List<Int> {
+        val file = File()
+        val attributes = file.triangle()
+        val places = file.floats("VEC2", *uvs)
+        val extra = file.more()
+        val image = file.bytes(fields)
+        val model = Model3D.gltf(
+            file.glb(
+                """"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{$attributes,"TEXCOORD_0":$places$extra},"material":0}]}],""" +
+                    """"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0$texture}}$material}],""" +
+                    """"textures":[{"source":0,"sampler":0}],"samplers":[$sampler],"images":[{"bufferView":$image,"mimeType":"image/png"}]""",
+            ),
+            null, ::decode,
+        )
+        val mesh = model.pose().mesh(0, 0)
+        return (0 until 3).map { mesh.color(it).argb }
+    }
+
+    private val red = 0xFFFF0000.toInt()
+    private val green = 0xFF00FF00.toInt()
+    private val blue = 0xFF0000FF.toInt()
+
+    @Test
+    fun aVertexTakesItsColourFromThePictureWhereItPoints() {
+        // The picture's first row is its top: v counts downwards.
+        assertEquals(listOf(red, green, blue), painted(0.25f, 0.25f, 0.75f, 0.25f, 0.25f, 0.75f))
+        // Times the material's colour, and times the vertex's own.
+        assertEquals(
+            listOf(red, green, 0xFF000000.toInt()),
+            painted(0.25f, 0.25f, 0.75f, 0.25f, 0.25f, 0.75f, texture = """},"baseColorFactor":[1,1,0,1],"x":{"y":0"""),
+        )
+        assertEquals(
+            listOf(red, 0xFF000000.toInt(), blue),
+            painted(0.25f, 0.25f, 0.75f, 0.25f, 0.25f, 0.75f) {
+                ""","COLOR_0":${ints(5121, "VEC3", 255, 0, 255, 255, 0, 255, 255, 0, 255, normalized = true)}"""
+            },
+        )
+    }
+
+    @Test
+    fun betweenPixelsAPictureIsMixedUnlessItsSamplerSaysNearest() {
+        // On the line between red and green, half of each, in light and not in stored values.
+        val mixed = painted(0.5f, 0.25f, 0.5f, 0.25f, 0.25f, 0.25f, sampler = "{}")
+        assertEquals(listOf(0xFFBCBC00.toInt(), 0xFFBCBC00.toInt(), red), mixed)
+        // A clear pixel takes no part in the colour, only in the alpha.
+        val beside = painted(0.25f, 0.99f, 0.5f, 0.75f, 0.25f, 0.75f, sampler = """{"wrapS":33071,"wrapT":33071}""", material = ""","alphaMode":"BLEND"""")
+        assertEquals(blue, beside[0] or 0xFF000000.toInt(), "nothing of the clear field's white")
+        assertEquals(0xFF0000FF.toInt(), beside[1] or 0xFF000000.toInt())
+        assertEquals(128, beside[1] ushr 24, "half there")
+        // Nearest takes the pixel the place lies in.
+        assertEquals(listOf(red, green, red), painted(0.49f, 0.25f, 0.51f, 0.25f, 0.01f, 0.49f))
+    }
+
+    @Test
+    fun pastItsEdgeAPictureRepeatsIsMirroredOrHeld() {
+        // To the right of the picture, to its left, and far to the left and below it.
+        val places = floatArrayOf(1.25f, 0.25f, -0.25f, 0.25f, -2.25f, 1.25f)
+        assertEquals(listOf(red, green, green), painted(*places), "repeated, as when a sampler says nothing")
+        assertEquals(listOf(green, red, blue), painted(*places, sampler = """{"magFilter":9728,"wrapS":33071,"wrapT":33071}"""), "held at the edge")
+        assertEquals(listOf(green, red, blue), painted(*places, sampler = """{"magFilter":9728,"wrapS":33648,"wrapT":33648}"""), "mirrored")
+        // Each direction by itself: mirrored across, repeated down.
+        assertEquals(listOf(green, red, red), painted(*places, sampler = """{"magFilter":9728,"wrapS":33648}"""))
+    }
+
+    @Test
+    fun aTextureCanBeMovedScaledAndTurned() {
+        fun transformed(transform: String) =
+            painted(0.25f, 0.25f, 0.75f, 0.25f, 0.25f, 0.75f, texture = ""","extensions":{"KHR_texture_transform":{$transform}}""")
+        val black = 0xFF000000.toInt() // the clear field, on a material that is opaque
+        assertEquals(listOf(green, red, black), transformed(""""offset":[0.5,0]"""), "half a picture to the right")
+        assertEquals(listOf(red, red, red), transformed(""""scale":[0.5,0.5]"""), "all within the first field")
+        // A quarter turn, the way Blender writes one: (u, v) becomes (v, -u).
+        assertEquals(listOf(blue, red, black), transformed(""""rotation":${PI / 2}"""))
+        // Scaled first, then turned, then moved.
+        assertEquals(listOf(green, green, green), transformed(""""scale":[0.5,0.5],"rotation":${PI / 2},"offset":[0.5,0.5]"""))
+    }
+
+    @Test
+    fun aTextureGoesByTheSetOfCoordinatesItNames() {
+        val second = painted(0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, texture = ""","texCoord":1""") {
+            ""","TEXCOORD_1":${floats("VEC2", 0.75f, 0.25f, 0.75f, 0.25f, 0.25f, 0.75f)}"""
+        }
+        assertEquals(listOf(green, green, blue), second)
+        // A mesh without that set keeps the material's colour.
+        assertEquals(listOf(-1, -1, -1), painted(0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, texture = ""","texCoord":1"""))
+    }
+
+    @Test
+    fun whatIsClearInAPictureIsClearWhereTheMaterialSaysSo() {
+        val places = floatArrayOf(0.25f, 0.25f, 0.75f, 0.75f, 0.75f, 0.75f)
+        assertEquals(listOf(255, 255, 255), painted(*places).map { it ushr 24 }, "an opaque material stays opaque")
+        assertEquals(listOf(255, 0, 0), painted(*places, material = ""","alphaMode":"BLEND"""").map { it ushr 24 })
+        assertEquals(listOf(255, 0, 0), painted(*places, material = ""","alphaMode":"MASK"""").map { it ushr 24 })
+    }
+
+    @Test
+    fun aPictureComesFromTheFileFromItsTextOrFromBeside() {
+        val file = File()
+        val attributes = file.triangle()
+        val places = file.floats("VEC2", 0.75f, 0.25f, 0.75f, 0.25f, 0.75f, 0.25f)
+        fun rest(images: String) =
+            """"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{$attributes,"TEXCOORD_0":$places},"material":0},""" +
+                """{"attributes":{$attributes,"TEXCOORD_0":$places},"material":1}]}],""" +
+                """"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},{"pbrMetallicRoughness":{"baseColorTexture":{"index":1}}}],""" +
+                """"textures":[{"source":0},{"source":0}],"images":[$images]"""
+        fun colour(model: Model3D) = model.pose().mesh(0, 1).color(0).argb
+
+        decoded = 0
+        val inside = file.json(rest("""{"uri":"data:image/png;base64,${Base64.encode(fields)}"}"""), """{"byteLength":${file.binary.size},"uri":"data:application/octet-stream;base64,${Base64.encode(file.binary)}"}""")
+        assertEquals(green, colour(Model3D.gltf(inside.encodeToByteArray(), null, ::decode)))
+        assertEquals(1, decoded, "a picture that two materials use is read once")
+
+        val beside = file.json(rest("""{"uri":"colour%20sheet.png"}"""), """{"byteLength":${file.binary.size},"uri":"data:application/octet-stream;base64,${Base64.encode(file.binary)}"}""").encodeToByteArray()
+        var asked: String? = null
+        assertEquals(green, colour(Model3D.gltf(beside, { uri -> asked = uri; fields }, ::decode)))
+        assertEquals("colour sheet.png", asked)
+        // A picture that is not there, or that nothing here can read, is left out: the model
+        // is its shapes in its materials' colours.
+        assertEquals(-1, colour(Model3D.gltf(beside, { null }, ::decode)))
+        assertEquals(-1, colour(Model3D.gltf(beside, { byteArrayOf(1, 2, 3) }, ::decode)))
+        assertEquals(-1, colour(Model3D.gltf(beside, null, ::decode)))
+    }
+
+    @Test
+    fun aFlatMeshKeepsItsPictureAndSoDoesTheBackOfASheet() {
+        val file = File()
+        val positions = file.floats("VEC3", 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, -1f)
+        val places = file.floats("VEC2", 0.25f, 0.25f, 0.75f, 0.25f, 0.25f, 0.75f, 0.75f, 0.25f)
+        val indices = file.ints(5121, "SCALAR", 0, 1, 2, 0, 2, 3)
+        val image = file.bytes(fields)
+        val mesh = Model3D.gltf(
+            file.glb(
+                """"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":$positions,"TEXCOORD_0":$places},"indices":$indices,"material":0}]}],""" +
+                    """"materials":[{"doubleSided":true,"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],""" +
+                    """"textures":[{"source":0,"sampler":0}],"samplers":[{"magFilter":9728}],"images":[{"bufferView":$image}]""",
+            ),
+            null, ::decode,
+        ).pose().mesh(0, 0)
+        assertEquals(12, mesh.vertexCount, "corners of their own for each triangle, and backs")
+        assertEquals(listOf(red, green, blue, red, blue, green), (0 until 6).map { mesh.color(it).argb })
+        assertEquals(listOf(red, green, blue, red, blue, green), (6 until 12).map { mesh.color(it).argb })
+    }
+
+    @Test
+    fun aDamagedFileWithAPictureIsRefusedOrReadAndNothingElse() {
+        val file = File()
+        val attributes = file.triangle()
+        val places = file.floats("VEC2", 0.25f, 0.25f, 7.75f, -3.25f, 0.25f, 0.75f)
+        val image = file.bytes(fields)
+        val whole = file.glb(
+            """"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{$attributes,"TEXCOORD_0":$places},"material":0}]}],""" +
+                """"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0,"texCoord":0,""" +
+                """"extensions":{"KHR_texture_transform":{"offset":[0.5,0.25],"scale":[2,3],"rotation":0.5}}}}}],""" +
+                """"textures":[{"source":0,"sampler":0}],"samplers":[{"wrapS":33648,"wrapT":33071}],"images":[{"bufferView":$image}]""",
+        )
+        val json = 20 + ((whole[12].toInt() and 0xFF) or ((whole[13].toInt() and 0xFF) shl 8))
+        val random = kotlin.random.Random(23)
+        var refused = 0
+        var read = 0
+        repeat(2000) { round ->
+            val copy = whole.copyOf()
+            when (round % 3) {
+                0 -> repeat(1 + random.nextInt(4)) { copy[random.nextInt(copy.size)] = random.nextInt(256).toByte() }
+                1 -> repeat(1 + random.nextInt(3)) {
+                    var at = random.nextInt(json)
+                    while (copy[at].toInt().toChar() !in '0'..'9') at = random.nextInt(json)
+                    copy[at] = ('0' + random.nextInt(10)).code.toByte()
+                }
+                else -> copy[random.nextInt(json)] = "{}[],:\"-e.9"[random.nextInt(11)].code.toByte()
+            }
+            try {
+                val model = Model3D.gltf(copy, null, ::decode)
+                model.pose().update()
+                model.min
+                read++
+            } catch (e: ModelFormatException) {
+                refused++
+            }
+        }
+        assertTrue(refused > 300 && read > 300, "$refused refused, $read read")
     }
 
     // -----------------------------------------------------------------------------------------

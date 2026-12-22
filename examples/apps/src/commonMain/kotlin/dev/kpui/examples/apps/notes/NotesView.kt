@@ -14,6 +14,9 @@ import dev.kpui.examples.apps.notes.markdown.*
 fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
 
 /** The notes' own icons, on the 24 unit grid of [AppIcons]. */
+/** How far up the note page the insert button reaches: 12 px over the bottom bar, 52 px tall. */
+private const val FAB_CLEARANCE = 64f
+
 private object NoteIcons {
     const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
@@ -355,6 +358,9 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft) : View
         }
         div {
             id("note-page"); col(); flex1(); minH(0.px); overflowYScroll(); px(20.px); pb(24.px)
+            // The insert button floats over the page's lower right corner: the line being
+            // written in stays above it, and the last one can scroll there.
+            scrollPadding(bottom = FAB_CLEARANCE.px)
             // The title breaks into lines as the body does, so a long one shows from its start:
             // a one-line field kept its caret, at the end, in view and hid the start (W3). Enter
             // goes on to the text below instead of breaking the title, which is one line.

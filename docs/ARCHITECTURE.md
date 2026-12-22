@@ -588,6 +588,23 @@ a container that was at its end in the last paint is put at its new end, which k
 line of a chat or a log in view as content arrives or the container gets shorter (the soft
 keyboard). A new `ElementState` counts as at its end, so such a list opens at the bottom.
 
+Views give focus from code through a `FocusHandle` in the same way: the view keeps one in a
+property and hands it to an element with `trackFocus(handle)`, and the element tells the handle
+its `ElementId` each time it is painted, once its hitbox is in the frame. `focus()` on an
+element of the last frame is `Window.focus(id)`. On one that is not there (a panel the same
+handler opens, a file whose view comes with the next frame) the request waits in the handle and
+is done while that element is painted, before the popovers of the frame are looked at, so a
+popover that closed in the same handler does not take focus back. A request that waits is
+dropped if focus went to another element meanwhile (`Window.focusClaims` counts those moves);
+a handle that was never painted does not know a window to ask and focuses its element when it
+first appears, which is what `autoFocus()` does. As in GPUI, focus belongs to the handle
+rather than to a place in the tree: after each frame the window notes the handle of the focused
+element, and when that element is gone but the handle was painted under another id (another
+key or parent, as the editor's code is once its file is read), focus moves there instead of
+being lost. An element without a handle loses focus with its id, as before. A handle only
+counts as focused while the element at its id is its own, so two views that show in the same
+place do not both say yes.
+
 The system's back action reaches elements through `onBack { }`. Of the elements painted with
 one, the last gets it, so a page inside a screen, or a dialog above it, wins over the screen.
 Hitbox lists count these elements, cached views' lists included, so after each frame the window
@@ -609,6 +626,42 @@ back would go to when the gesture starts and remembers its `ElementId`, since a 
 follows the finger renders again on every step and so is a new element under the same id; that
 element hears the steps through `onBackProgress { }`. While a popover is open that back closes,
 the gesture is the popover's and no element hears it. The desktop sends no steps.
+
+### Turned elements
+
+`rotate(degrees)` paints an element and everything in it turned around the middle of its box,
+clockwise, as CSS's `transform: rotate()` does: layout does not know of it, so the element
+keeps its room and its neighbours stay where they are. `Div.paint` wraps what it paints in
+`Window.pushTurn`/`popTurn`, which is a scene layer with a rotation. Everything inside is
+written into the scene *upright*, where the layout has it, and the layer turns it; so a cached
+view inside a turning element is reused as it is, and turning something costs no render and no
+layout, only a paint of the element that turns.
+
+Input follows what is drawn. Hitboxes also keep their upright boxes; `HitboxList` has a table
+of *turns* beside them (the hitboxes a turn holds, the turn around it, pivot, cosine and sine,
+and the clip that was around it), filled by `beginTurn`/`endTurn`. To find the hitbox under a
+pointer, the point is turned back through the turns around each candidate, outermost first,
+and cut by each turn's clip on the way; then it is compared with the upright box and clip as
+always. A handler of a turned element gets the event with the position turned back the same
+way (`Window.place`), and so `localPosition`, wheel deltas, a pinch's pan and a fling's speed
+along the element's own axes: a slider turned by a quarter is dragged up and down by code that
+only knows left and right. The elements around it get the window's values for the same event.
+Lookups (`find`, `boundsOf`, `clickText`), semantics, popover anchors and the areas a host is
+told of use the upright box *around* the turned one, in window coordinates.
+
+Inside a turn the window's clip for leaving out what is out of sight is the box around the
+outer clip turned back; it errs on the side of painting. A view with a turn in its picture,
+and every view around it, is shown whole from its cache or painted anew, never put together
+around a changed view inside it (`pictureLoose`): the turns of a hitbox list are kept for the
+whole list only.
+
+Renderers differ in how they turn. Skia and Android turn the canvas, so text and edges are as
+sharp as upright and nothing is lost. The GPU renderers draw the layer upright into a texture
+of the frame's size and put it into the frame turned, filtered between its pixels and cut by
+the clip that was around the layer; what the layer had outside the frame before the turn is
+not there to be turned in. That is enough for a needle, a chevron or a card that tips; a map
+that turns under a fixed window needs a layer larger than the frame, which is open. Platform
+views in a turned element are not turned.
 
 ### Popovers (roadmap I3)
 
@@ -646,7 +699,9 @@ mouse closes them as it presses; a finger when it lifts, so a touch the platform
 each frame the window compares the open popovers with those of the frame before: one that
 opened with `takesFocus` gets focus on the element in it marked `autoFocus()` (a select's
 chosen option), else on its first focusable element (shown only if focus was shown), one that closed gives focus back to where it was when it opened, unless a press outside
-closed it. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
+closed it. An element in it that took focus while the popover was painted for the first time
+(`autoFocus()` does, and a `FocusHandle` that was asked) keeps it, and "where it was" is then
+where focus was before that frame. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
 it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
 and `requestFrameAfter`; touch screens have no resting pointer, so it does not show there.
@@ -925,6 +980,24 @@ and the caret's place in the text then, not from the handle's moving box, and ho
 it never scrolls what is below. The handles and the toolbar `keepFocus()`, so the field keeps the
 keyboard.
 
+A `TextInput` edits through the same handlers a view can set on any `Div` (`onKeyDown`,
+`onFocusChange`, the mouse handlers), and on a `Div` a second call replaces the first. So that a
+view's `onKeyDown` on a field does not take the field's keyboard away, `TextInput` overrides
+`onKeyDown` and `onFocusChange`: the caller's handler is kept beside the field's own. A key
+goes to the caller first and is its own unless it calls `propagate()`; what it passes on is
+handled by the field, and what the field does not use either goes on to the elements around.
+The caller's focus handler runs after the field's. The pointer handlers are not doubled: a
+view that sets `onMouseDown` on a field still replaces the field's.
+
+A field can open with its text selected, so that typing replaces it (`selectAllOnFocus()`,
+for a rename field or "go to line"). The field selects when the window tells it that it took
+focus, unless a press is down on it (`Window.isActive`): the window moves focus before it hands
+a mouse's press to the field and before it hands over a finger's lift, and both then place the
+caret, or keep the word a long press chose. A handler may put other text into the field in the
+same breath as it focuses it; the element that hears of the focus still holds the old text, so
+it also notes the wish in its `ElementState` (`selectAll`), and the next `prepare` selects all of
+the text it has then. Any move of the caret before that drops the note.
+
 Text that is selected but not edited (`readOnlyText`, `selectableText`) is the same element with
 `isReadOnly`, not an element of its own, so mouse, keys, handles and toolbar stay one piece of
 code. It sets no `onTextInput`/`onComposition`, which is what hosts look at to open a soft
@@ -1160,8 +1233,9 @@ Editing code on a phone (roadmap EM1), in the editor (`dev.kpui.examples.android
 ## Scene and renderers
 
 A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector,
-triangles, clip push/pop, opacity-layer push/pop and the marker of a platform view, which
-draws nothing. `scene.text(layout, x, y)` writes a shaped layout as one
+triangles, clip push/pop, layer push/pop and the marker of a platform view, which
+draws nothing. A layer is a group drawn as one: faded (`opacity`), at another size around a
+point (a popover growing into place) or turned around a point (`rotate`, below). `scene.text(layout, x, y)` writes a shaped layout as one
 glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
 platform's own kind (Android before version 12) becomes a text operation.
 
@@ -1290,8 +1364,18 @@ by the cache like any standing mesh's.
 after the caller's (a skinned part takes only the caller's: its bones place it). The reader
 checks what it reads (lengths, indices within their arrays, counts that fit the file) and
 says what is wrong in a `ModelFormatException`; a model comes from an artist, a download or a
-user's folder. Textures are not read: `Scene.triangles` carries a colour per corner and no
-picture (roadmap K17, "Not yet").
+user's folder.
+
+A material's picture is not drawn but read off: `Scene.triangles` carries a colour per corner
+and no picture, and giving it one would mean a textured pipeline in every renderer. So the
+reader looks the base colour texture up once per vertex, where the vertex's coordinates point
+(after the sampler's wrapping and `KHR_texture_transform`), in linear light, and multiplies it
+into the vertex's colour with the material's and the vertex's own. glTF cuts a mesh along the
+seams of its coordinates, so a vertex has one place in the picture and the lookup is exact at
+every corner; between corners the renderers interpolate as they do any colour. The picture's
+bytes go through `decodeImage`, and `imagePixels` hands the colours back from what each
+platform keeps (a Skia image, a `Bitmap`, premultiplied bytes); tests pass a decoder of their
+own, since the common tests also run where nothing decodes.
 
 ### Animated pictures (roadmap K17)
 
@@ -1392,11 +1476,26 @@ change it there and in the text above together.
 - **Opacity layers** need a texture of their own only if something in them overlaps something
   else in them; otherwise each instance takes the opacity, which gives the same pixels. A
   disabled button (text on a box) is a layer; two boxes side by side are not.
+- **Layers at another size or turned** always have a texture: the layer's picture is drawn
+  upright and laid into the frame through the inverse of its scale and rotation, with a
+  filter between its four nearest pixels. Each layer's instance is four vectors: opacity,
+  scale and the point it turns around; cosine and sine; and the clip that was around the
+  layer with its corner radii, which cuts the picture in the frame, since inside a turned
+  layer clips lie as the layer does and begin anew (`GpuFrame.layerInstance`).
 - **Glyph atlas.** Pages of 1024 × 1024, one byte per pixel, four for colour glyphs, packed
   along a skyline. A glyph is drawn at one of four positions between two pixels and in one of
   eight brightness steps of its colour: Skia corrects a mask for how light the text is, and so
   the mask depends on it. When the pages are full, the one used longest ago is emptied, unless
   it was used in the last 60 frames.
+- **A text's soft shadow is a blurred glyph in the atlas.** The pipelines cannot blur, so the
+  atlas does once, on the CPU: the glyph's coverage with room for the blur around it, blurred
+  with a Gaussian of half the blur (weighed out exactly below a sigma of two pixels, three
+  running averages above, which cost the same however wide), kept by glyph, size and blur to
+  half a pixel. The batcher then draws one glyph instance per glyph in the shadow's colour.
+  Neighbouring glyphs' hazes are laid over each other where Skia, which blurs the line as one
+  shape, adds them up: a few steps lighter where many meet. A tile grows with the glyph and
+  with three times the blur, so past 384 pixels a side the batcher falls back on
+  `SceneVisitor.glyphShadow`'s copies of the sharp glyph, which do under text that large.
 - **Paths are masks in the atlas**, not triangles: a `PathRasterizer` (Skia's on the desktop)
   draws a path filled or stroked, at its scale and at a quarter of a pixel, into a mask, and
   the mask is drawn like a glyph of the path's colour. A path is known by its identity and its
