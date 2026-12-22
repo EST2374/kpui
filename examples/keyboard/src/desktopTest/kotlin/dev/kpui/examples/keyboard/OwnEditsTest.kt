@@ -277,6 +277,26 @@ class OwnEditsTest {
     }
 
     @Test
+    fun aLineBeginsWithACapitalBeforeTheAppGotToEnter() {
+        // An app that breaks the line a moment after the key was sent.
+        val inner = FakeField()
+        var broken = {}
+        val field = object : TextTarget by inner {
+            override fun perform(action: ActionKey) {
+                broken = { inner.perform(action) }
+            }
+        }
+        model.start(KeyboardField(), field)
+        val enter = model.rows.flatten().first { it.kind == KeyKind.Action }
+        type("das ist")
+        model.down(0, enter, 0f, 0); model.up(0)
+        assertEquals(ShiftState.Once, model.shift, "the app still has \"das ist\" before the caret")
+        broken()
+        type("ein")
+        assertEquals("Das ist\nEin", inner.value)
+    }
+
+    @Test
     fun aFieldFarBehindAFastTypistIsStillFollowed() {
         val field = started()
         // Three seconds of typing, of which the field has reported nothing yet: more edits than
