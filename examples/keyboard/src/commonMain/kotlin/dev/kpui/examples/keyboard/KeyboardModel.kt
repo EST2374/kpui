@@ -48,8 +48,8 @@ interface TextTarget {
      */
     fun perform(action: ActionKey)
 
-    /** The tick of a key, as the phone's settings want it (K4's haptics). */
-    fun keyFeedback() {}
+    /** The tick of a key, as strong as [tick] and as the phone's settings allow (K4's haptics). */
+    fun keyFeedback(tick: KeyTick) {}
 
     /** The lighter tick of the caret going one place under the space bar's finger. */
     fun caretFeedback() {}
@@ -101,6 +101,9 @@ data class KeyboardField(
     /** Whether words are suggested and corrected: in text, not in addresses or passwords. */
     val corrects: Boolean get() = kind == FieldKind.Text && suggests
 }
+
+/** How strongly a key ticks under the finger. */
+enum class KeyTick { Off, Light, Normal, Strong }
 
 /** The state of the shift key. */
 enum class ShiftState { Off, Once, Locked }
@@ -189,8 +192,18 @@ class KeyboardModel(
     /** Whether the letters have the digits in a row above them; without it they are a long press on the first row. */
     var numberRow: Boolean by saved(NUMBER_ROW, true, settings)
 
-    /** Whether a key ticks under the finger ([TextTarget.keyFeedback]). */
-    var keyTicks: Boolean by saved(KEY_TICKS, true, settings)
+    // Before there were strengths there was a switch: who turned it off keeps it so.
+    private val ticked: Boolean by saved(KEY_TICKS, true, settings)
+    private var tickName: String by saved(KEY_TICK, "", settings)
+
+    /** How strongly a key ticks under the finger ([TextTarget.keyFeedback]). */
+    var keyTick: KeyTick
+        get() = KeyTick.entries.firstOrNull { it.name == tickName } ?: if (ticked) KeyTick.Normal else KeyTick.Off
+        set(value) {
+            tickName = value.name
+        }
+
+    private val ticks: Boolean get() = keyTick != KeyTick.Off
 
     // The phone's screen in logical pixels as it is held now; 0 while the host has not said.
     private var screenWidth: Float by state(0f)
@@ -511,7 +524,7 @@ class KeyboardModel(
         val press = Press(key, x, y, timeMillis)
         presses[pointer] = press
         held = held + (pointer to key)
-        if (keyTicks) target.keyFeedback()
+        if (ticks) target.keyFeedback(keyTick)
         when (key.kind) {
             KeyKind.Char -> if (control && key.text.length == 1 && key.text[0].isLetter()) {
                 // Ctrl and a letter is a shortcut, not the letter.
@@ -580,7 +593,7 @@ class KeyboardModel(
             KeyKind.Space -> if (emojiQuery == null) press.job = launch {
                 delay(LONG_PRESS_MILLIS)
                 beginCaret(press)
-                if (keyTicks) this@KeyboardModel.target?.keyFeedback()
+                if (ticks) this@KeyboardModel.target?.keyFeedback(keyTick)
                 drift(press)
             }
             KeyKind.Edit -> {
@@ -685,7 +698,7 @@ class KeyboardModel(
             press.alongX -= press.alongX.coerceIn(-upright, upright)
             target.moveCaretLines(lines)
         }
-        if ((columns != 0 || lines != 0) && keyTicks) target.caretFeedback()
+        if ((columns != 0 || lines != 0) && ticks) target.caretFeedback()
     }
 
     /** While the finger of [press] rests at an edge of the window, the caret goes on that way. */
@@ -698,7 +711,7 @@ class KeyboardModel(
             val lines = if (beat % LINE_BEATS == 0) press.edgeY else 0
             if (press.edgeX != 0) target.moveCaret(press.edgeX)
             if (lines != 0) target.moveCaretLines(lines)
-            if ((press.edgeX != 0 || lines != 0) && keyTicks) target.caretFeedback()
+            if ((press.edgeX != 0 || lines != 0) && ticks) target.caretFeedback()
         }
     }
 
@@ -1076,7 +1089,7 @@ class KeyboardModel(
             chosenTones = if (tone == 0) chosenTones - emoji.text else chosenTones + (emoji.text to tone)
             settings.setLines(EMOJI_TONES, chosenTones.map { "${it.key}\t${it.value}" })
         }
-        if (keyTicks) target.keyFeedback()
+        if (ticks) target.keyFeedback(keyTick)
         own = Own.None
         lastSpaceAt = NEVER
         endWord()
@@ -1095,7 +1108,7 @@ class KeyboardModel(
     /** A long press on [emoji]: its skin tones come up, where it has them. */
     fun offerTones(emoji: Emoji) {
         if (!emoji.tones) return
-        target?.let { if (keyTicks) it.keyFeedback() }
+        target?.let { if (ticks) it.keyFeedback(keyTick) }
         emojiTones = EmojiTones(emoji, List(6) { emoji.toned(it) })
     }
 
@@ -1333,6 +1346,7 @@ class KeyboardModel(
         const val POINT_AFTER_SPACES = "keyboard.pointAfterSpaces"
         const val NUMBER_ROW = "keyboard.numberRow"
         const val KEY_TICKS = "keyboard.keyTicks"
+        const val KEY_TICK = "keyboard.keyTick"
         const val EMOJI_RECENT = "keyboard.emoji.recent"
         const val EMOJI_TONES = "keyboard.emoji.tones"
         // Five rows of eight.
