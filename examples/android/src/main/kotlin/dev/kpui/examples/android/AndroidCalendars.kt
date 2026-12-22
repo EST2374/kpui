@@ -25,6 +25,7 @@ import dev.kpui.examples.apps.calendar.Repeat
 import dev.kpui.examples.apps.calendar.Series
 import dev.kpui.examples.apps.calendar.WallTime
 import java.util.TimeZone
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -108,12 +109,17 @@ class AndroidCalendars(context: Context) : CalendarSource {
         if (allDay) minute * 60_000L else WallTime.millis(minute, zone)
 
     /** One row of the store's events, with what a change needs to know of it. */
-    private class Row(val event: EventDraft, val zone: String, val rule: String?, val exception: Boolean)
+    private class Row(
+        val event: EventDraft, val zone: String, val rule: String?, val exception: Boolean,
+        /** The account's name when it is one of the phone's own, which nothing syncs. */
+        val local: String?, val syncId: String?,
+    )
 
     private fun row(id: Long): Row? {
         val columns = arrayOf(
             Events.CALENDAR_ID, Events.TITLE, Events.DTSTART, Events.DTEND, Events.DURATION, Events.ALL_DAY, Events.EVENT_TIMEZONE,
             Events.EVENT_LOCATION, Events.DESCRIPTION, Events.RRULE, Events.RDATE, Events.DELETED, Events.ORIGINAL_ID,
+            Events.ACCOUNT_NAME, Events.ACCOUNT_TYPE, Events._SYNC_ID,
         )
         return resolver.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), columns, null, null, null)?.use { c ->
             if (!c.moveToFirst() || c.getInt(11) != 0) return@use null
@@ -137,6 +143,7 @@ class AndroidCalendars(context: Context) : CalendarSource {
                     otherRule = if (repeat != null) null else rule ?: if (more) c.getString(10) else null, notify = reminders(id),
                 ),
                 own, rule, !c.isNull(12),
+                local = c.getString(13).takeIf { c.getString(14) == CalendarContract.ACCOUNT_TYPE_LOCAL }, syncId = c.getString(15),
             )
         }
     }
@@ -233,11 +240,70 @@ class AndroidCalendars(context: Context) : CalendarSource {
             if (now.otherRule != null && old.rule == null) return false
             values.putTime(now, old.zone.takeIf { it.isNotEmpty() && !was.allDay } ?: zone.id)
         }
+        // The times changed or called off by themselves stand for one of the series' own. When
+        // that moves they would show beside it. Before the series, since the store works the
+        // times out anew with a change of the series and not with one of these.
+        if (was.repeats && !now.repeats) dropExceptions(id, old, Long.MIN_VALUE)
+        else if (now.start != was.start || now.allDay != was.allDay) moveExceptions(id, was, now)
         // An empty change would be refused.
         if (values.size() > 0 && resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, id), values, null, null) == 0) return false
         if (now.notify != was.notify) writeReminders(id, now.notify)
         return true
     }
+
+    // The series [id]'s times that were changed or called off by themselves: their own ids, and
+    // when they would have been.
+    private fun exceptions(id: Long): List<Pair<Long, Long>> {
+        val out = ArrayList<Pair<Long, Long>>()
+        resolver.query(
+            Events.CONTENT_URI, arrayOf(Events._ID, Events.ORIGINAL_INSTANCE_TIME), "${Events.ORIGINAL_ID}=? AND ${Events.DELETED}=0", arrayOf(id.toString()), null,
+        )?.use { c -> while (c.moveToNext()) out += c.getLong(0) to c.getLong(1) }
+        return out
+    }
+
+    private fun moveExceptions(id: Long, was: EventDraft, now: EventDraft) {
+        val zone = zone
+        for ((exception, at) in exceptions(id)) {
+            val time = moment(wall(at, was.allDay, zone) + now.start - was.start, now.allDay, zone)
+            val values = ContentValues().apply {
+                put(Events.ORIGINAL_INSTANCE_TIME, time)
+                put(Events.ORIGINAL_ALL_DAY, if (now.allDay) 1 else 0)
+            }
+            resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, exception), values, null, null)
+        }
+    }
+
+    // Takes the exceptions of a series that has ended before the moment [from] with it.
+    private fun dropExceptions(id: Long, old: Row, from: Long) {
+        for ((exception, at) in exceptions(id)) if (at >= from) remove(exception, old)
+    }
+
+    /**
+     * Gives the series [id] a name that its exceptions can point to. The store finds them by the
+     * id a server gave the series; in a calendar of the phone's own there is none, and the first
+     * exception would make every other time disappear.
+     */
+    private fun name(id: Long, old: Row) {
+        if (old.local == null || old.syncId != null) return
+        val values = ContentValues().apply { put(Events._SYNC_ID, UUID.randomUUID().toString()) }
+        resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, id).asLocal(old.local), values, null, null)
+    }
+
+    // Takes an event out. One with a name would only be marked for a server to hear of, which a
+    // calendar of the phone's own does not have.
+    private fun remove(id: Long, old: Row): Boolean {
+        val uri = ContentUris.withAppendedId(Events.CONTENT_URI, id)
+        // A server's go with their series, by the store or the sync.
+        if (old.local != null && !old.exception) for ((exception, _) in exceptions(id)) resolver.delete(ContentUris.withAppendedId(Events.CONTENT_URI, exception).asLocal(old.local), null, null)
+        return resolver.delete(old.local?.let { uri.asLocal(it) } ?: uri, null, null) > 0
+    }
+
+    // What only a sync adapter may do. For the phone's own accounts any app may act as one.
+    private fun Uri.asLocal(account: String): Uri = buildUpon()
+        .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
+        .appendQueryParameter(Calendars.ACCOUNT_NAME, account)
+        .appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
+        .build()
 
     // One time of a series as an event of its own: the store copies the series' event and keeps
     // the two together, so that a server learns of it as an exception.
@@ -257,6 +323,7 @@ class AndroidCalendars(context: Context) : CalendarSource {
             // It would come out as tentative otherwise.
             put(Events.STATUS, Events.STATUS_CONFIRMED)
         }
+        name(id, old)
         val made = resolver.insert(ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, id), values)?.let(ContentUris::parseId) ?: return null
         if (draft.notify != old.event.notify) writeReminders(made, draft.notify)
         return made.toString()
@@ -267,7 +334,9 @@ class AndroidCalendars(context: Context) : CalendarSource {
         val values = ContentValues().apply {
             putTime(old.event.copy(repeat = Series.endedBefore(repeat, WallTime.day(from))), old.zone.ifEmpty { zone.id })
         }
-        return resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, id), values, null, null) > 0
+        if (resolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, id), values, null, null) == 0) return false
+        dropExceptions(id, old, moment(from, old.event.allDay, zone))
+        return true
     }
 
     private fun writeReminders(id: Long, minutes: List<Int>) {
@@ -289,26 +358,23 @@ class AndroidCalendars(context: Context) : CalendarSource {
         when {
             // One that was changed by itself goes as called off, or the series' own time would come back.
             old.exception -> resolver.update(uri, ContentValues().apply { put(Events.STATUS, Events.STATUS_CANCELED) }, null, null) > 0
-            !old.event.repeats || scope == EditScope.All || scope == EditScope.Following && start == old.event.start -> resolver.delete(uri, null, null) > 0
-            scope == EditScope.One -> resolver.insert(
-                ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, number),
-                ContentValues().apply {
-                    put(Events.ORIGINAL_INSTANCE_TIME, moment(start, old.event.allDay, zone))
-                    put(Events.STATUS, Events.STATUS_CANCELED)
-                },
-            ) != null
+            !old.event.repeats || scope == EditScope.All || scope == EditScope.Following && start == old.event.start -> remove(number, old)
+            scope == EditScope.One -> {
+                name(number, old)
+                resolver.insert(
+                    ContentUris.withAppendedId(Events.CONTENT_EXCEPTION_URI, number),
+                    ContentValues().apply {
+                        put(Events.ORIGINAL_INSTANCE_TIME, moment(start, old.event.allDay, zone))
+                        put(Events.STATUS, Events.STATUS_CANCELED)
+                    },
+                ) != null
+            }
             else -> old.event.repeat?.let { end(number, old, it, start) } ?: false
         }
     }
 
-    // A calendar of the phone's own, which no account syncs. Only a sync adapter may make one,
-    // and for the local account type anyone may act as that.
+    // A calendar of the phone's own, which no account syncs.
     private fun makeLocal(): Long? {
-        val uri = Calendars.CONTENT_URI.buildUpon()
-            .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
-            .appendQueryParameter(Calendars.ACCOUNT_NAME, LOCAL_ACCOUNT)
-            .appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
-            .build()
         val values = ContentValues().apply {
             put(Calendars.ACCOUNT_NAME, LOCAL_ACCOUNT)
             put(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
@@ -321,7 +387,7 @@ class AndroidCalendars(context: Context) : CalendarSource {
             put(Calendars.VISIBLE, 1)
             put(Calendars.SYNC_EVENTS, 1)
         }
-        return resolver.insert(uri, values)?.let(ContentUris::parseId)
+        return resolver.insert(Calendars.CONTENT_URI.asLocal(LOCAL_ACCOUNT), values)?.let(ContentUris::parseId)
     }
 
     override fun observe(onChange: () -> Unit): Subscription {
