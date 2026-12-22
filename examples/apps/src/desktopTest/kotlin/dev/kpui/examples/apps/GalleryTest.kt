@@ -570,6 +570,65 @@ class GalleryTest {
     }
 
     @Test
+    fun theGridScrollsUnderASelectingFingerAtItsEdge() {
+        val (window, model) = open(editable())
+        val grid = window.boundsOf("grid")
+        val first = model.media[0]
+        val (x, y) = window.centre("media-${first.id}")
+        fun wait(millis: Long) = repeat((millis / 16).toInt()) {
+            window.advance(16)
+            window.renderFrame()
+        }
+        // The longest run from the first item on that is selected, which has to be all of it.
+        fun selected(): Int = model.selected.size.also { count ->
+            assertEquals(model.media.take(count).map { it.id }.toSet(), model.selected, "one run from the first on")
+        }
+
+        // A long press in the first row, at the grid's upper edge, scrolls nothing by itself.
+        window.window.touchDown(0, x, y, touchAt)
+        window.advance(600)
+        window.renderFrame()
+        window.window.touchMove(0, x + 4f, y + 6f, touchAt)
+        wait(500)
+        assertEquals(1, selected())
+        val top = window.centre("media-${first.id}").second
+
+        // The finger goes down to the lower edge and rests there: the grid goes on, and with it
+        // the selection, also when the photo pressed is long out of sight.
+        window.window.touchMove(0, x, grid.bottom - 200f, touchAt)
+        wait(320)
+        val inside = selected()
+        wait(320)
+        assertEquals(inside, selected(), "away from the edges it rests")
+        window.window.touchMove(0, x, grid.bottom - 10f, touchAt)
+        wait(160)
+        val soon = selected()
+        assertTrue(soon > inside)
+        wait(2_000)
+        val later = selected()
+        assertTrue(later > soon + 10, "$soon, then $later")
+        assertTrue(window.find { it.key == "media-${first.id}" && it.isVisible }.isEmpty(), "the photo pressed is out of sight")
+
+        // Up at the other edge it comes back, and what it passed again is selected no more.
+        window.window.touchMove(0, x, grid.top - 30f, touchAt)
+        wait(10_000)
+        assertEquals(1, selected())
+        assertEquals(top, window.centre("media-${first.id}").second, 0.5f, "back at the top")
+
+        // Down once more, and the finger lifts: the grid stops with it.
+        window.window.touchMove(0, x, grid.bottom - 10f, touchAt)
+        wait(500)
+        window.window.touchUp(0, x, grid.bottom - 10f, touchAt)
+        wait(100)
+        val lifted = selected()
+        val at = window.find { (it.key as? String)?.startsWith("media-") == true && it.isVisible }.first()
+        wait(1_000)
+        assertEquals(lifted, selected())
+        assertEquals(at.bounds, window.find { it.key == at.key }.first().bounds, "nothing moves any more")
+        assertNull(model.viewing)
+    }
+
+    @Test
     fun aDaysCheckSelectsTheDayAndAllSelectsEverything() {
         val (window, model) = open(editable())
         model.select(model.media.first())

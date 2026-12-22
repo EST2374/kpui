@@ -421,11 +421,19 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             col(); flex1(); minH(0.px)
             onPinch { event -> pinch(event, handle, rowsFor) }
+            // Here and not on the cells: the one pressed scrolls out of the list, and is gone
+            // then, while the finger still selects.
+            onMouseMove { event -> if (event.isDragging && drag != null) dragTo(event, rows, side, handle) else event.propagate() }
+            onMouseUp { event ->
+                endDrag()
+                event.propagate()
+            }
+            onPressCancel { endDrag() }
             list(count = rows.size, key = { rows[it].key }, estimatedHeight = side.px, handle = handle,
                 block = { id(key); flex1() }) { index ->
                 when (val row = rows[index]) {
                     is GridRow.Header -> header(row)
-                    is GridRow.Cells -> cells(row, side, index, rows)
+                    is GridRow.Cells -> cells(row, side, selects = true)
                 }
             }
             if (rows.size > FAST_SCROLL_ROWS) fastScroller(rows, side, handle)
@@ -455,42 +463,78 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         return row.first + col
     }
 
-    // A drag that selects: where it started, what was selected before, and the pressed cell's
-    // row and box, from which the finger's row is counted.
-    private var dragAnchor = -1
-    private var dragBase: Set<Long> = emptySet()
-    private var dragRows: List<GridRow> = emptyList()
-    private var dragRow = 0
-    private var dragTop = 0f
-    private var dragLeft = 0f
-    private var dragSide = 0f
-
-    private fun startDrag(item: MediaItem, event: MouseEvent, rowIndex: Int, col: Int, rows: List<GridRow>, side: Float) {
-        model.select(item)
-        dragBase = model.selected
-        dragAnchor = model.shown.indexOfFirst { it.id == item.id }
-        dragRows = rows
-        dragRow = rowIndex
-        dragTop = event.bounds.top
-        dragLeft = event.bounds.left - col * (side + GAP)
-        dragSide = side
+    // A finger that selects by dragging: the item it began on, what was selected before, where
+    // it is now in the grid's box, and how fast the grid scrolls under it, in pixels a second.
+    private class SelectDrag(val anchor: Int, val base: Set<Long>, val startY: Float) {
+        var x = 0f
+        var y = 0f
+        var moved = false
+        var speed = 0f
+        var scrolling: Job? = null
     }
 
-    private fun dragTo(event: MouseEvent) {
-        if (dragAnchor < 0) return
-        val y = event.position.y
-        var r = dragRow
-        var top = dragTop
-        while (r > 0 && y < top) {
-            r--
-            top -= rowHeight(dragRows[r], dragSide)
+    private var drag: SelectDrag? = null
+
+    private fun startDrag(item: MediaItem, event: MouseEvent) {
+        endDrag()
+        model.select(item)
+        drag = SelectDrag(model.shown.indexOfFirst { it.id == item.id }, model.selected, event.position.y)
+    }
+
+    private fun endDrag() {
+        drag?.scrolling?.cancel()
+        drag = null
+    }
+
+    private fun dragTo(event: MouseEvent, rows: List<GridRow>, side: Float, handle: ListHandle) {
+        val drag = drag ?: return
+        if (drag.anchor < 0) return
+        val height = event.bounds.height
+        drag.x = event.position.x - event.bounds.left
+        // Past an edge counts as at it: what lies beyond is selected as it comes into view.
+        drag.y = (event.position.y - event.bounds.top).coerceIn(0f, height)
+        selectTo(drag, rows, side, handle)
+        // A long press near an edge is no wish to scroll; only a finger that went somewhere is.
+        if (abs(event.position.y - drag.startY) > EDGE_SLOP) drag.moved = true
+        // The nearer to the edge, or past it, the faster.
+        val zone = minOf(EDGE, height / 4)
+        val into = when {
+            !drag.moved -> 0f
+            drag.y < zone -> -((zone - drag.y) / zone).coerceAtMost(1f)
+            drag.y > height - zone -> ((drag.y - height + zone) / zone).coerceAtMost(1f)
+            else -> 0f
         }
-        while (r < dragRows.lastIndex && y >= top + rowHeight(dragRows[r], dragSide)) {
-            top += rowHeight(dragRows[r], dragSide)
-            r++
+        drag.speed = into * EDGE_SPEED
+        if (drag.speed == 0f) {
+            drag.scrolling?.cancel()
+            drag.scrolling = null
+        } else if (drag.scrolling == null) {
+            drag.scrolling = launch {
+                while (true) {
+                    delay(FRAME_MILLIS)
+                    if (!scrollBy(drag.speed * FRAME_MILLIS / 1000f, rows, side, handle)) continue
+                    // The finger rests, and what is under it changes.
+                    selectTo(drag, rows, side, handle)
+                }
+            }
         }
-        val target = cellIndex(dragRows, r, event.position.x - dragLeft, dragSide)
-        if (target >= 0) model.selectRange(dragBase, dragAnchor, target)
+    }
+
+    private fun selectTo(drag: SelectDrag, rows: List<GridRow>, side: Float, handle: ListHandle) {
+        val target = itemIndexAt(rows, side, handle, drag.x, drag.y)
+        if (target >= 0) model.selectRange(drag.base, drag.anchor, target)
+    }
+
+    // Scrolls the grid by [by] pixels; `false` where it ends.
+    private fun scrollBy(by: Float, rows: List<GridRow>, side: Float, handle: ListHandle): Boolean {
+        var row = handle.firstVisibleIndex
+        var offset = handle.firstVisibleOffset
+        if (row !in rows.indices || by > 0f && handle.isAtEnd || by < 0f && row == 0 && offset <= 0f) return false
+        offset += by
+        while (offset < 0f && row > 0) offset += rowHeight(rows[--row], side)
+        while (row < rows.lastIndex && offset >= rowHeight(rows[row], side)) offset -= rowHeight(rows[row++], side)
+        handle.scrollToItem(row, offset.coerceAtLeast(0f))
+        return true
     }
 
     // The fast scroller: where along the edge the finger is (0 to 1) while it drags, and the
@@ -608,9 +652,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
-    private fun Div.cells(row: GridRow.Cells, side: Float, rowIndex: Int = -1, rows: List<GridRow> = emptyList()) {
+    private fun Div.cells(row: GridRow.Cells, side: Float, selects: Boolean = false) {
         row(); gap(GAP.px); h((side + GAP).px); pb(GAP.px)
-        for ((col, item) in row.items.withIndex()) cell(item, side, if (rowIndex >= 0) { e -> startDrag(item, e, rowIndex, col, rows, side) } else null)
+        for (item in row.items) cell(item, side, if (selects) { e -> startDrag(item, e) } else null)
     }
 
     private fun Div.cell(item: MediaItem, side: Float, onSelectStart: ((MouseEvent) -> Unit)? = null) {
@@ -624,8 +668,6 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             if (onSelectStart != null) {
                 onLongPress { onSelectStart(it) }
                 onContextMenu { if (model.selecting) model.toggleSelected(item) else onSelectStart(it) }
-                onMouseMove { if (it.isDragging && dragAnchor >= 0) dragTo(it) else it.propagate() }
-                onMouseUp { dragAnchor = -1; it.propagate() }
             }
             img(model.source.thumbnail(item)) { size(side.px); bg(palette.surfacePressed) }
             if (model.selecting && onSelectStart != null) {
@@ -1487,6 +1529,13 @@ private const val THUMB_H = 44f
 private const val BUBBLE_W = 170f
 /** How far two fingers spread or close before the grid changes by a column. */
 private const val PINCH_STEP = 1.3f
+
+// A finger that selects scrolls the grid this near to its upper and lower edge, in pixels, at up
+// to this many a second, once it went this far from where it pressed.
+private const val EDGE = 90f
+private const val EDGE_SPEED = 1_100f
+private const val EDGE_SLOP = 24f
+private const val FRAME_MILLIS = 16L
 private const val ALBUM_PAD = 16f
 private const val ALBUM_GAP = 14f
 /** The narrowest an album's card gets before the list takes another column; a phone has two. */
