@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
@@ -170,8 +171,26 @@ class KeyboardService : InputMethodService() {
         override fun textBefore(length: Int): String = currentInputConnection?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
 
         override fun moveCaret(steps: Int) {
+            val connection = currentInputConnection ?: return
+            // No further than the text goes: an arrow key at its end is the app's, which moves
+            // its focus to the next view with it.
+            val wanted = kotlin.math.abs(steps)
+            val room = if (steps < 0) connection.getTextBeforeCursor(wanted, 0) else connection.getTextAfterCursor(wanted, 0)
             val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-            repeat(kotlin.math.abs(steps)) { sendDownUpKeyEvents(key) }
+            repeat(if (room == null) wanted else minOf(wanted, room.length)) { sendDownUpKeyEvents(key) }
+            edits.lost()
+        }
+
+        override fun moveCaretLines(steps: Int) {
+            val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
+            repeat(kotlin.math.abs(steps)) {
+                val connection = currentInputConnection ?: return
+                // At the text's start an arrow up would leave the field (a field's first line
+                // takes the caret to its start first), and so would an arrow down at its end.
+                val room = if (steps < 0) connection.getTextBeforeCursor(1, 0) else connection.getTextAfterCursor(1, 0)
+                if (room != null && room.isEmpty()) return@repeat
+                sendDownUpKeyEvents(key)
+            }
             edits.lost()
         }
 
@@ -223,6 +242,12 @@ class KeyboardService : InputMethodService() {
         override fun keyFeedback() {
             touchedAt = SystemClock.uptimeMillis()
             view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+
+        override fun caretFeedback() {
+            view?.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK,
+            )
         }
 
         private fun measured() {

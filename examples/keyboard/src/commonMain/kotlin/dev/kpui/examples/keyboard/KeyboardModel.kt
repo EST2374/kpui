@@ -33,6 +33,12 @@ interface TextTarget {
     /** Moves the caret [steps] characters, to the right when positive. */
     fun moveCaret(steps: Int)
 
+    /**
+     * Moves the caret [steps] lines, down when positive. At the first and at the last line it
+     * stays in the field: an arrow key there would leave for the next view.
+     */
+    fun moveCaretLines(steps: Int) {}
+
     /** Whether the field wants a capital at the caret now (a sentence's start). */
     fun capitalHere(): Boolean
 
@@ -44,6 +50,9 @@ interface TextTarget {
 
     /** The tick of a key, as the phone's settings want it (K4's haptics). */
     fun keyFeedback() {}
+
+    /** The lighter tick of the caret going one place under the space bar's finger. */
+    fun caretFeedback() {}
 
     /** Opens the keyboard's settings: its height and the words it learned (a long press on the globe). */
     fun openSettings() {}
@@ -106,25 +115,13 @@ data class Suggestion(val word: String, val corrects: Boolean = false, val typed
 data class EmojiTones(val emoji: Emoji, val choices: List<String>)
 
 /**
- * The alternates of a long-pressed key, with the one the finger is on: a letter's accents, or
- * the space bar's languages. [start] is the one chosen while the finger has not moved, [width]
- * how far it moves from one to the next.
+ * The alternates of a long-pressed key, a letter's accents, with the one the finger is on.
+ * The last, hinted on the key, is chosen while the finger has not moved.
  */
-data class Alternates(
-    val pointer: Int,
-    val key: Key,
-    val choices: List<String>,
-    val chosen: Int,
-    val start: Int = choices.lastIndex,
-    val width: Float = LETTER_WIDTH,
-) {
-    /** How wide alternates are and how far apart, in logical pixels. */
+data class Alternates(val pointer: Int, val key: Key, val choices: List<String>, val chosen: Int) {
+    /** How wide an alternate is and how far the finger moves from one to the next, in logical pixels. */
     companion object {
-        /** A letter's accents. */
-        const val LETTER_WIDTH = 36f
-
-        /** The space bar's languages, which show their names. */
-        const val LANGUAGE_WIDTH = 96f
+        const val WIDTH = 36f
     }
 }
 
@@ -134,6 +131,9 @@ data class Alternates(
  * in); a long press on a key with alternates then offers them, and the one chosen replaces the
  * letter. Words are composed while typed ([TextTarget.compose]) and kept with a space or a
  * sign, so that suggestions can work on them later.
+ *
+ * The space bar is the caret's as well: slid along, or held, it moves the caret under the
+ * finger, by characters and by lines ([caretMode]).
  *
  * Fingers are told apart by the host's pointer id, so the next key may go down before the last
  * is up.
@@ -197,6 +197,14 @@ class KeyboardModel(
 
     /** The alternates a long press brought up, or `null`. */
     var alternates: Alternates? by state(null)
+        private set
+
+    /**
+     * Whether the space bar's finger moves the caret now, as on a touchpad: after a slide along
+     * the bar, or once the bar was held. The other keys step back until it lifts, or until one
+     * of them is pressed.
+     */
+    var caretMode: Boolean by state(false)
         private set
 
     /** The word being typed, shown underlined in the field. */
@@ -280,8 +288,19 @@ class KeyboardModel(
     // A finger on a key: where and when it came down, and what its key did since.
     private class Press(val key: Key, val downX: Float, val downY: Float, val downAt: Long) {
         var job: Job? = null
-        var slid = 0
         var typed = ""
+
+        // Where the finger is now.
+        var x = downX
+        var y = downY
+
+        // For the space bar once it moves the caret: how far the finger went since the caret's
+        // last step, and which edges of the window it rests at (the caret goes on that way).
+        var caret = false
+        var alongX = 0f
+        var alongY = 0f
+        var edgeX = 0
+        var edgeY = 0
 
         // What the key does as it lifts was done already, because another finger came down.
         var settled = false
@@ -337,6 +356,8 @@ class KeyboardModel(
      * being typed is kept where it is, and the shift follows the new place.
      */
     fun selectionMoved() {
+        // The space bar's own steps: the new place is looked at once, as the finger lifts.
+        if (caretMode) return
         // The caret the correction's own space moved keeps it; a caret moved elsewhere does not.
         val corrected = lastCorrection
         if (corrected != null && target?.textBefore(corrected.second.length + 1) != corrected.second + " ") lastCorrection = null
@@ -355,7 +376,21 @@ class KeyboardModel(
     /** A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis]. */
     fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f) {
         val target = target ?: return
-        presses.remove(pointer)?.job?.cancel()
+        val stale = presses.remove(pointer)
+        stale?.job?.cancel()
+        if (stale?.caret == true) caretMode = false
+        if (caretMode) {
+            // A key under another finger ends the caret's turn and types where the caret is:
+            // a thumb that slid along the bar while typing fast must not cost the next letter.
+            for (other in presses.values) if (other.caret) {
+                other.job?.cancel()
+                other.job = null
+                other.caret = false
+                other.settled = true
+            }
+            caretMode = false
+            updateAutoShift()
+        }
         if (emojiTones != null) emojiTones = null
         // Two thumbs overlap when typing fast: the space bar's is often still down as the next
         // letter's lands. What a held key does as it lifts is done now, so that the text keeps
@@ -430,15 +465,14 @@ class KeyboardModel(
                 press.typed = "settings"
                 this@KeyboardModel.target?.openSettings()
             }
-            KeyKind.Space -> {
-                // Held without sliding, the space bar offers the languages; the finger slides to
-                // one and lifts (a slide along the bar is the caret's, so no swipe switches them).
-                press.job = launch {
-                    delay(LONG_PRESS_MILLIS)
-                    val all = KeyboardLanguage.entries
-                    val current = all.indexOf(language)
-                    alternates = Alternates(pointer, key, all.map { it.label }, current, current, Alternates.LANGUAGE_WIDTH)
-                }
+            // Held, the space bar is the caret's: it follows the finger from where that is
+            // then. Not while an emoji is searched for: the caret is the field's, the letters
+            // the search's.
+            KeyKind.Space -> if (emojiQuery == null) press.job = launch {
+                delay(LONG_PRESS_MILLIS)
+                beginCaret(press)
+                if (keyTicks) this@KeyboardModel.target?.keyFeedback()
+                drift(press)
             }
             KeyKind.Edit -> {
                 val edit = key.edit ?: return
@@ -461,45 +495,101 @@ class KeyboardModel(
         }
     }
 
-    /** Finger [pointer] moved to [x], [y]: a slide along the space bar, or through alternates. */
-    fun move(pointer: Int, x: Float, y: Float) {
+    /**
+     * Finger [pointer] moved to [x], [y]: through alternates, or on the space bar, which moves
+     * the caret. [width] and [height] are the window's: a finger that rests at its left, right
+     * or lower edge while the space bar moves the caret keeps it going that way.
+     */
+    fun move(pointer: Int, x: Float, y: Float, width: Float = Float.MAX_VALUE, height: Float = Float.MAX_VALUE) {
         val press = presses[pointer] ?: return
         val dx = x - press.downX
         val shown = alternates
         if (shown != null && shown.pointer == pointer) {
             // The last, hinted on the key, is chosen first; the finger moves from there.
-            val steps = kotlin.math.floor(dx / shown.width + 0.5f).toInt()
-            val chosen = (shown.start + steps).coerceIn(0, shown.choices.lastIndex)
+            val steps = kotlin.math.floor(dx / Alternates.WIDTH + 0.5f).toInt()
+            val chosen = (shown.choices.lastIndex + steps).coerceIn(0, shown.choices.lastIndex)
             if (chosen != shown.chosen) alternates = shown.copy(chosen = chosen)
             return
         }
-        if (press.key.kind == KeyKind.Space) {
-            // Its space is written: what the thumb does on the bar now moves no caret. Nor does
-            // it while an emoji is searched for: the caret is the field's, the letters the search's.
-            if (press.settled || emojiQuery != null) return
-            // A slide starts well along the bar, not with a thumb that rolls as it taps, nor
-            // with one on its way up to the keys.
-            if (press.typed != "slid" && (abs(dx) < SLIDE_START || abs(dx) < 2f * abs(y - press.downY))) return
-            val steps = if (abs(dx) < SLIDE_START) 0
-            else ((abs(dx) - SLIDE_START) / SLIDE_STEP + 1f).toInt() * (if (dx < 0f) -1 else 1)
-            // A slide, not a hold: the languages do not come up.
+        if (press.key.kind != KeyKind.Space) return
+        // Its space is written: what the thumb does on the bar now moves no caret. Nor does it
+        // while an emoji is searched for.
+        if (press.settled || emojiQuery != null) return
+        if (press.caret) {
+            press.alongX += x - press.x
+            press.alongY += y - press.y
+        } else if (abs(dx) >= SLIDE_START && abs(dx) >= 2f * abs(y - press.downY)) {
+            // A slide well along the bar moves the caret at once, without the wait of a hold:
+            // not a thumb that rolls as it taps, nor one on its way up to the keys.
             press.job?.cancel()
-            press.job = null
-            if (steps != press.slid) {
-                val target = target ?: return
-                if (composing.isNotEmpty()) {
-                    target.finishComposing()
-                    composing = ""
-                    lastCorrection = null
-                    suggest()
-                }
-                own = Own.None
-                lastSpaceAt = NEVER
-                target.moveCaret(steps - press.slid)
-                press.slid = steps
-                // A slide that came back to where it began still was one: no space.
-                press.typed = "slid"
-            }
+            beginCaret(press)
+            // The first step is taken as the slide begins.
+            press.alongX = (abs(dx) - SLIDE_START + CARET_STEP) * (if (dx < 0f) -1f else 1f)
+            press.job = launch { drift(press) }
+        }
+        press.x = x
+        press.y = y
+        if (!press.caret) return
+        press.edgeX = if (x <= EDGE) -1 else if (x >= width - EDGE) 1 else 0
+        press.edgeY = if (y >= height - EDGE) 1 else 0
+        stepCaret(press)
+    }
+
+    /**
+     * The space bar of [press] moves the caret from now on: the word being typed is kept, and
+     * the keys step back.
+     */
+    private fun beginCaret(press: Press) {
+        val target = target ?: return
+        press.caret = true
+        // No space as it lifts, and none for another thumb that comes down.
+        press.typed = "caret"
+        press.alongX = 0f
+        press.alongY = 0f
+        if (composing.isNotEmpty()) {
+            target.finishComposing()
+            composing = ""
+        }
+        lastCorrection = null
+        own = Own.None
+        lastSpaceAt = NEVER
+        // The words offered are for another place soon: they come back as the finger lifts.
+        if (suggestions.isNotEmpty()) suggestions = emptyList()
+        caretMode = true
+    }
+
+    /** Moves the caret as far as the finger of [press] went since its last step. */
+    private fun stepCaret(press: Press) {
+        val target = target ?: return
+        val columns = (press.alongX / CARET_STEP).toInt()
+        if (columns != 0) {
+            press.alongX -= columns * CARET_STEP
+            // A sweep along a line is never quite level: what it rose or fell by is no line.
+            val level = SLANT * CARET_STEP * abs(columns)
+            press.alongY -= press.alongY.coerceIn(-level, level)
+            target.moveCaret(columns)
+        }
+        val lines = (press.alongY / LINE_STEP).toInt()
+        if (lines != 0) {
+            press.alongY -= lines * LINE_STEP
+            val upright = SLANT * LINE_STEP * abs(lines)
+            press.alongX -= press.alongX.coerceIn(-upright, upright)
+            target.moveCaretLines(lines)
+        }
+        if ((columns != 0 || lines != 0) && keyTicks) target.caretFeedback()
+    }
+
+    /** While the finger of [press] rests at an edge of the window, the caret goes on that way. */
+    private suspend fun drift(press: Press) {
+        var beat = 0
+        while (true) {
+            delay(REPEAT_MILLIS)
+            beat++
+            val target = target ?: return
+            val lines = if (beat % LINE_BEATS == 0) press.edgeY else 0
+            if (press.edgeX != 0) target.moveCaret(press.edgeX)
+            if (lines != 0) target.moveCaretLines(lines)
+            if ((press.edgeX != 0 || lines != 0) && keyTicks) target.caretFeedback()
         }
     }
 
@@ -512,14 +602,15 @@ class KeyboardModel(
         val shown = alternates
         if (shown != null && shown.pointer == pointer) {
             alternates = null
-            if (press.key.kind == KeyKind.Space) {
-                if (shown.chosen != shown.start) {
-                    languageName = KeyboardLanguage.entries[shown.chosen].name
-                    suggest()
-                }
-            } else {
-                replaceTyped(press.typed, shown.choices[shown.chosen])
-            }
+            replaceTyped(press.typed, shown.choices[shown.chosen])
+            return
+        }
+        if (press.caret) {
+            // The caret is where it was wanted: the keys come back, with the words and the
+            // capital of that place.
+            caretMode = false
+            suggest()
+            updateAutoShift()
             return
         }
         if (press.settled) return
@@ -544,7 +635,7 @@ class KeyboardModel(
 
     /**
      * Does now what [press] would do as its finger [pointer] lifts: the space of a space bar
-     * that was not slid along or held for the languages, the action of the action key.
+     * that does not move the caret, the action of the action key.
      */
     private fun settle(pointer: Int, press: Press) {
         if (press.settled || press.typed.isNotEmpty() || alternates?.pointer == pointer) return
@@ -639,6 +730,7 @@ class KeyboardModel(
         press.job?.cancel()
         held = held - pointer
         if (alternates?.pointer == pointer) alternates = null
+        if (press.caret) caretMode = false
     }
 
     /** A key pressed whole, as a screen reader clicks it. */
@@ -652,6 +744,7 @@ class KeyboardModel(
         presses.clear()
         held = emptyMap()
         alternates = null
+        caretMode = false
     }
 
     /** [text] as shift wants it: `ß` has no capital of its own here. */
@@ -1088,8 +1181,17 @@ class KeyboardModel(
         const val WORDS_AFTER = 15
         const val WORD_LOOKBACK = 64
         const val CONTEXT_LOOKBACK = 48
+        // How far along the bar a slide begins, and how far the finger goes for one character
+        // and for one line, in logical pixels: lines are further apart, as they are in a text.
         const val SLIDE_START = 28f
-        const val SLIDE_STEP = 14f
+        const val CARET_STEP = 14f
+        const val LINE_STEP = 26f
+        // How far a sweep may lean and still count for one direction only (about 35 degrees).
+        const val SLANT = 0.7f
+        // How near the window's edge a finger rests for the caret to go on, and every which
+        // beat of the repeat it then takes a line.
+        const val EDGE = 10f
+        const val LINE_BEATS = 3
         const val TAP_POINTER = -100
         // A correction rarer than this (LatinIME's 0 to 255) is offered, never made by a space.
         const val MIN_CORRECTION_FREQUENCY = 40

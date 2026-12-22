@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -56,6 +57,31 @@ class FakeField(initial: String = "") : TextTarget {
     override fun textBefore(length: Int): String = text.substring((caret - length).coerceAtLeast(0), caret)
 
     override fun moveCaret(steps: Int) { caret = (caret + steps).coerceIn(0, text.length) }
+
+    // As a field does it: the same place in the line above or below, the text's start or end
+    // from its first and last line.
+    override fun moveCaretLines(steps: Int) {
+        repeat(kotlin.math.abs(steps)) {
+            val lineStart = text.lastIndexOf('\n', caret - 1) + 1
+            val column = caret - lineStart
+            caret = if (steps < 0) {
+                if (lineStart == 0) 0 else {
+                    val above = text.lastIndexOf('\n', lineStart - 2) + 1
+                    minOf(above + column, lineStart - 1)
+                }
+            } else {
+                val lineEnd = text.indexOf('\n', caret).let { if (it < 0) text.length else it }
+                if (lineEnd == text.length) text.length else {
+                    val belowEnd = text.indexOf('\n', lineEnd + 1).let { if (it < 0) text.length else it }
+                    minOf(lineEnd + 1 + column, belowEnd)
+                }
+            }
+        }
+    }
+
+    var caretTicks = 0
+
+    override fun caretFeedback() { caretTicks++ }
 
     override fun capitalHere(): Boolean {
         val before = textBefore(caret).trimEnd()
@@ -195,7 +221,7 @@ class KeyboardTest {
         model.up(1)
         clock.advance(1000)
         assertEquals("a b", field.value, "and no second space as it lifts")
-        assertNull(model.alternates, "nor the languages for a bar still held")
+        assertFalse(model.caretMode, "nor is a bar still held the caret's")
 
         // The same with the action key: the line ends before the letter, once.
         model.down(0, key("key-action"), 0f, 2000)
@@ -305,53 +331,130 @@ class KeyboardTest {
     }
 
     @Test
-    fun theSpaceBarHeldOffersTheLanguages() {
-        val field = FakeField()
+    fun theSpaceBarHeldMovesTheCaretLeftRightUpAndDown() {
+        val field = FakeField("eins zwei\ndrei vier\nfünf sechs")
         model.start(KeyboardField(capitals = Capitals.None), field)
-        type("ab")
-        model.down(0, key("key-space"), 200f, 0)
+        field.caret = 14
+        model.down(0, key("key-space"), 200f, 0, 300f)
+        assertFalse(model.caretMode, "not yet: a tap is a space")
+        model.move(0, 205f, 303f)
         clock.advance(400)
-        val shown = assertNotNull(model.alternates, "the languages come up")
-        assertEquals(listOf("Deutsch", "English"), shown.choices)
-        assertEquals(0, shown.chosen, "the one in use first")
-        model.move(0, 200f + 100f, 0f)
-        assertEquals(1, model.alternates?.chosen)
+        assertTrue(model.caretMode, "held, the bar is the caret's")
+        assertNull(model.alternates, "and offers nothing")
+        assertEquals(14, field.caret, "from where the finger is then: its way there moved nothing")
+        assertEquals(2, field.ticks, "a second tick after the key's says so")
+        model.move(0, 205f + 30f, 303f)
+        assertEquals(16, field.caret, "two characters to the right")
+        model.move(0, 205f + 30f - 45f, 303f)
+        assertEquals(13, field.caret, "three back to the left")
+        model.move(0, 190f, 303f - 30f)
+        assertEquals(3, field.caret, "a line up, at the same place in it")
+        model.move(0, 190f, 303f - 30f + 56f)
+        assertEquals(23, field.caret, "two lines down")
+        assertEquals(4, field.caretTicks, "the caret ticks as it goes, once for a move of the finger")
         model.up(0)
-        assertNull(model.alternates)
-        assertEquals(KeyboardLanguage.English, model.language)
-        assertEquals("ab", field.value, "no space, and the caret stays")
-        assertEquals(2, field.caret)
+        assertFalse(model.caretMode)
+        assertEquals("eins zwei\ndrei vier\nfünf sechs", field.value, "no space as it lifts")
 
-        model.down(0, key("key-space"), 200f, 0)
-        clock.advance(400)
-        model.up(0)
-        assertEquals(KeyboardLanguage.English, model.language, "lifted where it began, nothing changes")
-        assertEquals("ab", field.value)
-
-        model.down(0, key("key-space"), 200f, 0)
-        model.move(0, 160f, 0f)
-        clock.advance(400)
-        assertNull(model.alternates, "a slide is the caret's, the languages do not come up")
-        model.up(0)
-        assertEquals(1, field.caret)
+        // A tap is still a space, at the caret.
+        tap("key-space")
+        assertEquals("eins zwei\ndrei vier\nfün f sechs", field.value)
     }
 
     @Test
-    fun theLanguagesShowAboveTheSpaceBarInTheWindow() {
+    fun aSweepAlongALineChangesNoLineAndOneUpNoCharacter() {
+        val field = FakeField("eins zwei drei vier\nfünf sechs sieben acht")
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        field.caret = 5
+        model.down(0, key("key-space"), 100f, 0, 300f)
+        clock.advance(400)
+        // Along the bar, rising a third as much as it goes: a thumb's arc.
+        for (step in 1..12) model.move(0, 100f + step * 14f, 300f - step * 5f)
+        assertEquals(17, field.caret, "twelve characters, and the line it was in")
+        // Straight up, leaning as a thumb does.
+        model.up(0)
+        field.caret = 30
+        model.down(0, key("key-space"), 100f, 0, 300f)
+        clock.advance(400)
+        for (step in 1..3) model.move(0, 100f + step * 4f, 300f - step * 13f)
+        assertEquals(10, field.caret, "a line up, the same place in it")
+        model.up(0)
+    }
+
+    @Test
+    fun aFingerAtTheWindowsEdgeKeepsTheCaretGoing() {
+        val lines = List(12) { "zeile $it" }.joinToString("\n")
+        val field = FakeField(lines)
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        field.caret = 0
+        model.down(0, key("key-space"), 200f, 0, 370f)
+        clock.advance(400)
+        // The bar is at the window's lower edge: there is little room below it.
+        model.move(0, 200f, 396f, 390f, 400f)
+        assertEquals(8, field.caret, "one line for the way down")
+        clock.advance(60 * 3 * 4)
+        assertEquals(8 * 5, field.caret, "and four more while the finger rests at the edge")
+        model.move(0, 200f, 380f, 390f, 400f)
+        clock.advance(1000)
+        assertEquals(8 * 5, field.caret, "away from the edge it stops")
+        // The same along the bar, at the window's right edge.
+        model.move(0, 386f, 380f, 390f, 400f)
+        val there = field.caret
+        clock.advance(60 * 5)
+        assertEquals(there + 5, field.caret, "a character with every beat")
+        model.up(0)
+        clock.advance(1000)
+        assertEquals(there + 5, field.caret, "and nothing after the lift")
+    }
+
+    @Test
+    fun theCaretsTurnEndsTheWordAndAnotherKeyEndsTheTurn() {
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("hallo" to 200, "welt" to 150)))
         val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("hallo wel")
+        assertTrue(model.suggestions.isNotEmpty())
+        model.down(0, key("key-space"), 200f, 0, 300f)
+        clock.advance(400)
+        assertEquals("", model.composing, "the word is kept as the caret is about to leave it")
+        assertEquals(-1, field.composingStart)
+        assertTrue(model.suggestions.isEmpty(), "and no words are offered for a place the caret is leaving")
+        // The field reports every step; the keyboard looks at the new place once, at the end.
+        model.move(0, 200f - 14f * 4, 300f)
+        model.selectionMoved()
+        assertEquals(5, field.caret)
+        model.down(1, key("key-x"), 0f, 500)
+        assertFalse(model.caretMode, "a key under another finger ends the caret's turn")
+        assertEquals("hallox wel", field.value, "and types where the caret is")
+        model.move(0, 200f - 14f * 8, 300f)
+        assertEquals(6, field.caret, "the bar's finger moves nothing any more")
+        model.up(1)
+        model.up(0)
+        assertEquals("hallox wel", field.value, "nor does it write a space as it lifts")
+    }
+
+    @Test
+    fun theHeldSpaceBarInTheWindow() {
+        val field = FakeField("eins zwei\ndrei vier")
         model.start(KeyboardField(capitals = Capitals.None), field)
         val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
         host.renderFrame()
         val space = host.boundsOf("key-space")
-        host.window.touchDown(0, space.x + space.width / 2, space.y + space.height / 2, 0)
+        val x = space.x + space.width / 2
+        val y = space.y + space.height / 2
+        host.window.touchDown(0, x, y, 0)
         host.advance(400)
         host.renderFrame()
-        val english = host.find { it.text == "English" }.single()
-        assertTrue(english.bounds.y < space.y, "above the bar")
-        assertTrue(english.bounds.x >= 0f && english.bounds.x + english.bounds.width <= 390f, "within the keyboard")
-        host.window.touchUp(0, space.x + space.width / 2 + 100f, space.y + space.height / 2, 450)
-        assertEquals(KeyboardLanguage.English, model.language)
-        assertEquals("", field.value)
+        assertTrue(model.caretMode)
+        host.window.touchMove(0, x - 28f, y, 420)
+        assertEquals(17, field.caret)
+        // Up past the keys and out of the keyboard's window: the finger is still the caret's.
+        host.window.touchMove(0, x - 28f, -20f, 440)
+        assertEquals(0, field.caret, "from the first line an arrow up goes to the text's start")
+        host.window.touchUp(0, x - 28f, -20f, 460)
+        assertFalse(model.caretMode)
+        assertEquals("eins zwei\ndrei vier", field.value)
+        host.dispose()
     }
 
     @Test
