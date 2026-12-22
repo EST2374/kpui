@@ -1,3 +1,5 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 
 plugins {
@@ -157,7 +159,7 @@ abstract class CollectWindowsDlls : DefaultTask() {
         out.deleteRecursively()
         out.mkdirs()
         val seen = HashSet<String>()
-        val pending = kotlin.collections.ArrayDeque(peImports(program.get().asFile))
+        val pending = ArrayDeque<String>(peImports(program.get().asFile))
         while (pending.isNotEmpty()) {
             val name = pending.removeFirst().lowercase()
             if (!seen.add(name)) continue
@@ -172,7 +174,7 @@ abstract class CollectWindowsDlls : DefaultTask() {
 
     /** The names of the DLLs a PE file (a program or a DLL) imports, delay-loaded ones too. */
     private fun peImports(file: File): List<String> {
-        val buffer = java.nio.ByteBuffer.wrap(file.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val buffer = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
         val pe = buffer.getInt(0x3C)
         check(buffer.getInt(pe) == 0x00004550) { "$file is no PE file" }
         val sections = buffer.getShort(pe + 6).toInt() and 0xFFFF
