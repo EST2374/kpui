@@ -26,6 +26,10 @@ import kotlinx.coroutines.delay
  * discard, or stay) and let go. A file opens in a tab of the project that is open, wherever the
  * file is, as IntelliJ opens one; without a project its own is opened ([projectRoot]).
  *
+ * Inside a project the same is in reach of the mouse: the workbench turns on the IDE's menu
+ * bar ([IdeView.mainMenu]) and tells it the projects opened lately that are still there
+ * ([IdeView.recentProjects]), which File | Open recent and the menu of the project's name list.
+ *
  * With a [store] the projects opened are remembered across starts, and each project's open
  * files with their carets, which come back when it is opened again. [home] is the user's
  * folder, written `~` in paths; [exists] says whether a path is there, for finding a file's
@@ -212,6 +216,7 @@ class Workbench(
         recent.remove(path)
         store?.write(EditorStore.RECENT, recent.encode())
         recentChanged++
+        offerRecent()
     }
 
     /** Saves the unsaved files and goes on to what was asked for; the project stays where one cannot be written. */
@@ -264,12 +269,17 @@ class Workbench(
         view.onOpenFolder = ::pickFolder
         view.onOpenFile = ::pickFile
         view.onCloseProject = ::closeProject
+        view.onOpenRecent = ::openPath
+        view.mainMenu = true
         // The look and the font size are the editor's, not the project's.
         before?.let { view.changeSettings(it.settings) }
         ide = view
         recent.touch(root)
         store?.write(EditorStore.RECENT, recent.encode())
         recentChanged++
+        offerRecent()
+        // One of them may have been deleted or moved since the program started.
+        checkRecent()
         onProjectChange?.invoke(root)
         val session = store?.read(EditorStore.sessionOf(root))?.let(IdeSession::decode)?.takeIf { it.root == root }
         later {
@@ -289,7 +299,19 @@ class Workbench(
             val missing = HashSet<String>()
             for (path in recent.paths.toList()) if (fs.isFolder(path) != true) missing += path
             gone = missing
+            offerRecent()
         }
+    }
+
+    // Tells the project which others its menus can open: those that are still there.
+    private fun offerRecent() {
+        val current = ide ?: return
+        val missing = gone
+        val offered = recent.paths.filter { it != current.root && it !in missing }
+        val before = current.recentProjects
+        // Unchanged, the IDE is not rendered again for it.
+        if (before.map { it.path } == offered) return
+        current.recentProjects = offered.map { RecentProject(it, PathText.name(it).ifEmpty { it }, display(it)) }
     }
 
     private fun picking(work: suspend (PathPicker) -> PathPicker.Choice?) {
