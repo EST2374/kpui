@@ -1791,6 +1791,13 @@ private fun appShots(shot: Shot) {
     // The albums (G4) and one of them open.
     photos("photos-albums", 390, ThemeMode.Light) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
     photos("photos-albums-dark", 390, ThemeMode.Dark) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
+    photos("photos-albums-arranged", 390, ThemeMode.Light) { model ->
+        model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
+        val folders = model.albums.filter { it.arrangeable }
+        model.pinAlbum(folders.last(), true)
+        folders.dropLast(1).drop(1).forEach { model.hideAlbum(it, true) }
+        model.toggleHidden()
+    }
     photos("photos-album", 390, ThemeMode.Light) { model ->
         model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
         model.openAlbum(model.albums.first { it.name == "Camera" })

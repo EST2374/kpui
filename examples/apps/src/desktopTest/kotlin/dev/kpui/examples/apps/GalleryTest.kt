@@ -80,12 +80,13 @@ class GalleryTest {
         source: SampleMedia = SampleMedia(picture = { _, w, h -> square(w, h) }),
         grant: (String) -> PermissionState = { PermissionState.Granted },
         width: Int = 390,
+        settings: SettingsStore = SettingsStore.inMemory(),
     ): Pair<HeadlessWindow, GalleryModel> {
         lateinit var window: HeadlessWindow
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
-        }, source, dates, EmptyCoroutineContext)
+        }, source, dates, EmptyCoroutineContext, settings)
         window = HeadlessWindow(width, 800, clock = VirtualClock()) { GalleryView(model) }
         window.answerRequests = { r ->
             if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith(grant)) else r.fallback
@@ -288,6 +289,59 @@ class GalleryTest {
 
         val none = albumsOf(listOf(item(1, "Camera")))
         assertEquals("No items", albumCount(none[1]), "the favourites are listed before the first one")
+    }
+
+    @Test
+    fun albumsArePinnedAndHiddenFromTheirMenuAndStaySo() {
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(settings = settings)
+        model.show(GalleryTab.Albums)
+        window.settle()
+        val before = model.shownAlbums
+        assertEquals(model.albums, before)
+        val folders = before.filter { it.arrangeable }
+        assertTrue(folders.size >= 3, "folders: ${folders.map { it.name }}")
+
+        fun menu(album: Album) {
+            val card = window.boundsOf("album-${album.key}")
+            window.window.touchDown(0, card.x + 40, card.y + 40, touchAt)
+            window.advance(600)
+            // The window looks for a long press before a frame.
+            window.renderFrame()
+            window.window.touchUp(0, card.x + 40, card.y + 40, touchAt)
+            window.advance(400)
+        }
+        // The end of the long press must not open the album.
+        val moved = folders[1]
+        menu(moved)
+        assertNull(model.album)
+        window.clickText("Pin to the top")
+        window.advance(400)
+        assertEquals(moved, model.shownAlbums.first { it.arrangeable })
+        assertEquals(before.size, model.shownAlbums.size)
+
+        menu(folders[0])
+        window.clickText("Hide album")
+        window.advance(400)
+        assertEquals(listOf(folders[0]), model.hiddenAlbums)
+        assertFalse(folders[0] in model.shownAlbums)
+        assertTrue(folders[0].cover in model.media, "its photos stay among the photos")
+
+        // The next start finds them as they were.
+        val (again, next) = open(settings = settings)
+        next.show(GalleryTab.Albums)
+        again.settle()
+        assertEquals(model.shownAlbums.map { it.key }, next.shownAlbums.map { it.key })
+        assertEquals(1, next.hiddenAlbums.size)
+        next.toggleHidden()
+        assertTrue(next.showsHidden)
+        next.hideAlbum(next.hiddenAlbums.single(), false)
+        assertFalse(next.showsHidden, "nothing is hidden any more")
+        next.pinAlbum(moved, false)
+        assertEquals(before.map { it.key }, next.shownAlbums.map { it.key })
+        // All media and the favourites are not the user's to move.
+        next.hideAlbum(next.albums.first(), true)
+        assertTrue(next.hiddenAlbums.isEmpty())
     }
 
     @Test

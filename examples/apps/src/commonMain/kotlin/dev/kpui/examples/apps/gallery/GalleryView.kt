@@ -37,6 +37,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // What a delete asks before it happens (Confirm.kt): the phone's gallery asks too.
     private var asking: Confirmation? by state(null)
 
+    // The album whose menu is open and where. The album stays while the menu fades out.
+    private var arranging: Album? by state(null)
+    private var arrangingAt: Point? by state(null)
+
     private fun ask(title: String, detail: String, action: String = "Delete", run: () -> Unit) {
         asking = Confirmation(title, detail, action, run)
     }
@@ -190,15 +194,59 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // The albums (G4): a card for each, its newest photo as the cover, two a row on a phone.
 
     private fun Div.albumList() {
-        val albums = model.albums
+        val albums = model.shownAlbums
+        val hidden = model.hiddenAlbums
         val width = windowSize().width
         val columns = maxOf(2, ((width - 2 * ALBUM_PAD) / MIN_ALBUM).toInt())
         val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
         val rows = (albums.size + columns - 1) / columns
-        list(count = rows, key = { "albums$it" }, estimatedHeight = (side + 56f).px,
-            block = { id("albums"); flex1() }) { index ->
+        // Under the albums a line that opens the hidden ones, and those once it is open.
+        val line = if (hidden.isEmpty()) 0 else 1
+        val hiddenRows = if (model.showsHidden) (hidden.size + columns - 1) / columns else 0
+        list(count = rows + line + hiddenRows, key = { if (it < rows) "albums$it" else "hidden${it - rows}" },
+            estimatedHeight = (side + 56f).px, block = { id("albums"); flex1() }) { index ->
+            if (line == 1 && index == rows) {
+                hiddenLine(hidden.size)
+                return@list
+            }
             row(); gap(ALBUM_GAP.px); px(ALBUM_PAD.px); pb(18.px)
-            for (i in index * columns until minOf(albums.size, (index + 1) * columns)) albumCard(albums[i], side)
+            val from = if (index < rows) albums else hidden
+            val at = if (index < rows) index else index - rows - line
+            for (i in at * columns until minOf(from.size, (at + 1) * columns)) albumCard(from[i], side)
+        }
+        albumMenu()
+    }
+
+    private fun Div.hiddenLine(count: Int) {
+        val open = model.showsHidden
+        div {
+            id("albums-hidden")
+            row(); flex1(); itemsCenter(); gap(8.px); px(ALBUM_PAD.px); h(48.px); mb(8.px)
+            cursorPointer(); role(Role.Button); label(if (open) "Put the hidden albums away" else "Show the hidden albums")
+            onClick { model.toggleHidden() }
+            text("Hidden albums") { size(14.px); color(theme.palette.textMuted) }
+            text("$count") { flex1(); size(14.px); color(theme.palette.textMuted) }
+            icon(if (open) GalleryIcons.Up else GalleryIcons.Down) { size(20.px); stroke(1.8f); color(theme.palette.textMuted) }
+        }
+    }
+
+    // What a long press or a right click on an album offers.
+    private fun Div.albumMenu() {
+        val album = arranging
+        contextMenu(arrangingAt, onClose = { arrangingAt = null }, style = { minW(190.px) }) {
+            if (album == null) return@contextMenu
+            val order = model.albumOrder
+            section(album.name)
+            if (album.key in order.pinned) {
+                item("Unpin") { model.pinAlbum(album, false) }
+            } else {
+                item("Pin to the top") { model.pinAlbum(album, true) }
+            }
+            if (album.key in order.hidden) {
+                item("Show again") { model.hideAlbum(album, false) }
+            } else {
+                item("Hide album") { model.hideAlbum(album, true) }
+            }
         }
     }
 
@@ -212,6 +260,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 cursorPointer()
                 onClick { model.openAlbum(album) }
             }
+            if (album.arrangeable) {
+                onContextMenu { arrange(album, it) }
+                onLongPress { arrange(album, it) }
+            }
             div {
                 size(side.px); flexNone(); overflowHidden(); mb(6.px)
                 drop(palette.surface, 18f)
@@ -223,9 +275,20 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     div { size(side.px); center(); icon(AppIcons.Heart) { size(36.px); stroke(1.6f); color(palette.textMuted) } }
                 }
             }
-            text(album.name) { size(15.px); weight(FontWeight.Medium); ellipsis() }
+            div {
+                row(); itemsCenter(); gap(4.px)
+                if (album.key in model.albumOrder.pinned) {
+                    icon(GalleryIcons.Pin) { size(14.px); flexNone(); stroke(1.8f); color(palette.textMuted) }
+                }
+                text(album.name) { size(15.px); weight(FontWeight.Medium); minW(0.px); ellipsis() }
+            }
             text(albumCount(album)) { size(12.px); color(palette.textMuted); ellipsis() }
         }
+    }
+
+    private fun arrange(album: Album, event: MouseEvent) {
+        arranging = album
+        arrangingAt = event.position
     }
 
     // The trash (G5): what was deleted, the days each has left, and emptying it.
@@ -1552,6 +1615,9 @@ private val FavouriteRed = rgb(0xFF4D5E)
 private object GalleryIcons {
     const val Back = "M15 5l-7 7 7 7"
     const val Albums = "M7 4h13v13H7zM4 7v13h13"
+    const val Pin = "M9 4h6l-1 6 3.5 3.5h-11L10 10zM12 13.5V21"
+    const val Down = "M5 9l7 7 7-7"
+    const val Up = "M5 15l7-7 7 7"
     const val Check = "M5 12.5l4.5 4.5L19 7.5"
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
     const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"

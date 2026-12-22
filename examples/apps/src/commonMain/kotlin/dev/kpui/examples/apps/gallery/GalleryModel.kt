@@ -38,6 +38,10 @@ private const val MAX_COLUMNS = 7
 /** The key of the columns the user pinched to, in the gallery's [SettingsStore]. */
 private const val COLUMNS = "columns"
 
+/** The keys of the albums pinned and hidden, one album a line. */
+private const val PINNED = "albums.pinned"
+private const val HIDDEN = "albums.hidden"
+
 /** The gallery's two pages, as the tabs at the bottom choose them. */
 enum class GalleryTab { Photos, Albums }
 
@@ -69,7 +73,7 @@ class GalleryModel(
     val dates: Dates = SampleDates(),
     /** Where the editor works on pixels: a background thread, the test's thread in tests. */
     private val work: CoroutineContext = Dispatchers.Default,
-    /** What the user chose that outlives the app (U2): the grid's columns. */
+    /** What the user chose that outlives the app (U2): the grid's columns, the albums' order. */
     private val settings: SettingsStore = SettingsStore.inMemory(),
     /** Where the photos' positions and the towns at them are kept between starts (G8); none in the tests. */
     placesFile: java.io.File? = null,
@@ -431,6 +435,42 @@ class GalleryModel(
             }
             return albumList
         }
+
+    /** Which albums the user pinned to the top and which are hidden (G4). */
+    var albumOrder: AlbumOrder by state(AlbumOrder(settings.lines(PINNED), settings.lines(HIDDEN).toSet()))
+        private set
+
+    /** The [albums] that show, the pinned ones first. */
+    val shownAlbums: List<Album> get() = albumOrder.shown(albums)
+
+    /** The [albums] the user hid. */
+    val hiddenAlbums: List<Album> get() = albumOrder.hidden(albums)
+
+    /** Whether the hidden albums are listed under the others. */
+    var showsHidden: Boolean by state(false)
+        private set
+
+    /** Lists the hidden albums under the others, or puts them away again. */
+    fun toggleHidden() {
+        showsHidden = !showsHidden
+    }
+
+    /** Pins [album] to the top, or not. */
+    fun pinAlbum(album: Album, on: Boolean) = arrange(album, albumOrder.pin(album.key, on))
+
+    /** Hides [album]'s card, or shows it again. */
+    fun hideAlbum(album: Album, on: Boolean) = arrange(album, albumOrder.hide(album.key, on))
+
+    private fun arrange(album: Album, order: AlbumOrder) {
+        if (!album.arrangeable) return
+        albumOrder = order
+        settings[PINNED] = order.pinned.joinToString("\n")
+        settings[HIDDEN] = order.hidden.joinToString("\n")
+        // Nothing hidden any more: the next one hidden starts put away again.
+        if (hiddenAlbums.isEmpty()) showsHidden = false
+    }
+
+    private fun SettingsStore.lines(key: String): List<String> = this[key].orEmpty().split('\n').filter { it.isNotEmpty() }
 
     /**
      * The album open, with its media as they are now, or `null` while the albums or the photos
