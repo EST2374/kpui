@@ -1,6 +1,7 @@
 package dev.kpui.examples.keyboard
 
 import dev.kpui.Entity
+import dev.kpui.Graphemes
 import dev.kpui.SettingsStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -164,8 +165,23 @@ class KeyboardModel(
     /** How tall a row of keys is, in logical pixels; changed in the keyboard's settings. */
     var rowHeight: Float by saved(ROW_HEIGHT, 50f, settings)
 
+    /**
+     * Whether a space puts the best correction in place of a mistyped word. Off, corrections
+     * are still offered above the keys, and nothing is changed by itself.
+     */
+    var autoCorrect: Boolean by saved(AUTO_CORRECT, true, settings)
+
+    /** Whether a second space right after a word's makes a point and a space of the two. */
+    var pointAfterSpaces: Boolean by saved(POINT_AFTER_SPACES, true, settings)
+
+    /** Whether the letters have the digits in a row above them; without it they are a long press on the first row. */
+    var numberRow: Boolean by saved(NUMBER_ROW, true, settings)
+
+    /** Whether a key ticks under the finger ([TextTarget.keyFeedback]). */
+    var keyTicks: Boolean by saved(KEY_TICKS, true, settings)
+
     /** The keys of the layer shown. */
-    val rows: Rows get() = keyRows(layer, language, this.field)
+    val rows: Rows get() = keyRows(layer, language, this.field, numberRow)
 
     /** Whether Ctrl of the code row holds for the next key. */
     var control: Boolean by state(false)
@@ -202,14 +218,40 @@ class KeyboardModel(
     // The last correction a space made, which a backspace right after takes back.
     private var lastCorrection: Pair<String, String>? = null
 
-    // A finger on a key: where it came down, and what its key did since.
-    private class Press(val key: Key, val downX: Float, val downY: Float) {
+    // What the keyboard last wrote by itself, which the next key builds on or takes back.
+    private enum class Own {
+        None,
+
+        /** The space after a picked suggestion: a sign after it goes before the space. */
+        SpaceAfterPick,
+
+        /** The space moved behind a sign: the space bar after it adds no second one. */
+        SpaceAfterSign,
+
+        /** The point two spaces made: a backspace gives the two spaces back. */
+        PointFromSpaces,
+    }
+
+    private var own = Own.None
+
+    // When the space bar that wrote the last plain space came down, for the second one after it.
+    private var lastSpaceAt = NEVER
+
+    // A sign was typed in the symbols since they came up: the next space goes back to the letters.
+    private var symbolTyped = false
+
+    // A finger on a key: where and when it came down, and what its key did since.
+    private class Press(val key: Key, val downX: Float, val downY: Float, val downAt: Long) {
         var job: Job? = null
         var slid = 0
         var typed = ""
 
         // What the key does as it lifts was done already, because another finger came down.
         var settled = false
+
+        // For a layer key: the layer it left, and whether a key was typed while it was held.
+        var layerBefore: Layer? = null
+        var chorded = false
     }
 
     private val presses = HashMap<Int, Press>()
@@ -225,6 +267,9 @@ class KeyboardModel(
         cancelAll()
         composing = ""
         lastCorrection = null
+        own = Own.None
+        lastSpaceAt = NEVER
+        symbolTyped = false
         suggestions = emptyList()
         if (field.corrects && language !in wordLists) load(language)
         layer = when (field.kind) {
@@ -254,6 +299,9 @@ class KeyboardModel(
         // The caret the correction's own space moved keeps it; a caret moved elsewhere does not.
         val corrected = lastCorrection
         if (corrected != null && target?.textBefore(corrected.second.length + 1) != corrected.second + " ") lastCorrection = null
+        // Elsewhere, nothing before the caret is the keyboard's own any more.
+        own = Own.None
+        lastSpaceAt = NEVER
         if (composing.isNotEmpty()) {
             target?.finishComposing()
             composing = ""
@@ -270,11 +318,15 @@ class KeyboardModel(
         // Two thumbs overlap when typing fast: the space bar's is often still down as the next
         // letter's lands. What a held key does as it lifts is done now, so that the text keeps
         // the order the fingers came down in ("a b", not "ab ").
-        for ((other, held) in presses) settle(other, held)
-        val press = Press(key, x, y)
+        for ((other, held) in presses) {
+            settle(other, held)
+            // A sign typed while the symbols' key is held: lifting that key brings the letters back.
+            if (key.kind == KeyKind.Char) held.chorded = true
+        }
+        val press = Press(key, x, y, timeMillis)
         presses[pointer] = press
         held = held + (pointer to key)
-        target.keyFeedback()
+        if (keyTicks) target.keyFeedback()
         when (key.kind) {
             KeyKind.Char -> if (control && key.text.length == 1 && key.text[0].isLetter()) {
                 // Ctrl and a letter is a shortcut, not the letter.
@@ -315,7 +367,9 @@ class KeyboardModel(
                 lastShiftTap = timeMillis
             }
             KeyKind.Layer -> {
+                press.layerBefore = layer
                 layer = key.layer ?: Layer.Letters
+                symbolTyped = false
                 if (layer == Layer.Letters) updateAutoShift()
             }
             // The globe switches as it lifts; held, it opens the keyboard's settings instead.
@@ -386,6 +440,8 @@ class KeyboardModel(
                     lastCorrection = null
                     suggest()
                 }
+                own = Own.None
+                lastSpaceAt = NEVER
                 target.moveCaret(steps - press.slid)
                 press.slid = steps
                 // A slide that came back to where it began still was one: no space.
@@ -415,12 +471,19 @@ class KeyboardModel(
         }
         if (press.settled) return
         when (press.key.kind) {
-            KeyKind.Space -> if (press.typed.isEmpty()) space()
+            KeyKind.Space -> if (press.typed.isEmpty()) space(press.downAt)
             KeyKind.Action -> act()
             KeyKind.Language -> if (press.typed != "settings") {
                 val all = KeyboardLanguage.entries
                 languageName = all[(all.indexOf(language) + 1) % all.size].name
                 suggest()
+            }
+            // Held while a sign was typed with another finger, the symbols' key was a shift for
+            // it: the layer it left comes back, as on the phone's own keyboards.
+            KeyKind.Layer -> if (press.chorded) {
+                layer = press.layerBefore ?: Layer.Letters
+                symbolTyped = false
+                if (layer == Layer.Letters) updateAutoShift()
             }
             else -> Unit
         }
@@ -433,7 +496,7 @@ class KeyboardModel(
     private fun settle(pointer: Int, press: Press) {
         if (press.settled || press.typed.isNotEmpty() || alternates?.pointer == pointer) return
         when (press.key.kind) {
-            KeyKind.Space -> space()
+            KeyKind.Space -> space(press.downAt)
             KeyKind.Action -> act()
             else -> return
         }
@@ -442,9 +505,33 @@ class KeyboardModel(
         press.settled = true
     }
 
-    /** The space bar's space: it ends the word, corrected where a correction is offered. */
-    private fun space() {
+    /**
+     * The space of the bar that came down at [at]: it ends the word, corrected where a
+     * correction is offered. Right after a word's space it makes a point of the two
+     * ([pointAfterSpaces]), and after a sign it gives the letters back.
+     */
+    private fun space(at: Long) {
         val target = target ?: return
+        val was = own
+        own = Own.None
+        val before = if (composing.isEmpty()) target.textBefore(2) else ""
+        if (was == Own.SpaceAfterSign && before.endsWith(" ")) {
+            // The space is there already: the keyboard put it behind the sign.
+            lastSpaceAt = NEVER
+            lettersAfterSign()
+            return
+        }
+        val second = was == Own.SpaceAfterPick || lastSpaceAt != NEVER && at - lastSpaceAt <= DOUBLE_SPACE_MILLIS
+        lastSpaceAt = NEVER
+        if (second && pointAfterSpaces && field.corrects && endsWord(before)) {
+            target.deleteBefore(1)
+            target.commit(". ")
+            own = Own.PointFromSpaces
+            suggest()
+            lettersAfterSign()
+            updateAutoShift()
+            return
+        }
         val corrected = suggestions.firstOrNull { it.corrects }?.word
         val typed = composing
         if (corrected != null && typed.isNotEmpty()) {
@@ -456,15 +543,30 @@ class KeyboardModel(
             endWord()
         }
         target.commit(" ")
+        lastSpaceAt = at
         suggest()
+        lettersAfterSign()
         updateAutoShift()
+    }
+
+    /** Whether [before], the two characters at the caret, is a word's end and one space. */
+    private fun endsWord(before: String): Boolean =
+        before.length == 2 && before[1] == ' ' && (before[0].isLetterOrDigit() || before[0] in AFTER_WORD)
+
+    /** The letters come back once a sign from the symbols is followed by a space or the action key. */
+    private fun lettersAfterSign() {
+        if (symbolTyped && (layer == Layer.Symbols || layer == Layer.MoreSymbols)) layer = Layer.Letters
+        symbolTyped = false
     }
 
     /** The action key: Enter, or what the field asks for. */
     private fun act() {
         val target = target ?: return
+        own = Own.None
+        lastSpaceAt = NEVER
         endWord()
         target.perform(field.action)
+        lettersAfterSign()
         updateAutoShift()
     }
 
@@ -495,17 +597,33 @@ class KeyboardModel(
     /** Types [key]'s character and answers what was typed. */
     private fun type(key: Key): String {
         val target = target ?: return ""
+        val was = own
+        own = Own.None
+        lastSpaceAt = NEVER
         val text = cased(key.text)
-        val letter = text.all { it.isLetter() }
+        // An apostrophe in a word is part of it ("don't", "geht's"), so that the word is offered
+        // and corrected whole.
+        val letter = text.all { it.isLetter() } || composing.isNotEmpty() && field.corrects && text.isApostrophe()
         if (field.composes && letter) {
             composing += text
             target.compose(composing)
             suggest()
         } else {
             endWord()
-            target.commit(text)
+            if ((was == Own.SpaceAfterPick || was == Own.SpaceAfterSign) && text.length == 1 && text[0] in CLOSING_SIGNS &&
+                target.textBefore(1) == " "
+            ) {
+                // The space the keyboard put after a picked word goes behind the sign: "Haus. ",
+                // not "Haus .".
+                target.deleteBefore(1)
+                target.commit("$text ")
+                own = Own.SpaceAfterSign
+            } else {
+                target.commit(text)
+            }
             suggest()
         }
+        if (layer == Layer.Symbols || layer == Layer.MoreSymbols) symbolTyped = true
         if (shift == ShiftState.Once) {
             shift = ShiftState.Off
             autoShift = false
@@ -538,8 +656,12 @@ class KeyboardModel(
     private fun endWord() {
         if (composing.isEmpty()) return
         target?.finishComposing()
-        learn(composing, 1)
-        learnPair(composing)
+        // A closing quote is not the word's ('so'), an apostrophe inside it is.
+        val word = composing.trimEnd('\'', '\u2019')
+        if (word.length == composing.length) {
+            learn(word, 1)
+            learnPair(word)
+        }
         composing = ""
         lastCorrection = null
         suggest()
@@ -595,6 +717,8 @@ class KeyboardModel(
         composing = ""
         lastCorrection = null
         target.commit(" ")
+        own = Own.SpaceAfterPick
+        lastSpaceAt = NEVER
         suggest()
         updateAutoShift()
     }
@@ -623,6 +747,17 @@ class KeyboardModel(
             val shown = if (isTyped) word else casedLike(typed, word)
             if (offered.size < 3 && offered.none { it.word == shown }) offered.add(Suggestion(shown, corrects, isTyped))
         }
+        // A quote's end ('so') or a word not yet finished ("don'"): offered for, never changed.
+        val open = typed.last().toString().isApostrophe()
+        if (known && !open && !learned.knows(typed)) {
+            // Known, but not as it was typed: a noun's or a name's capital ("haus" for "Haus",
+            // "i" for "I"), or the far more usual word with an apostrophe ("cant" for "can't").
+            val better = list.capitalFor(typed) ?: list.withApostrophe(typed)
+            if (better != null) {
+                offer(better, corrects = autoCorrect)
+                offer(typed, isTyped = true)
+            }
+        }
         if (!known && typed.length >= 2) {
             val corrections = list.corrections(typed, neighbours, 4)
             // The first is what a space does: the best correction near enough, or the typed word.
@@ -636,7 +771,7 @@ class KeyboardModel(
             val best = candidates.firstOrNull {
                 it.cost <= most && it.frequency >= MIN_CORRECTION_FREQUENCY && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
             }
-            if (best != null) offer(best.word, corrects = true)
+            if (best != null && autoCorrect && !open) offer(best.word, corrects = true)
             offer(typed, isTyped = true)
             corrections.forEach { offer(it.word) }
         }
@@ -666,6 +801,17 @@ class KeyboardModel(
         val target = target ?: return
         val undone = lastCorrection
         lastCorrection = null
+        val was = own
+        own = Own.None
+        lastSpaceAt = NEVER
+        if (was == Own.PointFromSpaces && composing.isEmpty() && target.textBefore(2) == ". ") {
+            // Right after the point two spaces made: the two spaces come back.
+            target.deleteBefore(2)
+            target.commit("  ")
+            suggest()
+            updateAutoShift()
+            return
+        }
         if (composing.isNotEmpty()) {
             composing = composing.dropLastCodePoint()
             target.compose(composing)
@@ -674,9 +820,14 @@ class KeyboardModel(
             // Right after a correction: the typed word comes back, and is kept from then on.
             target.deleteBefore(undone.second.codePointCount() + 1)
             target.commit(undone.first)
-            learn(undone.first, 2)
+            // Also a word the list knows otherwise ("haus" kept against "Haus").
+            if (field.learns && field.corrects) learned.record(undone.first, 2)
         } else {
-            target.deleteBefore(1)
+            // A character as a reader counts it: an emoji goes whole, however many code points
+            // it is made of (a family, a flag, a hand with its skin's colour).
+            val before = target.textBefore(CHARACTER_LOOKBACK)
+            val from = Graphemes.backspace(before, before.length)
+            target.deleteBefore(if (before.isEmpty()) 1 else before.substring(from).codePointCount())
         }
         if (composing.isEmpty()) suggest()
         updateAutoShift()
@@ -685,6 +836,8 @@ class KeyboardModel(
     /** Deletes the word before the caret, with the spaces after it. */
     private fun deleteWord() {
         val target = target ?: return
+        own = Own.None
+        lastSpaceAt = NEVER
         if (composing.isNotEmpty()) {
             composing = ""
             target.compose("")
@@ -725,6 +878,17 @@ class KeyboardModel(
     private companion object {
         const val LANGUAGE = "keyboard.language"
         const val ROW_HEIGHT = "keyboard.rowHeight"
+        const val AUTO_CORRECT = "keyboard.autoCorrect"
+        const val POINT_AFTER_SPACES = "keyboard.pointAfterSpaces"
+        const val NUMBER_ROW = "keyboard.numberRow"
+        const val KEY_TICKS = "keyboard.keyTicks"
+        const val NEVER = Long.MIN_VALUE
+        // As LatinIME's: a second space this soon after the first is meant as a point.
+        const val DOUBLE_SPACE_MILLIS = 1100L
+        // What a point may follow besides letters and digits, and the signs a space goes behind.
+        const val AFTER_WORD = ")]}\"'%\u201C\u201D\u2019\u00BB"
+        const val CLOSING_SIGNS = ".,!?:;"
+        const val CHARACTER_LOOKBACK = 32
         const val LONG_PRESS_MILLIS = 350L
         const val DOUBLE_TAP_MILLIS = 300L
         const val REPEAT_START_MILLIS = 400L
@@ -740,6 +904,9 @@ class KeyboardModel(
         val NEIGHBOURS = KeyboardLanguage.entries.associateWith { KeyNeighbours.of(it) }
     }
 }
+
+/** Whether this is an apostrophe, the keys' straight one or a typeset one. */
+internal fun String.isApostrophe(): Boolean = this == "'" || this == "\u2019"
 
 private fun String.codePointCount(): Int {
     var count = 0

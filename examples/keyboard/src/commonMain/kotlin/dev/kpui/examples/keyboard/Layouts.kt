@@ -127,24 +127,29 @@ val codeRow: List<Key> = listOf(
     Key(KeyKind.Edit, label = "→", edit = EditKey.Right),
 ) + chars("(){}[]")
 
-/** The rows of [layer] in [language] for [field]. */
-fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField): Rows = when (layer) {
-    Layer.Letters -> when (language) {
-        KeyboardLanguage.German -> listOf(
-            digits,
-            chars("qwertzuiopü", accents),
-            chars("asdfghjklöä", accents),
-            listOf(Key(KeyKind.Shift, width = 1.5f)) + chars("yxcvbnm", accents) + Key(KeyKind.Backspace, width = 1.5f),
-            bottomRow(field, letters = true),
-        )
-        KeyboardLanguage.English -> listOf(
-            digits,
-            chars("qwertyuiop", accents),
-            chars("asdfghjkl", accents),
-            listOf(Key(KeyKind.Shift, width = 1.5f)) + chars("zxcvbnm", accents) + Key(KeyKind.Backspace, width = 1.5f),
-            bottomRow(field, letters = true),
-        )
-    }
+/**
+ * The letters' first row. Without the row of digits above it, each of its first ten letters has
+ * its digit on a long press, hinted in the key's corner and chosen first.
+ */
+private fun firstRow(row: String, numberRow: Boolean): List<Key> = row.mapIndexed { i, char ->
+    val letter = char.toString()
+    val own = accents[letter].orEmpty()
+    Key(KeyKind.Char, letter, alternates = if (numberRow || i >= 10) own else own + ((i + 1) % 10).toString())
+}
+
+/**
+ * The rows of [layer] in [language] for [field]; the letters with the digits in a row above
+ * them, or without it when [numberRow] is off.
+ */
+fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField, numberRow: Boolean = true): Rows = when (layer) {
+    Layer.Letters -> listOfNotNull(
+        digits.takeIf { numberRow },
+        firstRow(if (language == KeyboardLanguage.German) "qwertzuiopü" else "qwertyuiop", numberRow),
+        chars(if (language == KeyboardLanguage.German) "asdfghjklöä" else "asdfghjkl", accents),
+        listOf(Key(KeyKind.Shift, width = 1.5f)) + chars(if (language == KeyboardLanguage.German) "yxcvbnm" else "zxcvbnm", accents) +
+            Key(KeyKind.Backspace, width = 1.5f),
+        bottomRow(field, letters = true),
+    )
     Layer.Symbols -> listOf(
         digits,
         chars("@#€_&-+()/"),

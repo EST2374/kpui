@@ -695,7 +695,7 @@ class KeyboardTest {
         typeInto("kpui rocks. kpui rocks. kpui ")
         assertEquals(listOf("rocks"), keyboard.suggestions.map { it.word })
         var closed = false
-        val host = HeadlessWindow(390, 800, clock = clock) { KeyboardSettingsView(keyboard) { closed = true } }
+        val host = HeadlessWindow(390, 1200, clock = clock) { KeyboardSettingsView(keyboard) { closed = true } }
         host.renderFrame()
         val before = host.boundsOf("keyboard-preview").height
         keyboard.rowHeight = 60f
@@ -801,5 +801,242 @@ class KeyboardTest {
         assertEquals("nicht", best("nivht"))
         assertEquals("heute", best("hrute"))
         assertEquals(listOf("Deutschland"), list.completions("deutschl", 1))
+    }
+
+    @Test
+    fun twoSpacesAfterAWordMakeAPointAndABackspaceGivesThemBack() {
+        val field = FakeField()
+        model.start(KeyboardField(), field)
+        type("gut  ")
+        assertEquals("Gut. ", field.value, "the second space ends the sentence")
+        assertEquals(ShiftState.Once, model.shift, "and the next one starts with a capital")
+        tap("key-backspace")
+        assertEquals("Gut  ", field.value, "taken back at once, the two spaces stand")
+        tap("key-backspace")
+        assertEquals("Gut ", field.value)
+        type("so ")
+        pointerTime += 2_000
+        tap("key-space")
+        assertEquals("Gut so  ", field.value, "a space much later is a space")
+        type(" ")
+        assertEquals("Gut so   ", field.value, "and after spaces there is no word to end")
+
+        model.pointAfterSpaces = false
+        type("ja  ")
+        assertEquals("Gut so   ja  ", field.value, "switched off in the settings")
+        model.pointAfterSpaces = true
+        model.start(KeyboardField(kind = FieldKind.Url, capitals = Capitals.None), field)
+        type("a  ")
+        assertTrue(field.value.endsWith("a  "), "only where sentences are written: ${field.value}")
+    }
+
+    @Test
+    fun aSignAfterAPickedWordStandsBeforeItsSpace() {
+        val field = FakeField()
+        startWithWords(field)
+        type("schu")
+        model.pick(model.suggestions.first { it.word == "schule" })
+        assertEquals("schule ", field.value)
+        tap("key-.")
+        assertEquals("schule. ", field.value, "the space the keyboard wrote goes behind the point")
+        tap("key-space")
+        assertEquals("schule. ", field.value, "and the space bar adds no second one")
+        type("die ")
+        assertEquals("schule. die ", field.value)
+        tap("key-,")
+        assertEquals("schule. die ,", field.value, "a space the user typed stays where it is")
+
+        field.text.clear(); field.caret = 0
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("schu")
+        model.pick(model.suggestions.first { it.word == "schule" })
+        tap("key-space")
+        assertEquals("schule. ", field.value, "a space after the picked word's own makes the point")
+        type("schu")
+        model.pick(model.suggestions.first { it.word == "schule" })
+        model.selectionMoved() // a tap into the field
+        tap("key-.")
+        assertEquals("schule. schule .", field.value, "after a tap elsewhere the space is not the keyboard's to move")
+    }
+
+    @Test
+    fun theLettersComeBackAfterASignAndASpace() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("ab")
+        tap("key-layer-symbols")
+        tap("key-space")
+        assertEquals(Layer.Symbols, model.layer, "nothing typed there yet: the symbols stay")
+        tap("key-&")
+        assertEquals(Layer.Symbols, model.layer, "several signs can follow each other")
+        tap("key-space")
+        assertEquals(Layer.Letters, model.layer, "a space after a sign goes back to the letters")
+        type("cd")
+        assertEquals("ab & cd", field.value)
+
+        // The symbols' key held like a shift: a sign with the other thumb, and the letters are back.
+        pointerTime += 400
+        model.down(0, key("key-layer-symbols"), 0f, pointerTime)
+        assertEquals(Layer.Symbols, model.layer)
+        model.down(1, key("key-?"), 0f, pointerTime + 80)
+        model.up(1)
+        assertEquals(Layer.Symbols, model.layer, "while it is held")
+        model.up(0)
+        assertEquals(Layer.Letters, model.layer)
+        assertEquals("ab & cd?", field.value)
+        tap("key-layer-symbols")
+        assertEquals(Layer.Symbols, model.layer, "tapped, it stays as before")
+    }
+
+    @Test
+    fun anApostropheStaysInItsWordAndAMissingOneIsPutIn() {
+        val english = WordList.parse(
+            listOf("don't" to 185, "I'm" to 116, "in" to 200, "can't" to 160, "cant" to 70, "its" to 158, "it's" to 162, "so" to 150, "I" to 196)
+                .joinToString("\n") { "${it.first}\t${it.second}" },
+        )
+        val keyboard = KeyboardModel(settings = SettingsStore.inMemory(mapOf("keyboard.language" to "English")))
+        keyboard.wordLists = mapOf(KeyboardLanguage.English to english)
+        val field = FakeField()
+        keyboard.start(KeyboardField(capitals = Capitals.None), field)
+        fun tapOn(id: String) {
+            pointerTime += 400
+            keyboard.down(0, keyboard.rows.flatten().first { it.id == id }, 0f, pointerTime); keyboard.up(0)
+        }
+        fun typeInto(text: String) = text.forEach { c ->
+            when (c) {
+                ' ' -> tapOn("key-space")
+                '\'' -> { tapOn("key-layer-symbols"); tapOn("key-'"); tapOn("key-layer-letters") }
+                else -> tapOn("key-$c")
+            }
+        }
+        typeInto("don'")
+        assertEquals("don'", keyboard.composing, "the apostrophe is part of the word")
+        assertTrue(keyboard.suggestions.any { it.word == "don't" } && keyboard.suggestions.none { it.corrects })
+        typeInto("t ")
+        assertEquals("don't ", field.value)
+        typeInto("dont im cant its i ")
+        assertEquals("don't don't I'm can't its I ", field.value, "put in where it was left out, and only where the word is far more usual")
+        typeInto("'so' ")
+        assertEquals("don't don't I'm can't its I 'so' ", field.value, "a quote's end is not corrected away")
+    }
+
+    @Test
+    fun aNounTypedSmallGetsItsCapitalAndTheChoiceIsKept() {
+        val german = WordList.parse(
+            listOf("Haus" to 137, "Zeit" to 157, "essen" to 106, "AG" to 120, "Frage" to 110, "Fahrt" to 113, "fahrt" to 80)
+                .joinToString("\n") { "${it.first}\t${it.second}" },
+        ).plus(listOf("frage" to 120))
+        assertEquals("Haus", german.capitalFor("haus"))
+        assertNull(german.capitalFor("essen"))
+        assertNull(german.capitalFor("ag"), "an abbreviation is not forced on two letters")
+        assertNull(german.capitalFor("frage"), "the verb was added beside the noun")
+        assertNull(german.capitalFor("fahrt"))
+        val field = FakeField()
+        model.wordLists = mapOf(KeyboardLanguage.German to german)
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("haus")
+        assertEquals(Suggestion("Haus", corrects = true), model.suggestions.first())
+        type(" zeit essen frage ")
+        assertEquals("Haus Zeit essen frage ", field.value)
+        type("haus ")
+        tap("key-backspace")
+        assertEquals("Haus Zeit essen frage haus", field.value, "a backspace takes the capital back")
+        type(" haus ")
+        assertEquals("Haus Zeit essen frage haus haus ", field.value, "and it is kept small from then on")
+
+        model.autoCorrect = false
+        type("zeit")
+        assertTrue(model.suggestions.any { it.word == "Zeit" } && model.suggestions.none { it.corrects }, "offered, not made")
+        type(" ")
+        assertTrue(field.value.endsWith("zeit "))
+    }
+
+    @Test
+    fun backspaceTakesAWholeEmoji() {
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
+        val flag = "\uD83C\uDDE6\uD83C\uDDF9"
+        val hand = "\uD83D\uDC4D\uD83C\uDFFD"
+        val field = FakeField("a$family$flag$hand")
+        // As Android deletes: by code points.
+        val target = object : TextTarget by field {
+            override fun deleteBefore(count: Int) {
+                repeat(count) { field.deleteBefore(if (field.caret >= 2 && field.text[field.caret - 1].isLowSurrogate()) 2 else 1) }
+            }
+        }
+        model.start(KeyboardField(capitals = Capitals.None), target)
+        tap("key-backspace")
+        assertEquals("a$family$flag", field.value, "the hand with its colour")
+        tap("key-backspace")
+        assertEquals("a$family", field.value, "a flag of two letters")
+        tap("key-backspace")
+        assertEquals("a", field.value, "a family of three joined")
+        tap("key-backspace")
+        assertEquals("", field.value)
+        tap("key-backspace")
+        assertEquals("", field.value, "nothing left to delete")
+    }
+
+    @Test
+    fun theSettingsSwitchTheDigitsRowAndTheTicks() {
+        val field = FakeField()
+        val settings = SettingsStore.inMemory()
+        val keyboard = KeyboardModel(settings)
+        keyboard.start(KeyboardField(capitals = Capitals.None), field)
+        val host = HeadlessWindow(390, 900, clock = clock) { KeyboardSettingsView(keyboard) }
+        host.renderFrame()
+        assertEquals(5, keyboard.rows.size)
+        host.click("keyboard-digits")
+        host.renderFrame()
+        assertEquals("false", settings["keyboard.numberRow"], "kept")
+        assertEquals(4, keyboard.rows.size, "the letters without the digits above them")
+        val e = keyboard.rows[0].first { it.id == "key-e" }
+        assertEquals("3", e.alternates.last(), "the digit is hinted on the key and chosen first")
+        keyboard.down(0, e, 0f, 0)
+        clock.advance(400)
+        keyboard.up(0)
+        assertEquals("3", field.value, "a long press types it")
+        assertEquals(1, field.ticks)
+        host.click("keyboard-ticks-switch")
+        host.renderFrame()
+        keyboard.tap(keyboard.rows[0].first { it.id == "key-w" }, 0)
+        assertEquals(1, field.ticks, "no tick once switched off")
+        host.click("keyboard-correct")
+        host.click("keyboard-point")
+        host.renderFrame()
+        assertTrue(!keyboard.autoCorrect && !keyboard.pointAfterSpaces && !keyboard.keyTicks && !keyboard.numberRow)
+        assertTrue(!KeyboardModel(settings).numberRow, "a keyboard started later has it so too")
+
+        val keys = HeadlessWindow(390, 400, clock = clock) { KeyboardView(keyboard) }
+        keys.renderFrame()
+        assertEquals(388f - 56f, keys.window.contentHeight(390f), "a row lower")
+        assertTrue(keys.find { it.text == "3" }.isNotEmpty(), "the digit shows in the key's corner")
+    }
+
+    /** What people write to each other is known, as LatinIME's German list alone has little of it. */
+    @Test
+    fun theRealGermanListLeavesAMessagesWordsAlone() {
+        val file = java.io.File("../keyboard-android/src/main/assets/keyboard/de.txt")
+        if (!file.exists()) return
+        val plain = WordList.parse(file.readText())
+        val list = plain.plus(EverydayWords.of(KeyboardLanguage.German))
+        fun typed(words: WordList, text: String): String {
+            val keyboard = KeyboardModel()
+            keyboard.wordLists = mapOf(KeyboardLanguage.German to words)
+            val field = FakeField()
+            keyboard.start(KeyboardField(capitals = Capitals.None), field)
+            var time = 0L
+            for (c in text) {
+                time += 400
+                val key = keyboard.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+                keyboard.down(0, key, 0f, time); keyboard.up(0)
+            }
+            return field.value
+        }
+        val message = "hallo mama ich komme heute abend und freue mich schon danke "
+        assertEquals("hallo Mama ich komme heute Abend und freue mich schon danke ", typed(list, message))
+        assertTrue(typed(plain, message) != typed(list, message), "the list alone made other words of them: ${typed(plain, message)}")
+        assertEquals("ich frage das Haus in Berlin am Montag ", typed(list, "ich frage das haus in berlin am montag "))
+        assertEquals("wie geht's dir ", typed(list, "wie gehts dir "))
+        assertEquals("wir essen morgen im Garten ", typed(list, "wir essen morgen im garten "), "a verb that is a noun too stays as typed")
     }
 }

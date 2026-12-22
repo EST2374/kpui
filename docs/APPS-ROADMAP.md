@@ -1998,6 +1998,28 @@ among what replaces Samsung's apps; this builds it.
   has to be turned on again in Android's settings once. Checked on the emulator: install, turn
   on, `hsus` becoming `Haus`, the globe held opening the settings, and kpui Settings' row
   opening them across the packages.
+- **What typing a message needs** (2026-12-22, sprint 4, on `fix/keyboard-fast-typing`). A
+  second space within 1.1 s of a word's makes a point of the two, and a backspace right after
+  gives the two spaces back; the space the keyboard writes after a picked suggestion goes behind
+  a `.,!?:;` typed next (`Haus. `, not `Haus .`), a space bar after that adds no second one, and
+  a space after a picked word makes the point. In the symbols a space or the action key after a
+  sign brings the letters back, and the symbols' key held while another thumb types a sign is a
+  shift for it. An apostrophe typed in a word stays in it, one left out is put in (`dont` →
+  `don't`, `im` → `I'm` rather than `in`, `gehts` → `geht's`; a known word only where the other
+  is far more usual, `cant` but not `its` or `ill`), and a quote's end is never corrected away.
+  A word typed small that the list has only with a capital gets it (`haus` → `Haus`, `berlin`,
+  the English `i`; not an abbreviation of two letters, and not `essen` or `frage`, which are
+  verbs too); a backspace takes that back as any correction and the word is kept small from
+  then on. LatinIME's German list reads like an encyclopedia and lacked `hallo`, `danke`,
+  `Abend`, `Mama` and most verbs as `ich` and `du` say them, so a message's words were
+  corrected into others: `EverydayWords` has some 330 of them now, written for the keyboard.
+  The backspace deletes a character as a reader counts it (`Graphemes`), so an emoji of
+  several code points goes whole. The settings have a part "Typing": corrections by
+  themselves (off, they are only offered), the point after two spaces, the row of digits
+  (without it the first row's keys have their digit on a long press, hinted in the corner),
+  and the keys' tick. `KeyboardTest` has eight tests more, one on the real German list with a
+  message; `KeyboardPicturesTest` draws the keys and the settings into `build/keyboard/`. Not
+  checked on a phone or an emulator: built where there is neither.
 - **Typing fast** (2026-12-22, sprint 4; letters went missing on the S24 at speed). Three
   things that lose or misplace letters at speed, found in the model and the keys on the desktop;
   whether they are all of it, the phone has to show. The gaps between the caps were 22% of

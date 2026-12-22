@@ -1,0 +1,56 @@
+package dev.kpui.examples.keyboard
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * The keyboard and its settings as pictures in `build/keyboard/`, to look at after a change to
+ * the keys: the gallery's screenshots do not show the keyboard, which is an app of its own.
+ */
+class KeyboardPicturesTest {
+    private val clock = VirtualClock()
+    private val saved = Kpui.uiDispatcher
+    private val out = File("build/keyboard")
+
+    @AfterTest
+    fun restore() {
+        Kpui.uiDispatcher = saved
+    }
+
+    private fun words(): Map<KeyboardLanguage, WordList> {
+        val file = File("../keyboard-android/src/main/assets/keyboard/de.txt")
+        if (!file.exists()) return emptyMap()
+        return mapOf(KeyboardLanguage.German to WordList.parse(file.readText()).plus(EverydayWords.of(KeyboardLanguage.German)))
+    }
+
+    private fun picture(name: String, height: Int, mode: ThemeMode, view: (Themes) -> View) {
+        val host = HeadlessWindow(390, height, scale = 2f, background = if (mode == ThemeMode.Dark) rgb(0x2A2A2A) else rgb(0xDADADA), clock = clock) {
+            view(keyboardThemes(mode))
+        }
+        host.screenshot(File(out, "$name.png"))
+        host.dispose()
+        assertTrue(File(out, "$name.png").length() > 0)
+    }
+
+    @Test
+    fun theKeysAndTheSettings() {
+        val field = FakeField()
+        val model = KeyboardModel()
+        model.wordLists = words()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        for (c in "haus") model.tap(model.rows.flatten().first { it.id == "key-$c" }, 0)
+        picture("keys-light", 388, ThemeMode.Light) { KeyboardView(model, it) }
+        picture("keys-dark", 388, ThemeMode.Dark) { KeyboardView(model, it) }
+        model.numberRow = false
+        picture("keys-without-digits", 332, ThemeMode.Light) { KeyboardView(model, it) }
+        model.numberRow = true
+        model.tap(model.rows.flatten().first { it.id == "key-layer-symbols" }, 0)
+        picture("keys-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
+        picture("settings-light", 900, ThemeMode.Light) { KeyboardSettingsView(model, it) }
+        picture("settings-dark", 900, ThemeMode.Dark) { KeyboardSettingsView(model, it) }
+    }
+}
