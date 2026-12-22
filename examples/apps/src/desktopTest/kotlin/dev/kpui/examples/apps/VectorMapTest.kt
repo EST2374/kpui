@@ -211,6 +211,11 @@ class VectorMapTest {
             assertEquals(MapPalette.Light.streetText, text.color)
         }
         val harbour = picture.texts.first { it.text == "Harbour Road" }
+        // For a map that looks south, the same names on the same points, the other way round.
+        val round = picture.namesTurned()
+        assertEquals(picture.texts.map { Triple(it.text, it.x, it.y) }, round.texts.map { Triple(it.text, it.x, it.y) })
+        assertEquals(picture.texts.map { it.angle + 180f }, round.texts.map { it.angle })
+        assertEquals(picture.shapes, round.shapes)
         assertTrue(harbour.angle in 30f..50f, "down to the right, and never upside down: ${harbour.angle}")
         // No street's name under a place's: Glyph Lane passes the Central Station, whose name stands over the map.
         val north = TileId(14, 8191, 8191)
@@ -299,6 +304,11 @@ class VectorMapTest {
         assertEquals(listOf("Beta"), MapStyle.arrange(listOf(apart, b), 12).map { it.text })
         assertEquals(listOf("Beta", "Alpha"), MapStyle.arrange(listOf(apart, b), 20).map { it.text })
         assertEquals(1, MapStyle.arrange(listOf(a, b, c), 12, most = 1).size)
+        // On a map with east at the top, names that stood side by side stand one above the
+        // other: both have their room.
+        val beside = label("Alpha", 0.5 + 60.0 / (256.0 * (1 shl 12)), 2)
+        assertEquals(listOf("Beta"), MapStyle.arrange(listOf(beside, b), 12).map { it.text })
+        assertEquals(listOf("Beta", "Alpha"), MapStyle.arrange(listOf(beside, b), 12, bearing = 90f).map { it.text })
     }
 
     // -----------------------------------------------------------------------------------------

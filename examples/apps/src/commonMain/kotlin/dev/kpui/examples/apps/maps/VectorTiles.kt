@@ -107,8 +107,10 @@ class VectorTiles(
 
     override fun picture(tile: TileId, dark: Boolean, shown: Float): ImageRequest = Picture(tile, dark, shown)
 
-    private inner class Picture(val tile: TileId, val dark: Boolean, val shown: Float) : ImageRequest() {
-        override val key: Any = Triple(address, tile, dark)
+    override fun picture(tile: TileId, dark: Boolean, shown: Float, turned: Boolean): ImageRequest = Picture(tile, dark, shown, turned)
+
+    private inner class Picture(val tile: TileId, val dark: Boolean, val shown: Float, val turned: Boolean = false) : ImageRequest() {
+        override val key: Any = if (turned) listOf(address, tile, dark, "turned") else Triple(address, tile, dark)
 
         override suspend fun load(width: Int, height: Int): Image? {
             // As many pixels as the screen has for the tile, in steps: a picture is drawn once
@@ -128,7 +130,8 @@ class VectorTiles(
                     } else {
                         val over = synchronized(lock) { named[sourceId] }
                         withContext(Dispatchers.Default) {
-                            draw(MapStyle.picture(vector, sourceId, tile, pixels, palette(dark), language, over))
+                            val picture = MapStyle.picture(vector, sourceId, tile, pixels, palette(dark), language, over)
+                            draw(if (turned) picture.namesTurned() else picture)
                         }
                     }
                 }
@@ -283,16 +286,22 @@ class VectorTiles(
         val maxZoom = source?.maxZoom ?: DEFAULT_MAX_ZOOM
         val sources = LinkedHashSet<TileId>()
         for (placed in camera.tiles(width, height, maxLevel)) sources.add(MapStyle.sourceOf(placed.tile, maxZoom))
-        val key = Triple(level, sources, toldNames)
+        // A turned map's names find their room anew every few degrees, not at every frame of
+        // a turn: they would come and go as it turns.
+        val turn = (camera.bearing / TURN_STEP).roundToInt() % (360f / TURN_STEP).toInt()
+        val key = listOf(level, sources, toldNames, turn)
         if (key == arrangedFor) return arranged
         val all = ArrayList<MapLabel>()
         for (id in sources) announced[id]?.let(all::addAll)
-        arranged = MapStyle.arrange(all, level, MOST_NAMES)
+        arranged = MapStyle.arrange(all, level, MOST_NAMES, turn * TURN_STEP)
         arrangedFor = key
         return arranged
     }
 
     companion object {
+        /** The step, in degrees, in which a turned map's names find their room anew. */
+        const val TURN_STEP = 15f
+
         /** How long a vector tile on the disk is not asked for again: the map changes slowly. */
         const val KEEP_MILLIS = 14L * 24 * 60 * 60 * 1000
 

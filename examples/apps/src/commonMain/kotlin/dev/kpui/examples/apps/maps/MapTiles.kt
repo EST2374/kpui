@@ -198,6 +198,13 @@ interface MapTiles {
      */
     fun picture(tile: TileId, dark: Boolean, shown: Float): ImageRequest = picture(tile)
 
+    /**
+     * The same for a map that may be turned: with [turned], the names written in the picture
+     * stand the other way round, so that they read on a map that looks more south than north.
+     * Tiles that are pictures from a server have their names as they are.
+     */
+    fun picture(tile: TileId, dark: Boolean, shown: Float, turned: Boolean): ImageRequest = picture(tile, dark, shown)
+
     /** Whether [picture] makes its tiles dark itself in a dark theme. */
     val darkens: Boolean get() = false
 
