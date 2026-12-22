@@ -1,0 +1,657 @@
+package dev.kpui
+
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+// ---------------------------------------------------------------------------------------------
+// Models with moving parts (K17): what a 3D program exports, drawn by Scene3D.kt. Gltf.kt reads
+// them.
+// ---------------------------------------------------------------------------------------------
+
+/** A model file that cannot be read: what is wrong with it, in words for the one who made it. */
+class ModelFormatException(message: String, cause: Throwable? = null) : IllegalArgumentException(message, cause)
+
+/**
+ * A 3D model as an artist made it in Blender or another 3D program: meshes on a tree of named
+ * nodes, the skeletons that bend them, and its [animations]. Read one from a glTF 2.0 file with
+ * [Model3D.gltf], once, and keep it; a [ModelPose] says how it stands at a moment, and
+ * [Scene3DScope.model] draws that:
+ *
+ * ```
+ * val fox = Model3D.gltf(bytes)
+ * val pose = fox.pose()
+ * canvas {
+ *     pose.animate(fox.animations[0], frameTimeNanos / 1e9f)
+ *     scene3d(camera) { model(pose, castsShadow = true) }
+ *     nextFrame()
+ * }
+ * ```
+ *
+ * kpui draws triangles in the colours of their corners, lit per vertex ([Lighting]). So a
+ * model looks as its materials' base colours and its vertex colours say; pictures laid on it
+ * (textures), gloss and metal are left out. Low-poly models in plain colours come out as they
+ * were made.
+ */
+class Model3D internal constructor(
+    /** The name the file gives its scene, or an empty string. */
+    val name: String,
+    // Parents before their children.
+    internal val nodes: Array<ModelNode>,
+    internal val skins: Array<ModelSkin>,
+    /** The animations of the file, in its order. */
+    val animations: List<ModelAnimation>,
+) {
+    /** The names of the model's nodes: its parts, the bones of its skeletons, empties. */
+    val nodeNames: List<String> = nodes.map { it.name }
+
+    /** How many triangles the model has; all are moved and lit in every frame it is drawn. */
+    val triangleCount: Int = nodes.sumOf { node -> if (node.drawn) node.parts.sumOf { it.mesh.triangleCount } else 0 }
+
+    // The model as it stands in the file, for drawing it without a pose and for its size.
+    internal val still = ModelPose(this)
+
+    /** The corner with the smallest x, y and z of the box around the model as the file has it. */
+    val min: Point3D
+
+    /** The corner with the largest x, y and z of the box around the model as the file has it. */
+    val max: Point3D
+
+    init {
+        for (animation in animations) animation.owner = this
+        val box = FloatArray(6)
+        if (still.bounds(box)) {
+            min = Point3D(box[0], box[1], box[2])
+            max = Point3D(box[3], box[4], box[5])
+        } else {
+            min = Point3D.Origin
+            max = Point3D.Origin
+        }
+    }
+
+    /** The animation called [name], or `null`: a Blender action keeps its name in the file. */
+    fun animation(name: String): ModelAnimation? = animations.firstOrNull { it.name == name }
+
+    /**
+     * A pose of this model, at rest as the file has it. Each thing on the screen that moves on
+     * its own needs one; they share the model. Making one allocates, moving and drawing it
+     * does not.
+     */
+    fun pose(): ModelPose = ModelPose(this)
+
+    override fun toString(): String = "Model3D($name, ${nodes.size} nodes, $triangleCount triangles, ${animations.size} animations)"
+
+    companion object {
+        /**
+         * Reads a model from the [bytes] of a glTF 2.0 file: a binary `.glb`, which holds
+         * everything, or a `.gltf`, whose buffers are in the text itself or in files beside it.
+         * [resource] returns the bytes of such a file by the name the model gives it
+         * (`"walk.bin"`), or `null` when there is none.
+         *
+         * Blender writes both (File, Export, glTF 2.0); `.glb` is the one to take. Read are
+         * triangle meshes with their normals, the base colour of their materials and their
+         * vertex colours, the node tree, skins (up to four bones a vertex), morph targets
+         * (shape keys), and animations of position, rotation, scale and morph weights, stepped,
+         * linear or as cubic splines. Left out are cameras and lights, and meshes packed with
+         * Draco or meshopt, which are refused.
+         *
+         * A material's picture (its base colour texture) gives each vertex the colour at the
+         * place the vertex points to, since kpui's triangles carry a colour per corner and no
+         * picture: a sheet of colour fields comes out exactly, a painted skin as finely as the
+         * mesh is cut. The picture is in the file, or beside it and asked from [resource] like
+         * a buffer. PNG is read on every platform, JPEG and WebP with Skia and on Android; a
+         * picture that is missing or cannot be read is left out and the material keeps its colour.
+         *
+         * @throws ModelFormatException when the file is not glTF 2.0 or is broken
+         */
+        fun gltf(bytes: ByteArray, resource: ((uri: String) -> ByteArray?)? = null): Model3D = GltfReader(bytes, resource).read()
+
+        /** [gltf] with its own way to [decode] a picture's bytes, for tests on platforms that have none. */
+        internal fun gltf(bytes: ByteArray, resource: ((uri: String) -> ByteArray?)?, decode: (ByteArray) -> TexturePixels?): Model3D =
+            GltfReader(bytes, resource, decode).read()
+    }
+}
+
+/** One animation of a [Model3D]: its [name] in the file and how long it runs, in seconds. */
+class ModelAnimation internal constructor(
+    val name: String,
+    val duration: Float,
+    internal val channels: Array<ModelChannel>,
+) {
+    internal var owner: Model3D? = null
+
+    override fun toString(): String = "ModelAnimation($name, $duration s)"
+}
+
+/**
+ * How a [Model3D] stands at a moment: where each of its nodes is, and with that the shape of the
+ * meshes its skeletons bend. It starts at [rest]; [animate] moves it to a time of an animation,
+ * and [Scene3DScope.model] draws it. A pose is kept and changed in place: moving it writes
+ * into arrays it has, and what did not change since the last frame is not worked out again.
+ *
+ * Two animations at once are a mix: `pose.rest().animate(walk, t).animate(wave, t, weight =
+ * 0.5f)` walks and half waves; a weight that goes from 0 to 1 over a few frames fades from one
+ * to the other.
+ */
+class ModelPose internal constructor(
+    /** The model this is a pose of. */
+    val model: Model3D,
+) {
+    private val nodes = model.nodes
+
+    // Per node: translation, rotation (x, y, z, w) and scale now, and as last worked out.
+    private val local = FloatArray(nodes.size * TRS)
+    private val applied = FloatArray(nodes.size * TRS)
+    // Per node: its place in the model, a 4x4 matrix in columns.
+    private val world = FloatArray(nodes.size * 16)
+    private val morph = Array(nodes.size) { nodes[it].weights.copyOf() }
+    private val appliedMorph = Array(nodes.size) { FloatArray(nodes[it].weights.size) }
+    // Per skin: each joint's place times its inverse bind matrix.
+    private val palettes = Array(model.skins.size) { FloatArray(16 * model.skins[it].joints.size) }
+    // Per node and part: a mesh of this pose's own where bones or morph targets shape it.
+    private val shaped: Array<Array<Mesh?>> = Array(nodes.size) { n ->
+        val node = nodes[n]
+        Array(node.parts.size) { p ->
+            val part = node.parts[p]
+            if ((part.joints != null && node.skin >= 0) || part.targets != null) Mesh().add(part.mesh) else null
+        }
+    }
+    private val places = Array(nodes.size) { if (nodes[it].parts.isNotEmpty()) Transform3D() else null }
+    private val matrix = FloatArray(16)
+    private val sample = FloatArray(max(4, nodes.maxOfOrNull { it.weights.size } ?: 0))
+    private var worked = false
+
+    init {
+        rest()
+    }
+
+    /** Puts every node back where the file has it; returns the pose. */
+    fun rest(): ModelPose = apply {
+        for (i in nodes.indices) {
+            nodes[i].rest.copyInto(local, i * TRS)
+            nodes[i].weights.copyInto(morph[i])
+        }
+    }
+
+    /**
+     * Moves the nodes that [animation] moves to where they are [seconds] into it; the others
+     * stay. With [loop] it starts again at its end, without it it stops there. A [weight]
+     * below 1 goes only that part of the way from where the nodes are now, which mixes
+     * animations (see [ModelPose]). Returns the pose.
+     */
+    fun animate(animation: ModelAnimation, seconds: Float, loop: Boolean = true, weight: Float = 1f): ModelPose = apply {
+        require(animation.owner === model) { "The animation ${animation.name} belongs to another model" }
+        if (weight <= 0f || seconds.isNaN()) return@apply
+        val length = animation.duration
+        val t = when {
+            length <= 0f -> 0f
+            loop -> { val r = seconds % length; if (r < 0f) r + length else r }
+            seconds < 0f -> 0f
+            seconds > length -> length
+            else -> seconds
+        }
+        val w = min(1f, weight)
+        val out = sample
+        for (channel in animation.channels) {
+            if (!channel.sample(t, out)) continue
+            val at = channel.node * TRS
+            when (channel.path) {
+                ModelChannel.TRANSLATION -> for (k in 0 until 3) local[at + k] += (out[k] - local[at + k]) * w
+                ModelChannel.SCALE -> for (k in 0 until 3) local[at + 7 + k] += (out[k] - local[at + 7 + k]) * w
+                ModelChannel.ROTATION ->
+                    if (w >= 1f) {
+                        for (k in 0 until 4) local[at + 3 + k] = out[k]
+                    } else {
+                        slerp(local, at + 3, out, 0, w, local, at + 3)
+                    }
+                else -> {
+                    val weights = morph[channel.node]
+                    for (k in 0 until min(weights.size, channel.width)) weights[k] += (out[k] - weights[k]) * w
+                }
+            }
+        }
+    }
+
+    /**
+     * Writes where the node called [name] is in the model into [into], and says whether there
+     * is such a node: to put something of one's own where a part of the model is (a hat on
+     * the head's bone), `mesh(hat, place.set(whereTheModelIs).multiply(headPlace))`.
+     */
+    fun nodeTransform(name: String, into: Transform3D): Boolean {
+        val index = nodes.indexOfFirst { it.name == name }
+        if (index < 0) return false
+        update()
+        world.copyInto(into.m, 0, index * 16, index * 16 + 16)
+        return true
+    }
+
+    /** The mesh of part [part] of node [node] as this pose draws it; for tests. */
+    internal fun mesh(node: Int, part: Int): Mesh {
+        update()
+        return shaped[node][part] ?: nodes[node].parts[part].mesh
+    }
+
+    /** Works out the nodes' places and the shaped meshes, if anything moved since the last time. */
+    internal fun update() {
+        if (worked && unchanged()) return
+        local.copyInto(applied)
+        for (i in nodes.indices) morph[i].copyInto(appliedMorph[i])
+        val m = matrix
+        for (i in nodes.indices) {
+            compose(local, i * TRS, m)
+            val parent = nodes[i].parent
+            if (parent < 0) m.copyInto(world, i * 16) else multiply(world, parent * 16, m, 0, world, i * 16)
+        }
+        for (s in palettes.indices) {
+            val skin = model.skins[s]
+            val palette = palettes[s]
+            for (j in skin.joints.indices) multiply(world, skin.joints[j] * 16, skin.inverseBind, j * 16, palette, j * 16)
+        }
+        for (n in nodes.indices) {
+            val meshes = shaped[n]
+            for (p in meshes.indices) shape(n, nodes[n].parts[p], meshes[p] ?: continue)
+        }
+        worked = true
+    }
+
+    private fun unchanged(): Boolean {
+        for (i in local.indices) if (local[i] != applied[i]) return false
+        for (n in morph.indices) {
+            val now = morph[n]
+            val before = appliedMorph[n]
+            for (k in now.indices) if (now[k] != before[k]) return false
+        }
+        return true
+    }
+
+    /** Writes the vertices of [part] of node [n], moved by its morph targets and bones, into [out]. */
+    private fun shape(n: Int, part: ModelPart, out: Mesh) {
+        val source = part.mesh
+        val from = source.positions
+        val fromNormals = source.normals
+        val to = out.positions
+        val toNormals = out.normals
+        val targets = part.targets
+        val targetNormals = part.targetNormals
+        val weights = morph[n]
+        val joints = part.joints
+        val influence = part.weights
+        val skin = nodes[n].skin
+        val palette = if (joints != null && influence != null && skin >= 0) palettes[skin] else null
+        val own = n * 16
+        for (v in 0 until source.vertexCount) {
+            val at = v * 3
+            var x = from[at]; var y = from[at + 1]; var z = from[at + 2]
+            var nx = fromNormals[at]; var ny = fromNormals[at + 1]; var nz = fromNormals[at + 2]
+            if (targets != null) {
+                for (k in 0 until min(targets.size, weights.size)) {
+                    val w = weights[k]
+                    if (w == 0f) continue
+                    val delta = targets[k]
+                    x += delta[at] * w; y += delta[at + 1] * w; z += delta[at + 2] * w
+                    val turn = targetNormals?.get(k) ?: continue
+                    nx += turn[at] * w; ny += turn[at + 1] * w; nz += turn[at + 2] * w
+                }
+            }
+            if (palette != null) {
+                // The bones' matrices mixed by their weights; only the three rows that move a point.
+                var a0 = 0f; var a1 = 0f; var a2 = 0f
+                var a4 = 0f; var a5 = 0f; var a6 = 0f
+                var a8 = 0f; var a9 = 0f; var a10 = 0f
+                var a12 = 0f; var a13 = 0f; var a14 = 0f
+                var total = 0f
+                for (k in 0 until 4) {
+                    val w = influence!![v * 4 + k]
+                    if (w == 0f) continue
+                    val j = joints!![v * 4 + k] * 16
+                    a0 += palette[j] * w; a1 += palette[j + 1] * w; a2 += palette[j + 2] * w
+                    a4 += palette[j + 4] * w; a5 += palette[j + 5] * w; a6 += palette[j + 6] * w
+                    a8 += palette[j + 8] * w; a9 += palette[j + 9] * w; a10 += palette[j + 10] * w
+                    a12 += palette[j + 12] * w; a13 += palette[j + 13] * w; a14 += palette[j + 14] * w
+                    total += w
+                }
+                if (total == 0f) {
+                    // No bone holds this vertex: it stays on its node.
+                    a0 = world[own]; a1 = world[own + 1]; a2 = world[own + 2]
+                    a4 = world[own + 4]; a5 = world[own + 5]; a6 = world[own + 6]
+                    a8 = world[own + 8]; a9 = world[own + 9]; a10 = world[own + 10]
+                    a12 = world[own + 12]; a13 = world[own + 13]; a14 = world[own + 14]
+                }
+                val px = x; val py = y; val pz = z
+                x = a0 * px + a4 * py + a8 * pz + a12
+                y = a1 * px + a5 * py + a9 * pz + a13
+                z = a2 * px + a6 * py + a10 * pz + a14
+                val qx = nx; val qy = ny; val qz = nz
+                nx = a0 * qx + a4 * qy + a8 * qz
+                ny = a1 * qx + a5 * qy + a9 * qz
+                nz = a2 * qx + a6 * qy + a10 * qz
+            }
+            to[at] = x; to[at + 1] = y; to[at + 2] = z
+            // The lighting counts on normals of length 1.
+            val l = nx * nx + ny * ny + nz * nz
+            if (l > 0f) {
+                val k = 1f / sqrt(l)
+                toNormals[at] = nx * k; toNormals[at + 1] = ny * k; toNormals[at + 2] = nz * k
+            }
+        }
+        out.moved()
+    }
+
+    /** Draws the pose into [scope]; see [Scene3DScope.model]. */
+    internal fun draw(scope: Scene3DScope, transform: Transform3D?, lit: Boolean, layer: Int, castsShadow: Boolean) {
+        update()
+        for (n in nodes.indices) {
+            val node = nodes[n]
+            if (!node.drawn || node.parts.isEmpty()) continue
+            val place = places[n]!!
+            if (transform == null) place.reset() else place.set(transform)
+            place.multiply(world, n * 16)
+            for (p in node.parts.indices) {
+                val part = node.parts[p]
+                val own = shaped[n][p]
+                if (own != null && part.joints != null && node.skin >= 0) {
+                    // Its bones already put it where it is in the model.
+                    scope.mesh(own, transform, lit && part.lit, layer, castsShadow)
+                } else {
+                    scope.mesh(own ?: part.mesh, place, lit && part.lit, layer, castsShadow)
+                }
+            }
+        }
+    }
+
+    /** The box around the pose into [box] (the smallest corner, then the largest); false if nothing is drawn. */
+    internal fun bounds(box: FloatArray): Boolean {
+        update()
+        var any = false
+        for (n in nodes.indices) {
+            val node = nodes[n]
+            if (!node.drawn) continue
+            for (p in node.parts.indices) {
+                val part = node.parts[p]
+                val own = shaped[n][p]
+                val bent = own != null && part.joints != null && node.skin >= 0
+                val mesh = own ?: part.mesh
+                val at = n * 16
+                for (v in 0 until mesh.vertexCount) {
+                    var x = mesh.positions[v * 3]; var y = mesh.positions[v * 3 + 1]; var z = mesh.positions[v * 3 + 2]
+                    if (!bent) {
+                        val px = x; val py = y; val pz = z
+                        x = world[at] * px + world[at + 4] * py + world[at + 8] * pz + world[at + 12]
+                        y = world[at + 1] * px + world[at + 5] * py + world[at + 9] * pz + world[at + 13]
+                        z = world[at + 2] * px + world[at + 6] * py + world[at + 10] * pz + world[at + 14]
+                    }
+                    if (!any) {
+                        box[0] = x; box[1] = y; box[2] = z; box[3] = x; box[4] = y; box[5] = z
+                        any = true
+                    } else {
+                        if (x < box[0]) box[0] = x else if (x > box[3]) box[3] = x
+                        if (y < box[1]) box[1] = y else if (y > box[4]) box[4] = y
+                        if (z < box[2]) box[2] = z else if (z > box[5]) box[5] = z
+                    }
+                }
+            }
+        }
+        return any
+    }
+
+    internal companion object {
+        /** Numbers per node: a translation, a rotation as a quaternion (x, y, z, w) and a scale. */
+        const val TRS = 10
+    }
+}
+
+/**
+ * Draws [pose] of a model, placed by [transform] (none: where the file has it, with its y axis
+ * up and one unit a metre, as glTF says). [lit], [layer] and [castsShadow] are those of [mesh];
+ * parts whose material says it is not shaded (an emission in Blender) show their own colour
+ * either way. Each of the model's parts is a mesh of the scene, so what stands still between
+ * two frames is not worked out again.
+ */
+fun Scene3DScope.model(pose: ModelPose, transform: Transform3D? = null, lit: Boolean = true, layer: Int = 0, castsShadow: Boolean = false) {
+    pose.draw(this, transform, lit, layer, castsShadow)
+}
+
+/** Draws [model] as it stands in its file, without a pose of one's own; see the other [model]. */
+fun Scene3DScope.model(model: Model3D, transform: Transform3D? = null, lit: Boolean = true, layer: Int = 0, castsShadow: Boolean = false) {
+    model.still.draw(this, transform, lit, layer, castsShadow)
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a model is made of
+// ---------------------------------------------------------------------------------------------
+
+internal class ModelNode(
+    val name: String,
+    /** The node this one hangs on, which comes before it, or -1. */
+    val parent: Int,
+    /** Where it is on its parent in the file: [ModelPose.TRS] numbers. */
+    val rest: FloatArray,
+    val parts: Array<ModelPart>,
+    /** The skin that bends its parts, or -1. */
+    val skin: Int,
+    /** How much of each morph target shows in the file. */
+    val weights: FloatArray,
+    /** Whether it belongs to the scene the file shows. */
+    val drawn: Boolean,
+)
+
+/** One mesh of a node, in one material. */
+internal class ModelPart(
+    val mesh: Mesh,
+    val lit: Boolean,
+    /** Per vertex four joints of the node's skin, and how much each holds it; or none. */
+    val joints: IntArray?,
+    val weights: FloatArray?,
+    /** Per morph target what it adds to each vertex's position, and to its normal if it says. */
+    val targets: Array<FloatArray>?,
+    val targetNormals: Array<FloatArray?>?,
+)
+
+internal class ModelSkin(
+    /** The nodes that are its bones. */
+    val joints: IntArray,
+    /** Per bone, the matrix that takes a vertex from the mesh to the bone as it was bound. */
+    val inverseBind: FloatArray,
+)
+
+/** The keys of one property of one node. */
+internal class ModelChannel(
+    val node: Int,
+    val path: Int,
+    val times: FloatArray,
+    val values: FloatArray,
+    val interpolation: Int,
+    /** Numbers per key: 3, 4 for a rotation, or the count of morph targets. */
+    val width: Int,
+) {
+    /** Writes the value at [t] seconds into [out]; false without keys. */
+    fun sample(t: Float, out: FloatArray): Boolean {
+        val count = times.size
+        if (count == 0) return false
+        val cubic = interpolation == CUBIC
+        val stride = if (cubic) width * 3 else width
+        val value = if (cubic) width else 0
+        // The last key at or before t.
+        var k = 0
+        if (t >= times[count - 1]) {
+            k = count - 1
+        } else if (t > times[0]) {
+            var low = 0
+            var high = count - 1
+            while (high - low > 1) {
+                val middle = (low + high) ushr 1
+                if (times[middle] <= t) low = middle else high = middle
+            }
+            k = low
+        }
+        if (k == count - 1 || t <= times[0] || interpolation == STEP) {
+            for (i in 0 until width) out[i] = values[k * stride + value + i]
+            return true
+        }
+        val span = times[k + 1] - times[k]
+        val f = if (span > 0f) (t - times[k]) / span else 0f
+        if (cubic) {
+            // A Hermite spline through the keys, each with a tangent in and one out.
+            val f2 = f * f
+            val f3 = f2 * f
+            val h00 = 2f * f3 - 3f * f2 + 1f
+            val h10 = (f3 - 2f * f2 + f) * span
+            val h01 = -2f * f3 + 3f * f2
+            val h11 = (f3 - f2) * span
+            val a = k * stride
+            val b = (k + 1) * stride
+            for (i in 0 until width) {
+                out[i] = h00 * values[a + width + i] + h10 * values[a + 2 * width + i] +
+                    h01 * values[b + width + i] + h11 * values[b + i]
+            }
+            if (path == ROTATION) normalize4(out)
+        } else if (path == ROTATION) {
+            slerp(values, k * stride, values, (k + 1) * stride, f, out, 0)
+        } else {
+            for (i in 0 until width) {
+                val from = values[k * stride + i]
+                out[i] = from + (values[(k + 1) * stride + i] - from) * f
+            }
+        }
+        return true
+    }
+
+    companion object {
+        const val TRANSLATION = 0
+        const val ROTATION = 1
+        const val SCALE = 2
+        const val WEIGHTS = 3
+
+        const val LINEAR = 0
+        const val STEP = 1
+        const val CUBIC = 2
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Quaternions and matrices in arrays
+// ---------------------------------------------------------------------------------------------
+
+private fun normalize4(q: FloatArray) {
+    val l = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
+    if (l > 0f) {
+        val k = 1f / l
+        q[0] *= k; q[1] *= k; q[2] *= k; q[3] *= k
+    } else {
+        q[0] = 0f; q[1] = 0f; q[2] = 0f; q[3] = 1f
+    }
+}
+
+/**
+ * The rotation the part [t] of the way from the quaternion at [ao] of [a] to the one at [bo] of
+ * [b], the short way round and at an even speed, into [out] at [oo] (which may be [a]'s).
+ */
+private fun slerp(a: FloatArray, ao: Int, b: FloatArray, bo: Int, t: Float, out: FloatArray, oo: Int) {
+    val ax = a[ao]; val ay = a[ao + 1]; val az = a[ao + 2]; val aw = a[ao + 3]
+    var bx = b[bo]; var by = b[bo + 1]; var bz = b[bo + 2]; var bw = b[bo + 3]
+    var dot = ax * bx + ay * by + az * bz + aw * bw
+    if (dot < 0f) {
+        // The same turn the other way round the sphere: take the short one.
+        dot = -dot; bx = -bx; by = -by; bz = -bz; bw = -bw
+    }
+    val fa: Float
+    val fb: Float
+    if (dot > 0.9995f) {
+        // Nearly the same: a straight mix is as good and does not divide by nothing.
+        fa = 1f - t
+        fb = t
+    } else {
+        val angle = acos(dot)
+        val over = 1f / sin(angle)
+        fa = sin((1f - t) * angle) * over
+        fb = sin(t * angle) * over
+    }
+    val x = ax * fa + bx * fb
+    val y = ay * fa + by * fb
+    val z = az * fa + bz * fb
+    val w = aw * fa + bw * fb
+    val l = sqrt(x * x + y * y + z * z + w * w)
+    val k = if (l > 0f) 1f / l else 0f
+    out[oo] = x * k; out[oo + 1] = y * k; out[oo + 2] = z * k; out[oo + 3] = if (l > 0f) w * k else 1f
+}
+
+/** The matrix of the translation, rotation and scale at [at] of [trs], into [into]. */
+private fun compose(trs: FloatArray, at: Int, into: FloatArray) {
+    val x = trs[at + 3]; val y = trs[at + 4]; val z = trs[at + 5]; val w = trs[at + 6]
+    val sx = trs[at + 7]; val sy = trs[at + 8]; val sz = trs[at + 9]
+    val xx = x * x; val yy = y * y; val zz = z * z
+    val xy = x * y; val xz = x * z; val yz = y * z
+    val wx = w * x; val wy = w * y; val wz = w * z
+    into[0] = (1f - 2f * (yy + zz)) * sx
+    into[1] = 2f * (xy + wz) * sx
+    into[2] = 2f * (xz - wy) * sx
+    into[3] = 0f
+    into[4] = 2f * (xy - wz) * sy
+    into[5] = (1f - 2f * (xx + zz)) * sy
+    into[6] = 2f * (yz + wx) * sy
+    into[7] = 0f
+    into[8] = 2f * (xz + wy) * sz
+    into[9] = 2f * (yz - wx) * sz
+    into[10] = (1f - 2f * (xx + yy)) * sz
+    into[11] = 0f
+    into[12] = trs[at]; into[13] = trs[at + 1]; into[14] = trs[at + 2]
+    into[15] = 1f
+}
+
+/** The matrix at [ao] of [a] times the one at [bo] of [b], into [out] at [oo]; [out] is neither. */
+private fun multiply(a: FloatArray, ao: Int, b: FloatArray, bo: Int, out: FloatArray, oo: Int) {
+    for (c in 0 until 4) {
+        val b0 = b[bo + c * 4]; val b1 = b[bo + c * 4 + 1]; val b2 = b[bo + c * 4 + 2]; val b3 = b[bo + c * 4 + 3]
+        for (r in 0 until 4) {
+            out[oo + c * 4 + r] = a[ao + r] * b0 + a[ao + 4 + r] * b1 + a[ao + 8 + r] * b2 + a[ao + 12 + r] * b3
+        }
+    }
+}
+
+/**
+ * Takes the 4x4 matrix [m] apart into a translation, a rotation and a scale at [at] of [trs],
+ * as far as it is made of those; a matrix that also shears loses the shear.
+ */
+internal fun decompose(m: FloatArray, trs: FloatArray, at: Int) {
+    trs[at] = m[12]; trs[at + 1] = m[13]; trs[at + 2] = m[14]
+    var sx = sqrt(m[0] * m[0] + m[1] * m[1] + m[2] * m[2])
+    val sy = sqrt(m[4] * m[4] + m[5] * m[5] + m[6] * m[6])
+    val sz = sqrt(m[8] * m[8] + m[9] * m[9] + m[10] * m[10])
+    // A mirror is a negative scale along one axis; x is as good as any.
+    val determinant = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2])
+    if (determinant < 0f) sx = -sx
+    trs[at + 7] = sx; trs[at + 8] = sy; trs[at + 9] = sz
+    val kx = if (sx != 0f) 1f / sx else 0f
+    val ky = if (sy != 0f) 1f / sy else 0f
+    val kz = if (sz != 0f) 1f / sz else 0f
+    val r00 = m[0] * kx; val r10 = m[1] * kx; val r20 = m[2] * kx
+    val r01 = m[4] * ky; val r11 = m[5] * ky; val r21 = m[6] * ky
+    val r02 = m[8] * kz; val r12 = m[9] * kz; val r22 = m[10] * kz
+    val trace = r00 + r11 + r22
+    val x: Float
+    val y: Float
+    val z: Float
+    val w: Float
+    if (trace > 0f) {
+        val s = sqrt(trace + 1f) * 2f
+        w = s / 4f; x = (r21 - r12) / s; y = (r02 - r20) / s; z = (r10 - r01) / s
+    } else if (r00 > r11 && r00 > r22) {
+        val s = sqrt(1f + r00 - r11 - r22) * 2f
+        w = (r21 - r12) / s; x = s / 4f; y = (r01 + r10) / s; z = (r02 + r20) / s
+    } else if (r11 > r22) {
+        val s = sqrt(1f + r11 - r00 - r22) * 2f
+        w = (r02 - r20) / s; x = (r01 + r10) / s; y = s / 4f; z = (r12 + r21) / s
+    } else {
+        val s = sqrt(1f + r22 - r00 - r11) * 2f
+        w = (r10 - r01) / s; x = (r02 + r20) / s; y = (r12 + r21) / s; z = s / 4f
+    }
+    val l = sqrt(x * x + y * y + z * z + w * w)
+    if (l > 0f && abs(l - 1f) < 0.5f) {
+        trs[at + 3] = x / l; trs[at + 4] = y / l; trs[at + 5] = z / l; trs[at + 6] = w / l
+    } else {
+        trs[at + 3] = 0f; trs[at + 4] = 0f; trs[at + 5] = 0f; trs[at + 6] = 1f
+    }
+}

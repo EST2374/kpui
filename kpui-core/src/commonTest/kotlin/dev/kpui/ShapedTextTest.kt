@@ -728,4 +728,40 @@ class ShapedTextTest {
         assertEquals("hello world  ", view.value)
         assertEquals(atEnd, caret())
     }
+
+    @Test
+    fun aFieldNobodyIsInShowsTheStartOfItsText() {
+        val caretColor = rgb(0xFF00FF)
+        val view = object : View() {
+            var value by state("a title far wider than its field")
+
+            override fun render(): Element = div {
+                col(); textSize(10.px)
+                textInput(value, { value = it }) { id("title"); w(60.px); caretColor(caretColor) }
+                textInput("", {}) { id("other"); w(60.px) }
+            }
+        }
+        val window = Window(host(), view)
+        fun textX(): Float {
+            window.draw(200f, 200f)
+            return window.scene.ops.filterIsInstance<DrawOp.Glyphs>().first { it.text.startsWith("a title") }.x
+        }
+        fun caret(): Float = window.scene.ops.filterIsInstance<DrawOp.Quad>().single { it.fill == caretColor }.bounds.x
+        // Its caret is after the last letter, out of sight, but the field shows the first word.
+        assertEquals(0f, textX())
+        // From the keyboard the caret comes into view at the end, at the field's right edge.
+        window.focusNext()
+        assertTrue(textX() < -90f)
+        assertEquals(59f, caret())
+        // Once the focus goes on, the start shows again.
+        window.focusNext()
+        assertEquals(0f, textX())
+        // A click lands where it is, on the start that shows, without scrolling.
+        window.mouseDown(12f, 5f)
+        window.mouseUp(12f, 5f)
+        assertEquals(0f, textX())
+        assertEquals(10f, caret())
+        window.textInput("#")
+        assertEquals("a #title far wider than its field", view.value)
+    }
 }

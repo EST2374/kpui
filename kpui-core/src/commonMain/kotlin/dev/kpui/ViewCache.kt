@@ -154,6 +154,9 @@ internal class ViewCache(
     /** [Window.paintTransformDepth] as this view began to paint, see ViewElement.paint. */
     var paintTransformDepth = 0
 
+    /** How many turns the window's hitboxes had as this view began to paint: those after it are the view's own. */
+    var turnStart = 0
+
     /** [LayoutNode.layoutPass] of [node] when it was painted: unchanged means same geometry. */
     var paintedPass = 0
 
@@ -548,6 +551,13 @@ internal class ViewCache(
                     include(x - reach, y - 1.5f * reach, x + run.advance + reach, y + reach)
                 }
                 Scene.TRIANGLES -> include(f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at] + f[at + 4], f[at + 1] + f[at + 5])
+                Scene.PUSH_LAYER -> if (f[at + 4] != 0f) {
+                    // What is in a turned layer is drawn elsewhere than its numbers say: it may
+                    // reach anywhere.
+                    inkTop = Float.NEGATIVE_INFINITY
+                    inkBottom = Float.POSITIVE_INFINITY
+                    inkUnboundedX = true
+                }
                 Scene.VECTOR -> {
                     val path = scene.objects[obj] as Path
                     val points = path.coordinates

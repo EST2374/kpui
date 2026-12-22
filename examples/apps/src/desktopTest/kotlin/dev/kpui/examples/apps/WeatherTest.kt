@@ -336,14 +336,54 @@ class WeatherTest {
     }
 
     @Test
+    fun theCardsOfThePageAreOneSet() {
+        // Tall enough for the whole page: the hours over the scene, the days and the details
+        // under it.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(window.renderPng()))
+            fun light(x: Int, y: Int): Int {
+                val argb = picture.getRGB(x, y)
+                return ((argb shr 16) and 0xFF) + ((argb shr 8) and 0xFF) + (argb and 0xFF)
+            }
+            // Every card is the same pane of glass, so each has the same fine bright edge, 12 px
+            // from the page's: down the page, the stretches where that column is brighter than
+            // the page beside it are the cards' straight left edges, between their round corners.
+            val edges = ArrayList<IntRange>()
+            var from = -1
+            for (y in 0 until picture.height) {
+                val edge = light(12, y) - light(9, y) > 12
+                if (edge && from < 0) from = y
+                if (!edge && from >= 0) {
+                    if (y - from >= 16) edges.add(from until y)
+                    from = -1
+                }
+            }
+            assertEquals(5, edges.size, "the hours, the days and three rows of details: $edges")
+            // Corners of the same size and the same space between the cards.
+            val between = edges.zipWithNext { above, below -> below.first - above.last - 1 }
+            assertTrue(between.all { it == between[0] }, "the same space between all of them: $between of $edges")
+            // 12 px and, on each side of it, the part of a corner of 20 that leaves the column.
+            assertTrue(between[0] in 12 + 20..12 + 40, "12 px and two corners: $between")
+            java.io.File("build/weather").mkdirs()
+            window.screenshot(java.io.File("build/weather/cards.png"))
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
     fun theHoursLieOnGlassOverTheSceneWhoseWeatherCanBePicked() {
         val (window, model) = open()
         model.add(vienna)
         window.advance(Nav.SLIDE_MILLIS.toLong())
         java.io.File("build/weather").mkdirs()
         window.screenshot(java.io.File("build/weather/scene-auto.png"))
-        // Above the card a line of what is coming, on it each hour with its chance of rain.
-        assertTrue(window.find { it.text?.contains(". Low ") == true }.isNotEmpty(), "the summary over the hours")
+        // On the card a line of what is coming as its title, then each hour with its chance of rain.
+        assertTrue(window.find { it.text?.contains(". Low ") == true }.isNotEmpty(), "the summary of the hours")
         assertTrue(window.shows("Now"))
         assertTrue(window.find { it.text?.endsWith("%") == true }.isNotEmpty(), "the chance of rain per hour")
         java.io.File("build/weather").mkdirs()

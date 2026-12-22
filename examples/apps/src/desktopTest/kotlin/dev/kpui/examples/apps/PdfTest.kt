@@ -392,6 +392,36 @@ class PdfTest {
     }
 
     @Test
+    fun aPageIsDrawnAtTheSizeItShowsAtUprightAndOnItsSide() {
+        val asked = ArrayList<Pair<Int, Int>>()
+        Kpui.images.clear()
+        val sample = SamplePdf(name = "turned.pdf", pictures = { document, page, region ->
+            object : ImageRequest() {
+                override val key: Any = Triple(document.id, page, region)
+                override suspend fun load(width: Int, height: Int): Image? {
+                    if (page == 0 && region == WHOLE_PAGE) asked.add(width to height)
+                    return null
+                }
+            }
+        })
+        val opened = open(PdfSource { PdfOpening.Opened(sample) })
+        val window = opened.window
+        window.loaded()
+        // On its side the page is as high as the screen and far narrower than it. Asked for the
+        // whole box, it came several times too large, and shown that much smaller upright again
+        // its letters broke up.
+        Kpui.images.clear()
+        window.resize(800, 390)
+        window.loaded()
+        val page = sample.pages[0]
+        assertTrue(asked.size >= 2, "$asked")
+        for ((width, height) in asked) {
+            assertTrue(abs(width.toFloat() / height - page.width / page.height) < 0.02f, "the page's shape, not the box's: $asked")
+        }
+        assertTrue(asked.last().second <= 390, "no higher than the screen on its side: $asked")
+    }
+
+    @Test
     fun aZoomedPageIsTiledWhereItIsSeen() {
         val asked = ArrayList<Pair<Int, Rect>>()
         // What is drawn, not what is made: a tile out of view is an element, but loads nothing.
