@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Div.liveRegion(mode)` with `LiveRegion.Polite` and `Assertive`: a screen reader
+  says what the element shows when it changes, without the user going there.
+  `SemanticsNode.liveRegion`, `SemanticsTree.spokenText` and `SemanticsUpdate.live`; Android
+  marks the node as a live region, the browser says it through an ARIA live region, the native
+  Linux desktop through AccessKit. `kpui-components`: a snackbar's message is a live region.
 - `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
   bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
   screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The

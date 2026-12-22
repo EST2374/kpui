@@ -309,6 +309,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun keyContext (Ljava/lang/String;Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun label (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun level (I)Ldev/kpui/Div;
+	public final fun liveRegion (Ldev/kpui/LiveRegion;)Ldev/kpui/Div;
+	public static synthetic fun liveRegion$default (Ldev/kpui/Div;Ldev/kpui/LiveRegion;ILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun occlude ()Ldev/kpui/Div;
 	public final fun onAccessKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onAccessibilityAction (Ldev/kpui/AccessibilityAction;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -1136,6 +1138,14 @@ public final class dev/kpui/ListHandle {
 	public final fun scrollToItem (IF)V
 	public static synthetic fun scrollToItem$default (Ldev/kpui/ListHandle;IFILjava/lang/Object;)V
 	public final fun scrollToTop ()V
+}
+
+public final class dev/kpui/LiveRegion : java/lang/Enum {
+	public static final field Assertive Ldev/kpui/LiveRegion;
+	public static final field Polite Ldev/kpui/LiveRegion;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/LiveRegion;
+	public static fun values ()[Ldev/kpui/LiveRegion;
 }
 
 public final class dev/kpui/LoadedImg : dev/kpui/Div {
@@ -2070,6 +2080,7 @@ public final class dev/kpui/SemanticsNode {
 	public final fun getId ()I
 	public final fun getLabel ()Ljava/lang/String;
 	public final fun getLevel ()I
+	public final fun getLiveRegion ()Ldev/kpui/LiveRegion;
 	public final fun getParent ()I
 	public final fun getRange ()Ldev/kpui/RangeValue;
 	public final fun getRole ()Ldev/kpui/Role;
@@ -2103,11 +2114,13 @@ public final class dev/kpui/SemanticsTree {
 	public final fun getNodes ()Ljava/util/Collection;
 	public final fun getRoots ()Ljava/util/List;
 	public final fun node (I)Ldev/kpui/SemanticsNode;
+	public final fun spokenText (I)Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
 }
 
 public final class dev/kpui/SemanticsUpdate {
 	public final fun getChanged ()Ljava/util/List;
+	public final fun getLive ()Ljava/util/List;
 	public final fun getStructure ()Z
 }
 

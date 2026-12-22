@@ -899,6 +899,19 @@ open class Div : Element(), Styled, ParentElement {
     fun level(value: Int): Div = apply { semanticsProps().level = value }
 
     /**
+     * Has a screen reader tell the user when what the element shows changes, without the user
+     * going there: a journey's card that moves on to the next stop, a status line that a
+     * download updates, a count of search results. What is said is the element's text as a
+     * whole ([SemanticsTree.spokenText]), when it changed from the last frame or the element
+     * appeared. [mode] says whether it waits for the reader to finish ([LiveRegion.Polite]) or
+     * cuts in ([LiveRegion.Assertive]). Android marks the node as a live region, the browser
+     * says it through an ARIA live region, the native Linux desktop through AccessKit; the JVM
+     * window has no way to say it yet. Keep it to things that change seldom: a clock that
+     * ticks in a live region is read out every second.
+     */
+    fun liveRegion(mode: LiveRegion = LiveRegion.Polite): Div = apply { semanticsProps().live = mode }
+
+    /**
      * The text an element that draws it itself shows, for a screen reader, as a [TextInput]'s
      * is told: the element becomes a text field whose characters, words and lines can be read
      * and whose caret is followed. [provider] runs only when a screen reader asks, after a
