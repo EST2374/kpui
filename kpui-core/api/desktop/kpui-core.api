@@ -1358,6 +1358,7 @@ public final class dev/kpui/Model3DKt {
 public final class dev/kpui/ModelAnimation {
 	public final fun getDuration ()F
 	public final fun getName ()Ljava/lang/String;
+	public final fun sharesNodesWith (Ldev/kpui/ModelAnimation;)Z
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -1369,6 +1370,7 @@ public final class dev/kpui/ModelFormatException : java/lang/IllegalArgumentExce
 public final class dev/kpui/ModelPose {
 	public final fun animate (Ldev/kpui/ModelAnimation;FZF)Ldev/kpui/ModelPose;
 	public static synthetic fun animate$default (Ldev/kpui/ModelPose;Ldev/kpui/ModelAnimation;FZFILjava/lang/Object;)Ldev/kpui/ModelPose;
+	public final fun bounds ([F)Z
 	public final fun getModel ()Ldev/kpui/Model3D;
 	public final fun nodeTransform (Ljava/lang/String;Ldev/kpui/Transform3D;)Z
 	public final fun rest ()Ldev/kpui/ModelPose;
@@ -1628,6 +1630,7 @@ public final class dev/kpui/PaintScope {
 	public final fun getInSight ()Z
 	public final fun getTextStyle ()Ldev/kpui/TextStyle;
 	public final fun getWidth ()F
+	public final fun image (Ldev/kpui/Image;Ldev/kpui/Rect;)V
 	public final fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;)Ldev/kpui/TextLayout;
 	public static synthetic fun layout$default (Ldev/kpui/PaintScope;Ljava/lang/String;Ldev/kpui/TextStyle;ILjava/lang/Object;)Ldev/kpui/TextLayout;
 	public final fun line-CBkLLDk (Ldev/kpui/Point;Ldev/kpui/Point;IF)V
