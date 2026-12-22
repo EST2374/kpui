@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: Tab in a popover's menu no longer scrolls the containers around its anchor:
+  an entry below a short list scrolled the list, moved the anchor out of view and closed the
+  menu. `ImageLoader` keeps a picture that alone is larger than `maxBytes` instead of loading
+  it again on every frame it is shown.
 - `kpui-core`: a one-line `textInput` without the focus shows the start of its text, as
   Android's and a browser's fields do, instead of the end where its caret waits; a tap puts the
   caret where it lands, and the focus from the keyboard brings the caret into view as before.
