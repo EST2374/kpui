@@ -216,13 +216,82 @@ class KeyboardTest {
         model.start(KeyboardField(capitals = Capitals.None), field)
         type("abc")
         model.down(0, key("key-space"), 200f, 0)
-        model.move(0, 190f, 0f)
-        assertEquals(3, field.caret, "not yet a slide")
-        model.move(0, 175f, 0f)
-        assertEquals(1, field.caret, "two steps to the left")
+        model.move(0, 180f, 0f)
+        assertEquals(3, field.caret, "a thumb that rolls 20 px as it taps does not slide")
+        model.move(0, 160f, 0f)
+        assertEquals(2, field.caret, "one step to the left")
+        model.move(0, 146f, 0f)
+        assertEquals(1, field.caret, "two steps")
         model.up(0)
         assertEquals("abc", field.value)
         assertEquals(-1, field.composingStart, "the word was kept before the caret moved")
+        model.down(0, key("key-space"), 200f, 0)
+        model.move(0, 160f, -60f)
+        model.up(0)
+        assertEquals("a bc", field.value, "a thumb on its way up to the keys taps the space, at the caret")
+    }
+
+    @Test
+    fun theSpaceBarHeldOffersTheLanguages() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("ab")
+        model.down(0, key("key-space"), 200f, 0)
+        clock.advance(400)
+        val shown = assertNotNull(model.alternates, "the languages come up")
+        assertEquals(listOf("Deutsch", "English"), shown.choices)
+        assertEquals(0, shown.chosen, "the one in use first")
+        model.move(0, 200f + 100f, 0f)
+        assertEquals(1, model.alternates?.chosen)
+        model.up(0)
+        assertNull(model.alternates)
+        assertEquals(KeyboardLanguage.English, model.language)
+        assertEquals("ab", field.value, "no space, and the caret stays")
+        assertEquals(2, field.caret)
+
+        model.down(0, key("key-space"), 200f, 0)
+        clock.advance(400)
+        model.up(0)
+        assertEquals(KeyboardLanguage.English, model.language, "lifted where it began, nothing changes")
+        assertEquals("ab", field.value)
+
+        model.down(0, key("key-space"), 200f, 0)
+        model.move(0, 160f, 0f)
+        clock.advance(400)
+        assertNull(model.alternates, "a slide is the caret's, the languages do not come up")
+        model.up(0)
+        assertEquals(1, field.caret)
+    }
+
+    @Test
+    fun theLanguagesShowAboveTheSpaceBarInTheWindow() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
+        host.renderFrame()
+        val space = host.boundsOf("key-space")
+        host.window.touchDown(0, space.x + space.width / 2, space.y + space.height / 2, 0)
+        host.advance(400)
+        host.renderFrame()
+        val english = host.find { it.text == "English" }.single()
+        assertTrue(english.bounds.y < space.y, "above the bar")
+        assertTrue(english.bounds.x >= 0f && english.bounds.x + english.bounds.width <= 390f, "within the keyboard")
+        host.window.touchUp(0, space.x + space.width / 2 + 100f, space.y + space.height / 2, 450)
+        assertEquals(KeyboardLanguage.English, model.language)
+        assertEquals("", field.value)
+    }
+
+    @Test
+    fun aSlideEndsTheWordAndItsSuggestions() {
+        val field = FakeField()
+        startWithWords(field)
+        type("sch")
+        assertTrue(model.suggestions.isNotEmpty())
+        model.down(0, key("key-space"), 200f, 0)
+        model.move(0, 160f, 0f)
+        model.up(0)
+        assertTrue(model.suggestions.isEmpty(), "nothing offered for a word that is left behind")
+        assertEquals("", model.composing)
     }
 
     @Test
@@ -274,12 +343,12 @@ class KeyboardTest {
     fun theKeysInAWindowTakeTwoThumbsAtOnce() {
         val field = FakeField()
         model.start(KeyboardField(capitals = Capitals.None), field)
-        val host = HeadlessWindow(390, 360, clock = clock) { KeyboardView(model) }
+        val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
         host.renderFrame()
         val area = assertNotNull(host.window.inputMethodArea(), "the keys are the part that covers the app")
         assertEquals(56f, area.y, "the room for previews is above them")
-        assertEquals(342f, area.y + area.height)
-        assertEquals(342f, host.window.contentHeight(390f), "56 of room, five rows of 50, gaps and padding")
+        assertEquals(388f, area.y + area.height)
+        assertEquals(388f, host.window.contentHeight(390f), "56 of room, the suggestions' 40, five rows of 50, gaps and padding")
         val h = host.boundsOf("key-h")
         val i = host.boundsOf("key-i")
         host.window.touchDown(0, h.x + h.width / 2, h.y + h.height / 2, 0)
@@ -303,7 +372,7 @@ class KeyboardTest {
     fun aLongPressInTheWindowShowsTheAlternatesAboveTheKey() {
         val field = FakeField()
         model.start(KeyboardField(capitals = Capitals.None), field)
-        val host = HeadlessWindow(390, 360, clock = clock) { KeyboardView(model) }
+        val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
         host.renderFrame()
         val o = host.boundsOf("key-o")
         host.window.touchDown(0, o.x + o.width / 2, o.y + o.height / 2, 0)
@@ -313,5 +382,151 @@ class KeyboardTest {
         assertEquals(7, shown.size, "every alternate, above the key")
         host.window.touchUp(0, o.x + o.width / 2, o.y + o.height / 2, 450)
         assertEquals("ö", field.value)
+    }
+
+    // Suggestions and corrections, with a small list of words.
+
+    private val words = WordList.parse(
+        listOf("die" to 211, "haus" to 137, "Haus" to 137, "schön" to 111, "schon" to 160, "schule" to 120,
+            "müssen" to 147, "hand" to 130, "nase" to 90, "rase" to 20)
+            .joinToString("\n") { "${it.first}\t${it.second}" },
+    )
+
+    private fun startWithWords(field: FakeField, kind: KeyboardField = KeyboardField(capitals = Capitals.None)) {
+        model.wordLists = mapOf(KeyboardLanguage.German to words)
+        model.start(kind, field)
+    }
+
+    @Test
+    fun theWordListFindsCompletionsAndNearWords() {
+        assertEquals(listOf("schon", "schule", "schön"), words.completions("sch", 3))
+        assertEquals(137, words.frequency("HAUS"))
+        val keys = KeyNeighbours.of(KeyboardLanguage.German)
+        assertEquals(0.45f, keys.distance("hsus", "haus", 1f), 0.001f, "s is next to a")
+        assertEquals(0.6f, keys.distance("hasu", "haus", 1f), 0.001f, "two letters swapped")
+        assertEquals(0.2f, keys.distance("mussen", "müssen", 1f), 0.001f, "an umlaut without its dots")
+        assertTrue(keys.distance("haus", "rase", 1f) > 1f, "not near")
+        assertEquals("haus", words.corrections("hsus", keys, 3).first().word.lowercase())
+    }
+
+    @Test
+    fun aSpaceCorrectsAMistypedWordAndABackspaceTakesItBack() {
+        val field = FakeField()
+        startWithWords(field)
+        type("hsus")
+        val first = model.suggestions.first()
+        assertTrue(first.corrects && first.word.lowercase() == "haus", "the correction is offered first: ${model.suggestions}")
+        assertTrue(model.suggestions.any { it.typed && it.word == "hsus" }, "and the typed word, to keep it")
+        tap("key-space")
+        assertEquals("haus ", field.value.lowercase())
+        model.selectionMoved() // as Android reports the caret the space moved
+        tap("key-backspace")
+        assertEquals("hsus", field.value, "the typed word comes back")
+        tap("key-space")
+        type("hsus ")
+        assertEquals("hsus hsus ", field.value, "kept against the correction, it is not corrected again")
+    }
+
+    @Test
+    fun aKnownWordIsLeftAndCompletionsAreOffered() {
+        val field = FakeField()
+        startWithWords(field)
+        type("sch")
+        assertEquals(listOf("sch", "schon", "schule"), model.suggestions.map { it.word })
+        assertTrue(model.suggestions.none { it.corrects }, "nothing near enough to correct")
+        type("on ")
+        assertEquals("schon ", field.value)
+        type("mussen ")
+        assertEquals("schon müssen ", field.value, "the dots added")
+    }
+
+    @Test
+    fun aSuggestionIsPickedWithASpaceAndKeepsTheCapital() {
+        val field = FakeField()
+        startWithWords(field, KeyboardField())
+        type("schu")
+        assertEquals("Schu", field.value)
+        model.pick(model.suggestions.first { it.word == "Schule" })
+        assertEquals("Schule ", field.value)
+        assertTrue(model.suggestions.isEmpty())
+    }
+
+    @Test
+    fun wordsTypedTwiceAreLearnedButNotFromFieldsThatAskNot() {
+        val field = FakeField()
+        val settings = SettingsStore.inMemory()
+        val learning = KeyboardModel(settings)
+        learning.wordLists = mapOf(KeyboardLanguage.German to words)
+        learning.start(KeyboardField(capitals = Capitals.None, learns = false), field)
+        fun typeInto(text: String) = text.forEach { c ->
+            pointerTime += 400
+            val key = learning.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+            learning.down(0, key, 0f, pointerTime); learning.up(0)
+        }
+        typeInto("kpui kpui ")
+        typeInto("kp")
+        assertTrue(learning.suggestions.none { it.word == "kpui" }, "an incognito field teaches nothing")
+        learning.start(KeyboardField(capitals = Capitals.None), field)
+        typeInto("kpui kpui ")
+        typeInto("kp")
+        assertTrue(learning.suggestions.any { it.word == "kpui" }, "learned: ${learning.suggestions}")
+        assertTrue(settings.lines("keyboard.learned").any { it.startsWith("kpui\t") }, "kept on the device")
+    }
+
+    @Test
+    fun passwordsAndAddressesGetNoSuggestions() {
+        val field = FakeField()
+        startWithWords(field, KeyboardField(kind = FieldKind.Email, capitals = Capitals.None))
+        type("hsus")
+        assertTrue(model.suggestions.isEmpty())
+        startWithWords(field, KeyboardField(kind = FieldKind.Password, capitals = Capitals.None))
+        type("hsus")
+        assertTrue(model.suggestions.isEmpty())
+        startWithWords(field, KeyboardField(capitals = Capitals.None, suggests = false))
+        type("hsus ")
+        assertTrue(field.value.endsWith("hsus "), "no correction where the field asked for none")
+    }
+
+    @Test
+    fun theStripShowsTheBestInTheMiddleAndATapPicksOne() {
+        val field = FakeField()
+        startWithWords(field)
+        val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
+        host.renderFrame()
+        type("hsus")
+        host.renderFrame()
+        val best = host.boundsOf("suggestion-0")
+        val typed = host.boundsOf("suggestion-1")
+        assertTrue(typed.x < best.x, "the typed word on the left, the correction in the middle")
+        assertTrue(best.y + best.height <= host.boundsOf("key-q").y, "above the keys")
+        host.click("suggestion-1")
+        assertEquals("hsus ", field.value, "the typed word kept")
+    }
+
+    /** The real lists, when `keyboard_words.py` made them: big enough, fast enough, and right. */
+    @Test
+    fun theRealGermanListCorrectsCommonMistakes() {
+        val file = java.io.File("../android/src/main/assets/keyboard/de.txt")
+        if (!file.exists()) return
+        val started = System.nanoTime()
+        val list = WordList.parse(file.readText())
+        val millis = (System.nanoTime() - started) / 1_000_000
+        assertTrue(list.size >= 40_000, "${list.size} words")
+        assertTrue(millis < 2_000, "parsed in $millis ms")
+        val keys = KeyNeighbours.of(KeyboardLanguage.German)
+        fun best(typed: String) = list.corrections(typed, keys, 1).firstOrNull()?.word
+        assertEquals("müssen", best("mussen"))
+        val short = KeyboardModel()
+        short.wordLists = mapOf(KeyboardLanguage.German to list)
+        val field = FakeField()
+        short.start(KeyboardField(capitals = Capitals.None), field)
+        for (c in "hsu ") {
+            val key = short.rows.flatten().first { it.id == if (c == ' ') "key-space" else "key-$c" }
+            short.down(0, key, 0f, 0); short.up(0)
+        }
+        assertEquals("hsu ", field.value, "two slips in three letters are not corrected (it was 'neu')")
+        assertEquals("nicht", best("nivht"))
+        assertEquals("heute", best("hrute"))
+        assertEquals(listOf("Deutschland"), list.completions("deutschl", 1))
     }
 }

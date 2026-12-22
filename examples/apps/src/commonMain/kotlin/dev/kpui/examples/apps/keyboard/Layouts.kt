@@ -11,7 +11,7 @@ enum class KeyKind {
     /** Deletes before the caret; held, it repeats and then deletes whole words. */
     Backspace,
 
-    /** A space; a slide along it moves the caret instead. */
+    /** A space; a slide along it moves the caret instead, and held it offers the languages. */
     Space,
 
     /** Enter, or what the field asks for: Send, Search, Go, Next, Done. */
