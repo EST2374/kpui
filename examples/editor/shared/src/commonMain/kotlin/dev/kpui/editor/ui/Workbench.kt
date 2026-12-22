@@ -29,6 +29,8 @@ import kotlinx.coroutines.delay
  * Inside a project the same is in reach of the mouse: the workbench turns on the IDE's menu
  * bar ([IdeView.mainMenu]) and tells it the projects opened lately that are still there
  * ([IdeView.recentProjects]), which File | Open recent and the menu of the project's name list.
+ * What is dragged out of a file manager and let go over the window opens as well
+ * ([openDropped]).
  *
  * With a [store] the projects opened are remembered across starts, and each project's open
  * files with their carets, which come back when it is opened again. [home] is the user's
@@ -163,6 +165,27 @@ class Workbench(
         }
     }
 
+    /**
+     * Opens what was dragged out of a file manager and let go over the window, as IntelliJ
+     * does: a folder as the project (the first one, where there are several, and the files
+     * beside it are left), files in tabs, of the project that is open or of their own.
+     */
+    fun openDropped(paths: List<String>) {
+        val all = paths.map { PathText.normalize(it) }
+        later {
+            val folder = all.firstOrNull { fs.isFolder(it) == true }
+            if (folder != null) return@later openFolder(folder)
+            val files = all.filter { fs.isFolder(it) == false }
+            val current = ide
+            when {
+                files.isEmpty() -> all.firstOrNull()?.let { notice = "${display(it)} is not there any more" }
+                current != null -> for (file in files) current.open(file)
+                // One project for all of them: the first file's.
+                else -> show(projectRoot(PathText.parent(files[0]) ?: files[0], exists), files)
+            }
+        }
+    }
+
     /** Opens [path], a folder as the project or a file in a tab: what a recent project's row and a path handed over do. */
     fun openPath(path: String) = openFolder(path)
 
@@ -281,6 +304,7 @@ class Workbench(
         view.onOpenFile = ::pickFile
         view.onCloseProject = ::closeProject
         view.onOpenRecent = ::openPath
+        view.onDropFiles = ::openDropped
         view.mainMenu = true
         view.doubleShift = doubleShift
         // The look and the font size are the editor's, not the project's.
@@ -402,6 +426,7 @@ class Workbench(
             keyContext(IdeKeys.CONTEXT)
             onAction<OpenFolder> { pickFolder() }
             onAction<OpenFile> { pickFile() }
+            onFileDrop { openDropped(it.paths) }
             onKeyDown { event ->
                 when (event.key) {
                     Keys.Down -> event.window.focusNext()
@@ -422,6 +447,9 @@ class Workbench(
                     button("Open File…") { id("openFile"); onClick { pickFile() } }
                 }
                 text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, here and in a project.") {
+                    textColor(palette.textMuted); textSize(12.px); shrink0()
+                }
+                text("A folder or a file dragged here from the file manager opens too.") {
                     textColor(palette.textMuted); textSize(12.px); shrink0()
                 }
                 text("Recent projects") { medium(); textSize(12.px); textColor(palette.textMuted); pt(8.px); shrink0() }

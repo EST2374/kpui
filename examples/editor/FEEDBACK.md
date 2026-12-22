@@ -401,6 +401,9 @@ and what would have helped. When a framework change resolves a point, mark it *D
     the other way people open things. Neither desktop host reports drops (GPUI has
     `ExternalPaths` and a `FileDropEvent` per window); not built here. *Would help:* an
     `onFileDrop { paths }` on elements, from AWT's `DropTarget` and SDL's `SDL_EVENT_DROP_FILE`.
+    *Since then:* `Div.onFileDrop` is that, and the editor opens what is dropped
+    (`Workbench.openDropped`). The handler is on the IDE's root and on the start screen, not
+    on the workbench's wrapper, which must take no input (62).
 65. **`Window.pickFiles` cannot ask for a folder, and gives no path.** The system's dialog
     was the first idea for Open Folder; `pickFiles` answers with names and bytes (right for a
     chat's attachment), has no folder mode, and an IDE needs the path, to list and to watch.

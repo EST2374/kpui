@@ -311,6 +311,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var onOpenRecent: ((String) -> Unit)? by state(null)
 
     /**
+     * Takes the files and folders that are dragged out of a file manager and let go anywhere
+     * over the IDE; `null` takes none. The [Workbench] opens them.
+     */
+    var onDropFiles: ((List<String>) -> Unit)? by state(null)
+
+    /**
      * Whether a menu bar runs along the top, as a desktop program has: File, Edit, View,
      * Navigate and Code with every command of the IDE and its keys. The [Workbench] turns it
      * on; a tablet's editor goes without.
@@ -1168,6 +1174,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             col()
             keyContext(IdeKeys.CONTEXT)
             handleActions(this, phone = false)
+            // Anywhere over the IDE: no pane has a use of its own for a dropped file yet.
+            val dropped = onDropFiles
+            if (dropped != null) onFileDrop { dropped(it.paths) }
             val bottom = bottomTool
             if (mainMenu) menus(this)
             div {
