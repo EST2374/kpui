@@ -252,9 +252,11 @@ class KeyboardView(
                 TouchPhase.Down -> {
                     // As the key shows now: the shift a letter uses up is gone once it is typed.
                     val label = shownLabel(key)
-                    model.down(event.pointerId, key, event.position.x, event.timeMillis, event.position.y)
-                    // The cap's place, for what shows on and above it.
                     val cell = event.bounds
+                    val at = event.position
+                    val landing = Landing(at.x - cell.x - cell.width / 2f, at.y - cell.y - cell.height / 2f, cell.width, cell.height)
+                    model.down(event.pointerId, key, at.x, event.timeMillis, at.y, landing)
+                    // The cap's place, for what shows on and above it.
                     val cap = Rect(cell.x + gapX / 2f, cell.y + gapY / 2f, cell.width - gapX, cell.height - gapY)
                     presses.down(event.pointerId, key, cap, label)
                 }
