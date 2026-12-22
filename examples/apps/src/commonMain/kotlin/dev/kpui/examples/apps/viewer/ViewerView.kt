@@ -460,12 +460,13 @@ private class ViewerTimeline(private val model: ViewerModel) : View() {
             canvas({ sizeFull() }) {
                 val seconds = model.secondsAt(frameTimeNanos)
                 val room = width - TIME
+                if (room < KNOB * 2f) return@canvas // a window too narrow for a track
                 val middle = height / 2f
                 val at = if (length > 0f) seconds / length * room else 0f
                 quad(Rect(0f, middle - 2f, room, 4f), palette.track, radius = 2f)
                 if (length > 0f) {
                     quad(Rect(0f, middle - 2f, at, 4f), palette.accent, radius = 2f)
-                    circle(at.coerceIn(7f, room - 7f), middle, 7f, palette.accent)
+                    circle(at.coerceIn(KNOB, room - KNOB), middle, KNOB, palette.accent)
                 }
                 val time = if (length > 0f) "${tenths(seconds)} / ${tenths(length)} s" else "Stands still"
                 text(time, room + 14f, middle - 8f, textStyle.copy(fontSize = 13f, color = palette.textMuted))
@@ -478,6 +479,9 @@ private class ViewerTimeline(private val model: ViewerModel) : View() {
     private companion object {
         /** The room for the time at the right. */
         const val TIME = 108f
+
+        /** Half as wide as the mark on the track. */
+        const val KNOB = 7f
 
         fun tenths(seconds: Float): String {
             val tenths = (seconds * 10f + 0.0001f).toInt()

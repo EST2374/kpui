@@ -92,6 +92,16 @@ class ViewerTest {
     }
 
     @Test
+    fun aWindowWithoutRoomForItIsNoError() {
+        val model = model("heart.json", "planet.glb", "dots.gif")
+        val window = window(model, 120, 90)
+        for (item in model.samples) {
+            model.select(item)
+            window.play(100)
+        }
+    }
+
+    @Test
     fun itPlaysStopsAndGoesToAMoment() {
         val model = model("heart.json")
         val window = window(model)
