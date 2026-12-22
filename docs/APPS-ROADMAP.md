@@ -2412,9 +2412,13 @@ that "remind me on that day to do this" rings.
   installed, until it is switched on under "Calendars".
 - Left out on purpose: invitations and guests, attachments, time zones of single events in the
   editor, `.ics` files, and a home-screen widget (W5's agenda could come next).
-- [ ] Run against a real calendar store, which no test does: one time of a repeating event
-  changed or deleted, a series split in two, reminders of whole days, the job that hears of a
-  sync, and an alarm that rings for an event with the phone locked.
+- [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times
+  changed and called off, a series split, moved and deleted with its exceptions, whole days, a
+  rule the editor does not know, the notifications at their minute, and the clock ringing over the
+  lock screen after another app had moved the event. The store finds a series' exceptions by
+  the id a server gave it (`_sync_id`); in a calendar of the phone's own there is none, and the
+  first exception made the other times disappear, so the app gives such a series one itself.
+- [ ] Tried with a calendar that DAVx⁵ syncs.
 - [ ] In daily use on the S24 in place of the phone's calendar.
 
 ## Not planned

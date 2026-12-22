@@ -1810,6 +1810,9 @@ class LauncherTest {
         host.renderPng()
         assertEquals(SearchBarPlace.Bottom, model.settings.searchBar)
         assertEquals(ClockAlign.Center, model.settings.clockAlign)
+        // A screen reader hears which one is on, not only that there are two.
+        assertEquals(true, window.semantics().find("Centred")!!.selected)
+        assertEquals(false, window.semantics().find("Left")!!.selected)
         assertTrue(window.back())
         host.renderPng()
         assertFalse(model.settingsOpen)

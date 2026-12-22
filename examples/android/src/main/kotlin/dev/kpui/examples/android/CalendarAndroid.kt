@@ -15,6 +15,7 @@ import android.provider.CalendarContract.CalendarAlerts
 import android.util.Log
 import dev.kpui.Kpui
 import dev.kpui.android.AndroidNotifications
+import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.calendar.CalendarEvent
 import dev.kpui.examples.apps.calendar.CalendarNotes
 import dev.kpui.examples.apps.calendar.CalendarPlatform

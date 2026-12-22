@@ -336,8 +336,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun apps(): List<LauncherApp> =
         launcherApps.getActivityList(null, user)
-            // Not the launcher itself: starting it from itself would do nothing.
-            .filter { it.name != LauncherActivity::class.java.name }
+            // Not the launcher itself: starting it from itself would do nothing. The one in another
+            // APK (the development build's beside the released app) is an app like any other.
+            .filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
             .map { info ->
                 val id = info.componentName.flattenToString()
                 LauncherApp(
@@ -490,12 +491,21 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         return info.flags and ApplicationInfo.FLAG_SYSTEM == 0
     }
 
-    // kpui's own clock (W1), which the APK carries: the system would ask which clock to open,
-    // since Samsung's answers the same intent.
-    override fun showClock() = start(Intent(AlarmClock.ACTION_SHOW_ALARMS).setClass(context, ClockActivity::class.java))
+    // kpui's own clock (W1), where the APK carries it or it is installed as an app of its own: the
+    // system would ask which clock to open, since Samsung's answers the same intent.
+    override fun showClock() {
+        val alarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
+        startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(CLOCK_APP), alarms)
+    }
 
-    // kpui's own calendar (W12), as the tap on the time opens kpui's own clock.
-    override fun showCalendar() = start(Intent(Intent.ACTION_MAIN).setClass(context, CalendarActivity::class.java))
+    // kpui's own calendar (W12), as the tap on the time opens kpui's own clock; without it, as in
+    // the released launcher, the phone's.
+    override fun showCalendar() {
+        startFirst(
+            context, Intent(Intent.ACTION_MAIN).setClass(context, CalendarActivity::class.java),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
+        )
+    }
 
     // The system's picker (on a Galaxy, Samsung's wallpaper settings), or a choice of the apps
     // that set wallpapers where there are several.

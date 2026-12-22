@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
 import java.util.TimeZone
 import kotlin.math.PI
@@ -113,6 +114,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
     private fun Div.alarmsPage() {
         val palette = theme.palette
         header("Alarms", "alarm-new" to { model.newAlarm() })
+        whatsNew { mx(12.px); mb(12.px) }
         val next = model.nextAlarm
         text(next?.let { untilText(model.now, it.second) } ?: "No alarm is on") {
             px(20.px); pb(12.px); size(14.px); color(palette.textMuted)

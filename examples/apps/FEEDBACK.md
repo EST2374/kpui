@@ -1724,16 +1724,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     padding off `event.bounds` again. *Would help:* a touch area larger than the box
     (`touchOutset(3.px)`, as React Native's `hitSlop`), or `onTouch` on the row with the nearest
     child handed in.
-225. **A month that shows more than numbers is not a date picker (calendar).** `datePicker` has the
+228. **A month that shows more than numbers is not a date picker (calendar).** `datePicker` has the
     grid, the week's first day, the keyboard's arrows and the spoken dates, but nothing may stand
     in a day: the calendar's month, with dots and titles, wrote all of it once more, and went
     without the arrows. *Would help:* a `day: Div.(CalendarDate) -> Unit` slot that draws below
     the number, and the picker as wide as its box.
-226. **`select` takes a chosen `null` for nothing chosen (calendar).** "Never", "Off" and "No
+229. **`select` takes a chosen `null` for nothing chosen (calendar).** "Never", "Off" and "No
     notification" are natural as `null` in a model, and the select shows its placeholder for
     them. Workaround: the options by their index. *Would help:* `selected in options` deciding
     what is shown, with the placeholder only for a value that is not among them.
-227. **A segmented button given a height fills only a part of it (calendar).** The segments are as
+230. **A segmented button given a height fills only a part of it (calendar).** The segments are as
     high as the theme's `controlHeight` says: with `style = { h(44.px) }`, a finger's size, the
     chosen segment ends above the bar's lower edge and its label sits too high (Isle's seasons
     have it by 2 px). Workaround: a theme rule for `segmented.segment` with the bar's height less

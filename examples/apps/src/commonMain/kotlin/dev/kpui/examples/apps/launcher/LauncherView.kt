@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlinx.coroutines.Job
@@ -1539,6 +1540,7 @@ class LauncherView(
         div {
             id("settings-rows")
             col(); gap(14.px); minH(0.px); shrink(1f); overflowYScroll()
+            whatsNew { bg(Color.White.withAlpha(0.12f)); textColor(Color.White) }
             settingRows()
         }
     }
@@ -1754,7 +1756,7 @@ class LauncherView(
     private fun Div.choice(key: String, label: String, selected: Boolean, pick: () -> Unit) {
         val chip = Div()
         chip.apply {
-            id(key)
+            id(key); selected(selected)
             flex1(); minW(0.px); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
             if (selected) bg(LauncherColors.Accent) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }

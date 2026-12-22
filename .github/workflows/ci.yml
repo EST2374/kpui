@@ -86,8 +86,9 @@ jobs:
           name: test-reports
           path: "**/build/reports/tests/"
 
-  # The Android APK built twice, in two places, must come out the same (docs/UPDATES-ROADMAP.md,
-  # R2): F-Droid ships the project's signed APK only when its own build from the source matches.
+  # The Android APKs, the development one and the released apps', built twice, in two places, must
+  # come out the same (docs/UPDATES-ROADMAP.md, R2): F-Droid ships the project's signed APK only
+  # when its own build from the source matches.
   android-reproducible:
     runs-on: ubuntu-latest
     timeout-minutes: 30
