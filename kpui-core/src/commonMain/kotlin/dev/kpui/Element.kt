@@ -434,6 +434,8 @@ open class Div : Element(), Styled, ParentElement {
     internal var showScrollbars = true
     internal var sticksToBottom = false
     private var scrollHandle: ScrollHandle? = null
+    internal var focusHandle: FocusHandle? = null
+        private set
 
     internal var enabled = true
     internal var focusable = false
@@ -558,6 +560,7 @@ open class Div : Element(), Styled, ParentElement {
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
         if (scrollHandle != null) into.add("trackScroll")
+        if (focusHandle != null) into.add("trackFocus")
         val values = provided
         if (values != null) into.add("provides ${values.key}=${values.value}")
         // What a refinement sets is known only by running it, on a style of its own.
@@ -623,6 +626,15 @@ open class Div : Element(), Styled, ParentElement {
      * to it when the popover opens, instead of to the first element that takes it.
      */
     fun autoFocus(): Div = apply { focusable = true; autoFocus = true }
+
+    /**
+     * Connects [handle] to this element, so that code can give it keyboard focus and ask whether
+     * it has it ([FocusHandle.focus], [FocusHandle.isFocused]); implies [focusable]. Where
+     * [autoFocus] focuses an element once, when it appears, a handle focuses it whenever a
+     * handler says so: the field of a panel that is asked for again, the editor when a tool
+     * window closes.
+     */
+    fun trackFocus(handle: FocusHandle): Div = apply { focusable = true; focusHandle = handle }
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
     fun occlude(): Div = apply { occluding = true }
@@ -1279,6 +1291,8 @@ open class Div : Element(), Styled, ParentElement {
         if (interactive) cx.popHitbox()
         if (layered) cx.scene.popLayer()
 
+        // After the hitbox is in the frame: focus goes to an element of it.
+        focusHandle?.attach(cx, elementId)
         if (autoFocus) {
             val focusState = cx.state(elementId)
             if (focusState.slots["kpui.autofocus"] == null) {

@@ -347,6 +347,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun stickToBottom (Z)Ldev/kpui/Div;
 	public static synthetic fun stickToBottom$default (Ldev/kpui/Div;ZILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun systemGestureExclusion ()Ldev/kpui/Div;
+	public final fun trackFocus (Ldev/kpui/FocusHandle;)Ldev/kpui/Div;
 	public final fun trackScroll (Ldev/kpui/ScrollHandle;)Ldev/kpui/Div;
 	public final fun valueText (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun whenDisabled (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -633,6 +634,14 @@ public final class dev/kpui/FlexDirection : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/FlexDirection;
 	public static fun values ()[Ldev/kpui/FlexDirection;
+}
+
+public final class dev/kpui/FocusHandle {
+	public fun <init> ()V
+	public final fun blur ()V
+	public final fun focus ()V
+	public final fun getContainsFocus ()Z
+	public final fun isFocused ()Z
 }
 
 public final class dev/kpui/Fog {
