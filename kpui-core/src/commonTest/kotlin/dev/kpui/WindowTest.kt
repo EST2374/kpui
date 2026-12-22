@@ -5,6 +5,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
@@ -3677,6 +3679,64 @@ class WindowTest {
             assertEquals(later, host.laterFrames.size)
             window.dispose()
         }
+    }
+
+    @Test
+    fun aCanvasThatMovesByItselfDoesNotHaveTheSemanticsBuiltAgain() {
+        // A screen reader is told about the frame after each one while a host listens. A sky of
+        // drifting clouds paints 24 frames a second in which nothing it could be told changes.
+        var paints = 0
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(40)
+            }
+        }
+        val root = CountingView {
+            div {
+                div { h(20.px); w(100.px); focusable(); label("Day $value") }
+                child(clouds)
+            }
+        }
+        val window = Window(FakeHost(), root)
+        val updates = ArrayList<SemanticsUpdate>()
+        window.onSemanticsChanged = { updates.add(it) }
+        var now = 1000L
+        fun frame(after: Long) {
+            now += after
+            window.testNanos = now * 1_000_000L
+            window.draw(200f, 200f, timeNanos = now * 1_000_000L)
+        }
+        frame(0)
+        val first = window.semantics()
+        assertEquals("Day 0", first.nodes.single { it.focusable }.label)
+        assertEquals(1, updates.size, "the first tree is news")
+        // The canvas's own frames: painted anew, and the tree is the one that was built.
+        repeat(5) { frame(40) }
+        assertEquals(6, paints)
+        assertSame(first, window.semantics())
+        assertEquals(1, updates.size)
+        // Something a screen reader is told about changes, in a frame of the canvas or between two.
+        root.value = 1
+        frame(40)
+        val second = window.semantics()
+        assertEquals("Day 1", second.nodes.single { it.focusable }.label)
+        assertEquals(2, updates.size)
+        frame(40)
+        assertSame(second, window.semantics())
+        root.value = 2
+        frame(16)
+        assertEquals("Day 2", window.semantics().nodes.single { it.focusable }.label)
+        assertEquals(3, updates.size)
+        // A new size moves what it tells of, whatever else the frame did.
+        frame(40)
+        val before = window.semantics()
+        now += 40
+        window.testNanos = now * 1_000_000L
+        window.draw(300f, 200f, timeNanos = now * 1_000_000L)
+        assertNotSame(before, window.semantics())
+        window.dispose()
     }
 
     // -----------------------------------------------------------------------------------------

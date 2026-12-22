@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: the semantics of a window are no longer built again for a frame in which nothing
+  but a canvas that moves by itself (`PaintScope.nextFrame`) was painted: with a screen reader
+  or another accessibility service on, drifting clouds had the whole tree built and compared
+  for each of their frames. `Window.semantics()` returns the same tree for such frames.
 - `kpui-core` on Android: `AndroidSceneRenderer.scale`, the device pixels a logical one is, which
   a host sets before it renders. A shadow whose blur is wide for its shape (a pill's, the soft
   shapes of `PaintScope.soft`) is drawn from a small kept picture of the blurred shape instead
