@@ -30,7 +30,8 @@ import kotlinx.coroutines.delay
  * bar ([IdeView.mainMenu]) and tells it the projects opened lately that are still there
  * ([IdeView.recentProjects]), which File | Open recent and the menu of the project's name list.
  * What is dragged out of a file manager and let go over the window opens as well
- * ([openDropped]).
+ * ([openDropped]), and a window that is closed with unsaved files asks about them first
+ * ([closing]).
  *
  * With a [store] the projects opened are remembered across starts, and each project's open
  * files with their carets, which come back when it is opened again. [home] is the user's
@@ -253,6 +254,21 @@ class Workbench(
         offerRecent()
     }
 
+    /**
+     * The window is about to close: with unsaved files it stays open and asks about them, as
+     * leaving the project does, and [close] closes it once they are saved or given up.
+     * Returns whether it asks; `false` lets the window go at once.
+     */
+    fun closing(close: () -> Unit): Boolean {
+        val files = modified()
+        if (files.isEmpty()) return false
+        asking = Leaving(files) {
+            keep()
+            close()
+        }
+        return true
+    }
+
     /** Saves the unsaved files and goes on to what was asked for; the project stays where one cannot be written. */
     fun saveAndLeave() {
         val leaving = asking ?: return
@@ -305,6 +321,7 @@ class Workbench(
         view.onCloseProject = ::closeProject
         view.onOpenRecent = ::openPath
         view.onDropFiles = ::openDropped
+        view.onCloseWindow = ::closing
         view.mainMenu = true
         view.doubleShift = doubleShift
         // The look and the font size are the editor's, not the project's.

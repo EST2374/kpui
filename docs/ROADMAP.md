@@ -3117,6 +3117,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     that is open or, on the start screen, of one project of their own. It rests on kpui's
     `onFileDrop` (FEEDBACK.md 64), which the JVM's window and the native program both send;
     while a dialog is open the window takes nothing. Checked with GNOME's Files.
+  - [x] Closing the window with unsaved files asks "Save changes?" (save all, discard, or
+    stay), as leaving the project does; until now the changes were lost without a word. It
+    rests on kpui's `onCloseRequest` (FEEDBACK.md 63), in the JVM's window and in the native
+    program alike.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

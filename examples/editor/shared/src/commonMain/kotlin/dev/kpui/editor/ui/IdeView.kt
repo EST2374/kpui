@@ -317,6 +317,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var onDropFiles: ((List<String>) -> Unit)? by state(null)
 
     /**
+     * Asked when the user closes the window: `true` keeps it open for now, and what was given
+     * closes it later, once a question about unsaved files is answered. `null` lets every
+     * window go at once. The [Workbench] answers.
+     */
+    var onCloseWindow: ((close: () -> Unit) -> Boolean)? by state(null)
+
+    /**
      * Whether a menu bar runs along the top, as a desktop program has: File, Edit, View,
      * Navigate and Code with every command of the IDE and its keys. The [Workbench] turns it
      * on; a tablet's editor goes without.
@@ -1177,6 +1184,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Anywhere over the IDE: no pane has a use of its own for a dropped file yet.
             val dropped = onDropFiles
             if (dropped != null) onFileDrop { dropped(it.paths) }
+            val closing = onCloseWindow
+            if (closing != null) onCloseRequest { request ->
+                val window = request.window
+                if (closing { window.close() }) request.keepOpen()
+            }
             val bottom = bottomTool
             if (mainMenu) menus(this)
             div {
