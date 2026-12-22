@@ -1102,6 +1102,17 @@ private fun appShots(shot: Shot) {
             window.window.textInput("The list jumps when I delete a note.")
             window.advance(300)
         }
+        // The same form where a build names the project's feedback service: it sends by itself.
+        dev.kpui.examples.apps.Feedback.server = "https://feedback.example.org/reports"
+        shot("feedback-service", 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            window.advance(0)
+            window.click("feedback")
+            window.advance(0)
+            window.window.clickText("What would you like the app to do?")
+            window.window.textInput("A dark mode for the list of notes.")
+            window.advance(300)
+        }
+        dev.kpui.examples.apps.Feedback.server = null
     }
 
     // The tools of the README: a log viewer and a database client.
@@ -1459,6 +1470,7 @@ private fun appShots(shot: Shot) {
 
             override fun open(link: String) = true
 
+            override val drawTiles: (dev.kpui.examples.apps.maps.TilePicture) -> dev.kpui.Image? = ::drawTile
             override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
         }
         val user = object : dev.kpui.examples.apps.PlatformAsker {
@@ -1556,6 +1568,12 @@ private fun appShots(shot: Shot) {
             window.advance(0)
             window.renderFrame()
         }
+        // The map turns to the way the phone goes.
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.TURN_MILLIS + 32)
+        window.renderFrame()
+        // And its tiles come without their streets' names, which are written over them.
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.SWAP_MILLIS)
+        window.renderFrame()
     }
     maps(
         "maps-journey", ThemeMode.Light, width = 384, height = 832, safe = s24,

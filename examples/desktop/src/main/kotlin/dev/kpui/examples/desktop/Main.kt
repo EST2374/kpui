@@ -55,11 +55,20 @@ fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     // Each app keeps its settings in its own file there: photos.properties, calculator.properties, ...
     DesktopStorage.install("kpui-examples")
-    // The apps' feedback buttons open their issue in the browser.
+    // The apps' feedback buttons: a report goes to the feedback service where one is named
+    // (-Dkpui.feedbackServer=... or KPUI_FEEDBACK_SERVER), else into a mail, or an issue in the browser.
     dev.kpui.examples.apps.Feedback.platform = System.getProperty("os.name") + " " + System.getProperty("os.version") + ", Java " + System.getProperty("java.version")
     System.getProperty("kpui.version")?.let { dev.kpui.examples.apps.Feedback.version = it }
+    dev.kpui.examples.apps.Feedback.server = System.getProperty("kpui.feedbackServer") ?: System.getenv("KPUI_FEEDBACK_SERVER")
     dev.kpui.examples.apps.Feedback.open = { address ->
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) }
+    }
+    dev.kpui.examples.apps.Feedback.openMail = { address ->
+        // The desktop's own word for "write a mail"; a desktop without it tries the address as a link.
+        runCatching {
+            val desktop = java.awt.Desktop.getDesktop()
+            if (desktop.isSupported(java.awt.Desktop.Action.MAIL)) desktop.mail(java.net.URI(address)) else desktop.browse(java.net.URI(address))
+        }.isSuccess
     }
     when (args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')) {
         "chat" -> {
@@ -235,6 +244,7 @@ fun main(args: Array<String>) {
                     true
                 }.getOrDefault(false)
 
+                override val drawTiles: (dev.kpui.examples.apps.maps.TilePicture) -> dev.kpui.Image? = ::drawTile
                 override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
             }
             val model = dev.kpui.examples.apps.maps.MapsModel(http, store, settings, platform)
