@@ -1846,6 +1846,25 @@ class Window(private val host: WindowHost, private val root: View) {
         return y > area.bottom || y + node.height < area.top || x > area.right || x + node.width < area.left
     }
 
+    /**
+     * Whether nothing of [area] can be seen where painting is now: it lies outside the clip, or
+     * outside the window. An element that moves by itself asks this before it asks for its
+     * next frame, and calls [paintAgainWithTheNextFrame] instead while it is `true`.
+     */
+    internal fun outOfSight(area: Rect): Boolean {
+        val seen = currentClip ?: bounds
+        return area.y >= seen.bottom || area.bottom <= seen.y || area.x >= seen.right || area.right <= seen.x
+    }
+
+    /**
+     * Has the view that is being painted paint its elements again in the next frame, without
+     * asking for that frame: whenever something else brings one (a scroll, above all), the
+     * element is asked again and can see whether it came into sight. Until then it costs nothing.
+     */
+    internal fun paintAgainWithTheNextFrame() {
+        currentView?.let { markStale(it) }
+    }
+
     internal fun beginViewPaint(cache: ViewCache) {
         // Its canvases say again when they want the next frame.
         cache.wakeNanos = 0L

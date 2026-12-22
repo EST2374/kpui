@@ -858,6 +858,42 @@ final class dev.kpui/ActionEvent : dev.kpui/InputEvent { // dev.kpui/ActionEvent
         final fun <get-action>(): dev.kpui/Action // dev.kpui/ActionEvent.action.<get-action>|<get-action>(){}[0]
 }
 
+final class dev.kpui/AnimatedImage { // dev.kpui/AnimatedImage|null[0]
+    final val durationMillis // dev.kpui/AnimatedImage.durationMillis|{}durationMillis[0]
+        final fun <get-durationMillis>(): kotlin/Int // dev.kpui/AnimatedImage.durationMillis.<get-durationMillis>|<get-durationMillis>(){}[0]
+    final val frameCount // dev.kpui/AnimatedImage.frameCount|{}frameCount[0]
+        final fun <get-frameCount>(): kotlin/Int // dev.kpui/AnimatedImage.frameCount.<get-frameCount>|<get-frameCount>(){}[0]
+    final val height // dev.kpui/AnimatedImage.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // dev.kpui/AnimatedImage.height.<get-height>|<get-height>(){}[0]
+    final val loops // dev.kpui/AnimatedImage.loops|{}loops[0]
+        final fun <get-loops>(): kotlin/Int // dev.kpui/AnimatedImage.loops.<get-loops>|<get-loops>(){}[0]
+    final val width // dev.kpui/AnimatedImage.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // dev.kpui/AnimatedImage.width.<get-width>|<get-width>(){}[0]
+
+    final fun frame(kotlin/Int): dev.kpui/Image // dev.kpui/AnimatedImage.frame|frame(kotlin.Int){}[0]
+    final fun frameAt(kotlin/Long): kotlin/Int // dev.kpui/AnimatedImage.frameAt|frameAt(kotlin.Long){}[0]
+    final fun frameMillis(kotlin/Int): kotlin/Int // dev.kpui/AnimatedImage.frameMillis|frameMillis(kotlin.Int){}[0]
+    final fun isOver(kotlin/Long): kotlin/Boolean // dev.kpui/AnimatedImage.isOver|isOver(kotlin.Long){}[0]
+    final fun millisLeft(kotlin/Long): kotlin/Long // dev.kpui/AnimatedImage.millisLeft|millisLeft(kotlin.Long){}[0]
+    final fun toString(): kotlin/String // dev.kpui/AnimatedImage.toString|toString(){}[0]
+
+    final object Companion { // dev.kpui/AnimatedImage.Companion|null[0]
+        final const val MAX_BYTES // dev.kpui/AnimatedImage.Companion.MAX_BYTES|{}MAX_BYTES[0]
+            final fun <get-MAX_BYTES>(): kotlin/Int // dev.kpui/AnimatedImage.Companion.MAX_BYTES.<get-MAX_BYTES>|<get-MAX_BYTES>(){}[0]
+
+        final fun gif(kotlin/ByteArray): dev.kpui/AnimatedImage // dev.kpui/AnimatedImage.Companion.gif|gif(kotlin.ByteArray){}[0]
+    }
+}
+
+final class dev.kpui/AnimatedImg : dev.kpui/Div { // dev.kpui/AnimatedImg|null[0]
+    constructor <init>(dev.kpui/AnimatedImage, kotlin/Boolean = ...) // dev.kpui/AnimatedImg.<init>|<init>(dev.kpui.AnimatedImage;kotlin.Boolean){}[0]
+
+    final val animation // dev.kpui/AnimatedImg.animation|{}animation[0]
+        final fun <get-animation>(): dev.kpui/AnimatedImage // dev.kpui/AnimatedImg.animation.<get-animation>|<get-animation>(){}[0]
+
+    final fun fit(dev.kpui/ObjectFit): dev.kpui/AnimatedImg // dev.kpui/AnimatedImg.fit|fit(dev.kpui.ObjectFit){}[0]
+}
+
 final class dev.kpui/BackGestureEvent { // dev.kpui/BackGestureEvent|null[0]
     constructor <init>(dev.kpui/BackGesturePhase, kotlin/Float, dev.kpui/BackEdge) // dev.kpui/BackGestureEvent.<init>|<init>(dev.kpui.BackGesturePhase;kotlin.Float;dev.kpui.BackEdge){}[0]
 
@@ -3780,6 +3816,7 @@ final fun (dev.kpui/ParentElement).dev.kpui/canvas(kotlin/Function1<dev.kpui/Can
 final fun (dev.kpui/ParentElement).dev.kpui/div(kotlin/Function1<dev.kpui/Div, kotlin/Unit> = ...): dev.kpui/Div // dev.kpui/div|div@dev.kpui.ParentElement(kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/icon(dev.kpui/Path, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon@dev.kpui.ParentElement(dev.kpui.Path;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/icon(kotlin/String, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon@dev.kpui.ParentElement(kotlin.String;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
+final fun (dev.kpui/ParentElement).dev.kpui/img(dev.kpui/AnimatedImage, kotlin/Boolean = ..., kotlin/Function1<dev.kpui/AnimatedImg, kotlin/Unit> = ...): dev.kpui/AnimatedImg // dev.kpui/img|img@dev.kpui.ParentElement(dev.kpui.AnimatedImage;kotlin.Boolean;kotlin.Function1<dev.kpui.AnimatedImg,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/img(dev.kpui/Image, kotlin/Function1<dev.kpui/Img, kotlin/Unit> = ...): dev.kpui/Img // dev.kpui/img|img@dev.kpui.ParentElement(dev.kpui.Image;kotlin.Function1<dev.kpui.Img,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/img(dev.kpui/ImageRequest, kotlin/Function1<dev.kpui/LoadedImg, kotlin/Unit> = ...): dev.kpui/LoadedImg // dev.kpui/img|img@dev.kpui.ParentElement(dev.kpui.ImageRequest;kotlin.Function1<dev.kpui.LoadedImg,kotlin.Unit>){}[0]
 final fun (dev.kpui/ParentElement).dev.kpui/list(kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Any>? = ..., dev.kpui/Px = ..., dev.kpui/ListHandle? = ..., kotlin/Function1<dev.kpui/VirtualList, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/VirtualList // dev.kpui/list|list@dev.kpui.ParentElement(kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Any>?;dev.kpui.Px;dev.kpui.ListHandle?;kotlin.Function1<dev.kpui.VirtualList,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
@@ -3958,6 +3995,7 @@ final fun dev.kpui/filterNameOf(kotlin/String): kotlin/String // dev.kpui/filter
 final fun dev.kpui/hsla(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float = ...): dev.kpui/Color // dev.kpui/hsla|hsla(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
 final fun dev.kpui/icon(dev.kpui/Path, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(dev.kpui.Path;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
 final fun dev.kpui/icon(kotlin/String, kotlin/Float = ..., kotlin/Function1<dev.kpui/Icon, kotlin/Unit> = ...): dev.kpui/Icon // dev.kpui/icon|icon(kotlin.String;kotlin.Float;kotlin.Function1<dev.kpui.Icon,kotlin.Unit>){}[0]
+final fun dev.kpui/img(dev.kpui/AnimatedImage, kotlin/Boolean = ..., kotlin/Function1<dev.kpui/AnimatedImg, kotlin/Unit> = ...): dev.kpui/AnimatedImg // dev.kpui/img|img(dev.kpui.AnimatedImage;kotlin.Boolean;kotlin.Function1<dev.kpui.AnimatedImg,kotlin.Unit>){}[0]
 final fun dev.kpui/img(dev.kpui/Image, kotlin/Function1<dev.kpui/Img, kotlin/Unit> = ...): dev.kpui/Img // dev.kpui/img|img(dev.kpui.Image;kotlin.Function1<dev.kpui.Img,kotlin.Unit>){}[0]
 final fun dev.kpui/img(dev.kpui/ImageRequest, kotlin/Function1<dev.kpui/LoadedImg, kotlin/Unit> = ...): dev.kpui/LoadedImg // dev.kpui/img|img(dev.kpui.ImageRequest;kotlin.Function1<dev.kpui.LoadedImg,kotlin.Unit>){}[0]
 final fun dev.kpui/knownExtensionsOf(kotlin/String): kotlin.collections/List<kotlin/String> // dev.kpui/knownExtensionsOf|knownExtensionsOf(kotlin.String){}[0]

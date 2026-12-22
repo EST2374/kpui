@@ -1367,6 +1367,24 @@ says what is wrong in a `ModelFormatException`; a model comes from an artist, a 
 user's folder. Textures are not read: `Scene.triangles` carries a colour per corner and no
 picture (roadmap K17, "Not yet").
 
+### Animated pictures (roadmap K17)
+
+`AnimatedImage.gif(bytes)` reads an animated GIF in common code (`AnimatedImage.kt`), so that a
+file plays the same everywhere: Skia and Android have decoders for it, the native desktop and
+the browser's renderers have none that give frames. Reading finds the frames and their times
+and checks the file; a frame's pixels are worked out when it is first shown, on top of the
+frame before it as the format wants (a frame is often only the rectangle that changed), and
+handed to the platform once as an `Image` (`imageOfPixels`). That picture is kept and shown
+every time the frame comes round. One picture per frame, for good, is a rule and not only a
+saving: the GPU renderers keep each `Image` they were given in their atlas, so a new one per
+frame would fill it. It is also why a file's pixels are limited (`AnimatedImage.MAX_BYTES`,
+past which every second, third... frame is left out and the others shown longer).
+
+`img(animation)` is an `AnimatedImg`. It keeps the time it started in its `ElementState`, shows
+`frameAt` of the time since, and asks the window for a frame when that frame's time is up
+(`requestFrameAfter`), so between two frames of a slow animation nothing is drawn at all; one
+that has played as often as its file says asks for nothing more.
+
 ## The GPU renderer (roadmap M5)
 
 Two modules. `kpui-gpu` holds what a GPU renderer does before it talks to a graphics API: none

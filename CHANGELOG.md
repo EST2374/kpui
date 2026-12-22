@@ -111,6 +111,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `pose.rest().animate(model.animation("Walk")!!, seconds)`, with a `weight` to blend, and
   `scene3d { model(pose, transform, castsShadow = true) }` draws it. A file that cannot be
   read throws `ModelFormatException` with the reason. Textures are not drawn yet.
+- `kpui-core`: animated pictures (roadmap K17). `AnimatedImage.gif(bytes)` reads an animated
+  GIF, and `img(animation)` plays it, at the file's own pace and as often as the file says;
+  `img(animation, playing = false)` holds it still. Between two frames nothing is drawn, and a
+  file with more pixels than `AnimatedImage.MAX_BYTES` plays with fewer frames. The reader is
+  kpui's own, the same on every platform.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and

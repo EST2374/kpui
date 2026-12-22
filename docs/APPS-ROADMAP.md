@@ -312,8 +312,20 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   - *Not yet.* Textures: kpui's triangles carry colours, not pictures, so a textured model
     comes out in its materials' colours. Baking a texture into vertex colours when a file is
     read would cover low-poly models; drawing textured triangles needs every renderer.
-    Cameras and lights of a file, more than four bones per vertex, and animated pictures
-    for 2D (animated WebP and GIF through `img`, Lottie) are items of their own.
+    Cameras and lights of a file and more than four bones per vertex are items of their own.
+  - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
+    as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the
+    platforms' decoders give one frame, or frames only on some of them) and `img(animation)`
+    plays it. Frames are made as they come up and then kept, one picture each, because the
+    GPU renderers keep every picture they were given; the element asks for its next frame
+    when the shown one's time is up, so a sticker costs nothing between its frames.
+    *Acceptance:* files from a real encoder (Pillow: frames cut down to what changed, clear
+    colours, palettes per frame, interlaced rows, every way of clearing a frame away) come
+    out pixel for pixel as that encoder's own decoder shows them, on the JVM and in the
+    browser; a damaged file is refused in words or played, nothing else; pictures of the
+    frames through Skia (`AnimatedImageTest`, `AnimatedImgSkiaTest`). *Done.*
+    *Not yet:* animated WebP (VP8 and VP8L decoding, a larger reader), APNG, Lottie; a GIF
+    asked for by address (`img(url)`) still shows its first frame.
 
 ## Shared groundwork
 
