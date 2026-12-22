@@ -21,6 +21,8 @@
     <!-- Location, power saving and the automatic time: only after the user grants this once with
          adb (`pm grant`); the system never grants it to an app by itself. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <!-- Usage access for kpui Settings (SE3): app sizes and screen time; the user grants it on Android's page. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <!-- Turning Bluetooth on through the system's dialog needs "Nearby devices" (Android 12). -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Searching for Bluetooth devices to pair with (Android 12); never used for the location. -->
@@ -182,20 +184,6 @@
             android:turnScreenOn="true"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="false" />
-
-        <!-- The keyboard (W10), drawn with kpui (K15), in a process of its own. Turned on in
-             the system's settings (or `adb shell ime enable`), never by itself. -->
-        <service
-            android:name=".KeyboardService"
-            android:label="kpui keyboard"
-            android:permission="android.permission.BIND_INPUT_METHOD"
-            android:process=":keyboard"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.view.InputMethod" />
-            </intent-filter>
-            <meta-data android:name="android.view.im" android:resource="@xml/keyboard_method" />
-        </service>
 
         <!-- Telecom binds it for every call while kpui is the default phone app (T3). -->
         <service

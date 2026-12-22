@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- What KeyboardService (K15's check) offers to the system's list of keyboards. -->
-<input-method xmlns:android="http://schemas.android.com/apk/res/android">
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="dev.kpui.examples.keyboard.android.KeyboardSettingsActivity">
     <subtype
         android:label="German (QWERTZ)"
         android:imeSubtypeLocale="de_DE"

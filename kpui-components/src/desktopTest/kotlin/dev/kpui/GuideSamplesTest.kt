@@ -636,6 +636,25 @@ class FoldersSample : View() {
     }
 }
 
+class TopBarSample : View() {
+    private val nav = Nav("Settings")
+
+    override fun render() = surface {
+        col()
+        navHost(nav) { page ->
+            if (page == "Settings") {
+                topBar("Settings") {
+                    iconButton(Icons.Search, "Search") { onClick { nav.push("Search") } }
+                }
+                button("Display", ButtonVariant.Ghost) { onClick { nav.push("Display") } }
+            } else {
+                topBar(page, onBack = { nav.pop() })
+                text("The $page page") { px(20.px) }
+            }
+        }
+    }
+}
+
 val componentSamples: List<() -> View> = listOf(
     { ButtonsSample() },
     { SelectionSample() },
@@ -649,6 +668,7 @@ val componentSamples: List<() -> View> = listOf(
     { PaletteSample() },
     { FilesSample() },
     { FoldersSample() },
+    { TopBarSample() },
 )
 
 class GuideSamplesTest {
@@ -823,6 +843,19 @@ class GuideSamplesTest {
         window.clickText("Archive")
         window.advance(400)
         assertTrue(window.shows("The Archive folder"))
+        window.dispose()
+    }
+
+    @Test
+    fun theTopBarGoesBack() {
+        val window = HeadlessWindow(400, 480, clock = VirtualClock()) { TopBarSample() }
+        window.advance(0)
+        window.clickText("Display")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("The Display page"))
+        window.click("back")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("Settings") && !window.shows("The Display page"))
         window.dispose()
     }
 
