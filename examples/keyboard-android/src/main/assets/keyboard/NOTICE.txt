@@ -1,0 +1,9 @@
+de.txt and en.txt are made from the word lists of the Android Open Source Project's LatinIME
+(packages/inputmethods/LatinIME, dictionaries/de_wordlist.combined.gz and
+en_wordlist.combined.gz), Copyright (c) 2008, The Android Open Source Project, licensed under
+the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0, also the LICENSE
+file at the root of this repository).
+
+Changed by examples/keyboard-android/scripts/keyboard_words.py: only the 50,000 most frequent
+words of each are kept, without those LatinIME marks offensive or as non-words, as
+`word<TAB>frequency` lines.

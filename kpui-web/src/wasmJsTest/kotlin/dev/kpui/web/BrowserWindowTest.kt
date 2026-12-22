@@ -284,6 +284,89 @@ class BrowserWindowTest {
         }
     }
 
+    /**
+     * Screen readers in a page (M8): until one presses the hidden button, the page holds only
+     * that; then the window's semantics are ARIA elements over the canvas, where each element is
+     * drawn, kept up to date, and what a screen reader does to them reaches the window.
+     */
+    @Test
+    fun screenReadersFindTheWindowsElements() = runTest(timeout = 5.minutes) {
+        ThemeManager.mode = ThemeMode.Light
+        makeCanvas("kpui-a11y", 1100, 760)
+        val host = BrowserWindow.open("kpui-a11y", machineFonts()) { GalleryView() }
+        try {
+            nextFrame()
+            val canvas = element("kpui-a11y")
+            val window = host.window
+            assertFalse(host.screenReader)
+            assertEquals(0, semanticElements("[data-kpui-node]"), "nothing built without a screen reader")
+            val enable = semanticElement("button[data-kpui-enable]")!!
+            assertEquals("Turn on screen reader support", textOf(enable))
+
+            // A screen reader presses the button: the elements are there at once.
+            click(enable)
+            assertTrue(host.screenReader)
+            assertNull(semanticElement("button[data-kpui-enable]:not([hidden])"), "the button is out of the way")
+            val plus = semanticElement("[role=button][aria-label='+']")!!
+            val heading = semanticElement("[role=heading][aria-label='Counter']")!!
+            assertEquals("2", attribute(heading, "aria-level"))
+            val agree = semanticElement("[role=checkbox][aria-label='I agree to the terms']")!!
+            assertEquals("false", attribute(agree, "aria-checked"))
+            val volume = semanticElement("[role=slider][aria-label='Volume']")!!
+            assertEquals("40 %", attribute(volume, "aria-valuetext"))
+            assertTrue(semanticElements("[role=textbox][aria-label='Your name']") == 1)
+
+            // Each element lies where its element is drawn, so touch exploration finds it.
+            val drawn = window.find { it.text == "+" }.first().bounds
+            val box = boxOf(plus, canvas)
+            assertTrue(kotlin.math.abs(box[0] - drawn.x) < 24 && kotlin.math.abs(box[1] - drawn.y) < 24, "+ at ${box.toList()}, drawn at $drawn")
+            assertTrue(box[0] <= drawn.x + 0.5f && box[1] <= drawn.y + 0.5f && box[0] + box[2] >= drawn.right - 0.5f && box[1] + box[3] >= drawn.bottom - 0.5f, "+'s element covers its text")
+            assertEquals("none", style(semanticElement("[data-kpui-semantics]")!!, "pointerEvents"), "the mouse still reaches the canvas")
+
+            // A screen reader's press is the window's click; the elements follow.
+            click(plus)
+            nextFrame()
+            assertTrue(window.find { it.text == "1" }.isNotEmpty(), "the press counted")
+            click(agree)
+            nextFrame()
+            assertEquals("true", attribute(agree, "aria-checked"))
+
+            // The screen reader moves the page's focus onto the slider: the window focuses it,
+            // and the arrow keys it then sends step it.
+            focus(volume)
+            nextFrame()
+            assertTrue(key(volume, "keydown", "ArrowRight", "ArrowRight"), "the slider took the key")
+            nextFrame()
+            assertEquals("45 %", attribute(volume, "aria-valuetext"), "one step")
+            assertTrue(same(volume, activeElement()), "the slider keeps the focus")
+
+            // Tab in the window moves the page's focus with it, so the screen reader reads it.
+            assertTrue(key(volume, "keydown", "Tab", "Tab"))
+            nextFrame()
+            val next = activeElement()
+            assertTrue(!same(next, volume) && semanticElementContains(next), "focus went on to ${attribute(next, "aria-label")}")
+
+            // A text field focused by the screen reader hands it the textarea, named as the field.
+            click(semanticElement("[role=textbox][aria-label='Your name']")!!)
+            nextFrame()
+            val area = activeElement()
+            assertEquals("TEXTAREA", tagName(area))
+            assertEquals("Your name", attribute(area, "aria-label"))
+            assertNull(attribute(area, "aria-hidden"))
+
+            // Turned off, the elements go and the button is back.
+            host.screenReader = false
+            assertEquals(0, semanticElements("[data-kpui-node]"))
+            assertTrue(semanticElement("button[data-kpui-enable]:not([hidden])") != null)
+            assertEquals("true", attribute(area, "aria-hidden"))
+        } finally {
+            host.close()
+            removeElement("kpui-a11y")
+            ThemeManager.mode = ThemeMode.System
+        }
+        assertNull(semanticElement("[data-kpui-semantics]"), "closing takes the layer out of the page")
+    }
+
     /** A page that asks for the CPU gets it, as `?cpu` in its address does. */
     @Test
     fun aPageCanAskForTheCpu() = runTest(timeout = 5.minutes) {
@@ -531,3 +614,34 @@ private class Gestures(private val log: MutableList<String>, private val handle:
         }
     }
 }
+
+private fun semanticElement(selector: String): JsAny? = js("document.querySelector('[data-kpui-semantics] ' + selector) || document.querySelector(selector)")
+
+private fun semanticElements(selector: String): Int = js("document.querySelectorAll('[data-kpui-semantics] ' + selector).length")
+
+private fun semanticElementContains(element: JsAny): Boolean = js("!!element.closest('[data-kpui-semantics]')")
+
+private fun textOf(element: JsAny): String = js("element.textContent")
+
+private fun click(element: JsAny) { js("element.click()") }
+
+private fun focus(element: JsAny) { js("element.focus()") }
+
+private fun style(element: JsAny, name: String): String = js("element.style[name]")
+
+/** Where [element] lies, relative to [canvas]: x, y, width, height. */
+private fun boxOf(element: JsAny, canvas: JsAny): FloatArray {
+    val box = FloatArray(4)
+    for (i in 0 until 4) box[i] = boxPart(element, canvas, i).toFloat()
+    return box
+}
+
+private fun boxPart(element: JsAny, canvas: JsAny, part: Int): Double = js(
+    """(() => {
+        const r = element.getBoundingClientRect();
+        const c = canvas.getBoundingClientRect();
+        return [r.left - c.left, r.top - c.top, r.width, r.height][part];
+    })()""",
+)
+
+private fun same(a: JsAny, b: JsAny): Boolean = js("a === b")

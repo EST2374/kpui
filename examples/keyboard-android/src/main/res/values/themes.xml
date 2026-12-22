@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind kpui until its first frame, as in the development APK. -->
+    <style name="Theme.Kpui" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/kpui_window</item>
+    </style>
+
+    <color name="kpui_window">#F4F4F2</color>
+    <color name="kpui_window_dark">#111111</color>
+</resources>

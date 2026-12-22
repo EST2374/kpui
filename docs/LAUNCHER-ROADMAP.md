@@ -419,6 +419,10 @@ What the maintainer noticed with the launcher as their home app, and what change
   them) and the other apps make room; a bar at the top carries it onto the home screen instead.
   New apps come at the end; the search ranks as before. Saved as a `drawer` line of ids. Not yet:
   gaps and folders in the drawer.
+  **Icons:** "App names" shown or hidden on the home pages (the drawer keeps them), "Icon size"
+  small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
+  count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`. Not yet:
+  the grid's size, the dock's number of apps and the icon's shape.
 
 ### H12 · Motion and transitions
 

@@ -450,6 +450,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var mouseMoveHandler: ((MouseEvent) -> Unit)? = null
     internal var hoverHandler: ((Boolean) -> Unit)? = null
     internal var scrollHandler: ((ScrollEvent) -> Unit)? = null
+    internal var scrollFingers = true
     internal var keyDownHandler: ((KeyEvent) -> Unit)? = null
     internal var keyUpHandler: ((KeyEvent) -> Unit)? = null
     internal var textInputHandler: ((String) -> Unit)? = null
@@ -727,7 +728,22 @@ open class Div : Element(), Styled, ParentElement {
     /** Called while the pointer moves over the element, and during a drag that started on it. */
     fun onMouseMove(handler: (MouseEvent) -> Unit): Div = apply { mouseMoveHandler = handler }
     fun onHover(handler: (Boolean) -> Unit): Div = apply { hoverHandler = handler }
-    fun onScrollWheel(handler: (ScrollEvent) -> Unit): Div = apply { scrollHandler = handler }
+    /**
+     * Called for the mouse wheel, a touchpad's scroll and, on a touch screen, a finger's drag
+     * over the element and the fling after it: the element counts as scrollable, so a drag that
+     * starts on it scrolls instead of reaching [onMouseMove]. For something that moves under the
+     * finger but does something else on the wheel, such as a map that zooms, use the overload
+     * with `fingers = false`.
+     */
+    fun onScrollWheel(handler: (ScrollEvent) -> Unit): Div = apply { scrollHandler = handler; scrollFingers = true }
+
+    /**
+     * Like the [onScrollWheel] without [fingers], but with [fingers] `false` only a wheel or a
+     * touchpad reaches [handler]. A finger's drag that starts on the element stays a drag
+     * ([onMouseDown], [onMouseMove] with `isDragging`, [onMouseUp] with its speed), or scrolls a
+     * container around it, and the fling of a touch scroll passes the handler by.
+     */
+    fun onScrollWheel(fingers: Boolean, handler: (ScrollEvent) -> Unit): Div = apply { scrollHandler = handler; scrollFingers = fingers }
 
     /**
      * Called when a finger stays down on the element without moving (Android's long press

@@ -109,6 +109,7 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     Battery("Battery", SettingsGroup.Phone, "power saving charge"),
     Storage("Storage", SettingsGroup.Phone, "space memory"),
     Language("Language", SettingsGroup.Phone, "locale region"),
+    Keyboard("Keyboard", SettingsGroup.Phone, "typing input words suggestions learned height ime"),
     DateAndTime("Date and time", SettingsGroup.Phone, "clock zone 24"),
     About("About phone", SettingsGroup.Phone, "version model update patch build"),
     DefaultApps("Default apps", SettingsGroup.Apps, "browser home launcher sms phone role"),
@@ -443,6 +444,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
         if (free == null || total == null) null else "${formatSize(free)} free of ${formatSize(total)}"
     }
     PhoneSetting.Language -> language
+    PhoneSetting.Keyboard -> "Height, learned words"
     PhoneSetting.DateAndTime -> timeZone
     PhoneSetting.About -> listOfNotNull(device, system).joinToString(" · ").ifEmpty { null }
     PhoneSetting.DefaultApps -> "Browser, assistant and the rest"

@@ -41,6 +41,18 @@ fun interface WeatherPlatform {
  * Warnings come from [warningService], for the places it covers, fetched and kept with the
  * forecasts; [warningsFor] gives those not over yet.
  */
+/**
+ * The weather the scene behind the page shows: the place's own ([Auto]) or one picked to see
+ * its effects (clouds, rain on the glass) whatever the sky does.
+ */
+enum class SceneEffect(val label: String, val kind: WeatherKind?) {
+    Auto("Auto", null),
+    Clear("Clear", WeatherKind.Clear),
+    Cloudy("Cloudy", WeatherKind.Overcast),
+    Rain("Rain", WeatherKind.Rain),
+    HeavyRain("Heavy rain", WeatherKind.HeavyRain),
+}
+
 class WeatherModel(
     val service: WeatherService,
     private val settings: SettingsStore = SettingsStore.inMemory(),
@@ -92,6 +104,9 @@ class WeatherModel(
     /** The [Place.id] of the place on [WeatherScreen.Home]. */
     var selected: String by state(settings[SELECTED] ?: Place.HERE)
         private set
+
+    /** The weather the scene shows, see [SceneEffect]; not kept between starts. */
+    var sceneEffect: SceneEffect by state(SceneEffect.Auto)
 
     /** The forecasts by [Place.id], fresh or kept. */
     var forecasts: Map<String, Forecast> by state(emptyMap())

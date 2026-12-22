@@ -393,6 +393,12 @@ enum class ClockAlign { Start, Center }
 /** How large the clock widget's time is. */
 enum class ClockSize { Normal, Large }
 
+/** How large the launcher draws app icons, against its usual size. */
+enum class IconSize(val scale: Float) { Small(0.86f), Normal(1f), Large(1.14f) }
+
+/** How an icon shows that its app has notifications: their number, or only a dot. */
+enum class BadgeStyle { Count, Dot }
+
 /**
  * What the user can change in the launcher's settings (from the edit mode). Saved with the
  * layout as `set` lines; a value this launcher does not know keeps the default.
@@ -407,6 +413,12 @@ data class LauncherSettings(
     val doubleTapLock: Boolean = false,
     /** How the drawer orders its apps. */
     val drawerOrder: DrawerOrder = DrawerOrder.Alphabetical,
+    /** Whether the apps and folders of the home pages show their names; the drawer always does. */
+    val homeLabels: Boolean = true,
+    /** How large app icons are, everywhere. */
+    val iconSize: IconSize = IconSize.Normal,
+    /** How a badge looks, where [badges] are on. */
+    val badgeStyle: BadgeStyle = BadgeStyle.Count,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -416,6 +428,9 @@ data class LauncherSettings(
         "badges" to if (badges) "on" else "off",
         "double-tap" to if (doubleTapLock) "lock" else "off",
         "drawer-order" to drawerOrder.name.lowercase(),
+        "labels" to if (homeLabels) "on" else "off",
+        "icon-size" to iconSize.name.lowercase(),
+        "badge-style" to badgeStyle.name.lowercase(),
     )
 
     companion object {
@@ -429,6 +444,9 @@ data class LauncherSettings(
                 badges = map["badges"]?.let { it != "off" } ?: default.badges,
                 doubleTapLock = map["double-tap"]?.let { it == "lock" } ?: default.doubleTapLock,
                 drawerOrder = DrawerOrder.entries.firstOrNull { it.name.lowercase() == map["drawer-order"] } ?: default.drawerOrder,
+                homeLabels = map["labels"]?.let { it != "off" } ?: default.homeLabels,
+                iconSize = IconSize.entries.firstOrNull { it.name.lowercase() == map["icon-size"] } ?: default.iconSize,
+                badgeStyle = BadgeStyle.entries.firstOrNull { it.name.lowercase() == map["badge-style"] } ?: default.badgeStyle,
             )
         }
     }

@@ -146,7 +146,8 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    the new drawer's grid. Desktop tests cannot see this, since `HeadlessWindow` has no touch
    gestures. Workaround: no wheel on the home screen. *Would help:* `ScrollEvent` saying whether
    a wheel or a finger made it (or `onScrollWheel` reaching only wheels), and a touch scroll
-   staying with the element it started on.
+   staying with the element it started on. *Fixed in the framework* after it struck again in
+   Maps (183): `onScrollWheel(fingers = false) { }` reaches only wheels and touchpads.
 3. **No drag or swipe gesture.** The swipe up is `onMouseDown`/`onMouseMove`/`onMouseUp` with
    the start point in a field of the view. It works, but every app rewrites it, without
    velocity (a fast short flick does not count). *Would help:* `onDrag { start, delta, velocity }`
@@ -1300,6 +1301,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     screen. *Would help:* a `topBar(title, onBack)` among the components, the 60 px header of
     `docs/LOOK.md`; and a `Nav` saver that takes one table of screens and their words, so that
     `encode` and `decode` cannot disagree.
+    *Done in part (`topBar`):* the messages app's seven headers and the settings app's are
+    `topBar` from `kpui-components`, with a "Back" label the copies lacked; the saver's table
+    is still open.
 165. **A one-line field shows the end of a long text until it is touched (W3 title).** An
     open note's title was a `textInput`; with a title wider than the phone, the field showed its
     end, cut at the left. The field's caret starts after the last character, and painting
@@ -1337,6 +1341,83 @@ to press, and the `VirtualClock` let a test wait out the long press.
     default font, though Android's has them. Workaround: the backspace, shift, caps lock and
     globe are `icon`s drawn from SVG paths. *Would help:* a fallback font for symbols in the
     desktop's text system, as Android's has, or a set of common key icons in `Icons`.
+
+171. **`Kpui.settings` forgets in a second process (W10).** The keyboard runs in `:keyboard`;
+    kpui finds the preferences through `KpuiInitProvider`, which Android starts in the main
+    process only. There `Kpui.settings` silently fell back to memory whenever it was read
+    before the first `KpuiView` was made (the keyboard's settings screen did), and kept that
+    for the whole process: learned words, language and height were gone after a restart.
+    Workaround: the keyboard sets `Kpui.settingsHost = AndroidSettingsHost(context)` itself.
+    *Would help:* a warning (or an exception) when `settingsHost` falls back to memory on
+    Android, and not caching that fallback, so a later `KpuiView` or `Kpui.init(context)`
+    still brings the real preferences.
+    The keyboard has since become an app of its own whose main process it runs in, and the
+    workaround went with it; the trap stays for any app with a second process.
+
+172. **A second app module copies the apps' look (W10).** The keyboard became a module of its
+    own so that its APK carries no other app; `drop`, `kpuiThemes` and the delete confirmation
+    live in `examples/apps`, which would bring every app along. Workaround: `Look.kt` in
+    `examples/keyboard` copies the few lines. *Would help:* kpui's drop corner as a styling
+    call (`theme.metrics.dropCorner` exists, the shape does not) and a confirmation dialog in
+    kpui-components, so that apps need no shared module of their own for them.
+173. **No box with rounded edges for 3D (W5 scene).** A scene meant to look as soft as
+    Samsung's weather is made of boxes with rounded edges and of capsules, and `Mesh` had
+    only `box` with sharp ones: a rounded box needs the corners of a sphere spread over the
+    faces of a cube, with the normals of each, which is not what an app should work out.
+    *Done:* `Mesh.roundedBox(width, height, depth, radius, color, segments)`, smooth, standing
+    on y = 0 as `box` does; at half the width and depth it is a capsule.
+174. **A `canvas` cannot be named (W8).** The route on the map is a `canvas`, but `Canvas` is
+    `Styled` and not a `Div`: `id`, `role` and `label` do not exist on it, and the compiler's
+    complaint ("cannot be called in this context with an implicit receiver") named the outer
+    element's `id`, not the missing one. Workaround: a `Div` with the id, the role and the
+    label, and the canvas inside it. *Would help:* `id`, `role` and `label` on `Canvas`, as
+    everything drawn wants a name for screen readers and tests.
+175. **An element of no height is "an element that takes no input" (W8).** The suggestions
+    under the directions' fields had `flex1()` in a column whose height came from its content,
+    so they were laid out 0 pixels tall and nothing of them was shown; `click("suggest-here")`
+    failed with "takes no input, so lookups do not see it", though the row had an `onClick`,
+    and `shows("Canvas Museum")` was simply false. Found by printing the model's state and
+    `find { true }`, which listed the keys. *Would help:* the lookup's error telling the two
+    apart ("has a hitbox, but is laid out 0 × 0" or "is clipped away by `route-suggestions`").
+    Related: `shows` looks at one line of text, so a sentence that wraps is not found whole;
+    the KDoc says "a line", which was read only after the test failed.
+176. **What a panel covers is a guess (W8).** A route is fitted into the part of the map that
+    the directions' card, sheet and the map's buttons leave free, so the model needs their
+    sizes. A sheet's height is the view's own number, but the card's comes from its content,
+    and kpui has no way to hear an element's laid-out size. Workaround: the card's height as a
+    constant (`TOP_CARD`, measured by eye on a screenshot), told to the model in `render`, and
+    the route fitted again when that changes, since the route can come before the panels are
+    laid out. *Would help:* an `onLayout { bounds -> }` (GPUI's `on_layout`-like prepaint
+    callback, Compose's `onGloballyPositioned`) for overlays that other parts must keep clear of.
+177. **No blur of what lies behind (W5, the hours on glass).** The design asks for a card of
+    frosted glass over the scene, as CSS's `backdrop-filter: blur()` makes it, and kpui can
+    blur a shadow but not what an element covers. Workaround: a faint white gradient with a
+    fine bright border, which reads as glass over the soft sky but not over the sharp rain
+    streaks behind it. *Would help:* `backdrop(blur = 20.px)` on `Styled`, done in the
+    renderers as a blurred copy of the frame under the element's rounded box.
+183. **The map zoomed under one finger (W8).** On the phone a one-finger swipe zoomed the map
+    instead of moving it; on the desktop, with the mouse, all was well. Same cause as launcher 2:
+    the map's `onScrollWheel` (the wheel zooms) made `Window.canScroll` count the map as
+    scrollable, so the touch recognizer turned every swipe into scroll events, which the handler
+    read as wheel turns, and the map's drag handlers never saw the finger. The tests drove the
+    map with `mouseDown`/`mouseMove` and could not see it. *Fixed in the framework:*
+    `onScrollWheel(fingers = false) { }` hears only wheels and touchpads, so a finger's drag
+    over the element stays a drag; MapsTest now drives the map with `touchDown`/`touchMove`.
+    Lesson for tests: drive what a finger does with the window's touch calls, not the mouse's.
+184. **Small things on large faces sort wrongly in 3D (W5, the richer models).** Books on a
+    shelf, a laptop in front of the window, the glass and doors of the town's facades: where
+    a small face lies on or just before a large one, sorting by triangle sometimes puts the
+    large one in front, and the small thing vanishes or shows as a half. Workaround: such
+    things are their own meshes on a higher `layer`, which means thinking about which layer
+    every overlapping thing needs. *Would help:* the depth buffer of K16 on the Android and
+    Skia renderers too, or a note in `scene3d`'s KDoc that `layer` is the tool for this.
+185. **What a rounded box costs is not said (W5).** Giving a room some forty rounded boxes,
+    capsules and balls took the scene from 7,000 to 35,000 triangles and the page's paint
+    from 3.4 to 5 ms before counting showed why: `roundedBox` with three segments is 588
+    triangles, a ball of 16 by 10 is 320. Workaround: plain boxes for the small things,
+    fewer segments elsewhere (12,000 triangles, back to 3.5 ms). *Would help:* the triangle
+    count per segments in the KDoc of `roundedBox` and `sphere`, and `Mesh.triangleCount`
+    mentioned there for checking.
 186. **An animated `translate` moved what is in a box, not the box (H17).** The status bar's
     panel comes down as a blind: a clipping box slides one way, its content the other. With the
     `translate` inside `animate { }` the content moved and the box's background, clip and
@@ -1360,3 +1441,40 @@ to press, and the `VirtualClock` let a test wait out the long press.
     it ignores `advance`: five tests failed on a panel that never closed, with nothing to say
     why. Workaround: the host calls `refresh()`. *Would help:* the scope looking up the clock
     at each launch, or a warning from `advance` that an entity runs on another clock.
+191. **`windowSize()` is not the room the app has (W8).** On the S24 the zoom buttons lay under
+    the directions' card and the routes' sheet ended with an empty strip. The window is drawn
+    edge to edge, so `windowSize()` holds the status bar and the keys' bar, while `surface()`
+    pads its content by `SystemAppearance.safeArea`: everything the map laid out by
+    `windowSize()` (its viewport, the sheet's height, where the buttons go) was 82 dp too tall,
+    and the sheet's own `pb(safeArea.bottom)` padded the keys' bar a second time. The desktop
+    and the tests have no bars and could not show it. Workaround: `mapBox()`, the window less
+    the safe area, everywhere the map measured itself; a test at the S24's size with its bars.
+    *Would help:* a `contentSize()` beside `windowSize()` (what the surface leaves), or
+    `windowSize()`'s KDoc saying that it includes the bars; with `onLayout` (176) the question
+    would not come up.
+192. **No way to keep the screen on (W8).** A journey must keep the screen on, like the
+    slides of the notes, the clock's alarm and a call. Each does it in its activity with
+    `FLAG_KEEP_SCREEN_ON`, through a callback of its own (`MapsPlatform.keepScreenOn` here).
+    *Would help:* `Kpui.keepScreenOn` (or an element modifier `keepScreenOn()` that holds while
+    the element is shown), which the Android host turns into the window's flag and the desktop
+    into an inhibitor of the screensaver.
+193. **A card that changes by itself says nothing to a screen reader (W8).** The journey's card
+    moves to the next leg when the phone reaches a stop; a TalkBack user does not hear it,
+    since kpui has no live region and no `Role` for a status. *Would help:* a `liveRegion()`
+    modifier or `Window.announce(text)`, which Android maps to `accessibilityLiveRegion` or
+    `announceForAccessibility`.
+194. **`shows` finds one line, and a long text wraps (W8).** "Leaves 08:52 from Element
+    Avenue 1 · Platform 1" wrapped before "1" at phone width: the test's `shows(...)` failed
+    and, on screen, the platform's number stood alone. Workaround: the text in two (the time,
+    then where from), and a no-break space in "Platform 1". *Would help:* `shows` matching the
+    whole text of a `text(...)` across its lines, and a word-joining helper or a note in the
+    text docs that `\u00A0` keeps words together.
+196. **A sheet that is not modal has to follow the finger by itself (W8).** The routes' sheet
+    and the place's card lie over the map and leave it usable, so `sheet(...)`, a modal popover
+    with a scrim, does not fit; they have a handle that did nothing, and EST could not close
+    them. Dragging them by hand (`SheetDrag`) works with `onMouseDown`/`Move`/`Up` and
+    `holdPress()`, but the release still clicks the button the finger started on: the
+    `claimPress()` that the popover's sheet uses to take that click away is internal. Every
+    button in the header checks `wasDrag` first. *Would help:* `claimPress()` public, or a
+    `draggable(axis, onDrag, onRelease)` modifier, or `sheet(modal = false, detents = ...)` with
+    a peek height, as Material's bottom sheet and Google Maps have.
