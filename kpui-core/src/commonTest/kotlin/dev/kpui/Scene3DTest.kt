@@ -86,11 +86,14 @@ class Scene3DTest {
         val view = SceneView(draw, { camera }, lighting)
         val window = Window(FakeHost(), view)
 
-        fun frame(copied: Int, change: () -> Unit = {}) {
+        // How many frames in a row the window's scene has given what it wrote before.
+        var unchanged = 0
+        fun frame(copied: Int?, change: () -> Unit = {}) {
             change()
             view.frame++
             window.draw(100f, 100f)
-            assertEquals(copied, scope!!.copiedCalls, "calls copied")
+            if (copied != null) assertEquals(copied, scope!!.copiedCalls, "calls copied")
+            unchanged = scope!!.unchangedFrames
             val drawn = window.scene.ops.filterIsInstance<DrawOp.Triangles>()
             val fresh = triangles(camera, lighting(), draw)
             assertEquals(fresh.size, drawn.size)
@@ -105,8 +108,14 @@ class Scene3DTest {
         frame(0)
         frame(0)
         frame(5)
+        // With every call copied the frame is the last one's: it is not sorted and written
+        // again, and what the scene gets is still what drawing afresh gives.
+        assertEquals(1, unchanged)
+        frame(5)
+        assertEquals(2, unchanged)
         // The box turns: it is worked out again, every frame, and the rest copied.
         frame(4) { angle = 50f }
+        assertEquals(0, unchanged)
         frame(4) { angle = 80f }
         frame(4)
         frame(5)
@@ -127,6 +136,9 @@ class Scene3DTest {
         frame(4)
         // The same camera and light made anew: still the same.
         frame(4) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f) }
+        // A wider lens from the same place: what stood still is seen anew.
+        frame(null) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f, fieldOfView = 70f) }
+        repeat(3) { frame(null) }
     }
 
     /**
