@@ -46,6 +46,7 @@ class AndroidSceneRenderer : SceneVisitor {
 
     // The masks of shadows whose blur is wide for their shape, see [softMask].
     private val softMasks = LongSparseArray<Bitmap>()
+    private var maskBytes = 0
     private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val maskPath = AndroidPath()
 
@@ -135,6 +136,10 @@ class AndroidSceneRenderer : SceneVisitor {
             applyFill(fill, x, y, width, height)
             if (topLeft == 0f && topRight == 0f && bottomRight == 0f && bottomLeft == 0f) {
                 canvas.drawRect(x, y, x + width, y + height, paint)
+            } else if (topLeft == topRight && topRight == bottomRight && bottomRight == bottomLeft) {
+                // The same shape as the path below, said in one call: a canvas that draws
+                // hundreds of dots a frame (a drop's trail on the glass) feels the difference.
+                canvas.drawRoundRect(x, y, x + width, y + height, topLeft, topLeft, paint)
             } else {
                 canvas.drawPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), paint)
             }
@@ -216,6 +221,8 @@ class AndroidSceneRenderer : SceneVisitor {
      * scene of drifting clouds costs a phone's battery. A blur holds nothing finer than its
      * sigma, though, so a picture of [MASK_SIGMA] pixels a sigma holds all of it: that one is
      * made once for a shape of these proportions, kept, and stretched over the shadow's place.
+     * A blur thinner than that on the screen (a streak of light on water, a small drop) has its
+     * picture at the screen's own pixels, one for each size and each quarter pixel of sigma.
      */
     private fun drawSoftMask(
         canvas: Canvas,
@@ -223,9 +230,15 @@ class AndroidSceneRenderer : SceneVisitor {
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
         sigma: Float,
     ): Boolean {
-        // In the picture's pixels: thin blurs would need a picture larger than the shape.
-        val unit = MASK_SIGMA / sigma
-        if (sigma * scale < MASK_SIGMA) return false
+        // The blur in the picture's pixels: MASK_SIGMA, or as many as it has on the screen where
+        // those are fewer, in quarters (the last four bits of the key), so that the picture is
+        // never larger than what it is drawn over. Below three quarters of a pixel Android's
+        // blur filter has no radius left to take.
+        val onScreen = sigma * scale
+        val quarters = if (onScreen >= MASK_SIGMA) 0 else (onScreen * 4f + 0.5f).toInt().coerceAtMost(15)
+        if (onScreen < MASK_SIGMA && quarters < 3) return false
+        val maskSigma = if (quarters == 0) MASK_SIGMA else quarters / 4f
+        val unit = maskSigma / sigma
         val largest = max(max(topLeft, topRight), max(bottomRight, bottomLeft))
         if (largest == 0f) return false
         val reach = 3f * sigma
@@ -245,10 +258,14 @@ class AndroidSceneRenderer : SceneVisitor {
         val c = (min(bottomRight, min(width, height) / 2f) * unit * 2f + 0.5f).toInt()
         val d = (min(bottomLeft, min(width, height) / 2f) * unit * 2f + 0.5f).toInt()
         val key = w.toLong() or (h.toLong() shl 10) or (a.toLong() shl 20) or (b.toLong() shl 30) or
-            (c.toLong() shl 40) or (d.toLong() shl 50)
-        val mask = softMasks.get(key) ?: softMask(w / 2f, h / 2f, a / 2f, b / 2f, c / 2f, d / 2f).also {
-            if (softMasks.size() >= MASK_COUNT) softMasks.clear()
+            (c.toLong() shl 40) or (d.toLong() shl 50) or (quarters.toLong() shl 60)
+        val mask = softMasks.get(key) ?: softMask(w / 2f, h / 2f, a / 2f, b / 2f, c / 2f, d / 2f, maskSigma).also {
+            if (softMasks.size() >= MASK_COUNT || maskBytes > MASK_BYTES) {
+                softMasks.clear()
+                maskBytes = 0
+            }
             softMasks.put(key, it)
+            maskBytes += it.width * it.height
         }
         // The picture has MASK_MARGIN pixels around the shape, which is (w / 2, h / 2) in it.
         val px = width / (w / 2f)
@@ -258,8 +275,10 @@ class AndroidSceneRenderer : SceneVisitor {
         return true
     }
 
-    /** The picture of a rounded box of the given size and corners, blurred by [MASK_SIGMA], as its opacity. */
-    private fun softMask(width: Float, height: Float, topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float): Bitmap {
+    /** The picture of a rounded box of the given size and corners, blurred by [sigma] pixels, as its opacity. */
+    private fun softMask(
+        width: Float, height: Float, topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float, sigma: Float,
+    ): Bitmap {
         val mask = Bitmap.createBitmap(
             ceil(width).toInt() + 2 * MASK_MARGIN, ceil(height).toInt() + 2 * MASK_MARGIN, Bitmap.Config.ALPHA_8,
         )
@@ -268,7 +287,7 @@ class AndroidSceneRenderer : SceneVisitor {
         fillRadii(topLeft, topRight, bottomRight, bottomLeft)
         maskPath.addRoundRect(inner, radii, AndroidPath.Direction.CW)
         maskPaint.color = 0xFF000000.toInt()
-        maskPaint.maskFilter = BlurMaskFilter((MASK_SIGMA - 0.5f) / 0.57735f, BlurMaskFilter.Blur.NORMAL)
+        maskPaint.maskFilter = BlurMaskFilter((sigma - 0.5f) / 0.57735f, BlurMaskFilter.Blur.NORMAL)
         Canvas(mask).drawPath(maskPath, maskPaint)
         maskPaint.maskFilter = null
         return mask
@@ -342,6 +361,18 @@ class AndroidSceneRenderer : SceneVisitor {
         fill: Color, stroke: Color, strokeWidth: Float,
     ) {
         val canvas = target()
+        // One straight stroke (PaintScope.line) is drawn as a line: a path object of Android's
+        // for each of a few hundred streaks of rain, made anew in every frame since they
+        // move, cost the UI thread more than everything else such a frame draws.
+        if (fill.isTransparent && scaleX == 1f && scaleY == 1f && path.verbCount == 2 &&
+            path.verb(0) == Path.Verb.Move && path.verb(1) == Path.Verb.Line
+        ) {
+            if (stroke.isTransparent) return
+            val p = path.coordinates
+            strokePaint(stroke, strokeWidth)
+            canvas.drawLine(x + p[0], y + p[1], x + p[2], y + p[3], paint)
+            return
+        }
         val native = path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
         canvas.save()
         canvas.translate(x, y)
@@ -352,15 +383,19 @@ class AndroidSceneRenderer : SceneVisitor {
             canvas.drawPath(native, paint)
         }
         if (!stroke.isTransparent) {
-            resetPaint()
-            paint.color = stroke.argb
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = strokeWidth
-            paint.strokeCap = Paint.Cap.ROUND
-            paint.strokeJoin = Paint.Join.ROUND
+            strokePaint(stroke, strokeWidth)
             canvas.drawPath(native, paint)
         }
         canvas.restore()
+    }
+
+    private fun strokePaint(stroke: Color, strokeWidth: Float) {
+        resetPaint()
+        paint.color = stroke.argb
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = strokeWidth
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
     }
 
     override fun pushClip(
@@ -435,8 +470,10 @@ class AndroidSceneRenderer : SceneVisitor {
         // bits for: a longer one is blurred as before.
         const val MASK_LIMIT = 1023
 
-        // How many pictures are kept; beyond that all are dropped and made again as needed.
+        // How many pictures are kept, and how many bytes of them (one a pixel); beyond either
+        // all are dropped and made again as needed.
         const val MASK_COUNT = 256
+        const val MASK_BYTES = 4 shl 20
     }
 
     private fun buildPath(source: Path): AndroidPath {
