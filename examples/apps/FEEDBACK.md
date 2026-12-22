@@ -1397,9 +1397,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     type and cards, so each of its 24 frames a second has Android draw everything again:
     with the scene's own drawing switched off, the page at 24 frames a second still cost
     13 CPU seconds a minute, which is most of the 16 the overcast scene costs now. Nothing an
-    app can do about it short of moving less often. *Would help:* on Android a render node
-    per kept view, so that a frame in which one canvas changed records that canvas only and
-    the system redraws what it damaged.
+    app can do about it short of moving less often. *Done:* Android's renderer compares each
+    frame with the one before and keeps what is the same before and after the canvas as two
+    pictures on the GPU: of the overcast scene's 344 drawing operations 200 are no longer
+    drawn again, the blurred shadows of all the type among them.
 218. **One moving figure makes a 3D scene five times as dear, and nothing shows why (W5
     scene, the run).** Asleep, the scene's 12,000 triangles are copied from the frame before
     and its frame takes the UI thread 0.9 ms on the S24. At the desk, where only the arms

@@ -1183,6 +1183,24 @@ of 1.5), where the last bit of the sum decides which row the glyphs are rounded 
 view that moves has to arrive at the same bits as one painted in the new place, and it can
 promise that for a coordinate on a pixel only.
 
+### What stands still around what moves
+
+A canvas that moves by itself makes a frame of the whole window each time. The view caches keep
+that cheap up to the scene; what draws the scene still went through all of it. `SceneParts`
+(commonMain) compares each scene with the one before and finds the operations at its start and
+at its end that stay the same from frame to frame: the front and the back, around the middle
+that changes. It is not told by the views, so what it takes for unchanged is unchanged whatever
+painted it; triangles, whose arrays are filled again in place, never count as such. The parts
+are cut outside of any opacity layer, and the clips open at a cut are closed before it and
+opened again after it, so that each part can be drawn into something of its own.
+
+`AndroidSceneRenderer.renderWindow` keeps the front and the back in a `RenderNode` with a
+compositing layer each, a picture on the GPU that the system lays over the window without
+drawing what is in it again, and records the middle alone. A part must hold some ten lines of
+text to be worth a picture as large as the window, and must have stood still for three frames,
+more each time it turned out not to; frames more than 150 ms apart (a blinking caret) are drawn
+as before. The pictures go when the window is no longer shown.
+
 ### 3D in a canvas (roadmap K16)
 
 `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,

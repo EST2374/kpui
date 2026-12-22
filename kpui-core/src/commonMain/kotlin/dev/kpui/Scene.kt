@@ -403,12 +403,19 @@ class Scene {
     // -----------------------------------------------------------------------------------------
 
     /** Calls [visitor] for every operation in order. Allocates nothing. */
-    fun replay(visitor: SceneVisitor) {
+    fun replay(visitor: SceneVisitor) = replay(visitor, 0, size, 0, 0, 0)
+
+    /**
+     * [replay] for the operations from [opFrom] to [opTo] alone, whose floats, ints and objects
+     * start at the given places. What clips and layers are open there is the caller's to know
+     * ([SceneParts]).
+     */
+    internal fun replay(visitor: SceneVisitor, opFrom: Int, opTo: Int, floatFrom: Int, intFrom: Int, objectFrom: Int) {
         val f = floats
-        var at = 0
-        var int = 0
-        var obj = 0
-        for (i in 0 until size) {
+        var at = floatFrom
+        var int = intFrom
+        var obj = objectFrom
+        for (i in opFrom until opTo) {
             val kind = kinds[i].toInt()
             when (kind) {
                 QUAD -> visitor.quad(

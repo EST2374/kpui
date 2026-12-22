@@ -302,6 +302,7 @@ class KpuiView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         accessibility.onDetachedFromWindow()
+        if (renderer.dropPictures()) invalidate()
         window?.touchCancel()
         updateBackCallback()
         if (safeAreaOwner?.get() === this) safeAreaOwner = null
@@ -330,6 +331,12 @@ class KpuiView @JvmOverloads constructor(
         // closed while it was hidden) left its own edges in the shared safe area.
         if (hasWindowFocus) rootWindowInsets?.let { claimSafeArea(safeAreaOf(it), keyboardOf(it)) }
         if (hasWindowFocus) updateMotion()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // Behind another app nothing is drawn, and the pictures are as large as the window.
+        if (visibility != VISIBLE && renderer.dropPictures()) invalidate()
     }
 
     private fun claimSafeArea(area: Edges, keyboard: Float) {
@@ -368,13 +375,10 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         val current = window ?: return
-        canvas.save()
-        canvas.scale(density, density)
         val scene = current.draw(width / density, height / density, density)
         renderer.inPlace = if (inPlaceViews.isEmpty()) null else inPlaceDrawer
         renderer.scale = density
-        renderer.render(canvas, scene)
-        canvas.restore()
+        renderer.renderWindow(canvas, scene, width, height, current.frameTimeNanos)
         applySystemBars(current)
         // A keyboard whose content changed height (another layout, a taller row) is measured
         // again; its first frame at the new height is the next one.

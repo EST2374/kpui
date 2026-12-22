@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: a frame in which only a canvas moves (the weather's scene, an island in
+  3D, a spinner) no longer has the system draw the whole window again. What is painted before
+  the canvas and after it is kept as two pictures on the GPU from the third such frame on, and
+  only what moves is recorded and drawn. Nothing to do for an app; Android 10 and later.
 - `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
   keeps the state of everything that was ever inside it after it shows again. A field there
   that asks for the focus when it appears (`autoFocus()`) got it only the first time.
