@@ -1366,7 +1366,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     fewer segments elsewhere (12,000 triangles, back to 3.5 ms). *Would help:* the triangle
     count per segments in the KDoc of `roundedBox` and `sphere`, and `Mesh.triangleCount`
     mentioned there for checking.
-213. **A canvas that moves slowly needed a clock of its own (W5 scene).** The scene drifts at
+214. **A canvas that moves slowly needed a clock of its own (W5 scene).** The scene drifts at
     24 frames a second, and `nextFrame()` knows only "the next refresh", 120 a second on the
     S24. So the scene counted its time with a coroutine that ticked 24 times a second and set
     a `state`, also while it was scrolled away, behind another app or on a dark screen: 16
@@ -1374,7 +1374,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     it was seen. *Done:* `PaintScope.nextFrame(afterMillis)` and `PaintScope.inSight`; the
     scene reads `frameTimeNanos`, asks for its next frame itself and draws nothing out of
     sight (0.05 CPU seconds a minute scrolled away or on a dark screen).
-214. **A soft shape is the dearest thing a canvas can draw on Android, and nothing says so
+215. **A soft shape is the dearest thing a canvas can draw on Android, and nothing says so
     (W5 scene).** Clouds, glows and mist are `soft(...)`, some twenty a frame. On the S24
     they were over a third of what the scene cost (15 of 35 CPU seconds a minute, all in
     Android's render thread): a blur that is wide for its shape is rendered off screen and
@@ -1384,7 +1384,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     pictures, the same to the eye (worst pixel 4 of 255). *Would still help:* a word in
     `soft`'s KDoc on what a blur costs where, and frame statistics that count the draw
     operations by kind.
-215. **Hundreds of small things a frame are hundreds of objects, twice (W5 rain).** A streak
+216. **Hundreds of small things a frame are hundreds of objects, twice (W5 rain).** A streak
     of rain is `line(Point, Point, ...)`: two points, a `Path` with its two arrays, and on
     Android a path object of the platform's, made anew in every frame because the streak has
     moved; a dot of a drop's trail is `quad(Rect, ...)` with a `Rect`, `Corners` and `Edges`.
@@ -1393,14 +1393,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     *Would help:* drawing calls that take plain numbers
     (`line(x0, y0, x1, y1, color, width)`, `circle(x, y, r, color)`), and a way to hand a
     canvas many coloured triangles or lines at once, as `scene3d` does for its meshes.
-216. **A canvas's frame replays the whole page (W5 scene).** The scene lies behind the page's
+217. **A canvas's frame replays the whole page (W5 scene).** The scene lies behind the page's
     type and cards, so each of its 24 frames a second has Android draw everything again:
     with the scene's own drawing switched off, the page at 24 frames a second still cost
     13 CPU seconds a minute, which is most of the 16 the overcast scene costs now. Nothing an
     app can do about it short of moving less often. *Would help:* on Android a render node
     per kept view, so that a frame in which one canvas changed records that canvas only and
     the system redraws what it damaged.
-217. **One moving figure makes a 3D scene five times as dear, and nothing shows why (W5
+218. **One moving figure makes a 3D scene five times as dear, and nothing shows why (W5
     scene, the run).** Asleep, the scene's 12,000 triangles are copied from the frame before
     and its frame takes the UI thread 0.9 ms on the S24. At the desk, where only the arms
     move, it takes 3 ms, and out for a run 5 ms, though the park's trees, benches and lamp
