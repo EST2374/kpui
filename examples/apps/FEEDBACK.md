@@ -1749,3 +1749,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     joined both ways, and a tile that turns its back leaves its icon out, which takes two
     thirds of them away. *Would help:* a mesh with a picture on it (all four renderers can
     draw triangles from a bitmap).
+225. **A canvas could not draw a picture (viewer).** The animation viewer plays GIFs at a speed
+    of choice and stops them anywhere, zoomed and moved, which `img(animation)` does not do; a
+    canvas has the frames (`frame`, `frameAt`) but had no call to draw one. *Done:*
+    `PaintScope.image`. Files dropped onto the window come with `onFileDrop`. *Would help:* an
+    event while files are held over the window, for a hint of where to let go; on Android files
+    from the app beside it on a split screen, and in the browser those from the desktop.
+226. **A model's camera needs the room its animation takes (viewer).** `Model3D.min` and `max`
+    are the box of the model as the file has it: a figure that jumps leaves a picture fitted
+    to them. *Done:* `ModelPose.bounds`, asked at some moments of the animation once.
