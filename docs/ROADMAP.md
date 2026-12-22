@@ -3036,6 +3036,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     row instead of over it, follows the text when it scrolls and moves down with it when an
     import arrives above; the completion list is never wider than the code, also at phone
     width; a note goes when typing goes on. Pictures `ide-popup-last-row`, `ide-popup-phone`.
+  - [x] Line breaks and folded rows (sprint 4): in a file that ends its lines with `\r\n`,
+    Enter, Shift+Enter, Ctrl+Alt+Enter, Ctrl+Enter, duplicating and moving lines and pasting
+    end theirs the same way (they wrote a bare `\n` into such files); on a row that shows a
+    folded block, Shift+Enter starts its line below the block and Ctrl+Alt+Enter above its
+    first line, and the block stays folded.
   - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
     caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
     splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
