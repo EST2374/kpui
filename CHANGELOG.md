@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `PaintScope.nextFrame(afterMillis)`, for a canvas that moves more slowly than the
+  screen refreshes (`nextFrame(1000L / 24)`): between its frames it is shown from its kept
+  picture. `PaintScope.inSight` says whether any of the canvas shows; out of sight `nextFrame`
+  asks for no frame any more, so a spinner or a scene scrolled away no longer keeps the window
+  drawing, and it moves on when the next frame finds it in sight.
 - `kpui-core`: `Mesh.roundedBox(width, height, depth, radius, color, segments)`, a box with
   rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
 - The weather's scene is smoother and clearer, rounded models in pastel colours, and when it

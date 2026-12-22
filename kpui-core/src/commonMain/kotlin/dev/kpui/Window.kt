@@ -215,6 +215,13 @@ class ElementState internal constructor() {
     }
 }
 
+/** A time for `Window.wakeView` that every frame has reached: the next one drawn, whenever it comes. */
+internal const val WAKE_WHEN_DRAWN = 1L
+
+// A frame comes with the screen's next refresh after the time asked for: half a refresh of a
+// fast screen (120 Hz) earlier, so that it is the refresh nearest that time.
+internal const val WAKE_EARLY_NANOS = 4_000_000L
+
 fun interface Easing {
     fun transform(t: Float): Float
 
@@ -563,6 +570,78 @@ class Window(private val host: WindowHost, private val root: View) {
     fun requestAnimationFrame() {
         currentView?.let { markStale(it) }
         animating = true
+    }
+
+    // The views with a canvas that moves by itself more slowly than frames come, or that lay
+    // out of sight when it painted (PaintScope.nextFrame): each is painted again by the first
+    // frame at or after its ViewCache.wakeNanos. Between those frames such a view is as any
+    // other that did not change, shown from its kept picture.
+    private val waking = ArrayList<ViewCache>()
+
+    // The time the host was last asked to draw a frame at for them.
+    private var wakeAskedNanos = Long.MAX_VALUE
+
+    /**
+     * Has the view being painted painted again in the first frame at or after [atNanos], or in
+     * the next frame, whatever asks for it, with [WAKE_WHEN_DRAWN]; the earliest of what its
+     * canvases ask for counts.
+     */
+    internal fun wakeView(atNanos: Long) {
+        val cache = currentView
+        if (cache == null) {
+            // Outside any view there is no picture kept: every frame paints it.
+            if (atNanos != WAKE_WHEN_DRAWN && !disposed) host.requestFrameAfter(max(0L, (atNanos - nowNanos()) / 1_000_000L))
+            return
+        }
+        if (cache.wakeNanos == 0L || atNanos < cache.wakeNanos) cache.wakeNanos = atNanos
+        if (!cache.waking) {
+            cache.waking = true
+            waking.add(cache)
+        }
+    }
+
+    /** Marks the views whose time to paint again has come ([wakeView]); at the start of a frame. */
+    private fun wakeViews() {
+        var kept = 0
+        for (i in waking.indices) {
+            val cache = waking[i]
+            val at = cache.wakeNanos
+            if (at == 0L || !cache.registered) {
+                // Painted since without asking again, replaced by a new render, or gone.
+                cache.waking = false
+                cache.wakeNanos = 0L
+            } else if (at <= frameTimeNanos) {
+                cache.waking = false
+                cache.wakeNanos = 0L
+                markStale(cache)
+            } else {
+                waking[kept++] = cache
+            }
+        }
+        while (waking.size > kept) waking.removeAt(waking.lastIndex)
+    }
+
+    /** Asks the host for the frame the earliest of the [waking] views waits for; at the end of a frame. */
+    private fun askForWake() {
+        var next = Long.MAX_VALUE
+        for (i in waking.indices) {
+            val at = waking[i].wakeNanos
+            if (at > frameTimeNanos && at < next) next = at
+        }
+        if (next == Long.MAX_VALUE) return
+        // Asked for already, unless that frame has come: hosts keep the earliest request only.
+        if (next >= wakeAskedNanos && wakeAskedNanos > frameTimeNanos) return
+        wakeAskedNanos = next
+        if (!disposed) host.requestFrameAfter(max(0L, (next - nowNanos()) / 1_000_000L))
+    }
+
+    /** Whether any of the box at ([x], [y]) in layout coordinates shows, inside the clip being painted in. */
+    internal fun inSight(x: Float, y: Float, width: Float, height: Float): Boolean {
+        val area = currentClip ?: bounds
+        val k = paintScale()
+        val left = paintedX(x)
+        val top = paintedY(y)
+        return top < area.bottom && top + height * k > area.top && left < area.right && left + width * k > area.left
     }
 
     /** Asks for a frame in which every view renders again. Safe to call from any thread. */
@@ -985,6 +1064,7 @@ class Window(private val host: WindowHost, private val root: View) {
         askedNanos = 0L
         frame++
         animating = false
+        if (waking.isNotEmpty()) wakeViews()
         markChanges()
         val stats = frameStats
         val started = if (stats != null) statsNanos() else 0L
@@ -1036,6 +1116,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val staleReadCheck = Kpui.staleReadCheck
         if (staleReadCheck != null) checkStaleReads(staleReadCheck)
         if (animating) requestFrame()
+        if (waking.isNotEmpty()) askForWake()
         if (stats != null) {
             // Views render while the layout tree is built, so their time is taken out of layout.
             stats.layoutNanos = laidOut - started - stats.renderNanos
@@ -1632,6 +1713,8 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     internal fun beginViewPaint(cache: ViewCache) {
+        // Its canvases say again when they want the next frame.
+        cache.wakeNanos = 0L
         cache.pictureMap?.newPicture()
         cache.pictureLoose = false
         cache.dirtyCount = 0
