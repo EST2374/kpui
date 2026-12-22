@@ -1296,6 +1296,16 @@ private fun appShots(shot: Shot) {
     )
     weather("weather-fahrenheit", ThemeMode.Light, noon, units = us)
     weather("weather-units", ThemeMode.Light, noon, places = true, units = us)
+    // Rain in the next two hours (W5): the card under the hours, in a shower.
+    val shower = dev.kpui.examples.apps.weather.WeatherModel(dev.kpui.examples.apps.weather.SampleWeather { noon }, clock = { noon })
+    shot("weather-rain", 390, 800, ThemeMode.Light, {
+        dev.kpui.examples.apps.weather.WeatherView(shower, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false)
+    }) { window ->
+        shower.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[4])
+        window.advance(0)
+        window.renderFrame()
+        window.window.scroll(195f, 400f, 0f, 420f)
+    }
     // The day's scene behind the weather, through a day: its hours side by side in one picture
     // each, for a look at all of them.
     for ((label, hour) in listOf("0700" to -6.0, "0745" to -5.25, "0820" to -4.67, "1830" to 5.5, "1730" to 4.6, "2330" to 10.5)) {
