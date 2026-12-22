@@ -1,4 +1,4 @@
-# Releasing
+# Releasing the libraries
 
 The libraries go to Maven Central as `io.github.est2374:kpui-core`, `kpui-components`,
 `kpui-gpu`, `kpui-wgpu` and `kpui-native`. A tag `v<version>` starts
@@ -51,3 +51,48 @@ signed deployment to the Central Portal; it is published there by hand.
 writes what would be uploaded, without signatures, into `build/repo`. A project elsewhere can
 use it with `maven { url = uri("file:///path/to/kpui/build/repo") }` to try the libraries as
 users will get them.
+
+# Releasing the apps
+
+The launcher, calculator, clock and photos (`examples/released-apps`) are released one by one,
+each with a version of its own, by a tag such as `launcher-v1.2.0`
+([UPDATES-ROADMAP.md](UPDATES-ROADMAP.md) says why). The tag starts
+[the workflow](../.github/workflows/apps-release.yml), which builds, signs and makes the GitHub
+Release.
+
+## Once: the key
+
+The release key was made on the maintainer's machine (`~/kpui-release.p12`, alias
+`kpui-release`) and never goes into a commit, a chat or a cloud session.
+
+1. In the repository's settings, Environments, make `apps-release`. Set the maintainer as
+   required reviewer, so that no tag is signed without a click, and allow only the tags
+   `launcher-v*`, `calculator-v*`, `clock-v*` and `photos-v*`.
+2. In that environment, not in the repository's own secrets, add:
+   - `ANDROID_RELEASE_KEYSTORE`: the output of `base64 -w0 ~/kpui-release.p12`;
+   - `ANDROID_RELEASE_KEYSTORE_PASSWORD`: its password.
+
+The certificate's SHA-256 is in `examples/released-apps/release-certificate.sha256`. The workflow
+stops when the APK is signed with any other.
+
+## Each release of an app
+
+1. On a branch: set `versionName` and `versionCode` in
+   `examples/released-apps/src/<app>/version.properties` (`major * 1000000 + minor * 1000 +
+   patch * 10`), and write what is new for the people who use the app, in at most 500 characters,
+   into `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` beside it and the same in
+   `de-DE`. Merge it.
+2. Rehearse: Actions, "Apps release", "Run workflow" with the tag's name. It does everything up
+   to the unsigned APK. `python3 examples/released-apps/scripts/release.py check launcher-v1.2.0`
+   does the quick part of it locally.
+3. Tag the merge commit and push the tag:
+
+   ```bash
+   git tag launcher-v1.2.0
+   git push origin launcher-v1.2.0
+   ```
+
+4. Allow the job `release` when GitHub asks. The APK is then under the repository's Releases.
+
+A release that is out cannot be taken back: Android installs no lower version over it. A mistake
+is mended with the next one.
