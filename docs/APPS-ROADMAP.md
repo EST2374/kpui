@@ -2197,6 +2197,27 @@ among what replaces Samsung's apps; this builds it.
   `VibrationEffect` and with it the VIBRATE permission, and this app asks for none at all. All
   of them follow the phone's setting for touch feedback. Who had switched the tick off keeps it
   off. Not checked on a phone: how far apart the three feel on the S24.
+- **Words that were typed right stay** (2026-12-22, sprint 5, on the above). A space changed one in
+  36 words of everyday German that were typed without a slip, since the keyboard did not know
+  them: "Minute" to "Minuten", "Handtuch" to "Handbuch", "lustiger" to "lustige". Three causes.
+  *The list was cut* at LatinIME's 50,000 most frequent words, which are an encyclopedia's; all
+  206,000 are in now (164,000 in English), and `EverydayWords` has more of what even those lack
+  ("überhaupt"). *An ending was taken for a slip*: a word that differs from a listed one in its
+  ending alone ("tierischem") or that is made of two listed ones ("Schneeregen") is changed only
+  where the finger was all but on the other key. *And dots typed were taken away* ("erkältet"
+  to "erkaltet"). The other way round, a word the list hardly ever sees gives way to a far more
+  usual one beside it ("ind" to "und"), and a noun or name LatinIME also found small gets its
+  capital ("american"). Simulated with 30 messages written for it after the rules were set (362
+  words, the 390 px phone of "Corrections by where the finger landed"): typed without a slip 3
+  come out changed instead of 10; typed three times over with thumbs that scatter by 9 px, 62 of
+  1,086 words come out wrong instead of 111. Of 3,000 words drawn from a dictionary of all
+  German forms, 141 are changed instead of 312. With so many words known, some more slips are
+  words themselves ("sank" for "dank") and stay: among the 20,000 most usual words alone 19 of
+  1,000 are wrong instead of 9. `WordList` keeps the words as one run of letters in
+  alphabetical order, about 6 MB for the German ones, and searches them as a tree: the
+  corrections of a word take 0.3 ms on the desktop (p99 0.5) instead of 1.8 (6.1) with a list
+  four times as long. The keyboard's APK is 3.6 MB instead of 2.3. `WordListTest`. Not checked on a phone:
+  how long the list takes to load there.
 
 ### W11 · Log viewer and database client
 

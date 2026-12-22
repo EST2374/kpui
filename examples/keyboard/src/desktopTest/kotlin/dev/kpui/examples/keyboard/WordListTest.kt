@@ -1,0 +1,145 @@
+package dev.kpui.examples.keyboard
+
+import java.io.File
+import java.util.Random
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * W10 of APPS-ROADMAP.md: the whole word lists, kept as one run of letters, and what a space
+ * leaves alone. A word that was typed right and comes out as another is worse than a slip that
+ * stays, since nobody looks for it.
+ */
+class WordListTest {
+    private val keys = KeyNeighbours.of(KeyboardLanguage.German)
+
+    private fun real(): WordList? {
+        val file = File("../keyboard-android/src/main/assets/keyboard/de.txt")
+        return if (file.exists()) WordList.parse(file.readText()).plus(EverydayWords.of(KeyboardLanguage.German)) else null
+    }
+
+    /** Fingers in the middle of their keys, but [x] beside it on the letter at [index]. */
+    private fun landings(length: Int, index: Int = 0, x: Float = 0f): List<Landing?> = List(length) { Landing(if (it == index) x else 0f, 0f, 35f, 56f) }
+
+    /** What a space writes for [typed]. */
+    private fun WordList.space(typed: String, landings: List<Landing?> = landings(typed.length)): String =
+        correction(typed, corrections(typed, keys, 4, landings))?.word ?: typed
+
+    @Test
+    fun theWordsMayComeInAnyOrder() {
+        val list = WordList.parse("und\t213\nUSB\t90\nHaus\t150\nfrage\t60\nabend\t70\nFrage\t120\nhausen\t80\n")
+        assertEquals(7, list.size)
+        assertEquals("USB", list.spelled("usb"))
+        assertEquals("Haus", list.spelled("HAUS"))
+        assertEquals(120, list.frequency("frage"), "the more usual of the two")
+        assertEquals(-1, list.frequency("hau"))
+        assertEquals(-1, list.frequency("zzz"))
+        assertEquals(listOf("Haus", "hausen"), list.completions("ha", 3))
+        assertEquals(listOf("hausen"), list.completions("Haus", 3), "longer than what is typed")
+        assertEquals(listOf("und"), list.completions("", 1))
+    }
+
+    @Test
+    fun wordsAddedStandBesideThoseOfTheListAndRaiseThem() {
+        val list = WordList(listOf("abend" to 70, "und" to 213, "haus" to 40)).plus(listOf("Abend" to 120, "haus" to 120, "zack" to 120, "und" to 120))
+        assertEquals(5, list.size, "haus and und were there")
+        assertEquals("Abend", list.capitalFor("abend"), "hardly ever small")
+        assertEquals(120, list.frequency("haus"))
+        assertEquals(213, list.frequency("und"), "never made rarer")
+        assertEquals(120, list.frequency("zack"))
+        assertNull(WordList(listOf("frage" to 100, "Frage" to 120)).capitalFor("frage"), "both are usual")
+    }
+
+    /** The way through the list as through a tree finds what comparing every word finds. */
+    @Test
+    fun aCorrectionFindsWhatComparingEveryWordFinds() {
+        val random = Random(3)
+        val words = List(3000) { String(CharArray(2 + random.nextInt(5)) { "aesdrwäi'"[random.nextInt(9)] }) }.distinct()
+        val list = WordList(words.map { it to 1 + random.nextInt(200) })
+        repeat(300) {
+            val typed = words[random.nextInt(words.size)].let { word -> if (word.length < 3) word else word.removeRange(1, 2) + "s" }
+            val landings = if (it % 2 == 0) emptyList() else List(typed.length) { Landing(random.nextFloat() * 30f - 15f, random.nextFloat() * 40f - 20f, 35f, 56f) }
+            val firsts = keys.near(typed[0]) + typed[0]
+            val each = words.filter { word -> word[0] in firsts && abs(word.length - typed.length) <= 1 }
+                .associateWith { word -> keys.distance(typed, word, WordList.MAX_COST, landings.takeIf { l -> l.isNotEmpty() }) }
+                .filterValues { cost -> cost > 0f && cost <= WordList.MAX_COST }
+            val found = list.corrections(typed, keys, 10_000, landings).associate { correction -> correction.word to correction.cost }
+            assertEquals(each, found, typed)
+        }
+    }
+
+    @Test
+    fun aWordWithAnotherEndingIsNoSlip() {
+        assertTrue(WordList.onlyEnding("tierischem", "tierischen"))
+        assertTrue(WordList.onlyEnding("Meisterwerk", "Meisterwerke"))
+        assertTrue(WordList.onlyEnding("plädiere", "plädierte"))
+        assertTrue(!WordList.onlyEnding("tierischr", "tierische"), "no ending of any word")
+        assertTrue(!WordList.onlyEnding("kommenn", "kommen"), "a finger that bounced")
+        assertTrue(!WordList.onlyEnding("das", "dass"), "too short to tell")
+
+        val list = WordList(listOf("tierischen" to 90, "Meisterwerke" to 80))
+        assertEquals("tierischem", list.space("tierischem"))
+        assertEquals("tierischen", list.space("tierischem", landings(10, 9, -17f)), "the finger was between m and n")
+        assertEquals("tierischen", list.space("tierischwn"), "a slip before the ending is put right")
+    }
+
+    @Test
+    fun aWordMadeOfTwoIsLeftAlone() {
+        val words = listOf("Kinder" to 150, "Geld" to 140, "Schwester" to 110, "Liebling" to 95, "Platz" to 130)
+        val list = WordList(words + listOf("Lieblingssatz" to 95, "Kinderheld" to 95))
+        assertEquals("Lieblingsplatz", list.space("Lieblingsplatz"))
+        assertEquals("kindergeld", list.space("kindergeld"))
+        assertEquals("Kinderheld", WordList(listOf("Kinder" to 150, "Kinderheld" to 95)).space("kindergeld"), "Geld is not known here")
+    }
+
+    @Test
+    fun aWordTheListHardlyKnowsGivesWayOnlyToAFarMoreUsualOne() {
+        val list = WordList(listOf("und" to 213, "ind" to 50, "Job" to 66, "hob" to 113, "SAS" to 96, "das" to 195, "mir" to 125, "mit" to 198))
+        assertEquals("und", list.space("ind", landings(3, 0, -8f)))
+        assertEquals("job", list.space("job"))
+        assertEquals("das", list.space("sas"), "typed small it is no abbreviation")
+        assertEquals("SAS", list.space("SAS"))
+        assertEquals("mir", list.space("mir", landings(3, 2, 17f)), "a usual word is never changed")
+    }
+
+    @Test
+    fun dotsAreLeftOutAndNeverTypedByAccident() {
+        val list = WordList(listOf("müssen" to 150, "erkaltet" to 90))
+        assertEquals("müssen", list.space("mussen"))
+        assertEquals("erkältet", list.space("erkältet"))
+    }
+
+    /** Words LatinIME's list has beyond its 50,000 most usual, and forms and names it lacks. */
+    @Test
+    fun theRealListLeavesWhatWasTypedRight() {
+        val list = real() ?: return
+        assertTrue(list.size > 200_000, "${list.size} words")
+        for (word in listOf("Minute", "Butter", "Waschmaschine", "wunderschön", "Flohmarkt", "überhaupt", "überwiesen")) {
+            assertTrue(list.frequency(word) >= 0, word)
+        }
+        for (word in listOf("tierischem", "Schneeregen", "Zahnarzttermin", "Handyakku", "gegliederter", "Klassenfahrt", "Paketbote")) {
+            assertEquals(word, list.space(word))
+        }
+        for ((typed, meant) in listOf("nivht" to "nicht", "hrute" to "heute", "strase" to "Straße", "vielleivht" to "vielleicht")) {
+            assertEquals(meant, list.space(typed))
+        }
+    }
+
+    /** A key's handler may wait for the corrections (a space right after a letter): no frame's worth. */
+    @Test
+    fun theWholeListIsSearchedQuickly() {
+        val list = real() ?: return
+        val typed = listOf("straßenbahm", "s", "vielleivht", "geschwindigkeitd", "haud", "sch", "untersxhreiben", "einfsch")
+        repeat(200) { list.corrections(typed[it % typed.size], keys, 4) }
+        val times = List(400) {
+            val started = System.nanoTime()
+            assertNotNull(list.corrections(typed[it % typed.size], keys, 4))
+            (System.nanoTime() - started) / 1e6
+        }.sorted()
+        assertTrue(times[times.size / 2] < 4.0, "half of them within ${times[times.size / 2]} ms")
+    }
+}

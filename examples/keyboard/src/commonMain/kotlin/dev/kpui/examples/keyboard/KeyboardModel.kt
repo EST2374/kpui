@@ -1195,31 +1195,16 @@ class KeyboardModel(
         }
         // A quote's end ('so') or a word not yet finished ("don'"): offered for, never changed.
         val open = typed.last().toString().isApostrophe()
-        if (known && !open && !learned.knows(typed)) {
+        if (!learned.knows(typed)) {
             // Known, but not as it was typed: a noun's or a name's capital ("haus" for "Haus",
             // "i" for "I"), or the far more usual word with an apostrophe ("cant" for "can't").
-            val better = list.capitalFor(typed) ?: list.withApostrophe(typed)
-            if (better != null) {
-                offer(better, corrects = autoCorrect)
-                offer(typed, isTyped = true)
-            }
-        }
-        if (!known && typed.length >= 2) {
-            val corrections = list.corrections(typed, neighbours, 4, landings)
-            // The first is what a space does: the best correction near enough, or the typed word.
-            // A short word has few letters to go wrong in: fewer slips are corrected there, and a
-            // frequent word further away ("with" for "wifu") gives way to a nearer one ("wifi").
-            val most = WordList.mostCorrected(typed.length)
-            // An abbreviation in capitals ("NSU") is offered, never put in by a space.
-            // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
-            // "Heu" for "hsu", is no likelier than the frequent one two slips away).
-            val candidates = if (typed.length <= 3) corrections.take(1) else corrections
-            val best = candidates.firstOrNull {
-                it.cost <= most && it.frequency >= MIN_CORRECTION_FREQUENCY && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
-            }
-            if (best != null && autoCorrect && !open) offer(best.word, corrects = true)
-            offer(typed, isTyped = true)
-            corrections.forEach { offer(it.word) }
+            val better = if (known && !open) list.capitalFor(typed) ?: list.withApostrophe(typed) else null
+            val corrections = if (better == null && typed.length >= 2) list.corrections(typed, neighbours, 4, landings) else emptyList()
+            val best = better ?: if (open) null else list.correction(typed, corrections)?.word
+            if (best != null && autoCorrect) offer(best, corrects = true)
+            if (best != null || !known) offer(typed, isTyped = true)
+            if (best != null) offer(best)
+            if (!known) corrections.forEach { offer(it.word) }
         }
         if (offered.isEmpty()) offer(typed, isTyped = true)
         for (word in learned.completions(typed, 2)) offer(word)
@@ -1389,8 +1374,6 @@ class KeyboardModel(
         // The most of the screen's height the keyboard takes, and the least a cap is tall.
         const val MOST_OF_SCREEN = 0.6f
         const val LOWEST_CAP = 30f
-        // A correction rarer than this (LatinIME's 0 to 255) is offered, never made by a space.
-        const val MIN_CORRECTION_FREQUENCY = 40
         val NEIGHBOURS = KeyboardLanguage.entries.associateWith { KeyNeighbours.of(it) }
     }
 }

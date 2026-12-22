@@ -2,9 +2,13 @@
 """Makes the keyboard's word lists (APPS-ROADMAP.md, W10) from AOSP LatinIME's.
 
 LatinIME's `dictionaries/<lang>_wordlist.combined.gz` are under the Apache License 2.0
-(LatinIME's NOTICE). This keeps the most frequent words of each, without those LatinIME marks
-offensive or as non-words, and writes them as `word<TAB>frequency` lines, most frequent first,
-to `src/main/assets/keyboard/<lang>.txt`, which `KeyboardService` loads.
+(LatinIME's NOTICE). This keeps the words of each, without those LatinIME marks offensive or as
+non-words, and writes them as `word<TAB>frequency` lines to
+`src/main/assets/keyboard/<lang>.txt`, which `KeyboardService` loads. They are sorted by the
+lowercase word, as the keyboard's `WordList` keeps them, which also packs best in the APK.
+
+All of them are kept, the rare ones too: a word the keyboard does not know is changed into one
+it knows, and of 50,000 German words "Minute", "Butter" and "wunderschön" are none.
 
     python3 examples/keyboard-android/scripts/keyboard_words.py path/to/de_wordlist.combined.gz de
     python3 examples/keyboard-android/scripts/keyboard_words.py path/to/en_wordlist.combined.gz en
@@ -17,9 +21,6 @@ https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/refs/
 import gzip
 import pathlib
 import sys
-
-KEEP = 50_000
-
 
 def words(path):
     with gzip.open(path, "rt", encoding="utf-8") as lines:
@@ -39,7 +40,7 @@ def words(path):
 
 def main():
     source, language = sys.argv[1], sys.argv[2]
-    best = sorted(words(source), key=lambda item: -item[1])[:KEEP]
+    best = sorted(words(source), key=lambda item: (item[0].lower(), -item[1]))
     out = pathlib.Path(__file__).resolve().parent.parent / "src/main/assets/keyboard" / f"{language}.txt"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(f"{word}\t{frequency}\n" for word, frequency in best), encoding="utf-8")

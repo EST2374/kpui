@@ -7,70 +7,87 @@ import kotlin.math.sqrt
 
 /**
  * The words of a language with how often they are used (0 to 255, LatinIME's scale), for
- * suggestions and corrections. Parsed from `word<TAB>frequency` lines, most frequent first, as
- * `examples/keyboard-android/scripts/keyboard_words.py` writes them from AOSP LatinIME's lists.
+ * suggestions and corrections. Parsed from `word<TAB>frequency` lines, sorted by the lowercase
+ * word, as `examples/keyboard-android/scripts/keyboard_words.py` writes them from AOSP
+ * LatinIME's lists.
+ *
+ * The lists are long (200,000 words in German, where every noun has its compounds and every
+ * adjective its endings), so the words are no strings here but one run of letters in
+ * alphabetical order, and a correction goes through them as through a tree, leaving out all
+ * that begin too far from what was typed.
  */
-class WordList(entries: List<Pair<String, Int>>) {
-    private val words = Array(entries.size) { entries[it].first }
-    private val frequencies = IntArray(entries.size) { entries[it].second }
-    private val lower = Array(entries.size) { words[it].lowercase() }
+class WordList private constructor(words: Packed) {
+    constructor(entries: List<Pair<String, Int>>) : this(Packer().also { for ((word, frequency) in entries) it.add(word, frequency) }.packed())
 
-    // Indices sorted by the lowercase word, for the completions of a prefix.
-    private val sorted: IntArray = (0 until words.size).sortedBy { lower[it] }.toIntArray()
+    // The words in lowercase, one behind the other, and where each begins (and the last ends).
+    private val letters = words.letters
+    private val starts = words.starts
+    private val frequencies = words.frequencies
 
-    // Indices by first letter and length, for the corrections of a word.
-    private val buckets = HashMap<Long, IntArray>().also { map ->
-        val lists = HashMap<Long, MutableList<Int>>()
-        for (i in words.indices) {
-            val word = lower[i]
-            if (word.isEmpty()) continue
-            lists.getOrPut(bucket(word[0], word.length)) { ArrayList() }.add(i)
-        }
-        for ((key, list) in lists) map[key] = list.toIntArray()
-    }
+    // How each is written: small, with a capital first, or as in [odd] ("USB", "WhatsApp").
+    private val spelling = words.spelling
+    private val odd = words.odd
 
     /** How many words the list has. */
-    val size: Int get() = words.size
+    val size: Int get() = frequencies.size
 
     /**
-     * This list with the words of [extra] it lacks as they are written there: "frage" is added
-     * beside "Frage", so that the verb typed small is not taken for the noun ([capitalFor]).
+     * This list with the words of [extra] as they are written there, as frequent as they are
+     * there where the list lacks them or uses them less: "frage" is added beside "Frage", so
+     * that the verb typed small is not taken for the noun ([capitalFor]).
      */
     fun plus(extra: List<Pair<String, Int>>): WordList {
-        val added = extra.distinctBy { it.first.lowercase() }.filter { !has(it.first) }
+        val rarer = HashSet<Int>()
+        val added = extra.distinctBy { it.first.lowercase() }.filter { (word, frequency) ->
+            val at = written(word)
+            if (at >= 0 && frequencyAt(at) < frequency) rarer.add(at)
+            at < 0 || at in rarer
+        }.sortedBy { it.first.lowercase() }
         if (added.isEmpty()) return this
-        return WordList(List(words.size) { words[it] to frequencies[it] } + added)
+        val all = Packer(letters.size + added.sumOf { it.first.length }, size + added.size)
+        var at = 0
+        for ((word, frequency) in added) {
+            val small = word.lowercase()
+            // Words of the same letters stand by how often they are used.
+            val before = firstAt(small).let { first -> (first until size).firstOrNull { !isWord(it, small) || frequencyAt(it) < frequency } ?: size }
+            while (at < before) if (at++ !in rarer) all.add(this, at - 1)
+            all.add(word, frequency)
+        }
+        while (at < size) if (at++ !in rarer) all.add(this, at - 1)
+        return WordList(all.packed())
     }
 
     /** The frequency of [word] in any case, or -1 when the list does not have it. */
     fun frequency(word: String): Int {
         val index = find(word.lowercase())
-        return if (index < 0) -1 else frequencies[index]
+        return if (index < 0) -1 else frequencyAt(index)
     }
 
     /** The word as the list writes it (a noun with its capital), or [word] when it has none. */
     fun spelled(word: String): String {
         val index = find(word.lowercase())
-        return if (index < 0) word else words[index]
+        return if (index < 0) word else wordAt(index)
     }
 
     /**
      * The capital the list writes [typed] with, when [typed] was written small and the list has
      * the word only with its capital: a German noun ("haus" for "Haus"), a name ("berlin"), the
-     * English "I". `null` where the list has it small too, and for abbreviations ("ag", "ok"):
-     * those two letters may be a word the list lacks.
+     * English "I". `null` where the list has it small too, unless it is far rarer so (LatinIME
+     * found some "american" too), and for abbreviations ("ag", "ok"): those two letters may be a
+     * word the list lacks.
      */
     fun capitalFor(typed: String): String? {
         if (typed.isEmpty() || typed != typed.lowercase()) return null
         var at = firstAt(typed)
-        var found: String? = null
-        while (at < sorted.size && lower[sorted[at]] == typed) {
-            val word = words[sorted[at++]]
-            if (word == typed) return null
-            val rest = word.substring(1)
-            if (word[0].isUpperCase() && rest == rest.lowercase() && (word.length >= 3 || word == "I")) found = word
+        var capital = -1
+        var small = -1
+        while (at < size && isWord(at, typed)) {
+            if (spelling[at] == SMALL) small = frequencyAt(at)
+            if (spelling[at] == CAPITAL && (typed.length >= 3 || typed == "i")) capital = frequencyAt(at)
+            at++
         }
-        return found
+        if (capital < 0 || small >= 0 && capital - small < CAPITAL_MARGIN) return null
+        return typed.replaceFirstChar { it.uppercaseChar() }
     }
 
     /**
@@ -85,64 +102,111 @@ class WordList(entries: List<Pair<String, Int>>) {
         // Before the last letter or the last two: n't, 's, 'd, 'm and 'll, 're, 've.
         for (back in 1..2) {
             val index = find((typed.dropLast(back) + "'" + typed.takeLast(back)).lowercase())
-            if (index >= 0 && frequencies[index] > most) {
-                most = frequencies[index]
-                best = words[index]
+            if (index >= 0 && frequencyAt(index) > most) {
+                most = frequencyAt(index)
+                best = wordAt(index)
             }
         }
         return best
     }
 
-    /** Whether the list has [word] written exactly so. */
-    private fun has(word: String): Boolean {
+    /** Where the list has [word] written exactly so, or -1. */
+    private fun written(word: String): Int {
         val small = word.lowercase()
         var at = firstAt(small)
-        while (at < sorted.size && lower[sorted[at]] == small) if (words[sorted[at++]] == word) return true
-        return false
+        while (at < size && isWord(at, small)) if (wordAt(at++) == word) return at - 1
+        return -1
     }
 
-    // The first place in [sorted] whose word is not before [word] (in lowercase).
+    private fun frequencyAt(index: Int): Int = frequencies[index].toInt() and 0xFF
+
+    private fun lengthAt(index: Int): Int = starts[index + 1] - starts[index]
+
+    private fun wordAt(index: Int): String {
+        if (spelling[index] == ODD) return odd.getValue(index)
+        val small = letters.concatToString(starts[index], starts[index + 1])
+        return if (spelling[index] == CAPITAL) small.replaceFirstChar { it.uppercaseChar() } else small
+    }
+
+    /** Whether the word at [index] is [word], given in lowercase. */
+    private fun isWord(index: Int, word: String): Boolean = lengthAt(index) == word.length && startsWith(index, word)
+
+    private fun startsWith(index: Int, prefix: String): Boolean {
+        if (lengthAt(index) < prefix.length) return false
+        val start = starts[index]
+        for (i in prefix.indices) if (letters[start + i] != prefix[i]) return false
+        return true
+    }
+
+    // The first place whose word is not before [word] (in lowercase).
     private fun firstAt(word: String): Int {
         var low = 0
-        var high = sorted.size
+        var high = size
         while (low < high) {
             val mid = (low + high) ushr 1
-            if (lower[sorted[mid]] < word) low = mid + 1 else high = mid
+            if (isBefore(mid, word)) low = mid + 1 else high = mid
         }
         return low
     }
 
-    private fun find(word: String): Int {
-        var low = 0
-        var high = sorted.size - 1
-        while (low <= high) {
-            val mid = (low + high) ushr 1
-            val c = lower[sorted[mid]].compareTo(word)
-            when {
-                c < 0 -> low = mid + 1
-                c > 0 -> high = mid - 1
-                else -> return sorted[mid]
-            }
+    private fun isBefore(index: Int, word: String): Boolean {
+        val start = starts[index]
+        val length = lengthAt(index)
+        for (i in 0 until min(length, word.length)) {
+            val apart = letters[start + i].compareTo(word[i])
+            if (apart != 0) return apart < 0
         }
-        return -1
+        return length < word.length
+    }
+
+    // The first place after [index] whose word does not begin with the same [count] letters.
+    private fun afterPrefix(index: Int, count: Int): Int {
+        // Mostly few words share a prefix: looked for in growing steps from here.
+        var low = index + 1
+        var step = 1
+        while (low + step <= size && samePrefix(index, low + step - 1, count)) {
+            low += step
+            step *= 2
+        }
+        var high = min(low + step - 1, size)
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (samePrefix(index, mid, count)) low = mid + 1 else high = mid
+        }
+        return low
+    }
+
+    private fun samePrefix(a: Int, b: Int, count: Int): Boolean {
+        if (lengthAt(b) < count) return false
+        for (i in 0 until count) if (letters[starts[a] + i] != letters[starts[b] + i]) return false
+        return true
+    }
+
+    private fun find(word: String): Int {
+        val at = firstAt(word)
+        return if (at < size && isWord(at, word)) at else -1
     }
 
     /** The [limit] most frequent words longer than [prefix] that start with it, in any case. */
     fun completions(prefix: String, limit: Int): List<String> {
         val start = prefix.lowercase()
-        var low = 0
-        var high = sorted.size
-        while (low < high) {
-            val mid = (low + high) ushr 1
-            if (lower[sorted[mid]] < start) low = mid + 1 else high = mid
+        // The best so far, best first: a letter or two begin tens of thousands of words.
+        val best = IntArray(limit)
+        var found = 0
+        var i = firstAt(start)
+        while (i < size && startsWith(i, start)) {
+            val index = i++
+            val frequency = frequencyAt(index)
+            if (frequency == 0 || lengthAt(index) == start.length) continue
+            if (found == limit && frequency <= frequencyAt(best[limit - 1])) continue
+            var at = if (found < limit) found++ else limit - 1
+            while (at > 0 && frequencyAt(best[at - 1]) < frequency) {
+                best[at] = best[at - 1]
+                at--
+            }
+            best[at] = index
         }
-        val found = ArrayList<Int>()
-        var i = low
-        while (i < sorted.size && lower[sorted[i]].startsWith(start)) {
-            val index = sorted[i++]
-            if (lower[index].length > start.length) found.add(index)
-        }
-        return found.sortedByDescending { frequencies[it] }.take(limit).map { words[it] }
+        return List(found) { wordAt(best[it]) }
     }
 
     /**
@@ -155,19 +219,158 @@ class WordList(entries: List<Pair<String, Int>>) {
     fun corrections(typed: String, keys: KeyNeighbours, limit: Int, landings: List<Landing?> = emptyList()): List<Correction> {
         val word = typed.lowercase()
         if (word.isEmpty()) return emptyList()
-        val landed = landings.takeIf { it.size == word.length }
+        val slips = Slips(word, keys, landings.takeIf { it.size == word.length })
         val found = ArrayList<Correction>()
-        val firsts = keys.near(word[0]) + word[0]
-        for (first in firsts.distinct()) {
-            for (length in word.length - 1..word.length + 1) {
-                val indices = buckets[bucket(first, length)] ?: continue
-                for (index in indices) {
-                    val cost = keys.distance(word, lower[index], MAX_COST, landed)
-                    if (cost <= MAX_COST && cost > 0f) found.add(Correction(words[index], cost, frequencies[index]))
+        for (first in (keys.near(word[0]) + word[0]).distinct()) {
+            // The words stand in alphabetical order, so each shares its first letters, and what
+            // they cost, with the one before it; where those cost too much, all that begin with
+            // them are left out at once.
+            var known = 0
+            var index = firstAt(first.toString())
+            while (index < size && letters[starts[index]] == first) {
+                val start = starts[index]
+                val length = lengthAt(index)
+                var at = 0
+                while (at < known && at < length && slips.letter(at) == letters[start + at]) at++
+                var near = true
+                while (near && at < length && at <= word.length) near = slips.put(at, letters[start + at++], MAX_COST)
+                known = at
+                if (!near) {
+                    index = afterPrefix(index, at)
+                    continue
                 }
+                if (at == length && length >= word.length - 1) {
+                    val cost = slips.cost(length)
+                    if (cost <= MAX_COST && cost > 0f && frequencyAt(index) > 0) found.add(Correction(wordAt(index), cost, frequencyAt(index)))
+                }
+                index++
             }
         }
         return found.sortedBy { it.score }.take(limit)
+    }
+
+    /**
+     * What a space puts in place of [typed], or `null` to keep it: the best of [corrections]
+     * that is near enough and usual enough. No list has every word, German least of all, so a
+     * word that reads like one is changed only where the finger was all but on another key: one
+     * the list has, but hardly ever sees ("ind" for "und"), one that differs from the
+     * correction in its ending alone ("tierischem" is not "tierischen"), and one made of two
+     * others ("Schneeregen").
+     */
+    fun correction(typed: String, corrections: List<Correction>): Correction? {
+        // An abbreviation typed small is hardly it: "sas" was meant as "das".
+        val index = find(typed.lowercase())
+        val own = if (index < 0) -1 else if (isAbbreviation(index) && typed == typed.lowercase()) min(frequencyAt(index), USUAL - 1) else frequencyAt(index)
+        if (own >= USUAL) return null
+        // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
+        // "Heu" for "hsu", is no likelier than the frequent one two slips away).
+        val candidates = if (typed.length <= 3) corrections.take(1) else corrections
+        val compound = own < 0 && isCompound(typed)
+        return candidates.firstOrNull {
+            val most = when {
+                own >= 0 -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - MORE_USUAL) * PER_FREQUENCY, SLIPPED_MOST)
+                compound || onlyEnding(typed, it.word) -> SLIPPED
+                else -> mostCorrected(typed.length)
+            }
+            // An abbreviation in capitals ("NSU") is offered, never put in by a space.
+            it.cost <= most && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
+        }
+    }
+
+    private fun isAbbreviation(index: Int): Boolean = spelling[index] == ODD && odd.getValue(index).none { it.isLowerCase() }
+
+    /** Whether [word] is two words of the list written as one, as German makes its nouns. */
+    private fun isCompound(word: String): Boolean {
+        val small = word.lowercase()
+        for (cut in PART..small.length - PART) {
+            if (frequency(small.substring(cut)) < PART_FREQUENCY) continue
+            val first = small.substring(0, cut)
+            if (JOINTS.any { first.endsWith(it) && first.length - it.length >= PART && frequency(first.dropLast(it.length)) >= PART_FREQUENCY }) return true
+        }
+        return false
+    }
+
+    private class Packed(val letters: CharArray, val starts: IntArray, val frequencies: ByteArray, val spelling: ByteArray, val odd: Map<Int, String>)
+
+    /** Puts words behind one another as a list keeps them, and in order where they are not. */
+    private class Packer(letterCount: Int = 1024, wordCount: Int = 128) {
+        private var letters = CharArray(letterCount)
+        private var starts = IntArray(wordCount + 1)
+        private var frequencies = ByteArray(wordCount)
+        private var spelling = ByteArray(wordCount)
+        private val odd = HashMap<Int, String>()
+        private var count = 0
+        private var sorted = true
+
+        fun add(word: String, frequency: Int) {
+            val small = word.lowercase()
+            val how = when (word) {
+                small -> SMALL
+                small.replaceFirstChar { it.uppercaseChar() } -> CAPITAL
+                else -> ODD
+            }
+            if (how == ODD) odd[count] = word
+            val start = room(small.length)
+            for (i in small.indices) letters[start + i] = small[i]
+            close(small.length, frequency.coerceIn(0, 255).toByte(), how)
+        }
+
+        fun add(list: WordList, index: Int) {
+            val length = list.lengthAt(index)
+            val start = room(length)
+            list.letters.copyInto(letters, start, list.starts[index], list.starts[index + 1])
+            if (list.spelling[index] == ODD) odd[count] = list.odd.getValue(index)
+            close(length, list.frequencies[index], list.spelling[index])
+        }
+
+        private fun room(length: Int): Int {
+            val start = starts[count]
+            if (start + length > letters.size) letters = letters.copyOf((start + length) * 2)
+            if (count == frequencies.size) {
+                frequencies = frequencies.copyOf(count * 2 + 1)
+                spelling = spelling.copyOf(count * 2 + 1)
+                starts = starts.copyOf(count * 2 + 2)
+            }
+            return start
+        }
+
+        private fun close(length: Int, frequency: Byte, how: Byte) {
+            frequencies[count] = frequency
+            spelling[count] = how
+            starts[count + 1] = starts[count] + length
+            count++
+            if (count > 1 && order(count - 2, count - 1) > 0) sorted = false
+        }
+
+        // By the letters, then the more frequent first.
+        private fun order(a: Int, b: Int): Int {
+            val lengthA = starts[a + 1] - starts[a]
+            val lengthB = starts[b + 1] - starts[b]
+            for (i in 0 until min(lengthA, lengthB)) {
+                val apart = letters[starts[a] + i].compareTo(letters[starts[b] + i])
+                if (apart != 0) return apart
+            }
+            if (lengthA != lengthB) return lengthA - lengthB
+            return (frequencies[b].toInt() and 0xFF) - (frequencies[a].toInt() and 0xFF)
+        }
+
+        fun packed(): Packed {
+            if (!sorted) {
+                val from = this
+                val into = Packer(starts[count], count)
+                for (index in (0 until count).sortedWith { a, b -> order(a, b) }) into.add(from, index)
+                return into.packed()
+            }
+            return Packed(letters.copyOf(starts[count]), starts.copyOf(count + 1), frequencies.copyOf(count), spelling.copyOf(count), odd)
+        }
+
+        private fun add(from: Packer, index: Int) {
+            val length = from.starts[index + 1] - from.starts[index]
+            val start = room(length)
+            from.letters.copyInto(letters, start, from.starts[index], from.starts[index + 1])
+            if (from.spelling[index] == ODD) odd[count] = from.odd.getValue(index)
+            close(length, from.frequencies[index], from.spelling[index])
+        }
     }
 
     companion object {
@@ -177,6 +380,10 @@ class WordList(entries: List<Pair<String, Int>>) {
         // How much more usual the word with an apostrophe must be to replace a known word
         // without one: "can't" (160) for "cant" (70), not "I'll" (164) for "ill" (112).
         private const val APOSTROPHE_MARGIN = 60
+
+        // And how much more usual a word with its capital, to replace one that is known small:
+        // "American" (153) for "american" (72), not "Apple" (109) for "apple" (107).
+        private const val CAPITAL_MARGIN = 46
 
         /**
          * How unlike a word of [length] letters a space may correct it to. A short word has few
@@ -192,17 +399,68 @@ class WordList(entries: List<Pair<String, Int>>) {
             else -> KeyNeighbours.OTHER
         }
 
-        private fun bucket(first: Char, length: Int): Long = (first.code.toLong() shl 32) or length.toLong()
+        /**
+         * How frequent a word must be for a space to put it in place of one of [length] letters.
+         * Of the short words so many are alike that a rare one ("hau" for "hsu") is as likely not
+         * the one that was meant; a long one is like few others.
+         */
+        fun leastCorrected(length: Int): Int = if (length <= 6) USUAL else 40
 
-        /** Reads `word<TAB>frequency` lines. */
+        /**
+         * Whether [a] and [b] are one word with two endings, as far as their letters say: they
+         * begin alike, and what is left of each is an ending (or nothing).
+         */
+        internal fun onlyEnding(a: String, b: String): Boolean {
+            val alike = a.lowercase().commonPrefixWith(b.lowercase()).length
+            // A finger that bounced is no ending ("kommenn").
+            if (a.length == b.length + 1 && alike > 0 && a[alike] == a[alike - 1]) return false
+            // "Lehrern" and "Lehrer", but "habe" and "haben" too: the ending may begin before
+            // the letter they part at.
+            for (stem in alike downTo maxOf(STEM, alike - 2)) {
+                if (a.substring(stem).lowercase() in ENDINGS && b.substring(stem).lowercase() in ENDINGS) return true
+            }
+            return false
+        }
+
+        // The endings of German and English verbs, nouns and adjectives.
+        private val ENDINGS = setOf(
+            "", "e", "en", "em", "er", "es", "ern", "n", "s", "t", "st", "est", "et", "te", "ten", "tem", "ter", "tes", "test", "tet",
+            "end", "ende", "enden", "endem", "ender", "endes", "ere", "eren", "erem", "erer", "eres", "ste", "sten", "stem", "ster", "stes",
+            "ed", "d", "ing", "ly", "'s",
+        )
+        private const val STEM = 4
+
+        // A cost only a letter hit beside its key comes to, or one without its dots.
+        private const val SLIPPED = 0.4f
+
+        // How frequent the 50,000 most usual words are: these are always kept.
+        private const val USUAL = 73
+
+        // A rare word the list has: how much more usual the one beside it must be where the
+        // finger was between the two, and how much further off it may have been for each step
+        // more, up to the middle of the key ("ind" for "und", but "Job" is not "hob").
+        private const val MORE_USUAL = 30
+        private const val PER_FREQUENCY = 1f / 300f
+        private const val SLIPPED_MOST = 0.55f
+
+        // The parts of a compound: how long and how usual, and what may stand between them.
+        private const val PART = 4
+        private const val PART_FREQUENCY = 90
+        private val JOINTS = listOf("", "s", "n", "en", "es", "er")
+
+        // How a word is written, for [spelling].
+        private const val SMALL: Byte = 0
+        private const val CAPITAL: Byte = 1
+        private const val ODD: Byte = 2
+
+        /** Reads `word<TAB>frequency` lines; quickest where they are in the list's own order. */
         fun parse(text: String): WordList {
-            val entries = ArrayList<Pair<String, Int>>(text.length / 12)
+            val words = Packer(text.length, text.length / 12 + 1)
             for (line in text.lineSequence()) {
                 val tab = line.indexOf('\t')
-                if (tab <= 0) continue
-                entries.add(line.substring(0, tab) to (line.substring(tab + 1).toIntOrNull() ?: 0))
+                if (tab > 0) words.add(line.substring(0, tab), line.substring(tab + 1).toIntOrNull() ?: 0)
             }
-            return WordList(entries)
+            return WordList(words.packed())
         }
     }
 }
@@ -214,7 +472,7 @@ data class Correction(val word: String, val cost: Float, val frequency: Int) {
      * that only lacks its dots or its apostrophe ("mussen", "im" in English) was almost surely
      * meant, whatever frequent word a neighbouring key would make of it ("in").
      */
-    val score: Float get() = cost * 120f - frequency - if (cost <= KeyNeighbours.MARK_ONLY) 100f else 0f
+    val score: Float get() = cost * 160f - frequency - if (cost <= KeyNeighbours.MARK_ONLY) 100f else 0f
 }
 
 /**
@@ -264,9 +522,11 @@ class KeyNeighbours(rows: Rows) {
      * [OTHER] for any other. Where it is known where the finger landed on [a], a neighbour costs by that:
      * least where the finger was as near to it, most from the key's middle.
      */
-    private fun substitution(a: Char, b: Char, landing: Landing?): Float {
+    internal fun substitution(a: Char, b: Char, landing: Landing?): Float {
         if (a == b) return 0f
-        if (UMLAUTS[a] == b || UMLAUTS[b] == a) return 0.2f
+        // Dots are left out in a hurry, and never typed by accident.
+        if (UMLAUTS[b] == a) return 0.2f
+        if (UMLAUTS[a] == b) return EXTRA
         val pa = places[a] ?: return OTHER
         val pb = places[b] ?: return OTHER
         val next = span(pa, pb) < NEXT
@@ -283,7 +543,7 @@ class KeyNeighbours(rows: Rows) {
      * What leaving out the letter of [word] at [i] costs: a finger that brushed the key beside
      * the one it was after typed one too many, or it bounced; any other letter was meant.
      */
-    private fun extra(word: String, i: Int): Float {
+    internal fun extra(word: String, i: Int): Float {
         val char = word[i]
         if (char == '\'') return APOSTROPHE
         if (i > 0 && word[i - 1] == char) return DOUBLED
@@ -295,39 +555,15 @@ class KeyNeighbours(rows: Rows) {
     }
 
     /**
-     * A weighted edit distance between [a] and [b]: substitutions by [substitution], a letter
-     * less 0.8 (0.5 for a doubled one, 0.2 for an apostrophe), one more the same or 1 where no
-     * key beside it explains it ([extra]), two swapped 0.6. Stops early once it is above
-     * [limit], and answers something above it then. [landings] are the places the letters of
-     * [a] were hit at, one for each, where they are known.
+     * How unlike [b] is what was typed, [a]: see [Slips]. Something above [limit] where that is
+     * more than [limit]. [landings] are the places the letters of [a] were hit at, one for each,
+     * where they are known.
      */
     fun distance(a: String, b: String, limit: Float, landings: List<Landing?>? = null): Float {
         if (abs(a.length - b.length) > 1) return limit + 1f
-        val width = b.length + 1
-        var previous2 = FloatArray(width)
-        var previous = FloatArray(width) { it * INSERT }
-        var current = FloatArray(width)
-        for (i in 1..a.length) {
-            val extra = extra(a, i - 1)
-            current[0] = i * INSERT
-            var best = current[0]
-            for (j in 1..b.length) {
-                val ca = a[i - 1]
-                val cb = b[j - 1]
-                val delete = previous[j] + extra
-                val insert = current[j - 1] + if (cb == '\'') APOSTROPHE else if (j >= 2 && b[j - 2] == cb) DOUBLED else INSERT
-                var value = min(min(delete, insert), previous[j - 1] + substitution(ca, cb, landings?.get(i - 1)))
-                if (i >= 2 && j >= 2 && ca == b[j - 2] && a[i - 2] == cb && ca != cb) value = min(value, previous2[j - 2] + SWAP)
-                current[j] = value
-                if (value < best) best = value
-            }
-            if (best > limit) return limit + 1f
-            val spare = previous2
-            previous2 = previous
-            previous = current
-            current = spare
-        }
-        return previous[b.length]
+        val slips = Slips(a, this, landings)
+        for (i in b.indices) if (!slips.put(i, b[i], limit)) return limit + 1f
+        return slips.cost(b.length)
     }
 
     companion object {
@@ -336,11 +572,11 @@ class KeyNeighbours(rows: Rows) {
 
         /** What a letter in place of one that is not beside it costs: a slip of the mind, not of the finger. */
         const val OTHER = 0.98f
-        private const val INSERT = 0.8f
+        internal const val INSERT = 0.8f
         private const val EXTRA = 1f
-        private const val DOUBLED = 0.5f
-        private const val APOSTROPHE = 0.2f
-        private const val SWAP = 0.6f
+        internal const val DOUBLED = 0.5f
+        internal const val APOSTROPHE = 0.2f
+        internal const val SWAP = 0.6f
         private val UMLAUTS = mapOf('ä' to 'a', 'ö' to 'o', 'ü' to 'u', 'ß' to 's')
 
         // How near two keys' middles are for the keys to be next to each other.
@@ -351,7 +587,7 @@ class KeyNeighbours(rows: Rows) {
 
         // What it costs where it is: on the edge between the two, and at most. The first stays
         // above [MARK_ONLY]: a slip is never as sure as a pair of dots left out.
-        private const val AT_EDGE = 0.28f
+        internal const val AT_EDGE = 0.28f
         private const val FROM_MIDDLE = 0.7f
 
         // How far a thumb typing fast lands from what it aimed at, in logical pixels, and what
@@ -363,6 +599,72 @@ class KeyNeighbours(rows: Rows) {
         /** The letters of [language]'s layout, where the keys show them. */
         fun of(language: KeyboardLanguage): KeyNeighbours =
             KeyNeighbours(keyRows(Layer.Letters, language, KeyboardField(), numberRow = false).take(3))
+    }
+}
+
+/**
+ * How unlike words are to what was [typed], a weighted edit distance: a letter for another as
+ * [KeyNeighbours.substitution] says, a letter less 0.8 (0.5 for a doubled one, 0.2 for an
+ * apostrophe), one more the same or 1 where no key beside it explains it
+ * ([KeyNeighbours.extra]), two swapped 0.6. The words are given letter by letter ([put]), so
+ * that words with the same beginning share its cost.
+ */
+internal class Slips(private val typed: String, private val keys: KeyNeighbours, private val landings: List<Landing?>?) {
+    private val extra = FloatArray(typed.length) { keys.extra(typed, it) }
+    private val word = CharArray(typed.length + 2)
+
+    // For each count of letters of the word, what it costs against each beginning of [typed],
+    // and the least of those.
+    private val rows = Array(typed.length + 3) { FloatArray(typed.length + 1) }
+    private val least = FloatArray(typed.length + 3)
+
+    // What each letter costs in place of each typed one, once it was asked for.
+    private val others = FloatArray(typed.length * LETTERS) { -1f }
+
+    init {
+        for (i in 0..typed.length) rows[0][i] = i * KeyNeighbours.INSERT
+    }
+
+    /** The word's letter at [index], as it was [put]. */
+    fun letter(index: Int): Char = word[index]
+
+    /** What the word costs, [length] letters long. */
+    fun cost(length: Int): Float = rows[length][typed.length]
+
+    /**
+     * The word's letter at [index] is [char], after those before it. Answers whether a word
+     * that begins so may still cost [limit] or less.
+     */
+    fun put(index: Int, char: Char, limit: Float): Boolean {
+        word[index] = char
+        val above = rows[index]
+        val row = rows[index + 1]
+        val missing = if (char == '\'') KeyNeighbours.APOSTROPHE else if (index > 0 && word[index - 1] == char) KeyNeighbours.DOUBLED else KeyNeighbours.INSERT
+        row[0] = (index + 1) * KeyNeighbours.INSERT
+        var best = row[0]
+        for (i in 1..typed.length) {
+            var value = min(min(row[i - 1] + extra[i - 1], above[i] + missing), above[i - 1] + other(i - 1, char))
+            if (i >= 2 && index >= 1 && typed[i - 1] == word[index - 1] && typed[i - 2] == char && typed[i - 1] != char) {
+                value = min(value, rows[index - 1][i - 2] + KeyNeighbours.SWAP)
+            }
+            row[i] = value
+            if (value < best) best = value
+        }
+        least[index + 1] = best
+        // Two letters swapped are paid with the second of them.
+        return best <= limit || least[index] + KeyNeighbours.SWAP <= limit
+    }
+
+    private fun other(i: Int, char: Char): Float {
+        if (char.code >= LETTERS) return keys.substitution(typed[i], char, landings?.get(i))
+        val at = i * LETTERS + char.code
+        if (others[at] < 0f) others[at] = keys.substitution(typed[i], char, landings?.get(i))
+        return others[at]
+    }
+
+    private companion object {
+        // The letters of the languages the keyboard has, and most accents (Latin-1).
+        const val LETTERS = 256
     }
 }
 
@@ -553,11 +855,24 @@ object EverydayWords {
             "kenne kennst heiße heißt wohne wohnst suche suchst zeige zeigst zeig erzähle erzählst erzähl rede redest " +
             "spreche sprichst sprich schmeckt dauert klappt stimmt funktioniert interessiert " +
             // Two words drawn into one.
-            "geht's gibt's war's hab's mach's wär's wie's wenn's hat's ist's"
+            "geht's gibt's war's hab's mach's wär's wie's wenn's hat's ist's " +
+            // Words even the whole list lacks, however usual they are.
+            "überhaupt letztens öfter irgendwohin nirgendwohin überweise überweist überwiesen überweisen drücke drückst drück " +
+            "träume träumst träum verspäte verspäten beeile beeilst beeil beeilen erinnere erinnerst erinner antworte antwortest " +
+            "überlege überlegst überleg verliere verlierst gewinne gewinnst öffne öffnest schließe schließt schließ lache lachst " +
+            "weine weinst ziehe ziehst zieh setze setzt setz stelle stellst stell lege legst leg hänge hängst häng wasche wäschst " +
+            "wasch putze putzt putz räume räumst räum vergesse vergisst vergiss verlasse verlässt ausschlafen ausgeschlafen " +
+            "heimgehen heimfahren heimkommen quatschen gequatscht chatten gechattet googeln gegoogelt liken gelikt streamen " +
+            "gestreamt runterladen deinstallieren zocken gezockt kuschelig dreckig schmutzig unpünktlich spiegelglatt " +
+            "krankgeschrieben Schoko Gefrierschrank Geschirrspüler Klopapier Rasierer Pulli Sneaker Geldtasche Kassa Bankomat " +
+            "Kassenzettel Halsweh Kopfweh Bauchweh Krankmeldung Hausübung Homeoffice Bim Navi Match Sprachnachricht Ladekabel " +
+            "ziele Butter Minute Mütze"
         ).split(' ')
 
-    private val englishTalk =
-        "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops".split(' ')
+    private val englishTalk = (
+        "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops " +
+            "selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
+        ).split(' ')
 
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
