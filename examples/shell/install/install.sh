@@ -13,8 +13,11 @@ extra=""
 mkdir -p "$home_dir" "$HOME/.local/bin"
 rm -rf "$home_dir/app.new"
 mkdir "$home_dir/app.new"
-cp examples/shell/build/bin/linuxX64/releaseExecutable/kpui-shell.kexe build/wgpu-native/*/lib/libwgpu_native.so \
-    build/accesskit/*/lib/libaccesskit.so "$home_dir/app.new/"
+cp examples/shell/build/bin/linuxX64/releaseExecutable/kpui-shell.kexe build/accesskit/*/lib/libaccesskit.so "$home_dir/app.new/"
+# The library for ARM64 lies beside it once that was built.
+for library in build/wgpu-native/*/lib/libwgpu_native.so; do
+    case "$library" in *-linux-aarch64/*) ;; *) cp "$library" "$home_dir/app.new/" ;; esac
+done
 # The one before stays beside it, to go back to.
 rm -rf "$home_dir/app.old"
 [ -d "$home_dir/app" ] && mv "$home_dir/app" "$home_dir/app.old"
