@@ -1044,14 +1044,41 @@ class LauncherTest {
     }
 
     @Test
-    fun aFullFolderTakesNoMoreApps() {
-        val folder = withFolderOf(LauncherModel.FOLDER_CAPACITY)
+    fun aFolderTakesAsManyAppsAsOnePutsIn() {
+        val folder = withFolderOf(16)
         lift("sample.terminal")
         val at = moveTo(folder)
-        assertFalse(model.drag?.over is DropSlot.Folder, "16 apps are as many as a folder holds")
+        assertTrue(model.drag?.over is DropSlot.Folder, "a folder of 16 takes a 17th")
         liftFinger(at)
-        assertEquals(LauncherModel.FOLDER_CAPACITY, model.folders.getValue(folder).apps.size)
-        assertTrue("sample.terminal" !in model.folders.getValue(folder).apps)
+        assertEquals(17, model.folders.getValue(folder).apps.size)
+        assertTrue("sample.terminal" in model.folders.getValue(folder).apps)
+    }
+
+    @Test
+    fun aFolderOfManyIsNoLargerThanOneOfSixteen() {
+        // Whether the mark beside the apps, a light bar on the dark panel, is drawn at [y].
+        fun marked(y: Float): Boolean {
+            val x = window.boundsOf("folder-apps").right + 11f
+            val picture = org.jetbrains.skia.Bitmap.makeFromImage(org.jetbrains.skia.Image.makeFromEncoded(host.renderPng()))
+            return (picture.getColor(x.toInt(), y.toInt()) shr 16 and 0xFF) > 110
+        }
+        val small = withFolderOf(16)
+        window.click(small)
+        host.renderPng()
+        val sixteen = window.boundsOf("folder-panel")
+        val rows = window.boundsOf("folder-apps")
+        assertFalse(marked(rows.y + 6f), "nothing to scroll, no mark")
+
+        val folder = withFolderOf(21)
+        window.click(folder)
+        host.renderPng()
+        assertEquals(sixteen, window.boundsOf("folder-panel"), "the panel of 21 apps is the panel of 16")
+        val apps = window.boundsOf("folder-apps")
+        assertEquals(rows, apps)
+        // The mark follows the apps: at the top at first, at the bottom once they are scrolled to the end.
+        assertTrue(marked(apps.y + 6f) && !marked(apps.bottom - 6f))
+        window.scroll(apps.center.x, apps.center.y, 0f, 400f)
+        assertTrue(!marked(apps.y + 6f) && marked(apps.bottom - 6f))
     }
 
     @Test
@@ -1060,14 +1087,14 @@ class LauncherTest {
         window.click(folder)
         host.renderPng()
         val apps = window.boundsOf("folder-apps")
-        assertTrue(apps.height <= 400f, "four rows in sight: ${apps.height}")
+        assertEquals(360f, apps.height, "four rows in sight")
         assertTrue(window.boundsOf("folder-apps").bottom < 800f)
         // The fifth row is below, reached by scrolling.
-        val last = model.appsOf(model.folders.getValue(folder)).last().id
-        assertTrue(window.boundsOf(last).bottom > apps.bottom, "the fifth row is cut off below")
+        val last = model.appsOf(model.folders.getValue(folder)).last()
+        assertFalse(window.shows(last.label), "the fifth row is cut off below")
         window.scroll(apps.center.x, apps.center.y, 0f, 400f)
         host.renderPng()
-        assertTrue(window.boundsOf(last).bottom <= apps.bottom + 1f, "and scrolls into sight")
+        assertTrue(window.boundsOf(last.id).bottom <= apps.bottom + 1f, "and scrolls into sight")
         assertEquals(folder, model.openFolder, "a scroll keeps it open")
     }
 

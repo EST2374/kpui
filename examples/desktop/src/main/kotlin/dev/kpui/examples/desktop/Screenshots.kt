@@ -357,6 +357,17 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-folder-open", layout = withFolder) { _, model ->
         model.openFolder("folder:1")
     }
+    // A folder of 21 apps: its panel is as large as one of sixteen, with a mark for the scrolling.
+    val many = SampleCatalog().apps().map { it.id }.filter { it != "sample.mail" }.take(21)
+    val withManyApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
+        "page - - - - - - - - sample.mail folder:1\n" +
+        "folder folder:1 n:Kpui%20Suite " + many.joinToString(" ") + "\n"
+    launcher("launcher-folder-many", layout = withManyApps) { window, model ->
+        model.openFolder("folder:1")
+        window.renderPng()
+        val apps = window.window.boundsOf("folder-apps")
+        window.window.scroll(apps.center.x, apps.center.y, 0f, 60f)
+    }
     // A web app that Chrome pinned, on the first free cell, and the question before it.
     launcher("launcher-pinned", catalog = SampleCatalog().apply { pin("Plant quiz") }) { _, model ->
         model.refreshPins()

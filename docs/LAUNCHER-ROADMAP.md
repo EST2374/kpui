@@ -271,7 +271,9 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   press lifts an app out, the folder closes under it, and a folder left with one app is that
   app again. A folder is dragged and removed like an app, has no menu, does not go into the
   dock or into another folder, and its badge adds up its apps'. Seven cases in `LauncherTest`;
-  made, opened and dissolved by touch on the emulator.
+  made, opened and dissolved by touch on the emulator. A folder takes as many apps as one puts
+  in: its panel shows four rows of four and never grows past that, the rest scrolls inside it,
+  and a mark at the side says where one is.
 
 ### H8 · Widgets
 
