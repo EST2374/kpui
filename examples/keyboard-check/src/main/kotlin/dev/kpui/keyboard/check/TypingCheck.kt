@@ -27,7 +27,9 @@ import java.util.Random
  * pointer id, without accessibility, so the keyboard works as it does in use. Arguments
  * (`am instrument -e name value`):
  *
- * - `text`: `de`, `en` (texts of common words, built in) or `auto` (by the keys found; default)
+ * - `text`: `de`, `en` (texts of common words, built in), `auto` (by the keys found; default) or
+ *   `lines` (the same words with Enter after every third, for a field of several lines; capitals
+ *   a keyboard puts at a line's start are not counted as differences)
  * - `kind`: the field, see [FieldActivity.inputTypeOf] (default `text`), or `kpui` for a text field
  *   of kpui's ([KpuiFieldActivity])
  * - `interval`: milliseconds from one finger's touch to the next (default 60)
@@ -99,11 +101,18 @@ class TypingCheck : Instrumentation() {
         val keys = readKeys()
         check(keys.size >= 20) { "found only ${keys.size} keys in the keyboard's window: ${keys.joinToString { it.label }}" }
         val german = keys.any { it.label.equals("ü", ignoreCase = true) }
+        val lines = argument("text", "auto") == "lines"
         val text = when (argument("text", "auto")) {
             "de" -> GERMAN
             "en" -> ENGLISH
             else -> if (german) GERMAN else ENGLISH
-        }.let { it.take(argument("count", it.length.toString()).toInt()) }
+        }.let { words ->
+            // Enter after every third word, in place of its space.
+            if (!lines) words else words.split(' ').chunked(3).joinToString("\n") { it.joinToString(" ") }
+        }.let { it.take(argument("count", it.length.toString()).toInt()) }.let {
+            // kpui's field holds a word once it is kept, not while it is composed: a last space keeps it.
+            if (kind == "kpui") it.trimEnd() + " " else it
+        }
 
         // Without accessibility from here on: a keyboard does more per key while a service listens.
         val automation = getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY)
@@ -128,6 +137,8 @@ class TypingCheck : Instrumentation() {
         runOnMainSync { received = field.typed }
         val changes = synchronized(field.changes) { field.changes.map { it.copyOf() } }
 
+        // A keyboard starts a line with a capital where the field asks for it.
+        if (lines) received = received.lowercase()
         result.putString("expected", text)
         result.putString("received", received)
         result.putInt("typed", text.length)
@@ -137,7 +148,7 @@ class TypingCheck : Instrumentation() {
         result.putInt("wrong", edits.wrong)
         result.putInt("swapped", edits.swapped)
         result.putString("differences", edits.described)
-        if (received == text) {
+        if (received.equals(text, ignoreCase = true)) {
             // Key n has arrived once the field is n letters long.
             val letters = ArrayList<Long>()
             val spaces = ArrayList<Long>()
@@ -146,8 +157,8 @@ class TypingCheck : Instrumentation() {
                 while (change < changes.size && changes[change][1] < index + 1) change++
                 if (change == changes.size) return@forEachIndexed
                 val arrived = changes[change][0]
-                // A space is written as its finger lifts, or as the next one comes down.
-                if (tap.char == ' ') spaces.add(arrived - minOf(tap.up, taps.getOrNull(index + 1)?.down ?: tap.up)) else letters.add(arrived - tap.down)
+                // A space is written as its finger lifts, or as the next one comes down; Enter too.
+                if (tap.char == ' ' || tap.char == '\n') spaces.add(arrived - minOf(tap.up, taps.getOrNull(index + 1)?.down ?: tap.up)) else letters.add(arrived - tap.down)
             }
             result.putString("letterMillis", letters.joinToString(","))
             result.putString("spaceMillis", spaces.joinToString(","))
@@ -202,8 +213,13 @@ class TypingCheck : Instrumentation() {
         val tops = rowOf.keys.sorted()
         val gapY = if (tops.size > 1) (tops[1] - rowOf.getValue(tops[0])[0].bounds.bottom).coerceAtLeast(0) else 0
         return text.map { char ->
-            val key = keys.firstOrNull { if (char == ' ') it.label.equals("space", ignoreCase = true) else it.label.equals(char.toString(), ignoreCase = true) }
-                ?: error("the keyboard has no key for '$char': ${keys.joinToString(" ") { it.label }}")
+            val name = when (char) {
+                ' ' -> "space"
+                '\n' -> "enter"
+                else -> char.toString()
+            }
+            val key = keys.firstOrNull { it.label.equals(name, ignoreCase = true) }
+                ?: error("the keyboard has no key for '$name': ${keys.joinToString(" ") { it.label }}")
             val box = key.bounds
             val cell = Rect(box.left - gapX / 2, box.top - gapY / 2, box.right + gapX / 2, box.bottom + gapY / 2)
             var x = box.exactCenterX()

@@ -114,19 +114,21 @@ def main():
                     print(f"{kind:9}{speed:>8}{sigma:>6}  failed: {result['error'].strip()}")
                     failed = True
                     continue
+                expected = result["expected"]
+                differences = [d for d in result["differences"].split("; ") if d]
+                # A field that starts its sentences with a capital gets one from the keyboard.
+                if kind in ("message", "kpui") and result["received"][:1] == expected[:1].upper() != expected[:1]:
+                    expected = result["received"][:1] + expected[1:]
+                    differences = differences[1:]
+                    result["wrong"] = str(int(result["wrong"]) - 1)
                 millis = [int(v) for v in result.get("letterMillis", "").split(",") if v]
                 spaces = [int(v) for v in result.get("spaceMillis", "").split(",") if v]
                 timing = f"{statistics.median(millis):>8.0f}{percentile(millis, 0.95):>6}{max(millis):>6}" if millis else f"{'-':>8}{'-':>6}{'-':>6}"
                 timing += f"{statistics.median(spaces):>7.0f}" if spaces else f"{'-':>7}"
                 print(f"{kind:9}{speed:>8}{sigma:>6}{result['typed']:>6}{result['inGaps']:>5}{result['lost']:>5}{result['extra']:>6}"
                       f"{result['wrong']:>6}{result['swapped']:>5}{timing}", flush=True)
-                expected = result["expected"]
-                # A field that starts its sentences with a capital gets one from the keyboard.
-                if kind in ("message", "kpui") and result["received"][:1] == expected[:1].upper():
-                    expected = result["received"][:1] + expected[1:]
                 if expected != result["received"]:
                     failed = True
-                    differences = result["differences"].split("; ")
                     shown = differences if args.verbose else differences[:3]
                     more = len(differences) - len(shown)
                     print("    " + "; ".join(shown) + (f"; and {more} more" if more else ""))
