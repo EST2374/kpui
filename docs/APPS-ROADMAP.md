@@ -1747,8 +1747,8 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   drawn there that asks nobody, which the tests and the screenshots use too (`SampleMapServer`
   answers as a tile server and as Nominatim would). Twenty-five cases in `MapsTest`, seven
   screenshots. Left: the check on the S24 and one look at the real servers (which the cloud
-  cannot reach), sharper tiles from OpenStreetMap's own server (vector tiles would be the
-  real answer), turning the map, and what the item itself leaves for later.
+  cannot reach; done on 22 December, see below), sharper tiles (vector tiles were the
+  answer, see below), turning the map, and what the item itself leaves for later.
 - **A dark map, and tiles at the screen's density where a server has them.** In the dark
   theme the tiles go dark without a server of dark tiles: `DarkMap` inverts each colour and
   turns its hue back, so water stays blue, parks green, land a dark grey and names light, and
@@ -1807,8 +1807,85 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `MapsJourneyTest` with a fake location feed, and `maps-journey*` screenshots at the S24's
   size. Same change: the map measures itself without the system's bars (the zoom buttons lay
   under the directions' card on the S24), and on a short screen the zoom gives way before the
-  crosshair does. Left: the map does not turn with the heading (`MapCamera` has no bearing),
-  and a journey does not survive the app being closed.
+  crosshair does.
+- **A journey outlasts the app.** Android ends an app nobody looks at when it needs the
+  memory, and on a journey that is the moment the ticket app or a message was opened: back in
+  Maps, the journey was gone. The route travelled, its question and the directions' two ends
+  are now written to the settings when the journey starts and whenever its live data changes
+  it, how far the traveller is (leg, stops passed) at every step; a new `MapsModel` takes the
+  journey up again without asking anybody: the screen stays on, the map shows the leg until
+  the phone says where it is and follows it then, the route's live data is asked for at the
+  first tick, and "End" returns to the route's details as before. "End", the back key, an
+  arrival and a route whose arrival is an hour past let the journey go. The route is kept the
+  way MOTIS sends one (`Transitous.write`), so one reader does for both; `SavedJourney.kt`,
+  three cases in `MapsJourneyTest`. Not checked on a phone: that Android really brings the
+  activity back this way after it ended the process.
+- **A map of its own: lighter and calmer, drawn from vector tiles** (EST after a night with
+  it: "die Karte heller und ruhiger"). The map is no longer OpenStreetMap's pictures, which
+  are made to show everything at once, but vector tiles in the OpenMapTiles schema from
+  [OpenFreeMap](https://openfreemap.org) (no key, no account, no limits; its
+  [terms](https://openfreemap.org/tos/) ask for an app's own `User-Agent`, no downloads of
+  whole areas, and the credit in view, all kept), drawn by the app in a look of its own:
+  pale land, white streets with a thin edge, soft water and green, houses only close in, no
+  shops, no house numbers, no farmland, footpaths from level 17, and names only for places,
+  water, stations, parks and streets, in the user's language where the map has it. The dark
+  theme has its own palette instead of inverted pictures. `VectorTile.kt` reads the format by
+  hand (Mapbox Vector Tile is Protocol Buffers with five messages; no library came in for
+  it), `MapStyle.kt` is the look (what is drawn from which level, in which order, how wide,
+  in which of `MapPalette`'s colours), `VectorTiles.kt` fetches: the TileJSON once (it names
+  the tiles' address, which moves to a new folder every week, their deepest level and the
+  credit), then one vector tile for the four tiles of the map it holds and for every deeper
+  level below it, through `WebTiles` with its cache, gzip asked for (a town's tile is 400 kB
+  instead of 700), and a kept tile not asked for again for two weeks. Each tile of the map is
+  drawn once into a picture by the platform (`MapsPlatform.drawTiles`: Skia on the desktop,
+  `android.graphics` on Android, some sixty lines each that only draw what `TilePicture`
+  lists) at the screen's density, up to two pixels a point (twice a server's pictures; three
+  would be 35 MB of tiles on a phone's screen), and frames show it as they showed a server's
+  picture. Streets' names are part of that picture, straight along a
+  stretch that lies wholly in the tile; places' names stand over the tiles, so no edge cuts
+  them, they keep their size while two fingers zoom, the more important one stays where two
+  would touch, and no street is named under them. The map now goes to level 20, the
+  server's last tiles (level 14) drawn larger. A platform that cannot draw keeps
+  OpenStreetMap's pictures; so does anyone who sets such a server in the settings, which
+  take a TileJSON's address or a tile address ending in `.pbf` or `.mvt` for a drawn map.
+  Settings from before move to the drawn map once. The sample's island is sent as vector
+  tiles too (`SampleVectorTiles`), so the screenshots show the real style. Thirteen cases in
+  `VectorMapTest`. Run once from the cloud against the real servers on 22 December: Vienna's
+  tiles from OpenFreeMap (four tiles of 360 to 490 kB for a phone's screen at level 15), a
+  search at Nominatim and a route from Stephansplatz to Schönbrunn at Transitous all
+  answered. Left: the check on the S24 (how long a tile takes to draw there, and the
+  battery while the map is dragged; whether three pixels a point are worth their memory); a street that runs along a tile's edge is not named
+  there; names along curved streets are left out instead of bent; no icons for stations.
+- **On a journey the way the phone goes is up.** `MapCamera` has a `bearing`, the compass
+  direction at the top of the box. The ground (tiles, the route, the phone's dot with its
+  wedge) is still drawn with north up, in one layer that kpui turns as a whole
+  (`rotate(-bearing)`, the core's turned elements); the names over the map and the pin stand
+  upright at their turned places, and the names find their room by where they stand on the
+  screen, anew every 15 degrees. A turned map draws more of itself than the box is wide and
+  high, for the box's corners (`coveredWidth`, `coveredHeight`: half as many tiles again on a
+  phone at 45 degrees). Fingers keep to the box: a drag, a pinch's middle and a long press are
+  turned into the map's axes by the camera, so the map goes where the finger goes. While a
+  journey follows the phone, each new direction it reports (none while it stands) turns the
+  map in a third of a second, the shorter way round, around the phone's dot, which stays
+  where it is; changes under 4 degrees are a phone's trembling and turn nothing. A compass
+  appears over the zoom buttons as soon as north is not up, its red half pointing north; a
+  tap turns the map north and keeps it there for the rest of the journey, the crosshair gives
+  it back to the way the phone goes. A route shown whole, a place and the journey's end are
+  north up. The streets' names, which are part of a tile's picture, would turn with it and
+  stand on their heads: a turned map's tiles are drawn without them (pictures of their own,
+  the ones of before lying under them for the moment that takes), and the map writes the
+  names over the tiles itself, each along its street as it now lies and the way round that
+  reads from the left (`PaintScope.rotate`; `TilePicture.streetNames`, kept for 512 tiles).
+  With north up nothing changes: the names stay in the pictures and cost nothing in a frame.
+  Cases in `MapsJourneyTest` (`onAJourneyTheWayThePhoneGoesIsUp`,
+  `aTurnedCameraKeepsTheBoxAndTheMapTogether`) and `VectorMapTest`; the `maps-journey*`
+  screenshots show a map that looks west and one that looks south-south-west. Left: turning
+  the map by hand with two fingers (a pinch reports no angle); a street's name can meet a
+  place's on a turned map, since their room was shared out with north up; on the GPU
+  renderers a turned layer is a picture of the window's size and a pass of its own, so the
+  corners of a turned map stay empty there and its streets' names are costly (Android and
+  the desktop's Skia turn the canvas); and the look at it on the S24, above all how steady a
+  phone's direction is while walking and what a frame with the names costs.
 
 ### W9 · Settings (maybe)
 

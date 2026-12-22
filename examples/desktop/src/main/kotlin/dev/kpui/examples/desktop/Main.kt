@@ -263,6 +263,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                     true
                 }.getOrDefault(false)
 
+                override val drawTiles: (dev.kpui.examples.apps.maps.TilePicture) -> dev.kpui.Image? = ::drawTile
                 override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
             }
             val model = dev.kpui.examples.apps.maps.MapsModel(http, store, settings, platform)

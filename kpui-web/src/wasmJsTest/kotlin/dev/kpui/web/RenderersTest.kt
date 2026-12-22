@@ -164,6 +164,50 @@ class RenderersTest {
         }
     }
 
+    /**
+     * Layers put into the frame turned and at another size: each shader's filter between the
+     * layer's pixels, and the clip around the layer, which cuts its picture.
+     */
+    @Test
+    fun turnedLayers() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            val text = with.text
+            val scene = Scene().apply {
+                quad(Rect(0f, 0f, 320f, 160f), Corners.Zero, rgb(0xF0F1F3))
+                pushLayer(1f, 1f, 70f, 70f, 30f)
+                quad(Rect(20f, 64f, 100f, 12f), Corners.all(6f), rgb(0xD63B30))
+                popLayer()
+                pushLayer(0.5f, 1f, 190f, 70f, 90f)
+                quad(Rect(140f, 50f, 100f, 40f), Corners.all(6f), rgb(0x2F6FEB))
+                text(text.layout("Layer", TextStyle(fontSize = 14f, color = rgb(0xFFFFFF))), 160f, 60f)
+                popLayer()
+                pushLayer(1f, 0.75f, 300f, 20f, -45f)
+                quad(Rect(240f, 20f, 60f, 24f), Corners.all(4f), rgb(0x0F9D6E))
+                popLayer()
+                // Only smaller, which WebGL left out before it could turn.
+                pushLayer(0.7f, 0.5f, 290f, 110f)
+                quad(Rect(260f, 80f, 60f, 60f), Corners.all(8f), rgb(0x1B1D21))
+                quad(Rect(270f, 90f, 40f, 40f), Corners.all(20f), rgb(0xE0672B))
+                popLayer()
+                pushClip(Rect(20f, 100f, 120f, 50f), Corners.all(12f))
+                quad(Rect(20f, 100f, 120f, 50f), Corners.Zero, rgb(0xFFFFFF))
+                pushLayer(0.8f, 1f, 80f, 125f, 20f)
+                quad(Rect(10f, 115f, 140f, 20f), Corners.Zero, rgb(0x7C3AED))
+                pushLayer(1f, 1f, 80f, 125f, 45f)
+                quad(Rect(70f, 115f, 20f, 20f), Corners.Zero, rgb(0xE0672B))
+                popLayer()
+                popLayer()
+                popClip()
+            }
+            for (scale in listOf(1f, 1.5f, 2f)) {
+                check(with, "turned-layers-$scale", scene, (320 * scale).toInt(), (160 * scale).toInt(), scale)
+            }
+        } finally {
+            with.close()
+        }
+    }
+
     /** More instances than a row of the instance texture holds: WebGL's `at` must find the next rows. */
     @Test
     fun manyInstances() = runTest(timeout = 5.minutes) {
