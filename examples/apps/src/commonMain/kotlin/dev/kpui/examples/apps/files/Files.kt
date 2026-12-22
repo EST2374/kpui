@@ -465,20 +465,6 @@ class DiskFiles(
     }
 }
 
-/** Sizes as a file manager shows them: `12 KB`, `3.4 MB`. */
-fun formatSize(bytes: Long): String {
-    if (bytes < 1000) return "$bytes B"
-    val units = listOf("KB", "MB", "GB", "TB")
-    var value = bytes / 1000.0
-    var unit = 0
-    while (value >= 1000 && unit < units.lastIndex) {
-        value /= 1000
-        unit++
-    }
-    val text = if (value >= 100) value.toLong().toString() else ((value * 10).toLong() / 10.0).toString().removeSuffix(".0")
-    return "$text ${units[unit]}"
-}
-
 /**
  * A made-up phone storage for the desktop, the tests and the screenshots, dated around [now]:
  * the folders a phone has, with pictures, downloads and documents in them. The files are empty

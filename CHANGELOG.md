@@ -9,6 +9,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
   keeps the state of everything that was ever inside it after it shows again. A field there
   that asks for the focus when it appears (`autoFocus()`) got it only the first time.
+- `kpui-web`: `BrowserWindow.backButton`. With it the browser's back button, and a phone's
+  back gesture, is the window's back action while there is somewhere to go back to (an open
+  dialog, a page with `onBack`), instead of leaving the page. `BrowserStorage.install(app)`
+  keeps `Kpui.settings` in the browser's `localStorage` (`LocalStorageSettingsHost`), so a
+  page's settings are there again on the next visit.
 - `kpui-core`: `Div.liveRegion(mode)` with `LiveRegion.Polite` and `Assertive`: a screen reader
   says what the element shows when it changes, without the user going there.
   `SemanticsNode.liveRegion`, `SemanticsTree.spokenText` and `SemanticsUpdate.live`; Android
