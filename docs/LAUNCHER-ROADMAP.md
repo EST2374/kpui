@@ -273,7 +273,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   dock or into another folder, and its badge adds up its apps'. Seven cases in `LauncherTest`;
   made, opened and dissolved by touch on the emulator. A folder takes as many apps as one puts
   in: its panel shows four rows of four and never grows past that, the rest scrolls inside it,
-  and a mark at the side says where one is.
+  and a mark at the side says where one is. Where there is less room (a phone on its
+  side, the keyboard up) or the icons are set larger, fewer rows show and more scrolls.
 
 ### H8 · Widgets
 

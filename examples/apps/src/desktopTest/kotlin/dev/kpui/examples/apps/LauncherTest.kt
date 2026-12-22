@@ -1055,6 +1055,34 @@ class LauncherTest {
     }
 
     @Test
+    fun aFoldersPanelStaysOnTheScreenAndKeepsItsRowsApart() {
+        val folder = withFolderOf(21)
+        window.click(folder)
+        host.renderPng()
+        val upright = window.boundsOf("folder-panel")
+        val apps = model.appsOf(model.folders.getValue(folder))
+
+        // Larger icons scroll sooner, in the same panel, and touch no row below.
+        model.changeSettings { it.copy(iconSize = IconSize.Large) }
+        host.renderPng()
+        assertEquals(upright, window.boundsOf("folder-panel"))
+        assertTrue(window.boundsOf(apps[0].id).bottom <= window.boundsOf(apps[4].id).y, "rows apart")
+
+        // On its side the phone has no room for four rows: the panel ends at the screen.
+        model.changeSettings { it.copy(iconSize = IconSize.Normal) }
+        host.resize(800, 390)
+        host.renderPng()
+        val panel = window.boundsOf("folder-panel")
+        assertTrue(panel.y >= 0f && panel.bottom <= 390f, "$panel")
+        assertEquals(44f, window.boundsOf("folder-name").height)
+        val rows = window.boundsOf("folder-apps")
+        assertTrue(rows.bottom <= panel.bottom)
+        window.scroll(rows.center.x, rows.center.y, 0f, 800f)
+        host.renderPng()
+        assertTrue(window.boundsOf(apps.last().id).bottom <= rows.bottom + 1f, "the last app can be reached")
+    }
+
+    @Test
     fun aFolderOfManyIsNoLargerThanOneOfSixteen() {
         // Whether the mark beside the apps, a light bar on the dark panel, is drawn at [y].
         fun marked(y: Float): Boolean {
@@ -1087,7 +1115,7 @@ class LauncherTest {
         window.click(folder)
         host.renderPng()
         val apps = window.boundsOf("folder-apps")
-        assertEquals(360f, apps.height, "four rows in sight")
+        assertEquals(366f, apps.height, "four rows in sight, and room for a badge above the first")
         assertTrue(window.boundsOf("folder-apps").bottom < 800f)
         // The fifth row is below, reached by scrolling.
         val last = model.appsOf(model.folders.getValue(folder)).last()

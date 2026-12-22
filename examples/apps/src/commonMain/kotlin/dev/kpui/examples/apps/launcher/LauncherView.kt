@@ -93,6 +93,9 @@ private const val FOLDER_COLUMNS = 4
 private const val FOLDER_ROWS = 4
 // An app with its label (78) and the gap below it (16), in the folder's panel.
 private const val FOLDER_ROW_HEIGHT = 94
+// Room above the folder's first row inside what scrolls: a badge stands over its icon's corner,
+// and the edge of the scrolling would cut it off.
+private const val FOLDER_TOP = 6
 
 /** How long a page takes to settle after a swipe. */
 private const val SETTLE_MILLIS = 280
@@ -1901,11 +1904,9 @@ class LauncherView(
         col(); itemsCenter(); px(20.px)
         // With the keyboard up (its name being edited) the panel goes to the top of the room
         // above it, so the name and the first apps stay in sight; else it sits in the middle.
-        if (SystemAppearance.keyboardHeight > 0f) {
-            justifyStart(); pt((12f + SystemAppearance.safeArea.top).px)
-        } else {
-            justifyCenter()
-        }
+        if (SystemAppearance.keyboardHeight > 0f) justifyStart() else justifyCenter()
+        // The safe area's bottom counts the keyboard in.
+        pt((12f + SystemAppearance.safeArea.top).px); pb((12f + SystemAppearance.safeArea.bottom).px)
         bg(Color.Black.withAlpha(0.45f)); textColor(Color.White)
         // A swipe here turns no page and pulls no drawer.
         control()
@@ -1913,14 +1914,15 @@ class LauncherView(
         val apps = model.appsOf(folder)
         div {
             id("folder-panel")
-            col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px)
+            // On a phone on its side, or above the keyboard, it is as high as there is room.
+            col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px); minH(0.px)
             rounded(28.px); bg(LauncherColors.Folder.withAlpha(0.96f))
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             animate(1f, 180, Easing.EaseOut, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
             onClick {}
             textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
-                id("folder-name"); h(44.px); px(16.px); rounded(14.px)
+                id("folder-name"); h(44.px); flexNone(); px(16.px); rounded(14.px)
                 bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)
                 textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
                 textSize(18.px); fontWeight(FontWeight.Medium)
@@ -1928,21 +1930,25 @@ class LauncherView(
             // A folder holds as many apps as one puts in, and its panel never grows past four
             // rows: the rest is reached by scrolling, and a mark at the side says where one is.
             div {
-                relative(); col(); minH(0.px)
+                relative(); col(); minH(0.px); mt((-FOLDER_TOP).px)
+                // Larger icons (the setting) make taller rows, not a taller panel.
+                val rowHeight = maxOf(FOLDER_ROW_HEIGHT - 16f, iconSide(true).value + 22f)
                 div {
                     id("folder-apps")
-                    col(); gap(16.px); minH(0.px); maxH((FOLDER_ROWS * FOLDER_ROW_HEIGHT - 16).px); overflowYScroll()
+                    col(); gap(16.px); pt(FOLDER_TOP.px); minH(0.px); overflowYScroll()
+                    maxH((FOLDER_ROWS * FOLDER_ROW_HEIGHT - 16 + FOLDER_TOP).px)
                     scrollbars(false); trackScroll(folderScroll)
                     for (row in apps.chunked(FOLDER_COLUMNS)) div {
                         // Of one height whatever the font gives the names, so that four rows
                         // are exactly what fits and a folder of sixteen has nothing to scroll.
-                        row(); flexNone(); h((FOLDER_ROW_HEIGHT - 16).px)
+                        row(); flexNone(); h(rowHeight.px)
                         for (app in row) appIcon(app, DragSource.Folder, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
                     }
                 }
                 // Painted after the apps, so it reads where this frame has scrolled them to.
-                if (apps.size > FOLDER_COLUMNS * FOLDER_ROWS) div {
-                    id("folder-scroll"); absolute(); top(0.px); bottom(0.px); right((-13).px); w(4.px)
+                // Nothing to scroll, nothing drawn: that depends on the room, not on how many apps.
+                div {
+                    id("folder-scroll"); absolute(); top(FOLDER_TOP.px); bottom(0.px); right((-13).px); w(4.px)
                     canvas({ sizeFull() }) {
                         val most = folderScroll.maxScrollY
                         if (most <= 0f) return@canvas
