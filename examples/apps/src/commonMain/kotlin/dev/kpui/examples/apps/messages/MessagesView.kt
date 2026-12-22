@@ -73,10 +73,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     // -----------------------------------------------------------------------------------------
 
     private fun Div.conversationsScreen() {
-        div {
-            // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
-            row(); itemsCenter(); h(60.px); px(20.px); flexNone()
-            text("Messages") { flex1(); size(24.px); weight(FontWeight.Medium) }
+        topBar("Messages") {
             child(feedback)
             if (model.access.allowed) {
                 val more = div {
@@ -252,23 +249,12 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
 
     private fun Div.conversationScreen(conversation: Conversation) {
         val palette = theme.palette
-        div {
-            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
-            borderB(1.px); borderColor(palette.border)
-            div {
-                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                active { bg(palette.surfacePressed) }
-                onClick { model.close() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
-            }
-            portrait(conversation, 36.px)
-            div {
-                col(); flex1(); minW(0.px)
-                text(conversation.title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
-                if (!conversation.group && conversation.people.first().name != null) {
-                    text(conversation.people.first().formatted) { size(12.px); color(palette.textMuted); ellipsis() }
-                }
-            }
+        val number = conversation.people.first().takeIf { !conversation.group && it.name != null }?.formatted
+        topBar(
+            conversation.title, onBack = { model.close() }, subtitle = number,
+            leading = { portrait(conversation, 36.px) },
+            style = { borderB(1.px); borderColor(palette.border) },
+        ) {
             val blockable = model.canBlock && !conversation.group
             val more = div {
                 id("conversation-menu"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
@@ -786,16 +772,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         val progress = model.backupProgress
         val busy = progress != null
-        div {
-            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
-            div {
-                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                active { bg(palette.surfacePressed) }
-                onClick { model.nav.pop() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
-            }
-            text("Back up and restore") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
-        }
+        topBar("Back up and restore", onBack = { model.nav.pop() })
         div {
             id("backup"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
             backupSection(
@@ -859,16 +836,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     private fun Div.chatsScreen() {
         val palette = theme.palette
         val app = model.systemApp
-        div {
-            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
-            div {
-                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                active { bg(palette.surfacePressed) }
-                onClick { model.nav.pop() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
-            }
-            text("Chat messages (RCS)") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
-        }
+        topBar("Chat messages (RCS)", onBack = { model.nav.pop() })
         div {
             id("chats"); col(); flex1(); minH(0.px); overflowYScroll(); gap(22.px); px(24.px); pt(8.px); pb(24.px)
             div {
@@ -943,16 +911,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** The conversations reported as spam (S6); one opens as from the list. */
     private fun Div.spamScreen() {
         val palette = theme.palette
-        div {
-            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
-            div {
-                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                active { bg(palette.surfacePressed) }
-                onClick { model.nav.pop() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
-            }
-            text("Spam") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
-        }
+        topBar("Spam", onBack = { model.nav.pop() })
         val spam = model.spamConversations
         if (spam.isEmpty()) {
             div {
@@ -969,16 +928,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** The archived conversations (S1); one opens as from the list, and a new message brings it back there. */
     private fun Div.archivedScreen() {
         val palette = theme.palette
-        div {
-            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
-            div {
-                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                active { bg(palette.surfacePressed) }
-                onClick { model.nav.pop() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
-            }
-            text("Archived") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
-        }
+        topBar("Archived", onBack = { model.nav.pop() })
         val archived = model.archivedConversations
         if (archived.isEmpty()) {
             div {
@@ -997,16 +947,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
     /** The phone's blocked numbers (S6), each with the name of its conversation where there is one. */
     private fun Div.blockedScreen() {
         val palette = theme.palette
-        div {
-            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
-            div {
-                id("back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                active { bg(palette.surfacePressed) }
-                onClick { model.nav.pop() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
-            }
-            text("Blocked numbers") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
-        }
+        topBar("Blocked numbers", onBack = { model.nav.pop() })
         div {
             id("blocked"); col(); flex1(); minH(0.px); overflowYScroll(); gap(4.px); pb(24.px)
             text("Messages and calls from these numbers do not reach you. The list is the phone's own: its phone app uses it too.") {

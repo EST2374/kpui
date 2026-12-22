@@ -92,6 +92,9 @@ in parallel on branches of their own.
    And `searchField`, a rounded field with a glass and a button that clears it, Escape and
    Enter, which the launcher, files and maps apps each built on `textField`:
    `SearchFieldTest`, the components page "Text field".
+   And `topBar`, the bar at a screen's top with a back button, a title, a subtitle and the
+   screen's actions, which the messages app had copied five times (FEEDBACK.md of the apps,
+   162): `TopBarTest`, the components page "Navigation and drawer".
 6. **The apps on everyday phones (added 2026-12-09).** Once the launcher and the apps are
    ready for people outside the project: track X below. They can be installed from F-Droid,
    they replace Samsung's and Google's apps one by one, and someone moving from WhatsApp to

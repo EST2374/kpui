@@ -395,7 +395,7 @@ class PhoneSettingsTest {
         // The way out is there and says where it goes.
         window.clickText("More in Android's settings")
         assertEquals(listOf(PhoneSetting.Volume), phone.opened)
-        window.click("settings-back")
+        window.click("back")
         window.slideDone()
         assertEquals(SettingsScreen.List, model.nav.top)
         assertTrue(window.shows("Ring 60 %"))
@@ -410,7 +410,7 @@ class PhoneSettingsTest {
         window.click("choice-Ringer-0")
         window.settle()
         assertEquals(RingerMode.Sound, phone.now.ringer)
-        window.click("settings-back")
+        window.click("back")
         window.slideDone()
         assertTrue(window.shows("Rings"))
     }
@@ -543,7 +543,7 @@ class PhoneSettingsTest {
         assertTrue(window.shows("4.21 V"))
         assertTrue(window.shows("212"))
         assertTrue(window.shows("Good"))
-        window.click("settings-back")
+        window.click("back")
         window.slideDone()
         window.click("setting-About")
         window.slideDone()

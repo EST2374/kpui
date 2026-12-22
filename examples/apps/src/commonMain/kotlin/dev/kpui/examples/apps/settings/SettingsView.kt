@@ -164,18 +164,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
 
     // A screen's header with a way back.
     private fun Div.header(title: String) {
-        val palette = theme.palette
-        div {
-            row(); itemsCenter(); h(60.px); px(8.px); gap(4.px); flexNone()
-            div {
-                id("settings-back"); w(48.px); h(48.px); row(); center(); roundedFull(); cursorPointer()
-                label("Back")
-                active { bg(palette.surfacePressed) }
-                onClick { model.nav.pop() }
-                icon(AppIcons.Back) { size(22.px); stroke(2f) }
-            }
-            text(title) { flex1(); size(22.px); weight(FontWeight.Medium) }
-        }
+        topBar(title, onBack = { model.nav.pop() })
     }
 
     /** [setting]'s own page: its knobs, what they wait for, its facts, and the system's page. */
