@@ -38,6 +38,12 @@ object MapDefaults {
      */
     const val SEARCH = "https://nominatim.openstreetmap.org"
 
+    /**
+     * Transitous's MOTIS server, for routes by public transport across Europe. Its
+     * [usage policy](https://transitous.org/api/) is kept in [Transitous].
+     */
+    const val ROUTES = Transitous.SERVER
+
     /** What the servers' operators see: the app's name and where to reach who makes it. */
     const val USER_AGENT = "kpui-maps-example/1 (+https://github.com/EST2374/kpui)"
 

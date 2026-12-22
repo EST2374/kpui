@@ -340,6 +340,9 @@ class LspDocument internal constructor(
         return range to (target.placeholder ?: rope.substring(range.first, range.last + 1))
     }
 
+    /** The signatures of the call around [offset], or `null` outside one or without a server that tells. */
+    suspend fun signatureHelp(offset: Int): SignatureHelp? = if (!isReady) null else server.client?.signatureHelp(uri, position(offset))
+
     /**
      * What the server offers to do from [start] to [end] (the caret, or a selection), with the
      * problems found there; fixes first.

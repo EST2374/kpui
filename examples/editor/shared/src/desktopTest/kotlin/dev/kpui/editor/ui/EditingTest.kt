@@ -105,6 +105,28 @@ class EditingTest {
     }
 
     @Test
+    fun intellijsLineKeysStartAndSplitLines() {
+        val editor = EditorView()
+        editor.show("Main.kt", "fun main() {\n    val a = 1\n}")
+        val window = open(editor)
+        val at = window.pointIn("a = 1", 1)
+        window.click(at.x, at.y)
+        // Shift+Enter: a new line below, the caret on it, whatever is after the caret.
+        window.key(Keys.Enter, shift)
+        window.type("b")
+        assertEquals("fun main() {\n    val a = 1\n    b\n}", editor.text())
+        // Ctrl+Alt+Enter: a new line above.
+        window.key(Keys.Enter, Modifiers(control = true, alt = true))
+        window.type("c")
+        assertEquals("fun main() {\n    val a = 1\n    c\n    b\n}", editor.text())
+        // Ctrl+Enter: the line breaks and the caret stays.
+        window.key(Keys.Left)
+        window.key(Keys.Enter, ctrl)
+        window.type("d")
+        assertEquals("fun main() {\n    val a = 1\n    d\n    c\n    b\n}", editor.text())
+    }
+
+    @Test
     fun readOnlyCodeTakesNoTextButCopies() {
         val editor = EditorView()
         editor.show("Main.kt", "val x = 1")
