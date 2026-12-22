@@ -35,6 +35,9 @@ import kotlin.math.sin
  *   Instances that lie outside their clip are left out.
  * - **Opacity layers** are drawn into a texture of their own only when what is in them
  *   overlaps: otherwise each instance takes the layer's opacity, which gives the same pixels.
+ *   A layer drawn at another size or turned always is: the instances in it are written
+ *   upright, with the clips that were pushed inside it, and the picture of them is drawn
+ *   through the clips around it.
  * - Coordinates are multiplied by the window's scale here: a frame is in device pixels.
  */
 class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore? = null) {
@@ -71,7 +74,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
     private var counts = IntArray(64)
     private var opacities = FloatArray(64)
     // For a layer's begin: how large it is drawn and around which point, three floats a command.
-    private var growths = FloatArray(3 * 64)
+    private var growths = FloatArray(GpuFrame.LAYER_DATA * 64)
     private var areas = FloatArray(4 * AREAS * 64)
     private var areaCounts = IntArray(64)
     private var commands = 0
@@ -80,8 +83,8 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
     private var segmentStart = 0
 
     // Open layers, LAYER ints each: their begin command, the instance counts of quads, shadows,
-    // glyphs and pictures when they began, the segment start outside them, and the count of
-    // triangles.
+    // glyphs and pictures when they began, the segment start outside them, the count of
+    // triangles, and for a turned layer the depth of the clips inside it, else -1.
     private var layers = IntArray(LAYER * 8)
     private var layerDepth = 0
 
@@ -567,12 +570,33 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
 
         override fun pushLayer(opacity: Float) = pushLayer(opacity, 1f, 0f, 0f)
 
-        override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) {
+        override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) =
+            pushLayer(opacity, scale, originX, originY, 0f)
+
+        override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
             val begin = addCommand(GpuFrame.BEGIN_LAYER, 0)
             opacities[begin] = opacity
-            growths[3 * begin] = scale
-            growths[3 * begin + 1] = originX * this@SceneBatcher.scale
-            growths[3 * begin + 2] = originY * this@SceneBatcher.scale
+            val data = GpuFrame.LAYER_DATA * begin
+            growths[data] = scale
+            growths[data + 1] = originX * this@SceneBatcher.scale
+            growths[data + 2] = originY * this@SceneBatcher.scale
+            growths[data + 3] = rotation
+            val turned = rotation != 0f
+            if (turned) {
+                // The clips around a turned layer lie as the window does, not as what is in the
+                // layer: the picture of the layer is drawn through them, and inside it the
+                // clips begin anew.
+                writeClip(growths, data + 4)
+                if ((clipDepth + 1) * 8 > clips.size) clips = clips.copyOf(clips.size * 2)
+                val c = clipDepth * 8
+                clips[c] = -NO_CLIP; clips[c + 1] = -NO_CLIP; clips[c + 2] = NO_CLIP; clips[c + 3] = NO_CLIP
+                clips.fill(0f, c + 4, c + 8)
+                clipDepth++
+            } else {
+                growths[data + 4] = -NO_CLIP; growths[data + 5] = -NO_CLIP
+                growths[data + 6] = NO_CLIP; growths[data + 7] = NO_CLIP
+                growths.fill(0f, data + 8, data + 12)
+            }
             if ((layerDepth + 1) * LAYER > layers.size) layers = layers.copyOf(layers.size * 2)
             val at = layerDepth * LAYER
             layers[at] = begin
@@ -582,6 +606,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             layers[at + 4] = pictures.count
             layers[at + 5] = segmentStart
             layers[at + 6] = triangles.count
+            layers[at + 7] = if (turned) clipDepth else -1
             layerDepth++
             segmentStart = commands
         }
@@ -591,10 +616,13 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             layerDepth--
             val at = layerDepth * LAYER
             val begin = layers[at]
+            // The clips of a turned layer end with it, also those it did not pop.
+            if (layers[at + 7] >= 0) clipDepth = layers[at + 7] - 1
             var nested = false
             for (i in begin + 1 until commands) if (kinds[i] == GpuFrame.BEGIN_LAYER) nested = true
-            // What is drawn at another size is a picture of what is in the layer: that needs one.
-            val plain = growths[3 * begin] == 1f
+            // What is drawn at another size or turned is a picture of what is in the layer: that
+            // needs one.
+            val plain = growths[GpuFrame.LAYER_DATA * begin] == 1f && growths[GpuFrame.LAYER_DATA * begin + 3] == 0f
             if (plain && !nested && !overlaps(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], layers[at + 6])) {
                 // Nothing in the layer is drawn over anything else in it: each instance can take the
                 // opacity itself, and the layer is not needed.
@@ -770,7 +798,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             textures = textures.copyOf(size)
             counts = counts.copyOf(size)
             opacities = opacities.copyOf(size)
-            growths = growths.copyOf(3 * size)
+            growths = growths.copyOf(GpuFrame.LAYER_DATA * size)
             areas = areas.copyOf(4 * AREAS * size)
             areaCounts = areaCounts.copyOf(size)
         }
@@ -778,7 +806,6 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         textures[commands] = texture
         counts[commands] = 0
         opacities[commands] = 1f
-        growths[3 * commands] = 1f
         areaCounts[commands] = 0
         return commands++
     }
@@ -825,7 +852,8 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
                     frame.addCommand(kind, 0, triangleNext, counts[c], 1f)
                     triangleNext += counts[c]
                 }
-                else -> frame.addCommand(kind, 0, 0, 0, opacities[c], growths[3 * c], growths[3 * c + 1], growths[3 * c + 2])
+                GpuFrame.BEGIN_LAYER -> frame.addLayer(opacities[c], growths, GpuFrame.LAYER_DATA * c)
+                else -> frame.addCommand(kind, 0, 0, 0, opacities[c])
             }
         }
         scatter(quads, quadCommands, frame.quads)
@@ -856,7 +884,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         const val LOOKBACK = 32
 
         /** Ints per open layer, see [layers]. */
-        const val LAYER = 7
+        const val LAYER = 8
 
         /** How many boxes a command keeps of where its instances are, see [grow]. */
         const val AREAS = 8

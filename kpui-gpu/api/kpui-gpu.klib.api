@@ -123,8 +123,10 @@ final class dev.kpui.gpu/GpuFrame { // dev.kpui.gpu/GpuFrame|null[0]
     final fun count(kotlin/Int): kotlin/Int // dev.kpui.gpu/GpuFrame.count|count(kotlin.Int){}[0]
     final fun first(kotlin/Int): kotlin/Int // dev.kpui.gpu/GpuFrame.first|first(kotlin.Int){}[0]
     final fun kind(kotlin/Int): kotlin/Int // dev.kpui.gpu/GpuFrame.kind|kind(kotlin.Int){}[0]
+    final fun layerInstance(kotlin/Int, kotlin/FloatArray, kotlin/Int) // dev.kpui.gpu/GpuFrame.layerInstance|layerInstance(kotlin.Int;kotlin.FloatArray;kotlin.Int){}[0]
     final fun layerOriginX(kotlin/Int): kotlin/Float // dev.kpui.gpu/GpuFrame.layerOriginX|layerOriginX(kotlin.Int){}[0]
     final fun layerOriginY(kotlin/Int): kotlin/Float // dev.kpui.gpu/GpuFrame.layerOriginY|layerOriginY(kotlin.Int){}[0]
+    final fun layerRotation(kotlin/Int): kotlin/Float // dev.kpui.gpu/GpuFrame.layerRotation|layerRotation(kotlin.Int){}[0]
     final fun layerScale(kotlin/Int): kotlin/Float // dev.kpui.gpu/GpuFrame.layerScale|layerScale(kotlin.Int){}[0]
     final fun opacity(kotlin/Int): kotlin/Float // dev.kpui.gpu/GpuFrame.opacity|opacity(kotlin.Int){}[0]
     final fun texture(kotlin/Int): kotlin/Int // dev.kpui.gpu/GpuFrame.texture|texture(kotlin.Int){}[0]
@@ -146,8 +148,11 @@ final class dev.kpui.gpu/GpuFrame { // dev.kpui.gpu/GpuFrame|null[0]
             final fun <get-DRAW_TRIANGLES>(): kotlin/Int // dev.kpui.gpu/GpuFrame.Companion.DRAW_TRIANGLES.<get-DRAW_TRIANGLES>|<get-DRAW_TRIANGLES>(){}[0]
         final const val END_LAYER // dev.kpui.gpu/GpuFrame.Companion.END_LAYER|{}END_LAYER[0]
             final fun <get-END_LAYER>(): kotlin/Int // dev.kpui.gpu/GpuFrame.Companion.END_LAYER.<get-END_LAYER>|<get-END_LAYER>(){}[0]
+        final const val LAYER_FLOATS // dev.kpui.gpu/GpuFrame.Companion.LAYER_FLOATS|{}LAYER_FLOATS[0]
+            final fun <get-LAYER_FLOATS>(): kotlin/Int // dev.kpui.gpu/GpuFrame.Companion.LAYER_FLOATS.<get-LAYER_FLOATS>|<get-LAYER_FLOATS>(){}[0]
 
         final fun isDraw(kotlin/Int): kotlin/Boolean // dev.kpui.gpu/GpuFrame.Companion.isDraw|isDraw(kotlin.Int){}[0]
+        final fun plainLayerInstance(kotlin/Float, kotlin/FloatArray, kotlin/Int) // dev.kpui.gpu/GpuFrame.Companion.plainLayerInstance|plainLayerInstance(kotlin.Float;kotlin.FloatArray;kotlin.Int){}[0]
     }
 }
 

@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Div.keepScreenOn()` keeps the screen on while the element is shown, through
+  `WindowHost.setKeepScreenOn` (Android's `View.keepScreenOn`, a screen wake lock in the
+  browser) and `Window.keepsScreenOn`; `HeadlessWindow.screenKeptOn` for tests. The maps
+  example's journey uses it instead of a callback of its own.
 - `kpui-gpu`: a text's soft shadow (`textShadow` with a blur) is drawn from blurred glyphs in
   the atlas, `GlyphAtlas.shadowTile(font, glyph, size, blur)`, one instance per glyph, and
   looks as Skia's and Android's does. Before, the WebGPU and WebGL renderers laid 17 faint
@@ -27,6 +31,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   speed) or scrolls a container around it; with the plain `onScrollWheel` the element counts as
   scrollable and takes the swipe as scroll events. The Maps example uses it, so one finger
   moves the map and only two zoom it.
+- `kpui-core`: `rotate(degrees)` on `Styled` (`Style.rotation`) paints an element and what is
+  in it turned around its middle, clockwise, without changing layout, as CSS's
+  `transform: rotate()`. Input follows the picture: a pointer finds a turned element where it
+  is drawn, and its handlers get positions, wheel deltas and drag speeds along the element's
+  own axes. In a canvas, `PaintScope.rotate(degrees, around) { }` turns part of a drawing.
+  Under it `Scene.pushLayer(opacity, scale, originX, originY, rotation)`,
+  `SceneVisitor.pushLayer` with a rotation and `DrawOp.PushLayer.rotation`; the Skia and
+  Android renderers turn the canvas, the GPU renderers (WebGPU on the JVM, Kotlin/Native and
+  in the browser, WebGL 2, the CPU reference) turn the layer's picture, which holds only what
+  was inside the window before the turn. `MouseEvent.position`, `ScrollEvent.position`,
+  `deltaX`, `deltaY`, `PinchEvent.position`, `panX`, `panY` and `TouchEvent.position` are now
+  `var`s that only the window sets. `kpui-gpu`: a layer's instance grows from 4 to 16 floats
+  (`GpuFrame.LAYER_FLOATS`, `layerInstance`, `layerRotation`), and WebGL 2 now draws layers at
+  another size, which it left out.
 - `kpui-core`: `Mesh.roundedBox(width, height, depth, radius, color, segments)`, a box with
   rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
 - The weather's scene is smoother and clearer, rounded models in pastel colours, and when it
@@ -36,6 +54,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   in the wind, drops on the glass that merge, and a choice of the weather the scene shows.
 - The weather's scene in more detail and colour: a furnished room, a garden in flower, the
   person dressed, the train, the town and the park filled in (roadmap W5).
+- `kpui-core`: on Android, `KpuiView.isOverlay` for a view in a window over other apps (a
+  service's `WindowManager` window): it no longer writes its own edges into the safe area that
+  the app's activities read.
+- `kpui-core`: on Android, an `OnApplyWindowInsetsListener` set on a `KpuiView` is asked too when
+  the view reads its insets again because its window is back in front.
+- `kpui-core`: a `translate` inside `animate { }`, `hover { }` and the other state styles moves
+  the box itself (background, clip, hitbox) and not only what is in it.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
