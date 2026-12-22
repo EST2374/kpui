@@ -108,14 +108,24 @@ without them.
 2. Rehearse: Actions, "Apps release", "Run workflow" with the tag's name. It does everything up
    to the unsigned APK. `python3 examples/released-apps/scripts/release.py check launcher-v1.2.0`
    does the quick part of it locally.
-3. Tag the merge commit and push the tag:
+3. From the second release of an app on, install it over the one before, with an emulator running:
+
+   ```bash
+   python3 examples/released-apps/scripts/upgrade_check.py launcher
+   ```
+
+   It fetches the last release, fills it with data, installs a build of the checkout over it and
+   checks what is left: the data, the home role, the alarms, the access to the photos, and "What's new".
+   Every line must say PASS. A change to what an app stores gets its data added to the script's
+   `fill` and `check`. The key is not needed, and it refuses to run on a phone.
+4. Tag the merge commit and push the tag:
 
    ```bash
    git tag launcher-v1.2.0
    git push origin launcher-v1.2.0
    ```
 
-4. Allow the job `release` when GitHub asks. The APK is then under the repository's Releases, and
+5. Allow the job `release` when GitHub asks. The APK is then under the repository's Releases, and
    a few minutes later in the F-Droid repository and on the site's page about the apps,
    `https://est2374.github.io/kpui/apps/`. After the very first release, link that page from
    `site/index.html`.
