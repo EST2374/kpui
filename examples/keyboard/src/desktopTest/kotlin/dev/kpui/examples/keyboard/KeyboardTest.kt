@@ -1,8 +1,7 @@
-package dev.kpui.examples.apps
+package dev.kpui.examples.keyboard
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
-import dev.kpui.examples.apps.keyboard.*
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -637,7 +636,7 @@ class KeyboardTest {
     /** Two slips in a short word are more likely a word the list lacks than another word. */
     @Test
     fun shortWordsAreNotCorrectedAwayAndEverydayWordsAreKnown() {
-        val file = java.io.File("../android/src/main/assets/keyboard/en.txt")
+        val file = java.io.File("../keyboard-android/src/main/assets/keyboard/en.txt")
         if (!file.exists()) return
         val plain = WordList.parse(file.readText())
         fun typed(list: WordList, text: String): String {
@@ -664,7 +663,7 @@ class KeyboardTest {
     /** The real lists, when `keyboard_words.py` made them: big enough, fast enough, and right. */
     @Test
     fun theRealGermanListCorrectsCommonMistakes() {
-        val file = java.io.File("../android/src/main/assets/keyboard/de.txt")
+        val file = java.io.File("../keyboard-android/src/main/assets/keyboard/de.txt")
         if (!file.exists()) return
         val started = System.nanoTime()
         val list = WordList.parse(file.readText())

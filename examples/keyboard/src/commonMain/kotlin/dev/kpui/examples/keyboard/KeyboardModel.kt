@@ -1,4 +1,4 @@
-package dev.kpui.examples.apps.keyboard
+package dev.kpui.examples.keyboard
 
 import dev.kpui.Entity
 import dev.kpui.SettingsStore

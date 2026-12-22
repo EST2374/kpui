@@ -265,6 +265,6 @@ kpui is licensed under the [Apache License, Version 2.0](LICENSE). Unless you st
 any contribution you submit for inclusion in kpui is licensed under the same terms, without
 additional conditions.
 
-The example keyboard's word lists (`examples/android/src/main/assets/keyboard/`) are made from
-the Android Open Source Project's LatinIME dictionaries, also under the Apache License 2.0;
-their `NOTICE.txt` says where they come from and how they were changed.
+The example keyboard's word lists (`examples/keyboard-android/src/main/assets/keyboard/`) are
+made from the Android Open Source Project's LatinIME dictionaries, also under the Apache License
+2.0; their `NOTICE.txt` says where they come from and how they were changed.

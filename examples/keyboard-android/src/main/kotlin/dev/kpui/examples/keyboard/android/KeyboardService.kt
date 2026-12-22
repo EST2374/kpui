@@ -1,4 +1,4 @@
-package dev.kpui.examples.android
+package dev.kpui.examples.keyboard.android
 
 import android.content.Context
 import android.content.Intent
@@ -10,27 +10,26 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View as AndroidView
 import android.view.inputmethod.EditorInfo
-import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
-import dev.kpui.android.AndroidSettingsHost
 import dev.kpui.android.KpuiView
-import dev.kpui.examples.apps.keyboard.ActionKey
-import dev.kpui.examples.apps.keyboard.Capitals
-import dev.kpui.examples.apps.keyboard.EditKey
-import dev.kpui.examples.apps.keyboard.FieldKind
-import dev.kpui.examples.apps.keyboard.KeyboardField
-import dev.kpui.examples.apps.keyboard.KeyboardLanguage
-import dev.kpui.examples.apps.keyboard.WordList
-import dev.kpui.examples.apps.keyboard.KeyboardModel
-import dev.kpui.examples.apps.keyboard.KeyboardView
-import dev.kpui.examples.apps.keyboard.TextTarget
+import dev.kpui.examples.keyboard.ActionKey
+import dev.kpui.examples.keyboard.Capitals
+import dev.kpui.examples.keyboard.EditKey
+import dev.kpui.examples.keyboard.FieldKind
+import dev.kpui.examples.keyboard.KeyboardField
+import dev.kpui.examples.keyboard.KeyboardLanguage
+import dev.kpui.examples.keyboard.WordList
+import dev.kpui.examples.keyboard.KeyboardModel
+import dev.kpui.examples.keyboard.KeyboardView
+import dev.kpui.examples.keyboard.TextTarget
 
 /**
- * kpui's soft keyboard (APPS-ROADMAP.md, W10): the model and keys of `examples/apps/keyboard`
+ * kpui's soft keyboard (APPS-ROADMAP.md, W10): the model and keys of `examples/keyboard`
  * in an input method's window (K15). Turned on in the system's settings, never by itself.
  *
- * It runs in a process of its own (`:keyboard` in the manifest), as `KpuiView.isInputMethod`
- * asks; that process opens no connection and logs nothing typed. With
+ * Its app is its own package, so it runs in a process of its own, as `KpuiView.isInputMethod`
+ * asks, with no activity of another app beside it; the package has no network permission and
+ * logs nothing typed. With
  * `adb shell setprop log.tag.KpuiKeyboard DEBUG` it logs how long each key took from its press
  * to the field, without the key.
  */
@@ -219,12 +218,8 @@ class KeyboardService : InputMethodService() {
          * ([KeyboardSettingsActivity], in the same process) see the same height and learned
          * words, which a second model would overwrite.
          */
-        @OptIn(ExperimentalKpuiApi::class)
         fun keyboardModel(context: Context): KeyboardModel = shared ?: run {
             val assets = context.applicationContext.assets
-            // kpui finds the preferences through a provider that runs in the main process only;
-            // here, in ":keyboard", it would keep the words in memory and lose them (FEEDBACK 171).
-            Kpui.settingsHost = AndroidSettingsHost(context)
             KeyboardModel(Kpui.settings("keyboard"), loadWords = { language ->
                 // Made by scripts/keyboard_words.py from AOSP LatinIME's lists (Apache 2.0).
                 val name = if (language == KeyboardLanguage.German) "de" else "en"
