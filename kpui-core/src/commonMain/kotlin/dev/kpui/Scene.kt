@@ -1057,11 +1057,13 @@ sealed interface DrawOp {
         val strokeWidth: Float,
     ) : DrawOp
 
-    /** Restricts drawing to [bounds] until the matching [PopClip]. */
     /** The shadow of the glyphs of [run], which starts at ([x], [y]) on its baseline. */
     class GlyphShadow(val run: GlyphRun, val x: Float, val y: Float, val shadow: TextShadow) : DrawOp
 
+    /** Restricts drawing to [bounds] until the matching [PopClip]. */
     class PushClip(val bounds: Rect, val radii: Corners) : DrawOp
+
+    /** Ends the clip of the matching [PushClip]. */
     data object PopClip : DrawOp
 
     /**
