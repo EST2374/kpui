@@ -2819,6 +2819,7 @@ class Window(private val host: WindowHost, private val root: View) {
             listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
             return
         }
+        var live: ArrayList<Int>? = null
         val changed = ArrayList<Int>()
         var structure = before.roots != tree.roots || before.nodes.size != tree.nodes.size
         for (node in tree.nodes) {
@@ -2831,7 +2832,16 @@ class Window(private val host: WindowHost, private val root: View) {
             if (old.parent != node.parent || old.childIds != node.childIds) structure = true
             if (!old.sameContentAs(node) || old.bounds != node.bounds || old.visibleBounds != node.visibleBounds) changed.add(node.id)
         }
-        if (changed.isNotEmpty() || structure) listener(SemanticsUpdate(changed, structure))
+        // A live region speaks when its text as a whole changed, which can be a text deep inside
+        // it, or when it appeared with something to say.
+        for (node in tree.nodes) {
+            if (node.liveRegion == null) continue
+            val said = tree.spokenText(node.id)
+            val earlier = if (before.node(node.id) == null) "" else before.spokenText(node.id)
+            if (said.isNotEmpty() && said != earlier) (live ?: ArrayList<Int>().also { live = it }).add(node.id)
+        }
+        val speaks = live ?: emptyList()
+        if (changed.isNotEmpty() || structure || speaks.isNotEmpty()) listener(SemanticsUpdate(changed, structure, speaks))
     }
 
     /** The id of [id] in the tree being built: the one it had, or a new one. */

@@ -168,6 +168,17 @@ final enum class dev.kpui/Justify : kotlin/Enum<dev.kpui/Justify> { // dev.kpui/
     final fun values(): kotlin/Array<dev.kpui/Justify> // dev.kpui/Justify.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/LiveRegion : kotlin/Enum<dev.kpui/LiveRegion> { // dev.kpui/LiveRegion|null[0]
+    enum entry Assertive // dev.kpui/LiveRegion.Assertive|null[0]
+    enum entry Polite // dev.kpui/LiveRegion.Polite|null[0]
+
+    final val entries // dev.kpui/LiveRegion.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/LiveRegion> // dev.kpui/LiveRegion.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/LiveRegion // dev.kpui/LiveRegion.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/LiveRegion> // dev.kpui/LiveRegion.values|values#static(){}[0]
+}
+
 final enum class dev.kpui/MotionPreference : kotlin/Enum<dev.kpui/MotionPreference> { // dev.kpui/MotionPreference|null[0]
     enum entry Full // dev.kpui/MotionPreference.Full|null[0]
     enum entry None // dev.kpui/MotionPreference.None|null[0]
@@ -2282,6 +2293,8 @@ final class dev.kpui/SemanticsNode { // dev.kpui/SemanticsNode|null[0]
         final fun <get-label>(): kotlin/String // dev.kpui/SemanticsNode.label.<get-label>|<get-label>(){}[0]
     final val level // dev.kpui/SemanticsNode.level|{}level[0]
         final fun <get-level>(): kotlin/Int // dev.kpui/SemanticsNode.level.<get-level>|<get-level>(){}[0]
+    final val liveRegion // dev.kpui/SemanticsNode.liveRegion|{}liveRegion[0]
+        final fun <get-liveRegion>(): dev.kpui/LiveRegion? // dev.kpui/SemanticsNode.liveRegion.<get-liveRegion>|<get-liveRegion>(){}[0]
     final val parent // dev.kpui/SemanticsNode.parent|{}parent[0]
         final fun <get-parent>(): kotlin/Int // dev.kpui/SemanticsNode.parent.<get-parent>|<get-parent>(){}[0]
     final val range // dev.kpui/SemanticsNode.range|{}range[0]
@@ -2336,12 +2349,15 @@ final class dev.kpui/SemanticsTree { // dev.kpui/SemanticsTree|null[0]
     final fun dump(): kotlin/String // dev.kpui/SemanticsTree.dump|dump(){}[0]
     final fun find(kotlin/String): dev.kpui/SemanticsNode? // dev.kpui/SemanticsTree.find|find(kotlin.String){}[0]
     final fun node(kotlin/Int): dev.kpui/SemanticsNode? // dev.kpui/SemanticsTree.node|node(kotlin.Int){}[0]
+    final fun spokenText(kotlin/Int): kotlin/String // dev.kpui/SemanticsTree.spokenText|spokenText(kotlin.Int){}[0]
     final fun toString(): kotlin/String // dev.kpui/SemanticsTree.toString|toString(){}[0]
 }
 
 final class dev.kpui/SemanticsUpdate { // dev.kpui/SemanticsUpdate|null[0]
     final val changed // dev.kpui/SemanticsUpdate.changed|{}changed[0]
         final fun <get-changed>(): kotlin.collections/List<kotlin/Int> // dev.kpui/SemanticsUpdate.changed.<get-changed>|<get-changed>(){}[0]
+    final val live // dev.kpui/SemanticsUpdate.live|{}live[0]
+        final fun <get-live>(): kotlin.collections/List<kotlin/Int> // dev.kpui/SemanticsUpdate.live.<get-live>|<get-live>(){}[0]
     final val structure // dev.kpui/SemanticsUpdate.structure|{}structure[0]
         final fun <get-structure>(): kotlin/Boolean // dev.kpui/SemanticsUpdate.structure.<get-structure>|<get-structure>(){}[0]
 }
@@ -3449,6 +3465,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun keyContext(kotlin/String, kotlin/String): dev.kpui/Div // dev.kpui/Div.keyContext|keyContext(kotlin.String;kotlin.String){}[0]
     final fun label(kotlin/String): dev.kpui/Div // dev.kpui/Div.label|label(kotlin.String){}[0]
     final fun level(kotlin/Int): dev.kpui/Div // dev.kpui/Div.level|level(kotlin.Int){}[0]
+    final fun liveRegion(dev.kpui/LiveRegion = ...): dev.kpui/Div // dev.kpui/Div.liveRegion|liveRegion(dev.kpui.LiveRegion){}[0]
     final fun occlude(): dev.kpui/Div // dev.kpui/Div.occlude|occlude(){}[0]
     final fun onAccessKey(kotlin/String, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onAccessKey|onAccessKey(kotlin.String;kotlin.Function0<kotlin.Unit>){}[0]
     final fun onAccessibilityAction(dev.kpui/AccessibilityAction, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onAccessibilityAction|onAccessibilityAction(dev.kpui.AccessibilityAction;kotlin.Function0<kotlin.Unit>){}[0]

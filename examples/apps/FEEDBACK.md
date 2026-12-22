@@ -1494,6 +1494,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     since kpui has no live region and no `Role` for a status. *Would help:* a `liveRegion()`
     modifier or `Window.announce(text)`, which Android maps to `accessibilityLiveRegion` or
     `announceForAccessibility`.
+    *Done:* `liveRegion()` (`LiveRegion.Polite` or `Assertive`) on the journey's card: a screen
+    reader says the card's text when it changes. Android marks the node as a live region, the
+    browser says it through an ARIA live region of its own, the native desktop sets AccessKit's
+    `live`; the JVM window cannot say it yet. The snackbar's message is one too.
 194. **`shows` finds one line, and a long text wraps (W8).** "Leaves 08:52 from Element
     Avenue 1 · Platform 1" wrapped before "1" at phone width: the test's `shows(...)` failed
     and, on screen, the platform's number stood alone. Workaround: the text in two (the time,
