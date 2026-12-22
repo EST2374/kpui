@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher's double tap locks the screen through this service. It takes no events and
-     reads no window content. -->
+<!-- The launcher's double tap locks the screen through this service, and kpui's own status bar is its
+     window while that is turned on. It takes no events and reads no window content. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/lock_service_description"
     android:accessibilityFeedbackType="feedbackGeneric"

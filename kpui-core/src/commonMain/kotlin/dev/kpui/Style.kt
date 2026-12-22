@@ -160,6 +160,11 @@ data class Style(
      * its own, a stretch or its parent, the other follows from it. NaN for none.
      */
     var aspectRatio: Float = Float.NaN,
+    /**
+     * Of a scroll container: how much of its edges something revealed in it keeps clear of
+     * ([scrollPadding]), such as the part a floating button covers. Zero for none.
+     */
+    var scrollPadding: Edges = Edges.Zero,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||

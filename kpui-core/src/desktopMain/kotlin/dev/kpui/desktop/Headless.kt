@@ -120,6 +120,14 @@ class HeadlessWindow(
         haptics.add(kind)
     }
 
+    /** What the window last asked of the screen ([Window.keepsScreenOn]), for a test to check. */
+    var screenKeptOn = false
+        private set
+
+    override fun setKeepScreenOn(on: Boolean) {
+        screenKeptOn = on
+    }
+
     /**
      * How the window answers what its views and models ask the platform ([Window.ask]): return
      * an answer of the request's type. The default answers [PlatformRequest.fallback], as the

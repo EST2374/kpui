@@ -92,3 +92,36 @@ fun groupState(states: Collection<PermissionState>): PermissionState = when {
     states.any { it == PermissionState.DeniedForGood } -> PermissionState.DeniedForGood
     else -> PermissionState.Denied
 }
+
+/**
+ * What an app takes and how long it was used, read with usage access (SE3): its code, its
+ * data and its cache in bytes, and the time it was in front today and in the last seven days.
+ */
+data class AppUsage(
+    val appBytes: Long,
+    val dataBytes: Long,
+    val cacheBytes: Long,
+    val todayMillis: Long,
+    val weekMillis: Long,
+) {
+    /** Everything the app takes on the storage. */
+    val totalBytes: Long get() = appBytes + dataBytes + cacheBytes
+}
+
+/** How the all-apps page orders the apps. */
+enum class AppOrder(val title: String) {
+    Name("Name"),
+    Size("Size"),
+    ScreenTime("Screen time"),
+}
+
+/** [millis] of use as people say it: "2 h 05 min", "12 min", "under a minute", "not used". */
+fun formatUse(millis: Long): String {
+    val minutes = millis / 60_000
+    return when {
+        millis <= 0 -> "Not used"
+        minutes == 0L -> "Under a minute"
+        minutes < 60 -> "$minutes min"
+        else -> "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')} min"
+    }
+}

@@ -5,6 +5,7 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.min
 
 /** The reader's accent: the red a PDF's icon has everywhere. */
@@ -218,7 +219,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
                     stages[index] = Size(width, height)
                     quad(fitted(page, width, height), Color.White)
                 }
-                img(document.picture(index)) { absolute(); inset(0.px); fit(ObjectFit.Contain) }
+                img(PagePicture(document.picture(index), document.pages[index])) { absolute(); inset(0.px); fit(ObjectFit.Contain) }
                 if (tiling != null) tiles(document, index, page, tiling)
                 val links = model.linksOn(index)
                 if (links.isNotEmpty()) {
@@ -392,7 +393,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
                     div {
                         h((TILE_HEIGHT - 40f).px); relative()
                         canvas(block = { absolute(); inset(0.px) }) { quad(fitted(page, width, height), Color.White) }
-                        img(document.picture(index)) { absolute(); inset(0.px); fit(ObjectFit.Contain) }
+                        img(PagePicture(document.picture(index), document.pages[index])) { absolute(); inset(0.px); fit(ObjectFit.Contain) }
                     }
                     text("${index + 1}") {
                         size(12.px); textCenter(); weight(if (shown) FontWeight.SemiBold else FontWeight.Normal)
@@ -415,6 +416,21 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes()) : View() {
 
         const val COLUMNS = 3
         const val TILE_HEIGHT = 190f
+    }
+}
+
+/**
+ * A page's [picture], asked for at the size the page has in the box it is shown in, not the
+ * box's: on a phone on its side the box is wide and the page narrow, and a picture that covered
+ * the box came several times too large. Shown that much smaller (upright again) its letters
+ * broke up, as a picture drawn smaller than half its size does.
+ */
+private class PagePicture(private val picture: ImageRequest, private val page: PdfPage) : ImageRequest() {
+    override val key: Any get() = picture.key
+
+    override suspend fun load(width: Int, height: Int): Image? {
+        val paper = fitted(page, width.toFloat(), height.toFloat())
+        return picture.load(max(1, ceil(paper.width).toInt()), max(1, ceil(paper.height).toInt()))
     }
 }
 

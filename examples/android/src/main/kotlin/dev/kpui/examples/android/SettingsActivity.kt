@@ -2,7 +2,12 @@ package dev.kpui.examples.android
 
 import android.Manifest
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.app.usage.StorageStatsManager
+import android.app.usage.UsageStatsManager
+import android.os.Process
+import android.os.storage.StorageManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
@@ -40,6 +45,7 @@ import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.Image
+import dev.kpui.examples.apps.settings.AppUsage
 import dev.kpui.examples.apps.settings.BluetoothThing
 import dev.kpui.examples.apps.settings.BrightnessCurve
 import dev.kpui.examples.apps.settings.Change
@@ -126,12 +132,16 @@ class SettingsActivity : Activity() {
  * grant is there is not asked in advance but found out: a write without it throws, which comes
  * back as [Change.Needs].
  */
-internal class AndroidPhoneSettings(private val activity: Activity, private val asker: PlatformAsker) : PhoneSettings {
-    private val context: Context = activity.applicationContext
+internal class AndroidPhoneSettings(private val host: Context, private val asker: PlatformAsker) : PhoneSettings {
+    private val context: Context = host.applicationContext
+
+    // The status bar's service has no activity (StatusBarOverlay): what it starts gets a task of
+    // its own, and the panels, which want to know who asked, are left out.
+    private val activity: Activity? = host as? Activity
 
     override suspend fun state(): PhoneState {
-        // The activity's own resources know the theme now; the application's may lag behind.
-        val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        // The host's own resources know the theme now; the application's may lag behind.
+        val night = host.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         return withContext(Dispatchers.Default) { read(night) }
     }
 
@@ -223,7 +233,7 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
             clock24 = quiet { DateFormat.is24HourFormat(context) },
             device = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifEmpty { null },
             system = "Android ${Build.VERSION.RELEASE}",
-            skin = oneUi(),
+            skin = oneUi,
             securityPatch = Build.VERSION.SECURITY_PATCH.ifEmpty { null },
             build = Build.DISPLAY.ifEmpty { null },
         )
@@ -231,18 +241,36 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
 
     // Samsung names its layer in a system property (90000 is One UI 9.0), which an app reads
     // through getprop: the property class itself is not public.
-    private fun oneUi(): String? = quiet {
-        val process = ProcessBuilder("getprop", "ro.build.version.oneui").start()
-        val number = process.inputStream.bufferedReader().use { it.readText() }.trim().toIntOrNull()
-        process.waitFor()
-        number?.takeIf { it > 0 }?.let { "One UI ${it / 10000}.${it % 10000 / 100}" }
+    // Asked once: it starts a process, and the state is read often.
+    private val oneUi: String? by lazy {
+        quiet {
+            val process = ProcessBuilder("getprop", "ro.build.version.oneui").start()
+            val number = process.inputStream.bufferedReader().use { it.readText() }.trim().toIntOrNull()
+            process.waitFor()
+            number?.takeIf { it > 0 }?.let { "One UI ${it / 10000}.${it % 10000 / 100}" }
+        }
     }
 
     override fun grants(): Set<Grant> = buildSet {
         if (quiet { Settings.System.canWrite(context) } == true) add(Grant.WriteSettings)
         if (quiet { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted } == true) add(Grant.DoNotDisturb)
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) add(Grant.SecureSettings)
+        if (usageAllowed()) add(Grant.UsageAccess)
     }
+
+    // Usage access is an app op, not a permission: the switch on Android's page sets the op.
+    private fun usageAllowed(): Boolean = quiet {
+        val ops = context.getSystemService(AppOpsManager::class.java)
+        val mode = if (Build.VERSION.SDK_INT >= 29) {
+            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
+        }
+        mode == AppOpsManager.MODE_ALLOWED
+    } == true
+
+    override fun offers(grant: Grant): Boolean = true
 
     override fun supports(knob: Knob): Boolean = when (knob) {
         Knob.BluetoothOn -> bluetooth() != null
@@ -359,7 +387,8 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
         PhoneSetting.Wifi -> quiet { context.getSystemService(WifiManager::class.java) } != null
         PhoneSetting.Bluetooth -> bluetooth() != null
         PhoneSetting.Notifications -> Build.VERSION.SDK_INT >= 26
-        PhoneSetting.Permissions, PhoneSetting.AllApps -> true
+        // The storage lists its biggest apps once usage access is granted.
+        PhoneSetting.Permissions, PhoneSetting.AllApps, PhoneSetting.Storage -> true
         else -> false
     }
 
@@ -551,8 +580,39 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
     override fun openApp(app: InstalledApp): Boolean =
         start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.id, null)))
 
+    private fun launch(intent: Intent) {
+        if (activity != null) activity.startActivity(intent) else host.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> = withContext(Dispatchers.Default) {
+        if (!usageAllowed()) return@withContext emptyMap()
+        val storage = context.getSystemService(StorageStatsManager::class.java)
+        val usageStats = context.getSystemService(UsageStatsManager::class.java)
+        val now = System.currentTimeMillis()
+        val midnight = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val today = foreground(usageStats, midnight, now)
+        val week = foreground(usageStats, now - WEEK_MILLIS, now)
+        val user = Process.myUserHandle()
+        apps.mapNotNull { app ->
+            val stats = quiet { storage?.queryStatsForPackage(StorageManager.UUID_DEFAULT, app.id, user) } ?: return@mapNotNull null
+            // The data's bytes include the cache's: split them, so that the three add up.
+            val cache = stats.cacheBytes
+            app.id to AppUsage(stats.appBytes, (stats.dataBytes - cache).coerceAtLeast(0), cache, today[app.id] ?: 0L, week[app.id] ?: 0L)
+        }.toMap()
+    }
+
+    // The time each package was in front between [from] and [to]. Android sums whole buckets
+    // it keeps (days, weeks), so a day's figure is the system's own, as Digital Wellbeing shows.
+    private fun foreground(stats: UsageStatsManager?, from: Long, to: Long): Map<String, Long> =
+        quiet { stats?.queryAndAggregateUsageStats(from, to) }.orEmpty().mapValues { (_, it) ->
+            if (Build.VERSION.SDK_INT >= 29) it.totalTimeVisible else it.totalTimeInForeground
+        }
+
     private fun start(intent: Intent): Boolean = try {
-        activity.startActivity(intent)
+        launch(intent)
         true
     } catch (e: android.content.ActivityNotFoundException) {
         false
@@ -564,10 +624,13 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
         val intent = when (grant) {
             Grant.WriteSettings -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
             Grant.DoNotDisturb -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            Grant.UsageAccess -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                .takeIf { it.resolveActivity(context.packageManager) != null }
+                ?: Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
             Grant.SecureSettings -> return false
         }
         return try {
-            activity.startActivity(intent)
+            launch(intent)
             true
         } catch (e: android.content.ActivityNotFoundException) {
             false
@@ -615,7 +678,8 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
             // answer an intent, the settings among them.
             try {
                 // A panel wants to know who asked, which only a start for a result tells it.
-                if (intent.action?.startsWith(PANELS) == true) activity.startActivityForResult(intent, 0) else activity.startActivity(intent)
+                if (intent.action?.startsWith(PANELS) != true) launch(intent)
+                else if (activity != null) activity.startActivityForResult(intent, 0) else continue
                 return true
             } catch (e: android.content.ActivityNotFoundException) {
                 continue
@@ -653,6 +717,12 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
             PhoneSetting.Battery -> listOf(Intent(Intent.ACTION_POWER_USAGE_SUMMARY), Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
             PhoneSetting.Storage -> listOf(Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
             PhoneSetting.Language -> listOf(Intent(Settings.ACTION_LOCALE_SETTINGS))
+            // kpui's keyboard's own settings (its app, examples/keyboard-android, has no network
+            // permission and so is not part of this APK), else the system's list of keyboards.
+            PhoneSetting.Keyboard -> listOf(
+                Intent().setClassName("dev.kpui.keyboard", "dev.kpui.examples.keyboard.android.KeyboardSettingsActivity"),
+                Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
+            )
             PhoneSetting.DateAndTime -> listOf(Intent(Settings.ACTION_DATE_SETTINGS))
             PhoneSetting.About -> listOf(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
             PhoneSetting.DefaultApps -> listOf(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
@@ -680,6 +750,9 @@ internal class AndroidPhoneSettings(private val activity: Activity, private val 
 }
 
 private const val PANELS = "android.settings.panel."
+
+// The seven days of the app page's weekly screen time.
+private const val WEEK_MILLIS = 7L * 24 * 60 * 60 * 1000
 
 // How long the Wi-Fi page waits for a scan it asked for.
 private const val SCAN_WAIT_MILLIS = 8_000L

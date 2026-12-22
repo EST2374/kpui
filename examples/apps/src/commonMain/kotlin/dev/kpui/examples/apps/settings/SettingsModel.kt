@@ -145,12 +145,41 @@ class SettingsModel(
     /** What is typed into the all-apps page's search. */
     var appQuery: String by state("")
 
-    /** The apps whose label has a word starting with each word of [appQuery]. */
+    /** What each app takes and how long it was used, by its id; empty without usage access. */
+    var usage: Map<String, AppUsage> by state(emptyMap())
+        private set
+
+    /** How the all-apps page orders the apps. */
+    var appOrder: AppOrder by state(AppOrder.Name)
+
+    /**
+     * The apps whose label has a word starting with each word of [appQuery], in [appOrder]; an
+     * app whose usage is unknown goes last when the order needs it.
+     */
     val shownApps: List<InstalledApp> get() {
         val typed = wordsOf(appQuery)
-        if (typed.isEmpty()) return apps
-        return apps.filter { app -> val words = wordsOf(app.label); typed.all { start -> words.any { it.startsWith(start) } } }
+        val found = if (typed.isEmpty()) apps else apps.filter { app ->
+            val words = wordsOf(app.label)
+            typed.all { start -> words.any { it.startsWith(start) } }
+        }
+        val known = usage
+        return when (appOrder) {
+            AppOrder.Name -> found
+            AppOrder.Size -> found.sortedByDescending { known[it.id]?.totalBytes ?: -1L }
+            AppOrder.ScreenTime -> found.sortedByDescending { known[it.id]?.todayMillis ?: -1L }
+        }
     }
+
+    /** The apps that take the most space, for the storage page: none without usage access. */
+    val biggestApps: List<Pair<InstalledApp, AppUsage>> get() {
+        val known = usage
+        return apps.mapNotNull { app -> known[app.id]?.let { app to it } }
+            .sortedByDescending { it.second.totalBytes }
+            .take(BIGGEST_APPS)
+    }
+
+    /** Whether the sizes and the screen time could be shown after [Grant.UsageAccess]. */
+    val needsUsageAccess: Boolean get() = platform.offers(Grant.UsageAccess) && Grant.UsageAccess !in grants
 
     val roles: List<AppRole> = listOf(
         AppRole(AppRole.HOME, "Home screen", "kpui Launcher", "launcher default", asker),
@@ -183,6 +212,10 @@ class SettingsModel(
         for (role in roles) role.model.check()
         values = readSwitches()
         if (stopWatching == null) stopWatching = platform.watch(::changedElsewhere)
+        // Usage access granted on Android's page, whatever kpui shows now: the sizes and the
+        // screen time follow the apps already read.
+        if (Grant.UsageAccess !in grants) usage = emptyMap()
+        else if (usage.isEmpty() && apps.isNotEmpty()) launch { usage = platform.usage(apps) }
         // The user may have allowed something, paired a device or uninstalled an app meanwhile.
         when (val top = nav.top) {
             is SettingsScreen.Page -> load(top.setting)
@@ -239,7 +272,11 @@ class SettingsModel(
             }
             PhoneSetting.Notifications -> launch { notifications = platform.notifications() }
             PhoneSetting.Permissions -> launch { permissions = readPermissions() }
-            PhoneSetting.AllApps -> launch { apps = platform.apps() }
+            PhoneSetting.AllApps, PhoneSetting.Storage -> launch {
+                val now = platform.apps()
+                apps = now
+                if (Grant.UsageAccess in grants) usage = platform.usage(now)
+            }
             else -> {}
         }
     }
@@ -494,6 +531,9 @@ class SettingsModel(
 
         /** How long a search for Bluetooth devices runs: what the system's own page takes. */
         const val SEARCH_MILLIS = 12_000L
+
+        /** How many of the biggest apps the storage page lists. */
+        const val BIGGEST_APPS = 5
 
         /** Stores kept in memory, one per name: for the tests and the screenshots. */
         fun memoryStores(): (String) -> SettingsStore {

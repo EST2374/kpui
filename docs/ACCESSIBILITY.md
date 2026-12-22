@@ -1,8 +1,8 @@
 # Accessibility
 
 What kpui tells screen readers, how an app adds to it, and how to check it by hand (roadmap
-M8). Screen readers reach kpui on Android (TalkBack) and in native Linux windows (Orca, through
-AT-SPI). How it works inside is in [ARCHITECTURE.md](ARCHITECTURE.md), "Semantics".
+M8). Screen readers reach kpui on Android (TalkBack), in native Linux windows (Orca, through
+AT-SPI), in the JVM's window, and in a browser's page (as ARIA elements over the canvas). How it works inside is in [ARCHITECTURE.md](ARCHITECTURE.md), "Semantics".
 
 ## What an app gets without doing anything
 
@@ -181,6 +181,30 @@ which D-Bus rejects, and the program aborts. kpui sends U+FFFD for them on Linux
 screen reader reads 😀 as an unknown character. The Java Access Bridge and macOS were not
 checked.
 
+## In the browser (NVDA, VoiceOver, TalkBack in Chrome)
+
+A page draws kpui into a canvas, which a screen reader sees as one picture. `BrowserWindow` lays
+the window's semantics over it as invisible elements with ARIA roles, where each element is
+drawn. A page cannot tell whether a screen reader runs, so until one does, the page holds only
+a button that screen readers find first, "Turn on screen reader support"; pressing it builds the
+elements. A page that knows better sets `BrowserWindow.screenReader = true`.
+
+1. Serve the gallery: `./gradlew :examples:web:wasmJsBrowserDevelopmentRun`, open
+   `http://localhost:8080/` (on a phone through `adb reverse tcp:8080 tcp:8080`).
+2. Start the screen reader and move to the page's first element: "Turn on screen reader
+   support, button". Press it.
+3. Check what the TalkBack list above checks: reading in order, the counter's "+" pressed,
+   checkboxes, switches, radio buttons and sliders with their states and values, headings by
+   level, Tab moving the screen reader with the window's focus, and typing into "Your name".
+
+Without a screen reader, Chromium's accessibility tree shows the same: DevTools, Elements,
+Accessibility, or the DevTools protocol's `Accessibility.getFullAXTree`.
+
+What was checked so far (2026-12-21, headless Chromium, no screen reader): the tree has the
+gallery's roles, names, states, values and heading levels; a press and a focus from the tree
+reach the window; Tab moves the page's focus with the window's; the mouse still reaches the
+canvas.
+
 ## Not done yet
 
 - Text fields on Android tell their selection and take one from TalkBack, but do not yet move by
@@ -190,6 +214,8 @@ checked.
   untested, and on macOS Skiko may need `initializeCAccessible` for VoiceOver to find it. The
   native hosts on macOS and Windows come with M6's part 6.
 - Tab follows the order of painting, not the semantics tree (the same for the components).
+- In the browser no screen reader itself was tried yet, and nothing is announced as a live
+  region (a snackbar's text is read only when the screen reader reaches it).
 - A tree item's level and folding reach AT-SPI from the JVM window only in part (folding) and
   natively not at all, until AccessKit passes them on; Android has no level either.
 

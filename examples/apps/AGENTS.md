@@ -8,12 +8,18 @@ developer would use kpui (KMP; hosted by `examples/desktop` and `examples/androi
   needs a workaround, a guess or a look into the framework's code, add a numbered point to
   `FEEDBACK.md` (where it came up, the workaround, what would have helped); when a framework
   change resolves one, mark it *Done* there instead of deleting it.
+- **The keyboard** (W10) is a module of its own, `examples/keyboard`, with its Android app in
+  `examples/keyboard-android`, so that its APK carries no permission; its friction goes in this
+  `FEEDBACK.md` too, its tests run with `./gradlew :examples:keyboard:desktopTest`.
 - **Roadmaps.** The launcher has `docs/LAUNCHER-ROADMAP.md`, the messenger
   `docs/MESSENGER-ROADMAP.md`, the rest `docs/APPS-ROADMAP.md`.
 - **Tests** are in `src/desktopTest` per app (`./gradlew :examples:apps:desktopTest`); drive
   them through `HeadlessWindow` by what is shown (`clickText`), not by coordinates.
 - Run one on the desktop with `./gradlew :examples:desktop:runChat` / `runMusic` /
   `runLauncher`; on a phone, `/android-device-check`.
+- **Isle** (`isle/`) is a second launcher, made to show what kpui can do: its own Android
+  package (`examples/isle-android`), no home app, nothing shared with the launcher but the
+  `AppCatalog` interface.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

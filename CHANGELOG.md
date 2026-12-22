@@ -6,6 +6,45 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a one-line `textInput` without the focus shows the start of its text, as
+  Android's and a browser's fields do, instead of the end where its caret waits; a tap puts the
+  caret where it lands, and the focus from the keyboard brings the caret into view as before.
+- `kpui-core`: `Div.keepScreenOn()` keeps the screen on while the element is shown, through
+  `WindowHost.setKeepScreenOn` (Android's `View.keepScreenOn`, a screen wake lock in the
+  browser) and `Window.keepsScreenOn`; `HeadlessWindow.screenKeptOn` for tests. The maps
+  example's journey uses it instead of a callback of its own.
+- `kpui-components`: `topBar(title, onBack, subtitle, leading, style) { actions }`, the 60 px
+  bar at a screen's top with a round back button, a title that ends in an ellipsis, and the
+  screen's actions at its end; style rules `topbar`, `topbar.title`, `topbar.back`. The
+  messages and settings apps use it instead of their copies.
+- `kpui-web`: screen readers in the browser (roadmap M8). `BrowserWindow` lays the window's
+  semantics over the canvas as ARIA elements, so NVDA, VoiceOver and TalkBack read and operate
+  a page as they do HTML. It is off until a screen reader presses the page's hidden "Turn on
+  screen reader support" button, or the page sets `BrowserWindow.screenReader`.
+- `kpui-core`: `scrollPadding(top, right, bottom, left)` on `Styled` (`Style.scrollPadding`), as
+  CSS's `scroll-padding`: a scroll container keeps what it brings into view, such as the caret
+  of a field being written in, that far from its edges, clear of a floating button over it.
+- `kpui-core`: `Div.onScrollWheel(fingers = false) { }` hears only a wheel or a touchpad. A
+  finger's drag that starts on the element stays a drag (`onMouseMove`, `onMouseUp` with its
+  speed) or scrolls a container around it; with the plain `onScrollWheel` the element counts as
+  scrollable and takes the swipe as scroll events. The Maps example uses it, so one finger
+  moves the map and only two zoom it.
+- `kpui-core`: `Mesh.roundedBox(width, height, depth, radius, color, segments)`, a box with
+  rounded edges and corners, shaded smooth; as thick as twice the radius it is a capsule.
+- The weather's scene is smoother and clearer, rounded models in pastel colours, and when it
+  rains drops run down the glass in front of it (roadmap W5).
+- The weather's page: the temperature in large thin type, the next hours on a card of glass
+  over the scene with a curve through the temperatures and the chance of rain, rain that falls
+  in the wind, drops on the glass that merge, and a choice of the weather the scene shows.
+- The weather's scene in more detail and colour: a furnished room, a garden in flower, the
+  person dressed, the train, the town and the park filled in (roadmap W5).
+- `kpui-core`: on Android, `KpuiView.isOverlay` for a view in a window over other apps (a
+  service's `WindowManager` window): it no longer writes its own edges into the safe area that
+  the app's activities read.
+- `kpui-core`: on Android, an `OnApplyWindowInsetsListener` set on a `KpuiView` is asked too when
+  the view reads its insets again because its window is back in front.
+- `kpui-core`: a `translate` inside `animate { }`, `hover { }` and the other state styles moves
+  the box itself (background, clip, hitbox) and not only what is in it.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
@@ -19,6 +58,21 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   Android: long press, double tap, two-finger pinch and touch text selection work in the
   browser too, and a fling decays as on the phone. Before, the page knew only taps and
   one-finger scrolling.
+- `kpui-core`: a `TextInput` keeps its own keys and focus handling when a view calls
+  `onKeyDown` or `onFocusChange` on it (roadmap K18). Before, the view's handler replaced the
+  field's: with an `onKeyDown` for one key, Backspace, the arrows and the clipboard did nothing
+  in the field. The caller's handler gets a key first, and what it passes on with `propagate()`
+  is the field's; its focus handler runs after the field's own. `Div.onKeyDown` and
+  `Div.onFocusChange` are `open` for it.
+- `kpui-core`: `TextInput.selectAllOnFocus()` (roadmap K18): the field's text is selected
+  whenever it takes focus by a key or from code, so that typing replaces it, as a rename field
+  or "go to line" wants; a press that brings the focus puts the caret where it pressed.
+- `kpui-core`: `FocusHandle`, focus from code (roadmap K18). A view keeps one and gives it to
+  an element with `Div.trackFocus(handle)`; `focus()` moves focus there, at once or, for an
+  element that only shows with the next frame, when it is painted; `blur()`, `isFocused` and
+  `containsFocus` do and tell the rest. Focus stays with a handle's element when it comes back
+  under another id. A popover that opens on an `autoFocus()` element gives focus back to where
+  it was when it closes; before, it was lost (a `select` left its field without focus).
 - `kpui-core`: soft keyboards drawn with kpui (roadmap K15). `Div.onTouch` takes each finger
   that comes down on an element by itself (`TouchEvent`, `TouchPhase`), several at once and
   without gestures; `Div.inputMethodArea()` and `Window.inputMethodArea()` name the part of a
@@ -26,6 +80,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   height. On Android, `KpuiView.isInputMethod` makes the view work in an
   `InputMethodService` (no focus, no keyboard of its own, the height of its content) and
   `KpuiView.computeInsets` reports its keys from `onComputeInsets`.
+- Android: a keyboard's Done in a single-line field hides the keyboard, as it does for an
+  `EditText`; the field keeps its focus, and a tap on it brings the keyboard back.
 - The weather's scene stands in 3D (roadmap W5 with K16): the house cut open with its
   furniture, a person with jointed limbs, the train past a town and the park, lit by the sun
   or the moon of the hour, lamps at night, fog and soft shadows; the sky and the weather stay

@@ -105,6 +105,15 @@ interface AppCatalog {
     /** Locks the screen and turns it off, as the power button does; nothing without [hasLockAccess]. */
     fun lockScreen() {}
 
+    /**
+     * Whether kpui's own status bar lies over the system's (`statusbar/`), or `null` where the
+     * platform cannot put one there. It needs the same accessibility service as [lockScreen].
+     */
+    fun statusBar(): Boolean? = null
+
+    /** Turns kpui's status bar on or off. */
+    fun setStatusBar(on: Boolean) {}
+
     /** The system's settings pages the drawer's search can find; none where the platform has no such pages. */
     fun settingsPages(): List<SettingsPage> = emptyList()
 
@@ -384,6 +393,12 @@ enum class ClockAlign { Start, Center }
 /** How large the clock widget's time is. */
 enum class ClockSize { Normal, Large }
 
+/** How large the launcher draws app icons, against its usual size. */
+enum class IconSize(val scale: Float) { Small(0.86f), Normal(1f), Large(1.14f) }
+
+/** How an icon shows that its app has notifications: their number, or only a dot. */
+enum class BadgeStyle { Count, Dot }
+
 /**
  * What the user can change in the launcher's settings (from the edit mode). Saved with the
  * layout as `set` lines; a value this launcher does not know keeps the default.
@@ -398,6 +413,12 @@ data class LauncherSettings(
     val doubleTapLock: Boolean = false,
     /** How the drawer orders its apps. */
     val drawerOrder: DrawerOrder = DrawerOrder.Alphabetical,
+    /** Whether the apps and folders of the home pages show their names; the drawer always does. */
+    val homeLabels: Boolean = true,
+    /** How large app icons are, everywhere. */
+    val iconSize: IconSize = IconSize.Normal,
+    /** How a badge looks, where [badges] are on. */
+    val badgeStyle: BadgeStyle = BadgeStyle.Count,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -407,6 +428,9 @@ data class LauncherSettings(
         "badges" to if (badges) "on" else "off",
         "double-tap" to if (doubleTapLock) "lock" else "off",
         "drawer-order" to drawerOrder.name.lowercase(),
+        "labels" to if (homeLabels) "on" else "off",
+        "icon-size" to iconSize.name.lowercase(),
+        "badge-style" to badgeStyle.name.lowercase(),
     )
 
     companion object {
@@ -420,6 +444,9 @@ data class LauncherSettings(
                 badges = map["badges"]?.let { it != "off" } ?: default.badges,
                 doubleTapLock = map["double-tap"]?.let { it == "lock" } ?: default.doubleTapLock,
                 drawerOrder = DrawerOrder.entries.firstOrNull { it.name.lowercase() == map["drawer-order"] } ?: default.drawerOrder,
+                homeLabels = map["labels"]?.let { it != "off" } ?: default.homeLabels,
+                iconSize = IconSize.entries.firstOrNull { it.name.lowercase() == map["icon-size"] } ?: default.iconSize,
+                badgeStyle = BadgeStyle.entries.firstOrNull { it.name.lowercase() == map["badge-style"] } ?: default.badgeStyle,
             )
         }
     }
@@ -624,6 +651,17 @@ class LauncherModel(
     var lockAccess by state(catalog.hasLockAccess())
         private set
 
+    /** Whether kpui's own status bar is on; `null` where there can be none. Off until chosen. */
+    var statusBar by state(catalog.statusBar())
+        private set
+
+    /** Turns kpui's own status bar on or off. */
+    fun chooseStatusBar(on: Boolean) {
+        catalog.setStatusBar(on)
+        // The service may have come up since the launcher last asked: the hint would be wrong.
+        checkNotificationAccess()
+    }
+
     /**
      * Counts each time the launcher was left for another app or the screen went off ([leave]).
      * The view keys what animates by it, so that coming back shows the home screen at once
@@ -673,6 +711,9 @@ class LauncherModel(
      */
     var wallpaperTone by state(WallpaperTone.Dark)
 
+    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade. */
+    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen
+
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.
     private val drawerMotion = DrawerMotion()
@@ -681,6 +722,9 @@ class LauncherModel(
     var drawerOpen: Boolean
         get() = drawerMotion.open
         private set(value) { drawerMotion.open = value }
+
+    /** Runs [onChange] when the drawer opens or closes, which observing this model does not tell. */
+    fun observeDrawer(onChange: () -> Unit): Subscription = drawerMotion.observe(onChange)
 
     /**
      * Whether the drawer is gliding in or out: then the home screen and the drawer are both
@@ -919,6 +963,7 @@ class LauncherModel(
     fun checkNotificationAccess() {
         notificationAccess = catalog.hasNotificationAccess()
         lockAccess = catalog.hasLockAccess()
+        statusBar = catalog.statusBar()
     }
 
     /** Asks the catalog again, after apps were installed or removed. */
@@ -2241,6 +2286,14 @@ class SampleCatalog : AppCatalog {
 
     override fun launch(app: LauncherApp, from: Rect?) {
         launched.add(app.id)
+    }
+
+    private var bar = false
+
+    override fun statusBar(): Boolean = bar
+
+    override fun setStatusBar(on: Boolean) {
+        bar = on
     }
 
     override fun settingsPages(): List<SettingsPage> = listOf(
