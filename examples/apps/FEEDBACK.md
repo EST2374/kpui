@@ -1410,10 +1410,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     The sort and the writing of every triangle ran again as soon as one moved. *Done:*
     `scene3d` keeps the order of what stood still and sorts what moves into it: the frame at
     the desk paints in less than half the time, waking up in a bit more than half. The runner
-    gains little, as a third of the triangles are the runner's: 5,800, most of them the
-    shadows of the limbs and their soft rims. *Would still help:* numbers from `scene3d`
-    beside the frame's (triangles copied and worked out), so that an app sees what a moving
-    mesh costs, and a coarser mesh to cast the shadow of a fine one.
+    gained little, as a third of the triangles were the runner's, most of them the shadows of the
+    limbs and their soft rims. Shapes with a fraction of the corners cast them now
+    (`castShadow`): a frame of the run paints in half the time. *Would still help:* numbers
+    from `scene3d` beside the frame's (triangles copied and worked out), so that an app sees
+    what a moving mesh costs.
 
 171. **`Kpui.settings` forgets in a second process (W10).** The keyboard runs in `:keyboard`;
     kpui finds the preferences through `KpuiInitProvider`, which Android starts in the main
@@ -1509,7 +1510,24 @@ to press, and the `VirtualClock` let a test wait out the long press.
     that 30 show as well, and in a browser a calm island cost four fifths of a processor
     core. *Done:* `PaintScope.nextFrame(afterMillis)`, made for the weather's scene. The
     island asks for a frame every 33 ms while nothing but that moves, and for every frame
-    while a finger is on it, the camera glides or the Studio measures. Found on the way: a
+    while a finger is on it, the camera glides or the Studio measures; left alone for a
+    quarter of a minute it does with 20 frames a second. Found on the way: a
     later frame that came a moment before its time (a timer counts whole milliseconds) was
     taken as too early, nothing asked for another, and the canvas stood still until a frame
     came for something else; `Window` now takes such a frame as the one that was asked for.
+222. **The shadow of a small thing costs more than the thing, and moved with it (isle).** Of a
+    frame of the island, a quarter went into the soft shadows of eleven plants that sway by a
+    degree and another into those of the ring's tiles, with their eighty corners each: shadow
+    and mesh were one call, so what moved by a hair had both worked out again. And the
+    campfire, whose light flickers, had every mesh of the scene lit again in every frame,
+    those it does not reach too. *Done:* `Scene3DScope.castShadow`, by which the plants'
+    shadows sway in steps of a degree and a tile's comes from a plate with fewer corners;
+    lamps count only for the meshes they reach; meshes outside the view are left out whole.
+    Found with a profiler and counters written for it. *Would help:* the numbers from
+    `scene3d` that 218 asks for.
+223. **A flat picture on a thing is hundreds of triangles (isle).** An app's icon on its tile is
+    a mosaic of up to 576 squares, since `scene3d` knows colours at corners and no pictures:
+    two thirds of the island's triangles were icons. Workaround: squares of one colour are
+    joined both ways, and a tile that turns its back leaves its icon out, which takes two
+    thirds of them away. *Would help:* a mesh with a picture on it (all four renderers can
+    draw triangles from a bitmap).

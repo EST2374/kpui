@@ -115,13 +115,18 @@ class Lighting(
  * other (an arm through a sleeve, a chair under a table) meet where they cross there. Layers
  * keep their order on it too: a higher one is drawn over a lower one wherever they are.
  *
- * What a call of [mesh], [ground] or [softShadow] works out (its vertices moved and lit, its
+ * What a call of [mesh], [ground], [softShadow] or [castShadow] works out (its vertices moved and lit, its
  * triangles kept and cut) is kept until the next frame: when the camera and the light are as
  * they were and the same call comes again in the same place, with the same mesh, unchanged
  * since, and the same transform, it is copied instead. So in a scene where a person moves
  * through a room, only the person costs a frame its light; and once the same calls were copied
- * for a few frames, only the person's triangles are sorted, too. Make meshes once, outside the
- * block: one made anew in every frame is a new mesh and is always worked out again.
+ * for a few frames, only the person's triangles are sorted, too. Of the lamps
+ * ([Lighting.points]) only those count that reach the mesh, so a fire that flickers costs the
+ * things about it their light again and leaves the rest as it was. Make meshes once, outside
+ * the block: one made anew in every frame is a new mesh and is always worked out again.
+ *
+ * A mesh that lies wholly outside the view is left out as a whole, before any of its vertices
+ * is moved: what is behind the camera costs next to nothing.
  */
 class Scene3DScope internal constructor() {
     /** The camera of the scene being drawn. */
@@ -155,6 +160,9 @@ class Scene3DScope internal constructor() {
     private var ambientB = 0f
     private var points = FloatArray(7 * 4)
     private var pointCount = 0
+    // Those of [points] that reach the mesh being drawn, and how many.
+    private var lamps = FloatArray(7 * 4)
+    private var lampCount = 0
     private var fogStart = 0f
     private var fogEnd = 0f
     private var fogR = 0f
@@ -185,6 +193,15 @@ class Scene3DScope internal constructor() {
     private var stamp = 0
     private val rim = Mesh()
     private var rimEdges = IntArray(0)
+
+    // The ball around the mesh being drawn: its middle in the world and its radius there; one
+    // over the length of the vectors that stand on the view's right and top sides.
+    private var ballX = 0f
+    private var ballY = 0f
+    private var ballZ = 0f
+    private var ballRadius = 0f
+    private var sideX = 1f
+    private var sideY = 1f
 
     // Per mesh: model to view, and its normals' matrix.
     private val modelView = FloatArray(16)
@@ -251,8 +268,8 @@ class Scene3DScope internal constructor() {
     // that changes with them, so that every kept call is stale at once.
     private val kept = ArrayList<Kept>()
     private var call = 0
-    private var frameKey = FloatArray(64)
-    private var frameKeySize = -1
+    private val frameKey = FloatArray(12 + 3 + 6 + 6 + 8 + 2)
+    private var frameKeyed = false
     private var turn = 0
     // The call being drawn, when it is to be kept once done, and where its vertices and
     // triangles begin.
@@ -265,14 +282,32 @@ class Scene3DScope internal constructor() {
      * without, it shows its own colours, faded by the fog. A lower [layer] (from -64 to 63) is
      * drawn before every higher one, whatever the distances; within a layer, back to front.
      * With [castsShadow] it also throws its shadow on the ground, as [Lighting.shadows] says;
-     * that costs about as much again as the mesh itself.
+     * that costs about as much again as the mesh itself, more with a soft rim ([castShadow]
+     * says how to spare some of it).
      */
     fun mesh(mesh: Mesh, transform: Transform3D? = null, lit: Boolean = true, layer: Int = 0, castsShadow: Boolean = false) {
         val model = transform?.m
         val level = levelOf(layer)
-        if (reuse(mesh, model, lit, level, WHITE, castsShadow)) return
-        add(mesh, model, lit, level, WHITE, shadow = false)
-        if (castsShadow && shadowOpacity > 0f) {
+        if (!reuse(mesh, model, lit, level, WHITE)) {
+            if (inView(ballX, ballY, ballZ, ballRadius)) add(mesh, model, lit, level, WHITE, shadow = false)
+            kept()
+        }
+        if (castsShadow) castShadow(mesh, transform)
+    }
+
+    /**
+     * Only the shadow that [mesh], placed by [transform], casts on the ground, as
+     * [Lighting.shadows] says, and nothing of the mesh itself. For a mesh whose shadow need not
+     * follow it in every detail, which is most of what a mesh that moves costs: a simpler shape
+     * of the same outline can cast it, or the mesh as it stood a moment ago, for a tree that
+     * only sways a little. A shadow that comes again as it was is copied, whatever the mesh
+     * above it does.
+     */
+    fun castShadow(mesh: Mesh, transform: Transform3D? = null) {
+        if (shadowOpacity <= 0f) return
+        val model = transform?.m
+        if (reuse(mesh, model, false, CAST_LEVEL, 0)) return
+        if (shadowInView()) {
             add(mesh, model, false, CAST_LEVEL, 0, shadow = true)
             if (shadowSoftness > 0f) addRim(mesh, model)
         }
@@ -283,8 +318,8 @@ class Scene3DScope internal constructor() {
     fun ground(mesh: Mesh, transform: Transform3D? = null, lit: Boolean = true) {
         val model = transform?.m
         val level = levelOf(GROUND_LAYER)
-        if (reuse(mesh, model, lit, level, WHITE, false)) return
-        add(mesh, model, lit, level, WHITE, shadow = false)
+        if (reuse(mesh, model, lit, level, WHITE)) return
+        if (inView(ballX, ballY, ballZ, ballRadius)) add(mesh, model, lit, level, WHITE, shadow = false)
         kept()
     }
 
@@ -304,8 +339,8 @@ class Scene3DScope internal constructor() {
         // A hair above the ground, so that it is not cut by the plane it lies on.
         shadowTransform.reset().translate(x, y + 0.001f, z).scale(radius, 1f, radiusZ)
         val level = levelOf(SHADOW_LAYER)
-        if (reuse(Mesh.softDisc, shadowTransform.m, false, level, color.argb, false)) return
-        add(Mesh.softDisc, shadowTransform.m, false, level, color.argb, shadow = false)
+        if (reuse(Mesh.softDisc, shadowTransform.m, false, level, color.argb)) return
+        if (inView(ballX, ballY, ballZ, ballRadius)) add(Mesh.softDisc, shadowTransform.m, false, level, color.argb, shadow = false)
         kept()
     }
 
@@ -336,6 +371,8 @@ class Scene3DScope internal constructor() {
         val f = 1f / tan(camera.fieldOfView * PI.toFloat() / 360f)
         focalY = f
         focalX = f * height / width
+        sideX = 1f / sqrt(focalX * focalX + 1f)
+        sideY = 1f / sqrt(focalY * focalY + 1f)
 
         // The view: forward from the camera to its target, right and up at right angles.
         val eye = camera.position
@@ -401,11 +438,14 @@ class Scene3DScope internal constructor() {
         ambientR = lighting.ambient.red / 255f
         ambientG = lighting.ambient.green / 255f
         ambientB = lighting.ambient.blue / 255f
-        val lamps = lighting.points
-        pointCount = lamps.size
-        if (points.size < 7 * pointCount) points = FloatArray(7 * pointCount)
+        val lit = lighting.points
+        pointCount = lit.size
+        if (points.size < 7 * pointCount) {
+            points = FloatArray(7 * pointCount)
+            lamps = FloatArray(7 * pointCount)
+        }
         for (i in 0 until pointCount) {
-            val p = lamps[i]
+            val p = lit[i]
             val at = 7 * i
             val q = p.position
             points[at] = v[0] * q.x + v[1] * q.y + v[2] * q.z + v[9]
@@ -432,24 +472,22 @@ class Scene3DScope internal constructor() {
     }
 
     /**
-     * Whether everything a call's vertices and triangles depend on, besides the call itself, is
-     * as it was in the last frame: the view, the near and far planes, the lights, the fog and
-     * the shadows. Keeps this frame's for the next.
+     * Whether everything a call's vertices and triangles depend on, besides the call itself and
+     * the lamps that reach it (each call keeps its own, see [reuse]), is as it was in the last
+     * frame: the view, the near and far planes, the sun, the fog and the shadows. Keeps this
+     * frame's for the next.
      */
     private fun sameFrameKey(): Boolean {
-        val size = 12 + 3 + 6 + 7 * pointCount + 6 + 9 + 2
-        if (frameKey.size < size) frameKey = FloatArray(max(size, frameKey.size * 2))
-        keySame = size == frameKeySize
+        keySame = frameKeyed
         keyAt = 0
         for (i in 0 until 12) put(view[i])
         put(light[0]); put(light[1]); put(light[2])
         put(lightR); put(lightG); put(lightB); put(ambientR); put(ambientG); put(ambientB)
-        for (i in 0 until 7 * pointCount) put(points[i])
         put(if (hasFog) 1f else 0f); put(fogStart); put(fogEnd); put(fogR); put(fogG); put(fogB)
         put(shadowOpacity); put(shadowX); put(shadowZ); put(shadowY)
-        put(shadowR); put(shadowG); put(shadowB); put(shadowSoftness); put(pointCount.toFloat())
+        put(shadowR); put(shadowG); put(shadowB); put(shadowSoftness)
         put(near); put(far)
-        frameKeySize = size
+        frameKeyed = true
         return keySame
     }
 
@@ -466,11 +504,12 @@ class Scene3DScope internal constructor() {
      * the frame's camera and light are too, and answers whether it did. If not, this call is
      * marked to be kept once it is done ([kept]), when it repeated its last frame's.
      */
-    private fun reuse(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, casts: Boolean): Boolean {
+    private fun reuse(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int): Boolean {
         val index = call++
         if (kept.size == index) kept.add(Kept())
         val entry = kept[index]
-        val same = entry.matches(mesh, model, lit, level, tint, casts)
+        place(mesh, model, lit)
+        val same = entry.matches(mesh, model, lit, level, tint)
         if (same && entry.turn == turn && entry.filled) {
             // What it added is put among the frame's triangles by [finish], if that needs it.
             entry.copied = true
@@ -484,13 +523,84 @@ class Scene3DScope internal constructor() {
         // Filled when the call comes again as it was, so that one that changes every frame
         // (a moving arm) costs no copying.
         val repeated = same && entry.turn == turn
-        if (!same) entry.set(mesh, model, lit, level, tint, casts)
+        if (!same) entry.set(mesh, model, lit, level, tint)
         entry.turn = turn
         entry.filled = false
         keeping = if (repeated) entry else null
         keepVertices = vertices
         keepTriangles = triangles
         return false
+    }
+
+    /**
+     * Finds the ball around [mesh] where [model] puts it, and for a [lit] one the lamps that
+     * reach into it: beyond a lamp's range nothing of it arrives, so the others can change
+     * without the mesh's light changing.
+     */
+    private fun place(mesh: Mesh, model: FloatArray?, lit: Boolean) {
+        mesh.measure()
+        val x = mesh.ballX; val y = mesh.ballY; val z = mesh.ballZ
+        if (model == null) {
+            ballX = x; ballY = y; ballZ = z; ballRadius = mesh.ballRadius
+        } else {
+            ballX = model[0] * x + model[4] * y + model[8] * z + model[12]
+            ballY = model[1] * x + model[5] * y + model[9] * z + model[13]
+            ballZ = model[2] * x + model[6] * y + model[10] * z + model[14]
+            ballRadius = mesh.ballRadius * stretch(model)
+        }
+        // A little more, for what rounding takes.
+        ballRadius *= 1.0001f
+        lampCount = 0
+        if (!lit || pointCount == 0) return
+        val v = view
+        val cx = v[0] * ballX + v[1] * ballY + v[2] * ballZ + v[9]
+        val cy = v[3] * ballX + v[4] * ballY + v[5] * ballZ + v[10]
+        val cz = v[6] * ballX + v[7] * ballY + v[8] * ballZ + v[11]
+        for (i in 0 until pointCount) {
+            val p = 7 * i
+            val dx = points[p] - cx; val dy = points[p + 1] - cy; val dz = points[p + 2] - cz
+            val reach = points[p + 6] + ballRadius
+            if (dx * dx + dy * dy + dz * dz >= reach * reach) continue
+            points.copyInto(lamps, 7 * lampCount, p, p + 7)
+            lampCount++
+        }
+    }
+
+    /**
+     * How many times longer [m] makes a vector at most: exactly that for turns, moves and
+     * scales, and never less when they are mixed so that a shape comes out slanted.
+     */
+    private fun stretch(m: FloatArray): Float {
+        val xx = m[0] * m[0] + m[1] * m[1] + m[2] * m[2]
+        val yy = m[4] * m[4] + m[5] * m[5] + m[6] * m[6]
+        val zz = m[8] * m[8] + m[9] * m[9] + m[10] * m[10]
+        val xy = abs(m[0] * m[4] + m[1] * m[5] + m[2] * m[6])
+        val xz = abs(m[0] * m[8] + m[1] * m[9] + m[2] * m[10])
+        val yz = abs(m[4] * m[8] + m[5] * m[9] + m[6] * m[10])
+        return sqrt(max(xx + xy + xz, max(yy + xy + yz, zz + xz + yz)))
+    }
+
+    /** Whether something of a ball about ([x], [y], [z]) in the world can be on the canvas. */
+    private fun inView(x: Float, y: Float, z: Float, radius: Float): Boolean {
+        val v = view
+        val vx = v[0] * x + v[1] * y + v[2] * z + v[9]
+        val vy = v[3] * x + v[4] * y + v[5] * z + v[10]
+        val vz = v[6] * x + v[7] * y + v[8] * z + v[11]
+        // Written so that a place that is not a number counts as seen, as it did triangle by triangle.
+        return !(vz - radius > -near || vz + radius < -far ||
+            (focalX * abs(vx) + vz) * sideX > radius || (focalY * abs(vy) + vz) * sideY > radius)
+    }
+
+    /**
+     * Whether something of the shadow that the mesh being drawn casts can be on the canvas: a
+     * ball that is flattened along the sun's light reaches as much further as the shadow is
+     * longer than what casts it, and by its rim.
+     */
+    private fun shadowInView(): Boolean {
+        val above = max(0f, ballY - shadowY)
+        val length = sqrt(shadowX * shadowX + shadowZ * shadowZ)
+        val radius = ballRadius * (1f + length) + shadowSoftness * (above + ballRadius)
+        return inView(ballX - shadowX * above, shadowY, ballZ - shadowZ * above, radius)
     }
 
     /** Ends a call that [reuse] did not copy: keeps what it added, if it is to be kept. */
@@ -527,7 +637,7 @@ class Scene3DScope internal constructor() {
         triangles += nt
     }
 
-    /** What one call of [mesh], [ground] or [softShadow] added to a frame, kept for the next. */
+    /** What one call of [mesh] (its shadow apart), [ground] or a shadow added to a frame, kept for the next. */
     private inner class Kept {
         var mesh: Mesh? = null
         var edition = -1
@@ -536,7 +646,6 @@ class Scene3DScope internal constructor() {
         var lit = false
         var level = 0
         var tint = 0
-        var casts = false
         var turn = -1
         var filled = false
 
@@ -546,6 +655,10 @@ class Scene3DScope internal constructor() {
         var first = 0
         var end = 0
         var copiedBefore = false
+
+        // The lamps that reached the mesh.
+        var lamps = EMPTY_FLOATS
+        var lampCount = 0
 
         var vertexCount = 0
         var vx = EMPTY_FLOATS
@@ -561,15 +674,17 @@ class Scene3DScope internal constructor() {
         var furthest = 0f
         var castCount = 0
 
-        fun matches(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, casts: Boolean): Boolean {
+        fun matches(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int): Boolean {
             if (this.mesh !== mesh || edition != mesh.edition || this.lit != lit || this.level != level ||
-                this.tint != tint || this.casts != casts || hasModel != (model != null)
+                this.tint != tint || hasModel != (model != null)
             ) return false
             if (model != null) for (i in 0 until 16) if (this.model[i] != model[i]) return false
+            if (lampCount != this@Scene3DScope.lampCount) return false
+            for (i in 0 until 7 * lampCount) if (lamps[i] != this@Scene3DScope.lamps[i]) return false
             return true
         }
 
-        fun set(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, casts: Boolean) {
+        fun set(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int) {
             this.mesh = mesh
             edition = mesh.edition
             hasModel = model != null
@@ -577,7 +692,9 @@ class Scene3DScope internal constructor() {
             this.lit = lit
             this.level = level
             this.tint = tint
-            this.casts = casts
+            lampCount = this@Scene3DScope.lampCount
+            if (lamps.size < 7 * lampCount) lamps = FloatArray(7 * lampCount)
+            this@Scene3DScope.lamps.copyInto(lamps, 0, 0, 7 * lampCount)
         }
 
         /** Keeps the frame's vertices from [v0] to [v1] and triangles from [t0] to [t1]. */
@@ -859,12 +976,14 @@ class Scene3DScope internal constructor() {
             if (mx * dx + mz * dz <= 0f) continue
             var turn = nx * mx + nz * mz
             if (turn > 1f) turn = 1f else if (turn < -1f) turn = -1f
-            val angle = acos(turn)
-            val steps = max(1, ceil(angle / FAN_STEP).toInt())
-            if (steps == 1) {
+            // Most corners turn by less than a step, which a comparison tells: `acos` for each was
+            // a twentieth of a whole frame of the example launcher's island.
+            if (turn >= FAN_STEP_COS) {
                 r.knownTriangle(b, b2, r.upVertex(bx + mx * bw, ground, bz + mz * bw, 0))
                 continue
             }
+            val angle = acos(turn)
+            val steps = max(1, ceil(angle / FAN_STEP).toInt())
             // Turn from n towards m in their plane, a few degrees at a time.
             var px = mx - nx * turn
             var pz = mz - nz * turn
@@ -945,8 +1064,8 @@ class Scene3DScope internal constructor() {
             n0 *= k; n1 *= k; n2 *= k; n3 *= k; n4 *= k; n5 *= k; n6 *= k; n7 *= k; n8 *= k
         }
         val sunX = light[0]; val sunY = light[1]; val sunZ = light[2]
-        val points = points
-        val lamps = pointCount
+        val points = lamps
+        val lamps = lampCount
         val fog = hasFog
         val fogFrom = fogStart
         val fogOver = 1f / (fogEnd - fogStart)
@@ -1500,6 +1619,7 @@ class Scene3DScope internal constructor() {
 
         // The angle a fan of a shadow's rim turns by at most per triangle: 30°.
         private const val FAN_STEP = (PI / 6).toFloat()
+        private val FAN_STEP_COS = cos(FAN_STEP)
 
         // How much of its band the depths of a level fill, leaving a gap to the next.
         private const val BAND_FILL = 0.98f
