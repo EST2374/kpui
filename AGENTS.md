@@ -39,6 +39,8 @@ new contributors.
 | Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
+| The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
+| Put the toolbox into the desktop's application menu (Linux; `uninstallToolbox` takes it out) | `./gradlew :examples:desktop:installToolbox` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |

@@ -18,6 +18,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `WindowHost.setKeepScreenOn` (Android's `View.keepScreenOn`, a screen wake lock in the
   browser) and `Window.keepsScreenOn`; `HeadlessWindow.screenKeptOn` for tests. The maps
   example's journey uses it instead of a callback of its own.
+- `kpui-core`: a desktop window that is closed while the program goes on with others no longer
+  throws `IllegalStateException: SkiaLayer is disposed`. A picture that finished loading or an
+  animation's next step asked the layer for a frame between the frame's disposal and the event
+  that tells of it; `SkiaDesktopSurface.requestFrame` and a closed `DesktopWindow` now ignore
+  such requests.
 - `kpui-gpu`: a text's soft shadow (`textShadow` with a blur) is drawn from blurred glyphs in
   the atlas, `GlyphAtlas.shadowTile(font, glyph, size, blur)`, one instance per glyph, and
   looks as Skia's and Android's does. Before, the WebGPU and WebGL renderers laid 17 faint

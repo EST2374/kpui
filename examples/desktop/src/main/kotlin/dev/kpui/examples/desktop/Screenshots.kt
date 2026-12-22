@@ -1889,6 +1889,23 @@ private fun appShots(shot: Shot) {
     music("music-search", 1280, ThemeMode.Light, Page.Search)
     music("music-phone-search", 390, ThemeMode.Dark, Page.Search, search = "night")
     music("music-phone-library", 390, ThemeMode.Dark, Page.Library)
+
+    // The toolbox: every app on its page, two of them open, a search, and a phone's width.
+    fun toolbox(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.toolbox.ToolboxModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+        lateinit var model: dev.kpui.examples.apps.toolbox.ToolboxModel
+        // No windows here: an app that is asked for counts as open.
+        model = dev.kpui.examples.apps.toolbox.ToolboxModel({ app -> model.opened(app.id) })
+        shot(name, width, height, mode, { dev.kpui.examples.apps.toolbox.ToolboxView(model, dev.kpui.examples.apps.toolbox.toolboxThemes(it)) }) { window ->
+            act(model, window)
+        }
+    }
+    toolbox("toolbox", 1000, 700, ThemeMode.Light)
+    toolbox("toolbox-dark", 1000, 700, ThemeMode.Dark) { _, window ->
+        window.clickText("Music")
+        window.clickText("Notes")
+    }
+    toolbox("toolbox-search", 1000, 700, ThemeMode.Light) { _, window -> window.window.textInput("ph") }
+    toolbox("toolbox-phone", 390, 800, ThemeMode.Dark)
 }
 
 /** A Skia image of the editor's pixels, as the desktop's media source makes them. */

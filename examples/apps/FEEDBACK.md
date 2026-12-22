@@ -1531,6 +1531,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `rotate(degrees, around)`, stroke options on `path` (cap, join, dash), and a
     `picture(width, height, density) { ...PaintScope... }: Image` that records a canvas into a
     picture off the UI thread on every platform.
+198. **Elements that follow a drawing (isle).** The sky's icons are elements that sit on stars a
+    canvas draws and moves in every frame. `animate(1f, 0) { translate(...) }`, an animation
+    of no length, does it: the block runs at every layout, reads where the star is, and the view
+    is not rendered again. Found by reading how `animate` works; nothing says that the block runs
+    in frames without an animation. *Would help:* a name for it, such as
+    `everyFrame { translate(...) }`, or a line in `animate`'s KDoc.
+199. **Nothing in kpui has a spring (isle).** `animate` takes a time and an easing; what a finger
+    lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
+    overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
+    `Easing`, with the speed it starts at.
 200. **Text drawn on a canvas with a halo is a blurred shadow (W8).** A map's names need the
     land's colour around the letters so that a street's line does not run through them.
     `TextStyle.shadow` with a small blur does it, softly; a real halo is a stroke of the
@@ -1569,16 +1579,52 @@ to press, and the `VirtualClock` let a test wait out the long press.
     on a child of a turned element (drawn unturned around its own middle, wherever the turn
     has put that), and `Window`/the event offering "this position in that element's axes"
     for a handler that sits on another element than the one drawn turned.
-198. **Elements that follow a drawing (isle).** The sky's icons are elements that sit on stars a
-    canvas draws and moves in every frame. `animate(1f, 0) { translate(...) }`, an animation
-    of no length, does it: the block runs at every layout, reads where the star is, and the view
-    is not rendered again. Found by reading how `animate` works; nothing says that the block runs
-    in frames without an animation. *Would help:* a name for it, such as
-    `everyFrame { translate(...) }`, or a line in `animate`'s KDoc.
-199. **Nothing in kpui has a spring (isle).** `animate` takes a time and an easing; what a finger
-    lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
-    overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
-    `Easing`, with the speed it starts at.
+210. **A program of several windows knows little about them (toolbox).** The toolbox opens
+    every app as a window of one program. `ApplicationScope.window` returns a `DesktopWindow`
+    that can only `close()`; the rest goes through its AWT `frame`, and three things were
+    missing there:
+    - *Bringing a window back to the front.* The host has no call for it, and AWT's do not
+      work on a Wayland desktop, where its windows are X windows (XWayland): `toFront` only
+      restacks them among each other, and `requestFocus` moves X's input focus to a window
+      the compositor does not hold active. On Hyprland the second click on a tile raised
+      nothing, and the toolbox, still looking active, got no keys until it was clicked. The
+      X way of asking (`_NET_ACTIVE_WINDOW`) only marks the window urgent there unless
+      `misc:focus_on_activate` is set. The example now asks Hyprland over its socket to focus
+      the window, found by the program's pid and the window's title (`raise` in the desktop's
+      `Toolbox.kt`), and keeps `toFront` for other desktops.
+    - *Hearing that a window was closed*, to stop what its app started: a `WindowListener`
+      (`whenClosed` in `Main.kt`), which every app's branch now uses to `pause()` and
+      `release()` its model. Before, a closed weather went on animating and a closed clock
+      went on ticking in the toolbox's program.
+    - *One count of windows.* A second `application { }` in the same process counts its own
+      windows: closing them ends the program under the first one's.
+
+    The closing itself threw: Skiko's layer is disposed inside `Frame.dispose`, a moment
+    before the window hears of it, and a frame asked for in between ended in `SkiaLayer is
+    disposed` (fixed in `DesktopWindow`). *Would help:* `DesktopWindow.toFront()` that knows
+    the compositors, `DesktopWindow.onClosed { }`, a root model released with its window, and
+    one window count for the process.
+211. **A grid cannot ask for "as many columns as fit" (toolbox).** The tiles should be at least
+    220 px wide and fill the row. `gridCols(count)` wants the number, so the view computes it
+    from `windowSize()` and its own margins and gaps; a flex row with `wrap()` stretches the
+    last row's tiles instead. *Would help:* `gridCols(minWidth = 220.px)`, CSS's
+    `repeat(auto-fill, minmax(220px, 1fr))`.
+212. **An icon is one path in one colour, filled by the non-zero rule (toolbox).** The apps'
+    Android icons have several layers, some of them half transparent, some lines, some fills;
+    the toolbox stacks one `icon(...)` per layer with `absolute()` (`appIcon`). The photos'
+    icon uses Android's even-odd fill for its holes; here its hills had to run the other way
+    round to stay a hole. *Would help:* `icon` taking several paths with a colour and a stroke
+    each, and an even-odd fill for a path.
+213. **A Swing dialog is half as large as the kpui window beside it (toolbox).** Where the
+    compositor leaves XWayland's windows unscaled (Hyprland's `xwayland:force_zero_scaling`),
+    a kpui window multiplies by the screen's scale itself (`desktopScale`); Swing knows nothing
+    of that, so the editor's folder chooser was 251x163 px on a screen scaled by 2, its text
+    half the size. The toolbox makes Swing's fonts, icons and bars larger while its chooser is
+    open (`sizedForScreen` in the desktop's `Toolbox.kt`), from `desktopScale` over AWT's own
+    scale; the factor itself, `awtUnitsPerPixel`, is internal. The host's own `pickFiles` and
+    the notes' export folder still open the small dialog. *Would help:* the host sizing its
+    file dialog itself, a `PickFolderRequest` beside `PickFilesRequest` so that apps need no
+    Swing, and in the end a file dialog drawn by kpui.
 220. **A field that has focus before its window never hears the keyboard (W10).** The typing
     check's kpui field had `autoFocus()` in an activity with `stateAlwaysVisible`: the keyboard
     came up (the manifest asked for it), took every key, and nothing reached the field, at any
