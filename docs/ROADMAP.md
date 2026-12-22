@@ -2964,6 +2964,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     hashCode and toString, and C++'s constructor, getters and setters, equality operators and
     `operator<<`, and imports what the generated code uses; C and C++ files are highlighted
     and have live templates. Picture `ide-imports`.
+  - [x] Imports, tried as a person types (sprint 4): what the file declares itself is not
+    missing (an enum's entries, the name after `enum class` or `record struct`); a C function
+    counts where it is called, a C# attribute between its brackets, so `Range r` is System's
+    and `[Range(1, 5)]` the annotation; a name two libraries have (`Random`, `Test`, `Timer`)
+    is asked about, never given; a Kotlin star import of a package the editor cannot look
+    into holds the import back; implicit usings are those of the file's own project file. A
+    new import stays out of `#ifdef` blocks, behind a source file's own header, indented in a
+    namespace block and before aliases; the line typed on keeps its place on screen when the
+    import arrives above it. A C++ raw string no longer ends the tokenizer.
   - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
     caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
     splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
