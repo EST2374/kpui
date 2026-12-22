@@ -14,7 +14,7 @@ package dev.kpui
  *
  *     override fun render() = div {
  *         textInput(query, { query = it }) { trackFocus(field) }
- *         button("Clear") { query = ""; field.focus() }
+ *         button("Clear") { onClick { query = ""; field.focus() } }
  *     }
  * }
  * ```
