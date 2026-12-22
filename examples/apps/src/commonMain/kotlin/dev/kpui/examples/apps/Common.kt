@@ -223,13 +223,13 @@ fun Theme.withAppSnackbars(): Theme = copy(
 /**
  * The apps' look for the components' [navigationBar], as style rules on top of the theme: no
  * bar of its own colour, and the chosen page a drop of the surface colour in the text's colour
- * instead of a tinted icon. The items take no focus, as the apps' own bars did not: a tap on
- * one leaves the focus where it was.
+ * instead of a tinted icon. A tap on an item leaves the focus where it was, as the apps' own
+ * bars did; the Tab key still stops at each, or an app could not be walked without a pointer.
  */
 fun Theme.withAppNavigation(): Theme = copy(
     styles = styles.extend {
         rule("navigationbar") { bg(Color.Transparent); borderT(0.px) }
-        rule("navigationitem") { textColor(theme.palette.textMuted); focusable(false) }
+        rule("navigationitem") { textColor(theme.palette.textMuted); keepFocus() }
         rule("navigationitem.selected") {
             drop(16f); bg(theme.palette.surface); textColor(theme.palette.text)
         }

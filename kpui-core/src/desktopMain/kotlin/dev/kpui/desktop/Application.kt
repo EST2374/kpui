@@ -168,8 +168,16 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
     }
 
     override fun requestFrame() {
-        if (SwingUtilities.isEventDispatchThread()) layer.needRedraw()
-        else SwingUtilities.invokeLater { layer.needRedraw() }
+        if (SwingUtilities.isEventDispatchThread()) redraw()
+        else SwingUtilities.invokeLater { redraw() }
+    }
+
+    // Skiko's layer disposes itself the moment it leaves its window (`removeNotify`, inside
+    // `Frame.dispose`) and throws when it is asked for a frame after that. Its window hears of
+    // the closing only in a later event; a picture that finished loading or an animation's
+    // next step in between still asks. Out of a window there is nothing to draw on anyway.
+    private fun redraw() {
+        if (layer.isDisplayable) layer.needRedraw()
     }
 
     override fun dispose() = layer.dispose()
@@ -217,6 +225,10 @@ class DesktopWindow internal constructor(
 
     private var timer: Timer? = null
     private var timerDeadline = Long.MAX_VALUE
+
+    // Once the frame is closed, nothing draws any more: what still runs for a view of this
+    // window, in a program that goes on with other windows, asks for frames in vain.
+    private var closed = false
     private val inputMethod = AwtInputMethod(layer, window, ::unitsPerPixel)
 
     /** AWT units per logical pixel: AWT's coordinates are divided by it, see [desktopScale]. */
@@ -234,7 +246,9 @@ class DesktopWindow internal constructor(
         frame.contentPane.add(layer, java.awt.BorderLayout.CENTER)
         frame.addWindowListener(object : WindowAdapter() {
             override fun windowClosed(event: WindowEvent) {
+                closed = true
                 timer?.stop()
+                timer = null
                 window.dispose()
                 surface.dispose()
                 onClosed()
@@ -255,9 +269,12 @@ class DesktopWindow internal constructor(
     // WindowHost
     // -----------------------------------------------------------------------------------------
 
-    override fun requestFrame() = surface.requestFrame()
+    override fun requestFrame() {
+        if (!closed) surface.requestFrame()
+    }
 
     override fun requestFrameAfter(delayMillis: Long) {
+        if (closed) return
         val deadline = System.currentTimeMillis() + delayMillis
         // Keep the earliest pending wake-up; later requests are renewed by the frame they cause.
         if (timer != null && timerDeadline <= deadline) return
@@ -266,7 +283,7 @@ class DesktopWindow internal constructor(
         timer = Timer(delayMillis.coerceAtLeast(1L).toInt()) {
             timer = null
             timerDeadline = Long.MAX_VALUE
-            surface.requestFrame()
+            requestFrame()
         }.apply {
             isRepeats = false
             start()
