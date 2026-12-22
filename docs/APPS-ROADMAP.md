@@ -1550,6 +1550,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   run in the park, a book in the armchair, and to bed again (`DayScene`, `Activity`). The page
   below takes the sky's deep tone, with cards of frosted glass; six screenshots
   `weather-scene-*` through the day.
+  From the maintainer's notes (2026-12-21): the 3D ground less blocky, smooth and clean as
+  Samsung's, and drops on the glass when it rains. The models are rounded now (walls, roof
+  slabs, furniture, the carriage and the town as `Mesh.roundedBox`, limbs as capsules, trees as
+  clusters of round crowns, round things with enough segments to shade smooth), in clearer
+  pastel colours under a brighter ambient light. In the rain, drops land on the glass in front
+  of the scene, sit, and the larger ones run down faster and faster, wandering a little and
+  leaving a wet trail (`dropsOnGlass`).
   Home-screen widgets in three kinds (the maintainer's wish of 2026-12-18): the weather and
   the next four days (4×2, as Samsung's on the phone's second page), a small one with the
   temperature and the place (2×1), and the weather beside the time and the date (4×2). Each
@@ -1563,7 +1570,20 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   from its edit mode (`WeatherWidgetSettings`, `weather-widget-settings`). The small one is
   2×2, and stands left, in the middle or right on kpui's launcher as on others. A 2×1 one
   ("Weather, one row", the maintainer's wish of 2026-12-18) shows the sky, the temperature,
-  the place and the day's range in one row.
+  the place and the day's range in one row. Then, from a design brief the same day: the place's weather now in large thin type with a
+soft shadow behind it, the weekday and the time under it; the next hours on a card of glass
+lying over the scene's lower part, with a line of what is coming above it, per hour the time,
+a white icon and the temperature, a soft curve with a dot through the temperatures and the
+chance of rain with a drop; a calm lake between the hills; rain that falls at many depths,
+blurred by its motion and slanted by gusts of wind, while the larger drops on the glass take
+in the ones they run into; and in the places' settings a choice of what the scene shows
+(Auto, clear, cloudy, rain, heavy rain) to see the effects whatever the sky does. Later the models got
+their details and colours: boards on the floor, panelling, a bookcase of coloured spines, a
+picture, a clock, curtains and a cross in the window, a rug and a large plant in every room; a
+garden with bushes in flower, flowers along the front and stepping stones; a scarf, a belt and
+trainers on the person; drawers and things on the desk, a nightstand, a cushioned armchair; the
+train with doors and a pantograph, the town with cornices, doors and glass, trees before it;
+benches, firs and flower beds in the park, all at about the triangles the plainer scene had.
 
 ### W6 · Camera
 
@@ -1742,6 +1762,53 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   OpenStreetMap's own server has one size, and fetching the next level's four tiles in its
   place would ask it four times as much as the map shows, which its policy asks apps not to
   do; there the tiles stay as they are, drawn larger. Four cases in `MapsTest`.
+- **Directions from A to B, by public transport first** (Refs #208). A "Directions" button on
+  a place's card and beside the search opens a card with the two ends (a place searched for,
+  the phone's place, or a point pressed on the map), a swap button, the way (transit, walk,
+  bike, car) and the time (leave now, depart at, arrive by, today or tomorrow, on the time
+  picker); below it the routes found (when, how long, how often one changes, the lines as
+  badges in their own colours, the minutes on foot, a delay in red) and one route in detail
+  (each leg with its stops, platforms, times with the timetable's struck through when live
+  data says otherwise, the stops in between to open). The map draws the route, a line per leg
+  in the line's colour, walks as dots, and fits itself into what the card and the sheet leave
+  free; in a window wider than 720 pixels the same is a column on the left. When no answer
+  comes, the last routes stay with a line that says why and from when; no routes and refusals
+  are said plainly. "Earlier" and "Later" around the list ask for the page of connections
+  before or after with the answer's `pageCursor`, one request a tap. The routes come from [Transitous](https://transitous.org), the
+  community's MOTIS server over Europe's timetables (`Routes.kt`), whose
+  [usage policy](https://transitous.org/api/) is kept in code: free and open-source apps that
+  sell nothing (kpui is under the Apache licence), the app's User-Agent with a contact,
+  routes asked for only when the user changed the question (never per key, never ahead), the
+  same question answered from memory for a minute and a second between requests, a link to
+  [its sources](https://transitous.org/sources/) under every list and to its donations page
+  in the settings, where the server can also be changed or switched off. Walking, cycling and
+  driving go to the same server (`directModes`, up to an hour), which the policy allows. The
+  model is common code (`Directions.kt`); the island of the sample has a tram and a bus that
+  `SampleMapServer` answers for as MOTIS would. Sixteen cases in `RoutesTest`, three of them
+  reading answers recorded once from the real server (Graz to Vienna, Stephansplatz to
+  Schönbrunn, and Munich with live delays), seven screenshots (`maps-route*`). Left: the
+  check on the S24 against the real server; tickets and fares (MOTIS has `withFares`, few
+  feeds carry them); live data is only where the operators publish it (Munich's S-Bahn had
+  it, Vienna's Wiener Linien and Graz had none on 21 December); car routes are OpenStreetMap's
+  streets without traffic; and an app with many
+  users would have to talk to Transitous first, as its policy asks above 720 routes a day.
+- **Start a journey** (EST on the S24: "mach noch einen Start journey funktion"). "Start" on
+  a route's details: the map follows the phone close in (zoom 17), a wedge on its dot shows
+  where it is going; a card at the top says what to do now (walk to the stop, the line's badge
+  and where it goes, when it leaves with its delay and from which platform, where to get off,
+  the stops left by the phone's place or the timetable, the next line's departure during a
+  walk); a bar at the bottom the arrival, the time left, "Next" and "End". The journey moves on
+  when the phone is within a platform's length of a leg's end (a change of platform at the same
+  stop is passed straight away), or by "Next"; "End" and the back key return to the details.
+  The screen stays on meanwhile (`MapsPlatform.keepScreenOn`, the window's flag on Android).
+  While a line ahead has live data the route is asked for again once a minute with the same
+  question, through Transitous's memory and its second between requests; a route without live
+  data is never asked again. Common code in `Journey.kt` and `JourneyView.kt`; four cases in
+  `MapsJourneyTest` with a fake location feed, and `maps-journey*` screenshots at the S24's
+  size. Same change: the map measures itself without the system's bars (the zoom buttons lay
+  under the directions' card on the S24), and on a short screen the zoom gives way before the
+  crosshair does. Left: the map does not turn with the heading (`MapCamera` has no bearing),
+  and a journey does not survive the app being closed.
 
 ### W9 · Settings (maybe)
 

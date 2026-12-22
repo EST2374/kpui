@@ -1448,12 +1448,23 @@ private fun appShots(shot: Shot) {
     // The maps app on the island that is not there (SampleMapTiles.kt): the town, a search's
     // results, the place chosen from them with its card, the phone's place, the settings, and
     // the map at a desktop window's width.
-    fun maps(name: String, mode: ThemeMode, width: Int = 390, height: Int = 800, zoom: Float = 15f, step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+    fun maps(
+        name: String,
+        mode: ThemeMode,
+        width: Int = 390,
+        height: Int = 800,
+        zoom: Float = 15f,
+        safe: Edges = Edges.Zero,
+        here: dev.kpui.examples.apps.maps.MapFix = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f),
+        step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> },
+    ) {
+        // A phone's bars over the window, which the app's surface keeps clear.
+        SystemAppearance.safeArea = safe
         val server = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
         val settings = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t$zoom"), "maps-shot-$name")
         val phone = object : dev.kpui.examples.apps.maps.MapsPlatform {
             override fun follow(onFix: (dev.kpui.examples.apps.maps.MapFix) -> Unit): AutoCloseable {
-                onFix(dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f))
+                onFix(here)
                 return AutoCloseable { }
             }
 
@@ -1465,7 +1476,9 @@ private fun appShots(shot: Shot) {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
         }
-        val model = dev.kpui.examples.apps.maps.MapsModel(server, null, settings, phone, user)
+        // A fixed morning in Vienna, so that the routes' times stay the same from run to run.
+        val morning = java.time.Instant.parse("2026-12-21T07:45:00Z").toEpochMilli()
+        val model = dev.kpui.examples.apps.maps.MapsModel(server, null, settings, phone, user, clock = { morning }, zone = java.time.ZoneId.of("Europe/Vienna"))
         shot(name, width, height, mode, { dev.kpui.examples.apps.maps.MapsView(model, dev.kpui.examples.apps.maps.mapsThemes(it)) }) { window ->
             step(model, window)
             // The tiles are drawn off the UI thread: wait until none is on its way.
@@ -1479,6 +1492,7 @@ private fun appShots(shot: Shot) {
             window.advance(300)
             window.renderFrame()
         }
+        SystemAppearance.safeArea = Edges.Zero
     }
     maps("maps", ThemeMode.Light)
     maps("maps-search-dark", ThemeMode.Dark) { model, window ->
@@ -1501,7 +1515,68 @@ private fun appShots(shot: Shot) {
         window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
     }
     maps("maps-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f)
+    // The directions (W8): from the museum to the harbour by the island's tram and bus, the
+    // list with the route on the map, one route in detail with its stops, the time dialog, and
+    // the column of a wide window.
+    fun route(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
+        val museum = dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Canvas Museum" }
+        val harbour = dev.kpui.examples.apps.maps.SampleTown.places.first { it.name == "Harbour" }
+        model.directionsTo(harbour)
+        model.directions.pick(dev.kpui.examples.apps.maps.RouteEnd.From, museum)
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+    }
+    maps("maps-route", ThemeMode.Light) { model, window -> route(model, window) }
+    maps("maps-route-dark", ThemeMode.Dark) { model, window -> route(model, window) }
+    maps("maps-route-details", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        model.directions.toggleStops(3)
+    }
+    maps("maps-route-details-dark", ThemeMode.Dark) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+    }
+    maps("maps-route-time", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.openTime()
+        model.directions.chooseTimeMode(dev.kpui.examples.apps.maps.TimeMode.DepartAt)
+    }
+    maps("maps-route-from", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
+    }
+    maps("maps-route-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f) { model, window -> route(model, window) }
     maps("maps-far", ThemeMode.Light, zoom = 5f)
+    // The same at a Galaxy S24 Ultra's size (384 × 832 at its density, the status bar and the
+    // keys' bar over the window), where the map's buttons once lay under the directions' card;
+    // and a journey along the route: at the tram's stop, and on the walk to it.
+    val s24 = Edges(34f, 0f, 48f, 0f)
+    maps("maps-route-phone", ThemeMode.Dark, width = 384, height = 832, safe = s24) { model, window -> route(model, window) }
+    maps("maps-route-details-phone", ThemeMode.Light, width = 384, height = 832, safe = s24) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+    }
+    fun journey(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
+        route(model, window)
+        model.directions.choose(0)
+        model.directions.startJourney()
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+    }
+    maps(
+        "maps-journey", ThemeMode.Light, width = 384, height = 832, safe = s24,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(305.0, 12.0), 8f, 270f),
+    ) { model, window -> journey(model, window) }
+    maps(
+        "maps-journey-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(345.0, 200.0), 8f, 195f),
+    ) { model, window -> journey(model, window) }
+    maps("maps-journey-wide", ThemeMode.Light, width = 1100, height = 700) { model, window -> journey(model, window) }
 
     // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
     // forecast (4×2), the small one (2×1) and the clock (4×2).

@@ -275,7 +275,7 @@ class LauncherView(
         val drawerShown = model.drawerOpen || model.drawerMoving || pull >= 0f
         // The drawer darkens the wallpaper, so it always has light text; the home screen
         // follows the wallpaper.
-        val darkInk = lightWallpaper && !model.drawerOpen
+        val darkInk = model.darkSigns
         if (systemWallpaper) {
             bg(Color.Transparent)
             // The wallpaper is behind the bars too: their icons follow it, as the text does.
@@ -1607,6 +1607,21 @@ class LauncherView(
                 // On but stopped looks the same from here: after an update Android stops the
                 // service until it is turned off and on again.
                 text("Only an accessibility service may lock the screen. Turn on kpui Launcher's, or off and on again after an update…") { size(13.px); flex1() }
+            }
+        }
+        model.statusBar?.let { on ->
+            settingRow("kpui status bar") {
+                choice("status-bar-on", "On", on) { model.chooseStatusBar(true) }
+                choice("status-bar-off", "Off", !on) { model.chooseStatusBar(false) }
+            }
+            if (on && !model.lockAccess) {
+                div {
+                    id("allow-status-bar")
+                    row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
+                    bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
+                    onClick { model.requestLockAccess() }
+                    text("Only an accessibility service may draw over the phone's bar. Turn on kpui Launcher's, or off and on again after an update…") { size(13.px); flex1() }
+                }
             }
         }
         settingRow("Kids mode") {
