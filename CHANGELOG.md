@@ -8,6 +8,7 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 - `kpui-core`: a Lottie layer that starts elsewhere than at frame 0, as one that was cut or moved
   in After Effects does, plays its own keyframes at the right time. They were moved by the start.
+  What a Lottie animation has outside its stage is no longer drawn.
 - `kpui-core`: `PaintScope.line(x0, y0, x1, y1, color, width)` and
   `PaintScope.circle(centerX, centerY, radius, color)`, for a canvas that draws hundreds of small
   things a frame: plain numbers all the way to the renderer, no `Point`, `Path` or `Rect` each.

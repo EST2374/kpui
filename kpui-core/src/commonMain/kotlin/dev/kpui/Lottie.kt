@@ -69,8 +69,12 @@ class Lottie internal constructor(private val root: LottieComp, val frameRate: F
     internal fun paint(scene: Scene, frame: Float, x: Float, y: Float, width: Float, height: Float) {
         if (width <= 0f || height <= 0f) return
         val scale = min(width / this.width, height / this.height)
-        val base = Matrix2D(scale, 0f, 0f, scale, x + (width - this.width * scale) / 2f, y + (height - this.height * scale) / 2f)
-        LottiePainter(scene).comp(root, frame, base)
+        val left = x + (width - this.width * scale) / 2f
+        val top = y + (height - this.height * scale) / 2f
+        // What moves in from outside the stage waits there unseen.
+        scene.pushClip(Rect(left, top, this.width * scale, this.height * scale))
+        LottiePainter(scene).comp(root, frame, Matrix2D(scale, 0f, 0f, scale, left, top))
+        scene.popClip()
     }
 
     override fun toString(): String = "Lottie(${width}×$height, ${frameRate} fps, ${durationMillis} ms)"
