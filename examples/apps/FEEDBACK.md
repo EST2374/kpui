@@ -1794,3 +1794,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
     its state is written from two threads.
+236. **A field of one line runs pasted lines together (account).** An invite is three lines of text,
+    the server's address in the second and the token in the third. Pasted into a `textField` the
+    line breaks go with nothing in their place, so the address ends in the next line's first word.
+    Workaround: `Invite.read` expects that. *Would help:* a space for each line break, as address
+    bars do it, or the pasted text as it was in a hook before the field cleans it.

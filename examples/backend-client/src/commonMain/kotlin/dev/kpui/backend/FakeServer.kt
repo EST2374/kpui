@@ -108,6 +108,9 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
                             target.revoked = true
                             HttpResponse(204, "")
                         }
+                        path == "/api/v1/invites" ->
+                            if (session.account.role != "admin") problem(403, "auth.admin_required", "Only an admin may invite")
+                            else ok(mapOf("token" to invite(), "expires_at" to Iso.format(now() + 7L * 86_400_000)), 201)
                         path == "/api/v1/sync/changes" -> { calls++; pull(session, query) }
                         path == "/api/v1/sync/push" -> { calls++; push(session, body) }
                         else -> problem(404, "not_found", "No route $path")

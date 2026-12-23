@@ -353,6 +353,12 @@ class Backend(
         loadDevices()
     }
 
+    /** Whether the signed-in account manages the server, and so may [invite]. */
+    val isAdmin: Boolean get() = account?.role == "admin"
+
+    /** Makes an invite for one new account on the server; only an admin may. */
+    suspend fun invite(): Invite = authorized { api, token -> api.createInvite(token) }
+
     /** Takes back what [signedOutBecause] said, once the user saw it. */
     fun dismissSignedOut() {
         signedOutBecause = null

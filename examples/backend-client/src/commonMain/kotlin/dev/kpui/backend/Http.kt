@@ -174,6 +174,9 @@ class BackendApi(private val transport: HttpTransport) {
             ),
         )
 
+    /** `createInvite`: an invite for one member's account; only for an admin. */
+    suspend fun createInvite(token: String): Invite = Invite.of(obj("POST", "/api/v1/invites", token = token))
+
     /** `refreshSession`: new tokens for the refresh token, which this uses up. */
     suspend fun refresh(refreshToken: String): Session =
         Session.of(obj("POST", "/api/v1/auth/refresh", mapOf("refresh_token" to refreshToken)))

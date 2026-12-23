@@ -341,6 +341,45 @@ class SyncTest {
     }
 
     @Test
+    fun anAdminsInviteIsPastedWhole() {
+        server.addUser("anna", "secret-password")
+        val phone = device("Phone")
+        runBlocking { assertTrue(phone.backend.signIn("https://kpui.example.org", "anna", "secret-password"), phone.backend.signInError) }
+        val shown = window(phone)
+        shown.advance(0)
+        shown.click("invite-someone")
+        shown.advance(100)
+        shown.click("invite-copy")
+        shown.advance(0)
+        assertTrue(shown.shows("Copied"))
+        val message = shown.clipboardText.orEmpty()
+        assertTrue("Server: https://kpui.example.org\nInvite: invite-" in message, message)
+
+        val laptop = device("Laptop")
+        val other = window(laptop)
+        other.advance(0)
+        other.click("account-other-form")
+        other.fill("account-invite" to message)
+        other.fill("account-display-name" to "Ben", "account-name" to "ben", "account-password" to "long-enough-now")
+        other.click("sign-in")
+        other.advance(100)
+        assertTrue(laptop.backend.signedIn, laptop.backend.signInError)
+        assertEquals("https://kpui.example.org", laptop.backend.server)
+        // Who came by an invite is no admin, and makes none.
+        assertFalse(other.shows("Invite someone"))
+    }
+
+    @Test
+    fun anInviteToAServerOnThisDeviceNamesNoAddress() {
+        assertEquals("An invite to my kpui server, until 2026-12-30.\nInvite: abc", Invite("abc", "2026-12-30T10:00:00Z").message("http://localhost:8080"))
+        assertEquals("abc", Invite.read("abc").token)
+        for (between in listOf("\n", " ", "")) {
+            val pasted = Invite.read("An invite to my kpui server, until 2026-12-30.${between}Server: https://a.example:8443${between}Invite: abc")
+            assertEquals(listOf("https://a.example:8443", "abc"), listOf(pasted.server, pasted.token))
+        }
+    }
+
+    @Test
     fun anInviteWorksOnce() {
         val invite = server.invite()
         fun register(device: TestDevice, name: String) =
