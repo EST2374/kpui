@@ -148,13 +148,14 @@ class RoleModel(val role: String, private val asker: PlatformAsker) : Entity() {
  * Shows [content] when [model] allows it, and otherwise why the app needs it with a button to
  * allow it: the system's dialog, or the settings once it was refused for good. In part, the
  * content shows under a bar that offers to allow all. [title] and [why] say what the app does
- * with it, in the user's terms.
+ * with it, in the user's terms; [instead] adds to that page what works without it.
  */
 fun ParentElement.accessGate(
     model: AccessModel,
     title: String,
     why: String,
     icon: String = AppIcons.Lock,
+    instead: (Div.() -> Unit)? = null,
     content: Div.() -> Unit,
 ): Div = div {
     id("access"); col(); flex1(); minH(0.px)
@@ -190,6 +191,7 @@ fun ParentElement.accessGate(
             button(label, ButtonVariant.Primary, enabled = model.access != Access.Asking) {
                 id("access-allow"); mt(6.px); onClick { model.request() }
             }
+            if (instead != null) instead()
         }
     }
 }

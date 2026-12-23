@@ -1,0 +1,309 @@
+package dev.kpui.examples.apps.calendar
+
+import dev.kpui.CalendarDate
+import dev.kpui.Entity
+import dev.kpui.TimePart
+
+/** Which of the editor's dates and times is open to be picked. */
+enum class Picking { StartDay, StartTime, EndDay, EndTime, Until }
+
+/** What the repeat's end is counted by. */
+enum class RepeatEnd(val label: String) { Never("Never"), OnDay("On a day"), After("After some times") }
+
+/**
+ * The editor of one event or reminder: what [original] becomes. It keeps what is asked for in
+ * order as it changes: an end never before the start, a week's days always with the day it
+ * starts on.
+ *
+ * @param originalRing how many minutes before the event the clock rings, or `null`.
+ */
+class EventEditorModel(
+    val original: EventDraft,
+    private val originalRing: Int?,
+    private val calendar: CalendarModel,
+) : Entity() {
+    /** The event as it is written so far. */
+    var draft: EventDraft by state(original)
+        private set
+
+    /** How many minutes before the start the clock rings, or `null`. */
+    var ring: Int? by state(originalRing)
+
+    /** Whether a reminder is written: it has a moment and no end. */
+    var reminder: Boolean by state(original.isReminder)
+        private set
+
+    /** The date or time open to be picked. */
+    var picking: Picking? by state(null)
+        private set
+
+    /** The month the open date picker shows. */
+    var month: CalendarDate by state(CalendarDate.ofEpochDay(WallTime.day(original.start)))
+
+    /** Whether the open time picker is at the hours or the minutes. */
+    var part: TimePart by state(TimePart.Hours)
+
+    /** Whether it is being written, so that a second tap on "Save" does nothing. */
+    var saving: Boolean by state(false)
+        private set
+
+    /** Why it was not saved, or `null`. */
+    var problem: String? by state(null)
+        private set
+
+    val isNew: Boolean get() = original.id == null
+
+    /** Whether anything differs from what was opened, which leaving would lose. */
+    val changed: Boolean get() = draft != original || ring != originalRing
+
+    /** The first and the last epoch day, as the editor writes them. */
+    val firstDay: Long get() = WallTime.day(draft.start)
+    val lastDay: Long get() = if (draft.allDay) WallTime.day(draft.end - 1).coerceAtLeast(firstDay) else WallTime.day(draft.end)
+
+    // The times to go back to when "All day" is switched off again.
+    private var timeOfDay = if (original.allDay) 9 * 60 else WallTime.ofDay(original.start)
+    private var length = if (original.allDay || original.isReminder) 60L else original.end - original.start
+
+    fun setTitle(text: String) { draft = draft.copy(title = text.replace('\n', ' ')) }
+    fun setLocation(text: String) { draft = draft.copy(location = text.replace('\n', ' ')) }
+    fun setNotes(text: String) { draft = draft.copy(notes = text) }
+
+    /** Puts it into the calendar [id]; only a new event can choose, since no store moves one. */
+    fun setCalendar(id: String) { if (isNew) draft = draft.copy(calendar = id) }
+
+    /** Makes it a reminder, or an event an hour long. */
+    fun makeReminder(on: Boolean) {
+        if (on == reminder) return
+        reminder = on
+        picking = null
+        val now = draft
+        if (now.allDay) {
+            if (on) draft = now.copy(end = now.start + WallTime.DAY)
+            return
+        }
+        if (on) length = (now.end - now.start).coerceAtLeast(30L)
+        // The usual notification of the one becomes that of the other; a chosen one stays.
+        val notify = if (now.notify == listOf(if (on) 15 else 0)) listOf(if (on) 0 else 15) else now.notify
+        draft = now.copy(end = if (on) now.start else now.start + length, notify = notify)
+    }
+
+    /** Lets it take whole days, or gives it its times back. */
+    fun setAllDay(on: Boolean) {
+        val now = draft
+        if (now.allDay == on) return
+        picking = null
+        if (on) {
+            timeOfDay = WallTime.ofDay(now.start)
+            if (!reminder) length = now.end - now.start
+            val first = firstDay
+            val last = if (now.end > now.start) WallTime.day(now.end - 1) else first
+            draft = now.copy(
+                allDay = true, start = first * WallTime.DAY, end = (last + 1) * WallTime.DAY,
+                // Minutes before midnight mean nothing to anyone: 9:00 on the day instead.
+                notify = if (now.notify.isEmpty()) now.notify else listOf(MORNING),
+            )
+            if (ring != null) ring = MORNING
+        } else {
+            val start = firstDay * WallTime.DAY + timeOfDay
+            draft = now.copy(
+                allDay = false, start = start,
+                end = if (reminder) start else start + length.coerceAtLeast(5L) + (lastDay - firstDay - (length - 1) / WallTime.DAY).coerceAtLeast(0L) * WallTime.DAY,
+                notify = if (now.notify.isEmpty()) now.notify else listOf(if (reminder) 0 else 15),
+            )
+            if (ring != null) ring = 0
+        }
+    }
+
+    /** Opens the picker of [which], or closes it when it is open. */
+    fun pick(which: Picking) {
+        if (picking == which) {
+            picking = null
+            return
+        }
+        part = TimePart.Hours
+        when (which) {
+            Picking.StartDay -> month = CalendarDate.ofEpochDay(firstDay)
+            Picking.EndDay -> month = CalendarDate.ofEpochDay(lastDay)
+            Picking.Until -> month = CalendarDate.ofEpochDay(draft.repeat?.until ?: firstDay)
+            else -> {}
+        }
+        picking = which
+    }
+
+    /** Starts on [day]; the end keeps its distance. */
+    fun startOn(day: Long) = moveStart(day * WallTime.DAY + WallTime.ofDay(draft.start))
+
+    /** Starts at [minute] of its day; the end keeps its distance. */
+    fun startAt(minute: Int) = moveStart(firstDay * WallTime.DAY + minute)
+
+    private fun moveStart(start: Long) {
+        val now = draft
+        val turn = (WallTime.day(start) - WallTime.day(now.start))
+        draft = now.copy(start = start, end = start + now.end - now.start, repeat = now.repeat?.let { turned(it, turn, WallTime.day(start)) })
+    }
+
+    // The repeat of an event that moved by [by] days: Tuesdays become Wednesdays with it.
+    private fun turned(repeat: Repeat, by: Long, start: Long): Repeat {
+        if (by == 0L) return repeat
+        val turn = by.mod(7)
+        return repeat.copy(
+            days = ((repeat.days shl turn) or (repeat.days shr (7 - turn))) and 0b1111111,
+            nth = if (repeat.nth == 0) 0 else Repeat.nthOf(CalendarDate.ofEpochDay(start)),
+            until = repeat.until?.coerceAtLeast(start),
+        )
+    }
+
+    /** Ends on [day]; before the start, the start goes along. */
+    fun endOn(day: Long) {
+        if (draft.allDay) moveEnd((day + 1) * WallTime.DAY) else moveEnd(day * WallTime.DAY + WallTime.ofDay(draft.end))
+    }
+
+    /** Ends at [minute] of its day; before the start, the start goes along. */
+    fun endAt(minute: Int) = moveEnd(lastDay * WallTime.DAY + minute)
+
+    private fun moveEnd(end: Long) {
+        val now = draft
+        if (end > now.start) {
+            draft = now.copy(end = end)
+            return
+        }
+        val length = now.end - now.start
+        moveStart(end - length)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Repeating
+    // -----------------------------------------------------------------------------------------
+
+    /** Repeats by [unit], or not at all. */
+    fun repeatBy(unit: RepeatUnit?) {
+        val now = draft.repeat
+        if (picking == Picking.Until) picking = null
+        draft = draft.copy(repeat = if (unit == null) null else Repeat(unit, 1, until = now?.until, count = now?.count), otherRule = null)
+    }
+
+    /** Repeats every [count] of its unit. */
+    fun repeatEvery(count: Int) = changeRepeat { it.copy(every = count.coerceIn(1, 99)) }
+
+    /** The weekdays it falls on, a bit per day from Monday. */
+    val repeatDays: Int get() = draft.repeat?.days?.takeIf { it != 0 } ?: startBit
+
+    private val startBit: Int get() = 1 shl (CalendarDate.ofEpochDay(firstDay).dayOfWeek - 1)
+
+    /** Adds the weekday [day] (0 for Monday) or takes it out; the one it starts on stays. */
+    fun toggleDay(day: Int) = changeRepeat { repeat ->
+        val days = (repeatDays xor (1 shl day)) or startBit
+        repeat.copy(days = if (days == startBit) 0 else days)
+    }
+
+    /** What a month's repeat can go by: the day of the month (0), the nth of its weekday, or the last. */
+    val monthChoices: List<Int> get() {
+        val start = CalendarDate.ofEpochDay(firstDay)
+        val nth = Repeat.nthOf(start)
+        return if (nth != -1 && start.day + 7 > start.lengthOfMonth) listOf(0, nth, -1) else listOf(0, nth)
+    }
+
+    /** Sets what a month's repeat goes by, one of [monthChoices]. */
+    fun repeatNth(nth: Int) = changeRepeat { it.copy(nth = nth) }
+
+    val repeatEnd: RepeatEnd get() = when {
+        draft.repeat?.until != null -> RepeatEnd.OnDay
+        draft.repeat?.count != null -> RepeatEnd.After
+        else -> RepeatEnd.Never
+    }
+
+    /** Sets how the repeat ends, with a first guess at when. */
+    fun endRepeat(end: RepeatEnd) {
+        if (end == repeatEnd) return
+        if (picking == Picking.Until) picking = null
+        changeRepeat {
+            when (end) {
+                RepeatEnd.Never -> it.copy(until = null, count = null)
+                RepeatEnd.OnDay -> it.copy(until = guess(it.unit), count = null)
+                RepeatEnd.After -> it.copy(until = null, count = 10)
+            }
+        }
+    }
+
+    // A month of days, a quarter of weeks, a year of months, five of years.
+    private fun guess(unit: RepeatUnit): Long {
+        val start = CalendarDate.ofEpochDay(firstDay)
+        val months = when (unit) { RepeatUnit.Day -> 1; RepeatUnit.Week -> 3; RepeatUnit.Month -> 12; RepeatUnit.Year -> 60 }
+        return start.plusMonths(months).epochDay
+    }
+
+    /** The last day it may fall on. */
+    fun repeatUntil(day: Long) = changeRepeat { it.copy(until = day.coerceAtLeast(firstDay), count = null) }
+
+    /** How often it comes in all. */
+    fun repeatTimes(count: Int) = changeRepeat { it.copy(count = count.coerceIn(1, 999), until = null) }
+
+    private fun changeRepeat(change: (Repeat) -> Repeat) {
+        draft = draft.copy(repeat = change(draft.repeat ?: return))
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Reminding
+    // -----------------------------------------------------------------------------------------
+
+    /** The notification's leads the editor offers, the one set among them. */
+    val leads: List<Int?> get() = choices(draft.notify.firstOrNull())
+
+    /** The alarm's leads the editor offers. */
+    val ringLeads: List<Int?> get() = choices(ring)
+
+    private fun choices(set: Int?): List<Int?> {
+        val usual = if (draft.allDay) CalendarWords.dayLeads else CalendarWords.leads
+        return listOf<Int?>(null) + if (set == null || set in usual) usual else (usual + set).sorted()
+    }
+
+    /** Notifies [minutes] before the start, or not at all; further notifications the event has stay. */
+    fun notifyBefore(minutes: Int?) {
+        val rest = draft.notify.drop(1)
+        draft = draft.copy(notify = if (minutes == null) emptyList() else (listOf(minutes) + rest).distinct())
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Saving
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * Which times a save can be for: none to choose from for an event that comes once. A repeat
+     * that was changed cannot be for one time alone, and a series this app cannot read is not
+     * split.
+     */
+    val scopes: List<EditScope> get() = scopesOf(original, repeatChanged())
+
+    // A move turns the days with it, which is no change of the repeat.
+    private fun repeatChanged(): Boolean {
+        if (draft.otherRule != original.otherRule) return true
+        val was = original.repeat ?: return draft.repeat != null
+        val days = firstDay - WallTime.day(original.start)
+        return draft.repeat != turned(was, days, firstDay)
+    }
+
+    /** Writes the event for the times [scope] names and closes the editor. */
+    fun save(scope: EditScope = EditScope.All) {
+        if (saving) return
+        saving = true
+        problem = null
+        launch {
+            val saved = calendar.save(draft.copy(title = draft.title.trim(), location = draft.location.trim()), ring, scope)
+            saving = false
+            if (!saved) problem = "It could not be saved. The calendar may not be written to."
+        }
+    }
+
+    companion object {
+        // 9:00 on the day, in minutes before its midnight.
+        private const val MORNING = -540
+
+        /** What a change of [event], opened at one of its times, can be for. */
+        fun scopesOf(event: EventDraft, repeatChanged: Boolean = false): List<EditScope> = when {
+            event.id == null || !event.repeats -> emptyList()
+            event.otherRule != null -> if (repeatChanged) emptyList() else listOf(EditScope.One, EditScope.All)
+            repeatChanged -> listOf(EditScope.Following, EditScope.All)
+            else -> listOf(EditScope.One, EditScope.Following, EditScope.All)
+        }
+    }
+}
