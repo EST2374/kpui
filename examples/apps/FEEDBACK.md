@@ -171,9 +171,12 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    the Galaxy S24; the gesture bar of the emulator has no scrim). *Would help:* one sentence in
    `KpuiView`'s KDoc, or a `surface` that is transparent by asking and has the host drop the
    scrim when the content behind the bars is transparent.
+   *Done:* `KpuiView` drops the scrim itself while the content reported behind the bars is
+   translucent (`applySystemBars`), and puts it back when it is not.
 5. **No text shadow.** The clock sits on the user's wallpaper; on a light one (the emulator's
    default is white at the top) white text is barely readable. `shadow()` is for boxes only.
    *Would help:* `textShadow(...)` on `Text`, as CSS has.
+   *Done:* `textShadow(...)` in `Styled.kt`.
 6. **Android icons into kpui.** `Image(width, height, bitmap)` with an `android.graphics.Bitmap`
    works because that is what the Android renderer draws; found by reading `Scene.kt` and
    `AndroidSceneRenderer`. `decodeImage` wants encoded bytes. *Would help:* `Bitmap.toImage()` and
@@ -212,6 +215,8 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
     sight). *Would help:* offsets on relative elements, as in CSS, or `relative()` documented as
     taking none and the inspector flagging an offset that is ignored; for a pager, a
     `translate(x, y)` that moves the paint and the hitboxes without a new layout.
+    *Done:* `translate(x, y)` moves the paint and the hitboxes together, and `pager` (K11)
+    is the whole strip. Offsets on a `relative()` element still do nothing.
 
 11. **Nothing glides in.** `animate` starts at its target the first time, so a panel that is
     added to the tree (the drawer) appears at once and only animates when it changes later. The
@@ -228,6 +233,7 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
 14. **`renderPng` plays animations to their end.** A test that drew the frame after "back" to
     see the drawer gliding out found it already gone: the headless window renders frames until
     none is requested. *Would help:* a `renderFrame()` that draws exactly one frame, next to it.
+    *Done:* `HeadlessWindow.renderFrame()`.
 15. **A view depends on a whole entity.** The drawer's apps read the model, and so did the flag
     that says the drawer is open; opening it rendered every app again. Keeping them took moving
     two flags into an entity of their own behind the model's properties, and the home screen
@@ -286,6 +292,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
    activity, the desktop or the test fills. *Would help:* the window that dispatches an event
    reachable from the handler (`event.window`, or `currentWindow()` during dispatch), so that
    asking needs no plumbing.
+   *Done:* `event.window` is the window that dispatches the event.
 2. **The model needs the window, the window needs the model's view.** `HeadlessWindow` and
    `setKpuiContent` take the root view when they are made, so a model that asks through the
    window is made first with an asker that finds the window later (a `lateinit`). It works,
@@ -300,6 +307,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
    all of them, before it shows; with a few hundred contacts that is fine, with thousands it
    is not. *Would help:* K8 (an image source that decodes off the UI thread, shows a
    placeholder and lets the element redraw itself when the picture arrives).
+   *Done (K8):* `img(ImageRequest(...))` decodes off the UI thread and is drawn when it has
+   arrived.
 5. **Not kpui, but worth knowing: Android has no public map from a country to its calling
    code.** Searching `0650` must find `+43 650 …` on an Austrian phone. The search compares
    digits without knowing the code (a leading `0` is dropped, a leading `+` or `00` may be
@@ -310,6 +319,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
    lifted outside the pad is not seen, so the hold acts anyway. *Would help:* I4's long
    press as an element handler (`onLongPress { }`) that the window cancels when the press
    ends anywhere or becomes a scroll.
+   *Done (I4):* `onLongPress { }` on an element, which the window cancels.
 7. **Haptics go around kpui.** The dial pad's tick calls `View.performHapticFeedback` on the
    activity's `KpuiView`, reached through the app's own `PhoneLine`, because K4 is not built
    yet. *Would help:* K4 (`Window.performHaptic(kind)`). *Done:* K4 (2026-12-21); the dial pad
@@ -318,6 +328,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
    call resolves to the enclosing `div`'s, and `@KpuiDsl` rejects it with "cannot be called in
    this context with an implicit receiver". The message does not say that `Text` lacks `id`.
    *Would help:* `id` on every element, or a deprecated `Text.id` that names the reason.
+   *Done, by the message:* `Text.id` exists and is an error that says that a text is found
+   by what it says, or belongs into a `div { id(...) }`.
 9. **No dates in common code.** A call log needs the local day of a time, its name and the
    time as the phone shows it. Common code has no time zone and no calendar, and adding
    `kotlinx-datetime` would be a new dependency. The app defines `Dates` with `java.util`
@@ -329,6 +341,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     list renders only the rows in view, but it is a side effect in `render` that each app
     has to get right (load once, drop the old ones, load again when needed). *Would help:*
     K8, the same as point 4.
+    *Done (K8):* as point 4.
 11. **Two `GalleryView`s.** The component gallery and the photos app both have a
     `GalleryView`, so the desktop example imports one of them under another name. Not kpui's,
     but a sign that "gallery" means two things in this repository.
@@ -336,6 +349,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     an `id` but is not in the window's hitboxes, so a test cannot ask where it is ("No visible
     element with id"). The photos tests look at the drawn pictures instead. *Would help:*
     `boundsOf` falling back to the laid-out elements, or naming why it found none.
+    *Done, by the message:* the lookup says that the element is there but takes no input,
+    and what to do instead.
 13. **No pixel filters or transforms for an image.** The photo editor (G9) needs a picture
     turned, mirrored, cropped and coloured live while a slider moves. kpui's `img` can only
     fit a whole picture into a box: no rotation, no source rectangle, no colour matrix. The
@@ -358,6 +373,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     window, and a test's window that closes before its dispatcher ran the scheduled start left
     the loader waiting for good. Fixed in the loader; a global with coroutines is easy to get
     wrong this way.
+    *Done.*
 14. **Frames while flinging the grid.** On the S24 (release build) a fling through the photos
     costs p50 14 ms, p99 17 ms (gfxinfo), with 0.2 % janky frames and every cell filled
     during the fling. Most of it is on the render thread: issuing the draw commands takes
@@ -378,6 +394,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     own and hand in (`val albumsScroll = ListState()` kept in the view, as Compose's
     `rememberLazyListState`), or element state that survives a few frames out of the tree
     under the same id.
+    *Done:* `hidden()` takes an element out of the layout and keeps its state, so the albums
+    come back where they were, and a `ListHandle` that the view keeps reads and sets the
+    place.
 17. **Sharing has no place in kpui yet.** G5 shares a photo by starting a chooser with K10's
     `ActivityResultRequest` from the Android `MediaSource`, which works but is Android code in
     every app that shares, and the desktop shares nothing. K5's sharing half is still open.
@@ -395,6 +414,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     loading from one that cannot be read, so a file it may not open stays black without a word.
     (While finding this, the loader turned out to retry such a picture on every frame; that is
     fixed on `fix/image-load-failure-loop`, which also adds `ImageLoader.hasFailed`.)
+    *Done:* merged, `Kpui.images.hasFailed(key)`.
 20. **A list does not say that it scrolled.** The fast scroller (G7) should show its thumb
     while the grid is flung, as Samsung's does, but nothing tells the view that the list moved:
     `ListHandle.firstVisibleIndex` can be read in a handler, not watched from `render`. The
@@ -422,6 +442,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     one `animate` each. Hitboxes stay where layout put them, which is right here only because
     the stage alone takes input. *Would help:* K9's container that scales and moves its
     content, paint and hitboxes together, and K11's pager.
+    *Done (K9, K11):* `zoomPan` and `pager`. The viewer still has its own strip.
 25. **A double tap is also a tap.** `onDoubleTap` comes after the second tap's `onClick`, and
     the first tap's click has already come, so a viewer that shows or hides its bars on a tap
     flickers them on a double tap. Workaround: the tap waits 300 ms in a coroutine, which the
@@ -452,6 +473,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     scrolling column (`minH(0); shrink(1f); overflowYScroll()`) to fit a phone on its side;
     which part of the box should scroll was a guess. *Would help:* a sheet that follows a pull
     on its handle and closes past a threshold, and a sentence in `sheet`'s KDoc on tall content.
+    *Done:* a dismissible `sheet` follows the finger, closes past a quarter of its height or
+    when flicked, and lets a list inside it scroll. Still open: the sentence in its KDoc on
+    content taller than the window.
 31. **Escape is not back.** U4's stack pops on the system's back and on the mouse's back
     button, but Escape only closes popovers; the album and the trash each made themselves
     focusable and caught Escape in `onKeyDown`, which works only while focus is inside them.
@@ -512,6 +536,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     them. A paused video cannot have the play mark over it (the mark would hide the frame and
     show the thumbnail), a menu or the details sheet over it shows the thumbnail instead, and
     the controls cannot fade over the picture as in Samsung's gallery. *Would help:* K12.
+    *Done (K12):* `addPlatformView(key, view, inPlace = true)`, which the video uses.
 40. **Views inside views inside views repainted wrongly.** The controls inside the viewer
     inside the gallery crashed the app on the phone the first time the seek bar was dragged:
     `ClassCastException: dev.kpui.Path cannot be cast to dev.kpui.Fill` in
@@ -553,6 +578,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     targets would need a library for it.
 46. **8 again.** `id("expression")` inside the display's `text { }` hit the same message as
     in T1; the tests find the display's text by what it shows instead.
+    *Done:* as point 8.
 47. **What made W2 easy:** `windowSize()` read in `render` is all the landscape layout needs,
     and a turned phone renders again by itself. `onTextInput` and `onKeyDown` on the root give
     the desktop digits in a few lines.
@@ -630,6 +656,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `encode` and `decode` for its enum.
 56. **8 a third time.** `id("places-status")` inside the places' `text { }` (G8) failed to
     compile with the same message; the test finds the line by what it says.
+    *Done:* as point 8.
 57. **`shows` misses a sentence that wraps.** `Window.shows(text)` looks for `text` in one
     visible line, so a status of two lines ("The app may not read where the photos were
     taken. Allow it …") is not found whole, and the test checks its first words. Nothing
@@ -675,8 +702,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     but a list at its very top should show what arrives above, as Google's and Samsung's
     apps do. Workaround: none in the example. *Would help:* the list staying at its top when
     it was there, the counterpart of `stickToBottom`.
+    *Done:* a `list` at its very top stays there when rows arrive above.
 66. **8 a fourth time.** `id("sms-length")` inside the counter's `text { }` (S3) did not
     compile. Workaround: the test finds the counter by what it says.
+    *Done:* as point 8.
 67. **No long press in a `HeadlessWindow` test.** `mouseDown(touch = true)` and waiting made
     no long press; it took `window.touchDown`, `advance` past the time, then a frame (the
     window looks for a long press before a frame, as a comment in `GalleryTest` says), then
@@ -723,6 +752,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Workaround: look for the chip's remove button, and for "takes no taps" as `find { }`
     being empty. *Would help:* the message saying that the element exists but takes no input,
     or `find` seeing ids of elements without handlers.
+    *Done, by the message:* as point 12; `find { it.key == "x" }` compares the last key.
 76. **The picker's pictures could not be read (K10).** `ActivityResultRequest` with the photo
     picker returned the URIs, but reading the second picture failed with a `SecurityException`:
     the picker grants them to the activity that receives the result, kpui's invisible
@@ -750,6 +780,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     from the press to the release (as I4's gestures do for touch).
 81. **8 a fifth time.** The clock's tests find rows by `click("alarm-3")`, but a text alone
     cannot carry the id. Workaround: the ids sit on the boxes around the texts.
+    *Done:* as point 8.
 82. **What made W1 easy:** K6 had everything the ringing needed but a running clock: a
     full-screen notification, actions whose responses reach a process that a button
     started, and `host.build(notification)` for the ringer's `startForeground`. The
@@ -768,6 +799,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     gaps at the spaces, and a long word cannot break. *Would help:* styled runs in one text
     (`text { span("bold") { bold() } }`), shaped and wrapped as one paragraph, with a click
     handler per run for links.
+    *Done:* `span("bold") { bold() }` inside a `text { }`, wrapped as one paragraph.
 85. **`shows` finds a wrapped text by its lines.** `HeadlessWindow.shows("Composting at home")`
     was false for a slide title that wraps over two lines, because `shows` compares each laid
     out line; the test checks `"Composting at"`. *Would help:* a `shows` that also matches a
@@ -837,6 +869,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     it, and a table snippet is spliced in as `NoteText.blocks` would read the note on its
     next open, so the grid is there at once. A table is written with an empty line after it
     where the next block starts with a pipe, so a table inserted after a table stays two.
+    *Done:* in the app, as described.
 
 99. **A scroll in a screenshot aims at the hitboxes of the last painted frame.** The shots
     render once, then run their interactions: a `window.window.scroll` after `model.open` and
@@ -857,12 +890,15 @@ to press, and the `VirtualClock` let a test wait out the long press.
     buttons beside it (`stop-recording`) and infer the row. *Would help:* ids registering for
     lookup and the Inspector on every element, or a word in the testing guide on which ids
     `boundsOf` finds.
+    *Done, by the message:* as point 12.
 102. **`PermissionAnswer` is a class, not a map.** Answering a `PermissionRequest` in a test's
     `answerRequests` with a raw `Map` compiles (the lambda is generic) and fails only when
     the suspended coroutine resumes, which ends the test without a message. Workaround:
     `PermissionAnswer(states)`; the type is easy to guess wrong from `PermissionRequest`'s
     constructor. *Would help:* `answerRequests`'s signature naming the answer type, or a
     sentence in the testing guide.
+    *Done:* the KDoc of `answerRequests` shows an answer to a `PermissionRequest`. Its type
+    is still `Any?`.
 103. **What made S4's recording easy:** `MessageRecorder` behind an interface with
     `NoRecorder` for the desktop let the tests fake the microphone in five lines and the
     screenshots record without one; the attachment rode the composer's existing path, so the
@@ -901,6 +937,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     its own padding, and the page's replaced it. Screenshots have no bars, so only the phone
     showed it. Workaround: the page's padding on a `div` inside. *Would help:* `surface`
     adding the safe area to a padding set in its block, or at least its KDoc saying so.
+    *Done, by the KDoc:* `surface` says that its padding is the safe area and that the
+    page's own belongs on an inner element.
 109. **A `Canvas` has no element id of its own (K16).** `scene3d` keeps its arrays from frame
     to frame, and `Canvas` is an `Element`, not a `Div`, so it has no `ElementState`. The
     arrays now live in the parent's state, keyed by the canvas's place among its siblings.
@@ -1094,6 +1132,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (`id("edit-$n")`) around the field. *Would help:* `autoFocus()` that takes effect whenever
     the element was not there in the frame before, or `window.focus(key)` for an element that
     the next render builds.
+    *Done, by another way:* a `FocusHandle` focuses its element whenever `focus()` is
+    called, also one that the next render builds. `autoFocus()` still counts once per state,
+    and the grid still counts its edits.
 135. **Work in slices has nothing to wait for but `yield()` (W11).** The log viewer filters a
     million lines in slices of a few milliseconds with `yield()` between them, which is right on
     a UI thread. A test or a measurement cannot see it: `VirtualClock.runCurrent()` runs the
@@ -1125,6 +1166,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     words (`!shows("Delete contact")`) instead of by `editor-delete`, the key the other
     tests click. *Would help:* `HeadlessWindow.exists(key)`, or `Found.key` for the last key of
     the chain.
+    *Done:* `Found.key`, so `find { it.key == "editor-delete" }` says whether it is there.
 141. **Rows of a label and a value are written twice (T7).** The contact editor's numbers and
     e-mail addresses are the same thing (a field, a cross that takes the row away, chips for
     the label, a row that adds one, the caret in a new row) with two copies of the view and the
@@ -1240,6 +1282,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Workaround: no id on texts; the tests find them by what they say. *Would help:* `id` on
     `Text` (a test wants to find a notice without matching its words), or at least a `Text.id`
     that is deprecated with a message saying texts are found by `shows`.
+    *Done:* as point 8.
 156. **A saved value that has to do something when it changes is written out by hand (W9).**
     The camera's QR scanning tells the hardware to start or stop and clears the chip it shows,
     so a `saved` property, which only redraws, was not enough: the model keeps a plain `state`,
@@ -1395,6 +1438,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     where the host has a mouse (`IsleView(model, wheel = true)` on the desktop). *Would help:* a
     wheel handler that touches do not go to, or a line in `onScrollWheel`'s KDoc saying that
     it makes the element a scroll container for fingers.
+    *Done:* `onScrollWheel(fingers = false) { }`, and the KDoc says what the other one does
+    to a finger's drag.
 179. **A pager in a dialog keeps the window's width (isle).** The tour's pages were laid out as
     wide as the window and cut off at the right: the pager guesses that width before its first
     paint, and in the dialog the guess stayed. In a page as wide as the window it does not
@@ -1583,6 +1628,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     drawn. Workaround: the tests look for the app's name (`find { it.text == "Maps" }`). *Would
     help:* lookups that answer where an element was painted, translate included, as its
     hitbox already is.
+    *Done:* lookups answer where the hitbox was painted, `translate` included.
 207. **The apps' common code is the JVM's (isle in the browser).** `examples/apps` has two
     targets, both JVM, so its `commonMain` uses what is at hand: `java.math.BigDecimal` in the
     calculator and the launcher's search, `Math.floorMod` and `java.time` in the weather,
@@ -1600,6 +1646,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Android blur for real and show a haze. Seen in Chromium with WebGL at one and at 2.6
     pixels per point; not worked around. *Would help:* more copies as the blur grows against
     the text's size, or the shadow drawn from a blurred copy of the glyphs in the atlas.
+    *Done:* the GPU renderers draw the shadow from blurred glyphs in the atlas. Only a
+    shadow too wide for the atlas is still made of copies.
 209. **A path has one colour and no clip (K17, Lottie).** Lottie's shapes come with gradients,
     masks, mattes, square or mitred stroke ends and strokes scaled unevenly; the scene's
     `vector` takes one fill or stroke colour, strokes with round ends and corners, and clips
