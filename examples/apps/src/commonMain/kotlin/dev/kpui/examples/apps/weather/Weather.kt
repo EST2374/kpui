@@ -153,6 +153,28 @@ data class Forecast(
         return if (again == null) stops else "$stops, more from ${clock(again.time)}"
     }
 
+    /**
+     * When it most likely rains in [hours], in a line as read at [at], or `null` where that is
+     * less likely than not. The hours reach into the next day, and one of those says so.
+     */
+    fun likelyRain(hours: List<Hour>, at: Long): String? {
+        val wettest = hours.maxByOrNull { it.rain ?: 0 } ?: return null
+        if ((wettest.rain ?: 0) < 50) return null
+        val day = dayWord(wettest.time, at)
+        return "Rain likely around ${clock(wettest.time)}" + if (day == "today") "" else " $day"
+    }
+
+    /** The day of [millis] in this place as one says it at [at]: "today", "tomorrow", else the weekday in full. */
+    fun dayWord(millis: Long, at: Long): String {
+        fun day(time: Long): Long = Math.floorDiv(time / 1000 + offset, 86_400L)
+        return when (day(millis) - day(at)) {
+            0L -> "today"
+            1L -> "tomorrow"
+            // 1 January 1970 was a Thursday.
+            else -> WEEKDAYS_IN_FULL[Math.floorMod(day(millis) + 3, 7L).toInt()]
+        }
+    }
+
     /** The next [count] hours, from the one that is under way. */
     fun nextHours(count: Int = 24): List<Hour> = hours.filter { it.time > now.time - HOUR }.take(count)
 
@@ -183,6 +205,7 @@ data class Forecast(
         const val HOUR = 3_600_000L
         const val DAY = 86_400_000L
         private val WEEKDAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        private val WEEKDAYS_IN_FULL = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     }
 }
 

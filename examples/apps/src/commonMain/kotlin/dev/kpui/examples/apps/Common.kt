@@ -91,7 +91,8 @@ object KpuiGreen {
  * The default apps' light and dark theme (docs/LOOK.md): an off-white or near-black window,
  * white or dark grey surfaces, and one calm accent, kpui's green unless an app picks another.
  * With [snackbars] the themes carry the apps' snackbar look ([withAppSnackbars]); [style] adds
- * an app's own rules to both, such as [withAppNavigation].
+ * an app's own rules to both, such as [withAppNavigation]. What the user picked in [AppLook]
+ * goes on top, as far as the app [follows] it.
  */
 fun kpuiThemes(
     mode: ThemeMode = ThemeMode.System,
@@ -100,27 +101,27 @@ fun kpuiThemes(
     accentDark: Color = KpuiGreen.Dark,
     onAccentDark: Color = KpuiGreen.OnDark,
     snackbars: Boolean = false,
+    follows: Follows = Follows.Everything,
     style: (Theme) -> Theme = { it },
 ): Themes {
     fun Theme.finish(): Theme = style(if (snackbars) withAppSnackbars() else this)
     val light = Theme.light().withAccent(accentLight, onAccentLight)
     val dark = Theme.dark().withAccent(accentDark, onAccentDark)
-    return Themes(
+    return AppThemes(
         light = light.copy(palette = light.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111))).finish(),
         dark = dark.copy(palette = dark.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F))).finish(),
         mode = mode,
+        follows = follows,
     )
 }
 
 /**
  * kpui's drop ("Tropfen"): every corner rounded by [radius] except the top-right one, which
  * stays nearly square ([Metrics.dropCorner]). Round enough to sit beside the launcher, odd
- * enough to be recognised.
+ * enough to be recognised. It is what the apps' own surfaces are cut with, and so the one place
+ * that gives all of them another shape when the user picked one ([AppLook.shape]).
  */
-fun <S : Styled> S.drop(radius: Float = 14f): S {
-    val r = radius.px
-    return rounded(r, theme.metrics.dropCorner, r, r)
-}
+fun <S : Styled> S.drop(radius: Float = 14f): S = corners(radius.px, AppLook.shape.corners)
 
 /** The [drop] shape filled with [fill]. */
 fun Div.drop(fill: Color, radius: Float = 14f) {
@@ -206,8 +207,8 @@ fun Theme.withAppSnackbars(): Theme = copy(
             bg(if (theme.isDark) rgb(0x2C2C2C) else rgb(0x222222)); textColor(Color.White)
         }
         rule("snackbar.action") {
-            // The dark theme's green: the bar is dark in both themes (6.4:1 and more on it).
-            h(40.px); px(14.px); drop(14f); textColor(KpuiGreen.Dark)
+            // The dark theme's green, or the user's colour in its place: the bar is dark in both themes (6.4:1 and more on it).
+            h(40.px); px(14.px); drop(14f); textColor(AppLook.color?.dark ?: KpuiGreen.Dark)
         }
     },
 )

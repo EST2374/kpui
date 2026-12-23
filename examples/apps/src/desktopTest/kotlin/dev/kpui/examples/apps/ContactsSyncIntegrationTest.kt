@@ -50,7 +50,7 @@ class ContactsSyncIntegrationTest {
         val folder = createTempDirectory("kpui-contacts").toFile()
 
         class App(val name: String) {
-            val backend = Backend(SettingsStore.inMemory(), DeviceInfo("$name $run", "linux"), MemoryVault()) { UrlTransport(it) }
+            val backend = Backend(SettingsStore.inMemory(), DeviceInfo("$name $run", "linux"), MemoryVault()) { UrlTransport(it, System.getenv("KPUI_BACKEND_CERTIFICATE")) }
             val source = StoredContacts(File(folder, name), io = Dispatchers.Unconfined)
             val sync = ContactsSync(source, backend, MemorySyncStore(), listen = false)
 
