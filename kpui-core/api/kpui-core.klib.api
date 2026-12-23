@@ -1396,7 +1396,7 @@ final class dev.kpui/KeyBinding { // dev.kpui/KeyBinding|null[0]
 }
 
 final class dev.kpui/KeyEvent : dev.kpui/InputEvent { // dev.kpui/KeyEvent|null[0]
-    constructor <init>(kotlin/String, dev.kpui/Modifiers = ..., kotlin/Boolean = ...) // dev.kpui/KeyEvent.<init>|<init>(kotlin.String;dev.kpui.Modifiers;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/String, dev.kpui/Modifiers = ..., kotlin/Boolean = ..., kotlin/String? = ...) // dev.kpui/KeyEvent.<init>|<init>(kotlin.String;dev.kpui.Modifiers;kotlin.Boolean;kotlin.String?){}[0]
 
     final val isRepeat // dev.kpui/KeyEvent.isRepeat|{}isRepeat[0]
         final fun <get-isRepeat>(): kotlin/Boolean // dev.kpui/KeyEvent.isRepeat.<get-isRepeat>|<get-isRepeat>(){}[0]
@@ -1404,6 +1404,8 @@ final class dev.kpui/KeyEvent : dev.kpui/InputEvent { // dev.kpui/KeyEvent|null[
         final fun <get-key>(): kotlin/String // dev.kpui/KeyEvent.key.<get-key>|<get-key>(){}[0]
     final val modifiers // dev.kpui/KeyEvent.modifiers|{}modifiers[0]
         final fun <get-modifiers>(): dev.kpui/Modifiers // dev.kpui/KeyEvent.modifiers.<get-modifiers>|<get-modifiers>(){}[0]
+    final val text // dev.kpui/KeyEvent.text|{}text[0]
+        final fun <get-text>(): kotlin/String? // dev.kpui/KeyEvent.text.<get-text>|<get-text>(){}[0]
 }
 
 final class dev.kpui/KeySequence { // dev.kpui/KeySequence|null[0]
@@ -3504,7 +3506,7 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun keepState(kotlin/String, dev.kpui/StateSaver) // dev.kpui/Window.keepState|keepState(kotlin.String;dev.kpui.StateSaver){}[0]
     final fun keyBindingsFor(dev.kpui/Action): kotlin.collections/List<dev.kpui/KeySequence> // dev.kpui/Window.keyBindingsFor|keyBindingsFor(dev.kpui.Action){}[0]
     final fun keyBindingsFor(dev.kpui/Action, dev.kpui/ElementId?): kotlin.collections/List<dev.kpui/KeySequence> // dev.kpui/Window.keyBindingsFor|keyBindingsFor(dev.kpui.Action;dev.kpui.ElementId?){}[0]
-    final fun keyDown(kotlin/String, dev.kpui/Modifiers = ..., kotlin/Boolean = ...): kotlin/Boolean // dev.kpui/Window.keyDown|keyDown(kotlin.String;dev.kpui.Modifiers;kotlin.Boolean){}[0]
+    final fun keyDown(kotlin/String, dev.kpui/Modifiers = ..., kotlin/Boolean = ..., kotlin/String? = ...): kotlin/Boolean // dev.kpui/Window.keyDown|keyDown(kotlin.String;dev.kpui.Modifiers;kotlin.Boolean;kotlin.String?){}[0]
     final fun keyUp(kotlin/String, dev.kpui/Modifiers = ...): kotlin/Boolean // dev.kpui/Window.keyUp|keyUp(kotlin.String;dev.kpui.Modifiers){}[0]
     final fun mouseDown(kotlin/Float, kotlin/Float, dev.kpui/MouseButton = ..., dev.kpui/Modifiers = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Any? = ...) // dev.kpui/Window.mouseDown|mouseDown(kotlin.Float;kotlin.Float;dev.kpui.MouseButton;dev.kpui.Modifiers;kotlin.Int;kotlin.Boolean;kotlin.Any?){}[0]
     final fun mouseExit() // dev.kpui/Window.mouseExit|mouseExit(){}[0]

@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
+  layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
+  Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
+  elements that take keys without being a text field.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

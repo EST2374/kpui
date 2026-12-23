@@ -448,7 +448,7 @@ class DesktopWindow internal constructor(
         layer.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
                 val key = keyName(e) ?: return
-                window.keyDown(key, modifiers(e))
+                window.keyDown(key, modifiers(e), text = typedBy(e))
             }
 
             override fun keyReleased(e: KeyEvent) {
@@ -457,12 +457,7 @@ class DesktopWindow internal constructor(
             }
 
             override fun keyTyped(e: KeyEvent) {
-                val char = e.keyChar
-                if (char == KeyEvent.CHAR_UNDEFINED || char.isISOControl() || char == '\u007f') return
-                // AltGr produces characters on many layouts and reports as Ctrl+Alt.
-                val altGraph = e.isAltGraphDown || (e.isControlDown && e.isAltDown)
-                if ((e.isControlDown || e.isMetaDown) && !altGraph) return
-                window.textInput(char.toString())
+                window.textInput(typedBy(e) ?: return)
             }
         })
     }
@@ -554,6 +549,15 @@ class DesktopWindow internal constructor(
          */
         const val BACK_BUTTON = 4
     }
+}
+
+/** The character [e] types, or null for a key that types none or is part of a shortcut. */
+internal fun typedBy(e: KeyEvent): String? {
+    val char = e.keyChar
+    if (char == KeyEvent.CHAR_UNDEFINED || char.isISOControl() || char == '\u007f') return null
+    // AltGr produces characters on many layouts and reports as Ctrl+Alt.
+    val altGraph = e.isAltGraphDown || (e.isControlDown && e.isAltDown)
+    return if ((e.isControlDown || e.isMetaDown) && !altGraph) null else char.toString()
 }
 
 /** What a surface's component tells before its window has given it the window's semantics: nothing. */

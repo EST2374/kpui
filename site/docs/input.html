@@ -80,7 +80,9 @@ handler on a window's root takes whatever no pane inside it asks for.</p>
 <p><code>focusable()</code> makes an element take focus by click and by Tab. Focus rings show
 only when focus came from the keyboard (<code>focusVisible { }</code>, like CSS's
 <code>:focus-visible</code>). <code>onKey("escape") { }</code> is a shortcut for one element;
-<code>onKeyDown</code> takes every key.</p>
+<code>onKeyDown</code> takes every key: <code>event.key</code> names it, and <code>event.text</code> is
+the character it types in the user's layout (Shift+8 is <code>"8"</code> and types
+<code>"*"</code> on a US keyboard).</p>
 <p>Code gives focus to an element through a <code>FocusHandle</code>, kept in a view and given
 to the element with <code>trackFocus(handle)</code>. <code>focus()</code> on an element that
 shows moves focus at once; on one that only shows with the next frame (a panel the same handler

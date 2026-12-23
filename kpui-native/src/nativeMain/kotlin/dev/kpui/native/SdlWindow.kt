@@ -552,7 +552,10 @@ class SdlWindow internal constructor(
             }
             SDL_EVENT_KEY_DOWN -> {
                 val key = keyName(event.key.key) ?: return
-                window.keyDown(key, modifiers(event.key.mod.toUInt()), event.key.repeat)
+                val modifiers = modifiers(event.key.mod.toUInt())
+                // The key's name leaves its modifiers out; asked with them, SDL says what it types.
+                val typed = SDL_GetKeyFromScancode(event.key.scancode, event.key.mod, false)
+                window.keyDown(key, modifiers, event.key.repeat, typedBy(typed, modifiers))
             }
             SDL_EVENT_KEY_UP -> {
                 val key = keyName(event.key.key) ?: return
@@ -687,6 +690,13 @@ internal fun keyName(key: UInt): String? = when (key) {
         key < 0x10000u -> key.toInt().toChar().lowercaseChar().toString()
         else -> null
     }
+}
+
+/** What a key types that is [typed] with its modifiers down; null for a named key and for a shortcut. */
+internal fun typedBy(typed: UInt, modifiers: Modifiers): String? = when {
+    typed and SDLK_SCANCODE_MASK != 0u || typed < 32u || typed == SDLK_DELETE || typed >= 0x10000u -> null
+    modifiers.control || modifiers.meta -> null
+    else -> typed.toInt().toChar().toString()
 }
 
 /** What the SDL dialog's callback needs after it runs: the loop the answer goes to, what to free, the answer. */

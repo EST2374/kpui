@@ -4241,12 +4241,13 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Returns `true` if an element, a key binding ([keymap], [Kpui.keymap]) or a default action
      * (Tab, Enter/Space on a clickable) used the key, or if it started or continued a key
-     * sequence.
+     * sequence. [text] is what the key types, for [KeyEvent.text]; it is not typed into a field,
+     * which [textInput] does.
      */
-    fun keyDown(key: String, modifiers: Modifiers = Modifiers.None, isRepeat: Boolean = false): Boolean {
+    fun keyDown(key: String, modifiers: Modifiers = Modifiers.None, isRepeat: Boolean = false, text: String? = null): Boolean {
         // A key that reaches the window was not taken by an input method: what follows is typed.
         echo = null
-        val event = KeyEvent(key, modifiers, isRepeat)
+        val event = KeyEvent(key, modifiers, isRepeat, text)
         // Someone using the keyboard needs to see where the keys go, whatever focused it.
         focused?.let { setFocus(it, visible = true) }
         val chain = keyChain()

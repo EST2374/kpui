@@ -1024,10 +1024,11 @@ public final class dev/kpui/KeyBinding {
 }
 
 public final class dev/kpui/KeyEvent : dev/kpui/InputEvent {
-	public fun <init> (Ljava/lang/String;Ldev/kpui/Modifiers;Z)V
-	public synthetic fun <init> (Ljava/lang/String;Ldev/kpui/Modifiers;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ldev/kpui/Modifiers;ZLjava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ldev/kpui/Modifiers;ZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getKey ()Ljava/lang/String;
 	public final fun getModifiers ()Ldev/kpui/Modifiers;
+	public final fun getText ()Ljava/lang/String;
 	public final fun isRepeat ()Z
 }
 
@@ -3376,8 +3377,8 @@ public final class dev/kpui/Window {
 	public final fun keepState (Ljava/lang/String;Ldev/kpui/StateSaver;)V
 	public final fun keyBindingsFor (Ldev/kpui/Action;)Ljava/util/List;
 	public final fun keyBindingsFor (Ldev/kpui/Action;Ldev/kpui/ElementId;)Ljava/util/List;
-	public final fun keyDown (Ljava/lang/String;Ldev/kpui/Modifiers;Z)Z
-	public static synthetic fun keyDown$default (Ldev/kpui/Window;Ljava/lang/String;Ldev/kpui/Modifiers;ZILjava/lang/Object;)Z
+	public final fun keyDown (Ljava/lang/String;Ldev/kpui/Modifiers;ZLjava/lang/String;)Z
+	public static synthetic fun keyDown$default (Ldev/kpui/Window;Ljava/lang/String;Ldev/kpui/Modifiers;ZLjava/lang/String;ILjava/lang/Object;)Z
 	public final fun keyUp (Ljava/lang/String;Ldev/kpui/Modifiers;)Z
 	public static synthetic fun keyUp$default (Ldev/kpui/Window;Ljava/lang/String;Ldev/kpui/Modifiers;ILjava/lang/Object;)Z
 	public final fun mouseDown (FFLdev/kpui/MouseButton;Ldev/kpui/Modifiers;IZLjava/lang/Object;)V

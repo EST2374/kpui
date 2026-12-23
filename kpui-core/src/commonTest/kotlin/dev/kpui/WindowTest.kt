@@ -812,6 +812,19 @@ class WindowTest {
         assertFalse(window.dispatch(Close))
     }
 
+    /** The handler hears both, and a binding still goes by the key's name. */
+    @Test
+    fun aKeyTellsWhatItTypesBesideItsName() {
+        val (window, view, _) = workspace { log -> onKeyDown { log.add("${it.key} ${it.text}") } }
+        window.keymap.context("Editor") { bind("shift-9", GoToLine(9)) }
+        window.click(10f, 10f)
+        val shift = Modifiers(shift = true)
+        window.keyDown("8", shift, text = "*")
+        window.keyDown(Keys.Left)
+        window.keyDown("9", shift, text = ")")
+        assertEquals(listOf("8 *", "left null", "line 9"), view.log)
+    }
+
     @Test
     fun anElementKeepsItsOwnKeysBeforeTheBindingsAroundIt() {
         val (window, view, _) = workspace { log ->

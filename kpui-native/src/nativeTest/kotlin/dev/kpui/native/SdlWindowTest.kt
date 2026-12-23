@@ -4,6 +4,7 @@ import dev.kpui.Element
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.InternalKpuiApi
 import dev.kpui.Kpui
+import dev.kpui.Modifiers
 import dev.kpui.Rect
 import dev.kpui.View
 import dev.kpui.bg
@@ -49,7 +50,7 @@ class SdlWindowTest {
                 onTextInput { log.add("text $it") }
                 onComposition { log.add("compose ${it.text} ${it.cursor}" + if (it.isCommit) " commit" else "") }
                 caretBounds { Rect(10f, 20f, 1f, 16f) }
-                onKeyDown { log.add("key ${it.key}" + if (it.modifiers.control) " ctrl" else "") }
+                onKeyDown { log.add("key ${it.key}" + (if (it.modifiers.control) " ctrl" else "") + it.text?.let { typed -> " types $typed" }.orEmpty()) }
                 onScrollWheel { log.add("scroll ${it.deltaX} ${it.deltaY}") }
                 onBack { log.add("back") }
                 onFileDrop { log.add("drop ${it.paths} ${it.localPosition.x} ${it.localPosition.y}") }
@@ -314,5 +315,23 @@ class SdlWindowTest {
         assertEquals("z", keyName('Z'.code.toUInt()))
         assertEquals("1", keyName('1'.code.toUInt()))
         assertEquals(null, keyName(SDLK_LCTRL))
+    }
+
+    /** SDL's own layout, which the offscreen driver has, is the US one. */
+    @Test
+    fun aKeyWithShiftKeepsItsNameAndTypesItsSign() {
+        click(50f, 50f)
+        send(SDL_EVENT_KEY_DOWN) { key.key = '8'.code.toUInt(); key.scancode = SDL_SCANCODE_8; key.mod = SDL_KMOD_LSHIFT.toUShort(); key.down = true }
+        send(SDL_EVENT_KEY_DOWN) { key.key = '8'.code.toUInt(); key.scancode = SDL_SCANCODE_8; key.down = true }
+        assertEquals(listOf("click", "key 8 types *", "key 8 types 8"), probe.log)
+    }
+
+    @Test
+    fun aKeyTypesItsCharacterWithoutAShortcutsModifier() {
+        assertEquals("*", typedBy('*'.code.toUInt(), Modifiers(shift = true)))
+        assertEquals(null, typedBy('c'.code.toUInt(), Modifiers(control = true)))
+        assertEquals(null, typedBy(SDLK_RETURN, Modifiers.None))
+        assertEquals(null, typedBy(SDLK_LEFT, Modifiers.None))
+        assertEquals(null, typedBy(SDLK_DELETE, Modifiers.None))
     }
 }
