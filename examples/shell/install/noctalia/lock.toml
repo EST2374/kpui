@@ -1,0 +1,29 @@
+# noctalia as nothing but the lock screen of the kpui shell. The settings of a noctalia that is
+# used as a whole are elsewhere (~/.local/state/noctalia) and are not touched.
+config_version = 20
+
+[bar.default]
+enabled = false
+
+[wallpaper]
+enabled = false
+
+[notification]
+enable_daemon = false
+
+[osd]
+enabled = false
+
+[dock]
+enabled = false
+
+[shell]
+clipboard_enabled = false
+setup_wizard_enabled = false
+
+[location]
+auto_locate = false
+
+[lockscreen]
+enabled = true
+lock_before_suspend = true
