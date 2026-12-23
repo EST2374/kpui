@@ -277,23 +277,29 @@ class OwnEditsTest {
     }
 
     @Test
-    fun aLineBeginsWithACapitalBeforeTheAppGotToEnter() {
-        // An app that breaks the line a moment after the key was sent.
-        val inner = FakeField()
-        var broken = {}
-        val field = object : TextTarget by inner {
-            override fun perform(action: ActionKey) {
-                broken = { inner.perform(action) }
+    fun whatIsTypedRightAfterEnterStandsOnTheNextLine() {
+        for (capitals in listOf(Capitals.Sentences, Capitals.None)) {
+            // An app gets to a key once it has answered the question asked after it, with the
+            // text as it was before; text written without a question comes before the key.
+            val inner = FakeField()
+            var enter = {}
+            val field = object : TextTarget by inner {
+                override fun perform(action: ActionKey) {
+                    enter = { inner.perform(action) }
+                }
+
+                override fun textBefore(length: Int): String = inner.textBefore(length).also {
+                    enter()
+                    enter = {}
+                }
             }
+            model.start(KeyboardField(capitals = capitals), field)
+            val key = model.rows.flatten().first { it.kind == KeyKind.Action }
+            type("das ist")
+            model.down(0, key, 0f, 0); model.up(0)
+            type("ein")
+            assertEquals(if (capitals == Capitals.None) "das ist\nein" else "Das ist\nEin", inner.value)
         }
-        model.start(KeyboardField(), field)
-        val enter = model.rows.flatten().first { it.kind == KeyKind.Action }
-        type("das ist")
-        model.down(0, enter, 0f, 0); model.up(0)
-        assertEquals(ShiftState.Once, model.shift, "the app still has \"das ist\" before the caret")
-        broken()
-        type("ein")
-        assertEquals("Das ist\nEin", inner.value)
     }
 
     @Test

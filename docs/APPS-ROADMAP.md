@@ -2169,8 +2169,16 @@ among what replaces Samsung's apps; this builds it.
   arrows are sent as a soft keyboard's (`FLAG_KEEP_TOUCH_MODE`), as the space bar's were: from a
   hardware keyboard an arrow ends the app's touch mode, and may move its focus instead of the
   caret. And the text the keyboard keeps before the caret is asked for again once an app reports
-  Enter late, since it may have answered before it broke the line. Three tests more. Not checked
-  on a phone.
+  Enter late, since it may have answered before it broke the line. Three tests more.
+  Typed through on an emulator (Android 17), which found two mistakes more, older than this
+  sprint. The space bar's arrows went out before the app had got to the last one: a quick drag
+  past the first or last line, or any drag in a busy app, sent one too many, and the app moved
+  its focus to the next field. The next arrows now wait for the field's report (`CaretKeys`).
+  And Enter is a key, which an app gets to later than to text written after it: in a field of
+  several lines without automatic capitals the next line's first letter stood before the line
+  break (at nearly each of 22 line breaks typed fast), and in a busy app with capitals the line
+  began small. The keyboard now waits for one answer of the app after Enter, and knows by itself
+  that a line begins. `CaretKeysTest`, `OwnEditsTest`. Not checked on a phone.
 - **Held sideways** (2026-12-22, sprint 5, on the above). The keyboard was as tall as a phone's
   screen in landscape, and Android showed a field of its own instead of the app
   (`onEvaluateFullscreenMode`, off now). It takes at most 0.6 of the screen's height, the
