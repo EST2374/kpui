@@ -874,7 +874,7 @@ class CodeView : View() {
                 val marker = foldMarker(this, line, foldable, segments != null, colors)
                 if (changed.isNotEmpty()) {
                     val last = if (folded && row + 1 < doc.rowCount) doc.lineAtRow(row + 1) - 1 else line
-                    changeAt(changed, line, last)?.let { changeStrip(marker, it, line, colors) }
+                    changeAt(changed, line, last)?.let { changeStrip(marker, it, line, if (foldable) STRIP_HIT_WIDTH else FOLD_WIDTH, colors) }
                 }
                 val code = div { relative(); row(); itemsCenter(); hFull(); shrink0(); minW(1.px) }
                 val shown = if (segments == null) expandLine(content, tab) else doc.rowText(row)
@@ -3428,11 +3428,12 @@ class CodeView : View() {
     }
 
     // The strip at the gutter's edge beside a changed line; where lines are gone, a wedge at the
-    // top of the line that follows them. Easier to hit than to see: it is wider than its colour.
-    private fun changeStrip(marker: Div, change: LineChange, line: Int, colors: CodeColors) {
+    // top of the line that follows them. Easier to hit than to see: [hit] is wider than its colour,
+    // for a finger above all.
+    private fun changeStrip(marker: Div, change: LineChange, line: Int, hit: Float, colors: CodeColors) {
         marker.div {
             id("change-$line")
-            absolute(); top(0.px); right(0.px); bottom(0.px); w(STRIP_HIT_WIDTH.px)
+            absolute(); top(0.px); right(0.px); bottom(0.px); w(hit.px)
             cursorPointer(); keepFocus()
             val color = if (change.isAdded) colors.added else if (change.isRemoved) colors.removed else colors.changed
             if (change.isRemoved) {
@@ -3446,8 +3447,12 @@ class CodeView : View() {
                 div { absolute(); top(0.px); bottom(0.px); right(STRIP_GAP.px); w(STRIP_WIDTH.px); bg(color) }
             }
             // The list would move the caret to the press.
-            onMouseDown { lastWindow = it.window }
-            onClick { showChange(change, line) }
+            onMouseDown { }
+            onClick {
+                // This may be the first thing done in this view: the card asks how wide it may be.
+                lastWindow = it.window
+                showChange(change, line)
+            }
         }
     }
 
@@ -3506,7 +3511,7 @@ class CodeView : View() {
         val old = change.old.removeSuffix("\n").removeSuffix("\r").replace("\r\n", "\n")
         box.apply {
             id("change")
-            col(); w((if (viewportWidth > 0f) min(CHANGE_CARD_WIDTH, viewportWidth - 16f) else CHANGE_CARD_WIDTH).px)
+            col(); w(min(CHANGE_CARD_WIDTH, (lastWindow?.width ?: CHANGE_CARD_WIDTH) - 16f).px)
             bg(palette.surface); border(1.px); borderColor(palette.border); rounded(6.px); shadowMd()
             fontFamily("sans-serif"); textSize(12.px)
             role(Role.Dialog); label("Change since the last commit")

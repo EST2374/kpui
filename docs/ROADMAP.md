@@ -3154,7 +3154,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     way to the next and the previous change (Alt+F3, Alt+Shift+F3; IntelliJ's keys add carets
     here). Names in the tree and the tabs are coloured as in IntelliJ, the status bar names the
     branch, and a commit or a checkout made elsewhere shows by itself. In the JVM's and the
-    native program; not yet from a phone in a computer's project. Pictures `git-*`.
+    native program, and from a phone in a project on a computer, whose Git answers over the
+    remote protocol (the branch stands in the drawer there). Pictures `git-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

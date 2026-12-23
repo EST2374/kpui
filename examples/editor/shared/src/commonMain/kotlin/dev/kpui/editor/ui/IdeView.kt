@@ -433,9 +433,20 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             askingGit.withLock {
                 gitAsk = null
                 val started = TimeSource.Monotonic.markNow()
-                readGit(git)
+                reachingGit { readGit(git) }
                 gitTook = started.elapsedNow().inWholeMilliseconds
             }
+        }
+    }
+
+    // A computer that cannot be reached for now says nothing about its project: what was known
+    // stays until Git is asked again.
+    private suspend fun reachingGit(ask: suspend () -> Unit) {
+        try {
+            ask()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
         }
     }
 
@@ -620,7 +631,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
         watchOpenFiles()
         val git = fs.git
-        if (git != null) launch { compare(path, git, gitStatus) }
+        if (git != null) launch { reachingGit { compare(path, git, gitStatus) } }
         selected = path
         tabsChanged++
         if (inCode) editors[path]?.code?.focus?.focus()
@@ -1710,7 +1721,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             div {
                 col(); gap(2.px); px(8.px); pt(4.px); shrink0()
                 text(rootName) { semibold(); textSize(18.px); maxLines(1) }
-                text("Project") { textColor(palette.textMuted); textSize(12.px) }
+                // A phone has no status bar that could name the branch.
+                text(gitStatus?.branch ?: "Project") { maxLines(1); ellipsis(); textColor(palette.textMuted); textSize(12.px) }
             }
             if (listingProblem != null) {
                 div { p(8.px); text(listingProblem) { color(palette.danger) } }

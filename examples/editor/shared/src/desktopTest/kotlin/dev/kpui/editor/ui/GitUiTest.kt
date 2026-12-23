@@ -45,8 +45,14 @@ class GitUiTest {
 
     private class FakeGit(var status: GitStatus?, val texts: HashMap<String, String>) : Git {
         var asked = 0
+        var lost = false
 
-        override suspend fun status(root: String): GitStatus? = status.also { asked++ }
+        override suspend fun status(root: String): GitStatus? {
+            asked++
+            check(!lost) { "The computer cannot be reached" }
+            return status
+        }
+
         override suspend fun committed(path: String, status: GitStatus): String? = texts[status.commit + path]
     }
 
@@ -245,6 +251,23 @@ class GitUiTest {
         ide.followGit()
         until(window, "no Git") { ide.gitStatus == null && ide.activeEditor!!.code.committed == null }
         assertFalse(window.shows("Git"))
+    }
+
+    @Test
+    fun whatWasKnownStaysWhileTheComputerIsOutOfReach() {
+        val (ide, window, code) = openApp()
+        git.lost = true
+        val asked = git.asked
+        ide.followGit()
+        until(window, "the question") { git.asked > asked }
+        pass(window, 100)
+        assertEquals("feat/git", ide.gitStatus?.branch)
+        assertEquals(4, window.strips().size)
+        git.lost = false
+        git.status = git.status!!.copy(commit = "c2")
+        git.texts["c2$app"] = now
+        ide.followGit()
+        until(window, "the commit") { code.committed == now }
     }
 
     @Test

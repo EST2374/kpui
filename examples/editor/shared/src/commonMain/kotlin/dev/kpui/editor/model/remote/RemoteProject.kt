@@ -1,6 +1,9 @@
 package dev.kpui.editor.model.remote
 
 import dev.kpui.editor.model.FsEntry
+import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.Json
 import dev.kpui.editor.model.lsp.JsonRpc
@@ -40,6 +43,7 @@ class RemoteProject private constructor(
     servers: List<Pair<String, Map<String, String>>>,
     private val managesFiles: Boolean,
     private val deletesToTrash: Boolean,
+    private val knowsGit: Boolean,
     first: JsonRpc,
 ) : AutoCloseable {
     /** The project's files, through the host. */
@@ -121,6 +125,24 @@ class RemoteProject private constructor(
 
         override suspend fun delete(path: String) = once("delete", mapOf("path" to path))
 
+        // Unlike a Git on this machine it throws when the host cannot be reached: that says
+        // nothing about the project.
+        override val git: Git? = if (!knowsGit) null else object : Git {
+            override suspend fun status(root: String): GitStatus? {
+                val status = request("gitStatus", mapOf("path" to root)).asObject() ?: return null
+                val changes = HashMap<String, GitChange>()
+                for ((path, name) in status["changes"].asObject().orEmpty()) {
+                    changes[path] = GitChange.entries.firstOrNull { it.name == name } ?: continue
+                }
+                val renamed = HashMap<String, String>()
+                for ((path, old) in status["renamedFrom"].asObject().orEmpty()) renamed[path] = old.asString() ?: continue
+                return GitStatus(status["branch"].asString().orEmpty(), status["commit"].asString(), status["folder"].asString().orEmpty(), changes, renamed)
+            }
+
+            override suspend fun committed(path: String, status: GitStatus): String? =
+                request("gitCommitted", mapOf("path" to path)).asString()
+        }
+
         // Asked twice, these would fail the second time although the first one worked. So a
         // request that may be repeated finds out first whether the connection was lost in the
         // background, and this one is sent once.
@@ -200,7 +222,8 @@ class RemoteProject private constructor(
             val rpc = JsonRpc(transport).also { it.start(scope) }
             val managesFiles = welcome["managesFiles"].asBoolean() == true
             val deletesToTrash = welcome["deletesToTrash"].asBoolean() == true
-            return RemoteProject(open, token, scope, randomBytes, root, servers, managesFiles, deletesToTrash, rpc)
+            val knowsGit = welcome["git"].asBoolean() == true
+            return RemoteProject(open, token, scope, randomBytes, root, servers, managesFiles, deletesToTrash, knowsGit, rpc)
         }
 
         /** How long a handshake may take, connecting included, before it counts as no answer. */

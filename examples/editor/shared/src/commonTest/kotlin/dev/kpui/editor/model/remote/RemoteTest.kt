@@ -1,6 +1,9 @@
 package dev.kpui.editor.model.remote
 
 import dev.kpui.editor.model.FsEntry
+import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitChange
+import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.TestDisk
 import dev.kpui.editor.model.lsp.LanguageServerSpec
@@ -14,6 +17,8 @@ import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The protocol of remote projects (EM4) between a host and a client over pipes in memory. */
@@ -149,9 +154,60 @@ class RemoteTest {
     }
 
     @Test
+    fun theHostsGitAnswersThePhone() = runTest {
+        val app = "/work/app/src/App.kt"
+        // The project is a folder of a repository, whose own folder is outside it.
+        val said = GitStatus(
+            "main", "c1", "/work/.git",
+            mapOf(app to GitChange.Modified, "/work/app/new" to GitChange.Untracked), mapOf(app to "lib/Old.kt"),
+        )
+        val disk = TestDisk(app to "two\n", "/work/.git/HEAD" to "x", "/work/secret.txt" to "no")
+        var asked: GitStatus? = null
+        val git = object : Git {
+            override suspend fun status(root: String): GitStatus? = said.takeIf { root == "/work/app" }
+
+            override suspend fun committed(path: String, status: GitStatus): String? {
+                asked = status
+                return if (path == app) "one\n" else null
+            }
+        }
+        val files = object : ProjectFs by disk {
+            override val git: Git get() = git
+        }
+        val opened = ArrayList<Pipe>()
+        val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", files, TOKEN, emptyList(), ::counting), opened = opened), TOKEN, backgroundScope, ::counting)
+        val far = assertNotNull(project.fs.git)
+        assertEquals(said, far.status("/work/app"))
+        // The host takes its own word for the name a file had, not the phone's.
+        assertEquals("one\n", far.committed(app, said.copy(renamedFrom = mapOf(app to "secret.txt"))))
+        assertEquals(said, asked)
+        assertNull(far.committed("/work/app/new/A.kt", said))
+        assertFailsWith<LspException> { far.committed("/work/secret.txt", said) }
+        assertFailsWith<LspException> { far.status("/work") }
+
+        // Git's folder may be watched, the others outside the project not; also after the
+        // connection was lost.
+        val changed = ArrayList<String>()
+        project.fs.watch("/work/.git") { changed += it }
+        project.fs.watch("/work") { changed += it }
+        far.status("/work/app")
+        assertEquals(setOf("/work/.git"), disk.watched)
+        disk.writeElsewhere("/work/.git/HEAD", "y")
+        far.status("/work/app")
+        assertEquals(listOf("/work/.git/HEAD"), changed)
+        opened.last().client.close()
+        yield()
+        far.status("/work/app")
+        far.status("/work/app")
+        assertEquals(setOf("/work/.git"), disk.watched)
+        project.close()
+    }
+
+    @Test
     fun aHostThatOnlyShowsAndWritesFilesOffersNoMore() = runTest {
         val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting)), TOKEN, backgroundScope, ::counting)
         assertEquals(false, project.fs.managesFiles)
+        assertNull(project.fs.git)
         project.close()
     }
 
