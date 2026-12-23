@@ -47,7 +47,12 @@ internal fun Theme.eventGround(color: Color): Color = palette.surface.mix(color,
  * week or a day, and a list of what comes, switched by the bar at the bottom; an event's page,
  * its editor, the search and the calendars over them.
  */
-class CalendarView(val model: CalendarModel, val themes: Themes = calendarThemes()) : View() {
+class CalendarView(
+    val model: CalendarModel,
+    val themes: Themes = calendarThemes(),
+    /** The sync with kpui-backend, where the host offers it: the menu opens its account screen. */
+    internal val sync: CalendarSync? = null,
+) : View() {
     private val feedback = FeedbackButton("Calendar")
 
     // The hours of the week and the day, scrolled together; they start before the morning.
@@ -60,6 +65,16 @@ class CalendarView(val model: CalendarModel, val themes: Themes = calendarThemes
     // The question which times of a series are meant, and what to do with the answer.
     internal var askingScope: ScopeQuestion? by state(null)
 
+    // The calendar that is being named or made, while its dialog is open.
+    internal var naming: CalendarNaming? by state(null)
+
+    // The account screen of the sync, a view of its own.
+    private val account by lazy { sync?.view(onBack = { back() }) }
+
+    init {
+        sync?.let { own(it.backend.onAccountChange(model::accountChanged)) }
+    }
+
     private var menuOpen by state(false)
 
     // The editor's list that is open: "repeat", "month", "end", "notify", "ring", "calendar".
@@ -69,6 +84,7 @@ class CalendarView(val model: CalendarModel, val themes: Themes = calendarThemes
         col(); bg(theme.palette.window)
         confirmDialog(asking) { asking = null }
         scopeDialog(askingScope) { askingScope = null }
+        namingDialog(this@CalendarView)
         navHost(model.nav, back = ::back) { screen ->
             when (screen) {
                 CalendarScreen.Pages -> pages()
@@ -76,6 +92,7 @@ class CalendarView(val model: CalendarModel, val themes: Themes = calendarThemes
                 CalendarScreen.Edit -> model.editor?.let { eventEditor(this@CalendarView, it) }
                 CalendarScreen.Search -> searchPage(this@CalendarView)
                 CalendarScreen.Calendars -> calendarsPage(this@CalendarView)
+                CalendarScreen.Account -> account?.let { child(it) }
             }
         }
         model.problem?.let { problem ->
@@ -98,34 +115,42 @@ class CalendarView(val model: CalendarModel, val themes: Themes = calendarThemes
     }
 
     private fun Div.pages() {
-        val palette = theme.palette
         header()
-        accessGate(
+        // The app's own calendars need no permission; without it only the phone's are missing.
+        if (model.reads && !model.access.allowed) page() else accessGate(
             model.access, "Your calendar",
             "The calendar shows and changes the events that are kept on this phone. They stay on it, and with the accounts you added.",
             CalendarIcons.Month,
-        ) {
-            when (model.page) {
-                CalendarPage.Month -> monthPage(this@CalendarView)
-                CalendarPage.Week -> hoursPage(this@CalendarView, 7)
-                CalendarPage.Day -> hoursPage(this@CalendarView, 1)
-                CalendarPage.List -> agendaPage(this@CalendarView)
-            }
-            if (model.writable.isNotEmpty()) div {
-                id("new-event"); absolute(); right(20.px); bottom(16.px); size(60.px); row(); center(); cursorPointer()
-                drop(22f); bg(palette.accent)
-                if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
-                active { opacity(0.8f) }
-                label("New event")
-                onClick { model.newEvent() }
-                icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
-            }
-        }
+            // The calendars on the user's server are the app's own and need no permission.
+            instead = if (sync == null) null else {
+                { button("Use only my kpui server", ButtonVariant.Ghost) { id("access-sync"); onClick { model.nav.push(CalendarScreen.Account) } } }
+            },
+        ) { page() }
         navigationBar {
             tab("tab-month", CalendarIcons.Month, CalendarPage.Month)
             tab("tab-week", CalendarIcons.Week, CalendarPage.Week)
             tab("tab-day", CalendarIcons.Day, CalendarPage.Day)
             tab("tab-list", CalendarIcons.List, CalendarPage.List)
+        }
+    }
+
+    private fun Div.page() = div {
+        val palette = theme.palette
+        relative(); col(); flex1(); minH(0.px)
+        when (model.page) {
+            CalendarPage.Month -> monthPage(this@CalendarView)
+            CalendarPage.Week -> hoursPage(this@CalendarView, 7)
+            CalendarPage.Day -> hoursPage(this@CalendarView, 1)
+            CalendarPage.List -> agendaPage(this@CalendarView)
+        }
+        if (model.writable.isNotEmpty()) div {
+            id("new-event"); absolute(); right(20.px); bottom(16.px); size(60.px); row(); center(); cursorPointer()
+            drop(22f); bg(palette.accent)
+            if (theme.isDark) border(1.px, Color.White.withAlpha(0.08f))
+            active { opacity(0.8f) }
+            label("New event")
+            onClick { model.newEvent() }
+            icon(AppIcons.Plus) { size(28.px); stroke(2f); color(palette.onAccent) }
         }
     }
 
@@ -149,6 +174,7 @@ class CalendarView(val model: CalendarModel, val themes: Themes = calendarThemes
             menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                 item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
                 item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
+                if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
             }
         }
     }

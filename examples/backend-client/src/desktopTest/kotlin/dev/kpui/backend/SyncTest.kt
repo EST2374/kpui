@@ -155,6 +155,29 @@ class SyncTest {
     }
 
     @Test
+    fun twoAppsOfOneDeviceShareTheirTokens() = runBlocking {
+        server.addUser("anna", "secret-password")
+        val vault = MemoryVault()
+        val settings = SettingsStore.inMemory()
+        val notes = Backend(settings, DeviceInfo("Phone", "android"), vault) { server.transport("Phone") }
+        assertTrue(notes.signIn("localhost:8080", "anna", "secret-password"))
+        val calendar = Backend(settings, DeviceInfo("Phone", "android"), vault) { server.transport("Phone") }
+        assertTrue(calendar.signedIn)
+        calendar.authorized { api, token -> api.devices(token) }
+        // One renews; the other takes the tokens it left, and renews itself when those expired too.
+        server.expireAccessTokens()
+        notes.authorized { api, token -> api.devices(token) }
+        val renewed = vault.saved
+        calendar.authorized { api, token -> api.devices(token) }
+        assertEquals(renewed, vault.saved)
+        server.expireAccessTokens()
+        notes.authorized { api, token -> api.devices(token) }
+        server.expireAccessTokens()
+        assertEquals(1, calendar.authorized { api, token -> api.devices(token) }.size)
+        assertTrue(calendar.signedIn && notes.signedIn)
+    }
+
+    @Test
     fun aFirstSyncMatchesWhatTheDeviceAlreadyHas() {
         val account = server.addUser("anna", "secret-password")
         val phone = device("Phone")

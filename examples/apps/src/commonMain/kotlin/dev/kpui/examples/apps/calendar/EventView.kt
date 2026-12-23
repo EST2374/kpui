@@ -310,6 +310,58 @@ internal fun Div.searchPage(view: CalendarView) {
 // The calendars
 // ---------------------------------------------------------------------------------------------
 
+/** What the dialog of a calendar holds: a new one, or the name and colour of one of the app's own. */
+internal class CalendarNaming(val calendar: CalendarInfo?) : Entity() {
+    var name: String by state(calendar?.name.orEmpty())
+    var color: Int by state(calendar?.color ?: COLORS.first())
+
+    companion object {
+        val COLORS = listOf(0x3367D6, 0x2E8B57, 0xD9822B, 0xB3475E, 0x8E44AD, 0x00838F, 0x6D4C41)
+    }
+}
+
+internal fun ParentElement.namingDialog(view: CalendarView) {
+    val naming = view.naming
+    val close = { view.naming = null }
+    dialog(naming != null, onClose = close, title = if (naming?.calendar == null) "New calendar" else "Calendar") {
+        if (naming == null) return@dialog
+        val palette = theme.palette
+        fun save() {
+            if (naming.name.isBlank()) return
+            close()
+            view.model.saveCalendar(naming.calendar?.id, naming.name, naming.color)
+        }
+        textField(naming.name, placeholder = "Name", style = { includeComposition(); id("calendar-name"); h(44.px); autoFocus(); onSubmit { save() } }) { naming.name = it.take(200) }
+        div {
+            row(); wrap(); gap(8.px)
+            // Its own colour stays to be chosen when another program gave it one that is not among these.
+            for (color in (CalendarNaming.COLORS + (naming.calendar?.color ?: naming.color)).distinct()) div {
+                val chosen = color == naming.color
+                id("color-${color.toString(16)}"); size(40.px); row(); center(); roundedFull(); cursorPointer()
+                role(Role.RadioButton); checked(chosen); label("Colour ${CalendarNaming.COLORS.indexOf(color) + 1}")
+                if (chosen) border(2.px, palette.text)
+                onClick { naming.color = color }
+                div { size(28.px); roundedFull(); bg(eventColor(color)) }
+            }
+        }
+        div {
+            row(); itemsCenter(); gap(8.px)
+            val old = naming.calendar
+            if (old != null) button("Delete", ButtonVariant.Ghost) {
+                id("calendar-delete")
+                onClick {
+                    close()
+                    val where = if (view.sync?.signedIn == true) ", on all your devices." else "."
+                    view.asking = Confirmation("Delete “${old.name}”?", "Every event in it is deleted too$where") { view.model.deleteCalendar(old.id) }
+                }
+            }
+            div { flex1() }
+            button("Cancel") { id("calendar-cancel"); onClick { close() } }
+            button("Save", ButtonVariant.Primary, enabled = naming.name.isNotBlank()) { id("calendar-save"); onClick { save() } }
+        }
+    }
+}
+
 internal fun Div.calendarsPage(view: CalendarView) {
     val model = view.model
     val palette = theme.palette
@@ -327,7 +379,11 @@ internal fun Div.calendarsPage(view: CalendarView) {
                     row(); itemsCenter(); minH(52.px); gap(12.px)
                     div { size(14.px); roundedFull(); flexNone(); bg(eventColor(info.color)) }
                     div {
-                        col(); flex1(); minW(0.px)
+                        col(); flex1(); minW(0.px); minH(44.px); justifyCenter()
+                        if (info.own) {
+                            id("name-${info.id}"); cursorPointer(); role(Role.Button); label("Change ${info.name}")
+                            onClick { view.naming = CalendarNaming(info) }
+                        }
                         text(info.name) { size(16.px); ellipsis() }
                         if (!info.writable) text("Only to read") { size(13.px); color(palette.textMuted) }
                     }
@@ -335,6 +391,7 @@ internal fun Div.calendarsPage(view: CalendarView) {
                 }
             }
         }
+        if (model.makesCalendars) button("New calendar") { id("new-calendar"); h(44.px); selfStart(); onClick { view.naming = CalendarNaming(null) } }
         if (model.platform.canNotify) group {
             switchRow("notifies", "Remind of events", model.notifies) { model.notifies = it }
             val other = model.platform.otherReminder
@@ -343,8 +400,15 @@ internal fun Div.calendarsPage(view: CalendarView) {
                 else "Shows a notification at the time set in each event.",
             ) { size(13.px); color(palette.textMuted); pb(12.px) }
         }
+        val sync = view.sync
         text(
-            "To keep a calendar on your own server in step (CalDAV: Nextcloud, or kpui's backend), add it with the free app DAVx⁵. It then shows up here.",
+            when {
+                sync == null -> "To keep a calendar on your own server in step (CalDAV: Nextcloud, or kpui's backend), add it with the free app DAVx⁵. It then shows up here."
+                !sync.signedIn -> "To have the same calendars on your phone and your computer, sign in to your kpui server under Sync in the menu." +
+                    if (model.platform.canNotify) " Calendars on another server (CalDAV, such as Nextcloud) show up here with the free app DAVx⁵." else ""
+                else -> "Tap a calendar to give it another name or colour. What changes here is on all your devices" +
+                    if (model.platform.canNotify) ", and its events always remind you here. Do not add the same server in DAVx⁵ as well, or every event shows twice." else "."
+            },
         ) { px(4.px); size(13.px); color(palette.textMuted) }
     }
 }

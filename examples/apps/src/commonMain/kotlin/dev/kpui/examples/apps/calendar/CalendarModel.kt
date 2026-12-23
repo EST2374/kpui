@@ -28,6 +28,9 @@ sealed interface CalendarScreen {
     data object Edit : CalendarScreen
     data object Search : CalendarScreen
     data object Calendars : CalendarScreen
+
+    /** The account the calendars sync with. */
+    data object Account : CalendarScreen
 }
 
 /** What only the platform can do for the calendar. */
@@ -85,9 +88,14 @@ class CalendarModel(
     val platform: CalendarPlatform = RecordedCalendarPlatform(),
     /** The column weeks start in, 1 for Monday to 7 for Sunday. */
     val firstDayOfWeek: Int = 1,
+    /** Whether the source has calendars that need no permission: the ones the app keeps itself. */
+    private val hasOwn: () -> Boolean = { false },
 ) : Entity() {
     /** Reading and writing the calendars, which Android asks for as one. */
     val access = AccessModel(Need(listOf(CalendarPermissions.Read, CalendarPermissions.Write)), asker)
+
+    /** Whether there is anything to show: the calendars may be read, or some are the app's own. */
+    val reads: Boolean get() = access.allowed || hasOwn()
 
     /** The minute the clock shows, moved on while the app is on screen. */
     var now: Long by state(WallTime.of(time.now(), time.zone))
@@ -120,6 +128,7 @@ class CalendarModel(
                 CalendarScreen.Edit -> null
                 CalendarScreen.Search -> "search"
                 CalendarScreen.Calendars -> "calendars"
+                CalendarScreen.Account -> "account"
             }
         },
         decode = { text ->
@@ -127,6 +136,7 @@ class CalendarModel(
                 text == "pages" -> CalendarScreen.Pages
                 text == "search" -> CalendarScreen.Search
                 text == "calendars" -> CalendarScreen.Calendars
+                text == "account" -> CalendarScreen.Account
                 text.startsWith("event ") -> CalendarRings.event(text.removePrefix("event "))?.let { CalendarScreen.Event(it.first, it.second) }
                 else -> null
             }
@@ -162,6 +172,31 @@ class CalendarModel(
         switched = switched - "+${calendar.id}" - "-${calendar.id}" + ((if (on) "+" else "-") + calendar.id)
         settings.setLines(SWITCHED, switched)
         sortIn()
+    }
+
+    /** Whether calendars can be made here ([saveCalendar]). */
+    val makesCalendars: Boolean get() = source.makesCalendars && hasOwn()
+
+    /** Names and colours the calendar [id], or makes a new one without it. */
+    fun saveCalendar(id: String?, name: String, color: Int) {
+        launch {
+            if (source.saveCalendar(id, name.trim(), color) == null) problem = "The calendar could not be saved."
+            load()
+        }
+    }
+
+    /** Deletes the calendar [id] with every event in it. */
+    fun deleteCalendar(id: String) {
+        launch {
+            if (!source.deleteCalendar(id)) problem = "The calendar could not be deleted."
+            load()
+        }
+    }
+
+    /** An account was signed in or out: new events go to the first calendar again, the account's. */
+    fun accountChanged(signedIn: Boolean) {
+        if (signedIn) settings[CALENDAR] = null
+        if (reads) load()
     }
 
     /** The calendar [id], while there is one. */
@@ -205,7 +240,7 @@ class CalendarModel(
                 tick()
             }
         }
-        if (access.allowed) load()
+        if (reads) load()
     }
 
     /** The app left the screen. */
@@ -222,7 +257,7 @@ class CalendarModel(
         if (today == before) return
         // Past midnight, a calendar left on "today" goes along.
         if (day == before) day = today
-        if (access.allowed) load()
+        if (reads) load()
     }
 
     init {
@@ -302,14 +337,14 @@ class CalendarModel(
         }
         this.page = page
         settings[PAGE] = page.name
-        if (page == CalendarPage.List && access.allowed) load()
+        if (page == CalendarPage.List && reads) load()
     }
 
     /** Chooses [day] and shows the month and the week it is in. */
     fun show(day: Long) {
         this.day = day
         val month = CalendarDate.ofEpochDay(day).firstOfMonth
-        if (access.allowed && (month.plusMonths(-1).epochDay - 7 < loadedFrom || month.plusMonths(2).epochDay + 7 > loadedTo)) load()
+        if (reads && (month.plusMonths(-1).epochDay - 7 < loadedFrom || month.plusMonths(2).epochDay + 7 > loadedTo)) load()
     }
 
     /** Shows [day] over whatever was open: the launcher's tap on the date, another app's "show this day". */
@@ -364,7 +399,7 @@ class CalendarModel(
 
     private fun loadOpened() {
         val screen = nav.stack.filterIsInstance<CalendarScreen.Event>().lastOrNull() ?: return
-        if (!access.allowed) return
+        if (!reads) return
         launch {
             val draft = source.draft(screen.id, screen.start)
             if (nav.stack.none { it == screen }) return@launch
@@ -434,7 +469,7 @@ class CalendarModel(
      * whether it was written. The editor calls it, and closes.
      */
     internal suspend fun save(draft: EventDraft, ring: Int?, scope: EditScope): Boolean {
-        if (draft.notify.isNotEmpty() && notifies) allowNotifications()
+        if (draft.notify.isNotEmpty() && (notifies || platform.canNotify && calendar(draft.calendar)?.own == true)) allowNotifications()
         if (ring != null) allowNotifications()
         val id = source.save(draft, scope) ?: return false
         rings.set(id, ring)
@@ -478,7 +513,7 @@ class CalendarModel(
 
     /** Hands the clock what is to ring next. */
     private fun planRings() {
-        if (!platform.canRing || !access.allowed) return
+        if (!platform.canRing || !reads) return
         launch { platform.ring(rings.plan(source, now)) }
     }
 
@@ -531,7 +566,7 @@ class CalendarModel(
     }
 
     private fun loadSearch() {
-        if (!access.allowed) return
+        if (!reads) return
         launch {
             searchable = source.events(today - YEAR, today + 2 * YEAR)
             found()

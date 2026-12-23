@@ -9,7 +9,8 @@ import java.util.TimeZone
  * One calendar of the phone or of a server: "Family", "School". [color] is `0xRRGGBB`;
  * [account] says where it is kept, as the user knows it ("This phone", an address). Events of a
  * calendar that is not [writable] (holidays, a calendar shared for reading) only show.
- * [shown] is whether the user has it switched on where the platform keeps such a choice.
+ * [shown] is whether the user has it switched on where the platform keeps such a choice, and
+ * [own] whether this app may rename or delete it ([CalendarSource.saveCalendar]).
  */
 data class CalendarInfo(
     val id: String,
@@ -18,6 +19,7 @@ data class CalendarInfo(
     val account: String = "",
     val writable: Boolean = true,
     val shown: Boolean = true,
+    val own: Boolean = false,
 )
 
 /**
@@ -98,8 +100,9 @@ object CalendarPermissions {
  * Where the calendar app finds its events (APPS-ROADMAP.md, W12). On Android it is the phone's
  * own store, `CalendarContract`, which every calendar account writes into: DAVx⁵ keeps it in
  * step with a CalDAV server, kpui-backend among them, and no Google account is needed. The
- * desktop, the tests and the screenshots use [MemoryCalendars]. An app that syncs with
- * kpui-backend itself brings another one.
+ * tests and the screenshots use [MemoryCalendars]. [StoredCalendars] keeps calendars in files of
+ * the app's own, which [CalendarSync] keeps in step with kpui-backend: the desktop has nothing
+ * else, and Android shows them beside the phone's ([JoinedCalendars]).
  *
  * The functions suspend, since a phone may hold thousands of events.
  */
@@ -122,6 +125,15 @@ interface CalendarSource {
     /** The next [count] times of the event [id] from the day [from] on, for what must be planned ahead. */
     suspend fun next(id: String, from: Long, count: Int): List<CalendarEvent> =
         events(from, from + 400).filter { it.id == id && it.firstDay >= from }.sortedBy { it.start }.take(count)
+
+    /** Whether the user can make calendars here, and change and delete the ones that are [CalendarInfo.own]. */
+    val makesCalendars: Boolean get() = false
+
+    /** Names and colours the calendar [id], or makes one without it; returns its id, or `null` when nothing was written. */
+    suspend fun saveCalendar(id: String?, name: String, color: Int): String? = null
+
+    /** Deletes the calendar [id] with everything in it; returns whether it is gone. */
+    suspend fun deleteCalendar(id: String): Boolean = false
 
     /** Calls [onChange] when something in the calendars changed, in this app or another. */
     fun observe(onChange: () -> Unit): Subscription = Subscription {}
@@ -192,7 +204,7 @@ object Series {
     /**
      * The whole series after [draft] changed one of its times: [start] is where the series
      * began and [repeat] how it came again. What moved is moved for all of them, and the
-     * weekdays with it: Tuesdays moved by a day are Wednesdays. One that does not repeat any
+     * weekdays and the last day with it: Tuesdays moved by a day are Wednesdays. One that does not repeat any
      * more is left at the time that was opened, not where the series began.
      */
     fun moved(start: Long, repeat: Repeat?, draft: EventDraft): EventDraft {
@@ -207,6 +219,9 @@ object Series {
                 val turn = days.mod(7)
                 val mask = now.days
                 if (mask != 0) now = now.copy(days = ((mask shl turn) or (mask shr (7 - turn))) and 0b1111111)
+                // The last day too, or a series that ends soon would end before it begins.
+                val until = now.until
+                if (until != null) now = now.copy(until = until + days)
                 if (now.nth != 0) now = now.copy(nth = Repeat.nthOf(CalendarDate.ofEpochDay(WallTime.day(first))))
             }
             // Other weekdays than before: the series starts on the first of them.
@@ -298,17 +313,19 @@ class MemoryCalendars(
             }
             else -> {
                 val rest = Series.following(old.event.start, old.event.repeat, draft)
+                val days = WallTime.day(rest.start) - WallTime.day(from)
                 replace(old, Kept(old.event.copy(repeat = Series.endedBefore(old.event.repeat!!, WallTime.day(from))), old.without))
-                add(rest)
+                // What was taken out of the later times stays out.
+                add(rest, old.without.filter { it > WallTime.day(from) }.mapTo(HashSet()) { it + days })
             }
         }
         changed()
         return saved
     }
 
-    private fun add(event: EventDraft): String {
+    private fun add(event: EventDraft, without: Set<Long> = emptySet()): String {
         val id = "e${++made}"
-        kept = kept + Kept(event.copy(id = id))
+        kept = kept + Kept(event.copy(id = id), without)
         return id
     }
 

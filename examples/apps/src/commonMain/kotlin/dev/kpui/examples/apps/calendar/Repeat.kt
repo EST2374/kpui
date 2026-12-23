@@ -144,7 +144,7 @@ data class Repeat(
     }
 
     companion object {
-        private val DAYS = listOf("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+        internal val DAYS = listOf("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 
         /** "second Tuesday", "last Friday". */
         fun nthText(nth: Int, day: CalendarDate): String =

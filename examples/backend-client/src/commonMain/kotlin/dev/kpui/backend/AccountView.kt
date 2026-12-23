@@ -26,7 +26,7 @@ class AccountView(
 
     init {
         if (backend.signedIn) launch { backend.loadDevices() }
-        backend.onAccountChange { signedIn -> if (signedIn) launch { backend.loadDevices() } }
+        own(backend.onAccountChange { signedIn -> if (signedIn) launch { backend.loadDevices() } })
     }
 
     override fun render(): Element = div {

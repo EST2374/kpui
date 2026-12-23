@@ -3,6 +3,7 @@ package dev.kpui.backend
 import dev.kpui.Entity
 import dev.kpui.Kpui
 import dev.kpui.SettingsStore
+import dev.kpui.Subscription
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -101,9 +102,10 @@ class Backend(
     /** The calls, to the server last signed in to. */
     val api: BackendApi get() = BackendApi(transportFor(server))
 
-    /** Calls [listener] with [signedIn] whenever the account comes or goes; [release] forgets them. */
-    fun onAccountChange(listener: (signedIn: Boolean) -> Unit) {
+    /** Calls [listener] with [signedIn] whenever the account comes or goes, until it is cancelled or [release]. */
+    fun onAccountChange(listener: (signedIn: Boolean) -> Unit): Subscription {
         listeners += listener
+        return Subscription { listeners -= listener }
     }
 
     /**
@@ -194,14 +196,18 @@ class Backend(
      */
     suspend fun <T> authorized(call: suspend (api: BackendApi, token: String) -> T): T {
         val api = api
-        val token = access ?: tokens.read(ACCESS) ?: renew(null)
+        var token = access ?: tokens.read(ACCESS) ?: renew(null)
         access = token
-        return try {
-            call(api, token)
-        } catch (e: ProblemException) {
-            if (e.problem.status != 401) throw e
-            if (e.problem.code == "auth.session_revoked") ended()
-            call(api, renew(token))
+        var tries = 0
+        while (true) {
+            try {
+                return call(api, token)
+            } catch (e: ProblemException) {
+                // What another app of this device's renewed may be out of date as well: then once more.
+                if (e.problem.status != 401 || ++tries > 2) throw e
+                if (e.problem.code == "auth.session_revoked") ended()
+                token = renew(token)
+            }
         }
     }
 
@@ -210,6 +216,12 @@ class Backend(
     private suspend fun renew(stale: String?): String = refreshing.withLock {
         val current = access
         if (current != null && current != stale) return@withLock current
+        // Another app of the same account keeps its tokens in the same vault, and may have been first.
+        val kept = tokens.read(ACCESS)
+        if (kept != null && kept != stale) {
+            access = kept
+            return@withLock kept
+        }
         val refresh = tokens.read(REFRESH) ?: ended()
         val session = try {
             api.refresh(refresh)
@@ -235,7 +247,7 @@ class Backend(
     private val tokens: TokenVault get() = if (vault.available) vault else memory
 
     private suspend fun ended(): Nothing {
-        forget("This device was signed out of ${account?.username ?: "the account"}, from another device or by the server. Its notes stay here.")
+        forget("This device was signed out of ${account?.username ?: "the account"}, from another device or by the server. What it has stays here.")
         throw SignedOutException()
     }
 
@@ -259,6 +271,16 @@ class Backend(
     }
 
     companion object {
+        private var made: Backend? = null
+
+        /**
+         * The one of this process, made for [deviceInfo] the first time: the apps in it (the notes
+         * and the calendar on the phone) are signed in and out together. It is never released.
+         */
+        fun shared(deviceInfo: () -> DeviceInfo): Backend = synchronized(this) {
+            made ?: Backend(Kpui.settings("kpui-backend"), deviceInfo()).also { made = it }
+        }
+
         private const val SERVER = "server"
         private const val ACCOUNT = "account"
         private const val DEVICE = "device"
