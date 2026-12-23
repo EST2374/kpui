@@ -1163,6 +1163,31 @@ private fun appShots(shot: Shot) {
     }
     ownCalendar("calendar-web-dark", 390, 800, ThemeMode.Dark) { _, model -> model.askSubscribe("webcal://school.example.org/4b.ics") }
     ownCalendar("calendar-sync", 390, 800, ThemeMode.Light) { _, model -> model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Account) }
+    // The birthdays of the contacts: one of them, and what there is to set.
+    for ((name, mode) in listOf("calendar-birthday" to ThemeMode.Light, "calendar-birthdays-dark" to ThemeMode.Dark)) {
+        val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
+        val settings = SettingsStore.inMemory()
+        val birthdays = dev.kpui.examples.apps.calendar.BirthdayCalendar(object : dev.kpui.examples.apps.calendar.BirthdaySource {
+            override suspend fun all() = listOf("Anna Berger" to "1996-12-04", "Ben" to "--12-02", "Grandma" to "1948-12-20").map { (who, born) -> dev.kpui.examples.apps.calendar.Birthday.of(who, who, born)!! }
+        }, settings).also { it.add() }
+        val model = dev.kpui.examples.apps.calendar.CalendarModel(
+            dev.kpui.examples.apps.calendar.JoinedCalendars.withBirthdays(dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), birthdays), object : PlatformAsker {
+                override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+                override suspend fun openSettings() {}
+            }, dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L), settings, birthdays = birthdays,
+        )
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.calendar.CalendarView(model, dev.kpui.examples.apps.calendar.calendarThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            if (mode == ThemeMode.Light) model.on(today + 2).first { it.title.startsWith("Anna") }.let(model::open) else model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars)
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+            if (mode == ThemeMode.Dark) {
+                window.click("name-birthdays:all")
+                window.advance(1_000)
+            }
+        }
+    }
     // The contacts that a desktop keeps itself.
     fun ownContacts(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.phone.PhoneModel) -> Unit) {
         val folder = kotlin.io.path.createTempDirectory("kpui-contacts").toFile()

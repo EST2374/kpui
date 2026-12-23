@@ -355,7 +355,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             var opened: DesktopWindow? = null
             val model = dev.kpui.examples.apps.calendar.CalendarModel(
                 calendars?.all ?: dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), ThisComputer { opened!! }, time, settings,
-                if (calendars != null) DesktopCalendarPlatform(reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web,
+                if (calendars != null) DesktopCalendarPlatform(reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web, birthdays = calendars?.birthdays,
             )
             fun open(asked: String) {
                 when {

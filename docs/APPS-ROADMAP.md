@@ -2634,6 +2634,13 @@ that "remind me on that day to do this" rings.
   time from today on, as Tasks.org does it, and a tick can be taken back. Android's own store knows no tasks, so
   on a phone without an account the first one makes a calendar "Tasks" of the app's.
   The home-screen widget shows those that are due.
+- [x] **Birthdays** (`BirthdayCalendar`) of the contacts, once the user adds them under "Calendars" or
+  in the menu: "Anna turns 30", or "Anna's birthday" where the contact has no year, each year on the
+  day. Nothing is copied; what is corrected in the contacts is so in the calendar. They remind in the
+  morning, or before, to find a present, can ring in the clock, stand in the widget and the search, and
+  lead to the contact. On the phone they are read from its contacts, whichever account those are in
+  (`AndroidBirthdays`), after asking for the permission; on the computer from the folder of kpui's
+  contacts, or any folder `contacts` with vCards beside the calendar's (`StoredBirthdays`).
 - Left out on purpose: invitations and guests, attachments, and time zones of single events in
   the editor; of tasks, which one belongs under which other, and priorities, which are kept but not
   shown, and tasks in a calendar file or in a calendar from the web. Which events ring in the clock is each phone's

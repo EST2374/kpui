@@ -9,7 +9,7 @@ import dev.kpui.Subscription
  * before their ids, so that the ids of the phone's stay what they are.
  *
  * The ones the user subscribed to come in the same way, with another [mark] and at the end
- * ([withSubscriptions]).
+ * ([withSubscriptions]), and so do the birthdays of the contacts ([withBirthdays]).
  *
  * [showsOwn] is whether the app's own calendars show; without an account and without any event
  * in them they would only be a second place that means the same.
@@ -76,6 +76,7 @@ class JoinedCalendars(
     companion object {
         private const val OWN = "own:"
         private const val WEB = "web:"
+        private const val BIRTHDAYS = "birthdays:"
 
         /** Whether [id] is one of the app's own calendars or events. */
         fun isOwn(id: String): Boolean = id.startsWith(OWN)
@@ -83,6 +84,16 @@ class JoinedCalendars(
         /** [source] with the calendars of [subscriptions] after its own. */
         fun withSubscriptions(source: CalendarSource, subscriptions: SubscribedCalendars): CalendarSource =
             JoinedCalendars(source, subscriptions, WEB) { subscriptions.any }
+
+        /** [source] with the [birthdays] after its own, once the user wants them. */
+        fun withBirthdays(source: CalendarSource, birthdays: BirthdayCalendar): CalendarSource =
+            JoinedCalendars(source, birthdays, BIRTHDAYS) { birthdays.on }
+
+        /** Whether the calendar [id] is the one of the birthdays. */
+        internal fun isBirthdays(id: String): Boolean = id.startsWith(BIRTHDAYS)
+
+        /** The person whose birthday the event [id] is, as the contacts know them, or `null` for any other event. */
+        fun person(id: String): String? = if (isBirthdays(id)) id.drop(BIRTHDAYS.length) else null
 
         /** The id a calendar of the subscriptions has among the others. */
         internal fun subscribed(id: String): String = WEB + id

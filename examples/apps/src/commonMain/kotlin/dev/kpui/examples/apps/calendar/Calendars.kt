@@ -11,7 +11,8 @@ import java.util.TimeZone
  * calendar that is not [writable] (holidays, a calendar shared for reading) only show.
  * [shown] is whether the user has it switched on where the platform keeps such a choice, and
  * [own] whether this app may rename or delete it ([CalendarSource.saveCalendar]). [from] is where
- * one comes from that the user subscribed to ([SubscribedCalendars]). [tasks] is whether it holds
+ * one comes from that the user subscribed to ([SubscribedCalendars]) or that shows what another
+ * app keeps ([BirthdayCalendar]). [tasks] is whether it holds
  * tasks beside events ([TaskState]), which Android's store and most calendars on the web do not.
  */
 data class CalendarInfo(
@@ -28,12 +29,13 @@ data class CalendarInfo(
 
 /**
  * The [server] a calendar is published on, the minute it was [fetched] last, and whether the last
- * try [failed]. [timed] and [wholeDays] say which kinds of events are in it, and [leads] when this
+ * try [failed]. One that is read on this device is always as of now: it has no such minute, and
+ * [server] says in words what is in it. [timed] and [wholeDays] say which kinds of events are in it, and [leads] when this
  * device reminds of them.
  */
 data class CalendarOrigin(
     val server: String,
-    val fetched: Long,
+    val fetched: Long?,
     val failed: Boolean = false,
     val leads: CalendarLeads = CalendarLeads(),
     val timed: Boolean = true,
@@ -133,6 +135,10 @@ data class EventDraft(
     val isReminder: Boolean get() = !allDay && end <= start
 }
 
+/** The event as the text of a calendar file for somebody else, under a name made of its [id] here. */
+internal fun EventDraft.toFile(id: String, zone: TimeZone, now: Long): String? =
+    IcalItem(IcalItem.create(this, "kpui-$id", zone, now), zone).forOthers(null, start, EditScope.All, now)
+
 /** Which times of a repeating event a change is for. */
 enum class EditScope { One, Following, All }
 
@@ -196,10 +202,7 @@ interface CalendarSource {
      */
     suspend fun file(id: String, start: Long, scope: EditScope): String? {
         val draft = draft(id, start) ?: return null
-        val zone = TimeZone.getDefault()
-        val now = System.currentTimeMillis()
-        return IcalItem(IcalItem.create(if (scope == EditScope.One) draft.copy(repeat = null, otherRule = null) else draft, "kpui-$id", zone, now), zone)
-            .forOthers(null, draft.start, EditScope.All, now)
+        return (if (scope == EditScope.One) draft.copy(repeat = null, otherRule = null) else draft).toFile(id, TimeZone.getDefault(), System.currentTimeMillis())
     }
 
     /** The next [count] times of the event [id] from the day [from] on, for what must be planned ahead. */

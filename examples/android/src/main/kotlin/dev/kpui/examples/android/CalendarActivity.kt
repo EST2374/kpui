@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The calendar of APPS-ROADMAP.md (W12), on the phone's own calendar store ([AndroidCalendars])
- * and the calendars it keeps in step with kpui-backend itself ([OwnCalendars]).
+ * and the calendars it keeps in step with kpui-backend itself, with the birthdays of the contacts ([OwnCalendars]).
  * It answers what other apps ask of a calendar (`ACTION_INSERT` with `Events.CONTENT_URI`,
  * `ACTION_VIEW` of an event, of a moment, of a calendar file or of a `webcal:` link), the launcher's tap on its date, the taps on its
  * notifications, and the clock's on an alarm that belongs to an event.
@@ -42,7 +42,7 @@ class CalendarActivity : Activity() {
             own.all, AndroidAsker(this) { view }, AndroidClockTime(this), CalendarAlarms.settings, AndroidCalendarPlatform(this),
             // Calendar counts Sunday as 1; the app's days start with Monday.
             firstDayOfWeek = (Calendar.getInstance(Locale.getDefault()).firstDayOfWeek + 5) % 7 + 1,
-            hasOwn = { own.any }, subscriptions = own.web,
+            hasOwn = { own.any }, subscriptions = own.web, birthdays = own.birthdays,
         )
     }
 

@@ -83,6 +83,8 @@ internal fun Div.eventPage(view: CalendarView) {
         }
         val first = WallTime.day(event.start)
         if (event.repeats) line(AppIcons.Repeat, event.repeat?.text(first) ?: "Repeats by a rule of its own", key = "event-repeat")
+        val person = event.id?.let(JoinedCalendars::person)
+        model.platform.openPerson?.let { open -> if (person != null) line(CalendarIcons.Person, "Show the contact", key = "event-person", onTap = { open(person) }) }
         if (event.location.isNotBlank()) line(CalendarIcons.Place, event.location, key = "event-place", onTap = model.platform.openPlace?.let { open -> { open(event.location) } })
         for (lead in event.notify.sorted()) line(CalendarIcons.Bell, CalendarWords.lead(lead, event.allDay, model.is24Hour))
         if (!model.canRingOpened) model.openedRing?.let { line(CalendarIcons.Alarm, "Alarm: " + CalendarWords.lead(it, event.allDay, model.is24Hour).replaceFirstChar(Char::lowercase), key = "event-ring") }
@@ -395,6 +397,10 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
                 id("calendar-delete")
                 onClick {
                     close()
+                    if (JoinedCalendars.isBirthdays(old.id)) {
+                        view.asking = Confirmation("Remove “${old.name}”?", "The birthdays do not show here any more. The contacts keep them.", "Remove") { view.model.deleteCalendar(old.id) }
+                        return@onClick
+                    }
                     if (old.from != null) {
                         view.asking = Confirmation("Remove “${old.name}”?", "Its events do not show here any more. You can add it again with its link.", "Remove") { view.model.deleteCalendar(old.id) }
                         return@onClick
@@ -437,8 +443,9 @@ internal fun ParentElement.subscribeDialog(model: CalendarModel) {
     }
 }
 
-// "school.example.org · today at 9:41", or that it could not be fetched since then.
+// "school.example.org · today at 9:41", or that it could not be fetched since then; "24 birthdays".
 private fun CalendarOrigin.words(model: CalendarModel): String {
+    if (fetched == null) return server
     val day = WallTime.day(fetched)
     val at = CalendarWords.time(WallTime.ofDay(fetched), model.is24Hour)
     val time = when (day) {
@@ -476,6 +483,7 @@ internal fun Div.calendarsPage(view: CalendarView) {
                         if (from != null) text(from.words(model)) { size(13.px); color(if (from.failed) palette.danger else palette.textMuted) }
                         else if (!info.writable) text("Only to read") { size(13.px); color(palette.textMuted) }
                     }
+                    if (model.lacksContacts && JoinedCalendars.isBirthdays(info.id)) button("Allow", ButtonVariant.Ghost) { id("allow-contacts"); h(44.px); flexNone(); onClick { model.addBirthdays() } }
                     switch(model.shows(info), style = { id("show-${info.id}"); label(info.name) }) { model.show(info, it) }
                 }
             }
@@ -490,10 +498,11 @@ internal fun Div.calendarsPage(view: CalendarView) {
                 }
             }
         }
-        if (model.makesCalendars || model.subscribes) div {
+        if (model.makesCalendars || model.subscribes || model.offersBirthdays) div {
             row(); wrap(); gap(8.px)
             if (model.makesCalendars) button("New calendar") { id("new-calendar"); h(44.px); onClick { view.naming = CalendarNaming(null) } }
             if (model.subscribes) button("Add from the web") { id("subscribe"); h(44.px); onClick { model.askSubscribe() } }
+            if (model.offersBirthdays) button("Add birthdays") { id("add-birthdays"); h(44.px); onClick { model.addBirthdays() } }
         }
         if (model.platform.canNotify || model.platform.reminds) group {
             switchRow("notifies", "Remind of events", model.notifies) { model.notifies = it }

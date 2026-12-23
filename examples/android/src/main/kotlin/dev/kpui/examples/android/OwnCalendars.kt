@@ -26,6 +26,7 @@ import dev.kpui.backend.DeviceInfo
 import dev.kpui.backend.FileSyncStore
 import dev.kpui.backend.HomeNetwork
 import dev.kpui.examples.android.shared.R
+import dev.kpui.examples.apps.calendar.BirthdayCalendar
 import dev.kpui.examples.apps.calendar.CalendarEvent
 import dev.kpui.examples.apps.calendar.CalendarNotes
 import dev.kpui.examples.apps.calendar.CalendarReminders
@@ -61,8 +62,8 @@ private class PhoneHomeNetwork(private val context: Context) : HomeNetwork {
 
 /**
  * The calendars this app keeps itself, in step with the user's kpui-backend ([CalendarSync]), and
- * beside them the phone's ([AndroidCalendars]) and those the user subscribed to on the web
- * ([web]). There is one of it in the process, for the calendar's screen and for what runs without
+ * beside them the phone's ([AndroidCalendars]), those the user subscribed to on the web
+ * ([web]) and the contacts' [birthdays]. There is one of it in the process, for the calendar's screen and for what runs without
  * one: the sync once in an hour ([CalendarSyncJob]) and the reminders ([OwnReminderReceiver]).
  * Android's store reminds only of what is in it.
  * Everything here runs on the main thread, as receivers and activities do.
@@ -78,17 +79,22 @@ class OwnCalendars private constructor(private val context: Context) {
     /** The calendars that others publish on the web. They only show, and remind where the user asked for it. */
     val web = SubscribedCalendars(File(folder, SubscribedCalendars.FOLDER))
 
+    /** The birthdays of the phone's contacts, once the user wants them here. */
+    val birthdays = BirthdayCalendar(AndroidBirthdays(context), CalendarAlarms.settings)
+
     /** Whether there are calendars of the app's own: with an account, or left from one. */
     val any: Boolean get() = sync.signedIn || folder.list()?.any { !it.startsWith(".") } == true
 
     /** Whether there is anything to show without the phone's calendars. */
-    val showsAny: Boolean get() = any || web.any
+    val showsAny: Boolean get() = any || web.any || birthdays.on
 
     /** Whether something is to be fetched once in an hour ([CalendarSyncJob]). */
     val fetches: Boolean get() = sync.signedIn || web.any
 
-    /** The phone's calendars, the app's own and those from the web. */
-    val all: CalendarSource = JoinedCalendars.withSubscriptions(JoinedCalendars(AndroidCalendars(context), stored) { any }, web)
+    /** The phone's calendars, the app's own, those from the web and the birthdays. */
+    val all: CalendarSource = withOthers(JoinedCalendars(AndroidCalendars(context), stored) { any })
+
+    private fun withOthers(source: CalendarSource) = JoinedCalendars.withBirthdays(JoinedCalendars.withSubscriptions(source, web), birthdays)
 
     private var planning: Job? = null
 
@@ -100,6 +106,10 @@ class OwnCalendars private constructor(private val context: Context) {
         web.observe {
             changed()
             CalendarSyncJob.plan(context, fetches)
+        }
+        birthdays.observe {
+            changed()
+            CalendarChangesJob.wait(context)
         }
     }
 
@@ -117,11 +127,11 @@ class OwnCalendars private constructor(private val context: Context) {
 
     /** Shows what became due since the last time, and asks to be woken for what is due next ([CalendarReminders.round]). */
     suspend fun remind() {
-        if (!showsAny || !any && !web.reminds()) return
+        if (!any && !birthdays.reminds && !(web.any && web.reminds())) return
         val settings = CalendarAlarms.settings
         val zone = TimeZone.getDefault()
         val now = WallTime.of(System.currentTimeMillis(), zone)
-        val own = JoinedCalendars.withSubscriptions(JoinedCalendars(NoCalendars, stored), web)
+        val own = withOthers(JoinedCalendars(NoCalendars, stored))
         val round = CalendarReminders.round(own, settings[REMINDED]?.toLongOrNull(), now, CalendarReminders.hidden(settings))
         settings[REMINDED] = now.toString()
         notifyOf(context, round.now)
@@ -203,7 +213,7 @@ class OwnCalendars private constructor(private val context: Context) {
     }
 }
 
-/** Woken when an event of the app's own calendars, or of one from the web, is due. */
+/** Woken when an event of the app's own calendars, one of a calendar from the web or a birthday is due. */
 class OwnReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()

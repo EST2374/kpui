@@ -68,6 +68,9 @@ interface CalendarPlatform {
 
     /** Shows [place] on a map; `null` where there is none. */
     val openPlace: ((String) -> Unit)? get() = null
+
+    /** Shows the person of a birthday ([Birthday.person]) in the contacts; `null` where that cannot be asked for. */
+    val openPerson: ((String) -> Unit)? get() = null
 }
 
 /** A [CalendarPlatform] that remembers what the clock was asked for: the tests and the screenshots. */
@@ -88,6 +91,10 @@ class RecordedCalendarPlatform(
 
     override fun ring(alarms: List<LinkedAlarm>) { rings = alarms }
     override val openPlace: (String) -> Unit = { places += it }
+
+    /** The people [openPerson] was asked to show. */
+    val people = ArrayList<String>()
+    override val openPerson: (String) -> Unit = { people += it }
 }
 
 /**
@@ -110,12 +117,14 @@ class CalendarModel(
     private val hasOwn: () -> Boolean = { false },
     /** The calendars from the web, which are part of [source] too ([JoinedCalendars.withSubscriptions]); `null` where there are none. */
     private val subscriptions: SubscribedCalendars? = null,
+    /** The birthdays of the contacts, part of [source] too ([JoinedCalendars.withBirthdays]); `null` where there are no contacts. */
+    private val birthdays: BirthdayCalendar? = null,
 ) : Entity() {
     /** Reading and writing the calendars, which Android asks for as one. */
     val access = AccessModel(Need(listOf(CalendarPermissions.Read, CalendarPermissions.Write)), asker)
 
     /** Whether there is anything to show: the calendars may be read, or some are the app's own. */
-    val reads: Boolean get() = access.allowed || hasOwn() || subscriptions?.any == true
+    val reads: Boolean get() = access.allowed || hasOwn() || subscriptions?.any == true || birthdays?.on == true
 
     /** Whether only the app's own calendars show, since the phone's may not be read. */
     val lacksPhone: Boolean get() = reads && !access.allowed && access.access != Access.Unknown
@@ -263,8 +272,86 @@ class CalendarModel(
         }
     }
 
-    /** Reminds of the events of the calendar [id], one from the web, as [leads] says. */
+    // -----------------------------------------------------------------------------------------
+    // Birthdays
+    // -----------------------------------------------------------------------------------------
+
+    /** Reading the contacts, for their birthdays; `null` where nobody asks for it. */
+    private val contacts: AccessModel? = birthdays?.permissions?.ifEmpty { null }?.let { AccessModel(Need(it), asker) }
+
+    // Kept beside the settings, which no view hears of.
+    private var hasBirthdays: Boolean by state(birthdays?.on == true)
+
+    /** Whether the birthdays of the contacts can be added and are not there yet ([addBirthdays]). */
+    val offersBirthdays: Boolean get() = birthdays != null && !hasBirthdays
+
+    /** Shows the birthdays of the contacts, once the app may read those. */
+    fun addBirthdays() {
+        val calendar = birthdays ?: return
+        val asking = contacts
+        if (asking == null) {
+            showBirthdays(calendar)
+            return
+        }
+        wantsBirthdays = true
+        asking.request()
+    }
+
+    private var wantsBirthdays = false
+
+    private fun showBirthdays(calendar: BirthdayCalendar) {
+        launch {
+            val count = calendar.count()
+            if (count == null) {
+                problem = "The contacts could not be read."
+                return@launch
+            }
+            // Hidden before it was taken away, it would come back hidden.
+            switched = switched.filterTo(HashSet()) { !JoinedCalendars.isBirthdays(it.drop(1)) }
+            settings.setLines(SWITCHED, switched)
+            calendar.add()
+            hasBirthdays = true
+            if (platform.reminds) allowNotifications()
+            say(
+                when (count) {
+                    0 -> "None of your contacts has a birthday yet. One that gets one shows here by itself."
+                    1 -> "1 birthday was added."
+                    else -> "$count birthdays were added."
+                },
+            )
+            load()
+        }
+    }
+
+    /** Whether the birthdays show nothing, since the user took back that the app may read the contacts. */
+    val lacksContacts: Boolean get() = hasBirthdays && contacts?.access.let { it == Access.Denied || it == Access.DeniedForGood }
+
+    init {
+        var was: Access? = null
+        contacts?.observe {
+            val now = contacts.access
+            if (now == was || now == Access.Asking) return@observe
+            val before = was
+            was = now
+            if (wantsBirthdays && now != Access.Unknown) {
+                wantsBirthdays = false
+                if (contacts.allowed) birthdays?.let(::showBirthdays) else problem = "Without the contacts the calendar knows no birthdays."
+            } else if (before != null && hasBirthdays) {
+                load()
+            }
+        }?.let { own(it) }
+    }
+
+    /** Reminds of the events of the calendar [id], one from the web or the birthdays, as [leads] says. */
     fun remindOf(id: String, leads: CalendarLeads) {
+        if (JoinedCalendars.isBirthdays(id)) {
+            launch {
+                if (leads.any) allowNotifications()
+                birthdays?.remind(leads.wholeDays)
+                load()
+            }
+            return
+        }
         val web = subscriptions ?: return
         val subscription = JoinedCalendars.subscription(id) ?: return
         launch {
@@ -278,6 +365,7 @@ class CalendarModel(
     fun deleteCalendar(id: String) {
         launch {
             if (!source.deleteCalendar(id)) problem = "The calendar could not be deleted."
+            hasBirthdays = birthdays?.on == true
             load()
         }
     }
@@ -335,6 +423,7 @@ class CalendarModel(
     /** The app came to the front: looks whether it may read, loads, and follows the clock. */
     fun resume() {
         access.check()
+        if (hasBirthdays) contacts?.check()
         tick()
         ticking?.cancel()
         ticking = launch {
