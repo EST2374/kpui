@@ -1,0 +1,73 @@
+#!/bin/sh
+# kpui-shell           the desktop shell, started again if it crashes
+# kpui-shell msg ...   tells the running one what to do
+# kpui-shell stop      ends it and what was started beside it
+#
+# A session can add to it in ~/.config/kpui-shell/session.sh, a shell script that is read here
+# and may define
+#   beside_start    starts a program that runs beside the shell, such as a lock screen that
+#                   waits to be asked, and sets "beside" to its process id
+#   fallback        what takes over when the shell crashed three times in a row
+#   fallback_msg    what "kpui-shell msg ..." does while the shell is not running
+# and export KPUI_SHELL_LOCK, the command that locks the screen. The folder noctalia beside
+# this file is an example.
+here="$(dirname "$(readlink -f "$0")")"
+program="$here/app/kpui-shell.kexe"
+# One shell for each Wayland session.
+pids="${XDG_RUNTIME_DIR:-/tmp}/kpui-shell-${WAYLAND_DISPLAY:-wayland-0}.pid"
+session="${XDG_CONFIG_HOME:-$HOME/.config}/kpui-shell/session.sh"
+[ -r "$session" ] && . "$session"
+
+has() { command -v "$1" >/dev/null 2>&1; }
+
+end_all() {
+    [ -n "$shell" ] && kill "$shell" 2>/dev/null
+    [ -n "$beside" ] && kill "$beside" 2>/dev/null
+    rm -f "$pids"
+}
+
+# Whether the compositor is gone: then there is nothing to start again for.
+compositor_gone() {
+    case "$WAYLAND_DISPLAY" in /*) socket="$WAYLAND_DISPLAY" ;; *) socket="$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:-wayland-0}" ;; esac
+    [ ! -S "$socket" ] && return 0
+    [ -n "$HYPRLAND_INSTANCE_SIGNATURE" ] && has hyprctl && ! hyprctl version >/dev/null 2>&1
+}
+
+case "$1" in
+    msg)
+        answer="$("$program" "$@")"
+        case "$answer" in
+            *"is not running") if has fallback_msg; then shift; fallback_msg "$@"; else echo "$answer"; fi ;;
+            ?*) echo "$answer" ;;
+        esac
+        exit ;;
+    stop) [ -e "$pids" ] && kill "$(cat "$pids")"; exit ;;
+esac
+
+[ -e "$pids" ] && kill -0 "$(cat "$pids")" 2>/dev/null && { echo "kpui-shell runs already"; exit 1; }
+echo $$ > "$pids"
+trap 'end_all; exit 0' TERM INT HUP
+beside=""
+crashes=0
+while :; do
+    began=$(date +%s)
+    "$program" "$@" &
+    shell=$!
+    # After the shell, which is to have its names on the bus first.
+    if has beside_start && { [ -z "$beside" ] || ! kill -0 "$beside" 2>/dev/null; }; then sleep 2; beside_start; fi
+    wait "$shell"
+    code=$?
+    shell=""
+    # Told to end, or the compositor is gone.
+    if [ "$code" -eq 0 ] || compositor_gone; then end_all; exit 0; fi
+    [ $(($(date +%s) - began)) -gt 60 ] && crashes=0
+    crashes=$((crashes + 1))
+    if [ "$crashes" -ge 3 ] && has fallback; then
+        end_all
+        sleep 1
+        fallback
+        exit 1
+    fi
+    # Without anything to fall back on it keeps trying, ever more slowly.
+    if [ "$crashes" -ge 3 ]; then sleep $((crashes * 5 > 60 ? 60 : crashes * 5)); else sleep 1; fi
+done

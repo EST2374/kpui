@@ -111,7 +111,7 @@ internal class IsleStage {
     private val tileSize = Glide(0.8f)
     private var page = IslePage.Island
 
-    private class Tile(val app: LauncherApp, val parts: List<Mesh>, val born: Float)
+    private class Tile(val app: LauncherApp, val model: IsleMeshes.TileModel, val born: Float)
 
     private val tiles = LinkedHashMap<String, Tile>()
 
@@ -132,6 +132,10 @@ internal class IsleStage {
 
     // Clocks of what moves by itself, in seconds, and metres for what falls.
     private var last = 0L
+    // Whether the last frame was one of the few a calm island asks for.
+    private var calm = false
+    // How long nobody has touched it and nothing was on its way, in seconds.
+    private var quiet = 0f
     private var phase = 0f
     private var seaPhase = 0f
     private var bladeTurn = 0f
@@ -278,12 +282,13 @@ internal class IsleStage {
         val first = minute < 0f
         val passed = if (first) 0f else (now - last) / 1_000_000_000f
         last = now
-        if (passed > 0f) {
+        // The Studio's meter shows how fast frames can come, not how long a calm island waited.
+        if (passed > 0f && !calm) {
             frames[frameIndex] = passed * 1000f
             frameIndex = (frameIndex + 1) % FRAMES
         }
         // After a pause everything goes on from where it stood.
-        val dt = min(passed, 0.05f)
+        val dt = min(passed, 0.06f)
         val tanV = tan(FOV / 2f * PI.toFloat() / 180f)
         val tanH = tanV * width / height
         val busy = move(world, dt, first, tanV, tanH, width, height)
@@ -301,7 +306,19 @@ internal class IsleStage {
             glows(world, sky)
             if (world.labels && lift.value < 0.03f) names(width, height)
         }
-        if (busy || (world.moves && !above)) nextFrame()
+        // Every frame the screen has while something is on its way, a finger is down, or the
+        // Studio measures. What only moves by itself (the sea, the clouds, the fire) is slow
+        // enough for fewer: the window draws nothing in between, which on a screen of 120 Hz
+        // leaves three frames of four out. An island nobody has touched for a while, as a home
+        // screen mostly is, does with fewer still: every frame costs the phone, whatever it
+        // shows. Only drops fall too far from one to the next for that.
+        val eager = busy || held || world.page == IslePage.Studio
+        calm = !eager
+        quiet = if (eager) 0f else quiet + dt
+        when {
+            eager -> nextFrame()
+            world.moves && !above -> nextFrame(if (quiet > QUIET_AFTER && rain.value < 0.02f) QUIET_FRAME_MILLIS else CALM_FRAME_MILLIS)
+        }
     }
 
     /** Moves everything on by [dt] seconds; true while something is still on its way. */
@@ -426,6 +443,8 @@ internal class IsleStage {
 
     // Where the last camera looked, for the horizon.
     private var looksDown = 0f
+    // Where it stood, for which tiles show it their front.
+    private var eye = Point3D.Origin
 
     private fun camera(tanV: Float, tanH: Float): Camera {
         val far = 1f + 0.9f * (1f - arrival.value)
@@ -436,7 +455,7 @@ internal class IsleStage {
         val cy = 0.55f * (1f - f) + RING_FOCUS_Y * f
         val d = distance.value * far / zoom.value
         val lean = (pitch.value + 16f * (1f - arrival.value)) * RAD
-        val eye = Point3D(cx + d * sin(yaw) * cos(lean), cy + d * sin(lean), cz + d * cos(yaw) * cos(lean))
+        eye = Point3D(cx + d * sin(yaw) * cos(lean), cy + d * sin(lean), cz + d * cos(yaw) * cos(lean))
         // Turned away a little, so that what it looks at is not in the middle but at the aim.
         val down = lean + atan(aimY.value * tanV) - LOOK_UP * lift.value
         val side = yaw + atan(aimX.value * tanH)
@@ -458,7 +477,8 @@ internal class IsleStage {
         }
         if (world.campfire) {
             val p = IsleMeshes.FireAt
-            val flicker = 0.82f + 0.12f * sin(phase * 11f) + 0.06f * sin(phase * 23f)
+            // By day nobody sees it flicker, and what it shines on can stay as it is lit.
+            val flicker = 0.82f + if (sky.dark > 0.02f) 0.12f * sin(phase * 11f) + 0.06f * sin(phase * 23f) else 0f
             points += PointLight(Point3D(p.x, 0.5f, p.z), rgb(0xFF9A4A).dimmed(flicker * (0.25f + 0.75f * sky.dark)), range = 3.4f)
         }
         // From near, a little light of the viewer's own on the app in front.
@@ -614,9 +634,14 @@ internal class IsleStage {
             val t = (seasonPart * 2.2f - 1.2f * i / m.plants.size).coerceIn(0f, 1f)
             val season = if (t < 0.5f) seasonFrom else seasonTo
             val grown = if (seasonFrom == seasonTo) 1f else max(0.04f, abs(2f * t - 1f))
-            val sway = blow * 3.2f * sin(phase * (1.6f + blow) + i * 1.3f) + blow * -2.5f
+            // By a fifth of a degree at a time, less than a pixel at its top: in most frames of a
+            // calm day the plant is where it was, and is copied.
+            val sway = steps(blow * 3.2f * sin(phase * (1.6f + blow) + i * 1.3f) + blow * -2.5f, 0.2f)
             at.reset().translate(plant.x, 0f, plant.z).rotateZ(sway).scale(grown)
-            put(m.plant(i, season), at, shadow = true)
+            val grows = m.plant(i, season)
+            put(grows, at)
+            // Its shadow sways in steps nobody sees, and mostly stands: it costs more than the plant.
+            castShadow(grows, part.reset().translate(plant.x, 0f, plant.z).rotateZ(steps(sway, 1f)).scale(grown))
         }
 
         // The boat sails about the island.
@@ -670,6 +695,16 @@ internal class IsleStage {
             name("ground(mesh)", 1.4f, 0f, 1f)
         }
     }
+
+    /** Whether the camera sees the front of the tile of [size] that [at] puts at ([x], [y], [z]). */
+    private fun showsFront(x: Float, y: Float, z: Float, size: Float): Boolean {
+        val out = at.apply(Point3D(0f, 0f, 1f))
+        // The way the front looks, [size] long, and how far before its plane the camera stands.
+        return (eye.x - x) * (out.x - x) + (eye.y - y) * (out.y - y) + (eye.z - z) * (out.z - z) >
+            size * size * IsleMeshes.TILE_DEPTH / 2f
+    }
+
+    private fun steps(value: Float, step: Float): Float = (value / step).roundToInt() * step
 
     /** How many logical pixels one unit is at ([x], 0, [z]). */
     private fun Scene3DScope.pixelsPerUnit(x: Float, z: Float): Float {
@@ -726,7 +761,11 @@ internal class IsleStage {
             at.reset().translate(x, y, z).rotateY(a / RAD + 4f * sin(phase * 0.9f + slot)).rotateX(-8f * (1f - focus.value)).scale(size)
             val layer = if (inFront) before else behind
             // In the dark the signs shine by themselves, or one could not tell the apps apart.
-            for (p in tile.parts.indices) put(tile.parts[p], at, lit = p == 0 || !glowing, layer = layer + p, shadow = p == 0 && focus.value < 0.5f)
+            // Those that turn their back show only the plate: no icon, which is most of a tile.
+            val parts = tile.model.parts
+            val shown = if (tile.model.flat && !showsFront(x, y, z, size)) 1 else parts.size
+            for (p in 0 until shown) put(parts[p], at, lit = p == 0 || !glowing, layer = layer + p)
+            if (focus.value < 0.5f) castShadow(IsleMeshes.plateShadow, at)
             if (inFront) before += TILE_LAYERS else behind += TILE_LAYERS
 
             val p = project(Point3D(x, y, z)) ?: continue
@@ -825,6 +864,13 @@ internal class IsleStage {
         private const val CLOUDS = 9
         private const val STORM_EVERY = 6.5f
         const val FRAMES = 96
+
+        /** After how many seconds without a finger the island takes fewer frames, and how few: 20 a second. */
+        const val QUIET_AFTER = 15f
+        const val QUIET_FRAME_MILLIS = 1000L / 20
+
+        /** Between the frames of an island on which nothing but the sea and the weather moves: 30 a second. */
+        const val CALM_FRAME_MILLIS = 1000L / 30
 
         private val Craters = listOf(Triple(-0.35f, -0.2f, 0.2f), Triple(0.25f, 0.3f, 0.26f), Triple(0.35f, -0.4f, 0.13f))
     }

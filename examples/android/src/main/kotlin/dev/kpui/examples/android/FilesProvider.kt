@@ -70,6 +70,10 @@ class FilesProvider : ContentProvider() {
                 "kt", "log" -> "text/plain"
                 // SQLite's registered type, so that the database client offers itself for these.
                 "db", "sqlite", "sqlite3" -> "application/vnd.sqlite3"
+                // Android's own table does not know these on every version; the animation viewer opens them.
+                "glb" -> "model/gltf-binary"
+                "gltf" -> "model/gltf+json"
+                "lottie" -> "application/zip+dotlottie"
                 "apk" -> "application/vnd.android.package-archive"
                 else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
             }

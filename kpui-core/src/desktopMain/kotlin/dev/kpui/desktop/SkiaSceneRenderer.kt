@@ -7,16 +7,19 @@ import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathClip
+import dev.kpui.PathGradient
+import dev.kpui.PathPaint
 import dev.kpui.Scene
 import dev.kpui.SceneRenderer
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
+import dev.kpui.TrianglePictures
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
-import org.jetbrains.skia.BlendMode
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ClipMode
 import org.jetbrains.skia.Color4f
@@ -24,22 +27,29 @@ import org.jetbrains.skia.FilterBlurMode
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Gradient
 import org.jetbrains.skia.MaskFilter
+import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.PaintStrokeCap
 import org.jetbrains.skia.PaintStrokeJoin
 import org.jetbrains.skia.PathBuilder
+import org.jetbrains.skia.PathOp
 import org.jetbrains.skia.RRect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
 import org.jetbrains.skia.TextBlob
-import org.jetbrains.skia.VertexMode
 import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Path as SkiaPath
 import org.jetbrains.skia.Rect as SkiaRect
 
 /** Draws a [Scene] with Skia. Create one per canvas; it only holds reusable paints. */
-class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisitor {
+class SkiaSceneRenderer internal constructor(
+    private val canvas: Canvas,
+    // What drawing triangles keeps, for a window that gets a canvas anew for each frame.
+    private val triangles: SkiaTriangles,
+) : SceneRenderer, SceneVisitor {
+    constructor(canvas: Canvas) : this(canvas, SkiaTriangles())
+
     private val paint = Paint().apply { isAntiAlias = true }
     private val blurs = HashMap<Float, MaskFilter>()
 
@@ -207,7 +217,7 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
     ) {
-        val native = path.platformPath as? SkiaPath ?: buildPath(path).also { path.platformPath = it }
+        val native = native(path)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(scaleX, scaleY)
@@ -226,6 +236,76 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
             canvas.drawPath(native, paint)
         }
         canvas.restore()
+    }
+
+    override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+        val gradient = paint.gradient
+        if (gradient == null && paint.color.isTransparent) return
+        canvas.save()
+        canvas.translate(x, y)
+        for (clip in paint.clips) {
+            val native = clip.platformClip as? NativeClip ?: nativeClip(clip).also { clip.platformClip = it }
+            canvas.clipPath(native.path, if (native.outside) ClipMode.DIFFERENCE else ClipMode.INTERSECT, true)
+        }
+        resetPaint()
+        if (gradient == null || !gradient.hasExtent) {
+            this.paint.color = (if (gradient == null) paint.color else gradient.stops.last().color).argb
+        } else {
+            this.paint.color = 0xFF000000.toInt()
+            this.paint.shader = shader(gradient)
+        }
+        canvas.drawPath(native(path), this.paint)
+        canvas.restore()
+    }
+
+    private fun shader(gradient: PathGradient): Shader {
+        val stops = gradient.stops
+        val colors = Gradient(
+            Gradient.Colors(
+                Array(stops.size) { Color4f(stops[it].color.argb) },
+                FloatArray(stops.size) { stops[it].position },
+                FilterTileMode.CLAMP,
+            ),
+            Gradient.Interpolation(inPremul = Gradient.Interpolation.InPremul.YES),
+        )
+        val map = Matrix33(gradient.a, gradient.c, gradient.tx, gradient.b, gradient.d, gradient.ty, 0f, 0f, 1f)
+        return if (gradient.isRadial) {
+            Shader.makeRadialGradient(0f, 0f, 1f, colors, map)
+        } else {
+            Shader.makeLinearGradient(0f, 0f, 1f, 0f, colors, map)
+        }
+    }
+
+    /** What a [PathClip] lets through: the inside of [path], or what is [outside] it. */
+    private class NativeClip(val path: SkiaPath, val outside: Boolean)
+
+    private fun nativeClip(clip: PathClip): NativeClip {
+        fun combined(paths: List<Path>, op: PathOp): SkiaPath =
+            paths.map { native(it) }.reduceOrNull { all, next -> SkiaPath.makeCombining(all, next, op) ?: all } ?: PathBuilder().detach()
+        val inside = combined(clip.shapes, PathOp.UNION)
+        if (clip.holes.isEmpty()) return NativeClip(inside, false)
+        // Outside any of the holes is outside of what they share; what is in a shape shows as well.
+        val shared = combined(clip.holes, PathOp.INTERSECT)
+        return NativeClip(if (clip.shapes.isEmpty()) shared else SkiaPath.makeCombining(shared, inside, PathOp.DIFFERENCE) ?: shared, true)
+    }
+
+    private fun native(path: Path): SkiaPath = path.platformPath as? SkiaPath ?: buildPath(path).also { path.platformPath = it }
+
+    override fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        paint.mode = PaintMode.STROKE
+        paint.strokeWidth = width
+        paint.strokeCap = PaintStrokeCap.ROUND
+        canvas.drawLine(x0, y0, x1, y1, paint)
+    }
+
+    override fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        canvas.drawCircle(centerX, centerY, radius, paint)
     }
 
     override fun pushClip(
@@ -257,39 +337,23 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
         canvas.translate(-originX, -originY)
     }
 
+    override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
+        // A group that is only turned needs no picture of its own: the canvas turns what is
+        // drawn, so text and edges stay as sharp as they are upright.
+        if (opacity < 1f) pushLayer(opacity) else canvas.save()
+        canvas.translate(originX, originY)
+        canvas.rotate(rotation)
+        if (scale != 1f) canvas.scale(scale, scale)
+        canvas.translate(-originX, -originY)
+    }
+
     override fun popLayer() { canvas.restore() }
 
-    // Skia takes whole arrays, as many vertices as they hold: these are kept at a power of two
-    // and padded with triangles of no area, so that a scene whose count changes from frame to
-    // frame (a mesh turning, faces culled) does not make new ones each time.
-    private val vertexPaint = Paint().apply { isAntiAlias = false; color = Color.White.argb }
-    private var positions = FloatArray(0)
-    private var vertexColors = IntArray(0)
-    private var used = 0
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) =
+        triangles(xy, colors, count, x, y, null, null)
 
-    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
-        if (count == 0) return
-        val vertices = count * 3
-        if (vertexColors.size < vertices) {
-            var size = 64
-            while (size < vertices) size *= 2
-            positions = FloatArray(size * 2)
-            vertexColors = IntArray(size)
-            used = 0
-        }
-        for (i in 0 until vertices) {
-            positions[2 * i] = xy[2 * i] + x
-            positions[2 * i + 1] = xy[2 * i + 1] + y
-        }
-        colors.copyInto(vertexColors, 0, 0, vertices)
-        if (used > vertices) {
-            positions.fill(0f, 2 * vertices, 2 * used)
-            vertexColors.fill(0, vertices, used)
-        }
-        used = vertices
-        // Without a shader the vertex colours are drawn as they are, times the white paint.
-        canvas.drawVertices(VertexMode.TRIANGLES, positions, vertexColors, null, null, BlendMode.MODULATE, vertexPaint)
-    }
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) =
+        triangles.draw(canvas, xy, colors, count, x, y, pictures)
 
     private fun buildPath(source: Path): SkiaPath {
         val builder = PathBuilder()
