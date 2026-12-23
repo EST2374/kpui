@@ -59,6 +59,18 @@ class ContactsTest {
     }
 
     @Test
+    fun thePhonesCountryIsTheFirstThatNamesOneAndNoneIsNoCrash() {
+        // The network's first, then the SIM's, then the language's, in capitals.
+        assertEquals("AT", PhoneNumbers.country("at", "de", "DE"))
+        assertEquals("DE", PhoneNumbers.country("", "de", "AT"))
+        assertEquals("AT", PhoneNumbers.country(null, null, "AT"))
+        // A region that is a number (Latin American Spanish, es-419) names no country.
+        assertEquals("", PhoneNumbers.country(null, "", "419"))
+        // No SIM and a language without a region: the Android apps threw here, a call included.
+        assertEquals("", PhoneNumbers.country(null, "", ""))
+    }
+
+    @Test
     fun searchFindsWordsOfNamesAndDigitsOfNumbers() {
         val anna = Contact(1, "Anna Berg", listOf(PhoneNumber("+49 151 23456789")))
         val jonas = Contact(2, "Jonas Anders", listOf(PhoneNumber("0170 9876543")))
