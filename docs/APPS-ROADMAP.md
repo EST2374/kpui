@@ -822,7 +822,7 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
     is behind. Only the default SMS app may write it (S2).
   - The phone holds MMS with text only. The picture path is covered by the tests and the
     screenshot, not by the phone.
-- Left for later, as Google's app has them: search, archived and spam folders, a link preview,
+- Left for later, as Google's app has them: search, archived and spam folders,
   copying a code from a message, and a thread anchored to the bottom when it is short.
 - Copying a code (2026-12-21): a received message with a one-time code ("Your verification
   code is 481 516", "G-482913", "Ihre mTAN … lautet 58371294") has a "Copy code" chip under
@@ -834,6 +834,17 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   words or references. `MessagesCodeTest` has 23 real-looking messages with codes, in German
   and English, and 19 numbers that are none; screenshot `messages-code`. Not checked on the
   S24 yet (no code arrived there during the work).
+- Links (2026-12-23): web addresses in a message are underlined and open in the browser
+  (`linksIn` in `messages/Links.kt`: `https://…`, `www.…` and `dhl.de/…`, without the sentence's
+  punctuation; what was reported as spam has none). Under the message a chip offers "Preview of
+  sho.rt"; a tap loads the page's title, a line of text and its picture as a card, with the site
+  the link leads to in the end, which a short link hides. Nothing is loaded by itself, as Google's
+  app does it: a link made for one person tells its sender that the number is in use, and one that
+  signs in can be used up by reading it. `links/WebLinks.kt` asks over HTTPS only, without cookies,
+  reads no more than a page's head and never asks an address in the user's own network.
+  `MessagesLinksTest`; screenshots `messages-links*`; read from the cloud against nodejs.org,
+  gitlab.com, crates.io and pub.dev. Left: the look at it on the S24; phone numbers, addresses
+  and dates in a message.
 
 ### S2 · Becoming the default SMS app
 
