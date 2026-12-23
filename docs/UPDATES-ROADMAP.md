@@ -338,10 +338,47 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
   `AllowedAPKSigningKeys` set to the release certificate, so F-Droid builds from source,
   compares with the project's APK and ships the project's signature (rule 7).
 - Requires X4's audit (no proprietary libraries, no tracking) and R2's reproducible builds.
-- Its scan finds fastlane texts only at a repository's root or under a root-level `src/<flavor>`, not
-  in `examples/released-apps/src/<app>`; the texts have to be copied into `fdroiddata`
-  (`metadata/dev.kpui.<app>/<locale>/`) or linked from where it looks.
 - When it is in, X1's checkbox is ticked.
+- **Prepared** (2026-12-23) for the first four apps; nothing has been sent to F-Droid.
+  - `examples/released-apps/scripts/fdroiddata.py clock-v1.0.0` writes the app's file for
+    `fdroiddata` from its tag. It is needed once per app: F-Droid's bot finds the later tags and
+    reads their versions from `version.properties`.
+  - F-Droid's scan finds fastlane texts only at a repository's root or under a root-level
+    `src/<flavor>`. The link `src` at the root leads there, so the texts, icons and changelogs
+    stay in one place and come along with each release instead of being copied into `fdroiddata`.
+  - Two things in the source stopped F-Droid's scanner: the build's own publishing repository,
+    written so that it looked like one to download from (now in one call), and the `.bin` of a
+    test asset (the recipe has `test-assets` deleted; no app needs it).
+  - Checked with F-Droid's own tools (fdroidserver 2.4.6) on a throwaway copy with tags: `lint`,
+    `rewritemeta`, the schema of `fdroiddata` and `scanner` find nothing; `fdroid build` builds all
+    four with JDK 21 alone and Gradle 9.7.1; the APKs are the same byte for byte as those of a
+    build in another folder, and a signature made with `release.py`'s settings fits onto F-Droid's
+    APK (its `verify_apks`), which is how it ships ours; `checkupdates` adds the next tag by itself
+    and leaves other apps' tags alone; `update` shows both languages, the icon and the changelog.
+- What the four apps bring along and what they send (their part of X4's audit, 2026-12-23):
+  - Libraries: Kotlin's standard library and coroutines, and ZXing (the camera app's QR codes, in
+    the shared code), all Apache 2.0. None of F-Droid's signatures of proprietary or tracking code
+    matches the APKs.
+  - None of them has the `INTERNET` permission, so none can make a request; the build stops when a
+    library's manifest brings it in. Two things open a page in the browser, on a tap: "Send
+    feedback" (the project's issues on GitHub) and the launcher's web search, which goes to
+    `google.com` whatever the person prefers. X4 has that one replaced by an engine of their choice.
+- What F-Droid asks for beyond the build
+  ([inclusion policy](https://f-droid.org/en/docs/Inclusion_Policy/), read on 2026-12-23):
+  - **Six months of development in public**, unless the app is known to have users. The repository
+    was made on 2026-11-28, so the merge requests make sense from June 2027. The project's own
+    repository (R3) serves until then, with the same signature, so nobody has to reinstall.
+  - An application id that stems from a domain the developer owns is advised, not required.
+    `dev.kpui` stems from `kpui.dev`. Decided on 2026-12-23: the maintainer registers that domain
+    before the first release, since an id cannot change later. Should it be taken already, the ids
+    are looked at once more.
+  - Reproducible builds have to be there from the first version: an app that starts with F-Droid's
+    signature cannot move to the project's.
+  - Apps written with the help of AI are not ruled out; whether they get a mark is an open
+    question there ([admin issue 641](https://gitlab.com/fdroid/admin/-/work_items/641)).
+- Left: the domain, a first release of an app (R2), the wait, one merge request per app by the maintainer
+  (docs/RELEASING.md), and the launcher's search engine (X4). Not checked: F-Droid's own build
+  machine, and whether two different machines give the same APK (R2).
 
 ### R11 · Google's developer verification
 

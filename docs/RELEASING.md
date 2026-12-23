@@ -132,3 +132,33 @@ without them.
 
 A release that is out cannot be taken back: Android installs no lower version over it. A mistake
 is mended with the next one.
+
+## Once per app: F-Droid's main repository
+
+Prepared in R10 of [UPDATES-ROADMAP.md](UPDATES-ROADMAP.md), which has what F-Droid asks for. It
+takes apps that were developed in public for six months (from June 2027) and that have a release.
+F-Droid's people review the request and may ask questions there.
+
+1. On [gitlab.com/fdroid/fdroiddata](https://gitlab.com/fdroid/fdroiddata), make a fork; clone it
+   and start a branch per app, such as `dev.kpui.clock`.
+2. Write the app's file for its latest release, with the tags fetched (`git fetch --tags`):
+
+   ```bash
+   python3 examples/released-apps/scripts/fdroiddata.py clock-v1.0.0 ../fdroiddata
+   ```
+
+3. In `fdroiddata`, check it with the same tools as F-Droid (`pip install --require-hashes -r
+   examples/released-apps/fdroid/requirements.txt` in a virtual environment of its own):
+
+   ```bash
+   fdroid lint dev.kpui.clock
+   fdroid rewritemeta dev.kpui.clock
+   fdroid build dev.kpui.clock
+   ```
+
+   `rewritemeta` must change nothing, and `build` ends with "compared built binary to supplied
+   reference binary successfully".
+4. Commit the file, push the branch and open a merge request, one app each, with the template
+   it offers filled in. Say in it that AI helped with the implementation.
+
+From then on nothing is to be done there: each new tag is found, built and offered within some days.
