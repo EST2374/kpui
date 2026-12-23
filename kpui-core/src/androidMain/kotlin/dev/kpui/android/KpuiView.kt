@@ -109,6 +109,7 @@ class KpuiView @JvmOverloads constructor(
     private var appliedDarkStatus: Boolean? = null
     private var appliedDarkButtons: Boolean? = null
     private var appliedWindowColor: Color? = null
+    private var scrimOff = false
 
     // Back: whether an element takes it (setHandlesBack), and from Android 13 on the callback
     // that says so to the system, with the dispatcher it is registered with. Typed `Any` so
@@ -433,18 +434,25 @@ class KpuiView @JvmOverloads constructor(
      */
     private fun applySystemBars(window: Window) {
         val activity = context as? Activity ?: return
+        // From Android 15 on, apps draw behind the navigation bar, and with three buttons the
+        // system lays a scrim over that in the colour of the window's background: a strip of
+        // another colour under an app's own bar. The content goes on behind the buttons
+        // (Window.intoBars) and their shade is chosen for it, so the scrim goes, also for content
+        // that reports no colour. This runs after the decor is built, which reads the theme's
+        // value and would overwrite an earlier one.
+        if (!scrimOff) {
+            scrimOff = true
+            if (Build.VERSION.SDK_INT >= 29) activity.window.isNavigationBarContrastEnforced = false
+            // There the system also forces dark buttons on every window with a light background,
+            // over what the app says about them, until the app names a colour for the bar.
+            @Suppress("DEPRECATION")
+            if (activity.barsAreClear) activity.window.navigationBarColor = 0
+        }
         val color = window.contentColor ?: SystemAppearance.windowColor
         if (color != null && color != appliedWindowColor) {
             appliedWindowColor = color
             // What shows until a frame reaches the window's edges, as while it is resized.
             activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
-            // From Android 15 on, apps draw behind the navigation bar, and with three buttons the
-            // system lays a scrim over that in the colour of the window's background: a strip
-            // of another colour under an app's own bar. The content goes on behind the buttons
-            // (Window.intoBars) and their shade is chosen for it, so the scrim goes. This runs
-            // after the decor is built, which reads the theme's value and would overwrite an
-            // earlier one.
-            if (Build.VERSION.SDK_INT >= 29) activity.window.isNavigationBarContrastEnforced = false
         }
         val status = window.isDarkBehindStatusBar()
         val buttons = window.isDarkBehindNavigationBar()
@@ -1068,6 +1076,10 @@ fun Activity.setKpuiContent(root: () -> KpuiRootView): KpuiView {
     return view
 }
 
+// Whether the system itself draws this activity's content behind clear bars.
+private val Activity.barsAreClear: Boolean
+    get() = Build.VERSION.SDK_INT >= 35 && applicationInfo.targetSdkVersion >= 35
+
 /**
  * Lets this activity's content fill the window behind the status bar and the navigation bar, and
  * makes the bars clear, so that they look like the app: [setKpuiContent] calls it. An activity
@@ -1080,7 +1092,7 @@ fun Activity.setKpuiContent(root: () -> KpuiRootView): KpuiView {
  */
 @Suppress("DEPRECATION")
 fun Activity.drawBehindSystemBars() {
-    if (Build.VERSION.SDK_INT >= 35 && applicationInfo.targetSdkVersion >= 35) return
+    if (barsAreClear) return
     val window = window
     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
     window.clearFlags(
