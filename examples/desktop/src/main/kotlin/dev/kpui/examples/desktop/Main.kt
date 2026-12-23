@@ -66,6 +66,8 @@ fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     // Each app keeps its settings in its own file there: photos.properties, calculator.properties, ...
     DesktopStorage.install("kpui-examples")
+    dev.kpui.examples.apps.AppLook.keepIn(Kpui.settings(dev.kpui.examples.apps.AppLook.STORE))
+    ShellLook.start()
     // The apps' feedback buttons: a report goes to the feedback service where one is named
     // (-Dkpui.feedbackServer=... or KPUI_FEEDBACK_SERVER), else into a mail, or an issue in the browser.
     dev.kpui.examples.apps.Feedback.platform = System.getProperty("os.name") + " " + System.getProperty("os.version") + ", Java " + System.getProperty("java.version")
@@ -263,7 +265,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 },
                 { name -> Kpui.settings(name) },
             )
-            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model) }.also {
+            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model, shell = ShellLook.look) }.also {
                 asker = it.window.asker()
                 model.resume()
             }.whenClosed {
@@ -419,7 +421,14 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         }
         "messages" -> run {
             // Made-up conversations, on a phone whose messages app this is.
-            val model = dev.kpui.examples.apps.messages.MessagesModel(MadeUpPhone)
+            val model = dev.kpui.examples.apps.messages.MessagesModel(
+                MadeUpPhone,
+                links = dev.kpui.examples.apps.links.WebLinks(
+                    // A picture of a sensible size only: Skia reads the size before the pixels.
+                    decode = { bytes -> dev.kpui.decodeImage(bytes).takeIf { it.width.toLong() * it.height <= 40_000_000L } },
+                    opener = { address -> runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) } },
+                ),
+            )
             window(title = "Messages", width = 420, height = 820) { dev.kpui.examples.apps.messages.MessagesView(model) }.also { model.resume() }.whenClosed {
                 model.pause()
                 model.release()
@@ -465,7 +474,7 @@ internal fun DesktopWindow.whenClosed(block: () -> Unit): DesktopWindow {
 
 /** What the animation viewer shows without a file: the pictures of `viewer-samples`, in this program's resources. */
 private fun viewerSamples(): List<dev.kpui.examples.apps.viewer.ViewerFile> =
-    listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp").map { name ->
+    dev.kpui.examples.apps.viewer.VIEWER_SAMPLES.map { name ->
         dev.kpui.examples.apps.viewer.ViewerFile(name) {
             withContext(Dispatchers.IO) {
                 ToolboxInstance::class.java.getResourceAsStream("/viewer-samples/$name")!!.use { it.readBytes() }

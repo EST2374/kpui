@@ -1,11 +1,16 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.settings.lookPage
+import dev.kpui.examples.apps.settings.settingsThemes
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -19,7 +24,10 @@ import kotlinx.coroutines.delay
  */
 internal object LauncherColors {
     /** The light blue accent: the selected choice, primary buttons, notices that ask for access. */
-    val Accent = rgb(0x8AB4F8)
+    val Accent: Color get() = AppLook.color?.dark ?: OwnAccent
+
+    /** The accent as designed, where the user picked no colour for all apps ([AppLook]). */
+    val OwnAccent = rgb(0x8AB4F8)
 
     /** Sheets, dialogs and the kids mode's set-up page (white text on it, 16:1). */
     val Sheet = rgb(0x202027)
@@ -36,8 +44,8 @@ internal object LauncherColors {
 
 /** The launcher's look: dark, because it sits on a wallpaper, with a light blue accent. */
 fun launcherThemes(): Themes {
-    val dark = Theme.dark().withAccent(LauncherColors.Accent, onAccent = Color.Black)
-    return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
+    val dark = Theme.dark().withAccent(LauncherColors.OwnAccent, onAccent = Color.Black)
+    return AppThemes(light = dark, dark = dark, mode = ThemeMode.Dark, follows = Follows.ShapeAndColour)
 }
 
 /** The narrowest a settings row's choices get, the same in every row. */
@@ -56,7 +64,7 @@ private const val PULL_TURN = 0.2f
  */
 private const val PULL_FLING = 500f
 
-/** The shortest glide of the drawer after a flick, so that it is still seen to move. */
+/** The shortest glide of the drawer or a page after a flick, so that it is still seen to move. */
 private const val MIN_GLIDE_MILLIS = 100
 
 /** How far the drawer slides as it glides in or out. */
@@ -73,6 +81,9 @@ private const val PRESS_SLOP = 10f
 
 /** The part of a page's width a sideways swipe must cover to turn the page. */
 private const val PAGE_TURN = 0.15f
+
+/** How fast a finger must leave a page, in pixels a second, for a short flick to turn it too. */
+private const val PAGE_FLING = 400f
 
 /** How wide the strips at the screen's sides are that turn the page under a dragged app. */
 private const val EDGE_WIDTH = 28f
@@ -97,9 +108,6 @@ private const val FOLDER_ROW_HEIGHT = 94
 // Room above the folder's first row inside what scrolls: a badge stands over its icon's corner,
 // and the edge of the scrolling would cut it off.
 private const val FOLDER_TOP = 6
-
-/** How long a page takes to settle after a swipe. */
-private const val SETTLE_MILLIS = 280
 
 /**
  * How far a widget other than the clock is inset in its band, which has a border of 1 all the
@@ -144,7 +152,92 @@ private class Press(
     var last = start
     var longPressed = false
     var gesture = Gesture.None
+
+    /** How far sideways the finger was when it began to swipe: the page starts from there, without a jump. */
+    var slop = 0f
 }
+
+/**
+ * Pages side by side, the home screen's or the drawer's, of which one shows. The strip is a view
+ * of its own and so is each page on it: a finger that swipes, and the glide after it, move the
+ * strip and build none of the pages again (FEEDBACK.md, launcher 236).
+ */
+private abstract class PageStrip : View() {
+    /** How wide a page is, and how many there are. */
+    var width by state(0f)
+    var count by state(1)
+
+    // The strip's left side while a finger holds it; otherwise it is, or glides, where its page shows.
+    private var held by state<Float?>(null)
+
+    // Where the last frame drew the strip, and where the finger took hold of it, as if it had not
+    // been past an end.
+    private var shown = 0f
+    private var grabbed = 0f
+
+    /** A finger takes hold of the strip where it is, which may be on its way to a page. */
+    fun grab() {
+        grabbed = when {
+            shown > 0f -> shown * OVERSCROLL
+            shown < end -> end + (shown - end) * OVERSCROLL
+            else -> shown
+        }
+        held = shown
+    }
+
+    /** The finger is [dx] beside where it took hold; past the ends the strip follows a third of the way. */
+    fun follow(dx: Float) {
+        val at = grabbed + dx
+        held = when {
+            at > 0f -> at / OVERSCROLL
+            at < end -> end + (at - end) / OVERSCROLL
+            else -> at
+        }
+    }
+
+    /**
+     * The finger is gone, at [velocityX] pixels a second: the strip glides to page [page], for as
+     * many milliseconds as this returns and the caller tells the model.
+     */
+    fun letGo(page: Int, velocityX: Float): Int {
+        held = null
+        val way = -page * width - shown
+        return settleMillis(abs(way), if (way < 0f) -velocityX else velocityX, LauncherModel.PAGE_MILLIS)
+    }
+
+    /** Puts the strip where the finger holds it, or lets it glide to [page] in [millis]. */
+    protected fun Div.slide(page: Int, millis: Int) {
+        // Absolute, because `left` moves nothing that is laid out in the flow (FEEDBACK.md,
+        // launcher 10).
+        absolute(); top(0.px); bottom(0.px); row(); w((width * count).px)
+        val at = held
+        // The glide starts as if it had begun a frame ago: from rest, the frame after the finger
+        // lifted would show the pages where they were, a hitch in the middle of the motion.
+        val lead = LEAD_MILLIS / millis
+        animate(at ?: (-page * width), if (at == null) millis else 0, { t -> Easing.EaseOut.transform(lead + (1f - lead) * t) }) {
+            shown = it
+            left(it.px)
+        }
+    }
+
+    private val end: Float get() = -(count - 1) * width
+
+    private companion object {
+        const val OVERSCROLL = 3f
+
+        /** A frame at 120 Hz. */
+        const val LEAD_MILLIS = 8f
+    }
+}
+
+/**
+ * How long something a finger let go of glides over the [distance] left, in pixels, when the
+ * finger moved it there at [speed] pixels a second (H12): it goes on as fast as the finger, so
+ * that it does not slow down as it is let go, but never takes longer than [longest]. The glide
+ * eases out, starting at three times its mean speed.
+ */
+private fun settleMillis(distance: Float, speed: Float, longest: Int): Int =
+    if (speed <= 0f) longest else (3000f * distance / speed).toInt().coerceIn(MIN_GLIDE_MILLIS, longest)
 
 /** A number that views read to be built again when it changes. */
 private class Counter : Entity() {
@@ -181,6 +274,8 @@ class LauncherView(
 ) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Launcher")
+    // What the page for the shape and the colour wears; dark, as all that opens over the wallpaper.
+    private val lookThemes = settingsThemes(ThemeMode.Dark)
 
     private var press: Press? = null
     // Set by the element a press starts on, read by the root's handler that the press reaches
@@ -232,21 +327,9 @@ class LauncherView(
     // cache).
     private val homeContent = HomeContent()
     private val drawerContent = DrawerContent()
-
-    /** How far a sideways swipe has moved the pages, while the finger is down. */
-    private var swipe: Float
-        get() = homeContent.swipe
-        set(value) { homeContent.swipe = value }
-    private var swiping: Boolean
-        get() = homeContent.swiping
-        set(value) { homeContent.swiping = value }
-    private var drawerSwipe: Float
-        get() = drawerContent.swipe
-        set(value) { drawerContent.swipe = value }
-    private var drawerSwiping: Boolean
-        get() = drawerContent.swiping
-        set(value) { drawerContent.swiping = value }
-    private val drawerPages: Int get() = drawerContent.pages
+    private val homeStrip = HomeStrip()
+    private val drawerStrip = DrawerStrip()
+    private val drawerPages: Int get() = drawerStrip.count
 
     // The drawer's page as it is shown. The model's may be past the last one: a window that
     // grew or an app that was uninstalled leaves fewer pages than when it was set, and a swipe
@@ -301,6 +384,7 @@ class LauncherView(
             when {
                 model.kids.pad != PinPad.Closed -> model.kids.closePad()
                 model.kids.setupOpen -> model.kids.closeSetup()
+                model.lookOpen -> model.closeLook()
                 model.settingsOpen -> model.closeSettings()
                 model.menu != null -> model.closeMenu()
                 model.openFolder != null -> model.closeFolder()
@@ -321,7 +405,7 @@ class LauncherView(
             }
         }
         onMouseMove { event -> if (event.isDragging) movePress(event.position) }
-        onMouseUp { event -> if (event.button == MouseButton.Left) endPress(event.velocityY) }
+        onMouseUp { event -> if (event.button == MouseButton.Left) endPress(event.velocityX, event.velocityY) }
         // The system can take a finger away mid-gesture (a widget under it keeps the touch, the
         // activity pauses): without this a pull stayed half done and the home screen half faded.
         onPressCancel { endPress(cancelled = true) }
@@ -339,6 +423,7 @@ class LauncherView(
         model.widgetDrag?.let { draggedWidget(it) }
         if (model.guide.step != null) firstGuide(drawerShown)
         settingsSheet()
+        if (model.lookOpen) lookSheet()
         if (model.widgetPickerOpen) widgetPicker()
         if (model.lockHintShown) lockHint()
         model.pendingRemoval?.let { removalQuestion(it) }
@@ -413,6 +498,7 @@ class LauncherView(
         animate(1f, 200, Easing.EaseOut, from = 0f) { t -> opacity(t) }
         control()
         onClick {}
+        role(Role.Dialog)
         text("Kids mode") { size(22.px); weight(FontWeight.Medium); flexNone() }
         text("Choose the apps a child may open. The home screen then shows only these, until your PIN ends it.") {
             size(14.px); color(Color.White.withAlpha(0.7f)); flexNone()
@@ -462,6 +548,7 @@ class LauncherView(
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             control()
             onClick {}
+            role(Role.Dialog)
             val title = when (kids.pad) {
                 PinPad.Choose -> "Choose a PIN"
                 PinPad.Confirm -> "Enter the PIN again"
@@ -522,6 +609,7 @@ class LauncherView(
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             control()
             onClick {}
+            role(Role.Dialog)
             val question = when (removal) {
                 is Removal.App -> "Remove ${removal.label} from the home screen?"
                 is Removal.Widget -> "Remove ${removal.label} from the home screen?"
@@ -585,10 +673,6 @@ class LauncherView(
 
     /** What the home screen shows: its pages, the dots, the dock and the bars of the edit mode. */
     private inner class HomeContent : View() {
-        /** How far a sideways swipe has moved the pages, while the finger is down. */
-        var swipe by state(0f)
-        var swiping by state(false)
-
         override fun render(): Element = div { homeParts() }
     }
 
@@ -608,14 +692,14 @@ class LauncherView(
             div {
                 flex1(); col(); minW(0.px)
                 pager(width - dockWidth, ink)
-                pageDots("dot", model.pages.size, model.page, ink, always = model.editing) { model.showPage(it) }
+                homeDots(ink)
                 if (model.editing) editBar(ink) else allApps(ink)
             }
             dock(ink)
         } else {
             col(); py(if (compact) 12.px else 24.px)
             pager(width, ink)
-            pageDots("dot", model.pages.size, model.page, ink, always = model.editing) { model.showPage(it) }
+            homeDots(ink)
             if (model.editing) editBar(ink) else allApps(ink)
             dock(ink)
         }
@@ -628,20 +712,54 @@ class LauncherView(
         flex1(); col(); relative(); overflowHidden()
         // Where a dragged app is, for the strips at the sides that turn the page.
         onHover { inside -> overPager = inside }
-        val pages = model.pages
-        div {
-            // Keyed by the visits, so that the first page shows at once when the launcher comes
-            // back, instead of gliding there from where the user left.
-            id("strip-${model.visits}")
-            // Absolute, because `left` moves nothing that is laid out in the flow (FEEDBACK.md,
-            // launcher 10). The strip follows the finger while it swipes and glides to the page after.
-            absolute(); top(0.px); bottom(0.px); row(); w((width * pages.size).px)
-            animate(-model.page * width + swipe, if (swiping) 0 else SETTLE_MILLIS) { left(it.px) }
-            for (i in pages.indices) page(i, width, ink)
+        child("strip", { homeStrip }) {
+            it.width = width
+            it.count = model.pages.size
+            it.ink = ink
         }
     }
 
-    private fun ParentElement.page(index: Int, width: Float, ink: Color) = div {
+    /** The home screen's pages, on the strip a swipe moves. */
+    private inner class HomeStrip : PageStrip() {
+        var ink by state(Color.White)
+
+        override fun render(): Element = div {
+            // Keyed by the visits, so that the first page shows at once when the launcher comes
+            // back, instead of gliding there from where the user left.
+            id("strip-${model.visits}")
+            slide(model.page, model.pageGlideMillis)
+            for (i in 0 until count) child(i, { HomePage(i) }) {
+                it.width = width
+                it.ink = ink
+            }
+        }
+    }
+
+    /** Page [index] of the home screen: built again when what it shows changes, not when it moves. */
+    private inner class HomePage(private val index: Int) : View() {
+        var width by state(0f)
+        var ink by state(Color.White)
+
+        override fun render(): Element = div { page(index, width, ink) }
+    }
+
+    /** The dots under the pages. A view of their own: turning a page builds only them. */
+    private fun ParentElement.homeDots(ink: Color) = child("dots", { HomeDots() }) {
+        it.count = model.pages.size
+        it.ink = ink
+        it.always = model.editing
+    }
+
+    private inner class HomeDots : View() {
+        var count by state(1)
+        var ink by state(Color.White)
+        var always by state(false)
+
+        override fun render(): Element =
+            pageDots("dot", count, model.page, ink, always) { model.showPage(it) }
+    }
+
+    private fun Div.page(index: Int, width: Float, ink: Color) {
         id("page-$index")
         w(width.px); flexNone(); col(); relative(); py(4.px)
         if (model.editing) {
@@ -1014,7 +1132,7 @@ class LauncherView(
             text(model.date) { size((if (large) 19 else 17).px); color(ink.withAlpha(0.82f)) }
         }
         if (model.editing) {
-            removeBadge("remove-clock") { model.askRemoval(Removal.Widget(LauncherModel.CLOCK, "Clock")) }.absolute().top(6.px).left(6.px)
+            removeBadge("remove-clock", "Clock") { model.askRemoval(Removal.Widget(LauncherModel.CLOCK, "Clock")) }.absolute().top(6.px).left(6.px)
         }
     }
 
@@ -1110,10 +1228,10 @@ class LauncherView(
         }
         if (model.editing) {
             val offset = (inset - 24f)
-            removeBadge("remove-$id") { model.askRemoval(Removal.Widget(id, info?.label ?: "Widget")) }
+            removeBadge("remove-$id", info?.label ?: "Widget") { model.askRemoval(Removal.Widget(id, info?.label ?: "Widget")) }
                 .absolute().top(offset.px).left(offset.px)
             if (info?.configurable == true) {
-                cornerBadge("configure-$id", SlidersIcon) { model.configureWidget(id) }
+                cornerBadge("configure-$id", SlidersIcon, "Set up ${info.label}") { model.configureWidget(id) }
                     .absolute().top(offset.px).right(offset.px)
             }
         }
@@ -1163,20 +1281,18 @@ class LauncherView(
     }
 
     /** The dots that show the pages, [count] of them with [current] filled; a tap shows that one. */
-    private fun ParentElement.pageDots(key: String, count: Int, current: Int, ink: Color, always: Boolean, show: (Int) -> Unit) {
-        if (count < 2 && !always) return
-        div {
-            id("$key-dots")
-            row(); justifyCenter(); itemsCenter(); flexNone()
-            for (i in 0 until count) div {
-                id("$key-$i")
-                p(6.px); cursorPointer()
-                control()
-                onClick { if (!takeSwallowedClick()) show(i) }
-                div {
-                    size(if (i == current) 8.px else 6.px); roundedFull()
-                    bg(ink.withAlpha(if (i == current) 0.95f else 0.45f))
-                }
+    private fun pageDots(key: String, count: Int, current: Int, ink: Color, always: Boolean, show: (Int) -> Unit) = div {
+        if (count < 2 && !always) return@div
+        id("$key-dots")
+        row(); justifyCenter(); itemsCenter(); flexNone()
+        for (i in 0 until count) div {
+            id("$key-$i")
+            p(6.px); cursorPointer()
+            control()
+            onClick { if (!takeSwallowedClick()) show(i) }
+            div {
+                size(if (i == current) 8.px else 6.px); roundedFull()
+                bg(ink.withAlpha(if (i == current) 0.95f else 0.45f))
             }
         }
     }
@@ -1321,13 +1437,6 @@ class LauncherView(
 
     /** What the drawer shows: the search field and the pages of apps. */
     private inner class DrawerContent : View() {
-        /** How far a sideways swipe has moved the drawer's pages, while the finger is down. */
-        var swipe by state(0f)
-        var swiping by state(false)
-
-        /** How many pages the last render made: the gestures need it, nothing draws it. */
-        var pages = 1
-
         override fun render(): Element = div {
             flex1(); col(); minH(0.px); relative()
             val safe = SystemAppearance.safeArea
@@ -1337,7 +1446,7 @@ class LauncherView(
             if (!bottomSearch) searchBar()
             if (!bottomSearch) searchResults(results)
             val resultsHeight = results.size * RESULT_ROW + if (results.isEmpty()) 0f else 8f
-            pages = drawerPager(size.width - safe.horizontal, size.height - safe.vertical - resultsHeight, swipe, swiping)
+            drawerPager(size.width - safe.horizontal, size.height - safe.vertical - resultsHeight)
             if (bottomSearch) searchResults(results)
             if (bottomSearch) searchBar()
             model.drag?.takeIf { model.dragInDrawer }?.let { drawerDropBar(it, bottomSearch) }
@@ -1434,20 +1543,17 @@ class LauncherView(
         }
     }
 
-    /** The drawer's pages of apps and their dots; returns how many pages there are. */
-    private fun ParentElement.drawerPager(width: Float, height: Float, swipe: Float, swiping: Boolean): Int {
+    /** The drawer's pages of apps and their dots. */
+    private fun ParentElement.drawerPager(width: Float, height: Float) {
         val apps = model.drawerEntries()
-        // While an app is moved about the drawer, each cell is a place for it.
-        val arranging = model.dragInDrawer
         val columns = if (compact) 4 else (width / 104f).toInt().coerceAtLeast(4)
         // The search field and the dots take the rest. With the keyboard up and results above it
         // only a row or two fit: never more than fit, or the rows squeeze and the icons overlap.
         val rows = ((height - 100f) / (if (landscape) DRAWER_ROW_LANDSCAPE else DRAWER_ROW)).toInt().coerceIn(1, 8)
         val perPage = columns * rows
         // Out of a drag the drawer's cells are plain: where its apps were is of no use any more.
-        if (!arranging) drawerShownAt.clear()
+        if (!model.dragInDrawer) drawerShownAt.clear()
         val count = ((apps.size + perPage - 1) / perPage).coerceAtLeast(1)
-        val current = model.drawerPage.coerceAtMost(count - 1)
         div {
             id("apps")
             flex1(); col(); relative(); overflowHidden()
@@ -1459,38 +1565,79 @@ class LauncherView(
                     text("No apps match “${model.query.trim()}”") { color(Color.White.withAlpha(0.75f)) }
                 }
             }
-            div {
-                id("drawer-strip-${model.visits}")
-                absolute(); top(0.px); bottom(0.px); row(); w((width * count).px)
-                animate(-current * width + swipe, if (swiping) 0 else SETTLE_MILLIS) { left(it.px) }
-                for (p in 0 until count) div {
-                    id("drawer-page-$p")
-                    w(width.px); flexNone(); col(); px(8.px); py(4.px)
-                    // Only the page shown and its neighbours, which a swipe brings into sight:
-                    // the frame that opens the drawer builds a fraction of the apps.
-                    if (abs(p - current) > 1) return@div
-                    for (r in 0 until rows) div {
-                        flex1(); row(); itemsCenter()
-                        for (c in 0 until columns) {
-                            val index = p * perPage + r * columns + c
-                            val app = apps.getOrNull(index)
-                            when {
-                                arranging -> drawerCell(DropSlot.Drawer(index.coerceAtMost(apps.size)), app, index < apps.size, columns, perPage)
-                                    .w(Fraction(1f / columns))
-                                // The whole cell takes the press, not only the icon and its label.
-                                app != null -> appIcon(app, DragSource.Drawer, label = true).w(Fraction(1f / columns)).px(4.px)
-                                else -> div { w(Fraction(1f / columns)) }
-                            }
-                        }
-                    }
-                }
+            child("strip", { drawerStrip }) {
+                it.width = width
+                it.count = count
+                it.columns = columns
+                it.rows = rows
             }
         }
         div {
             h(28.px); flexNone(); col(); justifyCenter()
-            pageDots("drawer-dot", count, current, Color.White, always = false) { model.showDrawerPage(it) }
+            child("dots", { DrawerDots() }) { it.count = count }
         }
-        return count
+    }
+
+    /** The drawer's pages, on the strip a swipe moves. */
+    private inner class DrawerStrip : PageStrip() {
+        var columns by state(4)
+        var rows by state(1)
+
+        override fun render(): Element = div {
+            id("drawer-strip-${model.visits}")
+            val current = model.drawerPage.coerceAtMost(count - 1)
+            slide(current, model.drawerPageGlideMillis)
+            for (p in 0 until count) {
+                // Only the page shown and its neighbours, which a swipe brings into sight:
+                // the frame that opens the drawer builds a fraction of the apps.
+                if (abs(p - current) > 1) {
+                    div { w(width.px); flexNone() }
+                } else {
+                    child(p, { DrawerPage(p) }) {
+                        it.width = width
+                        it.columns = columns
+                        it.rows = rows
+                    }
+                }
+            }
+        }
+    }
+
+    /** Page [page] of the drawer: built again when what it shows changes, not when it moves. */
+    private inner class DrawerPage(private val page: Int) : View() {
+        var width by state(0f)
+        var columns by state(4)
+        var rows by state(1)
+
+        override fun render(): Element = div {
+            id("drawer-page-$page")
+            w(width.px); flexNone(); col(); px(8.px); py(4.px)
+            val apps = model.drawerEntries()
+            // While an app is moved about the drawer, each cell is a place for it.
+            val arranging = model.dragInDrawer
+            val perPage = columns * rows
+            for (r in 0 until rows) div {
+                flex1(); row(); itemsCenter()
+                for (c in 0 until columns) {
+                    val index = page * perPage + r * columns + c
+                    val app = apps.getOrNull(index)
+                    when {
+                        arranging -> drawerCell(DropSlot.Drawer(index.coerceAtMost(apps.size)), app, index < apps.size, columns, perPage)
+                            .w(Fraction(1f / columns))
+                        // The whole cell takes the press, not only the icon and its label.
+                        app != null -> appIcon(app, DragSource.Drawer, label = true).w(Fraction(1f / columns)).px(4.px)
+                        else -> div { w(Fraction(1f / columns)) }
+                    }
+                }
+            }
+        }
+    }
+
+    private inner class DrawerDots : View() {
+        var count by state(1)
+
+        override fun render(): Element =
+            pageDots("drawer-dot", count, model.drawerPage.coerceAtMost(count - 1), Color.White, always = false) { model.showDrawerPage(it) }
     }
 
     /**
@@ -1631,12 +1778,37 @@ class LauncherView(
                 }
             }
         }
+        settingRow("Shape and colour") {
+            choice("look-open", "Choose…", false) { model.openLook() }
+        }
         settingRow("Kids mode") {
             choice("kids-setup-open", "Set up…", false) { model.openKidsSetup() }
         }
         settingRow("Guide") {
             choice("guide-again", "Show again", false) { model.startGuide() }
         }
+    }
+
+    /**
+     * The page for the shape and the colour of the apps, the one kpui Settings has, over the
+     * whole home screen. It wears the apps' dark look and not the launcher's own, which leaves
+     * out Material's surfaces: its sample shows what the apps will look like.
+     */
+    private fun ParentElement.lookSheet() = themed(lookThemes) {
+        val palette = theme.palette
+        val safe = SystemAppearance.safeArea
+        id("launcher-look")
+        absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
+        col(); pt(safe.top.px); pr(safe.right.px); pb(safe.bottom.px); pl(safe.left.px)
+        bg(palette.window); textColor(palette.text)
+        animate(1f, 200, Easing.EaseOut, from = 0f) { t -> opacity(t) }
+        // Neither a swipe nor a tap here is for the home screen under it. As a group and not a
+        // button, so that a screen reader reads what is in it.
+        control()
+        onClick {}
+        role(Role.None)
+        topBar("Shape and colour", onBack = { model.closeLook() })
+        div { lookPage("For the launcher and every kpui app installed with it. Open apps change right away.") }
     }
 
     /**
@@ -1829,7 +2001,7 @@ class LauncherView(
             text(app.label) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
         }
         if (model.editing && source != DragSource.Drawer) {
-            removeBadge("remove") { model.askRemoval(Removal.App(app.id, app.label, fromDock = source == DragSource.Dock)) }.absolute().top((-6).px).left((-2).px)
+            removeBadge("remove", app.label) { model.askRemoval(Removal.App(app.id, app.label, fromDock = source == DragSource.Dock)) }.absolute().top((-6).px).left((-2).px)
         }
         val at = model.menu?.takeIf { it.first == app.id }?.second
         contextMenu(at, onClose = { model.closeMenu() }) {
@@ -1894,7 +2066,7 @@ class LauncherView(
         }
         if (model.settings.homeLabels) text(name) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
         if (model.editing) {
-            removeBadge("remove") { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
+            removeBadge("remove", name) { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
         }
     }
 
@@ -1941,6 +2113,7 @@ class LauncherView(
             animate(1f, 180, Easing.EaseOut, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
             onClick {}
+            role(Role.Dialog); label(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME })
             textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
                 id("folder-name"); h(44.px); flexNone(); px(16.px); rounded(14.px)
                 bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)
@@ -1998,11 +2171,11 @@ class LauncherView(
     }
 
     /** In the edit mode: the button at a corner that takes an app or the clock off the home screen. */
-    private fun ParentElement.removeBadge(key: String, remove: () -> Unit) = cornerBadge(key, MinusIcon, remove)
+    private fun ParentElement.removeBadge(key: String, name: String, remove: () -> Unit) = cornerBadge(key, MinusIcon, "Remove $name", remove)
 
     /** In the edit mode: a round button at a corner of an item, such as remove or settings. */
-    private fun ParentElement.cornerBadge(key: String, path: String, action: () -> Unit) = div {
-        id(key)
+    private fun ParentElement.cornerBadge(key: String, path: String, name: String, action: () -> Unit) = div {
+        id(key); label(name)
         size(24.px); roundedFull(); cursorPointer()
         col(); itemsCenter(); justifyCenter()
         bg(LauncherColors.Badge); border(1.5.px, Color.White.withAlpha(0.85f))
@@ -2130,8 +2303,8 @@ class LauncherView(
                 model.dragTo(at)
                 followEdge(at)
             }
-            Gesture.PageSwipe -> swipe = rubberBand(dx, model.page, model.pages.lastIndex)
-            Gesture.DrawerSwipe -> drawerSwipe = rubberBand(dx, drawerPage, drawerPages - 1)
+            Gesture.PageSwipe -> homeStrip.follow(dx - p.slop)
+            Gesture.DrawerSwipe -> drawerStrip.follow(dx - p.slop)
             Gesture.PullUp -> pull = (-dy / pullHeight).coerceIn(0f, 1f)
             Gesture.PullDown -> pull = (1f - dy / pullHeight).coerceIn(0f, 1f)
             // Once, as soon as the swipe is clearly one: the system's shade follows the finger
@@ -2157,14 +2330,16 @@ class LauncherView(
                     model.openFolder != null -> p.gesture = Gesture.Ignored
                     p.inDrawer -> p.gesture = when {
                         abs(dx) > abs(dy) -> {
-                            drawerSwiping = true
+                            p.slop = dx.coerceIn(-PRESS_SLOP, PRESS_SLOP)
+                            drawerStrip.grab()
                             Gesture.DrawerSwipe
                         }
                         dy > 0 -> Gesture.PullDown
                         else -> Gesture.Ignored
                     }
                     abs(dx) > abs(dy) -> {
-                        swiping = true
+                        p.slop = dx.coerceIn(-PRESS_SLOP, PRESS_SLOP)
+                        homeStrip.grab()
                         p.gesture = Gesture.PageSwipe
                     }
                     dy < 0 && !model.editing -> p.gesture = Gesture.PullUp
@@ -2180,10 +2355,11 @@ class LauncherView(
     }
 
     /**
-     * Ends the press; [velocityY] is how fast a finger lifted, upwards negative, or 0. A
-     * [cancelled] press was taken away: it is no tap, and a drag puts its app back.
+     * Ends the press; [velocityX] and [velocityY] are how fast a finger lifted, to the left and
+     * upwards negative, or 0. A [cancelled] press was taken away: it is no tap, and a drag puts
+     * its app back.
      */
-    private fun endPress(velocityY: Float = 0f, cancelled: Boolean = false) {
+    private fun endPress(velocityX: Float = 0f, velocityY: Float = 0f, cancelled: Boolean = false) {
         val p = press ?: return
         press = null
         // Before the tap's click, which may end the edit mode.
@@ -2195,7 +2371,6 @@ class LauncherView(
         hoveredSlot = null
         hoveredIcon = null
         val dx = p.last.x - p.start.x
-        val turn = pageWidth * PAGE_TURN
         when (p.gesture) {
             Gesture.Drag, Gesture.WidgetDrag -> if (cancelled) {
                 model.cancelDrag()
@@ -2208,22 +2383,14 @@ class LauncherView(
             }
             Gesture.PageSwipe -> {
                 val before = model.page
-                if (!cancelled) when {
-                    dx < -turn -> model.showPage(model.page + 1)
-                    dx > turn -> model.showPage(model.page - 1)
-                }
+                val page = if (cancelled) before else pageAfter(before, homeStrip.count, dx, velocityX)
+                model.showPage(page, homeStrip.letGo(page, velocityX))
                 // The launcher turns its pages itself, not with a pager: the snap ticks here.
                 if (model.page != before) p.window.performHaptic(Haptic.Tick)
-                swiping = false
-                swipe = 0f
             }
             Gesture.DrawerSwipe -> {
-                if (!cancelled) when {
-                    dx < -turn && drawerPage < drawerPages - 1 -> model.showDrawerPage(drawerPage + 1)
-                    dx > turn -> model.showDrawerPage(drawerPage - 1)
-                }
-                drawerSwiping = false
-                drawerSwipe = 0f
+                val page = if (cancelled) drawerPage else pageAfter(drawerPage, drawerPages, dx, velocityX)
+                model.showDrawerPage(page, drawerStrip.letGo(page, velocityX))
             }
             Gesture.PullUp, Gesture.PullDown -> {
                 // A flick decides by its direction, whichever way the pull started; a slow lift
@@ -2248,23 +2415,25 @@ class LauncherView(
         }
     }
 
-    /**
-     * How long the drawer glides over [remaining] of its way (0 to 1) after a finger let go of it
-     * at [speed] towards where it goes, in pixels a second (H12): as fast as the finger, so that
-     * the drawer does not slow down when it is let go, but never longer than an unhurried glide.
-     * The glide eases out, starting at three times its mean speed.
-     */
-    private fun glideMillis(remaining: Float, speed: Float): Int {
-        if (speed <= 0f) return LauncherModel.DRAWER_MILLIS
-        val distance = remaining * windowHeight * PULL_HEIGHT
-        return (3000f * distance / speed).toInt().coerceIn(MIN_GLIDE_MILLIS, LauncherModel.DRAWER_MILLIS)
-    }
+    /** How long the drawer glides over [remaining] of its way (0 to 1), let go of at [speed] towards where it goes. */
+    private fun glideMillis(remaining: Float, speed: Float): Int =
+        settleMillis(remaining * windowHeight * PULL_HEIGHT, speed, LauncherModel.DRAWER_MILLIS)
 
-    /** Past the first and the last page the pages follow the finger only a third of the way. */
-    private fun rubberBand(dx: Float, page: Int, last: Int): Float {
-        val atStart = page == 0 && dx > 0
-        val atEnd = page >= last && dx < 0
-        return if (atStart || atEnd) dx / 3f else dx
+    /**
+     * The page of [count] to show when a finger that swiped [dx] sideways over page [page] lifts at
+     * [velocityX]: a flick turns the page however short it was, and one back the way it came stays;
+     * a slow finger turns it once it went far enough.
+     */
+    private fun pageAfter(page: Int, count: Int, dx: Float, velocityX: Float): Int {
+        val turn = pageWidth * PAGE_TURN
+        val step = when {
+            velocityX <= -PAGE_FLING -> if (dx < 0f) 1 else 0
+            velocityX >= PAGE_FLING -> if (dx > 0f) -1 else 0
+            dx < -turn -> 1
+            dx > turn -> -1
+            else -> 0
+        }
+        return (page + step).coerceIn(0, count - 1)
     }
 
     /** Turns the page while a dragged app or the clock rests at the screen's side, over the pages. */

@@ -44,6 +44,33 @@ class FrameStats internal constructor() {
     var viewsRendered = 0
         internal set
 
+    /** How many [PaintScope.scene3d] were drawn; one in a view that replays what it painted is not. */
+    var scenes3d = 0
+        internal set
+
+    /** Time spent in [PaintScope.scene3d] with the blocks that fill it, part of [paintNanos]. */
+    var scene3dNanos = 0L
+        internal set
+
+    /**
+     * Of the triangles in those scenes that face the camera and are not outside its view, how
+     * many were copied from the frame before, because their mesh, its place, the camera and the
+     * light were the same ([Scene3DScope]).
+     */
+    var trianglesCopied = 0
+        internal set
+
+    /** The others: how many were moved into the view and lit in this frame. */
+    var trianglesWorkedOut = 0
+        internal set
+
+    /**
+     * How many triangles were sorted: none when nothing moved, only those worked out once the
+     * rest has stood still for a few frames, else all of a scene.
+     */
+    var trianglesSorted = 0
+        internal set
+
     internal fun reset() {
         renderNanos = 0L
         layoutNanos = 0L
@@ -51,5 +78,10 @@ class FrameStats internal constructor() {
         totalNanos = 0L
         drawOps = 0
         viewsRendered = 0
+        scenes3d = 0
+        scene3dNanos = 0L
+        trianglesCopied = 0
+        trianglesWorkedOut = 0
+        trianglesSorted = 0
     }
 }

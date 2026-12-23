@@ -118,10 +118,6 @@ class LauncherActivity : Activity() {
         StatusBarOverlay.onCurrent = ::placeStatusBar
         signs += model.observe(::placeStatusBar)
         signs += model.observeDrawer(::placeStatusBar)
-        // With three-button navigation Android puts a scrim behind the buttons for contrast; a
-        // home screen shows the wallpaper there instead. Only after the content is set: building
-        // the window's decor reads the theme's value and would overwrite this one.
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         model.startClock()
         if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { tone ->
             model.wallpaperTone = tone
@@ -144,7 +140,7 @@ class LauncherActivity : Activity() {
             barHidden = hidden
             hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
         }
-        val light = if (model.drawerOpen) false else lightTop ?: model.darkSigns
+        val light = if (model.drawerOpen || model.lookOpen) false else lightTop ?: model.darkSigns
         // Before Android 11 hideSystemBar leaves the system's where it is.
         bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(light) else null)
     }
