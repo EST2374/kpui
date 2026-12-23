@@ -13,7 +13,9 @@ import android.view.HapticFeedbackConstants
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View as AndroidView
+import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.keyboard.ActionKey
@@ -30,6 +32,7 @@ import dev.kpui.examples.keyboard.KeyboardModel
 import dev.kpui.examples.keyboard.KeyboardView
 import dev.kpui.examples.keyboard.OwnEdits
 import dev.kpui.examples.keyboard.TextTarget
+import dev.kpui.examples.keyboard.endsWordAt
 import dev.kpui.examples.keyboard.fieldReported
 
 /**
@@ -53,6 +56,9 @@ class KeyboardService : InputMethodService() {
     // the reports, so that a backspace need not ask the app (and wait for it) every time.
     private var selected = false
 
+    // How many of the keys pressed without a field the log was told of.
+    private var reportedWithoutField = 0
+
     // The field typed into, while the keyboard is up.
     private var written: Target? = null
 
@@ -72,6 +78,20 @@ class KeyboardService : InputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         measureScreen(newConfig)
         super.onConfigurationChanged(newConfig)
+        colorSystemIcons(newConfig)
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        colorSystemIcons(resources.configuration)
+    }
+
+    // The system draws its buttons (hide, next keyboard) below the keys, white unless it is told
+    // that the keyboard is light there; it is as light or dark as the system is.
+    private fun colorSystemIcons(configuration: Configuration) {
+        val night = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.window?.insetsController?.setSystemBarsAppearance(if (night) 0 else light, light)
     }
 
     private fun measureScreen(configuration: Configuration) =
@@ -89,6 +109,10 @@ class KeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         edits.start(if (info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1)
         selected = info.initialSelStart != info.initialSelEnd
+        if (model.keysWithoutField != reportedWithoutField) {
+            Log.w(TAG, "${model.keysWithoutField - reportedWithoutField} keys pressed with no field to write to")
+            reportedWithoutField = model.keysWithoutField
+        }
         val created = Target(info)
         written = created
         model.start(fieldOf(info), created)
@@ -215,6 +239,28 @@ class KeyboardService : InputMethodService() {
 
         override fun textBefore(length: Int): String = currentInputConnection?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
 
+        override fun textAfter(length: Int): String = currentInputConnection?.getTextAfterCursor(length, 0)?.toString().orEmpty()
+
+        override fun takeUp(word: String): Boolean {
+            val connection = currentInputConnection ?: return false
+            // The region is told in places of the whole text, and one that is off would have the
+            // next letter written over other words. So the field says where it is, after every
+            // edit so far, and what is there; without that the word stays as it is.
+            val end = if (Build.VERSION.SDK_INT >= 31) {
+                val around = connection.getSurroundingText(word.length, 1, 0) ?: return false
+                if (around.offset < 0 || !endsWordAt(around.text, around.selectionStart, around.selectionEnd, word)) return false
+                around.offset + around.selectionStart
+            } else {
+                val all = connection.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+                if (!endsWordAt(all.text ?: return false, all.selectionStart, all.selectionEnd, word)) return false
+                all.startOffset + all.selectionStart
+            }
+            carets.stop()
+            if (!connection.setComposingRegion(end - word.length, end)) return false
+            edits.takenUp(word.length, end, SystemClock.uptimeMillis())
+            return true
+        }
+
         override fun moveCaret(steps: Int) = carets.columns(steps, SystemClock.uptimeMillis())
 
         override fun moveCaretLines(steps: Int) = carets.lines(steps, SystemClock.uptimeMillis())
@@ -320,7 +366,17 @@ class KeyboardService : InputMethodService() {
                 val list = assets.open("keyboard/emoji.txt").use { EmojiList.parse(it.readBytes().decodeToString()) }.only(paint::hasGlyph)
                 if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "${list.all.size} emoji loaded in ${SystemClock.uptimeMillis() - started} ms")
                 list
-            }).also { shared = it }
+            }, phoneLanguage = phoneLanguage(context)).also { shared = it }
+        }
+
+        /** The first of the phone's languages that the keyboard has letters for; else English. */
+        private fun phoneLanguage(context: Context): KeyboardLanguage {
+            val locales = context.resources.configuration.locales
+            for (i in 0 until locales.size()) when (locales[i].language) {
+                "de" -> return KeyboardLanguage.German
+                "en" -> return KeyboardLanguage.English
+            }
+            return KeyboardLanguage.English
         }
 
         // EditorInfo's constant from API 26 on; the flag is only read, so older systems never set it.

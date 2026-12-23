@@ -1,13 +1,16 @@
 package dev.kpui.examples.keyboard
 
 import dev.kpui.*
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * The keyboard's settings (W10): how tall its keys are, with the keys shown at that height,
- * what it does by itself while typing (corrections, the point two spaces make, the row of
- * digits, the keys' tick), and the words it learned on this phone, each to forget or all at once. Opened by a long press on
- * the keyboard's globe, from kpui Settings and from Android's list of keyboards; [onTick] plays
- * the strength of the keys' tick just chosen, [onClose] is the header's way back.
+ * The keyboard's settings (W10): its language, how tall its keys are, with the keys shown as they
+ * will be, what it does by itself while typing (corrections, the point two spaces make, the row
+ * of digits, the keys' tick), and the words it learned on this phone, each to forget or all at
+ * once. Opened by the key among the keyboard's last signs, from kpui Settings and from Android's
+ * list of keyboards; [onTick] plays the strength of the keys' tick just chosen, [onClose] is the
+ * header's way back.
  */
 class KeyboardSettingsView(
     private val model: KeyboardModel,
@@ -33,6 +36,14 @@ class KeyboardSettingsView(
         }
         div {
             id("keyboard-settings"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+            heading("Language")
+            div {
+                col(); gap(10.px); mx(16.px); px(16.px); py(14.px); flexNone(); drop(20f); bg(palette.surface)
+                text("The letters, and the words offered and corrected.") { size(13.px); color(palette.textMuted) }
+                segmentedButton(KeyboardLanguage.entries, model.language, label = { it.label }, style = { id("keyboard-language"); wFull() }) {
+                    model.language = it
+                }
+            }
             heading("Height of the keys")
             div {
                 col(); gap(12.px); mx(16.px); px(16.px); py(14.px); flexNone(); drop(20f); bg(palette.surface)
@@ -51,6 +62,9 @@ class KeyboardSettingsView(
                 col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
                 toggle("correct", "Correct words", "A space puts the word meant in place of a mistyped one.", model.autoCorrect) {
                     model.autoCorrect = it
+                }
+                toggle("slips", "Learn from my slips", "What you put right twice, a space puts right from then on.", model.learnsSlips) {
+                    model.learnsSlips = it
                 }
                 toggle("point", "Point after two spaces", "Two spaces after a word end the sentence.", model.pointAfterSpaces) {
                     model.pointAfterSpaces = it
@@ -74,10 +88,14 @@ class KeyboardSettingsView(
             }
             heading("Learned words")
             learned(palette)
+            if (model.learnsSlips) {
+                heading("Your slips")
+                slips(palette)
+            }
         }
         // Asked first, as every app asks before it deletes, so that a stray tap loses nothing.
         dialog(askingToForget, onClose = { askingToForget = false }, title = "Forget everything learned?") {
-            text("The keyboard offers only its own word lists again, no next words until you type more, and no emoji as used last.") {
+            text("The keyboard offers only its own word lists again, no next words until you type more, none of your slips, and no emoji as used last.") {
                 color(theme.palette.textMuted)
             }
             div {
@@ -104,11 +122,10 @@ class KeyboardSettingsView(
                 h(model.rowHeight.px); flex1(); grow(key.width); col(); center()
                 drop(if (key.kind == KeyKind.Action) palette.accent else if (key.kind == KeyKind.Char || key.kind == KeyKind.Space) palette.surface else palette.surfaceHover, 8f)
                 val ink = if (key.kind == KeyKind.Action) palette.onAccent else palette.text
-                // The same drawn icons as the keyboard: not every font has ⌫, and 🌐 comes in colour.
+                // The same drawn icons as the keyboard: not every font has ⌫.
                 val glyph = when (key.kind) {
                     KeyKind.Shift -> KeyboardView.SHIFT
                     KeyKind.Backspace -> KeyboardView.BACKSPACE
-                    KeyKind.Language -> KeyboardView.GLOBE
                     KeyKind.Layer -> if (key.layer == Layer.Emoji) KeyboardView.SMILEY else null
                     else -> null
                 }
@@ -135,7 +152,7 @@ class KeyboardSettingsView(
             "Words the keyboard did not know and you typed, which word you typed after which, and the emoji " +
                 "you used last. They stay on this phone; fields that ask for privacy teach nothing.",
         ) { mx(24.px); mb(8.px); size(13.px); color(palette.textMuted) }
-        if (words.isEmpty() && pairs == 0 && emoji == 0) {
+        if (words.isEmpty() && pairs == 0 && emoji == 0 && model.ownSlips.isEmpty() && model.thumbPlaces.letters == 0) {
             text("Nothing learned yet.") { mx(24.px); size(15.px) }
             return
         }
@@ -157,6 +174,7 @@ class KeyboardSettingsView(
             row(); itemsCenter(); gap(12.px); mx(24.px); mt(12.px)
             val kept = listOfNotNull(
                 counted(words.size, "word"), counted(pairs, "pair").takeIf { pairs > 0 }, counted(emoji, "emoji", "emoji").takeIf { emoji > 0 },
+                counted(model.ownSlips.size, "slip").takeIf { model.ownSlips.isNotEmpty() },
             )
             text(kept.joinToString(" · ")) {
                 flex1(); size(13.px); color(palette.textMuted)
@@ -168,6 +186,45 @@ class KeyboardSettingsView(
                 }
             }
         }
+    }
+
+    /** The slips the user put right, each with a way to forget it, and where the thumbs land. */
+    private fun ParentElement.slips(palette: Palette) {
+        val slips = model.ownSlips
+        text(
+            "Words you typed wrong and put right, by hand or with a word above the keys. After the first time the " +
+                "right one is offered, after the second a space puts it in.",
+        ) { mx(24.px); mb(8.px); size(13.px); color(palette.textMuted) }
+        if (slips.isEmpty()) text("No slips yet.") { mx(24.px); size(15.px) }
+        else div {
+            col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
+            for (slip in slips) div {
+                id("slip-${slip.typed}"); row(); itemsCenter(); h(52.px); pl(16.px); pr(4.px); bg(palette.surface)
+                text("${slip.typed} \u2192 ${slip.meant}") { flex1(); size(16.px) }
+                text(if (slip.sure) "put right" else "offered") { size(13.px); color(palette.textMuted) }
+                div {
+                    id("forget-slip-${slip.typed}"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
+                    label("Forget ${slip.typed}"); role(Role.Button)
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.forget(slip) }
+                    icon(SettingsIcons.Close) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+                }
+            }
+        }
+        text(landing(model.thumbPlaces)) { mx(24.px); mt(12.px); size(13.px); color(palette.textMuted) }
+    }
+
+    /** Where the thumbs land, in words: "Your thumbs land 12 % of a key right of the middle ...". */
+    private fun landing(thumbs: ThumbPlaces): String {
+        if (thumbs.letters < ENOUGH) return "The keyboard also learns where your thumbs land on the keys, and judges slips by it."
+        val right = (thumbs.right * 100).roundToInt()
+        val below = (thumbs.below * 100).roundToInt()
+        val beside = listOfNotNull(
+            "${abs(right)} % of a key to the ${if (right > 0) "right" else "left"}".takeIf { right != 0 },
+            "${abs(below)} % ${if (below > 0) "below" else "above"}".takeIf { below != 0 },
+        )
+        val where = if (beside.isEmpty()) "in the middle of the keys" else beside.joinToString(" and ") + " of the middle"
+        return "Your thumbs land $where, as ${thumbs.letters} letters say. Slips are judged by it."
     }
 
     /** A row with a switch: the whole row turns it, as the phone's own settings have it. */
@@ -191,5 +248,7 @@ class KeyboardSettingsView(
     private companion object {
         const val MIN_ROW = 40f
         const val MAX_ROW = 64f
+        // How many letters say something about a thumb.
+        const val ENOUGH = 100
     }
 }

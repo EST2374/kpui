@@ -724,6 +724,8 @@ private fun appShots(shot: Shot) {
         // S8: "page" for the page about chat messages, anything else for the app beside the
         // phone's own messages app, with chats seen in its notifications.
         chats: String? = null,
+        // Links in messages (S1): the first one's preview shown, the second's only offered.
+        links: Boolean = false,
     ) {
         // Two SIMs (S6): a work card and a private eSIM, which the phone sends SMS with.
         val simCards = if (sims) listOf(
@@ -756,6 +758,14 @@ private fun appShots(shot: Shot) {
             "notice", listOf(dev.kpui.examples.apps.messages.MessagePart.NotFetched(184_000L)),
             dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 20 * 60_000L, outgoing = false, mms = true, read = false,
         ))
+        if (links) {
+            fun said(id: String, text: String, ago: Long, outgoing: Boolean = false) = store.receive(1, dev.kpui.examples.apps.messages.Message(
+                id, listOf(dev.kpui.examples.apps.messages.MessagePart.Text(text)),
+                dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - ago * 60_000L, outgoing = outgoing,
+            ))
+            said("hut", "Shall we stay here? https://sho.rt/hut", 9)
+            said("bus", "Yes! The bus there: www.bus.example/lake", 5, outgoing = true)
+        }
         // A video that an MMS brought (S4), for the shot that opens the group; the lake stands
         // in for the frame the platform would pull out of it.
         if (picked) {
@@ -814,6 +824,12 @@ private fun appShots(shot: Shot) {
                 override fun openSettings() {}
             },
             io = kotlinx.coroutines.Dispatchers.Unconfined,
+            links = if (links) object : dev.kpui.examples.apps.messages.LinkReader {
+                override fun open(address: String) {}
+                override suspend fun read(address: String) = dev.kpui.examples.apps.messages.LinkPreview(
+                    "https://huts.example/lake", "Hut by the lake, 6 beds", "A wooden hut with a stove, ten minutes from the station. Open all winter.", lake(),
+                )
+            } else null,
         )
         shot(name, 390, 800, mode, { MessagesView(model, messagesThemes(it)) }) { window ->
             model.resume()
@@ -879,6 +895,15 @@ private fun appShots(shot: Shot) {
                 window.advance(400)
                 window.renderFrame()
                 window.advance(0)
+            }
+            if (links) {
+                window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+                window.renderFrame()
+                window.click("preview-hut")
+                repeat(3) {
+                    window.advance(16)
+                    window.renderFrame()
+                }
             }
             if (search != null) {
                 // A search over every conversation (S6).
@@ -949,6 +974,9 @@ private fun appShots(shot: Shot) {
     messages("messages-search", ThemeMode.Light, null, search = "the")
     // A one-time code with its chip, which copies it (S1).
     messages("messages-code", ThemeMode.Light, 5)
+    // Links with their previews, loaded by a tap (S1).
+    messages("messages-links", ThemeMode.Light, 1, links = true, isDefault = true)
+    messages("messages-links-dark", ThemeMode.Dark, 1, links = true)
     messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
     messages("messages-blocked", ThemeMode.Light, 2, isDefault = true, blocked = true)
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)
@@ -1623,6 +1651,8 @@ private fun appShots(shot: Shot) {
     // The maps app on the island that is not there (SampleMapTiles.kt): the town, a search's
     // results, the place chosen from them with its card, the phone's place, the settings, and
     // the map at a desktop window's width.
+    // How long after the morning the clock stands, for what comes a while after "Start".
+    var mapsLater = 0L
     fun maps(
         name: String,
         mode: ThemeMode,
@@ -1633,11 +1663,12 @@ private fun appShots(shot: Shot) {
         here: dev.kpui.examples.apps.maps.MapFix = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f),
         pointing: Float? = null,
         store: dev.kpui.examples.apps.maps.TileStore? = null,
+        server: dev.kpui.examples.apps.maps.SampleMapServer = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile),
         step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> },
     ) {
         // A phone's bars over the window, which the app's surface keeps clear.
         SystemAppearance.safeArea = safe
-        val server = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
+        mapsLater = 0L
         val settings = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t$zoom"), "maps-shot-$name")
         val phone = object : dev.kpui.examples.apps.maps.MapsPlatform {
             override fun follow(onFix: (dev.kpui.examples.apps.maps.MapFix) -> Unit): AutoCloseable {
@@ -1662,7 +1693,7 @@ private fun appShots(shot: Shot) {
         }
         // A fixed morning in Vienna, so that the routes' times stay the same from run to run.
         val morning = java.time.Instant.parse("2026-12-21T07:45:00Z").toEpochMilli()
-        val model = dev.kpui.examples.apps.maps.MapsModel(server, store, settings, phone, user, clock = { morning }, zone = java.time.ZoneId.of("Europe/Vienna"))
+        val model = dev.kpui.examples.apps.maps.MapsModel(server, store, settings, phone, user, clock = { morning + mapsLater }, zone = java.time.ZoneId.of("Europe/Vienna"))
         shot(name, width, height, mode, { dev.kpui.examples.apps.maps.MapsView(model, dev.kpui.examples.apps.maps.mapsThemes(it)) }) { window ->
             step(model, window)
             // The tiles are drawn off the UI thread: wait until none is on its way.
@@ -1708,6 +1739,14 @@ private fun appShots(shot: Shot) {
         window.advance(dev.kpui.examples.apps.maps.MapsModel.SWAP_MILLIS)
         window.renderFrame()
     }
+    // Every kind of stop with its mark, and the marks upright on a turned map.
+    maps("maps-stations", ThemeMode.Light, zoom = 17f) { model, _ -> model.panBy(-230f, 0f) }
+    maps("maps-stations-dark", ThemeMode.Dark, zoom = 15.5f) { model, _ ->
+        model.panBy(110f, 60f)
+        // The first turn only takes hold of the map.
+        repeat(2) { model.pinchBy(0f, 0f, 0f, 0f, 0f, 30f) }
+        model.settle()
+    }
     maps("maps-settings", ThemeMode.Light) { model, window ->
         model.openSettings()
         window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
@@ -1746,6 +1785,12 @@ private fun appShots(shot: Shot) {
         route(model, window)
         model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
     }
+    // The phone's place stays the start, and its field is empty for what is typed instead.
+    maps("maps-route-here", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.useHere(dev.kpui.examples.apps.maps.RouteEnd.From)
+        model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.From)
+    }
     maps("maps-route-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f) { model, window -> route(model, window) }
     maps("maps-far", ThemeMode.Light, zoom = 5f)
     // The same at a Galaxy S24 Ultra's size (384 × 832 at its density, the status bar and the
@@ -1778,6 +1823,50 @@ private fun appShots(shot: Shot) {
         wait(dev.kpui.examples.apps.maps.OfflineState.Kept)
     }
     saved.deleteRecursively()
+    // What leaves a tram stop, and the station with its trains, tapped on the map.
+    fun departures(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow, east: Double, north: Double) {
+        // The stops' names come with the map's tiles.
+        for (attempt in 0 until 400) {
+            window.advance(0)
+            window.renderFrame()
+            if (Kpui.images.pendingCount == 0) break
+            Thread.sleep(10)
+        }
+        val stop = dev.kpui.examples.apps.maps.SampleTown.point(east, north)
+        check(model.tapStop(model.camera.screenX(stop), model.camera.screenY(stop))) { "no stop there" }
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+        window.advance(400)
+        window.renderFrame()
+    }
+    maps("maps-departures", ThemeMode.Light, width = 384, height = 832, zoom = 16f, safe = s24) { model, window -> departures(model, window, 300.0, 0.0) }
+    maps("maps-departures-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24) { model, window ->
+        model.panBy(150f, 60f)
+        departures(model, window, -900.0, 300.0)
+    }
+    // The same with works on the bus's line, behind their one line and listed.
+    for (open in listOf(false, true)) {
+        maps(
+            if (open) "maps-stop-notices-dark" else "maps-stop-notices", if (open) ThemeMode.Dark else ThemeMode.Light, width = 384, height = 832, zoom = 16f, safe = s24,
+            server = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile).also { it.notices = true },
+        ) { model, window ->
+            val hall = dev.kpui.examples.apps.maps.SampleTown.point(0.0, 0.0)
+            model.choose(dev.kpui.examples.apps.maps.MapPlace("Town Hall", "Stop", hall, kind = dev.kpui.examples.apps.maps.PlaceKind.Stop))
+            repeat(3) {
+                window.advance(0)
+                window.renderFrame()
+            }
+            window.advance(400)
+            window.renderFrame()
+            if (open) {
+                model.departures.toggleNotices()
+                model.departures.toggleNotice(model.departures.notices[0].alerts[0])
+                window.renderFrame()
+            }
+        }
+    }
     fun journey(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
         route(model, window)
         model.directions.choose(0)
@@ -1801,7 +1890,58 @@ private fun appShots(shot: Shot) {
         "maps-journey-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24,
         here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(345.0, 200.0), 8f, 195f),
     ) { model, window -> journey(model, window) }
+    // On the tram, the stop before the exit left behind.
+    maps(
+        "maps-journey-exit", ThemeMode.Light, width = 384, height = 832, safe = s24,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(170.0, 0.0), 8f, 270f),
+    ) { model, window ->
+        journey(model, window)
+        model.journey.next()
+        mapsLater = model.journey.current!!.start - java.time.Instant.parse("2026-12-21T07:45:00Z").toEpochMilli() + 30_000L
+        window.advance(dev.kpui.examples.apps.maps.Journey.TICK_MILLIS)
+        repeat(3) {
+            window.advance(dev.kpui.examples.apps.maps.MapsModel.TURN_MILLIS)
+            window.renderFrame()
+        }
+        check(model.journey.getsOff) { "not told to get off" }
+    }
     maps("maps-journey-wide", ThemeMode.Light, width = 1100, height = 700) { model, window -> journey(model, window) }
+    // The island's operator has notices, and on the way a bus is cancelled.
+    fun noticing() = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile).also { it.notices = true }
+    maps("maps-notices", ThemeMode.Light, width = 384, height = 832, safe = s24, server = noticing()) { model, window -> route(model, window) }
+    maps("maps-notices-details", ThemeMode.Dark, width = 384, height = 832, safe = s24, server = noticing()) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        model.directions.toggleNotice("3-0")
+        model.directions.toggleNotice("3-stops")
+        window.renderFrame()
+        window.window.scroll(190f, 700f, 0f, 260f)
+    }
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        val server = noticing()
+        maps(
+            if (mode == ThemeMode.Light) "maps-trouble" else "maps-trouble-dark", mode, width = 384, height = 832, safe = s24, server = server,
+            here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(345.0, 200.0), 8f, 195f),
+        ) { model, window ->
+            journey(model, window)
+            server.cancelled.add(model.journey.route!!.legs[3].trip!!)
+            mapsLater = 180_000L
+            window.advance(dev.kpui.examples.apps.maps.Journey.TICK_MILLIS)
+            repeat(5) {
+                window.advance(dev.kpui.examples.apps.maps.Transitous.GAP_MILLIS)
+                window.renderFrame()
+            }
+            check(model.journey.trouble != null) { "no trouble" }
+        }
+    }
+    // Back from it leads to the routes, where the journey can be gone on with.
+    maps(
+        "maps-journey-left", ThemeMode.Light, width = 384, height = 832, safe = s24,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(305.0, 12.0), 8f, 270f),
+    ) { model, window ->
+        journey(model, window)
+        model.back()
+    }
 
     // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
     // forecast (4×2), the small one (2×1) and the clock (4×2).
@@ -2002,6 +2142,56 @@ private fun appShots(shot: Shot) {
         model.pinAlbum(folders.last(), true)
         folders.dropLast(1).drop(1).forEach { model.hideAlbum(it, true) }
         model.toggleHidden()
+    }
+    // The user's own albums: among the others, one open, choosing photos for one, the list to
+    // choose from for photos, and a new one still empty.
+    fun trip(model: GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.Album {
+        model.createAlbum("Family", model.media.drop(40).take(9))
+        val made = model.createAlbum("Lisbon 2026", model.media.filter { !it.video }.drop(5).take(17))!!
+        // Past the line that says so.
+        window.advance(5_000)
+        return made
+    }
+    photo("photos-own-albums") { model, window ->
+        trip(model, window)
+        model.back()
+        model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
+        window.advance(400)
+    }
+    photo("photos-own-album-taken-out") { model, window ->
+        model.back()
+        model.openAlbum(trip(model, window))
+        window.advance(400)
+        model.album!!.items.take(2).forEach(model::select)
+        model.removeFromAlbum(model.selection)
+        model.album!!.items.drop(3).take(2).forEach(model::select)
+        window.advance(400)
+    }
+    photo("photos-own-album-choose") { model, window ->
+        trip(model, window)
+        model.back()
+        window.advance(400)
+        model.media.take(3).forEach(model::select)
+        window.advance(400)
+        window.click("selection-album")
+        window.advance(400)
+    }
+    photo("photos-own-album-pick") { model, window ->
+        model.back()
+        val album = trip(model, window)
+        model.openAlbum(album)
+        model.pickFor(album)
+        window.advance(400)
+        model.media.drop(1).take(3).forEach(model::select)
+    }
+    photo("photos-own-album-empty") { model, window ->
+        model.back()
+        model.openAlbum(model.createAlbum("Lisbon 2026")!!)
+        window.advance(400)
+        window.click("album-more")
+        window.advance(400)
+        window.clickText("Rename")
+        window.advance(400)
     }
     photos("photos-album", 390, ThemeMode.Light) { model ->
         model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
