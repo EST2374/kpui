@@ -1,5 +1,9 @@
 package dev.kpui
 
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -278,6 +282,34 @@ class TouchTest {
         assertEquals(20f, events.sumOf { it.panY.toDouble() }.toFloat(), 0.001f)
         assertEquals(Point(100f, 120f), events.last().position)
         assertEquals(emptyList(), log, "a pinch is no click")
+    }
+
+    @Test
+    fun aPinchSaysHowFarTheFingersTurn() {
+        val events = ArrayList<PinchEvent>()
+        val window = window { div { size(200.px); onPinch { events += it } } }
+        // The second finger goes once round the first and a quarter more, clockwise, in steps
+        // of ten degrees: past where an angle jumps from 180 to -180 as well.
+        fun x(degrees: Int) = 100f + 50f * cos(degrees * PI / 180).toFloat()
+        fun y(degrees: Int) = 100f + 50f * sin(degrees * PI / 180).toFloat()
+        window.touchDown(0, 100f, 100f, 0)
+        window.touchDown(1, x(0), y(0), 10)
+        for (step in 1..45) window.touchMove(1, x(step * 10), y(step * 10), 10L + step * 16)
+        assertEquals(0f, events.first().turn, "where it starts nothing has turned")
+        assertTrue(events.drop(1).all { abs(it.turn - 10f) < 0.01f }, "${events.map { it.turn }}")
+        assertEquals(1f, events.fold(1f) { z, e -> z * e.scale }, 0.001f, "the distance stayed")
+        // Back the other way, and through the first finger's own place, which is no direction.
+        events.clear()
+        window.touchMove(1, x(80), y(80), 1_000)
+        assertEquals(-10f, events.single().turn, 0.01f)
+        window.touchMove(1, 100f, 100f, 1_016)
+        assertEquals(0f, events.last().turn)
+        window.touchMove(1, x(70), y(70), 1_032)
+        assertEquals(-10f, events.last().turn, 0.01f)
+        window.touchUp(1, x(70), y(70), 1_050)
+        assertEquals(GesturePhase.End, events.last().phase)
+        assertEquals(0f, events.last().turn)
+        window.touchUp(0, 100f, 100f, 1_060)
     }
 
     @Test

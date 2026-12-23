@@ -193,6 +193,16 @@ class Sticker(file: ByteArray) : View() {
     }
 }
 
+class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View() {
+    override fun render() = div {
+        img(picture) {
+            size(240.px)
+            placeholder(thumbnail)
+            play()
+        }
+    }
+}
+
 // --- Colour, type, spacing and shape (site/docs/styles.html) ------------------------------------
 
 class OrderCard : View() {
@@ -237,6 +247,16 @@ fun brandThemes(): Themes {
     }
     return Themes(light = brand)
 }
+
+fun leafThemes() = Themes(
+    light = Theme.light().withCorners(CornerStyle.Leaf, radius = 10.px),
+    dark = Theme.dark().withCorners(CornerStyle.Leaf, radius = 10.px),
+)
+
+fun materialThemes(color: Color) = Themes(
+    light = material3Theme(seed = color),
+    dark = material3Theme(seed = color, dark = true),
+)
 
 fun calmThemes(): Themes {
     val light = Theme.light()
@@ -796,6 +816,29 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theAttachmentShowsItsThumbnailAndThenThePicture() {
+        class Plain(override val key: String, val color: Int) : ImageRequest() {
+            override suspend fun load(width: Int, height: Int): Image {
+                if (key == "picture") delay(50)
+                val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+                surface.canvas.clear(color)
+                return Image(width, height, surface.makeImageSnapshot())
+            }
+        }
+        val window = HeadlessWindow(240, 240, clock = VirtualClock()) {
+            Attachment(Plain("picture", 0xFF466EF0.toInt()), Plain("thumbnail", 0xFFE63C3C.toInt()))
+        }
+        fun colour(): Int = ImageIO.read(ByteArrayInputStream(window.renderPng(maxFrames = 1))).getRGB(120, 120) and 0xFFFFFF
+        colour()
+        window.advance(0)
+        assertEquals(0xE63C3C, colour())
+        window.advance(50)
+        assertEquals(0x466EF0, colour())
+        window.dispose()
+        Kpui.images.clear()
+    }
+
+    @Test
     fun theMailScreensGoForwardAndBack() {
         val model = MailModel()
         val window = HeadlessWindow(360, 480, clock = VirtualClock()) { MailView(model) }
@@ -1140,6 +1183,8 @@ class GuideSamplesTest {
         }
         toolbarAsChain(open = false) { }
         brandThemes()
+        assertEquals(CornerStyle.Leaf, leafThemes().dark.metrics.cornerStyle)
+        assertTrue(materialThemes(rgb(0x1DAA61)).dark.isDark)
         assertEquals(PopoverMotion.grow(300, 225, 0.96f), calmThemes().light.motion.dialog)
         assertEquals(2, editorKeys.bindings.size)
     }

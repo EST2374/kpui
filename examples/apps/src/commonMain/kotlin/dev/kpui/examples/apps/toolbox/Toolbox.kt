@@ -44,6 +44,7 @@ object ToolboxApps {
         ToolboxApp("editor", "Editor", "The code editor, on a folder you pick", ToolboxGroup.Tools, ToolboxIcons.Editor, listOf("ide", "code")),
         ToolboxApp("logs", "Logs", "A log viewer, on a made-up service log", ToolboxGroup.Tools, ToolboxIcons.Logs, listOf("logcat", "viewer")),
         ToolboxApp("database", "Database", "An SQLite client, on made-up tables", ToolboxGroup.Tools, ToolboxIcons.Database, listOf("sqlite", "sql", "tables")),
+        ToolboxApp("viewer", "Animation viewer", "Models from Blender, Lottie, GIF and WebP", ToolboxGroup.Tools, ToolboxIcons.Viewer, listOf("gltf", "glb", "3d", "lottie", "blender")),
         ToolboxApp("gallery", "Gallery", "Every component of kpui on one page", ToolboxGroup.Tools, ToolboxIcons.Gallery, listOf("components", "demo", "widgets")),
     )
 }

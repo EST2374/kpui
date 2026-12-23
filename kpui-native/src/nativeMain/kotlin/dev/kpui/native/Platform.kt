@@ -1,5 +1,6 @@
 package dev.kpui.native
 
+import dev.kpui.Rect
 import dev.kpui.native.wgpu.WGPUSurfaceDescriptor
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.MemScope
@@ -40,6 +41,44 @@ internal expect fun windowAccessibility(host: SdlWindow, eventType: UInt): Windo
  * held against.
  */
 internal expect val weightTiesGoHeavier: Boolean
+
+/** The desktop's hold on a window made with [LayerOptions]: its surface as a layer of the compositor. */
+internal interface LayerSurface {
+    /** The size the compositor gave it last, in SDL's window coordinates. */
+    val width: Int
+    val height: Int
+
+    /** Whether the compositor took the layer away, as when its screen was unplugged. */
+    val closed: Boolean
+
+    /**
+     * Whether a picture was sent that the compositor has not asked the next one after. Set it
+     * before sending one, and take it back if none was sent after all. The driver's queue alone
+     * would take three pictures at once, and Hyprland sometimes holds such a burst for up to a
+     * second, with the loop waiting for it.
+     */
+    var waiting: Boolean
+
+    /** Whether the size changed since the last call. */
+    fun takeResize(): Boolean
+
+    // These take effect with the next frame the window shows.
+
+    fun setSize(width: Int, height: Int)
+
+    fun setInput(bounds: Rect?)
+
+    fun setKeyboard(keyboard: LayerKeyboard)
+
+    /** Ends the layer; call it before SDL destroys the window. */
+    fun close()
+}
+
+/**
+ * Makes [window], whose surface SDL gave no role, a layer of the desktop as [options] say, or
+ * null where the system or its compositor has none (Windows, X11, GNOME).
+ */
+internal expect fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, options: LayerOptions): LayerSurface?
 
 /** Whether SDL's video driver gives windows WebGPU can draw on (not the tests' offscreen driver). */
 internal expect fun hasSurfaceSource(): Boolean
