@@ -1,11 +1,13 @@
 package dev.kpui.android
 
+import android.annotation.TargetApi
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Region
+import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import android.util.LongSparseArray
@@ -17,6 +19,7 @@ import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
 import dev.kpui.Scene
+import dev.kpui.SceneParts
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
 import kotlin.math.PI
@@ -69,6 +72,86 @@ class AndroidSceneRenderer : SceneVisitor {
         this.canvas = canvas
         try {
             scene.replay(this)
+        } finally {
+            this.canvas = null
+        }
+    }
+
+    // What stands still around something that moves, kept as pictures: the operations before
+    // it and those after it. The pictures are made when there is something to keep (Android 10).
+    private val parts = object : SceneParts() {
+        override fun revisionOf(content: Any): Int =
+            if (content is Image) (content.platformImage as? Bitmap)?.generationId ?: 0 else super.revisionOf(content)
+
+        // A native view drawn in place shows a new picture without telling the scene.
+        override fun restless(kind: Int): Boolean = super.restless(kind) || (kind == Scene.PLATFORM_VIEW && inPlace != null)
+    }
+    private var keptFront: KeptPicture? = null
+    private var keptBack: KeptPicture? = null
+
+    /**
+     * Draws the frame [scene] of a window [width] by [height] device pixels large, painted at
+     * [timeNanos], onto [canvas], which is not scaled yet.
+     *
+     * A frame in which only something in the middle of the scene moved, as a canvas that moves
+     * by itself does 24 or 120 times a second, records that alone. What is painted before it
+     * and after it lies in two render nodes with a layer each, pictures the system keeps on the
+     * GPU and lays over the window as they are: neither this thread goes through the page again
+     * nor the render thread, where its type, cards and shadows cost several times as much.
+     */
+    internal fun renderWindow(canvas: Canvas, scene: Scene, width: Int, height: Int, timeNanos: Long) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated || width <= 0 || height <= 0) {
+            canvas.save()
+            canvas.scale(scale, scale)
+            render(canvas, scene)
+            canvas.restore()
+            return
+        }
+        parts.update(scene, timeNanos)
+        if (parts.front > 0) {
+            val picture = keptFront ?: KeptPicture("kpui front").also { keptFront = it }
+            if (!picture.holds(parts.frontEdition, width, height, scale)) {
+                val into = picture.record(parts.frontEdition, width, height, scale)
+                try { drawing(into) { parts.replayFront(scene, this) } } finally { picture.recorded() }
+            }
+            picture.draw(canvas)
+        } else {
+            keptFront?.drop()
+        }
+        canvas.save()
+        canvas.scale(scale, scale)
+        drawing(canvas) { parts.replayMiddle(scene, this) }
+        canvas.restore()
+        if (parts.back > 0) {
+            val picture = keptBack ?: KeptPicture("kpui back").also { keptBack = it }
+            if (!picture.holds(parts.backEdition, width, height, scale)) {
+                val into = picture.record(parts.backEdition, width, height, scale)
+                try { drawing(into) { parts.replayBack(scene, this) } } finally { picture.recorded() }
+            }
+            picture.draw(canvas)
+        } else {
+            keptBack?.drop()
+        }
+    }
+
+    /**
+     * Lets go of the pictures kept for [renderWindow], as the window is not shown any more, and
+     * says whether there were any: what the view recorded last draws them.
+     */
+    internal fun dropPictures(): Boolean {
+        val any = parts.front > 0 || parts.back > 0
+        parts.clear()
+        if (any && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            keptFront?.drop()
+            keptBack?.drop()
+        }
+        return any
+    }
+
+    private inline fun drawing(canvas: Canvas, draw: () -> Unit) {
+        this.canvas = canvas
+        try {
+            draw()
         } finally {
             this.canvas = null
         }
@@ -513,5 +596,35 @@ class AndroidSceneRenderer : SceneVisitor {
             }
         }
         return result
+    }
+}
+
+/** A picture of a part of a window that the system keeps on the GPU: a render node with a layer. */
+@TargetApi(Build.VERSION_CODES.Q)
+private class KeptPicture(name: String) {
+    private val node = RenderNode(name).apply { setUseCompositingLayer(true, null) }
+    private var edition = 0
+    private var scale = 0f
+
+    /** Whether the picture is there and what it should show. The system may drop it to save memory. */
+    fun holds(edition: Int, width: Int, height: Int, scale: Float): Boolean =
+        node.hasDisplayList() && this.edition == edition && this.scale == scale && node.width == width && node.height == height
+
+    /** The canvas to draw the picture on, in logical pixels, until [recorded]. */
+    fun record(edition: Int, width: Int, height: Int, scale: Float): Canvas {
+        this.edition = edition
+        this.scale = scale
+        node.setPosition(0, 0, width, height)
+        val canvas = node.beginRecording(width, height)
+        canvas.scale(scale, scale)
+        return canvas
+    }
+
+    fun recorded() = node.endRecording()
+
+    fun draw(canvas: Canvas) = canvas.drawRenderNode(node)
+
+    fun drop() {
+        if (node.hasDisplayList()) node.discardDisplayList()
     }
 }
