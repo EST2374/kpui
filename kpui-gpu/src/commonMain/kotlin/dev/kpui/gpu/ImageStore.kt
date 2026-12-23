@@ -19,8 +19,9 @@ class ImageStore(private val maxSize: Int = 8192, private val pixels: (Image) ->
     private val heights = ArrayList<Int>()
     private val data = ArrayList<ByteArray>()
     private val sized = HashMap<Image, Sizes?>()
+    private val sheets = HashMap<List<Image?>, Sheet?>()
 
-    /** How many images the store holds, [sizes] included; their numbers run from 0 to one less. */
+    /** How many images the store holds, [sizes] and [sheet]s included; their numbers run from 0 to one less. */
     val count: Int get() = data.size
 
     /** The number of [image], or -1 if its pixels cannot be had. */
@@ -55,32 +56,105 @@ class ImageStore(private val maxSize: Int = 8192, private val pixels: (Image) ->
         fun part(size: Int, value: Int): Int = parts[4 * size + value]
     }
 
+    /**
+     * The pictures of a [dev.kpui.Finish] and of its mesh's colour in one texture ([id]), so that
+     * a renderer binds one for all of them: the [Sizes] of each, in the order [sheet] takes them,
+     * `null` for one that is not there.
+     */
+    internal class Sheet(val id: Int, val pictures: Array<Sizes?>)
+
+    /** A picture and its halves as [Sizes] has them, before it is in a texture. */
+    private class Arranged(val width: Int, val height: Int, val bytes: ByteArray, val parts: IntArray, val opaque: Boolean)
+
     /** The [Sizes] of [image], made the first time they are asked for; `null` if its pixels cannot be had. */
     internal fun sizes(image: Image): Sizes? {
         if (image in sized) return sized[image]
-        var width = image.width
-        var height = image.height
-        var bytes = if (width > 0 && height > 0) pixels(image) else null
-        if (bytes != null && bytes.size < width * height * 4) bytes = null
-        val made = bytes?.let {
-            var full: ByteArray = it
-            // The halves take half the shorter side more: that must fit in a texture, too, also
-            // in WebGL's, which on many phones end at 4096.
-            val most = min(maxSize, 4096)
-            while (max(width, height) > most || min(width, height) * 3 / 2 > most) {
-                val w = max(1, width / 2)
-                val h = max(1, height / 2)
-                val half = ByteArray(w * h * 4)
-                shrink(full, width, 0, 0, width, height, half, w, 0, 0, w, h)
-                full = half; width = w; height = h
-            }
-            sizesOf(full, width, height)
-        }
+        val made = arranged(image, most)?.let { Sizes(add(it.width, it.height, it.bytes), it.parts, it.opaque) }
         sized[image] = made
         return made
     }
 
-    private fun sizesOf(full: ByteArray, width: Int, height: Int): Sizes {
+    /**
+     * The [Sheet] of the pictures of a triangle's colour and its finish's, any of which may be
+     * `null`; with none, one of a single white pixel, for a renderer that binds a texture
+     * anyway. `null` if the pixels of one cannot be had.
+     */
+    internal fun sheet(images: List<Image?>): Sheet? {
+        if (images in sheets) return sheets[images]
+        var side = most
+        var made: Sheet? = null
+        while (side > 0) {
+            val all = images.map { image -> if (image == null) null else arranged(image, side) ?: break }
+            made = packed(all)
+            if (made != null) break
+            // Together they do not fit in a texture: each half as large as it may be now.
+            side /= 2
+        }
+        sheets[images] = made
+        return made
+    }
+
+    /** Puts [all] into one texture, the highest first, row after row; `null` if they do not fit. */
+    private fun packed(all: List<Arranged?>): Sheet? {
+        val lefts = IntArray(all.size)
+        val tops = IntArray(all.size)
+        var width = 1
+        var height = 1
+        var x = 0
+        var y = 0
+        var row = 0
+        for (i in all.indices.sortedByDescending { all[it]?.height ?: 0 }) {
+            val one = all[i] ?: continue
+            if (x > 0 && x + one.width > most) {
+                y += row
+                x = 0
+                row = 0
+            }
+            lefts[i] = x
+            tops[i] = y
+            x += one.width
+            row = max(row, one.height)
+            width = max(width, x)
+            height = max(height, y + row)
+        }
+        if (width > most || height > most) return null
+        val sheet = ByteArray(width * height * 4)
+        if (all.all { it == null }) sheet.fill(-1)
+        val pictures = arrayOfNulls<Sizes>(all.size)
+        val id = data.size
+        for ((i, one) in all.withIndex()) {
+            if (one == null) continue
+            for (line in 0 until one.height) {
+                one.bytes.copyInto(sheet, 4 * ((tops[i] + line) * width + lefts[i]), 4 * line * one.width, 4 * (line + 1) * one.width)
+            }
+            val parts = IntArray(one.parts.size) { one.parts[it] + when (it % 4) { 0 -> lefts[i]; 1 -> tops[i]; else -> 0 } }
+            pictures[i] = Sizes(id, parts, one.opaque)
+        }
+        add(width, height, sheet)
+        return Sheet(id, pictures)
+    }
+
+    // How wide and high a texture of [Sizes] may be: WebGL's end at 4096 on many phones.
+    private val most = min(maxSize, 4096)
+
+    /** [image] with its halves beside it, itself halved until all of it is at most [most] wide and high. */
+    private fun arranged(image: Image, most: Int): Arranged? {
+        var width = image.width
+        var height = image.height
+        var full = (if (width > 0 && height > 0) pixels(image) else null) ?: return null
+        if (full.size < width * height * 4) return null
+        // The halves take half the shorter side more.
+        while ((max(width, height) > most || min(width, height) * 3 / 2 > most) && max(width, height) > 1) {
+            val w = max(1, width / 2)
+            val h = max(1, height / 2)
+            val half = ByteArray(w * h * 4)
+            shrink(full, width, 0, 0, width, height, half, w, 0, 0, w, h)
+            full = half; width = w; height = h
+        }
+        return arranged(full, width, height)
+    }
+
+    private fun arranged(full: ByteArray, width: Int, height: Int): Arranged {
         // Beside an upright picture its halves stand under each other, under a wide one in a row.
         val beside = width <= height
         val sheetWidth = if (beside) width + max(1, width / 2) else width
@@ -103,7 +177,7 @@ class ImageStore(private val maxSize: Int = 8192, private val pixels: (Image) ->
         }
         var opaque = true
         for (i in 0 until width * height) if (full[4 * i + 3] != 0xFF.toByte()) { opaque = false; break }
-        return Sizes(add(sheetWidth, sheetHeight, sheet), parts, opaque)
+        return Arranged(sheetWidth, sheetHeight, sheet, parts, opaque)
     }
 
     /** Draws a part of [from], rows [fromRow] pixels long, into a smaller part of [to]: each pixel the mean of those it covers. */

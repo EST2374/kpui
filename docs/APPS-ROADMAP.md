@@ -351,8 +351,9 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     highlights are where the lamp says, normal maps lean the right way and glow is seen in the
     dark (`FinishSkiaTest`); kept and sorted calls give what drawing afresh gives
     (`Scene3DTest`); Khronos' helmet, bottle and avocado looked at as pictures. *Done* with Skia
-    on the desktop and written for Android 13 and up; looking at it on a phone, with its frame
-    times and battery, and the GPU renderers are still open.
+    on the desktop and with the GPU renderers, held against Skia (`PipelinesTest`) and against the
+    CPU reference by each backend's tests; written for Android 13 and up, where looking at it on
+    a phone, with its frame times and battery, is still open.
   - *Not yet.* Cameras and lights of a file and more than four bones per vertex are items of
     their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes

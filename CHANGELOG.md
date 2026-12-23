@@ -12,9 +12,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   pictures that say where it is rough, metal, uneven or glowing. A model from a glTF file brings
   all of that with its materials, so shiny ones look different now, and cost the graphics card
   more; `Lighting(finishes = false)` draws them as before. With Skia on the desktop and on
-  Android from version 13; elsewhere they are lit at their vertices as before.
+  Android from version 13 and with the GPU renderers; elsewhere they are lit at their vertices
+  as before.
   `TrianglePictures` hands a renderer what it needs for it (`finishes`, `faces`, `tints`,
   `finishLight`).
+- `kpui-gpu`: triangles with a `Finish` are instances of their own (`FinishTriangleInstance`,
+  `GpuFrame.finishTriangles`, with the lights behind them; the commands `DRAW_FINISH_TRIANGLES` and
+  `DRAW_DEPTH_FINISH_TRIANGLES`, the shaders `Shaders.FINISH_TRIANGLE_VERTEX` and `_FRAGMENT`). A backend
+  of your own draws them as it draws triangles with a picture, from one texture;
+  `GpuFrame.drawsDepth` says which commands need a depth buffer.
 - `kpui-core`: `decodeImage` reads JPEG on the native desktop and in the browser, too, baseline
   and progressive, turned the way up its EXIF orientation says: photos, and the pictures of
   most glTF models. The pixels are those Skia gives, and there is no library to link and no

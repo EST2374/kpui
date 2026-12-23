@@ -1581,6 +1581,15 @@ change it there and in the text above together.
   the picture and on the screen, which is exact, since a triangle's picture lies on it evenly.
   A picture larger than 4096 pixels a side starts at its half. The first frame pays for the
   halves: some 100 ms on the JVM for one of 2048 by 2048.
+- **Triangles with a finish** (`FinishTriangleInstance`) carry their corners in space and are lit in
+  the fragment shader, which is `FinishShader`'s program again in WGSL and GLSL and line for line
+  `FinishPixel` on the CPU. A shader of a triangle's own needs no detour through a picture of the
+  corners: what is blended is divided by the distance and multiplied by it again. The lights
+  stand among the instances, behind the triangles, and each triangle knows where its own is, so
+  a scene with many finishes stays one draw call and no backend has another buffer to bind. For the
+  same reason the up to four pictures of a finish lie in one texture (`ImageStore.sheet`), each with
+  its halves; where they do not fit into 4096 pixels a side together, they begin at half their
+  size.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach
