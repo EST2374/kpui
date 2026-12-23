@@ -874,6 +874,9 @@ internal class Slips(private val typed: String, private val keys: KeyNeighbours,
 class LearnedWords(private val settings: SettingsStore) {
     private val counts = LinkedHashMap<String, Int>()
 
+    // How many words were typed since the counts were written down.
+    private var unsaved = 0
+
     init {
         for (line in settings.lines(KEY)) {
             val tab = line.indexOf('\t')
@@ -892,19 +895,24 @@ class LearnedWords(private val settings: SettingsStore) {
     /** [word] was typed (or kept against a correction, [times] 2). */
     fun record(word: String, times: Int = 1) {
         if (word.length < 2 || word.length > 40) return
-        counts[word] = (counts[word] ?: 0) + times
-        if (counts.size > LIMIT) {
-            val least = counts.minByOrNull { it.value }?.key
-            if (least != null) counts.remove(least)
-        }
-        settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+        // At the end, so that of the words typed least the one not typed for longest goes first; and
+        // not the new one, or a full list would never learn another.
+        counts[word] = (counts.remove(word) ?: 0) + times
+        if (counts.size > LIMIT) counts.entries.filter { it.key != word }.minByOrNull { it.value }?.let { counts.remove(it.key) }
+        // Written whole each time, which a word typed is no reason for.
+        if (++unsaved >= UNSAVED) save()
+    }
+
+    /** Writes down what was typed since the last time: the user is done with a field. */
+    fun keep() {
+        if (unsaved > 0) save()
     }
 
     /** [word] was a slip: what typing or keeping it once told is taken back. */
     fun doubt(word: String) {
         val count = counts[word] ?: return
         if (count > OFFERED) counts[word] = count - OFFERED else counts.remove(word)
-        settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+        save()
     }
 
     /** Every word kept, the most typed first. */
@@ -912,19 +920,26 @@ class LearnedWords(private val settings: SettingsStore) {
 
     /** Forgets [word]. */
     fun forget(word: String) {
-        if (counts.remove(word) != null) settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+        if (counts.remove(word) != null) save()
     }
 
     /** Forgets every learned word. */
     fun clear() {
         counts.clear()
+        unsaved = 0
         settings.remove(KEY)
+    }
+
+    private fun save() {
+        unsaved = 0
+        settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
     }
 
     private companion object {
         const val KEY = "keyboard.learned"
         const val OFFERED = 2
         const val LIMIT = 500
+        const val UNSAVED = 50
     }
 }
 
@@ -936,6 +951,9 @@ class LearnedWords(private val settings: SettingsStore) {
 class NextWords(private val settings: SettingsStore) {
     // Keyed by the first word in lowercase; the next word as it was written.
     private val pairs = LinkedHashMap<String, LinkedHashMap<String, Int>>()
+
+    // How many words were typed since the pairs were written down.
+    private var unsaved = 0
 
     init {
         for (line in settings.lines(KEY)) {
@@ -950,15 +968,30 @@ class NextWords(private val settings: SettingsStore) {
     /** [next] was typed right after [previous]. */
     fun record(previous: String, next: String) {
         if (previous.length > 40 || next.length > 40 || next.isEmpty()) return
-        val after = pairs.getOrPut(previous.lowercase()) { LinkedHashMap() }
-        after[next] = (after[next] ?: 0) + 1
-        if (size > LIMIT) evict()
-        save()
+        // Both at the end, so that the pair not typed for longest goes first ([evict]).
+        val after = pairs.remove(previous.lowercase()) ?: LinkedHashMap()
+        pairs[previous.lowercase()] = after
+        after[next] = (after.remove(next) ?: 0) + 1
+        if (size > LIMIT) evict(after, next)
+        // Written whole each time, which a word typed is no reason for.
+        if (++unsaved >= UNSAVED) save()
+    }
+
+    /** Writes down what was typed since the last time: the user is done with a field. */
+    fun keep() {
+        if (unsaved > 0) save()
     }
 
     /** The words typed after [previous], most often first. */
     fun after(previous: String, limit: Int): List<String> =
         pairs[previous.lowercase()]?.entries?.sortedByDescending { it.value }?.take(limit)?.map { it.key } ?: emptyList()
+
+    /** The words typed after [previous] that begin with [prefix] and are longer, most often first. */
+    fun completions(previous: String, prefix: String, limit: Int): List<String> {
+        val after = pairs[previous.lowercase()] ?: return emptyList()
+        return after.entries.filter { it.key.length > prefix.length && it.key.startsWith(prefix, ignoreCase = true) }
+            .sortedByDescending { it.value }.take(limit).map { it.key }
+    }
 
     /** Forgets every pair [word] is in. */
     fun forget(word: String) {
@@ -972,25 +1005,29 @@ class NextWords(private val settings: SettingsStore) {
     /** Forgets every pair. */
     fun clear() {
         pairs.clear()
+        unsaved = 0
         settings.remove(KEY)
     }
 
-    private fun evict() {
+    /** Drops the pair typed least, but not the one of [typed] just added to [among]. */
+    private fun evict(among: Map<String, Int>, typed: String) {
         var least: Pair<String, String>? = null
         var count = Int.MAX_VALUE
-        for ((previous, after) in pairs) for ((next, n) in after) if (n < count) { count = n; least = previous to next }
+        for ((previous, after) in pairs) for ((next, n) in after) if (n < count && !(after === among && next == typed)) { count = n; least = previous to next }
         val (previous, next) = least ?: return
         pairs[previous]?.remove(next)
         if (pairs[previous]?.isEmpty() == true) pairs.remove(previous)
     }
 
     private fun save() {
+        unsaved = 0
         settings.setLines(KEY, pairs.flatMap { (previous, after) -> after.map { (next, n) -> "$previous\t$next\t$n" } })
     }
 
     private companion object {
         const val KEY = "keyboard.next"
-        const val LIMIT = 1000
+        const val LIMIT = 5000
+        const val UNSAVED = 50
     }
 }
 

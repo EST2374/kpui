@@ -2554,6 +2554,15 @@ among what replaces Samsung's apps; this builds it.
   10 px, 453 come out wrong instead of 837 in German and 136 instead of 271 in English, each drawn
   as often as the list says it is used; a word typed right was never changed there. Tests in
   `WordListTest`. Not tried by a person yet.
+- **The word before** (2026-12-23, sprint 6, on the above). Among the words offered for the first
+  letters, those the user wrote before after the same word come first: "hoffe" after "ich h". Up
+  to 5,000 such pairs are kept instead of 1,000. In 4,000 words of this repository's documents,
+  after 20,000 to learn from, a word is there after 14,240 taps in all with 3,000 pairs and after
+  13,770 with 7,000, instead of 14,750. Judging corrections by the word before was tried and left
+  out: of 98 words that came out wrong it put one to four right. What is learned is written down
+  when a field is left, not with every word, as each time the whole list goes to the disk. And a
+  full list of the user's own words (500) goes on learning; it threw out the newest word first.
+  `LearnedWordsTest`.
 
 ### W11 · Log viewer and database client
 

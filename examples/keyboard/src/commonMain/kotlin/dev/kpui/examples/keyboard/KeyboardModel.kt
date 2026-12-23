@@ -511,6 +511,8 @@ class KeyboardModel(
         cancelAll()
         learnCorrected()
         thumbs.save()
+        learned.keep()
+        nextWords.keep()
         takenBack = null
         if (composing.isNotEmpty()) target?.finishComposing()
         composing = ""
@@ -1398,6 +1400,10 @@ class KeyboardModel(
             // that goes on from it where a backspace led there.
             for (near in list.corrections(typed, neighbours, if (caretPut) 2 else 1)) offer(near.word)
         }
+        // What the user wrote before after the same word is likelier than any other, unless the field
+        // asked not to learn, where it would show their history.
+        val previous = if (field.learns) target?.textBefore(typed.length + CONTEXT_LOOKBACK)?.takeIf { it.endsWith(typed) }?.let { wordBeforeSpace(it.dropLast(typed.length)) } else null
+        if (previous != null) for (word in nextWords.completions(previous, typed, 2)) offer(word)
         for (word in learned.completions(typed, 2)) offer(word)
         for (word in list.completions(typed, 3)) offer(word)
         suggestionsShown = offered
