@@ -2,8 +2,11 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.HttpAnswer
+import dev.kpui.examples.apps.maps.Itinerary
 import dev.kpui.examples.apps.maps.LabelKind
+import dev.kpui.examples.apps.maps.LegMode
 import dev.kpui.examples.apps.maps.MapCamera
 import dev.kpui.examples.apps.maps.MapDefaults
 import dev.kpui.examples.apps.maps.MapFix
@@ -14,7 +17,16 @@ import dev.kpui.examples.apps.maps.MapStyle
 import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
 import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.Mercator
+import dev.kpui.examples.apps.maps.OfflineMap
+import dev.kpui.examples.apps.maps.OfflineState
+import dev.kpui.examples.apps.maps.RouteEnd
+import dev.kpui.examples.apps.maps.RouteLeg
+import dev.kpui.examples.apps.maps.RouteStop
+import dev.kpui.examples.apps.maps.RouteTiles
 import dev.kpui.examples.apps.maps.SampleMapServer
+import dev.kpui.examples.apps.maps.SampleTown
+import dev.kpui.examples.apps.maps.StoredTile
 import dev.kpui.examples.apps.maps.TileId
 import dev.kpui.examples.apps.maps.TilePicture
 import dev.kpui.examples.apps.maps.TileShape
@@ -495,10 +507,11 @@ class VectorMapTest {
         phone: Phone? = Phone(Drawn()),
         mode: ThemeMode = ThemeMode.Light,
         server: SampleMapServer = SampleMapServer { pixel },
+        store: TileStore? = null,
     ): Opened {
         host?.dispose()
         Kpui.images.clear()
-        val model = MapsModel(server, null, settings, phone, null, clock = { now }, language = "en")
+        val model = MapsModel(server, store, settings, phone, null, clock = { now }, language = "en")
         val view = MapsView(model, mapsThemes(mode))
         val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
         host = window
@@ -581,5 +594,140 @@ class VectorMapTest {
         opened.window.advance(Nav.SLIDE_MILLIS.toLong())
         opened.window.renderFrame()
         assertTrue(opened.window.find { it.key == "about-tiles" }.isNotEmpty(), "OpenFreeMap's page is a tap away")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Saved for offline
+    // -----------------------------------------------------------------------------------------
+
+    private fun walk(vararg points: GeoPoint) = leg(LegMode.Walk, *points)
+
+    private fun leg(mode: LegMode, vararg points: GeoPoint) =
+        RouteLeg(mode, RouteStop("A", points.first()), RouteStop("B", points.last()), 0L, 60_000L, 0L, 60_000L, path = points.toList())
+
+    private fun tile(point: GeoPoint, level: Int) =
+        TileId(level, (Mercator.x(point.longitude) * (1 shl level)).toInt(), (Mercator.y(point.latitude) * (1 shl level)).toInt())
+
+    @Test
+    fun aRoutesMapIsItsWayOnTheDeepestLevelAndAllOfItAbove() {
+        val start = GeoPoint(48.2085, 16.3730)
+        val stop = GeoPoint(48.2060, 16.3650)
+        val far = GeoPoint(48.1520, 16.3820)
+        val route = Itinerary(listOf(walk(start, stop), leg(LegMode.Tram, stop, far)), 0L, 120_000L, 0)
+        val tiles = RouteTiles.along(route, 14)
+        assertEquals(tiles.size, tiles.toSet().size)
+        assertEquals(tiles.map { it.level }.sorted(), tiles.map { it.level }, "the levels above come first")
+        assertEquals((11..14).toList(), tiles.map { it.level }.distinct(), "from all of it on a screen down")
+        assertTrue(tiles.size < 60, "${tiles.size} tiles for six kilometres")
+        // Every place on the way is in it, on each level, though the ride is one straight line.
+        for (step in 0..50) {
+            val at = GeoPoint(stop.latitude + (far.latitude - stop.latitude) * step / 50, stop.longitude + (far.longitude - stop.longitude) * step / 50)
+            for (level in 11..14) assertTrue(tile(at, level) in tiles, "$level at $step")
+        }
+        // A server that ends earlier has no deeper ones.
+        assertEquals(12, RouteTiles.along(route, 12).maxOf { it.level })
+
+        // Across a continent there is an end to it: the stops' surroundings go before the ride.
+        val rome = GeoPoint(41.9010, 12.5010)
+        val night = Itinerary(listOf(walk(start, stop), leg(LegMode.NightRail, stop, rome), walk(rome, GeoPoint(41.9030, 12.4960))), 0L, 120_000L, 0)
+        val most = RouteTiles.along(night, 14)
+        assertEquals(RouteTiles.MOST, most.size)
+        val alone = RouteTiles.along(night, 14, most = 100_000)
+        assertEquals(alone.take(RouteTiles.MOST), most)
+        val between = GeoPoint(Mercator.latitude((Mercator.y(stop.latitude) + Mercator.y(rome.latitude)) / 2), (stop.longitude + rome.longitude) / 2)
+        assertTrue(alone.indexOf(tile(rome, 14)) in 0 until alone.indexOf(tile(between, 14)))
+        // The date line is no edge, the pole is.
+        assertTrue(RouteTiles.along(Itinerary(listOf(walk(GeoPoint(0.0, 179.9999), GeoPoint(0.0, 179.9999))), 0L, 1L, 0), 14).any { it.x == 0 })
+        assertTrue(RouteTiles.along(Itinerary(listOf(walk(GeoPoint(85.05, 0.0), GeoPoint(85.05, 0.0))), 0L, 1L, 0), 14).all { it.y >= 0 })
+    }
+
+    private fun HeadlessWindow.until(what: String, done: () -> Boolean) {
+        repeat(600) {
+            advance(100)
+            renderFrame()
+            if (done()) return
+            Thread.sleep(2)
+        }
+        error("$what did not happen; the window shows ${find { it.isVisible && it.text != null }.joinToString(" | ") { it.text!! }}")
+    }
+
+    private fun Opened.chooseRoute() {
+        model.directionsTo(SampleTown.places.first { it.name == "Harbour" })
+        model.directions.pick(RouteEnd.From, SampleTown.places.first { it.name == "Central Station" })
+        window.until("a route") { model.directions.options.isNotEmpty() }
+        model.directions.choose(0)
+        window.loaded()
+    }
+
+    @Test
+    fun theMapAlongARouteIsSavedAndShowsWithoutAConnection() {
+        val folder = folder()
+        val opened = open(store = TileStore(folder))
+        opened.chooseRoute()
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        window.until("a look at the disk") { model.offline.state == OfflineState.Missing }
+        window.renderFrame()
+        val before = server.tilesAsked.toSet()
+
+        // The connection goes while it is saved: what came stays, and the words say so.
+        server.offline = true
+        window.click("route-save")
+        window.until("the failure") { model.offline.trouble != null }
+        window.renderFrame()
+        assertTrue(window.shows("No connection to the map server"))
+        server.offline = false
+        window.click("route-offline-again")
+        window.until("the save") { model.offline.state == OfflineState.Kept }
+        window.renderFrame()
+        assertTrue(window.shows("Map saved for offline · ${OfflineMap.size(model.offline.bytes)}"))
+        assertTrue(server.tilesAsked.size > before.size)
+        for (url in before) assertEquals(1, server.tilesAsked.count { it == url }, "what is fresh on the disk is not fetched again: $url")
+
+        // Another start on the way, without a connection: the route's map is known to be there,
+        // and shows wherever the route goes.
+        val route = model.directions.options[0]
+        val size = model.offline.bytes
+        val again = open(store = TileStore(folder), settings = opened.settings, server = server)
+        again.model.offline.look(route)
+        again.window.until("a look at the disk") { again.model.offline.state == OfflineState.Kept }
+        assertEquals(size, again.model.offline.bytes, "as large as it was said to be")
+        server.offline = true
+        val asked = server.asked.size
+        val tiles = again.model.tiles!!
+        for (leg in route.legs) for (point in leg.path) {
+            assertNotNull(runBlocking { tiles.picture(tile(point, 17), dark = false, shown = 256f).load(256, 256) }, "$point")
+        }
+        assertEquals(asked, server.asked.size, "nobody is asked for it")
+        // A file gone, and it says so.
+        folder.walkTopDown().first { it.isFile && it.parentFile.parentFile.name == "14" && !it.name.endsWith(".about") }.delete()
+        again.model.offline.look(Itinerary(route.legs, route.start, route.end, route.transfers))
+        again.window.until("another look") { again.model.offline.state == OfflineState.Missing }
+    }
+
+    @Test
+    fun picturesFromAServerAreNotSaved() {
+        val opened = open(phone = Phone(null), store = TileStore(folder()))
+        opened.chooseRoute()
+        assertFalse(opened.model.offline.available, "OpenStreetMap's server forbids it")
+        assertTrue(opened.window.find { it.key == "route-save" }.isEmpty())
+        val nowhere = open()
+        nowhere.chooseRoute()
+        assertFalse(nowhere.model.offline.available, "no disk to save it on")
+    }
+
+    @Test
+    fun aSavedMapIsTheLastToMakeRoom() = runBlocking {
+        val folder = folder()
+        val store = TileStore(folder, maxBytes = 4_000)
+        fun file(x: Int) = "a/14/$x/0"
+        for (x in 0 until 6) store.write(file(x), StoredTile(ByteArray(1_000), 5L, null, null))
+        folder.walkTopDown().filter { it.isFile }.forEach { it.setLastModified(1_000_000L + it.parentFile.name.toInt() * 1_000L) }
+        assertEquals(1_000L, store.size(file(0)))
+        assertEquals(5L, store.freshUntil(file(0)))
+        store.touch(file(0))
+        store.trim()
+        assertEquals(1_000L, store.size(file(0)))
+        assertNull(store.size(file(1)))
+        assertEquals(0L, store.freshUntil(file(1)))
     }
 }

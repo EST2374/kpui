@@ -1995,6 +1995,19 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   buttons the same as before, and four flings, whose requests are no longer thrown away, 18
   instead of 15. Cases in `MapsJourneyTest`, `MapsTest` and `VectorMapTest`. Left: the radio's
   share measured again on the S24.
+- **The map along a route, saved for offline.** A button beside "Start" in a route's details
+  fetches the map's vector tiles along the way into the disk's cache (`OfflineMap`,
+  `RouteTiles`): from the level that shows all of the route down to the deepest one, first the
+  levels above, then the walks and the stops' surroundings, then the rides in between, at most
+  1000 tiles and 50 MB. The details say how far it is, can stop it, and go on after a lost
+  connection from where it broke off. Five kilometres through Vienna are 32 tiles and 5 MB,
+  Vienna to Salzburg about 720 tiles. Saved tiles count as the newest in the cache, so that
+  others make room first, and whether they are all still there is looked up each time the route
+  is shown. Only for tiles that are drawn here: OpenFreeMap allows a download its user starts
+  (3000 tiles, 50 MB), OpenStreetMap's server of pictures forbids it, and has no button. Four
+  cases in `VectorMapTest`, a `maps-route-saved` screenshot. Left: on Android the cache is the
+  app's cache folder, which the system may empty when the phone runs out of room; saving an
+  area without a route.
 
 ### W9 · Settings (maybe)
 
