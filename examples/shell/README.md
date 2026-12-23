@@ -118,6 +118,13 @@ of the shell's own (`Threads`):
 kotlinx.coroutines' pools wake each of their threads ten times a second on Kotlin/Native. Idle,
 it takes 0.02 to 0.07 s of processor time a minute and wakes about three times a second
 (measured in a Hyprland session on a laptop; 1.7 s and 275 times before it worked this way).
+Kotlin's garbage collector, which comes every ten seconds even where there is nothing to collect,
+is told to wait for garbage instead (`main`).
+
+With NVIDIA's driver there is a thread `[vkps] Update` in the process that wakes as often as the
+screen refreshes, for 40 to 120 ms of processor time a minute on a 144 Hz screen (driver 620.85).
+It is the driver's own, runs while nothing is drawn, and neither another present mode nor giving
+the swapchain back stops it.
 
 ## Several monitors
 

@@ -3,6 +3,9 @@ package dev.kpui.shell
 import dev.kpui.*
 import dev.kpui.native.*
 import kotlin.math.ceil
+import kotlin.native.runtime.GC
+import kotlin.native.runtime.NativeRuntimeApi
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -12,6 +15,7 @@ import kotlinx.coroutines.runBlocking
  * a panel's or a page's name opens and closes it, and [COMMANDS] are the others.
  * `kpui-shell lock` locks the session, see [lockSession].
  */
+@OptIn(NativeRuntimeApi::class)
 fun main(args: Array<String>) {
     if (args.firstOrNull() == "msg") return runBlocking {
         val command = args.drop(1).joinToString(" ")
@@ -21,6 +25,10 @@ fun main(args: Array<String>) {
     // _exit and not a return, as at the end.
     if (args.firstOrNull() == "lock") platform.posix._exit(lockSession(args.drop(1)))
     if (args.firstOrNull() == LOCK_SCREEN) platform.posix._exit(showLockScreen(args.drop(1)))
+    // Kotlin collects garbage every ten seconds even where nothing made any, which was most of what
+    // the shell did while nothing happened. What does make some is collected by its amount, as before.
+    // The lock screen's process keeps the ten seconds: what was typed there should not stay for long.
+    GC.regularGCInterval = 10.minutes
     val look = shellThemes()
     val system = LinuxShell()
     val model = ShellModel(system)
