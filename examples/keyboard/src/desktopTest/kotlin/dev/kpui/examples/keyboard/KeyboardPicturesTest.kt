@@ -87,6 +87,23 @@ class KeyboardPicturesTest {
             }) { KeyboardView(model, it) }
             model.cancel(0)
         }
+        // A finger on its way over the letters, and the word it drew.
+        if (model.wordLists.isNotEmpty()) for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            model.start(KeyboardField(capitals = Capitals.None), FakeField())
+            fun draw(host: HeadlessWindow, word: String) {
+                var at = host.boundsOf("key-${word[0]}")
+                host.window.touchDown(0, at.x + at.width / 2, at.y + at.height / 2, 0)
+                for (c in word.drop(1)) {
+                    val to = host.boundsOf("key-$c")
+                    for (step in 1..12) host.window.touchMove(0, at.x + at.width / 2 + (to.x - at.x) * step / 12f, at.y + at.height / 2 + (to.y - at.y) * step / 12f, 8)
+                    at = to
+                }
+                host.renderFrame()
+            }
+            picture("swipe-${mode.name.lowercase()}", 388, mode, before = { draw(it, "freude") }) { KeyboardView(model, it) }
+            model.up(0)
+            picture("swiped-${mode.name.lowercase()}", 388, mode) { KeyboardView(model, it) }
+        }
         picture("settings-light", 900, ThemeMode.Light) { KeyboardSettingsView(model, it) }
         picture("settings-dark", 900, ThemeMode.Dark) { KeyboardSettingsView(model, it) }
     }

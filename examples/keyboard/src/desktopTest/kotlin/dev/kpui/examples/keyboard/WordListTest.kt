@@ -103,7 +103,7 @@ class WordListTest {
         assertEquals("job", list.space("job"))
         assertEquals("das", list.space("sas"), "typed small it is no abbreviation")
         assertEquals("SAS", list.space("SAS"))
-        assertEquals("mir", list.space("mir", landings(3, 2, 17f)), "a usual word is never changed")
+        assertEquals("mir", list.space("mir", landings(3, 2, 17f)), "a common word is never changed")
     }
 
     @Test
@@ -149,6 +149,51 @@ class WordListTest {
         val marked = "vergewaltigt"
         assertEquals(marked, list.space(marked))
         assertTrue(marked !in list.completions("vergewalt", 5))
+    }
+
+    /** "the" and "und" are in every other sentence, so what is near them was hardly meant as itself. */
+    @Test
+    fun aSlipOfAVeryCommonWordIsPutRightWhereverTheFingerWas() {
+        val list = real() ?: return
+        assertEquals("und", list.space("umd"))
+        assertEquals("und", list.space("ind", landings(3, 0, -10f)))
+        val english = english() ?: return
+        val keys = KeyNeighbours.of(KeyboardLanguage.English)
+        fun space(typed: String) = english.correction(typed, english.corrections(typed, keys, 4, landings(typed.length)))?.word ?: typed
+        assertEquals("the", space("thr"))
+        for ((typed, meant) in listOf("amd" to "and", "im" to "I'm")) {
+            assertEquals(meant, space(typed), "LatinIME lists it as a slip, which is no word")
+        }
+        assertTrue(english.isOffered("config") && english.isOffered("hmm"))
+    }
+
+    /** A usual word gives way to one of the commonest alone, and only where the finger was beside its key. */
+    @Test
+    fun aUsualWordMayBeASlipOfAFarMoreCommonOne() {
+        val list = real() ?: return
+        // The r is to the left of the t.
+        assertEquals("der", list.space("det", landings(3, 2, -14f)))
+        assertEquals("det", list.space("det"), "in the middle of the t")
+        assertEquals("det", list.correction("det", list.corrections("det", keys, 4))?.word ?: "det", "not known where")
+        assertEquals("schon", list.space("schon", landings(5, 3, 14f)), "nor for dots left out")
+        val message = "ich du wir mir dir mich dich uns nein dein deine tu hab wein fein feine such drin ohren komme sehe gehe halt " +
+            "fast dank bier hunger müde wo wer schau ruf film auto haus kino foto"
+        for (word in message.split(' ')) for (i in word.indices) for (x in listOf(-16f, 16f)) {
+            assertEquals(word, list.space(word, landings(word.length, i, x)).lowercase(), "letter $i hit $x beside its middle")
+        }
+    }
+
+    @Test
+    fun aWordThatMayBeAnothersSlipIsOfferedThatOne() {
+        val list = WordList(listOf("schon" to 160, "schön" to 100, "det" to 95, "der" to 216, "den" to 90))
+        assertEquals("schön", list.nearest("schon", list.corrections("schon", keys, 4))?.word)
+        assertEquals("der", list.nearest("det", list.corrections("det", keys, 4, landings(3, 2, -10f)))?.word)
+        assertNull(list.nearest("der", list.corrections("der", keys, 4, landings(3, 2, 16f))), "the more usual of the two")
+    }
+
+    private fun english(): WordList? {
+        val file = File("../keyboard-android/src/main/assets/keyboard/en.txt")
+        return if (file.exists()) WordList.parse(file.readText()).plus(EverydayWords.of(KeyboardLanguage.English)) else null
     }
 
     private fun WordList.isOffered(word: String) = frequency(word) > 0

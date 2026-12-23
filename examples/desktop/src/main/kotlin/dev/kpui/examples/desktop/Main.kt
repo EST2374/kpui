@@ -377,7 +377,14 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
         }
         "messages" -> run {
             // Made-up conversations, on a phone whose messages app this is.
-            val model = dev.kpui.examples.apps.messages.MessagesModel(MadeUpPhone)
+            val model = dev.kpui.examples.apps.messages.MessagesModel(
+                MadeUpPhone,
+                links = dev.kpui.examples.apps.links.WebLinks(
+                    // A picture of a sensible size only: Skia reads the size before the pixels.
+                    decode = { bytes -> dev.kpui.decodeImage(bytes).takeIf { it.width.toLong() * it.height <= 40_000_000L } },
+                    opener = { address -> runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) } },
+                ),
+            )
             window(title = "Messages", width = 420, height = 820) { dev.kpui.examples.apps.messages.MessagesView(model) }.also { model.resume() }.whenClosed {
                 model.pause()
                 model.release()
@@ -423,7 +430,7 @@ internal fun DesktopWindow.whenClosed(block: () -> Unit): DesktopWindow {
 
 /** What the animation viewer shows without a file: the pictures of `viewer-samples`, in this program's resources. */
 private fun viewerSamples(): List<dev.kpui.examples.apps.viewer.ViewerFile> =
-    listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp").map { name ->
+    dev.kpui.examples.apps.viewer.VIEWER_SAMPLES.map { name ->
         dev.kpui.examples.apps.viewer.ViewerFile(name) {
             withContext(Dispatchers.IO) {
                 ToolboxInstance::class.java.getResourceAsStream("/viewer-samples/$name")!!.use { it.readBytes() }
