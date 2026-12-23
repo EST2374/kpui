@@ -2535,11 +2535,12 @@ among what replaces Samsung's apps; this builds it.
   thumbs land, with a switch for all of it. `OwnSlipsTest`. Not tried by a person yet.
 - **The look of the other apps** (2026-12-23, sprint 6, on the above). The keys take the shape and
   the colour picked in kpui Settings under "Shape and colour", also while the keyboard is open.
-  The keyboard is an app of its own and asks for them: `LookProvider` in the example app hands
-  out those two values, to read only, and the keyboard needs no permission for it (its manifest
-  names that one app under `queries`). The last answer is kept, so that the keys look right before
-  the next one comes; without the example app they stay as designed. In the keyboard's settings
-  "As in kpui's apps" can be turned off, and the keys then get a shape and a colour of their own.
+  The keyboard is an app of its own and asks for them (`AppsLook`): `LookProvider` in the example
+  app, or in the released launcher once it has one, hands out those two values, to read only, and
+  the keyboard needs no permission for it (its manifest names both apps under `queries`). The last
+  answer is kept, so that the keys look right before the next one comes; without either app they
+  stay as designed. In the keyboard's settings "As in kpui's apps" can be turned off, and the keys
+  then get a shape and a colour of their own.
   `KeyboardLookTest`, pictures of four looks in light and dark.
 
 ### W11 · Log viewer and database client

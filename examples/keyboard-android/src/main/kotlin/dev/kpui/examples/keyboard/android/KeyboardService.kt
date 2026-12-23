@@ -3,13 +3,9 @@ package dev.kpui.examples.keyboard.android
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.database.ContentObserver
 import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
-import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
@@ -31,7 +27,6 @@ import dev.kpui.examples.keyboard.KeyTick
 import dev.kpui.examples.keyboard.FieldKind
 import dev.kpui.examples.keyboard.KeyboardField
 import dev.kpui.examples.keyboard.KeyboardLanguage
-import dev.kpui.examples.keyboard.KeyboardLook
 import dev.kpui.examples.keyboard.WordList
 import dev.kpui.examples.keyboard.KeyboardModel
 import dev.kpui.examples.keyboard.KeyboardView
@@ -39,7 +34,6 @@ import dev.kpui.examples.keyboard.OwnEdits
 import dev.kpui.examples.keyboard.TextTarget
 import dev.kpui.examples.keyboard.endsWordAt
 import dev.kpui.examples.keyboard.fieldReported
-import kotlin.concurrent.thread
 
 /**
  * kpui's soft keyboard (APPS-ROADMAP.md, W10): the model and keys of `examples/keyboard`
@@ -349,6 +343,10 @@ class KeyboardService : InputMethodService() {
         private const val TAG = "KpuiKeyboard"
         private var shared: KeyboardModel? = null
 
+        /** Where the keys' look comes from, once there is a [keyboardModel]. */
+        internal var appsLook: AppsLook? = null
+            private set
+
         /**
          * The keyboard's model, one for its process: the keys and the settings
          * ([KeyboardSettingsActivity], in the same process) see the same height and learned
@@ -374,31 +372,7 @@ class KeyboardService : InputMethodService() {
                 list
             }, phoneLanguage = phoneLanguage(context)).also {
                 shared = it
-                followAppsLook(context.applicationContext, it.look)
-            }
-        }
-
-        /**
-         * Asks kpui's apps, where they are installed, for the shape and the colour picked in kpui
-         * Settings, now and whenever that changes. Away from the UI thread: it may start their process.
-         */
-        private fun followAppsLook(context: Context, look: KeyboardLook) {
-            val address = Uri.parse("content://dev.kpui.examples.gallery.look")
-            val main = Handler(Looper.getMainLooper())
-            fun ask() = thread(name = "kpui look") {
-                val picked = runCatching {
-                    context.contentResolver.query(address, null, null, null, null)?.use { if (it.moveToFirst()) it.getString(0) to it.getString(1) else null }
-                }.getOrNull() ?: return@thread
-                main.post { look.appsChose(picked.first, picked.second) }
-            }
-            ask()
-            // Refused where the apps are not installed.
-            runCatching {
-                context.contentResolver.registerContentObserver(address, false, object : ContentObserver(main) {
-                    override fun onChange(selfChange: Boolean) {
-                        ask()
-                    }
-                })
+                appsLook = AppsLook(context, it.look).also(AppsLook::ask)
             }
         }
 

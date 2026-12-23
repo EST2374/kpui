@@ -16,6 +16,8 @@ class KeyboardSettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val model = KeyboardService.keyboardModel(this)
+        // An app of kpui's may have been installed since the keyboard started.
+        KeyboardService.appsLook?.ask()
         setKpuiContent { KeyboardSettingsView(model, onTick = { window.decorView.playTick(it) }, onClose = ::finish) }
     }
 }
