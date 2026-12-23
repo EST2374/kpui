@@ -796,6 +796,199 @@ class WorkbenchTest {
         assertEquals(emptyList(), fs.listed.filter { it.startsWith("/home/me/Downloads/") }, "nothing below is walked")
     }
 
+    private val shift = Modifiers(shift = true)
+    private val src = "$kpui/src"
+
+    // The project with src unfolded and [select] selected in its tree, which has the keys.
+    private fun openTree(bench: Workbench, select: String): HeadlessWindow {
+        val window = open(bench, kpui)
+        window.doubleClick(src)
+        window.press(select)
+        assertEquals(select, bench.ide!!.selected)
+        return window
+    }
+
+    @Test
+    fun altInsertInTheTreeMakesAFileAndOpensIt() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = openTree(bench, src)
+        val ide = bench.ide!!
+        window.key("insert", alt)
+        assertEquals(IdeView.FilePrompt.NewFile, ide.filePrompt)
+        assertTrue(window.shows("New file") && window.shows("In kpui/src"))
+        // An empty name, and one that is taken, stay in the prompt with the reason.
+        window.key(Keys.Enter)
+        assertTrue(window.shows("Type a name"))
+        window.type("App.kt")
+        assertFalse(window.shows("Type a name"))
+        window.key(Keys.Enter)
+        assertTrue(window.shows("Cannot make $src/App.kt: it is already there"))
+        assertEquals(IdeView.FilePrompt.NewFile, ide.filePrompt)
+        window.key("a", ctrl)
+        window.type("ui/Knopf.kt")
+        window.key(Keys.Enter)
+        assertNull(ide.filePrompt)
+        val made = "$src/ui/Knopf.kt"
+        assertEquals("", fs.contents[made])
+        assertEquals(listOf(made), ide.files.paths)
+        assertTrue(ide.tree.indexOf(made) > ide.tree.indexOf("$src/ui"), "it shows in the tree, unfolded")
+        // The next key is typed into it.
+        window.type("val x = 1")
+        window.key("s", ctrl)
+        assertEquals("val x = 1", fs.contents[made])
+    }
+
+    @Test
+    fun aNewFolderGoesBesideTheSelectedFileAndTheMenusOfferBoth() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = openTree(bench, "$src/Util.kt")
+        val ide = bench.ide!!
+        val row = window.window.find { it.key == "$src/Util.kt" }.single().center
+        window.window.mouseDown(row.x, row.y, MouseButton.Right)
+        window.window.mouseUp(row.x, row.y, MouseButton.Right)
+        settle(window)
+        assertTrue(window.shows("Rename…") && window.shows("Delete…") && window.shows("Shift+F6"))
+        window.clickText("New folder…")
+        settle(window)
+        window.type("docs")
+        window.key(Keys.Enter)
+        assertTrue("$src/docs" in fs.folders)
+        assertEquals("$src/docs", ide.selected)
+        assertEquals(emptyList(), ide.files.paths)
+        window.press("File")
+        window.clickText("New file…")
+        settle(window)
+        assertTrue(window.shows("In kpui/src/docs"))
+        window.key(Keys.Escape)
+        assertNull(ide.filePrompt)
+    }
+
+    @Test
+    fun aRenamedFileKeepsItsTabItsUnsavedTextAndItsUndo() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = openTree(bench, "$src/Util.kt")
+        val ide = bench.ide!!
+        changeUtil(bench, window)
+        window.press("$src/Util.kt")
+        window.key("f6", shift)
+        assertEquals(IdeView.FilePrompt.Rename, ide.filePrompt)
+        assertTrue(window.shows("Rename Util.kt"))
+        window.type("a/b")
+        window.key(Keys.Enter)
+        assertTrue(window.shows("A name cannot hold a slash"))
+        window.key("a", ctrl)
+        window.type("Helfer.kt")
+        window.key(Keys.Enter)
+        assertNull(ide.filePrompt)
+        val now = "$src/Helfer.kt"
+        assertEquals("fun twice(x: Int) = 2 * x\n", fs.contents[now], "the disk has the text as it was saved")
+        assertFalse("$src/Util.kt" in fs.contents)
+        assertEquals(listOf(now), ide.files.paths)
+        assertEquals(now, ide.selected)
+        val editor = ide.editorOf(now)!!
+        assertTrue(editor.isModified)
+        assertEquals("Helfer.kt", editor.fileName)
+        editor.code.focus.focus()
+        settle(window)
+        window.key("s", ctrl)
+        assertTrue("re" in fs.contents.getValue(now), "it is saved under its new name")
+        assertFalse("$src/Util.kt" in fs.contents)
+        window.key("z", ctrl)
+        assertTrue(editor.isModified, "the undo history went along")
+    }
+
+    @Test
+    fun aRenamedFolderTakesTheOpenFilesInItAlong() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = openTree(bench, src)
+        val ide = bench.ide!!
+        ide.open("$src/App.kt")
+        ide.open("/home/me/notes.txt")
+        settle(window)
+        // A file from outside the project is not the tree's to rename.
+        ide.openRenameFile()
+        assertNull(ide.filePrompt)
+        ide.select(src)
+        ide.openRenameFile()
+        settle(window)
+        window.type("source")
+        window.key(Keys.Enter)
+        assertEquals(listOf("$kpui/source/App.kt", "/home/me/notes.txt"), ide.files.paths)
+        assertTrue(ide.tree.isExpanded("$kpui/source"))
+        assertTrue(window.shows("Util.kt"))
+        assertTrue(ide.recent.paths.none { it.startsWith("$src/") })
+    }
+
+    @Test
+    fun deleteAsksAndClosesTheTabWithoutWritingTheFileAgain() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = openTree(bench, "$src/App.kt")
+        val ide = bench.ide!!
+        val path = changeUtil(bench, window)
+        window.press(path)
+        window.key(Keys.Delete)
+        assertEquals(path, ide.deleting)
+        assertTrue(window.shows("Delete Util.kt?") && window.shows("It has changes that were not saved."))
+        assertTrue(window.shows("The file will be deleted for good. This cannot be undone."))
+        window.key(Keys.Escape)
+        assertNull(ide.deleting)
+        assertTrue(path in fs.contents)
+        // The disk refuses: the question stays and says why, and so does the tab.
+        window.key(Keys.Delete)
+        fs.failWrites = true
+        window.press("deleteConfirm")
+        assertTrue("Cannot delete $path: the disk is read-only" in window.window.semantics().toString())
+        assertEquals(listOf(path), ide.files.paths)
+        fs.failWrites = false
+        window.press("deleteConfirm")
+        settle(window)
+        assertNull(ide.deleting)
+        assertEquals(listOf(path), fs.deleted)
+        assertFalse(path in fs.contents)
+        assertEquals(emptyList(), ide.files.paths)
+        assertEquals(-1, ide.tree.indexOf(path))
+        assertEquals(src, ide.selected)
+    }
+
+    @Test
+    fun deleteInTheCodeStaysAKeyOfTheCodeAndThePathCanBeCopied() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = openTree(bench, "$src/Util.kt")
+        val ide = bench.ide!!
+        window.key("c", ctrlShift)
+        assertEquals("$src/Util.kt", window.window.clipboardText)
+        val path = changeUtil(bench, window)
+        window.key(Keys.Home)
+        window.key(Keys.Delete)
+        assertNull(ide.deleting)
+        assertTrue(ide.editorOf(path)!!.code.document.rope.toString().startsWith("un"))
+        window.key("f6", shift)
+        assertNull(ide.filePrompt, "Shift+F6 in the code renames the symbol")
+    }
+
+    @Test
+    fun aProjectThatCannotChangeFilesOffersNoneOfIt() {
+        val disk = disk()
+        val fs = object : dev.kpui.editor.model.ProjectFs by disk {
+            override val managesFiles: Boolean get() = false
+        }
+        val bench = Workbench(fs, emptyList(), "/home/me", MemoryStore(), disk::exists)
+        val window = openTree(bench, "$src/Util.kt")
+        window.key(Keys.Delete)
+        window.key("insert", alt)
+        window.key("f6", shift)
+        assertNull(bench.ide!!.deleting)
+        assertNull(bench.ide!!.filePrompt)
+        window.press("File")
+        assertFalse(window.shows("New file…"))
+    }
+
     @Test
     fun pictures() {
         val out = File("build/editor").apply { mkdirs() }
@@ -813,6 +1006,11 @@ class WorkbenchTest {
             Triple("project-menu-dark", Theme.dark(), 1100 to 700),
             Triple("main-menu-light", Theme.light(), 1100 to 700),
             Triple("main-menu-recent-dark", Theme.dark(), 1100 to 700),
+            Triple("tree-menu-light", Theme.light(), 1100 to 700),
+            Triple("tree-menu-dark", Theme.dark(), 1100 to 700),
+            Triple("new-file-light", Theme.light(), 1100 to 700),
+            Triple("new-file-taken-dark", Theme.dark(), 1100 to 700),
+            Triple("delete-file-light", Theme.light(), 1100 to 700),
             Triple("empty-editor-light", Theme.light(), 1100 to 700),
             Triple("empty-editor-dark", Theme.dark(), 1100 to 700),
         )
@@ -850,6 +1048,21 @@ class WorkbenchTest {
                     window.clickText("Open recent")
                 }
                 name.startsWith("main-menu") -> window.press("Navigate")
+                name.startsWith("tree-menu") -> {
+                    val row = window.window.find { it.key == src }.single().center
+                    window.window.mouseDown(row.x, row.y, MouseButton.Right)
+                    window.window.mouseUp(row.x, row.y, MouseButton.Right)
+                }
+                name.startsWith("new-file") -> {
+                    window.press(src)
+                    window.key("insert", alt)
+                    window.type(if ("taken" in name) "App.kt" else "ui/Knopf.kt")
+                    if ("taken" in name) window.key(Keys.Enter)
+                }
+                name.startsWith("delete-file") -> {
+                    window.press(src)
+                    window.key(Keys.Delete)
+                }
                 name.startsWith("unsaved") -> {
                     changeUtil(bench, window)
                     bench.openFolder(site)

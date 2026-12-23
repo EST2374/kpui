@@ -4,6 +4,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** A project's files in memory: folders are the paths that others start with. */
 internal class MemoryFs(vararg files: Pair<String, String>) : ProjectFs {
@@ -154,5 +155,36 @@ class WorkspaceTest {
         assertEquals("a", files.activePath)
         files.cycle(forward = false)
         assertEquals("c", files.activePath)
+    }
+
+    @Test
+    fun aRenamedFolderKeepsWhatIsUnfoldedAndItsFilesTabsAndPlaces() = runTest {
+        val disk = TestDisk("/p/a/b/One.kt" to "1", "/p/a/b/c/Two.kt" to "2", "/p/ab/Three.kt" to "3")
+        val tree = ProjectTree(disk, "/p")
+        tree.load()
+        tree.reveal("/p/a/b/One.kt")
+        tree.toggle("/p/a/b/c")
+        assertEquals(listOf("a", "b", "c", "Two.kt", "One.kt", "ab"), tree.rows.map { it.entry.name })
+        disk.rename("/p/a", "/p/z")
+        tree.moved("/p/a", "/p/z")
+        assertEquals(listOf("ab", "z", "b", "c", "Two.kt", "One.kt"), tree.rows.map { it.entry.name })
+        assertTrue(!tree.isListed("/p/a/b") && tree.isListed("/p/z/b"))
+        tree.reveal("/elsewhere/x.kt")
+        assertEquals(6, tree.rows.size, "nothing outside the project is shown")
+
+        val files = OpenFiles()
+        files.open("/p/a/b/One.kt")
+        files.rename("/p/a/b/One.kt", "/p/z/b/One.kt")
+        assertEquals("/p/z/b/One.kt", files.activePath)
+
+        val history = NavigationHistory()
+        history.jumped(Place("/p/a/b/One.kt", 3), Place("/p/ab/Three.kt"))
+        history.moved("/p/a", "/p/z")
+        assertEquals(Place("/p/z/b/One.kt", 3), history.back(Place("/p/ab/Three.kt")))
+        val recent = RecentFiles()
+        for (path in listOf("/p/a/b/One.kt", "/p/a/b/c/Two.kt", "/p/ab/Three.kt")) recent.touch(path)
+        recent.moved("/p/a", "/p/z")
+        recent.remove("/p/z/b/c")
+        assertEquals(listOf("/p/ab/Three.kt", "/p/z/b/One.kt"), recent.paths)
     }
 }

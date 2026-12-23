@@ -3121,6 +3121,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     stay), as leaving the project does; until now the changes were lost without a word. It
     rests on kpui's `onCloseRequest` (FEEDBACK.md 63), in the JVM's window and in the native
     program alike.
+  - [x] Files and folders made, renamed and deleted in the project's tree, on a right click or
+    with IntelliJ's keys there (Alt+Insert, Shift+F6, Delete), and from File and the command
+    palette. A new file may be named through folders (`ui/Button.kt`), opens and has the
+    caret; a renamed file keeps its tab with its unsaved text and its undo history, a renamed
+    folder those of every file in it and what is unfolded; deleting asks first and uses
+    GNOME's trash where there is one (`gio trash`), else it says that it is for good.
+    Ctrl+Shift+C copies the path. Only on the JVM so far: `ProjectFs.managesFiles` is off for
+    the native program, a phone's folder and a computer over the network, and the commands
+    are not offered there. Pictures `tree-menu-*`, `new-file-*`, `delete-file-light`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

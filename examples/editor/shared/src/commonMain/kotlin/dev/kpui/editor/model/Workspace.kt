@@ -63,6 +63,48 @@ class ProjectTree(private val fs: ProjectFs, val root: String) : AutoCloseable {
         flatten()
     }
 
+    /** The entry at [path], where the folder it is in was listed. */
+    fun entryAt(path: String): FsEntry? = listed.values.firstNotNullOfOrNull { entries -> entries.firstOrNull { it.path == path } }
+
+    /**
+     * Unfolds the folders that lead to [path] and lists each again, so that a file made there
+     * just now shows; nothing for a path outside the project.
+     */
+    suspend fun reveal(path: String) {
+        if (!PathText.isInside(path, root)) return
+        val way = ArrayList<String>()
+        var folder = PathText.parent(path)
+        while (folder != null && PathText.isInside(folder, root)) {
+            way.add(0, folder)
+            folder = PathText.parent(folder)
+        }
+        list(root)
+        for (one in way) {
+            list(one)
+            expanded.add(one)
+        }
+        flatten()
+    }
+
+    /** Follows a file or folder that was renamed from [from] to [to]: what was unfolded in it stays unfolded. */
+    suspend fun moved(from: String, to: String) {
+        val open = expanded.mapNotNull { PathText.moved(it, from, to) }.sorted()
+        forget(from)
+        for (folder in open) {
+            list(folder)
+            expanded.add(folder)
+        }
+        reveal(to)
+    }
+
+    /** Forgets the folder at [path] and those in it, which were deleted or renamed, and stops watching them. */
+    fun forget(path: String) {
+        fun isGone(folder: String) = folder == path || PathText.isInside(folder, path)
+        listed.keys.removeAll(::isGone)
+        expanded.removeAll(::isGone)
+        for (folder in watches.keys.filter(::isGone)) watches.remove(folder)?.close()
+    }
+
     /** Where [path] is among [rows], or -1. */
     fun indexOf(path: String): Int = rows.indexOfFirst { it.entry.path == path }
 
@@ -121,6 +163,12 @@ class OpenFiles {
     fun cycle(forward: Boolean = true) {
         if (list.isEmpty()) return
         active = (active + if (forward) 1 else -1).mod(list.size)
+    }
+
+    /** Keeps the tab of the file at [from] for the same file under its new path [to]. */
+    fun rename(from: String, to: String) {
+        val at = list.indexOf(from)
+        if (at >= 0) list[at] = to
     }
 
     /** Closes the tab at [index]; returns the path it showed, or `null` when there is no such tab. */
