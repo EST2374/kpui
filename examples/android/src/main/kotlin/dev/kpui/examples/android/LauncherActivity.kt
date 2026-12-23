@@ -6,6 +6,7 @@ import android.app.ActivityOptions
 import android.app.SearchManager
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentUris
@@ -101,7 +102,7 @@ class LauncherActivity : Activity() {
         lateinit var view: KpuiView
         model = LauncherModel(
             catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets,
-            contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view },
+            contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view }, guideNewUsers = true,
         )
         view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
         widgets.view = view
@@ -327,6 +328,9 @@ private class WallpaperWatcher(context: Context, private val onTone: (WallpaperT
     }
 }
 
+/** The request code of the question which app is the home app; its answer is looked up, not read. */
+private const val REQUEST_HOME = 0x6B74
+
 /** The installed apps, from [LauncherApps], with their icons drawn into bitmaps once. */
 private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
@@ -393,6 +397,31 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         }
         start(intent)
+    }
+
+    override fun isHomeApp(): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        // Without a choice made this is the system's chooser, which is not this app either.
+        return context.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+    }
+
+    // Whether the system's question was asked: after "Don't ask again" it answers no by itself,
+    // without showing anything, so a second tap goes to the settings.
+    private var askedForHome = false
+
+    override fun requestHomeApp() {
+        val roles = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java) else null
+        if (Build.VERSION.SDK_INT >= 29 && !askedForHome && context is Activity && roles?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
+            askedForHome = true
+            // For a result, although onResume looks by itself: the system wants to know who asks.
+            try {
+                context.startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), REQUEST_HOME)
+                return
+            } catch (e: ActivityNotFoundException) {
+                // No such question on this system: its settings, then.
+            }
+        }
+        start(Intent(Settings.ACTION_HOME_SETTINGS))
     }
 
     override fun statusBar(): Boolean = StatusBarSwitch.isOn(Kpui.settings(StatusBarSwitch.STORE))

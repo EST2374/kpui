@@ -64,7 +64,7 @@ class WebGlRenderer(
     private val pictures = Instances()
     private val triangles = Instances()
     private val layerOpacities = Instances()
-    private var opacities = FloatArray(4 * 16)
+    private var opacities = FloatArray(GpuFrame.LAYER_FLOATS * 16)
 
     // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
     // by depth, each of those with the framebuffer that draws into it.
@@ -105,16 +105,15 @@ class WebGlRenderer(
         for (c in 0 until frame.commandCount) {
             if (frame.kind(c) == GpuFrame.DRAW_IMAGES) imageTexture(frame.texture(c))
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
-                if (4 * layerCount >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
-                opacities[4 * layerCount] = frame.opacity(c)
+                if (GpuFrame.LAYER_FLOATS * (layerCount + 2) > opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+                frame.layerInstance(c, opacities, GpuFrame.LAYER_FLOATS * layerCount)
                 layerCount++
             }
         }
-        // After the layers' opacities, one of 1 for laying triangles with depths onto the target.
-        if (4 * layerCount >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+        // After the layers, one drawn as it is for laying triangles with depths onto the target.
         val opaque = layerCount
-        opacities[4 * opaque] = 1f
-        layerOpacities.upload(opacities, 4 * (layerCount + 1))
+        GpuFrame.plainLayerInstance(1f, opacities, GpuFrame.LAYER_FLOATS * opaque)
+        layerOpacities.upload(opacities, GpuFrame.LAYER_FLOATS * (layerCount + 1))
 
         val width = frame.width.toFloat()
         val height = frame.height.toFloat()

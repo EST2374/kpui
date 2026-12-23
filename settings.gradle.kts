@@ -59,6 +59,7 @@ include(":examples:apps")
 include(":examples:desktop")
 include(":examples:native")
 include(":examples:web")
+include(":examples:isle-web")
 include(":examples:android")
 // The Android code of the apps, for the development APK above and for the released apps
 // (UPDATES-ROADMAP.md, R1): one APK with an id of its own per app, a product flavor each.
