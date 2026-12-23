@@ -193,6 +193,16 @@ class Sticker(file: ByteArray) : View() {
     }
 }
 
+class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View() {
+    override fun render() = div {
+        img(picture) {
+            size(240.px)
+            placeholder(thumbnail)
+            play()
+        }
+    }
+}
+
 // --- Colour, type, spacing and shape (site/docs/styles.html) ------------------------------------
 
 class OrderCard : View() {
@@ -793,6 +803,29 @@ class GuideSamplesTest {
         window.advance(100)
         assertEquals(0xE63C3C, colour(), "and clicked again, it goes on from there")
         window.dispose()
+    }
+
+    @Test
+    fun theAttachmentShowsItsThumbnailAndThenThePicture() {
+        class Plain(override val key: String, val color: Int) : ImageRequest() {
+            override suspend fun load(width: Int, height: Int): Image {
+                if (key == "picture") delay(50)
+                val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+                surface.canvas.clear(color)
+                return Image(width, height, surface.makeImageSnapshot())
+            }
+        }
+        val window = HeadlessWindow(240, 240, clock = VirtualClock()) {
+            Attachment(Plain("picture", 0xFF466EF0.toInt()), Plain("thumbnail", 0xFFE63C3C.toInt()))
+        }
+        fun colour(): Int = ImageIO.read(ByteArrayInputStream(window.renderPng(maxFrames = 1))).getRGB(120, 120) and 0xFFFFFF
+        colour()
+        window.advance(0)
+        assertEquals(0xE63C3C, colour())
+        window.advance(50)
+        assertEquals(0x466EF0, colour())
+        window.dispose()
+        Kpui.images.clear()
     }
 
     @Test

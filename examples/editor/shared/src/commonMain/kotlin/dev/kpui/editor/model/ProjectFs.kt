@@ -20,6 +20,31 @@ interface ProjectFs {
     suspend fun write(path: String, text: String)
 
     /**
+     * Whether files and folders can be made, renamed and deleted here ([createFile],
+     * [createFolder], [rename], [delete]); the editor offers those commands only then. `false`
+     * by default: an implementation says so once it has all four.
+     */
+    val managesFiles: Boolean get() = false
+
+    /**
+     * Whether [delete] puts things into the system's trash, where they can be found again,
+     * instead of removing them for good; the editor's question before deleting says which.
+     */
+    val deletesToTrash: Boolean get() = false
+
+    /** Makes an empty file at [path] and the folders above it that are missing. Fails when something is there already. */
+    suspend fun createFile(path: String): Unit = throw UnsupportedOperationException("Files cannot be made here")
+
+    /** Makes the folder [path] and the folders above it that are missing. Fails when something is there already. */
+    suspend fun createFolder(path: String): Unit = throw UnsupportedOperationException("Folders cannot be made here")
+
+    /** Gives the file or folder at [from] the path [to]. Fails when something is there already. */
+    suspend fun rename(from: String, to: String): Unit = throw UnsupportedOperationException("Nothing can be renamed here")
+
+    /** Deletes the file at [path], or the folder with everything in it; see [deletesToTrash]. */
+    suspend fun delete(path: String): Unit = throw UnsupportedOperationException("Nothing can be deleted here")
+
+    /**
      * The name to show for the file at [path]. A path's last part by default; where paths are
      * opaque (Android's `content://` URIs) the implementation asks its provider.
      */
@@ -55,6 +80,9 @@ interface ProjectFs {
      * the editor then shows what it listed until it lists again.
      */
     fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable? = null
+
+    /** What Git knows about the files here; `null`, as by default, where nobody can ask it. */
+    val git: Git? get() = null
 }
 
 /** An entry of a folder: its [name] to show, the [path] to ask [ProjectFs] about, and whether it is a folder. */
