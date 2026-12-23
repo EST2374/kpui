@@ -2,6 +2,7 @@ package dev.kpui.examples.keyboard
 
 import dev.kpui.*
 import kotlinx.coroutines.delay
+import kotlin.math.hypot
 
 /**
  * The keyboard's keys (W10), drawn with kpui in an input method's window (K15). Above the keys
@@ -29,6 +30,7 @@ class KeyboardView(
     private val themes: Themes = keyboardThemes(look = model.look),
 ) : View() {
     private val presses = KeyPresses(model)
+    private val trail = SwipeTrail()
     private val suggestions = SuggestionStrip(model)
 
     // The keys' measures as this view rendered last, which it does whenever they change.
@@ -87,6 +89,7 @@ class KeyboardView(
                 for (key in row) key(key, palette)
             }
         }
+        child(trail)
         child(presses)
         tones(palette)
     }
@@ -274,18 +277,26 @@ class KeyboardView(
                     // The cap's place, for what shows on and above it.
                     val cap = Rect(cell.x + gapX / 2f, cell.y + gapY / 2f, cell.width - gapX, cell.height - gapY)
                     presses.down(event.pointerId, key, cap, label)
+                    trail.down(event.pointerId, at.x, at.y)
                 }
-                TouchPhase.Move -> model.move(event.pointerId, event.position.x, event.position.y, window.width, window.height)
+                TouchPhase.Move -> {
+                    model.move(event.pointerId, event.position.x, event.position.y, window.width, window.height)
+                    trail.move(event.pointerId, event.position.x, event.position.y, model.swiping == event.pointerId)
+                }
                 TouchPhase.Up -> {
                     // Where the finger lifts counts, as the last move before it.
                     model.move(event.pointerId, event.position.x, event.position.y, window.width, window.height)
                     // An alternate chosen goes with the finger; a key tapped shows a moment longer.
                     val chose = model.alternates?.pointer == event.pointerId
+                    // A word drawn: its first letter was no key pressed.
+                    val drew = model.swiping == event.pointerId
                     model.up(event.pointerId)
-                    if (chose) presses.cancel(event.pointerId) else presses.up(event.pointerId)
+                    trail.up(event.pointerId)
+                    if (chose || drew) presses.cancel(event.pointerId) else presses.up(event.pointerId)
                 }
                 TouchPhase.Cancel -> {
                     model.cancel(event.pointerId)
+                    trail.up(event.pointerId)
                     presses.cancel(event.pointerId)
                 }
             }
@@ -370,6 +381,12 @@ class KeyboardView(
         const val LINGER_MILLIS = 70L
         // How much of the text's colour lies over a pressed cap.
         const val PRESSED = 0.1f
+        // The trail of a finger that draws a word: how wide and how long it is, in logical
+        // pixels, how much of the accent shows of it, and how long it takes to go.
+        const val TRAIL_WIDTH = 7f
+        const val TRAIL_LENGTH = 260f
+        const val TRAIL_SHOWS = 0.5f
+        const val TRAIL_MILLIS = 180f
         // Which suggestion each slot shows, left to right: the best in the middle.
         val SLOTS = intArrayOf(1, 0, 2)
         const val BACKSPACE = "M9 5H21V19H9L2 12Z M12 9L18 15 M18 9L12 15"
@@ -460,7 +477,10 @@ private class KeyPresses(private val model: KeyboardModel) : View() {
         val alternates = model.alternates
         val held = model.held
         val caret = model.caretMode
+        val swiping = model.swiping
         for ((pointer, press) in shown) {
+            // The finger is on its way over the letters: [SwipeTrail] shows it.
+            if (pointer == swiping) continue
             // A finger the model let go of by itself (the field changed under it) shows nothing.
             if (!press.lifted && held[pointer]?.id != press.key.id) continue
             val cap = press.cap
@@ -502,5 +522,95 @@ private class KeyPresses(private val model: KeyboardModel) : View() {
                 }
             }
         }
+    }
+}
+
+/**
+ * The trail of the finger that draws a word over the letters: the last stretch of its way, which
+ * fades once it lifts. A view of its own, so that a move paints this again and not the keys.
+ */
+private class SwipeTrail : View() {
+    private var xs = FloatArray(256)
+    private var ys = FloatArray(256)
+    private var count = 0
+    private var pointer = NOBODY
+
+    // Whether there is a trail to show, and when its finger lifted, by the frame that saw it first.
+    private var shown = false
+    private var lifted = false
+    private var liftedAt = 0L
+
+    /** Finger [pointer] came down at [x], [y]: a trail would begin there. */
+    fun down(pointer: Int, x: Float, y: Float) {
+        this.pointer = pointer
+        count = 0
+        add(x, y)
+        if (shown) {
+            shown = false
+            notify()
+        }
+    }
+
+    /** Finger [pointer] moved to [x], [y], and [draws] a word. */
+    fun move(pointer: Int, x: Float, y: Float, draws: Boolean) {
+        if (pointer != this.pointer) return
+        add(x, y)
+        if (!draws && !shown) return
+        // Taken for a word while it still moves: another finger came down.
+        if (!draws) return up(pointer)
+        shown = true
+        lifted = false
+        notify()
+    }
+
+    /** Finger [pointer] lifted. */
+    fun up(pointer: Int) {
+        if (pointer != this.pointer) return
+        this.pointer = NOBODY
+        if (!shown) return
+        lifted = true
+        liftedAt = 0L
+        notify()
+    }
+
+    private fun add(x: Float, y: Float) {
+        if (count == xs.size) {
+            xs = xs.copyOf(count * 2)
+            ys = ys.copyOf(count * 2)
+        }
+        xs[count] = x
+        ys[count] = y
+        count++
+    }
+
+    override fun render(): Element = div {
+        absolute(); left(0.px); top(0.px); right(0.px); bottom(0.px)
+        if (!shown) return@div
+        val color = theme.palette.accent
+        canvas({ sizeFull() }) {
+            var shows = 1f
+            if (lifted) {
+                if (liftedAt == 0L) liftedAt = frameTimeNanos
+                shows = 1f - (frameTimeNanos - liftedAt) / 1_000_000f / KeyboardView.TRAIL_MILLIS
+                // It is asked for again by the next finger that draws.
+                if (shows <= 0f) return@canvas
+                nextFrame()
+            }
+            var from = count - 1
+            var length = 0f
+            while (from > 0 && length < KeyboardView.TRAIL_LENGTH) {
+                length += hypot(xs[from] - xs[from - 1], ys[from] - ys[from - 1])
+                from--
+            }
+            if (count - from < 2) return@canvas
+            // One path and not a line for each step: where two lines meet the accent would show twice.
+            val way = Path().moveTo(xs[from], ys[from])
+            for (i in from + 1 until count) way.lineTo(xs[i], ys[i])
+            path(way, stroke = color.withAlpha(KeyboardView.TRAIL_SHOWS * shows), strokeWidth = KeyboardView.TRAIL_WIDTH * (0.5f + 0.5f * shows))
+        }
+    }
+
+    private companion object {
+        const val NOBODY = Int.MIN_VALUE
     }
 }

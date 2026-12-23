@@ -256,6 +256,91 @@ class WordList private constructor(words: Packed) {
     }
 
     /**
+     * The words used most and those used often, which are gone through first for a stroke
+     * ([swiped]): what the best of them cost leaves out nearly all of the rest at their first letters.
+     */
+    private val usual: List<WordList> by lazy {
+        if (size < FEW) return@lazy emptyList()
+        (0 until OFTEN.lastIndex).map { i ->
+            val words = Packer()
+            for (index in 0 until size) if (frequencyAt(index) in OFTEN[i + 1] until OFTEN[i]) words.add(this, index)
+            WordList(words.packed())
+        }
+    }
+
+    /** Makes ready what [swiped] needs, so that the first stroke does not wait for it. */
+    internal fun prepareSwipes() {
+        usual
+    }
+
+    /**
+     * The likeliest words to have been drawn in one stroke, best first and [limit] at most, by
+     * what the stroke [costs] for each and how often it is used. Those far less likely than the
+     * best are left out.
+     */
+    internal fun swiped(costs: SwipeCosts, limit: Int): List<Swiped> {
+        val best = Best(limit)
+        usual.forEachIndexed { i, words -> words.swiped(costs, best, OFTEN[i] - 1) }
+        swiped(costs, best, if (usual.isEmpty()) OFTEN[0] - 1 else OFTEN.last() - 1)
+        return best.words()
+    }
+
+    // The best words found for a stroke so far, best first.
+    private class Best(val limit: Int) {
+        private val lists = arrayOfNulls<WordList>(limit)
+        private val places = IntArray(limit)
+        private val scores = FloatArray(limit)
+        private var found = 0
+
+        /** The score a word must stay under to be among them. */
+        val most: Float get() = if (found == 0) SwipeCosts.NEVER else min(scores[0] + SWIPED_APART, if (found == limit) scores[limit - 1] else SwipeCosts.NEVER)
+
+        fun add(list: WordList, index: Int, score: Float) {
+            var at = if (found < limit) found++ else limit - 1
+            while (at > 0 && scores[at - 1] > score) {
+                scores[at] = scores[at - 1]
+                places[at] = places[at - 1]
+                lists[at] = lists[at - 1]
+                at--
+            }
+            scores[at] = score
+            places[at] = index
+            lists[at] = list
+        }
+
+        fun words(): List<Swiped> = (0 until found).filter { scores[it] <= scores[0] + SWIPED_APART }.map { Swiped(lists[it]!!.wordAt(places[it]), scores[it]) }
+    }
+
+    /** Goes through the words that are as usual as [to] or less for the [best] of them. */
+    private fun swiped(costs: SwipeCosts, best: Best, to: Int) {
+        // As in [corrections]: a beginning that already costs too much leaves out all its words.
+        var known = 0
+        var index = 0
+        while (index < size) {
+            val start = starts[index]
+            val length = lengthAt(index)
+            var at = 0
+            while (at < known && at < length && costs.letter(at) == letters[start + at]) at++
+            var near = true
+            // The most a word may cost that is as usual as any here.
+            val most = min(best.most + to * SwipeCosts.USED, costs.most)
+            while (near && at < length) near = costs.put(at, letters[start + at++]) <= most
+            known = at
+            if (!near) {
+                index = afterPrefix(index, at)
+                continue
+            }
+            val frequency = frequencyAt(index)
+            if (frequency in 1..to && length > 1) {
+                val cost = costs.cost(length)
+                val score = cost - frequency * SwipeCosts.USED
+                if (cost <= costs.most && score < best.most) best.add(this, index, score)
+            }
+            index++
+        }
+    }
+
+    /**
      * What a space puts in place of [typed], or `null` to keep it: the best of [corrections]
      * that is near enough and usual enough. No list has every word, German least of all, so a
      * word that reads like one is changed only where the finger was all but on another key: one
@@ -539,6 +624,14 @@ class WordList private constructor(words: Packed) {
         private const val SPACE_MOST = 0.55f
         private const val LONE_FREQUENCY = 110
 
+        // How much more than the best word for a stroke one may cost, to be offered beside it.
+        private const val SWIPED_APART = 5f
+
+        // How usual words are that are gone through together for a stroke, from the first of
+        // these numbers to the second, and so on; and how short a list is that goes without.
+        private val OFTEN = intArrayOf(256, 120, 80)
+        private const val FEW = 5000
+
         // What a cost of 1 weighs against how usual a word is.
         internal const val COST = 160f
 
@@ -652,6 +745,16 @@ class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
         val at = places[char] ?: return emptyList()
         return places.filter { (other, place) -> other != char && span(at, place) < NEXT }.keys.toList()
     }
+
+    /** Whether [char] is a letter with a key of its own. */
+    internal fun has(char: Char): Boolean = char in places
+
+    /** The middle and the width of [char]'s key in keys of the first row, and its row. */
+    internal fun columnOf(char: Char): Float = places.getValue(char).column
+
+    internal fun widthOf(char: Char): Float = places.getValue(char).width
+
+    internal fun rowOf(char: Char): Float = places.getValue(char).row
 
     private fun span(a: Place, b: Place): Float {
         val dx = a.column - b.column
@@ -887,6 +990,11 @@ class LearnedWords(private val settings: SettingsStore) {
     /** Whether [word] was typed often enough to be offered. */
     fun knows(word: String): Boolean = (counts[word] ?: 0) >= OFFERED
 
+    /** The words offered as a list of their own, for those drawn in one stroke. */
+    internal fun list(): WordList = drawn ?: WordList(counts.filter { it.value >= OFFERED }.map { it.key to DRAWN }).also { drawn = it }
+
+    private var drawn: WordList? = null
+
     /** Learned words that start with [prefix], most used first. */
     fun completions(prefix: String, limit: Int): List<String> =
         counts.filter { (word, count) -> count >= OFFERED && word.length > prefix.length && word.startsWith(prefix, ignoreCase = true) }
@@ -897,6 +1005,7 @@ class LearnedWords(private val settings: SettingsStore) {
         if (word.length < 2 || word.length > 40) return
         // At the end, so that of the words typed least the one not typed for longest goes first; and
         // not the new one, or a full list would never learn another.
+        drawn = null
         counts[word] = (counts.remove(word) ?: 0) + times
         if (counts.size > LIMIT) counts.entries.filter { it.key != word }.minByOrNull { it.value }?.let { counts.remove(it.key) }
         // Written whole each time, which a word typed is no reason for.
@@ -911,6 +1020,7 @@ class LearnedWords(private val settings: SettingsStore) {
     /** [word] was a slip: what typing or keeping it once told is taken back. */
     fun doubt(word: String) {
         val count = counts[word] ?: return
+        drawn = null
         if (count > OFFERED) counts[word] = count - OFFERED else counts.remove(word)
         save()
     }
@@ -920,12 +1030,14 @@ class LearnedWords(private val settings: SettingsStore) {
 
     /** Forgets [word]. */
     fun forget(word: String) {
+        drawn = null
         if (counts.remove(word) != null) save()
     }
 
     /** Forgets every learned word. */
     fun clear() {
         counts.clear()
+        drawn = null
         unsaved = 0
         settings.remove(KEY)
     }
@@ -938,6 +1050,9 @@ class LearnedWords(private val settings: SettingsStore) {
     private companion object {
         const val KEY = "keyboard.learned"
         const val OFFERED = 2
+
+        // As usual as a word of every other message: whoever typed it twice will again.
+        const val DRAWN = 130
         const val LIMIT = 500
         const val UNSAVED = 50
     }
@@ -1053,6 +1168,7 @@ internal fun wordBeforeSpace(before: String): String? {
 object EverydayWords {
     private const val FREQUENCY = 120
     private const val EVERY_MESSAGE = 175
+    private const val EVERY_SENTENCE = 200
 
     // Names and abbreviations, written the same in both languages.
     private val names = listOf("WhatsApp", "Signal", "WiFi", "USB", "PDF", "QR", "Bluetooth")
@@ -1121,6 +1237,10 @@ object EverydayWords {
             "schon noch jetzt gleich gerade heute morgen gut hier da so tu tut geht gibt danke bitte"
         ).split(' ')
 
+    // Whom a message is about: as usual there as "der" and "und" are in an encyclopedia. A
+    // stroke for "sie" was mostly taken for "die" otherwise.
+    private val germanEverySentence = listOf("ich", "du", "sie", "wir", "er", "es")
+
     private val englishTalk = (
         "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops " +
             "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
@@ -1128,6 +1248,6 @@ object EverydayWords {
 
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
-        if (language == KeyboardLanguage.German) germanEveryMessage.map { it to EVERY_MESSAGE } + (german + germanTalk).map { it to FREQUENCY }
+        if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } + (german + germanTalk).map { it to FREQUENCY }
         else (english + englishTalk).map { it to FREQUENCY }
 }

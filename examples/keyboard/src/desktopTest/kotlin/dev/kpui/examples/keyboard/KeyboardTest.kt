@@ -1302,7 +1302,7 @@ class KeyboardTest {
         val keyboard = KeyboardModel(settings)
         keyboard.start(KeyboardField(capitals = Capitals.None), field)
         val played = ArrayList<KeyTick>()
-        val host = HeadlessWindow(390, 1100, clock = clock) { KeyboardSettingsView(keyboard, onTick = { played += it }) }
+        val host = HeadlessWindow(390, 1200, clock = clock) { KeyboardSettingsView(keyboard, onTick = { played += it }) }
         host.renderFrame()
         assertEquals(5, keyboard.rows.size)
         host.click("keyboard-digits")

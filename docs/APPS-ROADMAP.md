@@ -2563,6 +2563,29 @@ among what replaces Samsung's apps; this builds it.
   when a field is left, not with every word, as each time the whole list goes to the disk. And a
   full list of the user's own words (500) goes on learning; it threw out the newest word first.
   `LearnedWordsTest`.
+- **Words in one stroke** (2026-12-23, sprint 6, on the above). A finger that goes on over the
+  letters without lifting writes a word ("Swipe words" in the settings, on). The letter it came down
+  on is written at once, as any; once the finger is out of that key and more than half a key away
+  it draws, with a trail behind it (its own view, `SwipeTrail`), and as it lifts the word takes
+  the letter's place. It stays the word being typed: two others the stroke may have meant stand
+  beside it, a backspace takes it back whole, and the same stroke drawn again then means another.
+  Spaces come by themselves between words, drawn or typed. Right after another letter a finger must
+  go further, so that a thumb slipping while it types fast draws nothing.
+  - `SwipeCosts` (`Swipes.kt`) compares the stroke with the lines between a word's letters: how far
+    beside them it is, how much it goes another way, and how near it passes the letters where one
+    line ends. Speed counts for nothing and a corner cut short costs little. `WordList.swiped` goes
+    through the list as through a tree, the usual words first, so that the rest is left out at its
+    first letters: some 4 ms on the desktop for 200,000 words. How often a word is used, the
+    user's own words and the word before count too.
+  - Measured with simulated hands only (movements that overlap and so cut corners, aims a
+    third of a key beside the letters): 93 of 100 words come out right at once and 99 are among the
+    three offered in German, 93 and 99 in English; 89 and 97 or 87 and 96 with a hastier hand. Every
+    step of LatinIME's frequencies is about 8 % (the list follows Zipf's law then); the
+    simulation of "Short words put right" took 15 %, so its numbers are those of everyday words.
+  - On an emulator (Android 12) 11 words drawn over the keys' middles in the example chat came out
+    right, with their spaces, a point and a word taken back between them.
+  - Left: the word shown while the finger is still on its way, and a try by a person on a phone.
+    Tests in `SwipeTest`, pictures `swipe-*.png`.
 
 ### W11 · Log viewer and database client
 
