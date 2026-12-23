@@ -103,6 +103,17 @@ data class MapCamera(val x: Double, val y: Double, val zoom: Float, val bearing:
         return copy(bearing = (degrees % 360f + 360f) % 360f)
     }
 
+    /** The same with [degrees] at the top, and the point [focusX], [focusY] pixels from the box's middle staying where it is. */
+    fun turned(degrees: Float, focusX: Float, focusY: Float): MapCamera {
+        val next = turned(degrees)
+        val world = Mercator.worldSize(zoom)
+        return at(
+            x + (mapX(focusX, focusY) - next.mapX(focusX, focusY)) / world,
+            y + (mapY(focusX, focusY) - next.mapY(focusX, focusY)) / world,
+            zoom, next.bearing,
+        )
+    }
+
     /** The map moved by [dx] and [dy] pixels under the box, as a finger drags it. */
     fun moved(dx: Float, dy: Float): MapCamera {
         val world = Mercator.worldSize(zoom)
