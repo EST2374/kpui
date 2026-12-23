@@ -557,6 +557,17 @@ internal class ViewCache(
                         f[at] + max(f[at + 2], f[at + 4]) + reach, f[at + 1] + max(f[at + 3], f[at + 5]) + reach,
                     )
                 }
+                Scene.PATH -> {
+                    val path = scene.objects[obj] as Path
+                    val points = path.coordinates
+                    var j = 0
+                    while (j + 1 < path.coordinateCount) {
+                        val x = f[at] + points[j]
+                        val y = f[at + 1] + points[j + 1]
+                        include(x - 1f, y - 1f, x + 1f, y + 1f)
+                        j += 2
+                    }
+                }
                 Scene.CIRCLE -> {
                     val x = f[at] + f[at + 2]
                     val y = f[at + 1] + f[at + 3]

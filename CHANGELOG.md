@@ -192,8 +192,14 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   frame rate, and `PaintScope.lottie(animation, frame)` draws a frame on a canvas. Read and
   drawn in common code on every platform: shape layers (paths, rectangles, ellipses, stars,
   groups, fills, strokes, trim paths, repeaters), solids, nulls and parents, precompositions,
-  eased, held and curved keyframes. Masks, mattes, gradients (drawn in their middle colour),
-  dashes, images and text are not drawn yet.
+  eased, held and curved keyframes, linear and radial gradients with their opacity, masks and
+  track mattes, dashes, the ends and corners of strokes, and images that are in the file. Text,
+  effects, blend modes and a mask's feather are not drawn yet.
+- `kpui-core`: `PaintScope.path(path, PathPaint(...))` fills a path with a colour or a
+  `PathGradient`, linear or radial, that lies where one says and not along the path's box, and
+  cuts it by other paths (`PathClip`: inside any of some shapes, or outside of all of them;
+  several clips cut together). `Scene.path` and `SceneVisitor.path` are the same for hosts; a
+  renderer that does not override the latter fills the path with the plain colour, uncut.
 - `kpui-core`: `Window.performHaptic(Haptic)`, touch feedback (roadmap K4): `KeyPress`,
   `LongPress`, `Tick`, `Drop`, `Confirm`, `Reject`, `TextHandleMove`. `KpuiView` plays them
   with `View.performHapticFeedback`; other hosts ignore them (`WindowHost.performHaptic`), and
