@@ -53,6 +53,51 @@ class ModelTextureSkiaTest {
         near(0xFFC800, colours[2], 2)
     }
 
+    /**
+     * A square that fills the canvas shows its picture as a picture drawn there would be,
+     * though its corners alone would make it one even blur; turned away from the camera, a
+     * place on it is where perspective puts it.
+     */
+    @Test
+    fun aModelShowsItsPictureBetweenItsVertices() {
+        val board = BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB)
+        for (y in 0 until 64) for (x in 0 until 64) board.setRGB(x, y, if ((x / 8 + y / 8) % 2 == 0) 0xF0F0F0 else 0x203060)
+        val numbers = floatArrayOf(
+            -1f, -1f, 0f, 1f, -1f, 0f, 1f, 1f, 0f, -1f, 1f, 0f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 1f, 1f, 1f, 1f, 0f, 0f, 0f,
+        )
+        val buffer = ByteBuffer.allocate(numbers.size * 4 + 6).order(ByteOrder.LITTLE_ENDIAN)
+        for (number in numbers) buffer.putFloat(number)
+        for (corner in intArrayOf(0, 1, 2, 0, 2, 3)) buffer.put(corner.toByte())
+        val base64 = Base64.getEncoder()
+        val file = """{"asset":{"version":"2.0"},"nodes":[{"mesh":0}],""" +
+            """"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],""" +
+            """"materials":[{"extensions":{"KHR_materials_unlit":{}},"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],""" +
+            """"images":[{"uri":"data:image/png;base64,${base64.encodeToString(encoded(board, "png"))}"}],""" +
+            """"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":4,"type":"VEC3"},""" +
+            """{"bufferView":2,"componentType":5126,"count":4,"type":"VEC2"},{"bufferView":3,"componentType":5121,"count":6,"type":"SCALAR"}],""" +
+            """"bufferViews":[{"buffer":0,"byteLength":48},{"buffer":0,"byteOffset":48,"byteLength":48},{"buffer":0,"byteOffset":96,"byteLength":32},{"buffer":0,"byteOffset":128,"byteLength":6}],""" +
+            """"buffers":[{"byteLength":134,"uri":"data:application/octet-stream;base64,${base64.encodeToString(buffer.array())}"}]}"""
+        val model = Model3D.gltf(file.encodeToByteArray())
+        for (angle in listOf(0f, 50f)) {
+            val turn = Transform3D().rotateY(angle)
+            val camera = Camera(Point3D(0f, 0f, 4f), fieldOfView = 40f)
+            var scope: Scene3DScope? = null
+            val window = HeadlessWindow(400, 400) {
+                object : View() {
+                    override fun render(): Element = canvas({ sizeFull() }) { scene3d(camera) { scope = this; model(model.pose(), turn) } }
+                }
+            }
+            val picture = ImageIO.read(window.renderPng().inputStream())
+            ImageIO.write(picture, "png", java.io.File("build/model-picture-${angle.toInt()}.png"))
+            // The middle of each field.
+            for (row in 0 until 8) for (column in 0 until 8) {
+                val at = scope!!.project(turn.apply(Point3D((column + 0.5f) / 4f - 1f, 1f - (row + 0.5f) / 4f, 0f)))!!
+                near(if ((row + column) % 2 == 0) 0xF0F0F0 else 0x203060, Color(picture.getRGB(at.x.toInt(), at.y.toInt())), 3)
+            }
+            window.dispose()
+        }
+    }
+
     private fun near(expected: Int, actual: Color, tolerance: Int) {
         for (shift in intArrayOf(16, 8, 0)) {
             val difference = abs(((expected shr shift) and 0xFF) - ((actual.argb shr shift) and 0xFF))
