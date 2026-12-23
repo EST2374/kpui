@@ -1967,6 +1967,22 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   corners of a turned map stay empty there and its streets' names are costly (Android and
   the desktop's Skia turn the canvas); and the look at it on the S24, above all how steady a
   phone's direction is while walking and what a frame with the names costs.
+- **The compass turns the map, also for someone who stands** (from the S24's check of 22
+  December: the map turned only once one walked). Which way the phone points now comes from its
+  attitude (`MapsPlatform.compass`; Android's rotation vector, corrected to true north), for a
+  phone that lies flat, is held up or anything between (`Compass.heading`: where the top of the
+  screen and the phone's back point along the ground, added up). `HeadingFilter` makes a
+  direction of the readings: a hand's sway says nothing, a turn is said in steps of 6 degrees
+  and once more where it ends, so a phone at rest costs no frame. From 4 m/s on the way it goes
+  counts instead of the way it points, since in a tram a phone points anywhere and has steel
+  around it; the compass is switched off meanwhile, and comes back when no fix has been that
+  fast for 20 seconds. It is also off while the phone's place does not show and while the app is
+  not on screen. The wedge on the phone's dot is a view of its own, so that turning the phone
+  over a map with north up draws the wedge and not the map. New without a journey: the crosshair
+  pressed once more while the map is on the phone's place turns the map with the phone, pressed
+  a third time it turns it north; a finger that moves the map away ends it. Three cases in
+  `MapsJourneyTest`, a `maps-heading` screenshot. Left: the look at it on the S24 (how calm the
+  map is in a walking hand, and near a tram's steel).
 
 ### W9 · Settings (maybe)
 

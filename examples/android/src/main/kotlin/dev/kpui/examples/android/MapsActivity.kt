@@ -10,6 +10,11 @@ import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.hardware.GeomagneticField
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -20,6 +25,7 @@ import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.maps.Compass
 import dev.kpui.examples.apps.maps.DarkMap
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.MapFix
@@ -83,6 +89,10 @@ class MapsActivity : Activity() {
  */
 private class AndroidMaps(private val activity: Activity) : MapsPlatform {
     private val manager = activity.getSystemService(LocationManager::class.java)
+    private val sensors = activity.getSystemService(SensorManager::class.java)
+
+    // How far magnetic north lies from true north where the phone is, in degrees.
+    private var declination = 0f
 
     @Suppress("MissingPermission")
     override fun follow(onFix: (MapFix) -> Unit): AutoCloseable {
@@ -98,7 +108,15 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
                 best = location
                 // The way it is going means something only while it moves faster than a person stands.
                 val heading = if (location.hasBearing() && location.hasSpeed() && location.speed >= MOVING) location.bearing else null
-                onFix(MapFix(GeoPoint(location.latitude, location.longitude), if (location.hasAccuracy()) location.accuracy else 0f, heading))
+                declination = GeomagneticField(location.latitude.toFloat(), location.longitude.toFloat(), location.altitude.toFloat(), location.time).declination
+                onFix(
+                    MapFix(
+                        GeoPoint(location.latitude, location.longitude),
+                        if (location.hasAccuracy()) location.accuracy else 0f,
+                        heading,
+                        if (location.hasSpeed()) location.speed else null,
+                    ),
+                )
             }
 
             // Not optional before Android 11.
@@ -125,6 +143,33 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
             runCatching { manager.requestLocationUpdates(provider, UPDATE_MILLIS, UPDATE_METRES, listener, Looper.getMainLooper()) }
         }
         return AutoCloseable { runCatching { manager.removeUpdates(listener) } }
+    }
+
+    // The phone's attitude as Android works it out from the magnetometer, the accelerometer and
+    // the gyroscope; without a gyroscope, from the first two. Ten readings a second are enough
+    // for a map, and the readings come on the UI thread as asked for.
+    override fun compass(onHeading: (Float, Long) -> Unit): AutoCloseable? {
+        val manager = sensors ?: return null
+        val sensor = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            ?: manager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+            ?: return null
+        val matrix = FloatArray(9)
+        val vector = FloatArray(4)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                // The fifth value is how far off the direction may be, in radians, where the phone says so.
+                if (event.values.size > 4 && event.values[4] > LOST) return
+                // Some phones throw at a vector of more than four values.
+                System.arraycopy(event.values, 0, vector, 0, 4)
+                SensorManager.getRotationMatrixFromVector(matrix, vector)
+                val heading = Compass.heading(matrix, activity.window.decorView.display?.rotation ?: 0) ?: return
+                onHeading((heading + declination + 360f) % 360f, event.timestamp / 1_000_000)
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        if (!manager.registerListener(listener, sensor, COMPASS_MICROS)) return null
+        return AutoCloseable { manager.unregisterListener(listener) }
     }
 
     override fun open(link: String): Boolean {
@@ -171,6 +216,11 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         const val UPDATE_METRES = 2f
         const val FRESH_MILLIS = 10_000L
         const val LAST_KNOWN_MILLIS = 5 * 60_000L
+
+        const val COMPASS_MICROS = 100_000
+
+        // A sixth of a turn off is no direction any more.
+        const val LOST = 1.05f
 
         // Metres a second: slower than this, a phone's bearing is noise.
         const val MOVING = 0.7f

@@ -27,11 +27,12 @@ enum class MapsScreen {
 }
 
 /**
- * Where the phone is, to how many metres the phone is sure of it (0 when it does not say), and
- * the way it is moving in degrees clockwise from north, where it says ([bearing], `null` while
- * it stands still or does not know).
+ * Where the phone is, to how many metres the phone is sure of it (0 when it does not say), the
+ * way it is moving in degrees clockwise from north, where it says ([bearing], `null` while it
+ * stands still or does not know), and how fast, in metres a second ([speed], `null` when
+ * unknown).
  */
-class MapFix(val point: GeoPoint, val accuracy: Float = 0f, val bearing: Float? = null)
+class MapFix(val point: GeoPoint, val accuracy: Float = 0f, val bearing: Float? = null, val speed: Float? = null)
 
 /** What only the platform can do for the maps app. */
 interface MapsPlatform {
@@ -40,6 +41,15 @@ interface MapsPlatform {
      * what it returns is closed. Called only once the location may be read.
      */
     fun follow(onFix: (MapFix) -> Unit): AutoCloseable
+
+    /**
+     * Starts telling which way the phone points ([Compass.heading], from true north), [onHeading]
+     * on the UI thread with each reading and its time in milliseconds of any steady clock, some
+     * ten times a second, until what it returns is closed; `null` (the default) where there is
+     * no compass. The readings may tremble: [MapsModel] smooths them. It asks only while the
+     * phone's place shows and its direction is not already known from how it moves.
+     */
+    fun compass(onHeading: (degrees: Float, atMillis: Long) -> Unit): AutoCloseable? = null
 
     /** Opens [link] (a `geo:` link or a web page) in whatever app the system has for it; `false` when none took it. */
     fun open(link: String): Boolean
@@ -127,6 +137,26 @@ class MapsModel(
      * it off ([north]), the crosshair on again ([locate]).
      */
     var turning: Boolean by state(true)
+        private set
+
+    /**
+     * Whether the map turns with the phone outside a journey: the crosshair pressed once more
+     * while the map already follows the phone. The compass, the crosshair and a finger that
+     * moves the map away end it.
+     */
+    var headingUp: Boolean by state(false)
+        private set
+
+    /**
+     * Which way the phone points, or goes where it moves too fast to be carried by a walker
+     * ([RIDE_SPEED]): in a tram a phone points anywhere, and steel is around it. Degrees
+     * clockwise from north; `null` while nothing says.
+     */
+    var facing: Float? by state(null)
+        private set
+
+    /** Whether the phone has ever said which way it points: the map can turn with it then. */
+    var canTurn: Boolean by state(false)
         private set
 
     /**
@@ -268,8 +298,18 @@ class MapsModel(
 
     private var wanted = settings.boolean(LOCATING) ?: false
     private var updates: AutoCloseable? = null
+
+    // The compass, while it is listened to, and what it says made steady.
+    private var compass: AutoCloseable? = null
+    private val headings = HeadingFilter()
+
+    // On a ride: from the first fix at a ride's speed until [RIDE_REST] after the last.
+    private var ride: Job? = null
     private var motion: Job? = null
     private var turn: Job? = null
+
+    // Where [turn] ends.
+    private var aim = 0f
     private var searchJob: Job? = null
     private var restJob: Job? = null
     private var lastRetry = 0L
@@ -301,7 +341,7 @@ class MapsModel(
     /** The map is dragged by [dx] and [dy] pixels. */
     fun panBy(dx: Float, dy: Float) {
         if (dx == 0f && dy == 0f) return
-        following = false
+        letGo()
         backdrop = null
         camera = camera.moved(dx, dy)
     }
@@ -310,14 +350,20 @@ class MapsModel(
     fun zoomBy(levels: Float, focusX: Float = 0f, focusY: Float = 0f) {
         if (levels == 0f) return
         // Zooming about another point than the middle moves the middle away from the phone's place.
-        if (focusX != 0f || focusY != 0f) following = false
+        if (focusX != 0f || focusY != 0f) letGo()
         zoom(camera.zoomed(camera.zoom + levels, focusX, focusY))
     }
 
     /** Two fingers moved the map by [dx] and [dy] pixels and zoomed it by [levels] about the point between them. */
     fun pinchBy(dx: Float, dy: Float, levels: Float, focusX: Float, focusY: Float) {
-        following = false
+        letGo()
         zoom(camera.moved(dx, dy).zoomed(camera.zoom + levels, focusX, focusY))
+    }
+
+    // The map is moved away from the phone's place, and no longer goes or turns with it.
+    private fun letGo() {
+        following = false
+        headingUp = false
     }
 
     // Takes a camera that differs in its zoom, and keeps or drops the tiles of the level left.
@@ -352,7 +398,7 @@ class MapsModel(
     /** Glides to the zoom [target] about the point [focusX], [focusY] pixels from the box's middle. */
     fun zoomTo(target: Float, focusX: Float = 0f, focusY: Float = 0f) {
         press()
-        if (focusX != 0f || focusY != 0f) following = false
+        if (focusX != 0f || focusY != 0f) letGo()
         val from = camera
         val to = target.coerceIn(MapCamera.MIN_ZOOM, MapCamera.MAX_ZOOM)
         if (to == from.zoom) return
@@ -431,7 +477,7 @@ class MapsModel(
         press()
         turn?.cancel()
         turn = null
-        following = false
+        letGo()
         backdrop = null
         place = shown
         val box = shown.box
@@ -494,7 +540,7 @@ class MapsModel(
         // A route is shown whole with north up, as its list of steps reads.
         turn?.cancel()
         turn = null
-        following = false
+        letGo()
         backdrop = null
         val fitting = MapCamera.fitting(box, (width - coverLeft - coverRight).coerceAtLeast(64f), (height - coverTop - coverBottom).coerceAtLeast(64f))
         val free = if (fitting.zoom > maxZoom) MapCamera(fitting.center, maxZoom) else fitting
@@ -518,22 +564,33 @@ class MapsModel(
 
     /**
      * North up again, and for the rest of a journey: the compass's button. The crosshair
-     * ([locate]) lets a journey turn the map again.
+     * ([locate]) lets the phone turn the map again.
      */
     fun north() {
         turning = false
+        headingUp = false
         turnTo(0f)
+    }
+
+    // The phone points or goes [way] now: the wedge on its dot shows it, and the map turns
+    // where it turns with the phone.
+    private fun face(way: Float) {
+        facing = way
+        canTurn = true
+        if (following && (if (journey.active) turning else headingUp)) turnTo(way)
     }
 
     // Glides to [target] at the top, the shorter way round. While the map follows the phone,
     // it turns around the phone's dot, which stays where it is; else around its middle.
     private fun turnTo(target: Float) {
-        val from = camera.bearing
-        val by = ((target - from) % 360f + 540f) % 360f - 180f
         // A phone's sense of direction trembles; the map does not tremble with it.
-        if (abs(by) < MIN_TURN && target != 0f) return
-        if (by == 0f) return
+        val off = Compass.turn(if (turn != null) aim else camera.bearing, target)
+        if (abs(off) < MIN_TURN && target != 0f) return
+        val from = camera.bearing
+        val by = Compass.turn(from, target)
+        if (by == 0f && turn == null) return
         turn?.cancel()
+        aim = target
         turn = launch {
             var elapsed = 0L
             while (elapsed < TURN_MILLIS) {
@@ -542,13 +599,13 @@ class MapsModel(
                 val t = (elapsed.toFloat() / TURN_MILLIS).coerceAtMost(1f)
                 // Fast at first, slowing into place.
                 val eased = 1f - (1f - t) * (1f - t)
-                face(if (t == 1f) target else from + by * eased)
+                lookTo(if (t == 1f) target else from + by * eased)
             }
             turn = null
         }
     }
 
-    private fun face(bearing: Float) {
+    private fun lookTo(bearing: Float) {
         val known = fix
         if (following && known != null) {
             camera = camera.turned(bearing)
@@ -572,12 +629,13 @@ class MapsModel(
         press()
         place = null
         turning = true
+        headingUp = false
         val known = fix
         if (locating && known != null) {
             following = true
             backdrop = null
             centreOn(known.point, JOURNEY_ZOOM)
-            known.bearing?.let(::turnTo)
+            facing?.let(::turnTo)
             settle()
         } else {
             showLeg()
@@ -750,7 +808,8 @@ class MapsModel(
     /**
      * The button with the crosshair: asks for the location when it may not be read yet (or,
      * refused for good, opens the app's settings), then shows the phone's place and keeps the
-     * map on it until the user drags the map away.
+     * map on it until the user drags the map away. Pressed while the map is on it already, it
+     * turns the map with the phone ([headingUp]), and pressed once more it turns it north.
      */
     fun locate() {
         val asker = asker ?: return
@@ -759,10 +818,19 @@ class MapsModel(
         // On a journey the crosshair also gives the map back to the way the phone goes.
         if (journey.active) turning = true
         if (locating && known != null) {
+            if (!journey.active && following && canTurn) {
+                if (headingUp) {
+                    north()
+                } else {
+                    headingUp = true
+                    facing?.let(::turnTo)
+                }
+                return
+            }
             following = true
             backdrop = null
             centreOn(known.point, max(camera.zoom, if (journey.active) JOURNEY_ZOOM else FIX_ZOOM))
-            if (journey.active) known.bearing?.let(::turnTo)
+            if (journey.active) facing?.let(::turnTo)
             settle()
             return
         }
@@ -807,12 +875,39 @@ class MapsModel(
                 backdrop = null
                 val close = if (journey.active) JOURNEY_ZOOM else FIX_ZOOM
                 centreOn(found.point, if (first) max(camera.zoom, close) else camera.zoom)
-                // On a journey the way the phone goes is up; standing still, it says no way,
-                // and the map stays as it is.
-                if (journey.active && turning) found.bearing?.let(::turnTo)
                 if (first) settle()
             }
+            headed(found)
         }
+        hearCompass()
+    }
+
+    // What a fix says about the phone's direction. On a ride, the way it goes; the compass is
+    // let go meanwhile, and a stop at a light does not bring it back at once. On foot the
+    // compass knows better and says so while standing, too; without one, the way the phone
+    // goes has to do, and standing still the last one stands.
+    private fun headed(found: MapFix) {
+        if ((found.speed ?: 0f) >= RIDE_SPEED && found.bearing != null) {
+            hushCompass()
+            ride?.cancel()
+            ride = launch {
+                delay(RIDE_REST)
+                ride = null
+                if (updates != null) hearCompass()
+            }
+        }
+        if (compass == null) found.bearing?.let(::face)
+    }
+
+    private fun hearCompass() {
+        if (compass != null || ride != null) return
+        headings.reset()
+        compass = platform?.compass { degrees, at -> headings.add(degrees, at)?.let(::face) }
+    }
+
+    private fun hushCompass() {
+        compass?.close()
+        compass = null
     }
 
     /** The app is on screen: shows the phone's place again if it did when the app was left. */
@@ -826,10 +921,14 @@ class MapsModel(
         }
     }
 
-    /** The app left the screen: the phone is not asked where it is while nobody looks. */
+    /** The app left the screen: the phone is not asked where it is or points while nobody looks. */
     fun pause() {
         updates?.close()
         updates = null
+        hushCompass()
+        ride?.cancel()
+        ride = null
+        facing = null
         locating = false
         settle()
     }
@@ -985,6 +1084,7 @@ class MapsModel(
         directions.release()
         updates?.close()
         updates = null
+        hushCompass()
         super.release()
     }
 
@@ -1011,6 +1111,12 @@ class MapsModel(
 
         /** The least change of the phone's direction, in degrees, that the map turns for. */
         const val MIN_TURN = 4f
+
+        /** From how many metres a second on the phone is on a ride, and the way it goes counts instead of the way it points. */
+        const val RIDE_SPEED = 4f
+
+        /** How long after the last fix at a ride's speed the phone still counts as riding: a tram stops for that long. */
+        const val RIDE_REST = 20_000L
 
         /** How close the map follows the phone on a journey. */
         const val JOURNEY_ZOOM = 17f

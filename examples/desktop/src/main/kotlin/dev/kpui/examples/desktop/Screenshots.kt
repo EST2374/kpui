@@ -1517,6 +1517,7 @@ private fun appShots(shot: Shot) {
         zoom: Float = 15f,
         safe: Edges = Edges.Zero,
         here: dev.kpui.examples.apps.maps.MapFix = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f),
+        pointing: Float? = null,
         step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> },
     ) {
         // A phone's bars over the window, which the app's surface keeps clear.
@@ -1530,6 +1531,12 @@ private fun appShots(shot: Shot) {
             }
 
             override fun open(link: String) = true
+
+            override fun compass(onHeading: (Float, Long) -> Unit): AutoCloseable? {
+                val degrees = pointing ?: return null
+                onHeading(degrees, 0L)
+                return AutoCloseable { }
+            }
 
             override val drawTiles: (dev.kpui.examples.apps.maps.TilePicture) -> dev.kpui.Image? = ::drawTile
             override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
@@ -1571,6 +1578,20 @@ private fun appShots(shot: Shot) {
     maps("maps-here-dark", ThemeMode.Dark, zoom = 16f) { model, window ->
         model.locate()
         window.advance(0)
+    }
+    // Standing still with the phone held to the north-east, and the map turned with it.
+    maps(
+        "maps-heading", ThemeMode.Light, zoom = 16f, pointing = 50f,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 12f),
+    ) { model, window ->
+        repeat(2) {
+            model.locate()
+            window.advance(0)
+        }
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.TURN_MILLIS + 32)
+        window.renderFrame()
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.SWAP_MILLIS)
+        window.renderFrame()
     }
     maps("maps-settings", ThemeMode.Light) { model, window ->
         model.openSettings()
