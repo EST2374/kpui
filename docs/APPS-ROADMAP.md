@@ -616,8 +616,16 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Checked on the S24 against Samsung Gallery with the maintainer's library: the same counts
   for all media (3391), Favourites (1), Camera (1325 photos, 53 videos), Screenshots (197) and
   Download (50).
-- Left for later: Samsung's "important albums" with "show all", albums of one's own
-  (Samsung's "+"), hiding and ordering albums, and the album cover chosen by the user.
+- Left for later: albums of one's own (Samsung's "+") and dragging albums into an order.
+- Pinned and hidden albums (2026-12-22): a long press or a right click on a folder's album
+  offers to pin it to the top, in the order they were pinned and with a pin beside the name,
+  and to hide it. Hidden ones are behind a line under the albums, which opens them, so none is
+  lost; only the card is put away, the photos stay among the photos by day and in the search.
+  Kept in the app's settings (`AlbumOrder`), also for a folder that is empty for a while. A
+  case in `GalleryTest`, screenshot `photos-albums-arranged`.
+- The album's cover (2026-12-22): a photo opened from an album offers "Use as album cover" in
+  its menu, and to leave it to the newest again. A cover whose photo is gone from the album is
+  the newest too. A case in `GalleryTest`.
 - The albums keep their place (2026-12-21): closing an album goes back to where the list was,
   as Samsung's Gallery does; the app had this since the screens below the top keep their
   state (a592d369), and `GalleryAlbumScrollTest` now holds it, after a while in the album
@@ -705,9 +713,14 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   photos and the day's check follows; scrubbing jumps to last summer with the month beside
   the thumb, and the release opens nothing. The pinch was checked in the tests only (adb has
   one finger).
-- Left for later: the grid scrolling by itself while a selecting finger rests at its edge, a
-  thumb that shows while the list is flung (the list tells nobody that it scrolled), and
-  month headers when zoomed out to seven. The columns are kept across starts since U2.
+- The grid scrolls by itself while a selecting finger rests near its upper or lower edge, the
+  faster the nearer, and selects what comes under the finger; a long press that stays where it
+  is scrolls nothing. The drag belongs to the grid and no longer to the photo pressed, which
+  is gone from the list once it is out of sight. A case in `GalleryTest`; the feel of its
+  speed on the S24 is still to be checked.
+- Left for later: a thumb that shows while the list is flung (the list tells nobody that it
+  scrolled), and month headers when zoomed out to seven. The columns are kept across starts
+  since U2.
 
 ### G8 · Search and places
 
@@ -1960,13 +1973,62 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   With north up nothing changes: the names stay in the pictures and cost nothing in a frame.
   Cases in `MapsJourneyTest` (`onAJourneyTheWayThePhoneGoesIsUp`,
   `aTurnedCameraKeepsTheBoxAndTheMapTogether`) and `VectorMapTest`; the `maps-journey*`
-  screenshots show a map that looks west and one that looks south-south-west. Left: turning
-  the map by hand with two fingers (a pinch reports no angle); a street's name can meet a
+  screenshots show a map that looks west and one that looks south-south-west. Left: a
+  street's name can meet a
   place's on a turned map, since their room was shared out with north up; on the GPU
   renderers a turned layer is a picture of the window's size and a pass of its own, so the
   corners of a turned map stay empty there and its streets' names are costly (Android and
   the desktop's Skia turn the canvas); and the look at it on the S24, above all how steady a
   phone's direction is while walking and what a frame with the names costs.
+- **The compass turns the map, also for someone who stands** (from the S24's check of 22
+  December: the map turned only once one walked). Which way the phone points now comes from its
+  attitude (`MapsPlatform.compass`; Android's rotation vector, corrected to true north), for a
+  phone that lies flat, is held up or anything between (`Compass.heading`: where the top of the
+  screen and the phone's back point along the ground, added up). `HeadingFilter` makes a
+  direction of the readings: a hand's sway says nothing, a turn is said in steps of 6 degrees
+  and once more where it ends, so a phone at rest costs no frame. From 4 m/s on the way it goes
+  counts instead of the way it points, since in a tram a phone points anywhere and has steel
+  around it; the compass is switched off meanwhile, and comes back when no fix has been that
+  fast for 20 seconds. It is also off while the phone's place does not show and while the app is
+  not on screen. The wedge on the phone's dot is a view of its own, so that turning the phone
+  over a map with north up draws the wedge and not the map. New without a journey: the crosshair
+  pressed once more while the map is on the phone's place turns the map with the phone, pressed
+  a third time it turns it north; a finger that moves the map away ends it. Three cases in
+  `MapsJourneyTest`, a `maps-heading` screenshot. Left: the look at it on the S24 (how calm the
+  map is in a walking hand, and near a tram's steel).
+- **Maps asks its servers for less** (the S24's check of 22 December gave 4.9 of the app's
+  8.6 mAh in two and a half minutes to the mobile radio). A journey's live data is asked for
+  as often as it matters: once a minute while a departure or the stop to get off at is within
+  five minutes, up to five minutes apart otherwise, and not at all while the app is not on
+  screen, where it went on once a minute (`Journey.refreshEvery`, `pause`, `resume`). Twenty
+  minutes that end twenty minutes before a departure cost 4 requests instead of 20. The map's
+  tiles are asked for once a level has been on screen for 150 ms, and a request that is on its
+  way when its tile leaves the screen is finished and kept. That saves little: pinching out
+  and in again over Vienna took 19 requests and 3.3 MB instead of 22 and 3.5, zooming by the
+  buttons the same as before, and four flings, whose requests are no longer thrown away, 18
+  instead of 15. Cases in `MapsJourneyTest`, `MapsTest` and `VectorMapTest`. Left: the radio's
+  share measured again on the S24.
+- **The map along a route, saved for offline.** A button beside "Start" in a route's details
+  fetches the map's vector tiles along the way into the disk's cache (`OfflineMap`,
+  `RouteTiles`): from the level that shows all of the route down to the deepest one, first the
+  levels above, then the walks and the stops' surroundings, then the rides in between, at most
+  1000 tiles and 50 MB. The details say how far it is, can stop it, and go on after a lost
+  connection from where it broke off. Five kilometres through Vienna are 32 tiles and 5 MB,
+  Vienna to Salzburg about 720 tiles. Saved tiles count as the newest in the cache, so that
+  others make room first, and whether they are all still there is looked up each time the route
+  is shown. Only for tiles that are drawn here: OpenFreeMap allows a download its user starts
+  (3000 tiles, 50 MB), OpenStreetMap's server of pictures forbids it, and has no button. Four
+  cases in `VectorMapTest`, a `maps-route-saved` screenshot. Left: on Android the cache is the
+  app's cache folder, which the system may empty when the phone runs out of room; saving an
+  area without a route.
+- **Two fingers turn the map**: a pinch says how far the fingers turned as well
+  (`PinchEvent.turn`), and the map turns with them about the point between them. Fingers that
+  zoom never keep quite level, so it waits until they turned by 12 degrees in all and goes on
+  from there without a jump; a map let go within 8 degrees of north goes there by itself. The
+  compass's button turns it back as after a journey, and a journey's map turned by hand no
+  longer follows the phone until the crosshair is pressed. A mouse turns it with Ctrl held
+  while it drags to the side, around the map's middle. Two cases in `MapsTest`, one in
+  `TouchTest`. Left: the feel of it on the S24.
 
 ### W9 · Settings (maybe)
 
@@ -2016,6 +2078,13 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
 - **Usage access** (2026-12-21, SE3): once granted on Android's page, all apps can be ordered by
   size or screen time, each app's page shows its app, data and cache and its screen time, and
   the storage page its biggest apps.
+- **Sounds, storage and font size** (2026-12-22, SE2/SE3): the ringtone, notification and alarm
+  sounds chosen from the phone's lists with a preview, the storage's parts by kind, and the
+  font size, all in kpui.
+- **Data, battery, network and caches** (2026-12-22, SE2/SE3): each app's mobile data and Wi-Fi
+  in the last 30 days, the apps that used the most mobile data, the apps longest on the screen
+  on the battery page, the details of the Wi-Fi network the phone is on, and Android's dialog
+  that empties the apps' caches in shared storage.
 
 ### W10 · Keyboard
 
@@ -2301,6 +2370,60 @@ among what replaces Samsung's apps; this builds it.
   rows of digits and of code keys is as tall as the screen; the languages of a held space bar
   are picked by where the finger is sideways even when it has left the keyboard upwards; a
   kpui field that has the focus before its window never hears the keyboard (FEEDBACK 220).
+- **Corrections by where the finger landed** (2026-12-22, sprint 5, on "How typing feels"). A
+  letter hit at the edge of its key was more likely meant as the one beside it than a letter
+  hit in its middle, and the keyboard now weighs a correction by that: each letter of the word
+  being typed keeps its place in the key's cell (`Landing`), and a neighbour's letter costs from
+  0.28 on the edge between the two to 0.55 from the middle of the key (0.7 at most), by how much
+  likelier a thumb that scatters by 10 px lands there; before it was 0.45 wherever the finger
+  was. Two mistakes in how the keys were compared went with it. `KeyNeighbours` had the
+  letters staggered as on a typewriter (`y` beside `a` and `s`), while the keyboard shows the
+  last row behind its wide shift key (`y` under `s` and `d`, `v` under `h`): the places come from
+  the layout itself now. And a letter too many cost the same whatever it was, so a name was
+  shortened into a word (`Torben` to `Toren`, `Beisl` to `Beil`): a letter that no key beside it
+  explains is offered to be left out, and no longer left out by a space. Simulated with the real
+  German list, a phone 390 px wide and thumbs that scatter around the key they aim at: of 3,000
+  words 32 come out wrong instead of 57 where the thumbs scatter by 9 px (every third word has
+  a slip then), 214 instead of 289 at 11 px, and 5 as before at 7 px; of 33 names and words the
+  list lacks, typed 1,500 times at 7 px, 189 that were typed right are changed instead of 435.
+  Left: a name one neighbour away from a listed one (`Selin` to `Selim`) is still changed until
+  it is kept once. `LandingTest`. Not checked on a phone: how far real thumbs scatter there.
+- **Keys that are held** (2026-12-22, sprint 5, on the above). A shift held under one thumb
+  makes capitals of everything the other thumb types until it lifts (`USB`; it was `Usb`), and
+  the keys show capitals as long. One that is only slow to lift behind its capital does not: a
+  second letter within 200 ms of the shift coming down is small. A long press on `s` chooses `ß`
+  first and hints it on the key, as this file and the code said; it was `š`. The code row's
+  arrows are sent as a soft keyboard's (`FLAG_KEEP_TOUCH_MODE`), as the space bar's were: from a
+  hardware keyboard an arrow ends the app's touch mode, and may move its focus instead of the
+  caret. And the text the keyboard keeps before the caret is asked for again once an app reports
+  Enter late, since it may have answered before it broke the line. Three tests more.
+  Typed through on an emulator (Android 17), which found two mistakes more, older than this
+  sprint. The space bar's arrows went out before the app had got to the last one: a quick drag
+  past the first or last line, or any drag in a busy app, sent one too many, and the app moved
+  its focus to the next field. The next arrows now wait for the field's report (`CaretKeys`).
+  And Enter is a key, which an app gets to later than to text written after it: in a field of
+  several lines without automatic capitals the next line's first letter stood before the line
+  break (at nearly each of 22 line breaks typed fast), and in a busy app with capitals the line
+  began small. The keyboard now waits for one answer of the app after Enter, and knows by itself
+  that a line begins. `CaretKeysTest`, `OwnEditsTest`. Not checked on a phone.
+- **Held sideways** (2026-12-22, sprint 5, on the above). The keyboard was as tall as a phone's
+  screen in landscape, and Android showed a field of its own instead of the app
+  (`onEvaluateFullscreenMode`, off now). It takes at most 0.6 of the screen's height, the
+  system's bar included, upright too, where only a short phone with the tallest keys notices.
+  On a low screen (under 480 px, wider than tall) the digits are a long press on the first row,
+  as with the setting, the signs' first two rows stand in one of twenty, the strip is 32 px
+  instead of 40 and the emoji are sixteen in a row; every layer is as tall as the letters. On a
+  screen of 780 × 360 px the keys take 216 px instead of 332 and are 40 px apart in height. The
+  keys keep clear of a camera or a system bar at a side. The service says how large the
+  screen is (`KeyboardModel.screen`). `SidewaysTest`, pictures `sideways-*`. Not checked on a
+  phone: how the turn itself looks, and what the insets are there.
+- **How strongly a key ticks** (2026-12-22, sprint 5, on the above). The settings' switch for the
+  tick is a choice of Off, Light, Normal and Strong, felt as it is chosen. They are the phone's
+  own feedback for a light click, a key and a long press (`CONTEXT_CLICK`, `KEYBOARD_TAP`,
+  `LONG_PRESS`), which its maker tuned to its motor. A strength in numbers would need
+  `VibrationEffect` and with it the VIBRATE permission, and this app asks for none at all. All
+  of them follow the phone's setting for touch feedback. Who had switched the tick off keeps it
+  off. Not checked on a phone: how far apart the three feel on the S24.
 
 ### W11 · Log viewer and database client
 
