@@ -122,6 +122,56 @@ class ViewerTest {
         assertEquals(0.3f, model.position, 0.05f)
     }
 
+    /** A tube of a few tall faces in one of [around] × 40 small ones, whose order a sort by their middles gets wrong. */
+    private fun tubeInTube(around: Int): ByteArray {
+        val places = ArrayList<Float>()
+        val corners = ArrayList<Int>()
+        fun tube(radius: Float, half: Float, segments: Int, rings: Int) {
+            val first = places.size / 3
+            for (ring in 0..rings) for (k in 0 until segments) {
+                val turn = 2 * Math.PI * k / segments
+                places += listOf(radius * Math.sin(turn).toFloat(), half * (2f * ring / rings - 1f), radius * Math.cos(turn).toFloat())
+            }
+            for (ring in 0 until rings) for (k in 0 until segments) {
+                val a = first + ring * segments + k
+                val b = first + ring * segments + (k + 1) % segments
+                corners += listOf(a, b, b + segments, a, b + segments, a + segments)
+            }
+        }
+        tube(0.95f, 1.6f, 9, 1)
+        tube(1.06f, 0.5f, around, 40)
+        val bytes = java.nio.ByteBuffer.allocate((places.size + corners.size) * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (place in places) bytes.putFloat(place)
+        for (corner in corners) bytes.putInt(corner)
+        val data = java.util.Base64.getEncoder().encodeToString(bytes.array())
+        return """{"asset":{"version":"2.0"},"buffers":[{"uri":"data:application/octet-stream;base64,$data","byteLength":${bytes.capacity()}}],
+            "bufferViews":[{"buffer":0,"byteLength":${places.size * 4}},{"buffer":0,"byteOffset":${places.size * 4},"byteLength":${corners.size * 4}}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":${places.size / 3},"type":"VEC3"},{"bufferView":1,"componentType":5125,"count":${corners.size},"type":"SCALAR"}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}""".encodeToByteArray()
+    }
+
+    @Test
+    fun aLargeModelIsPutInOrderOnceItStands() {
+        for (large in listOf(false, true)) {
+            val model = model("heart.json")
+            val window = window(model)
+            model.open(listOf(file("tubes.gltf", tubeInTube(if (large) 150 else 40))))
+            window.play(300)
+            assertNull(model.failure)
+            model.turning = false
+            model.ground = false
+            window.play(300)
+            fun order(): List<Float> = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().last().let { it.xy.take(it.count * 6) }
+            model.orbit(30f, 0f)
+            window.renderFrame()
+            val moving = order()
+            window.play(300)
+            val standing = order()
+            assertEquals(moving.size, standing.size)
+            assertEquals(large, moving != standing, if (large) "it moves as it is sorted, and is put right after" else "a small one is right all along")
+        }
+    }
+
     @Test
     fun aDragTurnsAModelAndMovesAPicture() {
         val model = model("jelly.glb", "heart.json")

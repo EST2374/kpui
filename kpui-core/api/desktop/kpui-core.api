@@ -2207,12 +2207,14 @@ public final class dev/kpui/Scene3DScope {
 	public final fun getCamera ()Ldev/kpui/Camera;
 	public final fun getHeight ()F
 	public final fun getLighting ()Ldev/kpui/Lighting;
+	public final fun getMendOverlaps ()Z
 	public final fun getWidth ()F
 	public final fun ground (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;Z)V
 	public static synthetic fun ground$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZILjava/lang/Object;)V
 	public final fun mesh (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZ)V
 	public static synthetic fun mesh$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZILjava/lang/Object;)V
 	public final fun project (Ldev/kpui/Point3D;)Ldev/kpui/Point;
+	public final fun setMendOverlaps (Z)V
 	public final fun softShadow-fHICWn0 (FFFFFI)V
 	public static synthetic fun softShadow-fHICWn0$default (Ldev/kpui/Scene3DScope;FFFFFIILjava/lang/Object;)V
 }
@@ -3502,6 +3504,7 @@ public final class dev/kpui/Window {
 public abstract interface class dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public abstract fun getClipboardText ()Ljava/lang/String;
+	public fun getHasDepthBuffer ()Z
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
 	public fun performHaptic (Ldev/kpui/Haptic;)V
 	public fun placePlatformViews (Ljava/util/List;)V
@@ -3519,6 +3522,7 @@ public abstract interface class dev/kpui/WindowHost {
 
 public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public static fun getHasDepthBuffer (Ldev/kpui/WindowHost;)Z
 	public static fun performHaptic (Ldev/kpui/WindowHost;Ldev/kpui/Haptic;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
@@ -3573,6 +3577,7 @@ public abstract interface class dev/kpui/desktop/DesktopSurface {
 	public abstract fun dispose ()V
 	public fun getAccessibleContext ()Ljavax/accessibility/AccessibleContext;
 	public abstract fun getComponent ()Ljava/awt/Component;
+	public fun getHasDepthBuffer ()Z
 	public fun getInputMethodRequests ()Ljava/awt/im/InputMethodRequests;
 	public abstract fun requestFrame ()V
 	public fun setAccessibleContext (Ljavax/accessibility/AccessibleContext;)V
@@ -3581,6 +3586,7 @@ public abstract interface class dev/kpui/desktop/DesktopSurface {
 
 public final class dev/kpui/desktop/DesktopSurface$DefaultImpls {
 	public static fun getAccessibleContext (Ldev/kpui/desktop/DesktopSurface;)Ljavax/accessibility/AccessibleContext;
+	public static fun getHasDepthBuffer (Ldev/kpui/desktop/DesktopSurface;)Z
 	public static fun getInputMethodRequests (Ldev/kpui/desktop/DesktopSurface;)Ljava/awt/im/InputMethodRequests;
 	public static fun setAccessibleContext (Ldev/kpui/desktop/DesktopSurface;Ljavax/accessibility/AccessibleContext;)V
 	public static fun setInputMethodRequests (Ldev/kpui/desktop/DesktopSurface;Ljava/awt/im/InputMethodRequests;)V
@@ -3596,6 +3602,7 @@ public final class dev/kpui/desktop/DesktopWindow : dev/kpui/WindowHost {
 	public final fun close ()V
 	public fun getClipboardText ()Ljava/lang/String;
 	public final fun getFrame ()Ljavax/swing/JFrame;
+	public fun getHasDepthBuffer ()Z
 	public final fun getSurface ()Ldev/kpui/desktop/DesktopSurface;
 	public synthetic fun getTextSystem ()Ldev/kpui/TextSystem;
 	public fun getTextSystem ()Ldev/kpui/desktop/SkiaTextSystem;
@@ -3659,6 +3666,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun getCursor ()Ldev/kpui/Cursor;
 	public final fun getFrameRequested ()Z
 	public final fun getHaptics ()Ljava/util/ArrayList;
+	public fun getHasDepthBuffer ()Z
 	public final fun getHeight ()I
 	public final fun getOpenRequests ()Ljava/util/List;
 	public final fun getPlatformViews ()Ljava/util/List;
@@ -3708,6 +3716,7 @@ public final class dev/kpui/desktop/SkiaDesktopSurface : dev/kpui/desktop/Deskto
 	public fun dispose ()V
 	public fun getAccessibleContext ()Ljavax/accessibility/AccessibleContext;
 	public fun getComponent ()Ljava/awt/Component;
+	public fun getHasDepthBuffer ()Z
 	public fun getInputMethodRequests ()Ljava/awt/im/InputMethodRequests;
 	public fun requestFrame ()V
 	public fun setAccessibleContext (Ljavax/accessibility/AccessibleContext;)V

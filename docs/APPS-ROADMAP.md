@@ -264,7 +264,8 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     pass of its own with a depth buffer onto the target itself, so no texture is laid in.
     WebGL 2 has no depth buffer on its canvas, so there each operation is drawn into a texture
     with one and laid onto the target. Layers are bands of depth and keep their order. Skia
-    and Android keep the sort. The scene still sorts, for them; leaving the sort out where the
+    and Android keep the sort, which `mendOverlaps` puts right where parts lie close together
+    (on a grid of points, for models from files). The scene still sorts, for them; leaving the sort out where the
     renderer has depths would be the next saving for very large meshes.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.

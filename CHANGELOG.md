@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `mendOverlaps = true` in a `scene3d` block puts triangles right that the sort by
+  their middles gets wrong, for renderers without a depth buffer (Skia, Android): a bottle no
+  longer shows through its holder. It is off unless asked for, since it takes a desktop a
+  millisecond or two, and a phone more, in each frame that moves. `WindowHost.hasDepthBuffer`
+  (and `DesktopSurface.hasDepthBuffer`) says that a renderer needs none of it.
 - `kpui-core`: metal, gloss, relief and glow in `scene3d`. `mesh.finish = Finish(metallic,
   roughness, glow, ...)` has the mesh lit at each pixel: round highlights, a reflection of the
   `Lighting.surroundings` (a sky and a ground as bright as the light, unless given), and

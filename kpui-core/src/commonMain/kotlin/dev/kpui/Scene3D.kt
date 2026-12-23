@@ -112,7 +112,8 @@ class Lighting(
  * every renderer draw it. Large triangles next to small ones can come out in the wrong order:
  * a floor is one, so floors go in with [ground] and lie under everything else. Shadows lie on
  * them: those that meshes cast ([mesh] with `castsShadow`, see [CastShadows]), and over those
- * soft round ones ([softShadow]).
+ * soft round ones ([softShadow]). What lies on a wall goes into a `layer` above it, and a model
+ * whose parts lie close together is drawn right with [mendOverlaps].
  *
  * The triangles also carry their depth ([Scene.triangles]): a renderer with a depth buffer,
  * the GPU renderer, shows the nearest at each pixel, so that meshes that cut through each
@@ -146,6 +147,23 @@ class Scene3DScope internal constructor() {
         private set
     var height = 0f
         private set
+
+    /**
+     * Whether to look for triangles that the sort by their middles gets wrong, and to put them
+     * right: a bottle in a ring, a handle on a door, a model from a file whose parts lie close
+     * together. It is off at the start of each frame, so set it in the block:
+     *
+     *     scene3d(camera) { mendOverlaps = true; model(pose) }
+     *
+     * It works within each layer, on a grid of points one and a half pixels apart or, on a
+     * canvas larger than about 400 by 400, more; what shows only between them stays as it is,
+     * and so does a triangle that cuts through another, which has no right order. A model of a
+     * few thousand triangles costs a desktop about a millisecond for it, one of 15,000 two, and
+     * a phone several times that, in every frame in which something moves. A scene that stands
+     * still costs nothing, and a renderer with a depth buffer needs none of it, so that there
+     * it does nothing. For a wall and the window on it, a `layer` is right everywhere and free.
+     */
+    var mendOverlaps = false
 
     // The camera's view: a rotation (rows of 3) and a move; view space looks along -z.
     private val view = FloatArray(12)
@@ -388,6 +406,7 @@ class Scene3DScope internal constructor() {
         this.lighting = lighting
         this.width = width
         this.height = height
+        mendOverlaps = false
         vertices = 0
         triangles = 0
         castTriangles = 0
@@ -1401,6 +1420,7 @@ class Scene3DScope internal constructor() {
     private var writtenHeight = 0f
     private var writtenFocalX = 0f
     private var writtenFocalY = 0f
+    private var writtenMended = false
     private var writtenGround = 0
     private var writtenShadows = 0
     private var writtenRest = 0
@@ -1440,7 +1460,8 @@ class Scene3DScope internal constructor() {
         private set
 
     /** Projects, sorts and writes what was drawn into [scene], at ([x], [y]) on it. */
-    internal fun finish(scene: Scene, x: Float, y: Float) {
+    internal fun finish(scene: Scene, x: Float, y: Float, hasDepthBuffer: Boolean = false) {
+        val mending = mendOverlaps && !hasDepthBuffer
         // The frame's triangles are so far those of the calls that were not copied. What the
         // others add is known without looking at theirs.
         var total = triangles
@@ -1473,7 +1494,7 @@ class Scene3DScope internal constructor() {
         // Nothing moved: every call copied what it added to the frame before (so the camera and
         // the light are that frame's too), and the canvas is as large. Projected and sorted,
         // this would come out as it did then, and that is still in the arrays.
-        if (copiedCalls == call && call == writtenCalls && total == writtenTriangles && sameCanvas) {
+        if (copiedCalls == call && call == writtenCalls && total == writtenTriangles && sameCanvas && mending == writtenMended) {
             unchangedFrames++
             emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
             return
@@ -1485,6 +1506,9 @@ class Scene3DScope internal constructor() {
         writtenHeight = height
         writtenFocalX = focalX
         writtenFocalY = focalY
+        writtenMended = mending
+        // What was mended may lie elsewhere once something in front of it moved.
+        if (mending) stillReady = false
         if (stillReady && sameCanvas && merge()) {
             mergedFrames++
             emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
@@ -1515,6 +1539,7 @@ class Scene3DScope internal constructor() {
             while (levels[order[under]] < CAST_LEVEL) under++
         }
         val cast = castTriangles
+        if (mending) mendOrder()
         makeRoom(under, cast, triangles - under - cast)
         writtenGround = if (cast > 0) write(0, under, groundXy, groundColors, groundDepths, groundPictures, 0) else 0
         // Flat on the ground, the shadows have no use for depths.
@@ -1522,8 +1547,23 @@ class Scene3DScope internal constructor() {
         writtenRest = write(under + cast, triangles, xy, colors, depthsOut, pictures, 0)
         // The second frame with the same calls copied, and most of the scene is theirs: likely
         // not the last one.
-        if (sameCalls && sameRange && sameSpan && sameCanvas && triangles - moved > max(moved, STILL_LEAST)) keepStill(movedVertices)
+        if (!mending && sameCalls && sameRange && sameSpan && sameCanvas && triangles - moved > max(moved, STILL_LEAST)) keepStill(movedVertices)
         emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
+    }
+
+    private var overlaps: OverlapOrder? = null
+
+    /** Mends the order of the triangles, layer by layer; the ground and its shadows lie flat below all. */
+    private fun mendOrder() {
+        val overlaps = overlaps ?: OverlapOrder().also { overlaps = it }
+        var start = 0
+        while (start < triangles) {
+            val level = levels[order[start]]
+            var end = start + 1
+            while (end < triangles && levels[order[end]] == level) end++
+            if (level > CAST_LEVEL) overlaps.mend(order, start, end, corners, px, py, pw, width, height)
+            start = end
+        }
     }
 
     /** Puts the frame's vertices on the canvas, and finds the nearest and the furthest of them. */

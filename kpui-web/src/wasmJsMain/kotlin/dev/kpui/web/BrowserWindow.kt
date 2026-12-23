@@ -66,6 +66,7 @@ class BrowserWindow private constructor(
     root: View,
 ) : WindowHost {
     override val textSystem = WebTextSystem(fonts)
+    override val hasDepthBuffer: Boolean get() = true
 
     /** The platform-independent window; it receives this window's input. */
     val window: Window

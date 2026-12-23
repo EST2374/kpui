@@ -2207,12 +2207,14 @@ public final class dev/kpui/Scene3DScope {
 	public final fun getCamera ()Ldev/kpui/Camera;
 	public final fun getHeight ()F
 	public final fun getLighting ()Ldev/kpui/Lighting;
+	public final fun getMendOverlaps ()Z
 	public final fun getWidth ()F
 	public final fun ground (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;Z)V
 	public static synthetic fun ground$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZILjava/lang/Object;)V
 	public final fun mesh (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZ)V
 	public static synthetic fun mesh$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZILjava/lang/Object;)V
 	public final fun project (Ldev/kpui/Point3D;)Ldev/kpui/Point;
+	public final fun setMendOverlaps (Z)V
 	public final fun softShadow-fHICWn0 (FFFFFI)V
 	public static synthetic fun softShadow-fHICWn0$default (Ldev/kpui/Scene3DScope;FFFFFIILjava/lang/Object;)V
 }
@@ -3502,6 +3504,7 @@ public final class dev/kpui/Window {
 public abstract interface class dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public abstract fun getClipboardText ()Ljava/lang/String;
+	public fun getHasDepthBuffer ()Z
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
 	public fun performHaptic (Ldev/kpui/Haptic;)V
 	public fun placePlatformViews (Ljava/util/List;)V
@@ -3519,6 +3522,7 @@ public abstract interface class dev/kpui/WindowHost {
 
 public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public static fun getHasDepthBuffer (Ldev/kpui/WindowHost;)Z
 	public static fun performHaptic (Ldev/kpui/WindowHost;Ldev/kpui/Haptic;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
@@ -3746,6 +3750,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 	public fun dispatchTouchEvent (Landroid/view/MotionEvent;)Z
 	public fun getAccessibilityNodeProvider ()Landroid/view/accessibility/AccessibilityNodeProvider;
 	public fun getClipboardText ()Ljava/lang/String;
+	public fun getHasDepthBuffer ()Z
 	public fun getTextSystem ()Ldev/kpui/TextSystem;
 	public final fun isInputMethod ()Z
 	public final fun isOverlay ()Z

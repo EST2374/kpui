@@ -54,6 +54,7 @@ class SdlWindow internal constructor(
     root: View,
 ) : WindowHost {
     override val textSystem = NativeTextSystem()
+    override val hasDepthBuffer: Boolean get() = true
 
     /** The platform-independent window; it receives this window's input. */
     val window: Window

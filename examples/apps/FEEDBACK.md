@@ -914,6 +914,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     were sorted by their middle points, so the wall's large triangles came out in front of
     them. The workaround was to make them flat planes in `layer = 1`. *Would help:* a GPU
     depth buffer (a later part of K16), or a sort by the nearest point and not the middle.
+    *Done:* the GPU renderers have the depth buffer; for the others `mendOverlaps = true` in the
+    `scene3d` block finds most of what the sort gets wrong. A layer stays exact, and free.
 112. **The keyboard was part of the bars.** Renaming a launcher folder squeezed the whole home
     screen above the keyboard, icons over each other, and the folder's panel slid under it:
     `SystemAppearance.safeArea` holds the keyboard with the bars, and `surface` pads by all of
@@ -1429,6 +1431,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     things are their own meshes on a higher `layer`, which means thinking about which layer
     every overlapping thing needs. *Would help:* the depth buffer of K16 on the Android and
     Skia renderers too, or a note in `scene3d`'s KDoc that `layer` is the tool for this.
+    *Done:* `mendOverlaps` (see 111) for models whose parts nobody wants to sort by hand, and the
+    note. The weather's room keeps its layers, which cost nothing.
 185. **What a rounded box costs is not said (W5).** Giving a room some forty rounded boxes,
     capsules and balls took the scene from 7,000 to 35,000 triangles and the page's paint
     from 3.4 to 5 ms before counting showed why: `roundedBox` with three segments is 588

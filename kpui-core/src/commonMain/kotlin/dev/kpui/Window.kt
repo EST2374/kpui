@@ -21,6 +21,13 @@ import kotlinx.coroutines.sync.withLock
 interface WindowHost {
     val textSystem: TextSystem
 
+    /**
+     * Whether the renderer that shows this window draws triangles by their depths
+     * ([Scene.triangles]), so that the nearest shows at each pixel whatever their order.
+     * `scene3d` spares itself some work then ([Scene3DScope.mendOverlaps]).
+     */
+    val hasDepthBuffer: Boolean get() = false
+
     /** Schedule a call to [Window.draw] soon. Must be callable from any thread. */
     fun requestFrame()
 
@@ -340,6 +347,9 @@ class Window(private val host: WindowHost, private val root: View) {
     internal val svgPaths = SvgPathCache()
 
     val scene = Scene()
+
+    /** See [WindowHost.hasDepthBuffer]. */
+    internal val hasDepthBuffer: Boolean get() = host.hasDepthBuffer
     private val layoutEngine = LayoutEngine()
 
     // Children of kept containers that got another node since the last layout pass, see

@@ -1340,7 +1340,20 @@ Sorting whole triangles instead of a depth buffer is what makes it fit every ren
 it is right for scenes of a few thousand triangles whose parts do not cut through each other.
 Two things it cannot sort are handled by layers: a floor (`ground`) and what lies flat on it
 (`softShadow`) go under everything else, and a decal such as a window on a wall goes in a layer
-above it. Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
+above it. What neither helps with, a model from a file whose parts lie close together, asks for
+`mendOverlaps` (`OverlapOrder`, after the sort and before the writing). It fills each layer's
+triangles into a grid of at most 80,000 points, which holds the nearest triangle at each point
+and the one drawn last. Where the two differ, the nearest gets a place right after the other,
+between the sorted ones; only the points under what was moved are looked at again, for at most
+seven more rounds, and in each the step behind the other is half as long, so that what moved
+first stays over what moves later behind the same one. Of two triangles that each ask to be
+over the other, which cut through each other or need a third to go between, the one that is
+nearer in more points has it. The points of a row lie a golden section further across than those
+of the row above: a thin upright gap, which a square grid misses as a whole, meets some of
+them (that alone took the wrong part of a bottle's picture from 0.29 % to 0.18 %). A scene that
+mends is sorted whole every frame, as what stood still may have to go elsewhere (no `merge`), and a
+host whose renderer has a depth buffer (`WindowHost.hasDepthBuffer`) skips all of it.
+Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
 without seams: Skia and Android with `drawVertices`, the GPU renderer with a pipeline of its
 own (below). For the GPU renderer the triangles also carry their depths (below).
 
