@@ -15,6 +15,6 @@ class KeyboardSettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val model = KeyboardService.keyboardModel(this)
-        setKpuiContent { KeyboardSettingsView(model, onClose = ::finish) }
+        setKpuiContent { KeyboardSettingsView(model, onTick = { window.decorView.playTick(it) }, onClose = ::finish) }
     }
 }
