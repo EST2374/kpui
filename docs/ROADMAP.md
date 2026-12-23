@@ -3141,6 +3141,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] The settings (look, font size, tab size, saving automatically) are kept across projects
     and starts: in `~/.config/kpui-editor/settings` for the JVM's and the native program, one
     `name=value` a line, and in the app's preferences on Android.
+  - [x] What another program writes to an open file (git, a formatter, another editor) shows in
+    its tab by itself: the folders of the open files are watched, on Android they are read again
+    when the editor comes back to the front. Only the lines that differ are replaced, so the
+    caret, the folds and the lines in sight stay where they are, and Ctrl+Z brings the old text
+    back. A file that has unsaved changes here as well is asked about, as before.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

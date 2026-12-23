@@ -85,7 +85,8 @@ class RecentProject(val path: String, val name: String, val place: String)
  * history stay while its tab is open), one or two editor groups side by side, and a status
  * bar. Go-to-file finds a file of the project by a fuzzy match of its name, the command palette
  * every command with its key, and the settings set the look, the font size and the tab size.
- * Folders the tree listed are watched: a file added or removed shows without asking.
+ * Folders the tree listed are watched: a file added or removed shows without asking. So are
+ * those of the open files: what another program writes to one shows in its tab.
  *
  * Commands are [Action]s bound in [IdeKeys]: Ctrl+Shift+N go to file, Ctrl+Shift+A the command
  * palette, Ctrl+W close a tab, Ctrl+Tab the next one, Alt+1 the project tree, Ctrl+\ split
@@ -386,6 +387,42 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         for (editor in editors.values) editor.saveUnasked()
     }
 
+    /**
+     * Takes over what other programs wrote to the open files ([EditorView.followDisk]). Where the
+     * disk can be watched that happens by itself; a phone calls this when the editor comes back
+     * to the front.
+     */
+    fun followDisk() {
+        for (editor in editors.values) editor.followDisk()
+    }
+
+    // The folders of the open files, watched for what other programs write: by folder, since
+    // most programs put a new file in the old one's place, which a watch on the file would miss.
+    private val watched = HashMap<String, AutoCloseable?>()
+    private val reported = HashMap<String, Job>()
+
+    // Watches the folders that have an open file, and no other, after a tab came, went or moved.
+    private fun watchOpenFiles() {
+        val folders = editors.keys.mapNotNullTo(HashSet()) { PathText.parent(it) }
+        for (gone in watched.keys - folders) watched.remove(gone)?.close()
+        for (folder in folders - watched.keys) {
+            // Reported on the watcher's thread.
+            watched[folder] = fs.watch(folder) { path -> launch { writtenElsewhere(path) } }
+        }
+    }
+
+    // A program reports several changes for one save, and a file is read once it is complete.
+    // The editor's own saves come by here too and find nothing new.
+    private fun writtenElsewhere(path: String) {
+        if (path !in editors) return
+        reported.remove(path)?.cancel()
+        reported[path] = launch {
+            delay(WATCH_DELAY)
+            reported.remove(path)
+            editors[path]?.followDisk()
+        }
+    }
+
     /** The open files, the one in front and their carets, to [restore] after a restart. */
     fun session(): IdeSession {
         val paths = groupList.flatMap { it.paths }
@@ -463,6 +500,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     override fun release() {
         tree.close()
+        for (watch in watched.values) watch?.close()
+        watched.clear()
         // Asks the servers to stop, then lets go of their scope.
         serverScope?.let { scope ->
             scope.launch {
@@ -519,6 +558,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.open(path)
             }
         }
+        watchOpenFiles()
         selected = path
         tabsChanged++
         if (inCode) editors[path]?.code?.focus?.focus()
@@ -693,6 +733,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val editor = editors.remove(path)
         editor?.giveUp()
         editor?.disconnect()
+        watchOpenFiles()
         // What was read from its editor is on disk now, where the next listing finds it.
         if (liveSymbols.remove(path) != null) symbolsStale = true
         // An empty group beside another one goes away.
@@ -869,6 +910,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             tell(editor, now)
             editor.moved(now)
         }
+        watchOpenFiles()
         history.moved(from, to)
         recent.moved(from, to)
         selected = selected?.let { PathText.moved(it, from, to) ?: it }
@@ -3075,6 +3117,9 @@ enum class BottomTool { Problems, Usages, Find }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L
+
+// How long a file another program writes must rest before it is read.
+private const val WATCH_DELAY = 150L
 
 // How long Find in Files waits for typing to rest before it looks.
 private const val FIND_DELAY_MILLIS = 150L

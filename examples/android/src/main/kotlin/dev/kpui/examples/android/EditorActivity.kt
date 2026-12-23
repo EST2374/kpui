@@ -70,6 +70,12 @@ class EditorActivity : Activity() {
         if (kept != null) show(kept.uri.toString()) else home.content = null
     }
 
+    // Another app may have written to the open files; Android's folders do not tell.
+    override fun onResume() {
+        super.onResume()
+        ide?.followDisk()
+    }
+
     override fun onPause() {
         super.onPause()
         keep()

@@ -3,6 +3,7 @@ package dev.kpui.editor.ui
 import dev.kpui.*
 import dev.kpui.editor.model.Brackets
 import dev.kpui.editor.model.Document
+import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.Fold
 import dev.kpui.editor.model.Folding
 import dev.kpui.editor.model.Highlighter
@@ -33,6 +34,7 @@ import dev.kpui.editor.model.TokenKind
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.Tokens
 import dev.kpui.editor.model.Words
+import dev.kpui.editor.model.mapThrough
 import dev.kpui.editor.model.lsp.CompletionItem
 import dev.kpui.editor.model.lsp.Diagnostic
 import dev.kpui.editor.model.lsp.LspDocument
@@ -1536,6 +1538,27 @@ class CodeView : View() {
             scroll.scrollToY(max(0f, scroll.scrollY + rows * lineHeight))
             // The popups at the caret hang from rows that moved as well.
             for (spot in openSpots()) if (spot.row >= row) spot.row += rows
+        }
+        refresh()
+    }
+
+    /**
+     * Shows the text after [edits] that another program made to the file, see
+     * [Document.takeOver]: the first line in sight stays where it is, however many lines came
+     * or went above it.
+     */
+    internal fun takeOver(edits: List<Edit>) {
+        val doc = document
+        val row = (scroll.scrollY / lineHeight).toInt().coerceIn(0, doc.rowCount - 1)
+        val top = doc.rope.lineStart(doc.lineAtRow(row))
+        // Their places in the text are not worth following into another program's text.
+        completion = null
+        snippet = null
+        doc.takeOver(edits)
+        val rows = doc.rowOf(mapThrough(top, edits)) - row
+        if (row > 0 && rows != 0) {
+            scroll.scrollToY(max(0f, scroll.scrollY + rows * lineHeight))
+            for (spot in openSpots()) spot.row += rows
         }
         refresh()
     }
