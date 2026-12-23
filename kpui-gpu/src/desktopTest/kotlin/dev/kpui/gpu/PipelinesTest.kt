@@ -13,6 +13,7 @@ import dev.kpui.Path
 import dev.kpui.PathClip
 import dev.kpui.PathGradient
 import dev.kpui.PathPaint
+import dev.kpui.Finish
 import dev.kpui.PictureRepeat
 import dev.kpui.Rect
 import dev.kpui.Scene
@@ -567,6 +568,51 @@ class PipelinesTest {
             assertSame(scene, ceil(310 * scale).toInt(), ceil(210 * scale).toInt(), scale, "pictures on triangles at $scale", frame, worst = 255)
             assertEquals(10, frame.pictureTriangles.count)
             assertEquals(0, frame.triangles.count)
+        }
+    }
+
+    /**
+     * Balls and a box with a finish (K17), lit at each pixel by the sun and a lamp, in front of
+     * one without: metal, lacquer, chalk and one that glows, in fog.
+     */
+    @Test
+    fun finishes() {
+        for (scale in listOf(1f, 2f)) {
+            val host = HeadlessWindow(320, 200, scale = scale) { FinishView() }
+            try {
+                host.renderPng()
+                val frame = GpuFrame()
+                assertSame(host.window.scene, ceil(320 * scale).toInt(), ceil(200 * scale).toInt(), scale, "finishes at $scale", frame, worst = 255)
+                assertTrue(frame.finishTriangles.count > 1000, "${frame.finishTriangles.count} triangles")
+                assertTrue(frame.triangles.count >= 2, "the ground")
+                // The sky, what has a finish and what has none.
+                assertTrue(frame.drawCalls <= 4, "${frame.drawCalls} draw calls")
+            } finally {
+                host.dispose()
+            }
+        }
+    }
+
+    private class FinishView : dev.kpui.View() {
+        private val finishes = listOf(
+            Finish(metallic = 1f, roughness = 0.1f), Finish(metallic = 1f, roughness = 0.5f), Finish(metallic = 0f, roughness = 0.2f),
+            Finish(metallic = 0f, roughness = 1f), Finish(roughness = 0.4f, glow = rgb(0x204060), glowStrength = 1.4f),
+        )
+
+        override fun render(): dev.kpui.Element = dev.kpui.canvas({ size(320.px, 200.px) }) {
+            quad(Rect(0f, 0f, width, height), rgb(0xE4E9EC))
+            val lighting = dev.kpui.Lighting(
+                points = listOf(dev.kpui.PointLight(dev.kpui.Point3D(1f, 1.5f, 2f), rgb(0xFFC070), 4f)), fog = dev.kpui.Fog(rgb(0xE8F1FA), 5f, 16f),
+            )
+            scene3d(dev.kpui.Camera(dev.kpui.Point3D(1f, 1.5f, 7f), target = dev.kpui.Point3D.Origin, fieldOfView = 36f), lighting) {
+                ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))
+                for ((i, finish) in finishes.withIndex()) {
+                    val ball = dev.kpui.Mesh.sphere(0.6f, rgb(0xD9A441), segments = 40, rings = 20).also { it.finish = finish }
+                    mesh(ball, dev.kpui.Transform3D().translate(i * 1.1f - 2.2f, 0.6f, -0.3f * i))
+                }
+                val box = dev.kpui.Mesh.box(3f, 0.6f, 0.4f, rgb(0xB03030)).also { it.finish = finishes[2] }
+                mesh(box, dev.kpui.Transform3D().translate(0.2f, 0f, 1.2f).rotateY(20f))
+            }
         }
     }
 

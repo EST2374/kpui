@@ -1016,7 +1016,7 @@ class UniformList(
             floor(state.scrollY / itemHeight).toInt()
         }
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
-        val to = (firstVisible + ceil(viewport / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
+        val to = (firstVisible + ceil((viewport + cx.roomUnderBar) / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from == builtFrom && to == builtTo && children.isNotEmpty()) return
 
         val rows = spare

@@ -45,6 +45,8 @@ class WgpuRenderer internal constructor(
     private val depthTrianglePipeline: WGPURenderPipeline
     private val pictureTrianglePipeline: WGPURenderPipeline
     private val depthPictureTrianglePipeline: WGPURenderPipeline
+    private val finishTrianglePipeline: WGPURenderPipeline
+    private val depthFinishTrianglePipeline: WGPURenderPipeline
     private val layerPipeline: WGPURenderPipeline
 
     private val viewport = buffer(16, WGPUBufferUsage_Uniform or WGPUBufferUsage_CopyDst)
@@ -78,6 +80,7 @@ class WgpuRenderer internal constructor(
     private val pictures = Instances()
     private val triangles = Instances()
     private val pictureTriangles = Instances()
+    private val finishTriangles = Instances()
     private val layerOpacities = Instances()
     private var opacities = FloatArray(GpuFrame.LAYER_FLOATS * 16)
 
@@ -139,6 +142,9 @@ class WgpuRenderer internal constructor(
         pictureTrianglePipeline = pipeline(texturedLayout, Shaders.PICTURE_TRIANGLE_VERTEX, Shaders.PICTURE_TRIANGLE_FRAGMENT)
         depthPictureTrianglePipeline =
             pipeline(texturedLayout, Shaders.PICTURE_TRIANGLE_VERTEX, Shaders.PICTURE_TRIANGLE_FRAGMENT, depth = true)
+        finishTrianglePipeline = pipeline(texturedLayout, Shaders.FINISH_TRIANGLE_VERTEX, Shaders.FINISH_TRIANGLE_FRAGMENT)
+        depthFinishTrianglePipeline =
+            pipeline(texturedLayout, Shaders.FINISH_TRIANGLE_VERTEX, Shaders.FINISH_TRIANGLE_FRAGMENT, depth = true)
         layerPipeline = pipeline(texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
         context.checkErrors()
     }
@@ -159,6 +165,7 @@ class WgpuRenderer internal constructor(
         pictures.upload(frame.images.data, frame.images.count * frame.images.stride)
         triangles.upload(frame.triangles.data, frame.triangles.count * frame.triangles.stride)
         pictureTriangles.upload(frame.pictureTriangles.data, frame.pictureTriangles.count * frame.pictureTriangles.stride)
+        finishTriangles.upload(frame.finishTriangles.data, frame.finishTriangles.count * frame.finishTriangles.stride)
         var layers = 0
         for (c in 0 until frame.commandCount) {
             if (frame.drawsImage(c)) imageTexture(frame.texture(c))
@@ -198,7 +205,11 @@ class WgpuRenderer internal constructor(
                     val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
                     draw(pass, pictureTrianglePipeline, pictureTriangles.group, texture.group, frame.first(c), frame.count(c))
                 }
-                GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES -> {
+                GpuFrame.DRAW_FINISH_TRIANGLES -> {
+                    val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                    draw(pass, finishTrianglePipeline, finishTriangles.group, texture.group, frame.first(c), frame.count(c))
+                }
+                GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES, GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES -> {
                     // Those of one operation get a pass of their own onto the same target, with
                     // the depth buffer cleared.
                     val view = targets[targets.size - 1]
@@ -207,7 +218,9 @@ class WgpuRenderer internal constructor(
                         pass = beginPass(encoder, view, null, depthView(frame.width, frame.height))
                     }
                     val texture = if (frame.drawsImage(c)) imageTextures.getOrNull(frame.texture(c)) else null
-                    if (texture != null) {
+                    if (texture != null && frame.kind(c) == GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES) {
+                        draw(pass, depthFinishTrianglePipeline, finishTriangles.group, texture.group, frame.first(c), frame.count(c))
+                    } else if (texture != null) {
                         draw(pass, depthPictureTrianglePipeline, pictureTriangles.group, texture.group, frame.first(c), frame.count(c))
                     } else if (!frame.drawsImage(c)) {
                         draw(pass, depthTrianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
@@ -523,7 +536,7 @@ class WgpuRenderer internal constructor(
         for (texture in pageTextures) release(texture)
         for (texture in layerTextures) release(texture)
         for (texture in imageTextures) texture?.let { release(it) }
-        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, layerOpacities)) {
+        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, finishTriangles, layerOpacities)) {
             instances.buffer?.let {
                 wgpuBindGroupRelease(instances.group)
                 wgpuBufferRelease(it)
@@ -533,7 +546,8 @@ class WgpuRenderer internal constructor(
         releaseDepth()
         val pipelines = listOf(
             quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, imagePipeline, trianglePipeline,
-            depthTrianglePipeline, pictureTrianglePipeline, depthPictureTrianglePipeline, layerPipeline,
+            depthTrianglePipeline, pictureTrianglePipeline, depthPictureTrianglePipeline,
+            finishTrianglePipeline, depthFinishTrianglePipeline, layerPipeline,
         )
         for (pipeline in pipelines) {
             wgpuRenderPipelineRelease(pipeline)

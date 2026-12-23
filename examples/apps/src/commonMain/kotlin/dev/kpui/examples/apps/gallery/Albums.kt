@@ -16,6 +16,9 @@ data class Album(val key: String, val name: String, val items: List<MediaItem>) 
     /** How many of [items] are videos. */
     val videos: Int get() = items.size - photos
 
+    /** Whether the user can pin and hide it: a folder's album, not those of all media and of the favourites. */
+    val arrangeable: Boolean get() = key.startsWith("bucket:")
+
     companion object {
         /** The key of the album of all media. */
         const val ALL = "all"
@@ -64,4 +67,32 @@ fun albumCount(album: Album): String {
     if (photos > 0) parts += if (photos == 1) "1 photo" else "$photos photos"
     if (videos > 0) parts += if (videos == 1) "1 video" else "$videos videos"
     return if (parts.isEmpty()) "No items" else parts.joinToString(", ")
+}
+
+/**
+ * How the user arranged the albums: the keys of those pinned to the top, in the order they were
+ * pinned, and of those hidden. A folder that is gone for now keeps its place here, so that it
+ * comes back where it was. Hiding puts away only the album's card; its photos stay among the
+ * photos by day and in the search.
+ */
+data class AlbumOrder(val pinned: List<String> = emptyList(), val hidden: Set<String> = emptySet()) {
+    /** [albums] that show, as [albumsOf] lists them but with the pinned ones before the other folders. */
+    fun shown(albums: List<Album>): List<Album> {
+        if (pinned.isEmpty() && hidden.isEmpty()) return albums
+        val byKey = albums.associateBy { it.key }
+        val first = pinned.mapNotNull(byKey::get)
+        val rest = albums.filter { it.arrangeable && it.key !in pinned && it.key !in hidden }
+        return albums.filter { !it.arrangeable } + first + rest
+    }
+
+    /** [albums] that the user hid. */
+    fun hidden(albums: List<Album>): List<Album> = albums.filter { it.key in hidden }
+
+    /** With [key] pinned below those pinned before, or no longer pinned. A pinned album shows. */
+    fun pin(key: String, on: Boolean): AlbumOrder =
+        if (on) AlbumOrder(pinned - key + key, hidden - key) else copy(pinned = pinned - key)
+
+    /** With [key] hidden, and then no longer pinned, or shown again. */
+    fun hide(key: String, on: Boolean): AlbumOrder =
+        if (on) AlbumOrder(pinned - key, hidden + key) else copy(hidden = hidden - key)
 }
