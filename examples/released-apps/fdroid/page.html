@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apps · kpui</title>
+  <meta name="description" content="The kpui launcher and apps for Android phones: how to install them and get updates.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <style>
+    main.docs-main { padding-top: 40px; padding-bottom: 40px; }
+    .docs-main .apps { list-style: none; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+    .apps li { margin: 0; display: grid; grid-template-columns: 64px 1fr; column-gap: 16px; align-content: center; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+    .apps img { grid-row: 1 / 3; border-radius: 14px; }
+    .apps strong { align-self: end; }
+    .apps span { color: var(--muted); font-size: 14px; line-height: 1.4; }
+    .add { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
+    .add img { width: 200px; height: 200px; background: #fff; border-radius: 12px; }
+    .add div { flex: 1 1 280px; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <!-- Made by examples/released-apps/scripts/fdroid_repo.py from fdroid/page.html. The first
+       sentence is about every app in src/: one with INTERNET changes it. -->
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="./" aria-current="true">Apps</a>
+        <a class="keep" href="../docs/">Docs</a>
+        <a href="../components/">Components</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap docs-main">
+<h1>The kpui apps</h1>
+<p class="lead">Apps for Android 7 and later without ads, accounts or tracking. None of these has
+the permission to use the internet.</p>
+<ul class="apps">
+{{APPS}}
+</ul>
+
+<h2 id="install">Install them and get updates</h2>
+<p>The apps come through <a href="https://f-droid.org/">F-Droid</a>, a free app store. You add this
+project's repository to it once; after that F-Droid finds new versions by itself.</p>
+<div class="add">
+  <img src="repository.png" alt="QR code with the address of the repository">
+  <div>
+    <ol>
+      <li>Install F-Droid from <a href="https://f-droid.org/">f-droid.org</a>.</li>
+      <li><a href="{{OPEN}}">Open this link on your phone</a>, or scan the code from another
+        screen, and confirm the new repository.</li>
+      <li>Search for “kpui” and install what you like.</li>
+    </ol>
+    <p>If the link does nothing: in F-Droid, open the settings, then the repositories, tap the plus and paste
+      <code>{{LINK}}</code></p>
+  </div>
+</div>
+<p>On Android 12 and later F-Droid installs updates without asking, if its automatic updates are
+on. <a href="https://github.com/Droid-ify/client">Droid-ify</a> and
+<a href="https://github.com/NeoApplications/Neo-Store">Neo Store</a> take the same address.</p>
+
+<h2 id="obtainium">With Obtainium instead</h2>
+<p><a href="https://github.com/ImranR98/Obtainium">Obtainium</a> takes updates straight from this
+project's releases on GitHub. Add <code>https://github.com/EST2374/kpui</code> once per app, and
+filter the release titles by the app's name, for example <code>^kpui Clock</code>.</p>
+
+<h2 id="questions">Good to know</h2>
+<h3>Android asks whether to update from another source</h3>
+<p>From Android 14 on, a phone remembers where an app was installed from. If you change from one
+way to another, it asks once. All of them have the same app with the same signature, so nothing is
+lost.</p>
+<h3>Is it really from this project?</h3>
+<p>Every APK is signed with the certificate whose SHA-256 is <code>{{CERTIFICATE}}</code>. The
+repository's own fingerprint is <code>{{FINGERPRINT}}</code>.</p>
+  </main>
+
+  <footer class="wrap foot">
+    <p><a href="https://github.com/EST2374/kpui">Source code</a> · <a href="https://github.com/EST2374/kpui/issues">Report a problem</a></p>
+  </footer>
+</body>
+</html>

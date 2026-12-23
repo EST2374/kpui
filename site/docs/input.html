@@ -72,12 +72,18 @@ event unless it calls <code>event.propagate()</code>.</p>
 press and release on the same element; while a button is held, moves go to the element it was
 pressed on, which is what lets a slider be dragged past its ends. Touches scroll with fling;
 a touch that turns into a scroll is not a click.</p>
+<p>On the desktop <code>onFileDrop { it.paths }</code> hears of files and folders that are
+dragged out of a file manager and let go over the element. It bubbles like a click, so a
+handler on a window's root takes whatever no pane inside it asks for. While they hover, the
+element that would take them has its <code>filesOver { }</code> style.</p>
 
 <h2 id="focus">Focus and keys</h2>
 <p><code>focusable()</code> makes an element take focus by click and by Tab. Focus rings show
 only when focus came from the keyboard (<code>focusVisible { }</code>, like CSS's
 <code>:focus-visible</code>). <code>onKey("escape") { }</code> is a shortcut for one element;
-<code>onKeyDown</code> takes every key.</p>
+<code>onKeyDown</code> takes every key: <code>event.key</code> names it, and <code>event.text</code> is
+the character it types in the user's layout (Shift+8 is <code>"8"</code> and types
+<code>"*"</code> on a US keyboard).</p>
 <p>Code gives focus to an element through a <code>FocusHandle</code>, kept in a view and given
 to the element with <code>trackFocus(handle)</code>. <code>focus()</code> on an element that
 shows moves focus at once; on one that only shows with the next frame (a panel the same handler

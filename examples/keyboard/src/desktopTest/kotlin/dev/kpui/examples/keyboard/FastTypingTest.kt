@@ -161,6 +161,49 @@ class FastTypingTest {
         assertEquals(ShiftState.Locked, model.shift, "two taps with nothing between still lock")
     }
 
+    @Test
+    fun aShiftHeldMakesCapitalsUntilItLifts() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        fun tap(id: String, at: Long) { model.down(1, key(id), 0f, at); model.up(1) }
+        model.down(0, key("key-shift"), 0f, 0)
+        tap("key-u", 150); tap("key-s", 300); tap("key-b", 450)
+        assertEquals("USB", field.value, "one thumb on the shift, the other types")
+        assertEquals(ShiftState.Once, model.shift, "the keys show capitals as long")
+        model.up(0)
+        assertEquals(ShiftState.Off, model.shift)
+        tap("key-c", 600)
+        assertEquals("USBc", field.value)
+        // A sign between them, after which a field may want a capital by itself.
+        model.down(0, key("key-shift"), 0f, 1000)
+        tap("key-a", 1150); tap("key-,", 1300); tap("key-b", 1450)
+        model.cancel(0)
+        tap("key-c", 1600)
+        assertEquals("USBcA,Bc", field.value)
+        assertEquals(ShiftState.Off, model.shift, "a finger the system took lets go as well")
+    }
+
+    @Test
+    fun aShiftThatIsSlowToLiftMakesOneCapital() {
+        val field = FakeField()
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        // Three thumbs' touches within a fifth of a second: the shift is still down at the second letter.
+        model.down(0, key("key-shift"), 0f, 0)
+        model.down(1, key("key-h"), 0f, 60)
+        model.down(2, key("key-a"), 0f, 120)
+        model.up(0); model.up(1); model.up(2)
+        assertEquals("Ha", field.value)
+        assertEquals(ShiftState.Off, model.shift)
+        // Held for nothing, the shift is the next letter's as after a tap.
+        model.down(0, key("key-shift"), 0f, 1000); model.up(0)
+        assertEquals(ShiftState.Once, model.shift)
+        // The second of two quick taps locks, held or not.
+        model.down(0, key("key-shift"), 0f, 1100)
+        model.down(1, key("key-a"), 0f, 1500); model.up(1)
+        model.up(0)
+        assertEquals(ShiftState.Locked, model.shift)
+    }
+
     /** A field that counts how often it is asked for its text: each time waits for the app. */
     private class Counting(private val field: FakeField) : TextTarget by field {
         var asked = 0

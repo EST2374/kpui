@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the WebP files of AnimatedWebpSkiaTest and what each of their frames must look like.
+"""Writes the WebP files of AnimatedWebpFilesTest and what each of their frames must look like.
 
 The files are made by ImageMagick (`magick`, built with libwebp), whose encoder is libwebp's
 own animation encoder: frames cut down to the rectangle that changed, blended or not, lossless
@@ -9,14 +9,14 @@ cells: lossy frames may differ by a little between decoders, so the test allows 
 
     python3 kpui-core/scripts/webp_samples.py
 
-rewrites kpui-core/src/desktopTest/kotlin/dev/kpui/WebpSamples.kt.
+rewrites kpui-core/src/commonTest/kotlin/dev/kpui/WebpSamples.kt.
 """
 import base64
 import os
 import subprocess
 import tempfile
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "src", "desktopTest", "kotlin", "dev", "kpui", "WebpSamples.kt")
+OUT = os.path.join(os.path.dirname(__file__), "..", "src", "commonTest", "kotlin", "dev", "kpui", "WebpSamples.kt")
 
 
 def magick(*args, data=None):
