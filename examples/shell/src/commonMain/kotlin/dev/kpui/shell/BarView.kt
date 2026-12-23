@@ -23,6 +23,7 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
     private val monitors = MonitorPanel(model)
     private val clipboard = ClipboardPanel(model)
     private val session = SessionPanel(model)
+    private val settings = SettingsPanel(model, look)
     // Two, since the clock's hangs elsewhere and one may still fade out while the other opens.
     private val control = ControlCenter(model, look)
     private val calendar = ControlCenter(model, look)
@@ -178,6 +179,7 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
                     bell.onContextMenu { model.toggleQuiet() }
                     if (model.unread > 0) bell.div { absolute(); top(5.px); right(6.px); size(7.px); roundedFull(); bg(palette.accent) }
                 }
+            if (model.keyboardLayout.isNotEmpty()) widget("layout", ShellIcons.Keyboard, "Keyboard layout", false, model.keyboardLayout) { model.system.nextLayout() }
             widget("clipboard", ShellIcons.Clipboard, "Clipboard", shows(Panel.Clipboard)) { model.toggle(Panel.Clipboard, screen) }
             widget("network", networkIcon(model.network), "Network", shows(Page.Network), tint = if (model.network.kind == Network.Kind.Offline) palette.textMuted else null) { model.toggle(Page.Network, STATUS, screen) }
             model.bluetooth?.let { bluetooth ->
@@ -199,6 +201,7 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
             panel(Panel.Control, Placement.BelowEnd, control, here = model.anchor == STATUS)
             panel(Panel.Clipboard, Placement.BelowEnd, clipboard)
             panel(Panel.Session, Placement.BelowEnd, session)
+            panel(Panel.Settings, Placement.BelowEnd, settings)
         }
     }
 
@@ -229,6 +232,8 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
         icon(path) { size(16.px); if (!filled) stroke(1.8f); color(tint ?: theme.palette.text) }
         if (value != null) text(value) { color(tint ?: theme.palette.text) }
         onClick { onClick() }
+        // Only where the surface goes on below the bar, and not over what the press opened.
+        if (model.panel == null && windowSize().height > BAR_HEIGHT * 4) tooltip(name, placement = Placement.BelowCenter)
     }
 
     /** A panel in the drop shape hanging from the island it is added to. */

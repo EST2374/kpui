@@ -15,10 +15,16 @@ hl.bind("SUPER + A", hl.dsp.exec_cmd(msg .. "notifications"))
 hl.bind("SUPER + X", hl.dsp.exec_cmd(msg .. "home"))
 hl.bind("SUPER + SHIFT + W", hl.dsp.exec_cmd(msg .. "wallpapers"))
 hl.bind("SUPER + Escape", hl.dsp.exec_cmd(msg .. "session"))
+-- Letting go of SUPER takes the window; Tab goes on while the switcher is open.
+hl.bind("SUPER + Tab", hl.dsp.exec_cmd(msg .. "windows"))
+hl.bind("SUPER + SHIFT + Tab", hl.dsp.exec_cmd(msg .. "windows-back"))
+hl.bind("SUPER + comma", hl.dsp.exec_cmd(msg .. "settings"))
+hl.bind("SUPER + SHIFT + C", hl.dsp.exec_cmd(msg .. "color-picker"))
 hl.bind("SUPER + L", hl.dsp.exec_cmd(msg .. "lock"))
 
 hl.bind("Print", hl.dsp.exec_cmd(msg .. "screenshot"))
 hl.bind("SHIFT + Print", hl.dsp.exec_cmd(msg .. "screenshot-region"))
+hl.bind("SUPER + S", hl.dsp.exec_cmd(msg .. "screenshot-copy"))
 hl.bind("SUPER + Print", hl.dsp.exec_cmd(msg .. "screenshot-annotate"))
 
 -- These also work while the screen is locked, and repeat while the key is held.

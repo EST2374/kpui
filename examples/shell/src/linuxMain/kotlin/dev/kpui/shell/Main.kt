@@ -55,7 +55,13 @@ private val COMMANDS: Map<String, (ShellModel) -> Unit> = mapOf(
     "brightness-down" to { it.changeBrightness((it.brightness ?: 0f) - 0.05f); it.show(Osd.Brightness) },
     "screenshot" to { it.system.screenshot(Screenshot.Screen) },
     "screenshot-region" to { it.system.screenshot(Screenshot.Region) },
+    "screenshot-copy" to { it.system.screenshot(Screenshot.Copy) },
     "screenshot-annotate" to { it.system.screenshot(Screenshot.Annotate) },
+    "color-picker" to { it.system.pickColor() },
+    "windows" to { it.nextWindow(1) },
+    "windows-back" to { it.nextWindow(-1) },
+    "dock" to { it.toggleDock() },
+    "keyboard-layout" to { it.system.nextLayout() },
     "play-pause" to { it.media(MediaCommand.PlayPause) },
     "next" to { it.media(MediaCommand.Next) },
     "previous" to { it.media(MediaCommand.Previous) },
@@ -86,8 +92,11 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     /** By the monitor's name; an empty one where the compositor does not tell them. */
     private val bars = HashMap<String, Bar>()
     private val backgrounds = HashMap<String, SdlWindow>()
+    private val docks = HashMap<String, SdlWindow>()
+    private var dockMenu = false
+    private var switcher: SdlWindow? = null
     // One from the last time only shows when asked for; one chosen now always does.
-    private var hasBackground = wallpaper
+    private var hasBackground = wallpaper || model.desktop.isNotEmpty()
     private val first = model.wallpaper to model.ownWallpapers
     private var grown = false
     private var keyboard: String? = null
@@ -97,7 +106,7 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
 
     init {
         followScreens()
-        observe(model) { followPanel(); followToasts(); followOsd(); followWallpaper() }
+        observe(model) { followPanel(); followToasts(); followOsd(); followWallpaper(); followDock(); followSwitcher() }
     }
 
     private fun layer(options: LayerOptions, background: Color = Color.Transparent, view: () -> View): SdlWindow? =
@@ -109,6 +118,7 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
         for (gone in bars.keys - screens.map { it.name }.toSet()) {
             bars.remove(gone)?.window?.close()
             backgrounds.remove(gone)?.close()
+            docks.remove(gone)?.close()
             if (model.panelScreen == gone) model.close()
         }
         for (screen in screens) {
@@ -117,6 +127,7 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
             val bar = bars[screen.name]
             if (bar == null) openBar(screen) else if (bar.height != screen.height) { bar.height = screen.height; bar.window.resizeLayer(0, screen.height) }
             if (hasBackground && screen.name !in backgrounds) openBackground(screen.name)
+            if (model.dock && screen.name !in docks) openDock(screen.name)
         }
     }
 
@@ -134,7 +145,7 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
 
     private fun openBackground(name: String) {
         val options = LayerOptions("kpui-wallpaper", LayerLevel.Background, LayerEdge.entries.toSet(), reserve = -1, screen = name.ifEmpty { null })
-        val window = layer(options, Color.Black) { WallpaperView(model, look, name) } ?: return
+        val window = layer(options, Color.Black) { WallpaperView(model, look, name, widgets = true) } ?: return
         backgrounds[name] = window
         window.onClosed = { if (backgrounds[name] === window) { backgrounds.remove(name); lookAgain() } }
     }
@@ -200,8 +211,53 @@ private class Surfaces(private val scope: ApplicationScope, private val model: S
     }
 
     private fun followWallpaper() {
-        if (hasBackground || model.wallpaper to model.ownWallpapers == first) return
+        if (hasBackground || model.wallpaper to model.ownWallpapers == first && model.desktop.isEmpty()) return
         hasBackground = true
         followScreens()
+    }
+
+    private fun openDock(name: String) {
+        val options = LayerOptions(
+            "kpui-dock", LayerLevel.Top, setOf(LayerEdge.Bottom, LayerEdge.Left, LayerEdge.Right),
+            height = DOCK_SURFACE, reserve = DOCK_HEIGHT, screen = name.ifEmpty { null },
+        )
+        val window = layer(options) { DockView(model, look, name) } ?: return
+        docks[name] = window
+        takeDockInput(window)
+        window.onClosed = { if (docks[name] === window) { docks.remove(name); lookAgain() } }
+    }
+
+    // As the bar's: what is above the dock is somebody else's, but for a menu, which any press closes.
+    private fun takeDockInput(dock: SdlWindow) = dock.setLayerInput(if (dockMenu) null else Rect(0f, (DOCK_SURFACE - DOCK_HEIGHT).toFloat(), WIDE, DOCK_HEIGHT.toFloat()))
+
+    private fun followDock() {
+        if (!model.dock && docks.isNotEmpty()) {
+            val open = docks.values.toList()
+            docks.clear()
+            for (dock in open) dock.close()
+        } else if (model.dock && docks.isEmpty()) followScreens()
+        val menu = model.dockMenu != null
+        if (menu == dockMenu) return
+        dockMenu = menu
+        for (dock in docks.values) takeDockInput(dock)
+    }
+
+    private fun followSwitcher() {
+        if (model.switching == null) {
+            // Not here: the press or key that chose is still being handled by its window.
+            val open = switcher ?: return
+            switcher = null
+            launch { open.close() }
+            return
+        }
+        if (switcher != null) return
+        val options = LayerOptions("kpui-switcher", LayerLevel.Overlay, LayerEdge.entries.toSet(), reserve = -1, keyboard = LayerKeyboard.Exclusive, screen = inUse)
+        val window = layer(options) { SwitcherView(model, look) } ?: return model.cancelSwitch()
+        switcher = window
+        window.onClosed = { if (switcher === window) { switcher = null; model.cancelSwitch() } }
+        fun letGo(held: Modifiers) { if (switcher === window && !held.meta && !held.alt && !held.control) model.takeWindow() }
+        window.onModifiers = ::letGo
+        // Let go of before the switcher had the keyboard: whoever is that quick wants the window before.
+        launch { kotlinx.coroutines.delay(150); letGo(window.heldModifiers) }
     }
 }

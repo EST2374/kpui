@@ -49,6 +49,8 @@ object ShellIcons {
     const val Headset = "M4.5 15v-3a7.5 7.5 0 0 1 15 0v3M4.5 14h3v6h-3zM16.5 14h3v6h-3z"
     const val Sliders = "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM9 15a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"
 
+    const val Gear = "M10.3 3.5h3.4l.5 2.400 1.9 1.100 2.300-.8 1.700 2.900-1.800 1.600v2.200l1.800 1.600-1.700 2.900-2.300-.8-1.900 1.100-.5 2.400h-3.400l-.5-2.400-1.900-1.100-2.300.8-1.700-2.900 1.800-1.600v-2.200L3.900 9.100l1.700-2.900 2.300.8 1.900-1.100zM12 9.300a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"
+
     /** Filled: a charging battery's bolt. */
     const val Bolt = "M13.5 2 5 13.5h5.5L9.5 22 19 9.5h-6z"
 
@@ -63,15 +65,4 @@ object ShellIcons {
 
     /** Filled. */
     const val Previous = "M19 5v14L9 12zM5 5h2v14H5z"
-}
-
-/** kpui's look (docs/LOOK.md): neutral surfaces and one calm green. */
-fun shellThemes(mode: ThemeMode = ThemeMode.System): Themes {
-    val light = Theme.light().withAccent(rgb(0x246F45), Color.White)
-    val dark = Theme.dark().withAccent(rgb(0x4CB87A), rgb(0x0A1F14))
-    return Themes(
-        light = light.copy(palette = light.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, surfaceHover = rgb(0xEAEAE7), surfacePressed = rgb(0xDEDEDA), text = rgb(0x111111))),
-        dark = dark.copy(palette = dark.palette.copy(window = rgb(0x111111), surface = rgb(0x1F1F1F), surfaceHover = rgb(0x2B2B2B), surfacePressed = rgb(0x383838), border = rgb(0x363636), track = rgb(0x383838))),
-        mode = mode,
-    )
 }

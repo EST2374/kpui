@@ -1,6 +1,7 @@
 package dev.kpui.shell
 
 import dev.kpui.*
+import dev.kpui.shell.idle.*
 import dev.kpui.shell.nightlight.night_off
 import dev.kpui.shell.nightlight.night_on
 import kotlin.math.roundToInt
@@ -60,6 +61,23 @@ internal class LinuxShell : ShellSystem {
         model.wallpaper = saved["wallpaper"]?.let(::Wallpaper)?.takeIf { exists(it.path) }
         model.ownWallpapers = saved["wallpapers"].orEmpty().split('\t').filter { '=' in it }
             .associate { it.substringBefore('=') to Wallpaper(it.substringAfter('=')) }.filterValues { exists(it.path) }
+        SCHEMES.find { it.name == saved["scheme"] }?.let { model.scheme = it.name }
+        model.accent = colorOf(saved["accent"].orEmpty())
+        look.use(SCHEMES.first { it.name == model.scheme }, model.accent)
+        saved["nightPlan"]?.split(' ')?.takeIf { it.size == 3 }?.let { (plan, from, until) ->
+            model.nightPlan = NightPlan.entries.find { it.name == plan } ?: NightPlan.Manual
+            if (minuteOf(from) != null) model.nightFrom = from
+            if (minuteOf(until) != null) model.nightUntil = until
+        }
+        saved["nightKelvin"]?.toIntOrNull()?.let { model.nightKelvin = it.coerceIn(2_500, 6_000) }
+        saved["idle"]?.split(' ')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.let { (lock, off) -> model.idleLock = lock; model.idleOff = off }
+        model.dock = saved["dock"] == "true"
+        model.kept = saved["kept"].orEmpty().split('\t').filter { it.isNotEmpty() }
+        model.desktop = saved["desktop"].orEmpty().split(' ').mapNotNull { entry ->
+            val (name, x, y) = entry.split(':').takeIf { it.size == 3 } ?: return@mapNotNull null
+            val widget = DesktopWidget.entries.find { it.name == name } ?: return@mapNotNull null
+            widget to ((x.toFloatOrNull() ?: widget.x) to (y.toFloatOrNull() ?: widget.y))
+        }.toMap()
         useLocalNames()
         model.clock = now()
     }
@@ -77,7 +95,7 @@ internal class LinuxShell : ShellSystem {
         scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
         devices = Devices(model, machine, ::onUi)
         connections = Connections(model, ::onUi)
-        followClock()
+        followClock { model.followNight() }
         scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
         scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
         // Who and where: there before the control center opens for the first time.
@@ -121,7 +139,8 @@ internal class LinuxShell : ShellSystem {
         if (hyprland != null) {
             // A change of workspace is several events at once, and one look shows them all.
             val readWindows = watcher(millis = NEVER, settle = 0) { readWindows(hyprland) }
-            Threads.forever("kpui-shell-hyprland") { hyprland.events { name -> if (name in WINDOW_EVENTS) readWindows() } }
+            val readLayout = watcher(millis = NEVER) { readLayout(hyprland) }
+            Threads.forever("kpui-shell-hyprland") { hyprland.events { name -> if (name in WINDOW_EVENTS) readWindows() else if (name == "activelayout" || name == "configreloaded") readLayout() } }
         }
         scope.launch {
             while (true) {
@@ -131,6 +150,9 @@ internal class LinuxShell : ShellSystem {
         }
         if (saved["nightLight"] == "true") model.toggleNightLight()
         if (locker == null) scope.launch { guardSession() }
+        model.followNight()
+        setIdle(model.idleLock, model.idleOff)
+        if (backlight == null) aside { findMonitorLights() }
     }
 
     /**
@@ -220,6 +242,19 @@ internal class LinuxShell : ShellSystem {
 
     // Hyprland starts it, not this program: the app outlives the bar.
     override fun launch(app: App) = later { hyprland?.run(app.command) }
+
+    override fun focusWindow(window: OpenWindow) {
+        scope.launch {
+            // When the switcher's surface goes, Hyprland gives the keyboard back to the window that had it before.
+            delay(60)
+            later { hyprland?.focusWindow(window.id) }
+        }
+    }
+    override fun closeWindow(window: OpenWindow) = later { hyprland?.closeWindow(window.id) }
+    override fun readWindows(then: () -> Unit) = later {
+        hyprland?.let { readOpenWindows(it, parseJson(it.request("j/activewindow").orEmpty()).at("address") as? String) }
+        onUi(then)
+    }
 
     override fun session(action: SessionAction) = aside {
         when (action) {
@@ -317,11 +352,12 @@ internal class LinuxShell : ShellSystem {
         Threads.forever("kpui-shell-power") { power.run() }
     }
 
-    private fun followClock() {
+    private fun followClock(onMinute: () -> Unit = {}) {
         scope.launch {
             while (true) {
                 delay(millisToNextMinute())
                 model.clock = now()
+                onMinute()
             }
         }
     }
@@ -329,8 +365,10 @@ internal class LinuxShell : ShellSystem {
     private suspend fun readWindows(hyprland: Hyprland) {
         val workspaces = parseJson(hyprland.request("j/workspaces") ?: return) as? List<*> ?: return
         val monitors = parseJson(hyprland.request("j/monitors") ?: return) as? List<*> ?: return
-        val title = parseJson(hyprland.request("j/activewindow") ?: return).at("title") as? String ?: ""
-        fun number(value: Any?) = (value as? Double)?.toInt() ?: 0
+        val active = parseJson(hyprland.request("j/activewindow") ?: return)
+        val title = active.at("title") as? String ?: ""
+        // Only the dock shows them all the time.
+        if (model.dock) readOpenWindows(hyprland, active.at("address") as? String)
         val known = workspaces.map { Workspace(number(it.at("id")), number(it.at("windows")), screen = it.at("monitor") as? String ?: "") }
         val screens = monitors.map { monitor ->
             val shown = number(monitor.at("activeWorkspace", "id"))
@@ -346,6 +384,29 @@ internal class LinuxShell : ShellSystem {
         }
     }
 
+    private suspend fun readOpenWindows(hyprland: Hyprland, active: String?) {
+        val all = parseJson(hyprland.request("j/clients") ?: return) as? List<*> ?: return
+        val windows = all.mapNotNull {
+            val id = it.at("address") as? String ?: return@mapNotNull null
+            val app = it.at("class") as? String ?: ""
+            if (it.at("mapped") != true || app.isEmpty()) return@mapNotNull null
+            OpenWindow(id, app, it.at("title") as? String ?: "", number(it.at("workspace", "id")), number(it.at("focusHistoryID")), id == active)
+        }
+        onUi { model.windows = windows }
+    }
+
+    private suspend fun readLayout(hyprland: Hyprland) {
+        val keyboards = parseJson(hyprland.request("j/devices") ?: return).at("keyboards") as? List<*> ?: return
+        val main = keyboards.find { it.at("main") == true } ?: keyboards.firstOrNull() ?: return
+        val layouts = (main.at("layout") as? String).orEmpty().split(',').map { it.trim() }
+        val shown = if (layouts.size < 2) "" else layouts.getOrNull(number(main.at("active_layout_index"))).orEmpty().uppercase()
+        onUi { model.keyboardLayout = shown }
+    }
+
+    override fun nextLayout() = later { hyprland?.request("switchxkblayout all next") }
+
+    private fun number(value: Any?) = (value as? Double)?.toInt() ?: 0
+
     /** The applications of the system and the user; the user's file wins over one of the same name. */
     private fun readApps(): List<App> {
         val own = environment("XDG_DATA_HOME") ?: "$home/.local/share"
@@ -356,7 +417,7 @@ internal class LinuxShell : ShellSystem {
                 if (file.endsWith(".desktop") && file !in files) files[file] = "$directory/applications/$file"
             }
         }
-        return files.values.mapNotNull { path -> readText(path)?.let(::parseDesktopEntry) }
+        return files.mapNotNull { (file, path) -> readText(path)?.let(::parseDesktopEntry)?.copy(file = file.removeSuffix(".desktop")) }
             .distinctBy { it.name }.sortedBy { it.name.lowercase() }
     }
 
@@ -456,7 +517,24 @@ internal class LinuxShell : ShellSystem {
     private val backlight = listFiles("/sys/class/backlight").firstOrNull()
     private val keyboard = listFiles("/sys/class/leds").firstOrNull { it.endsWith("kbd_backlight") }
 
-    override fun setBrightness(brightness: Float) = set("brightness", "brightnessctl -d ${quote(backlight.orEmpty())} set ${percent(brightness)}%")
+    override fun setBrightness(brightness: Float) {
+        // Without checking what came of it, which takes the monitor as long again.
+        val monitors = monitorLights.joinToString("; ") { "ddcutil --bus $it --noverify setvcp 10 ${percent(brightness)}" }
+        set("brightness", monitors.ifEmpty { "brightnessctl -d ${quote(backlight.orEmpty())} set ${percent(brightness)}%" })
+    }
+
+    /** The I2C buses of the monitors that let their brightness be set over the cable (DDC/CI), where there is no screen of the machine's own. */
+    private var monitorLights = emptyList<Int>()
+
+    private suspend fun findMonitorLights() {
+        val buses = output("ddcutil detect --brief").orEmpty().lines().filter { "/dev/i2c-" in it }.mapNotNull { it.substringAfter("/dev/i2c-").trim().toIntOrNull() }
+        // "VCP 10 C 70 100": what it is, and the most it can be.
+        val able = buses.mapNotNull { bus ->
+            val (now, most) = output("ddcutil --bus $bus --brief getvcp 10")?.trim()?.split(' ')?.takeIf { it.size == 5 }?.drop(3)?.map { it.toFloatOrNull() ?: 0f } ?: return@mapNotNull null
+            if (most > 0f) bus to now / most else null
+        }
+        if (able.isNotEmpty()) onUi { monitorLights = able.map { it.first }; model.brightness = able.first().second }
+    }
     override fun setKeyLight(brightness: Float) = set("keyboard", "brightnessctl -d ${quote(keyboard.orEmpty())} set ${percent(brightness)}%")
 
     private suspend fun readLights() {
@@ -466,12 +544,38 @@ internal class LinuxShell : ShellSystem {
         }
         val screen = backlight?.let { share("/sys/class/backlight/$it") }
         val keys = keyboard?.let { share("/sys/class/leds/$it") }
-        if (settled) onUi { model.brightness = screen; model.keyLight = keys }
+        if (settled) onUi { if (monitorLights.isEmpty()) model.brightness = screen; model.keyLight = keys }
     }
 
-    override fun setNightLight(on: Boolean) = later {
-        // About 4000 K.
-        if (!on) night_off() else if (night_on(1.0, 0.83, 0.62) == 0) onUi { model.nightLight = false }
+    override fun setNightLight(on: Boolean, kelvin: Int) = later {
+        val (red, green, blue) = warmth(kelvin)
+        if (!on) night_off() else if (night_on(red, green, blue) == 0) onUi { model.nightLight = false }
+    }
+
+    private var idling: CPointer<idle_watch>? = null
+
+    override fun setIdle(lock: Int, off: Int) {
+        idling?.let { idle_stop(it) }
+        idling = null
+        if (lock == 0 && off == 0) return
+        whenIdle = { which, idle ->
+            scope.launch {
+                when {
+                    // Whatever brought somebody back, they want to see.
+                    !idle -> if (which == SCREENS_OFF) later { hyprland?.light(true) }
+                    model.caffeine -> {}
+                    which == SCREENS_OFF -> later { hyprland?.light(false) }
+                    else -> session(SessionAction.Lock)
+                }
+            }
+        }
+        val watch = idle_open(lock * 60_000, off * 60_000, staticCFunction { which, idle -> whenIdle(which, idle != 0) }) ?: return
+        idling = watch
+        aside { idle_run(watch) }
+    }
+
+    override fun setDark(dark: Boolean?) {
+        if (dark != null) aside { output("gsettings set org.gnome.desktop.interface color-scheme ${if (dark) "prefer-dark" else "prefer-light"}") }
     }
 
     private var awake: CPointer<FILE>? = null
@@ -608,12 +712,23 @@ internal class LinuxShell : ShellSystem {
         }
     }
 
+    override fun pickColor() = aside {
+        val color = output("hyprpicker --format=hex")?.trim()?.takeIf { it.isNotEmpty() } ?: return@aside
+        feed("wl-copy --type 'text/plain;charset=utf-8'", color.encodeToByteArray())
+        onUi { model.notify(Notice(-3, "Colour", color, "Copied")) }
+    }
+
     override fun screenshot(kind: Screenshot) = aside {
+        if (kind == Screenshot.Copy) {
+            if (output("area=\$(slurp) && grim -g \"\$area\" - | wl-copy --type image/png") != null) onUi { model.notify(Notice(-2, "Screenshot", "Copied", "It is kept nowhere else", millis = 2_500)) }
+            return@aside
+        }
         val folder = "$pictureFolder/Screenshots"
         makeDirectories(folder)
         val file = "$folder/${output("date +%F_%H-%M-%S")?.trim() ?: return@aside}.png"
         val taken = when (kind) {
             Screenshot.Screen -> output("grim ${quote(file)}")
+            Screenshot.Copy -> null
             // Escape ends slurp with a failure, and nothing is taken.
             Screenshot.Region -> output("area=\$(slurp) && grim -g \"\$area\" ${quote(file)}")
             Screenshot.Annotate -> output("grim - | satty --filename - --fullscreen --early-exit --copy-command wl-copy --output-filename ${quote(file)}")
@@ -655,7 +770,7 @@ internal class LinuxShell : ShellSystem {
         val now = now()
         fun two(value: Int) = value.toString().padStart(2, '0')
         val weather = output("curl -fsS --max-time 20 --url ${quote(url)}")?.let { parseWeather(it, place.first, "${now.year}-${two(now.month)}-${two(now.day)}T${two(now.hour)}") }
-        onUi { if (weather != null) model.weather = weather; model.weatherTrouble = if (weather == null) "The weather could not be read" else "" }
+        onUi { if (weather != null) { model.weather = weather; model.followNight() }; model.weatherTrouble = if (weather == null) "The weather could not be read" else "" }
         return weather != null
     }
 
@@ -778,6 +893,8 @@ internal class LinuxShell : ShellSystem {
     private companion object {
         /** There is no standard place for their names; other shells bring a list. */
         val EMOJI_FILES = listOfNotNull(environment("KPUI_SHELL_EMOJI"), "/usr/share/noctalia/assets/emoji.json")
+        /** The second of the two times [idle_open] waits for. */
+        const val SCREENS_OFF = 1
         const val LOGIN = "org.freedesktop.login1"
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
@@ -796,3 +913,6 @@ internal class LinuxShell : ShellSystem {
         )
     }
 }
+
+/** What to do when nobody is there any more, or somebody again. C calls it back through a function that can hold nothing itself. */
+private var whenIdle: (which: Int, idle: Boolean) -> Unit = { _, _ -> }

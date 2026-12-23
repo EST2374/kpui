@@ -1,9 +1,8 @@
 # kpui shell
 
 A prototype of a Linux desktop shell drawn with kpui: a bar, a control center, notifications and
-a wallpaper on every monitor, as layers of a Wayland compositor, and a lock screen. One native program, no JVM. It is an experiment,
-not a replacement for a full shell. What it can do follows the bar of
-noctalia; the look is kpui's own.
+a wallpaper on every monitor, as layers of a Wayland compositor, a window switcher, a dock and a
+lock screen. One native program, no JVM. What it can do follows noctalia; the look is kpui's own.
 
 - **Left:** the applications (recent ones first, categories, icons, arrows and Enter, and sums
   such as `12*7`), the wallpapers, the monitors, Hyprland's workspaces (click or turn the wheel)
@@ -15,8 +14,16 @@ noctalia; the look is kpui's own.
   once more).
 - **Control center:** Home, Media, Audio, Display, System, Power, Network, Bluetooth, Weather,
   Calendar and Notifications, with night light, caffeine, do not disturb and power profiles.
-- **Keys**, bound in the compositor: an emoji picker, screenshots (all, a part, or to draw on with
-  satty), and volume and brightness, which show their level for a moment.
+- **Settings** (the gear in the control center): light, dark or as the system, a colour scheme and
+  any accent colour, when the night light comes on (at sunset or at set times) and how warm it is,
+  after how many minutes without a key or the pointer to lock and to switch the screens off, the
+  dock and the desktop's widgets.
+- **Window switcher:** hold SUPER and press Tab to go through the windows, the one used last first;
+  letting go takes the one chosen. Shift goes back, Escape leaves everything as it was.
+- **Dock** (off at first): the applications kept there and those that run, along the lower edge.
+- **Desktop:** a clock, the weather and what plays on the wallpaper, dragged where they should be.
+- **Keys**, bound in the compositor: an emoji picker, screenshots (all, a part, a part only copied,
+  or to draw on with satty), a colour from the screen, and volume and brightness, which show their level for a moment.
 - **Notifications** come up in the corner, with their buttons, and stay in the history.
 
 ```bash
@@ -27,7 +34,7 @@ noctalia; the look is kpui's own.
 picture is chosen. `--panel launcher` starts with that panel or page open. While it runs,
 `kpui-shell msg <command>` tells it what to do, for a compositor's key bindings: the name of a
 panel or page opens and closes it, and there are `volume-up`, `brightness-down`, `play-pause`,
-`do-not-disturb`, `lock` and more (a wrong one lists them all).
+`do-not-disturb`, `windows`, `color-picker`, `lock` and more (a wrong one lists them all).
 
 ```bash
 examples/shell/install/install.sh
@@ -65,14 +72,15 @@ mkdir -p ~/.config/kpui-shell && cp examples/shell/install/noctalia/* ~/.config/
 ```
 
 Another bar can keep running: the compositor puts one below the other. The notifications then go
-to whichever started first, and come here when that one ends.
+to whichever started first, and come here when that one ends or gives them up.
 
 ## What it needs
 
 A compositor with wlr-layer-shell. Workspaces, the window's title, starting applications,
 monitors and night light are Hyprland's. Building takes libsystemd's library (for D-Bus). The
 rest uses the tools a Wayland desktop has, and what is missing is left out: `pactl`,
-`brightnessctl`, `nmcli`, `wl-clipboard`, `curl`, `grim`, `slurp` and `satty` for screenshots, and `magick` and `rsvg-convert` for pictures
+`brightnessctl`, `ddcutil` for the brightness of monitors on a cable, `nmcli`, `wl-clipboard`,
+`curl`, `grim`, `slurp` and `satty` for screenshots, `hyprpicker` for colours, and `magick` and `rsvg-convert` for pictures
 that are not PNG. The names of the emoji come from the list `KPUI_SHELL_EMOJI` names (JSON,
 `[{"emoji", "name", "keywords"}]`) or from noctalia's where that is installed. Settings are in
 `~/.local/state/kpui-shell`, shrunk pictures in `~/.cache/kpui-shell`. Wallpapers are the
@@ -117,5 +125,4 @@ the monitor in use. In the wallpaper panel one picture is chosen for all monitor
 
 ## What is missing
 
-Settings, tooltips, an audio visualizer, calendar events,
-and Bluetooth devices that want a code typed.
+An audio visualizer, calendar events, and Bluetooth devices that want a code typed.

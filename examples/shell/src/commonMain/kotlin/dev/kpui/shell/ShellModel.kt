@@ -5,7 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
 /** The panel that is open below the bar; one at a time. */
-enum class Panel { Launcher, Emoji, Wallpapers, Monitors, Clipboard, Control, Session, Tray }
+enum class Panel { Launcher, Emoji, Wallpapers, Monitors, Clipboard, Control, Session, Settings, Tray }
 
 /** The pages of the control center. */
 enum class Page(val title: String) {
@@ -18,6 +18,9 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var clock by state(ClockTime(1970, 1, 1, 3, 0, 0))
     var workspaces by state(emptyList<Workspace>())
     var activeWorkspace by state(1)
+    var windows by state(emptyList<OpenWindow>())
+    /** The keyboard's layout, empty while there is only one. */
+    var keyboardLayout by state("")
     var windowTitle by state("")
 
     /** The monitors with what each shows, and the one in use. Bars on several each show their own; one alone shows it all. */
@@ -190,6 +193,96 @@ class ShellModel(val system: ShellSystem) : Entity() {
     }
 
     // -----------------------------------------------------------------------------------------
+    // Windows: the switcher and the dock
+    // -----------------------------------------------------------------------------------------
+
+    /** The windows the switcher shows, the one used last first; they keep their places while it is open. */
+    var switchable by state(emptyList<OpenWindow>())
+        private set
+    /** Which of the [switchable] is chosen, null while the switcher is closed. */
+    var switching by state<Int?>(null)
+        private set
+
+    /** Opens the switcher at the window used before this one, or goes on by [step]. */
+    fun switchWindow(step: Int) {
+        val now = switching
+        if (now == null) {
+            switchable = windows.sortedBy { it.recent }
+            if (switchable.isEmpty()) return
+            close()
+        }
+        switching = ((now ?: 0) + step).mod(switchable.size)
+    }
+
+    /** What a key does: [switchWindow] with the windows as they are now. */
+    fun nextWindow(step: Int) { if (switching != null) switchWindow(step) else system.readWindows { switchWindow(step) } }
+
+    fun takeWindow(index: Int? = switching) {
+        val window = index?.let(switchable::getOrNull)
+        cancelSwitch()
+        if (window != null) system.focusWindow(window)
+    }
+
+    fun cancelSwitch() { switching = null }
+
+    /** The application [window] belongs to, as far as the .desktop files tell. */
+    fun appOf(window: OpenWindow): App? {
+        fun same(name: String) = name.isNotEmpty() && name.equals(window.app, ignoreCase = true)
+        return apps.find { same(it.windowClass) } ?: apps.find { same(it.file) } ?: apps.find { same(it.name) }
+            ?: apps.find { same(it.file.substringAfterLast('.')) } ?: apps.find { same(it.command.substringBefore(' ').substringAfterLast('/')) }
+    }
+
+    var dock by state(false)
+    /** The names of the applications that stay in the dock while they do not run. */
+    var kept by state(emptyList<String>())
+    /** The dock's entry whose menu is open. */
+    var dockMenu by state<String?>(null)
+
+    val docked: List<DockItem>
+        get() {
+            val running = windows.sortedBy { it.id }.groupBy { appOf(it)?.name ?: it.app }
+            return (kept + (running.keys - kept.toSet())).mapNotNull { name ->
+                val app = apps.find { it.name == name }
+                val open = running[name].orEmpty()
+                if (app == null && open.isEmpty()) null else DockItem(name, app, open, name in kept)
+            }
+        }
+
+    /** Starts what [item] stands for, or goes to its window used last, or on to the next if that is in use. */
+    fun press(item: DockItem) {
+        val at = item.windows.indexOfFirst { it.active }
+        when {
+            item.windows.isEmpty() -> item.app?.let(::launch)
+            at >= 0 -> if (item.windows.size > 1) system.focusWindow(item.windows[(at + 1) % item.windows.size])
+            else -> system.focusWindow(item.windows.minBy { it.recent })
+        }
+    }
+
+    fun keepInDock(item: DockItem, keep: Boolean) {
+        kept = if (keep) kept + item.name else kept - item.name
+        system.save("kept", kept.joinToString("\t"))
+    }
+
+    fun toggleDock() {
+        dock = !dock
+        dockMenu = null
+        if (dock) system.readWindows {}
+        system.save("dock", dock.toString())
+    }
+
+    /** The widgets on the desktop with where their middles are, in shares of the screen. */
+    var desktop by state(emptyMap<DesktopWidget, Pair<Float, Float>>())
+
+    fun toggleWidget(which: DesktopWidget) {
+        desktop = if (which in desktop) desktop - which else desktop + (which to (which.x to which.y))
+        saveDesktop()
+    }
+
+    fun move(which: DesktopWidget, to: Pair<Float, Float>) { if (which in desktop) desktop = desktop + (which to to) }
+
+    fun saveDesktop() = system.save("desktop", desktop.entries.joinToString(" ") { "${it.key.name}:${it.value.first}:${it.value.second}" })
+
+    // -----------------------------------------------------------------------------------------
     // Sound, light and power. The new value shows at once; the system's own follows when it is read next.
     // -----------------------------------------------------------------------------------------
 
@@ -245,8 +338,78 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     fun toggleNightLight() {
         nightLight = !nightLight
-        system.setNightLight(nightLight)
+        system.setNightLight(nightLight, nightKelvin)
         system.save("nightLight", nightLight.toString())
+    }
+
+    var nightPlan by state(NightPlan.Manual)
+    var nightFrom by state("22:00")
+    var nightUntil by state("07:00")
+    var nightKelvin by state(4_000)
+    /** What the plan wanted last: only when that changes does it switch, so that switching by hand lasts until then. */
+    private var planned: Boolean? = null
+
+    fun planNight(plan: NightPlan, from: String = nightFrom, until: String = nightUntil) {
+        nightPlan = plan
+        nightFrom = from
+        nightUntil = until
+        planned = null
+        system.save("nightPlan", "${plan.name} $from $until")
+        followNight()
+    }
+
+    /** Switches the night light if its time began or ended; the system's side calls this every minute. */
+    fun followNight() {
+        val (from, until) = when (nightPlan) {
+            NightPlan.Manual -> return
+            NightPlan.Sun -> (weather ?: return).let { it.sunset to it.sunrise }
+            NightPlan.Times -> nightFrom to nightUntil
+        }
+        val wanted = isBetween(clock.hour * 60 + clock.minute, minuteOf(from) ?: return, minuteOf(until) ?: return)
+        if (wanted == planned) return
+        planned = wanted
+        if (nightLight != wanted) toggleNightLight()
+    }
+
+    fun changeWarmth(kelvin: Int) {
+        nightKelvin = kelvin.coerceIn(2_500, 6_000) / 100 * 100
+        if (nightLight) system.setNightLight(true, nightKelvin)
+        system.save("nightKelvin", nightKelvin.toString())
+    }
+
+    /** Minutes until nobody counts as being there; 0 is never. */
+    var idleLock by state(0)
+    var idleOff by state(0)
+
+    fun changeIdle(lock: Int = idleLock, off: Int = idleOff) {
+        idleLock = lock
+        idleOff = off
+        system.setIdle(lock, off)
+        system.save("idle", "$lock $off")
+    }
+
+    /** The name of the [Scheme] in use. */
+    var scheme by state(SCHEMES.first().name)
+
+    fun chooseScheme(which: Scheme, look: Themes) {
+        scheme = which.name
+        look.use(which, accent)
+        system.save("scheme", which.name)
+    }
+
+    /** The accent somebody chose, null for the scheme's own. */
+    var accent by state<Color?>(null)
+
+    fun chooseAccent(color: Color?, look: Themes) {
+        accent = color
+        look.use(SCHEMES.find { it.name == scheme } ?: SCHEMES.first(), color)
+        system.save("accent", color?.hex().orEmpty())
+    }
+
+    fun chooseMode(mode: ThemeMode, look: Themes) {
+        look.mode = mode
+        system.setDark(when (mode) { ThemeMode.Light -> false; ThemeMode.Dark -> true; ThemeMode.System -> null })
+        system.save("mode", mode.name)
     }
 
     fun toggleCaffeine() {

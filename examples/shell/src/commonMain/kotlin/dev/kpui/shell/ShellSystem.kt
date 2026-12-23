@@ -8,6 +8,12 @@ data class Workspace(val id: Int, val windows: Int, val urgent: Boolean = false,
 /** A monitor by its connector's name, with the workspace it shows and the title of the window last used there. */
 data class ScreenState(val name: String, val workspace: Int, val title: String = "")
 
+/** A window; [app] is what it calls its application (its class), [recent] counts up from 0 for the one used last. */
+data class OpenWindow(val id: String, val app: String, val title: String, val workspace: Int, val recent: Int, val active: Boolean = false)
+
+/** An application in the dock: [kept] there or only running. */
+data class DockItem(val name: String, val app: App?, val windows: List<OpenWindow>, val kept: Boolean)
+
 /** [seconds] until it is empty or full, 0 while nobody knows; [limited] is null where charging cannot be limited. */
 data class Battery(
     val percent: Int,
@@ -69,6 +75,10 @@ data class App(
     val command: String,
     val icon: String = "",
     val category: String = "",
+    /** What its windows say they belong to, where its file tells. */
+    val windowClass: String = "",
+    /** The name of its .desktop file without the ending. */
+    val file: String = "",
 )
 
 /** A notification as an application sent it. [actions] are keys and labels; the key `default` is a click on it. */
@@ -110,8 +120,8 @@ enum class SessionAction(val label: String, val sure: Boolean) {
     Lock("Lock", false), LogOut("Log out", true), Suspend("Suspend", false), Reboot("Restart", true), ShutDown("Shut down", true),
 }
 
-/** All of the screen, a part that is dragged out, or all of it to draw on first. */
-enum class Screenshot { Screen, Region, Annotate }
+/** All of the screen, a part that is dragged out, such a part only copied and kept nowhere, or all of it to draw on first. */
+enum class Screenshot { Screen, Region, Copy, Annotate }
 
 /**
  * The folder the user's `user-dirs.dirs` ([text], from `~/.config`) gives for [name], such as
@@ -129,6 +139,10 @@ fun userDirectory(text: String, name: String, home: String): String? {
 interface ShellSystem {
     fun focusWorkspace(id: Int) {}
     fun launch(app: App) {}
+    fun focusWindow(window: OpenWindow) {}
+    fun closeWindow(window: OpenWindow) {}
+    /** Brings [ShellModel.windows] up to date, which costs too much to do all the time while nothing shows them, and then does [then]. */
+    fun readWindows(then: () -> Unit) = then()
     fun session(action: SessionAction) {}
 
     fun setVolume(volume: Float) {}
@@ -147,7 +161,13 @@ interface ShellSystem {
 
     fun setBrightness(brightness: Float) {}
     fun setKeyLight(brightness: Float) {}
-    fun setNightLight(on: Boolean) {}
+    /** White then has the colour of a black body of [kelvin]. */
+    fun setNightLight(on: Boolean, kelvin: Int) {}
+    /** Locks, and switches the screens off, after so many minutes without a key or the pointer; 0 is never. */
+    fun setIdle(lock: Int, off: Int) {}
+    /** Tells the applications too whether the desktop is dark; null leaves that as it is. */
+    fun setDark(dark: Boolean?) {}
+    fun nextLayout() {}
     fun setCaffeine(on: Boolean) {}
     fun setProfile(name: String) {}
     fun limitCharging(on: Boolean) {}
@@ -182,6 +202,8 @@ interface ShellSystem {
 
     /** Takes a picture of the screen, keeps it as a file and copies it. */
     fun screenshot(kind: Screenshot) {}
+    /** Copies the colour of the point that is clicked next. */
+    fun pickColor() {}
 
     /** A panel or one of its pages opened: what only it shows is read now, not all the time. */
     fun opened(panel: Panel, page: Page) {}
