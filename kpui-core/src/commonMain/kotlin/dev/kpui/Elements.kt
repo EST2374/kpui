@@ -798,7 +798,10 @@ class PaintScope internal constructor(
         when {
             !inSight -> cx.wakeView(WAKE_WHEN_DRAWN)
             afterMillis <= 0L -> cx.requestAnimationFrame()
-            else -> cx.wakeView(max(WAKE_WHEN_DRAWN + 1, cx.frameTimeNanos + afterMillis * 1_000_000L - WAKE_EARLY_NANOS))
+            else -> {
+                val every = afterMillis * 1_000_000L
+                cx.wakeView(max(WAKE_WHEN_DRAWN + 1, cx.frameTimeNanos + every - WAKE_EARLY_NANOS), every)
+            }
         }
     }
 

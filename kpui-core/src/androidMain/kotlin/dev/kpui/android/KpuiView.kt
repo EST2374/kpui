@@ -47,6 +47,7 @@ import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import dev.kpui.steadyFrameRate
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 import android.view.View as AndroidView
@@ -387,6 +388,7 @@ class KpuiView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val current = window ?: return
         val scene = current.draw(width / density, height / density, density)
+        askForFrameRate(steadyFrameRate(current.paceNanos))
         renderer.inPlace = if (inPlaceViews.isEmpty()) null else inPlaceDrawer
         renderer.scale = density
         renderer.renderWindow(canvas, scene, width, height, current.frameTimeNanos)
@@ -396,6 +398,23 @@ class KpuiView @JvmOverloads constructor(
         if (isInputMethod && kotlin.math.abs(current.contentHeight(width / density) * density - height) >= 1f) requestLayout()
         // The frame may have replaced the field's text, or moved its caret.
         inputConnection?.sync(external = true)
+    }
+
+    // The frames a second the system was last asked for, 0 for none.
+    private var askedFrameRate = 0
+
+    /**
+     * Tells the system how often the picture changes while only a canvas moves by itself, and
+     * slowly, so that the screen need not refresh several times for each of its frames: for a
+     * view as large as the window the system takes 60 Hz or the fastest the screen can, by the
+     * phone, however seldom it draws. With 0 that is so again. Android takes the wish with the
+     * frame being drawn, drops it a tenth of a second after the last frame that had one, and
+     * refreshes fast for a touch whatever was asked for.
+     */
+    private fun askForFrameRate(rate: Int) {
+        if (rate == askedFrameRate || Build.VERSION.SDK_INT < 35) return
+        askedFrameRate = rate
+        requestedFrameRate = if (rate == 0) REQUESTED_FRAME_RATE_CATEGORY_DEFAULT else rate.toFloat()
     }
 
     /** Gives the system bars the colours the UI asks for. */

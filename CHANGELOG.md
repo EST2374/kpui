@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: while nothing but a canvas moves that asks for 30, 20 or fewer frames a
+  second (`PaintScope.nextFrame(afterMillis)`), the system is told so (`View.setRequestedFrameRate`,
+  Android 15 and later) and may refresh the screen less often. A touch or any other change
+  makes it fast again. Nothing to do for an app.
+- `kpui-core`: the shadows cast in a `scene3d` are put together in a picture off screen as large
+  as they are, not as large as the window.
 - `kpui-core`: a `scene3d` in which one figure moves and the rest stands still sorts only the
   figure's triangles and puts them between the others, which it keeps sorted: the picture is
   the same, the weather's frame at the desk takes less than half the time to paint.

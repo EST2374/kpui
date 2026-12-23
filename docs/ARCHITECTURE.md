@@ -1275,6 +1275,19 @@ text to be worth a picture as large as the window, and must have stood still for
 more each time it turned out not to; frames more than 150 ms apart (a blinking caret) are drawn
 as before. The pictures go when the window is no longer shown.
 
+### How often the screen refreshes
+
+`PaintScope.nextFrame(afterMillis)` leaves out frames, but the screen does not know: Android
+has a view as large as the window refresh 60 times a second or as fast as the screen can,
+depending on the phone, however seldom it draws. So the window says after each frame how far apart the next ones come (`paceNanos`):
+the shortest time a canvas asks for, and 0 as soon as anything else moves or changed.
+`KpuiView` makes a rate of that (`steadyFrameRate`) and hands it to
+`View.setRequestedFrameRate` (Android 15 and later), as a video player does with its film's.
+Only rates that go evenly into 60 are asked for, 30 and 20 above all; 24 would need a faster
+screen than 60 Hz to look even, and is left to the system. Android drops the wish a tenth of a
+second after the last frame that had it, so an animation that begins without a touch may run
+that long at the lower rate; a touch makes the screen fast at once.
+
 ### 3D in a canvas (roadmap K16)
 
 `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,
@@ -1352,7 +1365,9 @@ shadows between `pushLayer` and `popLayer`, and the rest. The sort makes room fo
 a level between the ground's and the soft shadows', layers being odd levels. Fog fades a
 shadow's colour towards the fog's, so that through the layer it fades with the ground under
 it. In the `scene3d` benchmark the ring's shadows cost the paint 0.1 ms more on the desktop;
-the layer costs Skia's raster replay more than that.
+the layer costs Skia's raster replay more than that. A renderer makes a picture off screen for
+the layer, as large as the clip lets it be, so the scene is clipped to where the shadows lie
+first: a fifth of a phone's window for an island's instead of all of it.
 
 Their rims are soft without blurring anything (`CastShadows.softness`). A mesh's edges,
 between triangles and welded across sharp corners where each face has vertices of its own,
