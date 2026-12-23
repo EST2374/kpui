@@ -128,6 +128,8 @@ internal class DesktopReminders(private val calendars: DesktopCalendars, private
                 val last = file.readLine()?.trim()?.toLongOrNull()
                 val now = now()
                 val round = CalendarReminders.round(calendars.all, last, now, CalendarReminders.hidden(settings))
+                // What is further off than a round looks is met by a look once a day.
+                val far = round.next == null && calendars.all.events(WallTime.day(now), WallTime.day(now) + 400).isNotEmpty()
                 withContext(Dispatchers.IO) {
                     // Just after signing in, what shows notifications may not be there yet: then they wait for the next round.
                     if (round.now.isEmpty() || DesktopNotifications.ready()) {
@@ -137,7 +139,7 @@ internal class DesktopReminders(private val calendars: DesktopCalendars, private
                     }
                     when {
                         timer == null -> {}
-                        round.next == null && !calendars.fetches -> if (timer.isSet) timer.set(null, hourly = false)
+                        round.next == null && !far && !calendars.fetches -> timer.remove()
                         else -> timer.set(round.next, hourly = calendars.fetches)
                     }
                 }
@@ -300,9 +302,6 @@ internal class SystemdTimer private constructor(private val program: InstalledPr
     )
     private val service = File(units, "$name.service")
     private val timer = File(units, "$name.timer")
-
-    /** Whether there is a timer. */
-    val isSet: Boolean get() = timer.exists()
 
     /** Starts the program at the minute [next] of the wall clock, and every hour or only every day beside it. */
     fun set(next: Long?, hourly: Boolean) {
