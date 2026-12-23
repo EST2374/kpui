@@ -681,33 +681,8 @@ internal class DirectionsPanels(val model: MapsModel) {
         if (open) for ((index, alert) in notices.quiet.withIndex()) notice("$key-$index", alert, loud = false)
     }
 
-    private fun Div.notice(key: String, alert: ServiceAlert, loud: Boolean) = div {
-        val palette = theme.palette
-        val ink = if (loud) warnInk() else palette.textMuted
-        val more = alert.text != null || alert.link != null
-        val open = key in directions.opened
-        id("notice-$key"); row(); gap(6.px); px(8.px); py(6.px); rounded(8.px); bg(ink.withAlpha(0.12f))
-        if (more) {
-            cursorPointer(); role(Role.Button); label(alert.title)
-            onClick { directions.toggleNotice(key) }
-        }
-        icon(RouteIcons.Warning) { size(15.px); stroke(1.9f); flexNone(); mt(1.px); color(ink) }
-        div {
-            col(); flex1(); minW(0.px); gap(4.px)
-            text(alert.title) { size(12.px); weight(FontWeight.Medium); color(ink) }
-            if (open) {
-                alert.text?.let { text(it) { size(12.px); color(palette.text) } }
-                if (alert.link != null) {
-                    div {
-                        id("notice-$key-link"); cursorPointer(); role(Role.Button); label("The operator's page")
-                        onClick { directions.openNotice(alert) }
-                        text("More from the operator") { size(12.px); color(palette.accent) }
-                    }
-                }
-            }
-        }
-        if (more) text(if (open) "▴" else "▾") { size(12.px); flexNone(); color(ink) }
-    }
+    private fun Div.notice(key: String, alert: ServiceAlert, loud: Boolean) =
+        noticeBox(key, alert, loud, key in directions.opened, { directions.toggleNotice(key) }) { directions.openNotice(alert) }
 
     private fun Div.stopBetween(stop: RouteStop, passed: Boolean = false) = div {
         row(); gap(8.px); py(2.px); if (passed) opacity(PASSED)
@@ -838,4 +813,35 @@ internal class DirectionsPanels(val model: MapsModel) {
         /** How wide the column with the times is. */
         const val TIME_WIDTH = 44f
     }
+}
+
+/**
+ * What an operator says ([alert]) in a box: its title, and [open] the rest of its words and a
+ * link to its page. [loud] ones, which may change a ride, are in the colour of a warning.
+ */
+internal fun Div.noticeBox(key: String, alert: ServiceAlert, loud: Boolean, open: Boolean, onToggle: () -> Unit, onLink: () -> Unit) = div {
+    val palette = theme.palette
+    val ink = if (loud) DirectionsPanels.warnInk() else palette.textMuted
+    val more = alert.text != null || alert.link != null
+    id("notice-$key"); row(); gap(6.px); px(8.px); py(6.px); rounded(8.px); bg(ink.withAlpha(0.12f))
+    if (more) {
+        cursorPointer(); role(Role.Button); label(alert.title)
+        onClick { onToggle() }
+    }
+    icon(RouteIcons.Warning) { size(15.px); stroke(1.9f); flexNone(); mt(1.px); color(ink) }
+    div {
+        col(); flex1(); minW(0.px); gap(4.px)
+        text(alert.title) { size(12.px); weight(FontWeight.Medium); color(ink) }
+        if (open) {
+            alert.text?.let { text(it) { size(12.px); color(palette.text) } }
+            if (alert.link != null) {
+                div {
+                    id("notice-$key-link"); cursorPointer(); role(Role.Button); label("The operator's page")
+                    onClick { onLink() }
+                    text("More from the operator") { size(12.px); color(palette.accent) }
+                }
+            }
+        }
+    }
+    if (more) text(if (open) "▴" else "▾") { size(12.px); flexNone(); color(ink) }
 }

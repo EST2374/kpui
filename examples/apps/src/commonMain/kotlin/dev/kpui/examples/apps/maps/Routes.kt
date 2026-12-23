@@ -525,6 +525,7 @@ class Transitous(
                     track = at.track,
                     realTime = entry["realTime"] == true,
                     cancelled = at.cancelled || entry["cancelled"] == true || entry["tripCancelled"] == true,
+                    alerts = at.alerts,
                     lineColor = color(entry["routeColor"]),
                     lineText = color(entry["routeTextColor"]),
                 )

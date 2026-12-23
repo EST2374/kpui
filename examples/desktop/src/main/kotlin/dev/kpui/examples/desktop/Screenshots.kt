@@ -1642,6 +1642,27 @@ private fun appShots(shot: Shot) {
         model.panBy(150f, 60f)
         departures(model, window, -900.0, 300.0)
     }
+    // The same with works on the bus's line, behind their one line and listed.
+    for (open in listOf(false, true)) {
+        maps(
+            if (open) "maps-stop-notices-dark" else "maps-stop-notices", if (open) ThemeMode.Dark else ThemeMode.Light, width = 384, height = 832, zoom = 16f, safe = s24,
+            server = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile).also { it.notices = true },
+        ) { model, window ->
+            val hall = dev.kpui.examples.apps.maps.SampleTown.point(0.0, 0.0)
+            model.choose(dev.kpui.examples.apps.maps.MapPlace("Town Hall", "Stop", hall, kind = dev.kpui.examples.apps.maps.PlaceKind.Stop))
+            repeat(3) {
+                window.advance(0)
+                window.renderFrame()
+            }
+            window.advance(400)
+            window.renderFrame()
+            if (open) {
+                model.departures.toggleNotices()
+                model.departures.toggleNotice(model.departures.notices[0].alerts[0])
+                window.renderFrame()
+            }
+        }
+    }
     fun journey(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
         route(model, window)
         model.directions.choose(0)

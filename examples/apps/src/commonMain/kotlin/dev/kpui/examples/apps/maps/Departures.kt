@@ -26,6 +26,8 @@ class Departure(
     val track: String? = null,
     val realTime: Boolean = false,
     val cancelled: Boolean = false,
+    /** What the operator says about the line and the stop, at any time. */
+    val alerts: List<ServiceAlert> = emptyList(),
     lineColor: Color? = null,
     lineText: Color? = null,
 ) {
@@ -38,6 +40,12 @@ class Departure(
     /** How late it leaves, in whole minutes; 0 when on time or early, or without live data. */
     val delayMinutes: Int get() = if (realTime) max(0L, (time - scheduled) / 60_000L).toInt() else 0
 }
+
+/**
+ * What the operators say about [lines], of each its next departure: the notices of a stop that
+ * are about the same lines stand together. [alerts] has those first that may change a ride.
+ */
+class StopNotices(val lines: List<Departure>, val alerts: List<ServiceAlert>)
 
 /** What leaves a stop, soonest first; [later] is the server's cursor for the page after it. */
 class DepartureBoard(val departures: List<Departure>, val later: String? = null)
@@ -70,6 +78,12 @@ class Departures internal constructor(
     var askedAt: Long by state(0L)
         private set
 
+    /** Whether the notices about the lines are listed, and which of them in full, by their titles. */
+    var noticesOpen: Boolean by state(false)
+        private set
+    var openedNotices: Set<String> by state(emptySet())
+        private set
+
     private var all: List<Departure> by state(emptyList())
     private var later: String? by state(null)
 
@@ -81,6 +95,31 @@ class Departures internal constructor(
     /** The departures still to come. */
     val coming: List<Departure> get() = all.filter { it.time > now - GONE_MILLIS }
 
+    /** What the operators say about the departures still to come, at the time they leave. */
+    val notices: List<StopNotices>
+        get() {
+            val about = LinkedHashMap<String, Pair<ServiceAlert, LinkedHashMap<String, Departure>>>()
+            for (departure in coming) {
+                for (alert in departure.alerts) {
+                    if (!alert.during(departure.time, departure.time)) continue
+                    about.getOrPut(alert.title) { alert to LinkedHashMap() }.second.getOrPut("${departure.mode} ${departure.line}") { departure }
+                }
+            }
+            return about.values.groupBy { it.second.keys }.values
+                .map { same -> StopNotices(same[0].second.values.toList(), same.map { it.first }.sortedBy { it.quiet }) }
+                .sortedBy { it.alerts[0].quiet }
+        }
+
+    /** Lists the notices, or puts them back behind their one line. */
+    fun toggleNotices() {
+        noticesOpen = !noticesOpen
+    }
+
+    /** Shows or hides the whole of [alert]. */
+    fun toggleNotice(alert: ServiceAlert) {
+        openedNotices = if (alert.title in openedNotices) openedNotices - alert.title else openedNotices + alert.title
+    }
+
     /** Whether there is a page of later departures to ask for. */
     val hasLater: Boolean get() = later != null
 
@@ -90,6 +129,8 @@ class Departures internal constructor(
             all = emptyList()
             later = null
             note = null
+            noticesOpen = false
+            openedNotices = emptySet()
         }
         stop = place
         load(null)

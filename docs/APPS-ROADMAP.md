@@ -2067,8 +2067,7 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   on the operators: seen on 23 December, notices in Paris, Helsinki and the Netherlands, live
   times and cancellations in Graz, none of either for Vienna's underground. Six cases in
   `MapsJourneyTest`, a recorded answer from Paris in `RoutesTest`, `maps-notices*` and
-  `maps-trouble*` screenshots. Left: notices on a stop's departures; a real cancellation seen on
-  the way.
+  `maps-trouble*` screenshots. Left: a real cancellation seen on the way.
 - **A journey goes on without the app** (from EST's notes, 23 December). With another app on
   screen, or the screen off, a notification says what to do now ("Tram 1 towards Harbour, leaves
   08:52 +3 from Town Hall", "Get off at Harbour, 2 stops left"), opens Maps with a tap and ends
@@ -2093,6 +2092,11 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   where no place comes and the phone may sleep, an alarm at the timetable's time wakes it
   (`MapsPlatform.wakeAt`). Three cases in `MapsJourneyTest`. Left: whether 700 metres and two
   minutes are right on a tram, an underground and a train, on the S24.
+- **Notices at a stop.** The card of a stop says what the operators say about its lines at the time
+  they leave, behind one line above the departures ("2 notices about 7, 1"), for a big station has
+  a dozen: works and strikes first, then what is only about the stop, each once with the badges
+  of the lines it is about. They come with the departures; nothing more is asked. Two cases in
+  `DeparturesTest`, one of them with Helsinki's answer as recorded, `maps-stop-notices*` screenshots.
 
 ### W9 · Settings (maybe)
 

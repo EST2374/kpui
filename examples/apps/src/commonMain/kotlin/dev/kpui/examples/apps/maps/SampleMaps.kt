@@ -192,7 +192,7 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
             return HttpAnswer(200, answer.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
         }
         if ("/stoptimes?" in url) {
-            return HttpAnswer(200, SampleRoutes.departures(url, tramDelay).toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
+            return HttpAnswer(200, SampleRoutes.departures(url, SampleRoutes.Today(tramDelay, cancelled.toSet(), notices)).toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
         }
         if (described(url)) {
             val about = HashMap<String, String>()
@@ -314,7 +314,7 @@ internal object SampleRoutes {
      * bus of [plan] both ways, and train S1 at the Central Station every half hour. Every fifth
      * bus is cancelled.
      */
-    fun departures(url: String, delay: Int): String {
+    fun departures(url: String, today: Today): String {
         val query = url.substringAfter('?').split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
         val center = point(query["center"])?.let(::metres) ?: return "{\"error\":\"center missing\"}"
         val radius = query["radius"]?.toDoubleOrNull() ?: 0.0
@@ -326,11 +326,14 @@ internal object SampleRoutes {
         fun line(east: Double, north: Double, every: Long, offset: Int, mode: String, name: String, color: String, headsign: String, track: String, late: Int = 0) {
             if (hypot(east - center.first, north - center.second) > radius) return
             var turn = from / every - 1
+            // The bus's works, and the lift where one changes to it.
+            val about = listOfNotNull(WORKS.takeIf { mode == "BUS" }, LIFT.takeIf { east == 0.0 && north == 0.0 })
+            val said = about.joinToString(",") { it.removeSurrounding("[", "]") }.takeIf { today.notices && it.isNotEmpty() }?.let { "[$it]" }
             repeat(count + 2) {
                 val planned = turn * every + offset * 60_000L % every
                 val time = planned + late * 60_000L
                 if (time >= from) {
-                    val stop = place(stopName(east, north), SampleTown.point(east, north), departure = time, scheduledDeparture = planned, track = track)
+                    val stop = place(stopName(east, north), SampleTown.point(east, north), departure = time, scheduledDeparture = planned, track = track, alerts = said)
                     val off = mode == "BUS" && turn % 5 == 3L
                     found.add(
                         time to "{\"place\":$stop,\"mode\":\"$mode\",\"realTime\":${late > 0},\"headsign\":\"$headsign\",\"displayName\":\"$name\"," +
@@ -341,7 +344,7 @@ internal object SampleRoutes {
             }
         }
         for (step in -9..10) {
-            line(step * STOP_EVERY, 0.0, 600_000L, step + 12, "TRAM", "1", "c0392b", "Lighthouse", "1", late = delay)
+            line(step * STOP_EVERY, 0.0, 600_000L, step + 12, "TRAM", "1", "c0392b", "Lighthouse", "1", late = today.delay)
             line(step * STOP_EVERY, 0.0, 600_000L, 16 - step, "TRAM", "1", "c0392b", "West Beach", "2")
         }
         for (step in -7..7) {

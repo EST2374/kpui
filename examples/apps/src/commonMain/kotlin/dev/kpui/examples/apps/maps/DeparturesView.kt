@@ -63,6 +63,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
         }
         // What was there stays when nothing newer came.
         if (note != null) message(note)
+        notices()
         for ((index, departure) in coming.withIndex()) departureRow(index, departure, place)
         div {
             val palette = theme.palette
@@ -75,6 +76,42 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             }
             if (departures.hasLater) {
                 button("Later ›", ButtonVariant.Ghost, enabled = !departures.loading) { id("departures-later"); onClick { departures.more() } }
+            }
+        }
+    }
+
+    // What the operators say about the lines, behind one line: the departures are what the stop
+    // was tapped for, and at a big station there are a dozen notices.
+    private fun Div.notices() {
+        val palette = theme.palette
+        val notices = departures.notices
+        if (notices.isEmpty()) return
+        val open = departures.noticesOpen
+        val count = notices.sumOf { it.alerts.size }
+        val warns = !notices[0].alerts[0].quiet
+        val ink = if (warns) DirectionsPanels.warnInk() else palette.textMuted
+        div {
+            col(); flexNone(); gap(8.px); px(16.px); pt(10.px); pb(6.px)
+            div {
+                id("departures-notices"); row(); itemsCenter(); gap(6.px); cursorPointer()
+                role(Role.Button); label(if (open) "Hide the notices" else "Show the notices")
+                onClick { departures.toggleNotices() }
+                icon(RouteIcons.Warning) { size(15.px); stroke(1.9f); flexNone(); color(ink) }
+                text(if (count == 1) "1 notice" else "$count notices") { size(13.px); weight(FontWeight.Medium); flexNone(); color(ink) }
+                val names = notices.flatMap { it.lines }.mapNotNull { it.line }.distinct().joinToString(", ")
+                text(if (open || names.isEmpty()) "" else "about $names") { size(13.px); flex1(); minW(0.px); ellipsis(); color(palette.textMuted) }
+                text(if (open) "▴" else "▾") { size(12.px); flexNone(); color(ink) }
+            }
+            if (open) for ((group, about) in notices.withIndex()) {
+                div {
+                    row(); wrap(); gap(4.px)
+                    for (line in about.lines) lineBadge(line.mode, line.line, line.color, line.textColor)
+                }
+                for ((index, alert) in about.alerts.withIndex()) {
+                    noticeBox("$group-$index", alert, !alert.quiet, alert.title in departures.openedNotices, { departures.toggleNotice(alert) }) {
+                        model.directions.openNotice(alert)
+                    }
+                }
             }
         }
     }

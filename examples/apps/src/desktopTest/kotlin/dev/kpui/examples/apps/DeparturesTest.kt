@@ -41,7 +41,8 @@ import kotlin.test.assertTrue
  * without a request. The screens run against [SampleMapServer]'s island; nothing here asks a
  * real server. `transitous/wien-hbf-departures.json` was recorded once, by hand: Wien
  * Hauptbahnhof on 23 December 2026 at 13:00, its first fourteen lines, with the fields the app
- * does not read left out.
+ * does not read left out; `helsinki-departures.json` the same evening at the main railway station
+ * there, a run of each line, for what HSL says about its lines.
  */
 class DeparturesTest {
     private val staleReads = ArrayList<StaleRead>()
@@ -98,6 +99,20 @@ class DeparturesTest {
         assertEquals(0, coach.delayMinutes)
         // Around a station lie more stops than its own.
         assertTrue(board.departures.any { it.stop == "Wien Gertrude-Fröhlich-Sandner-Straße" })
+    }
+
+    @Test
+    fun whatTheOperatorSaysComesWithTheLines() {
+        val text = DeparturesTest::class.java.getResource("/transitous/helsinki-departures.json")!!.readText(Charsets.UTF_8)
+        val board = Transitous.readDepartures(text)
+        val bus = board.departures.first { it.line == "67" }
+        assertEquals(2, bus.alerts.size)
+        assertTrue(bus.alerts[0].title.startsWith("School holidays will affect bus services"))
+        assertTrue(bus.alerts.all { !it.quiet && it.during(bus.time, bus.time) })
+        // One that begins next week does not count tonight.
+        val metro = board.departures.first { it.line == "M2" }
+        assertEquals(listOf(false, true), metro.alerts.map { it.during(metro.time, metro.time) })
+        assertEquals(emptyList(), board.departures.first { it.line == "E" }.alerts)
     }
 
     @Test
@@ -238,6 +253,47 @@ class DeparturesTest {
         val point = SampleTown.point(east, north)
         window.click(195f + model.camera.screenX(point) + dx, 400f + model.camera.screenY(point) + dy)
         window.settle()
+    }
+
+    @Test
+    fun aStopSaysWhatIsWrongWithItsLines() {
+        val opened = open()
+        val (window, departures) = opened.window to opened.model.departures
+        opened.server.notices = true
+        // Found by its name, as the map draws no stop there.
+        opened.model.choose(MapPlace("Town Hall", "Stop", SampleTown.point(0.0, 0.0), kind = PlaceKind.Stop))
+        window.answered()
+        assertTrue(window.shows("2 notices"))
+        // Behind one line: the departures come first.
+        assertFalse(window.shows("Bus 7: works on View Street"))
+        val works = departures.notices.first()
+        assertEquals(listOf("7"), works.lines.map { it.line })
+        assertEquals(listOf("Bus 7: works on View Street"), works.alerts.map { it.title })
+        // The lift is a matter of the stop: said once, and after what may change a ride.
+        assertEquals(setOf("1", "7"), departures.notices.last().lines.map { it.line }.toSet())
+
+        window.click("departures-notices")
+        window.settle()
+        assertTrue(window.shows("Bus 7: works on View Street"))
+        assertTrue(window.shows("Town Hall: the lift is out of order"))
+        assertFalse(window.shows("5 minutes longer"))
+        window.clickText("Bus 7: works on View Street")
+        window.settle()
+        assertTrue(window.shows("5 minutes longer"))
+        window.clickText("More from the operator")
+        assertEquals("https://transport.example/works", opened.phone.opened.last())
+        window.click("departures-notices")
+        window.settle()
+        assertFalse(window.shows("Bus 7: works on View Street"))
+
+        // Another stop starts anew, and one without notices says nothing of them.
+        window.click("departures-notices")
+        opened.tapAt(300.0, 0.0)
+        window.answered()
+        assertFalse(departures.noticesOpen)
+        assertEquals(emptyList(), departures.notices)
+        assertFalse(window.shows("notice"))
+        assertEquals(2, opened.server.departuresAsked.size, "no request of their own")
     }
 
     @Test
