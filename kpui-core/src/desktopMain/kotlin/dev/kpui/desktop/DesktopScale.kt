@@ -28,14 +28,15 @@ fun desktopScale(component: Component): Float {
 /**
  * How many AWT units a logical pixel of [component]'s window is: 1 unless [desktopScale] differs
  * from AWT's scale. Positions from AWT events are divided by it, sizes for AWT multiplied.
+ * Without a component, or with one that is on no screen yet, the default screen's.
  */
-internal fun awtUnitsPerPixel(component: Component): Float {
+internal fun awtUnitsPerPixel(component: Component?): Float {
     val config = configurationOf(component) ?: return 1f
     return DesktopScales.scaleOf(config) / awtScale(config)
 }
 
-private fun configurationOf(component: Component): GraphicsConfiguration? =
-    component.graphicsConfiguration
+private fun configurationOf(component: Component?): GraphicsConfiguration? =
+    component?.graphicsConfiguration
         ?: if (GraphicsEnvironment.isHeadless()) null
         else GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration
 
