@@ -132,6 +132,27 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   quick settings).
 - Each write changes the maintainer's phone: ask first, note the old value, put it back after.
 - Record the results in a table here; a key that One UI ignores moves to C (or to SE5).
+- **The script (2026-12-23):** `examples/android/scripts/settings_measure.py --serial <phone>`
+  asks the phone which activity answers each page kpui opens (AOSP's, Google's or Samsung's)
+  and notes every key kpui reads or writes, without changing anything. With `--write` it
+  writes each key once from the shell, reads it back, compares it with what the system shows
+  (the display's brightness, rotation, font scale, the timeout, location, battery saver, the
+  night mode) and puts the old value back, asking before each key. The report is a set of
+  tables for this section, in `examples/android/build/settings-measure/`. On the emulator
+  (Android 17) all 33 pages answer, and every key the system shows follows the write, except
+  `ui_night_mode`, as found below; everything was put back.
+- **On the S24 (SM-S928B, Android 17, One UI 9.0, 2026-12-23), reading only:** all 33 pages
+  answer, each with the first intent kpui tries, so no row falls back. All but three are
+  activities of the settings app, which on Samsung keeps AOSP's package name
+  (`com.android.settings`) and is Samsung's own: the panels for Wi-Fi, internet, NFC and the
+  volume, the four pages where an access is granted for kpui alone, a kind of notification,
+  and the rest of the rows. The software update is Google's (`gms/.update.SystemUpdateActivity`),
+  the default apps the permission controller's. SIM cards is the one to look at: One UI answers
+  `MANAGE_ALL_SIM_PROFILES_SETTINGS` with `telephonyui/.netsettings.NoPermissionSimCardMgrActivity`,
+  whose name says it may refuse an app; if it does, SIM cards should try the operator's page
+  first on Samsung. The keys read as expected (brightness 42 in adaptive mode, the night mode
+  on, location on). The writes (`--write`) are still open: they change the phone and need the
+  maintainer's yes for that run.
 - **On the emulator (Pixel 8 image, Android 17, 2026-12-21), with the first build of SE1 to
   SE4:** the volumes change from their sliders (media 5 of 15 to 12 of 15); "Modify system
   settings" opens on kpui's own page (`com.android.settings/.spa.SpaActivity`), and once
