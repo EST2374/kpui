@@ -1022,6 +1022,13 @@ private fun appShots(shot: Shot) {
     clock("clock-alarms", ThemeMode.Light, { m, _ -> m.someAlarms() })
     clock("clock-alarms-dark", ThemeMode.Dark, { m, _ -> m.someAlarms() })
     clock("clock-edit", ThemeMode.Light, { m, _ -> m.someAlarms(); m.edit(m.alarms.first()) })
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        clock("clock-edit-wheels" + if (mode == ThemeMode.Dark) "-dark" else "", mode, { m, _ ->
+            m.someAlarms()
+            m.timeInput = dev.kpui.examples.apps.clock.TimeInput.Wheels
+            m.edit(m.alarms.first())
+        })
+    }
     clock("clock-world", ThemeMode.Light, { m, _ ->
         m.tab = dev.kpui.examples.apps.clock.ClockTab.World
         listOf("America/New_York", "Asia/Tokyo", "Europe/London", "Australia/Sydney").forEach(m::addCity)
