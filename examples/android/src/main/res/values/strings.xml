@@ -4,6 +4,7 @@
     <string name="chat_name">kpui Chat</string>
     <string name="music_name">kpui Music</string>
     <string name="phone_name">kpui Phone</string>
+    <string name="contacts_account">kpui server</string>
     <string name="messages_name">kpui Messages</string>
     <string name="photos_name">kpui Photos</string>
     <string name="calculator_name">kpui Calculator</string>
@@ -12,10 +13,15 @@
     <string name="weather_name">kpui Weather</string>
     <string name="maps_name">kpui Maps</string>
     <string name="clock_name">kpui Clock</string>
+    <string name="calendar_name">kpui Calendar</string>
+    <string name="calendar_widget_description">Today\'s date and what comes next</string>
+    <string name="calendar_widget_add">New event</string>
     <string name="files_name">kpui Files</string>
     <string name="settings_name">kpui Settings</string>
+    <string name="look_name">Shape and colour</string>
     <string name="pdf_name">kpui PDF</string>
     <string name="logs_name">kpui Logs</string>
+    <string name="viewer_name">kpui Animation Viewer</string>
     <string name="database_name">kpui Database</string>
     <string name="editor_name">kpui Editor</string>
     <string name="launcher_name">kpui Launcher</string>

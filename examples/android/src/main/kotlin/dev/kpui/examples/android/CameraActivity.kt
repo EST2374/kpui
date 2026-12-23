@@ -15,6 +15,7 @@ import android.view.KeyEvent
 import android.widget.Toast
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
+import dev.kpui.android.drawBehindSystemBars
 import dev.kpui.examples.apps.camera.CameraModel
 import dev.kpui.examples.apps.camera.CameraView
 import dev.kpui.examples.apps.camera.CaptureMode
@@ -51,6 +52,7 @@ class CameraActivity : Activity() {
         view = KpuiView(this)
         view.setContent(CameraView(model))
         setContentView(view)
+        drawBehindSystemBars()
     }
 
     override fun onResume() {

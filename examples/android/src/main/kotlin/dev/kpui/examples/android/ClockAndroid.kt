@@ -25,6 +25,7 @@ import dev.kpui.Kpui
 import dev.kpui.Notification
 import dev.kpui.NotificationHost
 import dev.kpui.android.AndroidNotifications
+import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.clock.Alarm
 import dev.kpui.examples.apps.clock.ClockModel
 import dev.kpui.examples.apps.clock.ClockPlatform
@@ -61,6 +62,9 @@ object Clocks {
         for (channel in listOf(ClockModel.ringingChannel, ClockModel.running)) {
             Kpui.notifications.onResponse(channel.id) { response -> main.post { model.respond(response) } }
         }
+        // An alarm the calendar asked for leads to its event. The released clock has no calendar in
+        // its APK, and so never such an alarm: there CalendarAlarms finds nothing to plan.
+        model.openLinked = { link -> startFirst(context, CalendarActivity.event(context, link)) }
         // The wakes are the platform's: after an update or a reboot none may be set.
         main.post { model.refresh() }
         Log.i(TAG, "clock model made")
@@ -168,6 +172,8 @@ class ClockReceiver : BroadcastReceiver() {
             ALARM, TIMER -> model.fire()
             else -> model.refresh()
         }
+        // The calendar's next alarms: after one of them rang, and when the clock was set or restarted.
+        if (intent.action != TIMER) CalendarAlarms.plan(context, this)
     }
 
     companion object {
