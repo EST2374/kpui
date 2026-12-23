@@ -133,7 +133,9 @@ class SdlWindow internal constructor(
         drawIfWanted(nowMillis())
     }
 
-    /** Closes the window; the application ends with its last one. */
+    override fun closeWindow() = close()
+
+    /** Closes the window, without asking its views; the application ends with its last one. */
     fun close() {
         if (closed) return
         closed = true
@@ -409,7 +411,7 @@ class SdlWindow internal constructor(
     internal fun handle(event: SDL_Event) {
         val toLogical = density() / scale()
         when (event.type) {
-            SDL_EVENT_WINDOW_CLOSE_REQUESTED -> close()
+            SDL_EVENT_WINDOW_CLOSE_REQUESTED -> if (window.closeRequested()) close()
             SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED -> requestFrame()
             SDL_EVENT_WINDOW_RESIZED -> {
                 requestFrame()

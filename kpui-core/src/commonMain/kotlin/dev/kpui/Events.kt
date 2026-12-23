@@ -119,6 +119,20 @@ class FileDropEvent(
         set(value) { if (value != null) position = value }
 }
 
+/**
+ * The user asked for the window to close, with its close button or the desktop's key for it:
+ * what [Div.onCloseRequest] hears. The window closes unless a handler calls [keepOpen], to
+ * ask about unsaved work for instance; that handler closes it later with [Window.close].
+ */
+class CloseRequestEvent : InputEvent() {
+    /** Whether a handler asked for the window to stay. */
+    var isKeptOpen: Boolean = false
+        private set
+
+    /** Keeps the window open. Handlers painted before this one do not hear of the request. */
+    fun keepOpen() { isKeptOpen = true }
+}
+
 class ScrollEvent(
     position: Point,
     deltaX: Float,

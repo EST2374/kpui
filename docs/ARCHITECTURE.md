@@ -632,6 +632,17 @@ element used (no handler consumed it, no binding took it) is back as well, every
 the popover on top or goes to the `onBack` painted last, while a field that has a meaning for
 Escape catches it first.
 
+A desktop's window that the user closes asks its views first: the host calls
+`Window.closeRequested()` and closes only on `true`. Every `onCloseRequest { }` hears of it,
+the element painted last first, until one calls `keepOpen()` on the event, to ask about
+unsaved work for instance; it closes the window itself with `Window.close()` once that is
+settled, which goes to the host (`WindowHost.closeWindow`) and asks nobody. The AWT window
+answers through its frame's close operation, so a program's own window listeners still hear
+of every request; the SDL window closes on SDL's request only after asking, and SDL no longer
+ends the program for the last window's request. Android and the browser never ask: there the
+window is not kpui's to close, and back has `onBack`. In a test `window.closeRequested()` is
+the user's request, and `HeadlessWindow.isClosed` says whether a view closed the window.
+
 Android 14's predictive back shows the gesture before it completes. There `KpuiView` registers
 an `OnBackAnimationCallback` and passes the gesture on as `Window.backStarted`,
 `backProgressed` and `backCancelled`; `back` completes it. The window picks the element that
