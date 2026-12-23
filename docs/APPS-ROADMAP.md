@@ -1353,6 +1353,25 @@ Then:
   takes every raw contact that may be written. Tests in `ContactsTest`; pictures
   `phone-contact-edit`, `phone-contact-new-dark` and `phone-contact-delete`. Left: a check on
   the S24, and the messages with the contact once S3 writes them.
+- **The same contacts on the phone and the computer** (`ContactsSync`, issue #505), with the
+  account and in the way of W12's calendar: the collections `address_books` and `contacts` of
+  kpui-backend and a folder of vCards (`StoredContacts`, one folder an address book, the layout
+  khard and vdirsyncer use). The desktop has its first contacts that way (`--app=contacts`,
+  "kpui Contacts" in the application menu): the phone app's contacts page without calls, where a
+  person may have an e-mail address only. A card keeps what another program wrote into it, and
+  two devices that each add a number keep both (`VCard`).
+  - On a phone contacts are everybody's, so the server's go into Android's own store, where calls,
+    messages and every contacts app find them: "On this phone" on the account screen makes an
+    account for them (`AndroidPhoneBook`, `ContactsAccountService`), once the user says so and
+    allows it. `PhoneBridge` compares the two sides: what any app changed there goes into the vCard
+    part by part and up, what came down is written there. Android calls `ContactsSyncService`
+    after a change and once in an hour while the app is closed.
+  - New contacts go to the server from then on. "Copy to the server" takes the phone's others
+    along; the originals stay in their account, Android shows both as one, and the phone app
+    changes both (what it adds goes to the server's).
+  - Left out: groups, several address books on the phone (they show as one), ringtones, and
+    contacts without a number in the phone app's list, which the phone's other apps show.
+  - [ ] On the S24, whose store is Samsung's own.
 
 ## More apps
 
