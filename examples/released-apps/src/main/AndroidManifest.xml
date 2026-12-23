@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What every released app shares; its activities and permissions are in src/<app>. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:name="dev.kpui.examples.android.ExamplesApplication"
+        android:allowBackup="false"
+        android:theme="@style/Theme.Kpui">
+
+        <!-- The kpui the app was built with, for the feedback reports beside the app's version. -->
+        <meta-data android:name="dev.kpui.version" android:value="${kpuiVersion}" />
+    </application>
+</manifest>

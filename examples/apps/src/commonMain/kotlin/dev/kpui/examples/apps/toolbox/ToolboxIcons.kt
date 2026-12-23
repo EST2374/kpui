@@ -88,6 +88,13 @@ object ToolboxIcons {
         AppIconLayer("M54,54 L66,44", stroke = 4f, color = rgb(0x4FB283)),
     )
 
+    /** `ic_calendar`. */
+    val Calendar = AppIcon(
+        rgb(0x4FB283), rgb(0x1F6E47),
+        AppIconLayer("M40,36 h28 a8,8 0 0 1 8,8 v22 a8,8 0 0 1 -8,8 h-28 a8,8 0 0 1 -8,-8 v-22 a8,8 0 0 1 8,-8 z M32,48 h44 M43,31 v9 M65,31 v9", stroke = 4f),
+        AppIconLayer("M59,56 h8 v8 h-8 z"),
+    )
+
     /** `ic_weather`. */
     val Weather = AppIcon(
         rgb(0x6FB3E0), rgb(0x2E6FA8),
@@ -144,6 +151,14 @@ object ToolboxIcons {
         rgb(0x4A4A48), rgb(0x1F1F1F),
         AppIconLayer("M34,40 h6 M46,40 h28 M34,50 h6 M46,50 h20 M34,68 h6 M46,68 h24", stroke = 4f),
         AppIconLayer("M34,59 h6 M46,59 h30", stroke = 4f, color = rgb(0x5CC28A)),
+    )
+
+    /** `ic_viewer`. */
+    val Viewer = AppIcon(
+        rgb(0x7C6BF0), rgb(0x3E2FA8),
+        AppIconLayer("M54,30 L76,42 L54,54 L32,42 z", color = Color.White),
+        AppIconLayer("M32,46 L52,57 V80 L32,69 z", color = Color.White.withAlpha(0.7f)),
+        AppIconLayer("M76,46 L56,57 V80 L76,69 z", color = Color.White.withAlpha(0.45f)),
     )
 
     /** `ic_database`. */

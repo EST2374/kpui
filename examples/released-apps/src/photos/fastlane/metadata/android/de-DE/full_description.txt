@@ -1,0 +1,7 @@
+Eine Galerie für die Fotos und Videos auf deinem Telefon.
+
+Sie zeigt sie nach Tagen und Alben, zoomt, spielt Videos ab und öffnet Bilder aus anderen Apps. Erlaubst du ihr nur einzelne Fotos, zeigt sie eben diese.
+
+Sie hat keine Internet-Berechtigung, es kann also kein Bild dein Telefon über sie verlassen. Keine Cloud, kein Konto, keine Werbung, kein Tracking.
+
+Die Oberfläche ist zurzeit auf Englisch.
