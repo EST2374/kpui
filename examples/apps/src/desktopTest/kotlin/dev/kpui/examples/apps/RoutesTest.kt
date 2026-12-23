@@ -763,6 +763,23 @@ class RoutesTest {
         assertTrue(window.find { it.key == "marker" }.isEmpty())
     }
 
+    /** The panels know the card's own height, not a guess of it. */
+    @Test
+    fun theCardIsMeasured() {
+        val model = MapsModel(SampleMapServer { pixel }, null, SettingsStore.inMemory(), null, null, clock = { now }, language = "en", zone = vienna)
+        val panels = DirectionsPanels(model)
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) {
+            object : View() {
+                override fun render() = div { sizeFull(); relative(); with(panels) { panels(390f, 800f) } }
+            }
+        }
+        host = window
+        model.directionsTo(harbour)
+        window.settle()
+        // From 12 below the top to the padding of 10 under its last line.
+        assertEquals(window.boundsOf("route-time").bottom + 10f - 12f, panels.cardHeight, 0.01f)
+    }
+
     @Test
     fun aWideWindowShowsTheDirectionsInAColumn() {
         val (window, model) = open(width = 1100, height = 700).let { it.window to it.model }

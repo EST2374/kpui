@@ -98,6 +98,10 @@ items marked "maybe" aside), new app features pause for a checkpoint:
 - [ ] C2 The feedback worked into kpui: each group becomes a framework item (in this roadmap's
   K list or in ROADMAP.md) with an issue, and the apps lose their workarounds as the items land;
   points that are fixed are marked *Done* in FEEDBACK.md · Depends on: C1
+  First part of [#573](https://github.com/EST2374/kpui/issues/573) (2026-12-23): `onSizeChange`
+  tells an element's size ([ARCHITECTURE.md](ARCHITECTURE.md), "An element's size"); the photo
+  editor's stage and Maps' directions card use it. Left there: the room that bars and the
+  keyboard leave for floating things, and the other apps that still take `windowSize()`.
 
 Until then, friction is still written into FEEDBACK.md as it comes up, but fixed in the
 framework only where an app cannot go on without it.

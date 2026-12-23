@@ -132,6 +132,10 @@ class ElementState internal constructor() {
     internal var scrollbarsShown = false
     internal var lastFrame = 0L
 
+    // The size that Div.onSizeChange was told last; NaN before the first time.
+    internal var toldWidth = Float.NaN
+    internal var toldHeight = Float.NaN
+
     // Set on the state of a hidden element: the states of the elements inside it live as long
     // as it does, although they are not shown (see keepStatesInside).
     internal var holdsInside = false
@@ -840,7 +844,45 @@ class Window(private val host: WindowHost, private val root: View) {
     /** Asks the host for a frame without touching any view; safe from any thread. */
     internal fun scheduleFrame() {
         if (askedNanos == 0L) askedNanos = max(1L, nowNanos())
+        if (tellingSizes && drawingThread === currentThread()) {
+            changedBySizes = true
+            return
+        }
         if (!disposed) host.requestFrame()
+    }
+
+    // Div.onSizeChange: whom the frame being drawn has to tell which size, and whether their
+    // handlers, which run between two passes of [draw], changed something this window shows.
+    private val sizeHandlers = ArrayList<(Size) -> Unit>()
+    private val sizesToTell = ArrayList<Size>()
+    private var tellingSizes = false
+    private var changedBySizes = false
+
+    /** Notes that [handler] hears of the size of the element [id], which is being painted, if it is new. */
+    internal fun reportSize(id: ElementId, width: Float, height: Float, handler: (Size) -> Unit) {
+        val state = state(id)
+        if (state.toldWidth == width && state.toldHeight == height) return
+        state.toldWidth = width
+        state.toldHeight = height
+        sizeHandlers.add(handler)
+        sizesToTell.add(Size(width, height))
+    }
+
+    /** Runs the handlers noted by [reportSize]; returns whether there is something to draw again. */
+    private fun tellSizes(): Boolean {
+        if (sizeHandlers.isEmpty()) return false
+        val handlers = sizeHandlers.toList()
+        val sizes = sizesToTell.toList()
+        sizeHandlers.clear()
+        sizesToTell.clear()
+        changedBySizes = false
+        tellingSizes = true
+        try {
+            for (i in handlers.indices) handlers[i](sizes[i])
+        } finally {
+            tellingSizes = false
+        }
+        return changedBySizes
     }
 
     // When the first frame since the last one was asked for ([scheduleFrame]): the time of the
@@ -1065,11 +1107,22 @@ class Window(private val host: WindowHost, private val root: View) {
         touch.beforeFrame(timeNanos)
         drawingThread = currentThread()
         try {
-            val scene = drawFrame(width, height, scale, timeNanos)
+            var scene = drawFrame(width, height, scale, timeNanos)
+            // What depends on an element's size is drawn before the frame shows, too. A change may
+            // give other elements another size; what does not come to rest goes on in later frames.
+            var attempts = 0
+            while (tellSizes()) {
+                if (attempts++ == MAX_SIZE_REDRAWS) {
+                    host.requestFrame()
+                    break
+                }
+                scene = drawFrame(width, height, scale, timeNanos)
+            }
             // Scrolling something into view needs where everything is, which is known once the
             // frame is painted. Showing that frame first would flash the old position, so the
             // frame is drawn again; only the views of the containers that scrolled do any work.
             val shown = if (revealId != null && reveal()) drawFrame(width, height, scale, timeNanos) else scene
+            if (tellSizes()) host.requestFrame()
             reportSemantics()
             val handles = handlesBack
             if (handles != reportedBack) {
@@ -4916,6 +4969,12 @@ class Window(private val host: WindowHost, private val root: View) {
     private companion object {
         /** In device pixels: far above the rounding error of a coordinate, far below anything visible. */
         const val SNAP_BIAS = 0.01f
+
+        /**
+         * How often a frame is drawn again before it shows for what [Div.onSizeChange] changed:
+         * a size that depends on a size that depends on a size.
+         */
+        const val MAX_SIZE_REDRAWS = 3
 
         /** Space kept around an element that is scrolled into view, in logical pixels. */
         const val REVEAL_MARGIN = 8f

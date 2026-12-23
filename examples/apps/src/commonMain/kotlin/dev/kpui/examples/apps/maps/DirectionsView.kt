@@ -165,13 +165,17 @@ private const val DOT_GAP = 10f
  * window wider than [WIDE]). Tells the model what they cover, so that a route is fitted into
  * the rest of the map.
  */
-internal class DirectionsPanels(val model: MapsModel) {
+internal class DirectionsPanels(val model: MapsModel) : Entity() {
     private val directions get() = model.directions
 
     // The sheet along the bottom on a phone, a view of its own: while a finger drags it, it
     // renders again and the rest of the directions does not.
     private val drag = SheetDrag()
     private val sheet = RoutesSheet()
+
+    /** How tall the card with the ends is: about, until it was laid out. */
+    var cardHeight by state(TOP_CARD)
+        private set
 
     /** How far the map's buttons move up, out of the sheet's way. */
     fun lift(width: Float, height: Float): Float =
@@ -191,14 +195,14 @@ internal class DirectionsPanels(val model: MapsModel) {
             }
         } else {
             // The credit's plate lies on the sheet's edge, the buttons along the right.
-            model.cover(0f, TOP_CARD + 12f, shownSheet(height, directions.collapsed) + CREDIT, BUTTONS)
+            model.cover(0f, cardHeight + 12f, shownSheet(height, directions.collapsed) + CREDIT, BUTTONS)
             div {
                 id("directions"); absolute(); left(12.px); right(12.px); top(12.px); col(); gap(8.px)
                 animate(1f, PANEL_IN, from = 0f) { t -> opacity(t); translate(0.px, ((t - 1f) * 12f).px) }
                 endsCard()
                 if (directions.editing != null) {
                     div {
-                        col(); maxH((height - TOP_CARD - 40f).coerceAtLeast(120f).px); drop(16f); bg(theme.palette.surface); shadowLg(); overflowHidden()
+                        col(); maxH((height - cardHeight - 40f).coerceAtLeast(120f).px); drop(16f); bg(theme.palette.surface); shadowLg(); overflowHidden()
                         suggestions()
                     }
                 }
@@ -213,6 +217,7 @@ internal class DirectionsPanels(val model: MapsModel) {
     private fun Div.endsCard() = div {
         val palette = theme.palette
         id("route-ends"); col(); gap(8.px); p(10.px); drop(16f); bg(palette.surface); shadowMd(); flexNone()
+        onSizeChange { cardHeight = it.height }
         div {
             row(); itemsCenter(); gap(4.px)
             iconTap("directions-close", AppIcons.Back, "Close the directions") { directions.close() }
@@ -717,8 +722,8 @@ internal class DirectionsPanels(val model: MapsModel) {
             return lowest + GIVE * past / (past + 3f * GIVE)
         }
 
-        /** About how tall the card with the ends is, for fitting routes under it. */
-        const val TOP_CARD = 196f
+        /** About how tall the card with the ends is, before it is laid out the first time. */
+        private const val TOP_CARD = 196f
 
         /** How much of the map's right edge its buttons take. */
         const val BUTTONS = 64f
