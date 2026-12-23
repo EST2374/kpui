@@ -23,6 +23,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -250,6 +251,46 @@ class ImageLoadingTest {
         window.advance(0)
         assertEquals(2, Kpui.images.keptCount)
         assertTrue(Kpui.images.keptBytes <= Kpui.images.maxBytes)
+    }
+
+    @Test
+    fun anAppThatIsLeftKeepsWhatItShowedLastAndForgetsTheRest() {
+        val shown = Shown().apply { keys = listOf("a", "b") }
+        val window = open(shown)
+        window.frame()
+        for (key in listOf("a", "b")) deliver(key, picture(100, 100))
+        window.advance(0)
+        window.frame()
+        shown.keys = listOf("c")
+        window.frame()
+        deliver("c", picture(100, 100))
+        window.advance(0)
+        window.frame()
+        assertEquals(3, Kpui.images.keptCount)
+
+        Kpui.images.shrinkTo(100L * 100 * 4)
+        assertEquals(100L * 100 * 4, Kpui.images.keptBytes)
+        assertNotNull(Kpui.images.cached("c"))
+        // Back in the app: there at once, without a load.
+        assertEquals(1, window.frame().pictures().size)
+        assertEquals(3, loads.size)
+        // What was scrolled past comes again when it is shown again.
+        shown.keys = listOf("a")
+        window.frame()
+        assertEquals("a 100x100", loads.last())
+        assertEquals(4, loads.size)
+    }
+
+    @Test
+    fun aPhotoLargerThanWhatMayStayIsKeptAlone() {
+        val shown = Shown().apply { keys = listOf("a") }
+        val window = open(shown)
+        window.frame()
+        deliver("a", picture(100, 100))
+        window.advance(0)
+        Kpui.images.shrinkTo(1)
+        assertNotNull(Kpui.images.cached("a"))
+        assertEquals(1, Kpui.images.keptCount)
     }
 
     @Test

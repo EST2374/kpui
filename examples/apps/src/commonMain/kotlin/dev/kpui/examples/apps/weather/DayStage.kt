@@ -81,6 +81,7 @@ internal class DayStage {
 
         lampAt = null; headAt = null; cupAt = null; screenAt = null
         scene3d(camera, lighting) {
+            smoothEdges = true
             ground(Models.lawn)
             when (activity) {
                 Activity.ToWork -> train(phase, sky, reach, forward = true)
@@ -134,13 +135,13 @@ internal class DayStage {
             // as the 2D sun moves; warm and weak near the horizon.
             direction = Point3D(-kotlin.math.cos(PI.toFloat() * f) * 0.9f, height + 0.08f, 0.55f)
             strength = min(1f, height * 4f) * veil
-            color = rgb(0xFFF2DC).mix(rgb(0xFF9F5E), (1f - min(1f, height * 2.5f))).scaled(strength)
+            color = rgb(0xFFF2DC).mix(rgb(0xFF9F5E), (1f - min(1f, height * 2.5f))) * strength
         } else {
             val f = Math.floorMod(minute - sunset, 1440) / (1440 - dayLength).toFloat()
             val height = sin(PI.toFloat() * f)
             direction = Point3D(-kotlin.math.cos(PI.toFloat() * f) * 0.9f, height * 0.8f + 0.1f, 0.55f)
             strength = min(1f, height * 4f) * veil * 0.5f
-            color = rgb(0x8E9AD0).scaled(strength)
+            color = rgb(0x8E9AD0) * strength
         }
         val night = sky.night
         // Bright and a little warm by day, as Samsung's scenes are: no side falls into grey.
@@ -374,10 +375,6 @@ internal class DayStage {
         const val HOUSE_W = 7.6f
     }
 }
-
-/** This colour times [k], each channel, alpha kept. */
-private fun Color.scaled(k: Float): Color =
-    Color((alpha shl 24) or ((red * k).toInt().coerceIn(0, 255) shl 16) or ((green * k).toInt().coerceIn(0, 255) shl 8) or (blue * k).toInt().coerceIn(0, 255))
 
 /**
  * The models of the stage, built once: soft and rounded as Samsung's weather draws its scenes,

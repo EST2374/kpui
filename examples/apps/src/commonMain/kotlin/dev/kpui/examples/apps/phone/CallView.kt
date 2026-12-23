@@ -27,7 +27,7 @@ class CallView(val model: CallModel, val themes: Themes = phoneThemes(ThemeMode.
         if (model.name != null && model.number.isNotEmpty()) {
             text(model.number) { pt(6.px); size(16.px); color(muted) }
         }
-        text(model.status) { pt(10.px); size(16.px); color(muted) }
+        text(model.status) { pt(10.px); size(16.px); color(muted); tabularNums() }
         if (model.others > 0) {
             text(if (model.others == 1) "1 other call" else "${model.others} other calls") {
                 pt(6.px); size(13.px); color(muted)
