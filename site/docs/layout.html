@@ -215,7 +215,10 @@ it is placed from the right and laid out from the left inside.</p>
 <code>focusVisible { }</code> take the same calls and apply while the element is in that state.
 They do not render the view again: the window lays out and paints the elements it has, which is
 cheap. <code>animate(target) { t -> … }</code> eases a value towards its target over frames the
-same way.</p>
+same way. For a panel that a finger drags,
+<code>animate(target, Spring(), held = dragging, velocity = speed) { y -> … }</code> follows the
+finger and then goes on as fast as it was, with <code>speed</code> from the
+<code>mouseUp</code>'s <code>event.velocityY</code>.</p>
 
 <h2 id="lists">Long lists</h2>
 <p><code>uniformList</code> builds only the rows in view, for rows of one height; it is tested

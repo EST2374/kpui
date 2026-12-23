@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `Spring`, for what a finger lets go of. `animate(target, Spring(), held, velocity)`,
+  on an element and on `Window`, has the value under the finger while it is held and then goes on
+  at the finger's speed, without a jerk, without standing still for a frame and without ever
+  passing the target. Sheets, drawers and `pager` move that way too: let go of, they keep the
+  finger's speed instead of starting a glide of their own, a sheet caught on its way back stays
+  under the finger, and a flick up keeps a sheet however far it was pulled down.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

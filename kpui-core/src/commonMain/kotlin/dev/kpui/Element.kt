@@ -382,6 +382,10 @@ private class AnimatedStyle(
     val easing: Easing,
     val from: Float,
     val apply: StyleScope.(Float) -> Unit,
+    /** Set for a value on a spring, which takes no notice of [durationMillis] and [easing]. */
+    val spring: Spring? = null,
+    val held: Boolean = false,
+    val velocity: Float = 0f,
 )
 
 /**
@@ -571,7 +575,7 @@ open class Div : Element(), Styled, ParentElement {
         describeRefinement("focus", focusStyle, into)
         describeRefinement("focusVisible", focusVisibleStyle, into)
         describeRefinement("disabled", disabledStyle, into)
-        animations?.forEach { into.add("animate(target=${it.target}, ${it.durationMillis} ms)") }
+        animations?.forEach { into.add("animate(target=${it.target}, ${it.spring ?: "${it.durationMillis} ms"})") }
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
         accessKeys?.let { into.add("accessKeys=${it.size}") }
         if (showsPopoverOnHover) into.add("popoverOnHover")
@@ -722,6 +726,35 @@ open class Div : Element(), Styled, ParentElement {
     ): Div {
         val list = animations ?: ArrayList<AnimatedStyle>().also { animations = it }
         list.add(AnimatedStyle(target, durationMillis, easing, from, apply))
+        return this
+    }
+
+    /**
+     * Like [animate], but [spring] takes the value to its [target]: for what a finger drags and
+     * lets go of. While a finger has it ([held]), the value is at [target] at once; let go of, it
+     * goes on at [velocity], in the value's units a second, as [MouseEvent.velocityX] and
+     * [MouseEvent.velocityY] say it for pixels:
+     *
+     * ```
+     * onMouseUp { event -> dragging = false; speed = event.velocityY }
+     * animate(if (dragging) pull else 0f, Spring(), held = dragging, velocity = speed) { y -> translate(0.px, y.px) }
+     * ```
+     *
+     * [velocity] counts once, as the finger lets go. A [target] that changes later on finds the
+     * value at rest, or on its way at a speed of its own, which it keeps.
+     *
+     * An element that appears starts at [from].
+     */
+    fun animate(
+        target: Float,
+        spring: Spring,
+        held: Boolean = false,
+        velocity: Float = 0f,
+        from: Float = target,
+        apply: StyleScope.(Float) -> Unit,
+    ): Div {
+        val list = animations ?: ArrayList<AnimatedStyle>().also { animations = it }
+        list.add(AnimatedStyle(target, 0, Easing.Linear, from, apply, spring, held, velocity))
         return this
     }
 
@@ -1166,7 +1199,12 @@ open class Div : Element(), Styled, ParentElement {
                     disabledStyle?.invoke(scope)
                 }
                 animated?.forEachIndexed { index, animation ->
-                    val value = cx.animate(elementId, index, animation.target, animation.durationMillis, animation.easing, from = animation.from)
+                    val spring = animation.spring
+                    val value = if (spring != null) {
+                        cx.animate(elementId, index, animation.target, spring, animation.held, animation.velocity, animation.from)
+                    } else {
+                        cx.animate(elementId, index, animation.target, animation.durationMillis, animation.easing, from = animation.from)
+                    }
                     animation.apply(scope, value)
                 }
             }
