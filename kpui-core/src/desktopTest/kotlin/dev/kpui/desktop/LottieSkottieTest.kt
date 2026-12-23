@@ -94,6 +94,21 @@ class LottieSkottieTest {
     @Test
     fun precompositionsMovedStretchedAndRemappedInTime() = compare("precomp", floatArrayOf(0f, 10f, 22.5f, 40f, 59f))
 
+    @Test
+    fun gradientsAcrossFillsAndStrokesThatAreTurnedAndStretched() = compare("gradients", floatArrayOf(0f, 20f, 40.5f, 59f))
+
+    @Test
+    fun dashesAndTheEndsAndCornersOfStrokes() = compare("strokes", floatArrayOf(0f, 17f, 40.5f, 59f))
+
+    @Test
+    fun masksThatAddTakeAwayAndBound() = compare("masks", floatArrayOf(0f, 30f, 59f))
+
+    @Test
+    fun mattesByOpacityAndByBrightness() = compare("mattes", floatArrayOf(0f, 25f, 59f))
+
+    @Test
+    fun layersThatStartElsewhereThanAtFrameZero() = compare("starts", floatArrayOf(0f, 10f, 25.5f, 40f, 59f))
+
     private companion object {
         // How far a channel may be off, of 255, before a pixel counts as wrong.
         const val FAR = 48

@@ -1810,6 +1810,9 @@ class LauncherTest {
         host.renderPng()
         assertEquals(SearchBarPlace.Bottom, model.settings.searchBar)
         assertEquals(ClockAlign.Center, model.settings.clockAlign)
+        // A screen reader hears which one is on, not only that there are two.
+        assertEquals(true, window.semantics().find("Centred")!!.selected)
+        assertEquals(false, window.semantics().find("Left")!!.selected)
         assertTrue(window.back())
         host.renderPng()
         assertFalse(model.settingsOpen)
@@ -2045,6 +2048,23 @@ class LauncherTest {
             ),
         )
         assertEquals(mapOf("chat" to 5, "mail" to 5), counts)
+    }
+
+    @Test
+    fun whatAChatAppPostsQuietlyIsNoNewMessage() {
+        val quiet = listOf(
+            // "Checking for new messages", a finished backup: no sound, and no message in them.
+            PostedNotification("chat", silent = true),
+            PostedNotification("chat", silent = true, number = 1),
+            PostedNotification("chat", empty = true),
+        )
+        assertEquals(emptyMap(), countBadges(quiet))
+        // A muted group, or a mailbox without a sound, still has something to read.
+        val muted = listOf(
+            PostedNotification("chat", silent = true, messages = 2),
+            PostedNotification("mail", silent = true, category = "email"),
+        )
+        assertEquals(mapOf("chat" to 2, "mail" to 1), countBadges(quiet + muted))
     }
 
     @Test
