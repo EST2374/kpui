@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
+  the app behind them. The background of an element that ends at a bar (a header, a
+  `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
+  fades out there (with gestures it shows to the edge as it is), the system's scrim is gone, and each bar gets light or dark signs by the
+  colour drawn behind it. `setKpuiContent` draws edge to edge before Android 15 as well; an
+  activity that makes its `KpuiView` itself calls the new `Activity.drawBehindSystemBars()`.
+  Nothing to do for an app that uses `surface { }`.
 - `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
   layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
   Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
@@ -49,6 +56,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (`WindowHost.closeWindow`). Hosts call `Window.closeRequested()`; the AWT and the SDL window
   do. `DesktopWindow.close()` closes without asking, as before; `HeadlessWindow.isClosed`
   says in a test whether a view closed the window.
+- `kpui-core` on Android: a native view in a `platformView` box keeps its size to the pixel while
+  the box moves. The box's edges snap to pixels one by one, so the view grew and shrank by a pixel
+  on its way and laid itself out again; now it grows once at most.
 - `kpui-core`: `PaintScope.image(image, bounds)` draws a picture on a canvas, a frame of an
   `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
   stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`
@@ -91,6 +101,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: the pages of a `pager` that is narrower than its window (beside a panel, in a
   dialog) take the pager's width. They kept the window's, which is what the pager guesses
   before its first paint, so the shown page was cut off and moved until it was built again.
+- `kpui-core`: a screen reader now reaches what takes input inside a button or another element
+  that takes clicks: the close button of a tab, the switch of a settings row, everything on a
+  card whose background takes clicks. Such controls were swallowed with the texts around them.
+  They come after the button, as nodes beside it; a switch or slider without words is read with
+  the words of its row, and an element that takes clicks but has only controls in it is a group.
+  `Role.Text` given to an element says that it is only text, whatever takes clicks inside it.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and

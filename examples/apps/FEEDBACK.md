@@ -1503,7 +1503,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     above while its bar below is white by day, so the three buttons were white on white (seen on
     the S24). Workaround: the activity sets `APPEARANCE_LIGHT_NAVIGATION_BARS` itself, after
     kpui's first frame. *Would help:* the two told apart, `reportContentBehindBars(top = ...,
-    bottom = ...)`.
+    bottom = ...)`. *Done since:* the Android host looks at what is drawn behind each bar and
+    picks its signs by that; the activity sets nothing any more.
 196. **A sheet that is not modal has to follow the finger by itself (W8).** The routes' sheet
     and the place's card lie over the map and leave it usable, so `sheet(...)`, a modal popover
     with a scrim, does not fit; they have a handle that did nothing, and EST could not close
@@ -1812,3 +1813,41 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
     its state is written from two threads.
+235. **A click handler on a box takes everything in it away from a screen reader (launcher).** The
+    apps of an open folder were missing in the tree: the page around the folder closes it on a
+    tap and the panel swallows taps with `onClick {}`, and each was read as one button, with the
+    texts inside as its label and the controls inside gone. The home screen had been bitten by
+    the same and got `role(Role.None)`. Looking for it in the tests of all apps found some
+    twenty more places: the close button of every editor tab, the switches of the settings and
+    of the alarms, the call button beside a contact, the zoom and exposure of the camera, the
+    launcher's own dialogs. *Done:* the window reads such controls after the button they are in,
+    and the apps gave names to the icon buttons that had none. *Would help:* a check in tests
+    that names every button without words. And what lies behind an open folder or a dialog is
+    still read: nothing says that a page is covered for now.
+236. **A swipe built every page again for every frame, and nothing showed it (launcher).** EST felt
+    that turning the home screen's pages is a little jerky. The finger's place was a state of
+    the view that holds all pages, so each move rendered, laid out and painted every icon of
+    every page and the dock (343 KB of garbage a frame at the desk), and letting go changed the
+    launcher's model, which rendered everything once more in the first frame of the glide. The
+    motion itself was uneven too: the page jumped by the 10 pixels that tell a swipe from a
+    tap, a second swipe during the glide jumped to where the first one was going, the glide
+    took 280 ms however fast the finger was, and it began with a frame that stood still.
+    *Done:* the strip of pages, each page and the dots are views of their own and the page that
+    shows an entity of its own, for the home screen and the drawer; a frame of a swipe renders
+    one view and allocates 5 KB. The strip is taken hold of where it is and goes on at the
+    finger's speed, and a short flick turns the page. *Would help:* `animate` always starts from
+    rest, so whatever a finger lets go of (the drawer, a sheet) stands still for one frame. And
+    the inspector could say which views render in every frame of a gesture.
+237. **What moved at the desk stood waiting on the phone (launcher).** With 236 done a swipe was
+    even, and on the S24 one frame in nine still came late, as before. A trace said why: in 99
+    of 100 late frames the main thread slept, 11 of 14 ms, waiting for the system. A page with
+    Android widgets has their edges snapped to pixels one by one, so a widget on its way was
+    now 1 pixel wider, now narrower; the launcher told Android each new size, two calls that
+    wait for an answer for each widget and frame, and Android woke the widget's app for each,
+    up to 62 times a second. *Done:* a native view in a `KpuiView` grows by
+    that pixel once and keeps it, and a widget hears of its size once that has settled. That uncovered another: after an
+    update of the app its own weather widget stayed empty, since Android's one request to draw it
+    was lost with the old process, and the many sizes had hidden it. The launcher now has the
+    app's widgets drawn once after each update. *Would help:* nothing at the desk has a widget of
+    Android's on it, so a swipe was measured without the one thing that cost. A measurement on a
+    phone comes first, not last.

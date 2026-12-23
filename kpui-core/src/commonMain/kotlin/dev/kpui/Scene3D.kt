@@ -1217,7 +1217,8 @@ class Scene3DScope internal constructor() {
         // Least significant byte first; each pass is stable, so the earlier ones hold within ties.
         var from = order
         var to = spare
-        for (shift in 0 until 24 step 8) {
+        for (pass in 0 until 3) {
+            val shift = 8 * pass
             counts.fill(0)
             for (i in 0 until n) counts[(sortKeys[from[i]] ushr shift) and 0xFF]++
             var sum = 0
@@ -1650,12 +1651,14 @@ private fun channel(value: Float): Int {
 
 private fun mixArgb(from: Int, to: Int, t: Float): Int {
     var result = 0
-    for (shift in 0 until 32 step 8) {
+    var shift = 0
+    while (shift < 32) {
         val a = (from ushr shift) and 0xFF
         val b = (to ushr shift) and 0xFF
         var c = ((a + (b - a) * t) + 0.5f).toInt()
         if (c < 0) c = 0 else if (c > 255) c = 255
         result = result or (c shl shift)
+        shift += 8
     }
     return result
 }

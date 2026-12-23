@@ -557,6 +557,12 @@ colour with alpha instead of an opacity. A view depends on whole entities, so th
 open and moving flags moved into an entity of their own (`DrawerMotion`), or opening it would
 have rendered the apps again (FEEDBACK.md, launcher 15).
 
+Turning pages went the same way later (FEEDBACK.md, launcher 236): the strip that a swipe moves,
+each page on it and the dots are views of their own, and the page that shows is an entity of its
+own (`ShownPage`). At the desk, three full pages at scale 3, building a frame of a swipe takes
+some 25 µs instead of 250 and allocates 5 KB instead of 343, the frame after the finger lifts some
+125 µs instead of 650. On the phone this is not measured yet.
+
 ### H14 · A guide on the first start
 
 - The first time the launcher starts after it is installed, a short guide shows how it is used,
