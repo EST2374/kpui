@@ -114,6 +114,18 @@ final enum class dev.kpui/Display : kotlin/Enum<dev.kpui/Display> { // dev.kpui/
     final fun values(): kotlin/Array<dev.kpui/Display> // dev.kpui/Display.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/DragAxis : kotlin/Enum<dev.kpui/DragAxis> { // dev.kpui/DragAxis|null[0]
+    enum entry Both // dev.kpui/DragAxis.Both|null[0]
+    enum entry Horizontal // dev.kpui/DragAxis.Horizontal|null[0]
+    enum entry Vertical // dev.kpui/DragAxis.Vertical|null[0]
+
+    final val entries // dev.kpui/DragAxis.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/DragAxis> // dev.kpui/DragAxis.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/DragAxis // dev.kpui/DragAxis.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/DragAxis> // dev.kpui/DragAxis.values|values#static(){}[0]
+}
+
 final enum class dev.kpui/FlexDirection : kotlin/Enum<dev.kpui/FlexDirection> { // dev.kpui/FlexDirection|null[0]
     enum entry Column // dev.kpui/FlexDirection.Column|null[0]
     enum entry Row // dev.kpui/FlexDirection.Row|null[0]
@@ -1062,6 +1074,35 @@ final class dev.kpui/Corners { // dev.kpui/Corners|null[0]
 
         final fun all(kotlin/Float): dev.kpui/Corners // dev.kpui/Corners.Companion.all|all(kotlin.Float){}[0]
     }
+}
+
+final class dev.kpui/DragEvent : dev.kpui/InputEvent { // dev.kpui/DragEvent|null[0]
+    final val cancelled // dev.kpui/DragEvent.cancelled|{}cancelled[0]
+        final fun <get-cancelled>(): kotlin/Boolean // dev.kpui/DragEvent.cancelled.<get-cancelled>|<get-cancelled>(){}[0]
+    final val deltaX // dev.kpui/DragEvent.deltaX|{}deltaX[0]
+        final fun <get-deltaX>(): kotlin/Float // dev.kpui/DragEvent.deltaX.<get-deltaX>|<get-deltaX>(){}[0]
+    final val deltaY // dev.kpui/DragEvent.deltaY|{}deltaY[0]
+        final fun <get-deltaY>(): kotlin/Float // dev.kpui/DragEvent.deltaY.<get-deltaY>|<get-deltaY>(){}[0]
+    final val localPosition // dev.kpui/DragEvent.localPosition|{}localPosition[0]
+        final fun <get-localPosition>(): dev.kpui/Point // dev.kpui/DragEvent.localPosition.<get-localPosition>|<get-localPosition>(){}[0]
+    final val modifiers // dev.kpui/DragEvent.modifiers|{}modifiers[0]
+        final fun <get-modifiers>(): dev.kpui/Modifiers // dev.kpui/DragEvent.modifiers.<get-modifiers>|<get-modifiers>(){}[0]
+    final val movedX // dev.kpui/DragEvent.movedX|{}movedX[0]
+        final fun <get-movedX>(): kotlin/Float // dev.kpui/DragEvent.movedX.<get-movedX>|<get-movedX>(){}[0]
+    final val movedY // dev.kpui/DragEvent.movedY|{}movedY[0]
+        final fun <get-movedY>(): kotlin/Float // dev.kpui/DragEvent.movedY.<get-movedY>|<get-movedY>(){}[0]
+    final val phase // dev.kpui/DragEvent.phase|{}phase[0]
+        final fun <get-phase>(): dev.kpui/GesturePhase // dev.kpui/DragEvent.phase.<get-phase>|<get-phase>(){}[0]
+    final val pointer // dev.kpui/DragEvent.pointer|{}pointer[0]
+        final fun <get-pointer>(): dev.kpui/PointerKind // dev.kpui/DragEvent.pointer.<get-pointer>|<get-pointer>(){}[0]
+    final val position // dev.kpui/DragEvent.position|{}position[0]
+        final fun <get-position>(): dev.kpui/Point // dev.kpui/DragEvent.position.<get-position>|<get-position>(){}[0]
+    final val start // dev.kpui/DragEvent.start|{}start[0]
+        final fun <get-start>(): dev.kpui/Point // dev.kpui/DragEvent.start.<get-start>|<get-start>(){}[0]
+    final val velocityX // dev.kpui/DragEvent.velocityX|{}velocityX[0]
+        final fun <get-velocityX>(): kotlin/Float // dev.kpui/DragEvent.velocityX.<get-velocityX>|<get-velocityX>(){}[0]
+    final val velocityY // dev.kpui/DragEvent.velocityY|{}velocityY[0]
+        final fun <get-velocityY>(): kotlin/Float // dev.kpui/DragEvent.velocityY.<get-velocityY>|<get-velocityY>(){}[0]
 }
 
 final class dev.kpui/Edges { // dev.kpui/Edges|null[0]
@@ -3475,6 +3516,7 @@ final class dev.kpui/Window { // dev.kpui/Window|null[0]
     final fun canScroll(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float): kotlin/Boolean // dev.kpui/Window.canScroll|canScroll(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     final fun cancelComposition(): kotlin/Boolean // dev.kpui/Window.cancelComposition|cancelComposition(){}[0]
     final fun cancelPress() // dev.kpui/Window.cancelPress|cancelPress(){}[0]
+    final fun claimPress() // dev.kpui/Window.claimPress|claimPress(){}[0]
     final fun close() // dev.kpui/Window.close|close(){}[0]
     final fun closeRequested(): kotlin/Boolean // dev.kpui/Window.closeRequested|closeRequested(){}[0]
     final fun commitComposition(kotlin/String = ...): kotlin/Boolean // dev.kpui/Window.commitComposition|commitComposition(kotlin.String){}[0]
@@ -3710,6 +3752,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun onComposition(kotlin/Function1<dev.kpui/CompositionEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onComposition|onComposition(kotlin.Function1<dev.kpui.CompositionEvent,kotlin.Unit>){}[0]
     final fun onContextMenu(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onContextMenu|onContextMenu(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
     final fun onDoubleTap(kotlin/Function1<dev.kpui/MouseEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDoubleTap|onDoubleTap(kotlin.Function1<dev.kpui.MouseEvent,kotlin.Unit>){}[0]
+    final fun onDrag(dev.kpui/DragAxis = ..., kotlin/Function1<dev.kpui/DragEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onDrag|onDrag(dev.kpui.DragAxis;kotlin.Function1<dev.kpui.DragEvent,kotlin.Unit>){}[0]
     final fun onFileDrop(kotlin/Function1<dev.kpui/FileDropEvent, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onFileDrop|onFileDrop(kotlin.Function1<dev.kpui.FileDropEvent,kotlin.Unit>){}[0]
     final fun onHover(kotlin/Function1<kotlin/Boolean, kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onHover|onHover(kotlin.Function1<kotlin.Boolean,kotlin.Unit>){}[0]
     final fun onKey(kotlin/String, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onKey|onKey(kotlin.String;kotlin.Function0<kotlin.Unit>){}[0]

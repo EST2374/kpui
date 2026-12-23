@@ -450,6 +450,8 @@ open class Div : Element(), Styled, ParentElement {
     internal var mouseUpHandler: ((MouseEvent) -> Unit)? = null
     internal var pressCancelHandler: (() -> Unit)? = null
     internal var mouseMoveHandler: ((MouseEvent) -> Unit)? = null
+    internal var dragHandler: ((DragEvent) -> Unit)? = null
+    internal var dragAxis = DragAxis.Both
     internal var hoverHandler: ((Boolean) -> Unit)? = null
     internal var scrollHandler: ((ScrollEvent) -> Unit)? = null
     internal var scrollFingers = true
@@ -581,7 +583,7 @@ open class Div : Element(), Styled, ParentElement {
         val handlers = listOf(
             "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
             "onPressCancel" to pressCancelHandler,
-            "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
+            "onMouseMove" to mouseMoveHandler, "onDrag" to dragHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
             "imeEditable" to imeEditableValue,
@@ -744,6 +746,35 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Called while the pointer moves over the element, and during a drag that started on it. */
     fun onMouseMove(handler: (MouseEvent) -> Unit): Div = apply { mouseMoveHandler = handler }
+
+    /**
+     * Called while the element is dragged by a finger or by the mouse's left button, from
+     * [GesturePhase.Start] to [GesturePhase.End]:
+     *
+     * ```
+     * onDrag { drag ->
+     *     when (drag.phase) {
+     *         GesturePhase.Start -> from = position
+     *         GesturePhase.Move -> position = from + drag.movedX
+     *         GesturePhase.End -> if (drag.cancelled) position = from
+     *     }
+     * }
+     * ```
+     *
+     * A press becomes a drag when the pointer has moved a little ([TouchSettings.slop] for a
+     * finger) in the direction of [axis]; until then it can still be a click or a long press.
+     * From there on it is this element's alone: nothing under the finger is clicked when it
+     * lifts, and no list scrolls. An element can therefore have [onClick] and [onDrag].
+     *
+     * Of several elements around the press that could take it, the innermost does, and a list
+     * counts as one of them: a dial in a list turns, a list in a panel that can be dragged
+     * scrolls as long as it can. With an [axis] the other direction is left to them, so a row
+     * pushed aside with [DragAxis.Horizontal] still scrolls its list up and down. A press that
+     * an element inside takes with its own [onMouseDown] is that element's, as a slider's is.
+     * [DragEvent.propagate] on the start leaves the drag to the elements around.
+     */
+    fun onDrag(axis: DragAxis = DragAxis.Both, handler: (DragEvent) -> Unit): Div = apply { dragHandler = handler; dragAxis = axis }
+
     fun onHover(handler: (Boolean) -> Unit): Div = apply { hoverHandler = handler }
     /**
      * Called for the mouse wheel, a touchpad's scroll and, on a touch screen, a finger's drag
@@ -1102,7 +1133,7 @@ open class Div : Element(), Styled, ParentElement {
 
     private val isInteractive: Boolean
         get() = clickHandler != null || mouseDownHandler != null || mouseUpHandler != null || pressCancelHandler != null ||
-            mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
+            mouseMoveHandler != null || dragHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
             contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
