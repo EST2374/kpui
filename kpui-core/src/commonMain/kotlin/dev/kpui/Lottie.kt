@@ -58,6 +58,18 @@ class Lottie internal constructor(private val root: LottieComp, val frameRate: F
         return firstFrame + min(into, length - LAST)
     }
 
+    /**
+     * How long after [millis] to draw it again, to show it as often as the file has frames in a
+     * second: until the file's next frame begins. A frame of the window comes with the screen's
+     * refresh nearest the time asked for, so a little before it; a beginning that near counts as
+     * reached, or every frame of the file would be drawn twice.
+     */
+    internal fun millisToNextFrame(millis: Long): Long {
+        val perFrame = 1000f / frameRate
+        val left = perFrame - (millis % durationMillis) % perFrame
+        return (if (left < NEAR_MILLIS) left + perFrame else left).coerceAtLeast(NEAR_MILLIS).toLong()
+    }
+
     /** Whether it has played [loops] times (never when that is 0) [millis] after it started. */
     fun isOver(millis: Long, loops: Int = 0): Boolean = loops > 0 && millis >= durationMillis * loops
 
@@ -83,6 +95,10 @@ class Lottie internal constructor(private val root: LottieComp, val frameRate: F
         // How far before its end the last frame is shown: a layer that ends with the animation
         // is still there.
         private const val LAST = 0.001f
+
+        // How much sooner than asked for a frame may come: what `PaintScope.nextFrame` rounds
+        // to the nearest refresh, a host's timer that fires early, and whole milliseconds.
+        private const val NEAR_MILLIS = (WAKE_EARLY_NANOS + WAKE_SLACK_NANOS) / 1_000_000f + 1f
 
         /**
          * Reads a Lottie animation from its JSON. A file that is no Lottie, or that is
@@ -167,10 +183,9 @@ class LottiePlayer(val animation: Lottie, private val playing: Boolean = true, p
             if (cx.outOfSight(bounds)) {
                 cx.paintAgainWithTheNextFrame()
             } else {
-                // The file's next whole frame: an animation made at 30 frames a second is shown at 30.
-                val perFrame = 1000f / animation.frameRate
-                val next = ((floor(millis / perFrame) + 1f) * perFrame).toLong()
-                cx.requestFrameAfter(max(1L, next - millis))
+                // An animation made at 30 frames a second is shown at 30. Until then its view is
+                // as any other that did not change, also in frames that come for something else.
+                cx.wakeViewAfter(animation.millisToNextFrame(millis))
             }
         }
     }

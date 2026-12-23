@@ -1472,8 +1472,9 @@ the masks of the path and its clips on the CPU as the atlas makes the tile (`Mas
 puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
 dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
 `lottie(animation)` is a `LottiePlayer` that keeps its start time as `AnimatedImg` does and
-asks for the file's next whole frame (`requestFrameAfter`), so a 30-frames-a-second animation
-costs 30 frames a second. A frame of the test files costs 10 to 40 µs on the desktop's JVM.
+asks for the file's next frame as `PaintScope.nextFrame(afterMillis)` does, so a
+30-frames-a-second animation costs 30 frames a second on a screen of any rate. A frame of the
+test files costs 10 to 40 µs on the desktop's JVM.
 `LottieSkottieTest` holds kpui's frames against Skia's Skottie, pixel by pixel.
 
 ## The GPU renderer (roadmap M5)

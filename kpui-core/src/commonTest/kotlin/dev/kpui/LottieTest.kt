@@ -128,14 +128,17 @@ class LottieTest {
         val view = Player(animation)
         val window = Window(host, view)
         var now = 2_000_000_000L
-        fun frame() = window.draw(200f, 200f, timeNanos = now)
+        fun frame() {
+            window.testNanos = now
+            window.draw(200f, 200f, timeNanos = now)
+        }
 
         frame()
-        assertEquals(40L, host.frameAfter, "25 frames a second: the next in 40 ms")
+        assertEquals(36L, host.frameAfter, "25 frames a second: the next in 40 ms, or the refresh just before")
         assertEquals(100f, window.boundsOf("player").width, "as large as its stage")
-        now += 30_000_000L
+        now += 36_000_000L
         frame()
-        assertEquals(10L, host.frameAfter)
+        assertEquals(40L, host.frameAfter, "that refresh showed the second frame: the next one is the third")
         val before = middleX(window.scene.ops.filterIsInstance<DrawOp.Vector>().single())
 
         view.playing = false
@@ -145,6 +148,46 @@ class LottieTest {
         frame()
         assertEquals(-1L, host.frameAfter, "stopped, it asks for nothing")
         assertEquals(before, middleX(window.scene.ops.filterIsInstance<DrawOp.Vector>().single()), "and stays where it was")
+    }
+
+    /** How many frames a window with [fps] frames a second of Lottie draws in a second on a screen of [refresh] Hz. */
+    private fun framesDrawn(fps: Int, refresh: Int): Int {
+        val host = TimedHost()
+        val window = Window(host, Player(Lottie.parse(mover(fps = fps))))
+        var due = 0L
+        var drawn = 0
+        for (tick in 0 until refresh) {
+            val now = 1_000_000_000L + tick * 1_000_000_000L / refresh
+            if (now < due) continue
+            host.frameAfter = -1L
+            window.testNanos = now
+            window.draw(200f, 200f, timeNanos = now)
+            drawn++
+            due = if (host.frameAfter >= 0L) now + host.frameAfter * 1_000_000L else Long.MAX_VALUE
+        }
+        return drawn
+    }
+
+    @Test
+    fun aFrameOfTheFileIsDrawnOnceWhateverTheScreensRate() {
+        for (refresh in listOf(60, 120, 144, 240)) for (fps in listOf(24, 25, 30, 60)) {
+            assertTrue(framesDrawn(fps, refresh) in fps - 1..fps + 1, "$fps a second at $refresh Hz: ${framesDrawn(fps, refresh)}")
+        }
+        // More frames than the screen shows: as many as it does, and it does not stop.
+        assertTrue(framesDrawn(240, 144) in 100..144, "240 a second: ${framesDrawn(240, 144)}")
+    }
+
+    @Test
+    fun aFrameForSomethingElseShowsTheAnimationAsItWasPainted() {
+        val window = Window(TimedHost(), Player(Lottie.parse(mover(fps = 25))))
+        fun middle(millis: Long): Float {
+            window.testNanos = (1000L + millis) * 1_000_000L
+            window.draw(200f, 200f, timeNanos = window.testNanos)
+            return middleX(window.scene.ops.filterIsInstance<DrawOp.Vector>().single())
+        }
+        val first = middle(0)
+        assertEquals(first, middle(16))
+        assertTrue(middle(40) > first)
     }
 
     @Test

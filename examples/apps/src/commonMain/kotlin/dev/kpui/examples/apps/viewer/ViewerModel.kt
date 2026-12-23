@@ -117,6 +117,20 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
         return held.toFloat().coerceIn(0f, length)
     }
 
+    /**
+     * How long after [seconds] to draw [animation] again: as often as its file has frames in a
+     * second, on a screen of any rate, and at every [speed]. Slowed down it stays as smooth, with
+     * moments between the file's frames; sped up it leaves some out. The stage and the timeline
+     * both ask, so that one frame of the window serves both.
+     */
+    internal fun millisToNextFrame(animation: Lottie, seconds: Float): Long {
+        val step = 1000f / animation.frameRate
+        val left = step - (seconds * 1000f / speed) % step
+        // A frame comes a few milliseconds before the time asked for (PaintScope.nextFrame).
+        // One that near counts as the one meant, or there would be two for each.
+        return (if (left < NEAR_MILLIS) left + step else left).coerceAtLeast(NEAR_MILLIS).toLong()
+    }
+
     /** Where it was in the last frame drawn, in seconds from its start. */
     val position: Float get() = held.toFloat()
 
@@ -326,6 +340,9 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
 
         /** A turn in a quarter of a minute. */
         const val TURN_PER_SECOND = 24f
+
+        /** How much sooner than asked for a frame of the window may come, in milliseconds. */
+        const val NEAR_MILLIS = 7f
 
         /** The longest step between two frames that counts as playing, in nanoseconds: a quarter of a second. */
         const val LONGEST_STEP = 250_000_000L

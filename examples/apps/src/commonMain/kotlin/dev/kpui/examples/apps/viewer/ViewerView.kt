@@ -264,7 +264,7 @@ private class ViewerStage(private val model: ViewerModel) : View() {
                     is ViewerContent.Vector -> {
                         val box = placed(content.animation.width.toFloat(), content.animation.height.toFloat(), zoom, panX, panY)
                         lottie(content.animation, content.animation.frameAt((seconds * 1000f).toLong()), box.x, box.y, box.width, box.height)
-                        if (moves) nextFrame()
+                        if (moves) nextFrame(model.millisToNextFrame(content.animation, seconds))
                     }
                     is ViewerContent.Frames -> {
                         val shown = content.animation
@@ -470,8 +470,10 @@ private class ViewerTimeline(private val model: ViewerModel) : View() {
                 }
                 val time = if (length > 0f) "${tenths(seconds)} / ${tenths(length)} s" else "Stands still"
                 text(time, room + 14f, middle - 8f, textStyle.copy(fontSize = 13f, color = palette.textMuted))
-                // Thirty times a second is enough for a mark that creeps.
-                if (playing) nextFrame(33L)
+                // Thirty times a second is enough for a mark that creeps. Beside a Lottie it moves
+                // with the picture, in the same frames: the window draws none for the mark alone.
+                val shown = model.content
+                if (playing) nextFrame(if (shown is ViewerContent.Vector) model.millisToNextFrame(shown.animation, seconds) else 33L)
             }
         }
     }

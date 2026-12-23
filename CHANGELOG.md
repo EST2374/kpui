@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a playing Lottie draws each frame of its file once. The time of the next one was
+  rounded down, so that a frame could come just before it and another right after.
+- Example animation viewer: a Lottie is drawn as often as its file has frames in a second, at
+  every speed, and its timeline in the same frames. The picture followed the screen's refresh
+  rate: a file of 25 frames a second was drawn 144 times a second on a screen of 144 Hz.
 - `kpui-core`: a Lottie layer that starts elsewhere than at frame 0, as one that was cut or moved
   in After Effects does, plays its own keyframes at the right time. They were moved by the start.
   What a Lottie animation has outside its stage is no longer drawn.

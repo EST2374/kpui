@@ -194,6 +194,33 @@ class ViewerTest {
         assertIs<ViewerContent.Frames>(model.content)
     }
 
+    /** In how many of the frames of a second, on a screen of some 143 Hz, the stage or the timeline draws anew. */
+    private fun framesPainted(model: ViewerModel): Int {
+        val window = window(model)
+        window.play(1000) // what moves when the window opens
+        var painted = 0
+        repeat(1000 / 7) {
+            val before = model.position
+            window.advance(7)
+            window.renderFrame()
+            // The model's time goes on when one of the two canvases asks for it.
+            if (model.position != before) painted++
+        }
+        window.dispose()
+        return painted
+    }
+
+    @Test
+    fun aLottieIsDrawnAsOftenAsItsFileSaysWithItsTimelineAtAnySpeed() {
+        val slow = File(samples, "heart.json").readText().replace("\"fr\":60", "\"fr\":25").encodeToByteArray()
+        for (speed in ViewerModel.SPEEDS) {
+            val model = ViewerModel(listOf(file("heart.json", slow)), Dispatchers.Unconfined)
+            model.speed = speed
+            assertTrue(framesPainted(model) in 24..26, "at speed $speed")
+        }
+        assertTrue(framesPainted(model("heart.json")) in 59..61)
+    }
+
     @Test
     fun aPackedLottieAndAZippedModelAreUnpacked() {
         fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
