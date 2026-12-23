@@ -220,6 +220,9 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.NextProblem -> "Next problem"
             EditCommand.PreviousProblem -> "Previous problem"
             EditCommand.ParameterInfo -> "Parameter info"
+            EditCommand.NextChange -> "Next change"
+            EditCommand.PreviousChange -> "Previous change"
+            EditCommand.RollbackLines -> "Rollback lines"
         }
 }
 
@@ -303,6 +306,11 @@ object IdeKeys {
             bind("f2", EditAction(EditCommand.NextProblem))
             bind("shift-f2", EditAction(EditCommand.PreviousProblem))
             bind("primary-p", EditAction(EditCommand.ParameterInfo))
+            // IntelliJ goes from change to change with Ctrl+Alt+Shift+Up and Down, which add
+            // carets here; these are VS Code's.
+            bind("alt-f3", EditAction(EditCommand.NextChange))
+            bind("alt-shift-f3", EditAction(EditCommand.PreviousChange))
+            bind("primary-alt-z", EditAction(EditCommand.RollbackLines))
             bind("primary-shift-c", CopyPath)
         }
         Kpui.keymap.context(TREE) {

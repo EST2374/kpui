@@ -124,6 +124,9 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
     /** Shows [text] as the content of a file named [name]; its extension picks the highlighting. */
     fun show(name: String, text: String) = show(name, Rope.of(text), null)
 
+    /** Which commit the project last asked Git about for [CodeView.committed], and by what name; `null` for none. */
+    internal var comparedWith: String? = null
+
     private var opened = 0
     private var filePath: String? = null
 

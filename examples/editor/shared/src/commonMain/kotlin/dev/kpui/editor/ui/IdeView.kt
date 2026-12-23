@@ -13,6 +13,8 @@ import dev.kpui.editor.model.ImportSymbols
 import dev.kpui.editor.model.ProjectImports
 import dev.kpui.editor.model.FileMatch
 import dev.kpui.editor.model.FileSearch
+import dev.kpui.editor.model.Git
+import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.NavigationHistory
 import dev.kpui.editor.model.OpenFiles
@@ -55,6 +57,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.max
+import kotlin.time.TimeSource
 
 /** The tabs of Search Everywhere ([IdeView.openSearchEverywhere]), in their order. */
 enum class SearchTab(val title: String) {
@@ -134,6 +140,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** The path selected in the tree, or `null`. */
     var selected: String? by state(null)
+        private set
+
+    /**
+     * What changed in the project since the last commit: it colours the names in the tree and
+     * the tabs, and names the branch in the status bar. `null` outside a Git repository.
+     */
+    var gitStatus: GitStatus? by state(null)
         private set
 
     /** What went wrong listing the project, shown in place of the tree. */
@@ -349,7 +362,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         tree.onFolderChange = { folder ->
             indexStale = true
             symbolsStale = true
-            launch { reloadFolder(folder) }
+            launch {
+                followGit()
+                reloadFolder(folder)
+            }
         }
         languages.onChange = { serversChanged++ }
         languages.onProblems = { problemsChanged++ }
@@ -363,6 +379,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (loadStarted) return
         loadStarted = true
         listing(root) { tree.load() }
+        followGit()
         launch {
             try {
                 rootName = fs.displayName(root).ifEmpty { rootName }
@@ -394,6 +411,56 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     fun followDisk() {
         for (editor in editors.values) editor.followDisk()
+        followGit()
+    }
+
+    private var gitAsk: Job? = null
+    private val askingGit = Mutex()
+    private var gitWatch: AutoCloseable? = null
+    private var gitTook = 0L
+
+    /**
+     * Asks Git again what changed, a moment later and once for all who ask until then. What is
+     * written in the open folders and what Git itself does (a commit, another branch) comes
+     * here on its own.
+     */
+    fun followGit() {
+        val git = fs.git ?: return
+        if (gitAsk != null) return
+        gitAsk = launch {
+            // In a large project, where Git reads for long, it is not kept busy by a build.
+            delay(max(GIT_DELAY, gitTook * 4))
+            askingGit.withLock {
+                gitAsk = null
+                val started = TimeSource.Monotonic.markNow()
+                readGit(git)
+                gitTook = started.elapsedNow().inWholeMilliseconds
+            }
+        }
+    }
+
+    private suspend fun readGit(git: Git) {
+        val status = git.status(root)
+        if (status?.folder != gitStatus?.folder) {
+            gitWatch?.close()
+            // Its index and its HEAD are written by every commit, checkout and "git add".
+            gitWatch = status?.let { fs.watch(it.folder) { launch { followGit() } } }
+        }
+        gitStatus = status
+        for (path in editors.keys.toList()) compare(path, git, status)
+    }
+
+    // Gives the editor of path the text it had in the last commit, to mark what changed.
+    private suspend fun compare(path: String, git: Git, status: GitStatus?) {
+        val editor = editors[path] ?: return
+        // Read again only for another commit, or another name in it.
+        val version = if (status?.commit == null || !PathText.isInside(path, root)) null
+        else status.commit + " " + (status.renamedFrom[path] ?: path)
+        if (version == editor.comparedWith) return
+        val text = if (version == null || status == null) null else git.committed(path, status)
+        if (editors[path] !== editor) return
+        editor.comparedWith = version
+        editor.code.committed = text
     }
 
     // The folders of the open files, watched for what other programs write: by folder, since
@@ -414,6 +481,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // A program reports several changes for one save, and a file is read once it is complete.
     // The editor's own saves come by here too and find nothing new.
     private fun writtenElsewhere(path: String) {
+        followGit()
         if (path !in editors) return
         reported.remove(path)?.cancel()
         reported[path] = launch {
@@ -492,6 +560,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         tree.close()
         for (watch in watched.values) watch?.close()
         watched.clear()
+        gitWatch?.close()
+        gitWatch = null
         // Asks the servers to stop, then lets go of their scope.
         serverScope?.let { scope ->
             scope.launch {
@@ -549,6 +619,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
         }
         watchOpenFiles()
+        val git = fs.git
+        if (git != null) launch { compare(path, git, gitStatus) }
         selected = path
         tabsChanged++
         if (inCode) editors[path]?.code?.focus?.focus()
@@ -908,6 +980,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         selected = selected?.let { PathText.moved(it, from, to) ?: it }
         tabsChanged++
         filesChanged { tree.moved(from, to) }
+        followGit()
     }
 
     /** Deletes what [deleting] asks about and closes its tabs; the question stays where the disk refuses, and says why. */
@@ -1501,6 +1574,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 indexStale = true
                 symbolsStale = true
                 listing(this@IdeView.root) { tree.reload() }
+                followGit()
             }
             onAction<RenameSymbol> { activeEditor?.code?.startRename() }
             // Where files are only shown and written (a host from before, over the network) these commands are not there, so no menu offers them.
@@ -1653,6 +1727,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         },
                         rowHeight = 40.px,
                         style = { flex1(); minH(0.px); trackFocus(treeFocus) },
+                        row = gitColors(),
                     )
                 }
             }
@@ -1833,6 +1908,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val canOpen = opensProjects()
         val canClose = onCloseProject != null
         val managesFiles = fs.managesFiles
+        val hasGit = gitStatus != null
         box.menuBar(openMenu, onOpen = { openMenu = it }, style = {
             id("mainMenu")
             bg(palette.window); borderB(1.px); borderColor(palette.border)
@@ -1922,6 +1998,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(EditAction(EditCommand.FoldAll))
                 action(EditAction(EditCommand.UnfoldAll))
             }
+            if (hasGit) menu("Git", mnemonic = 'g') {
+                action(EditAction(EditCommand.NextChange), mnemonic = 'n')
+                action(EditAction(EditCommand.PreviousChange), mnemonic = 'p')
+                separator()
+                action(EditAction(EditCommand.RollbackLines), mnemonic = 'r')
+            }
             // At the bar's end, where IntelliJ's toolbar has its magnifier.
             div { flex1() }
             div {
@@ -1975,10 +2057,18 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         onToggle = { toggle(it.key as String) },
                         onOpen = { open(it.key as String) },
                         style = { flex1(); trackFocus(treeFocus) },
+                        row = gitColors(),
                     )
                 }
             }
         }
+    }
+
+    // Colours the tree's names by what Git says about them, as IntelliJ does; null without Git.
+    private fun gitColors(): (Div.(TreeRow) -> Unit)? {
+        val status = gitStatus ?: return null
+        val colors = CodeColors.forTheme(theme)
+        return { row -> status.of(row.key as String)?.let { textColor(colors.of(it)) } }
     }
 
     // The box around the project's tree, with the menu that a right click, Shift+F10 or a long
@@ -3008,6 +3098,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val active = files.active
             val front = activeGroup == group
             val dim = theme.palette.borderStrong
+            val status = gitStatus
+            val colors = CodeColors.forTheme(theme)
             return tabBar {
                 id("tabs$group")
                 for ((index, path) in paths.withIndex()) {
@@ -3016,6 +3108,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     tab(name, selected = index == active, modified = editor?.isModified == true, onClose = { close(index, group) }, style = {
                         // The tab in front of a group that is not active is underlined less.
                         if (index == active && !front) borderColor(dim)
+                        status?.of(path)?.let { textColor(colors.of(it)) }
                     }) {
                         activate(index, group)
                     }.id("tab:$path")
@@ -3065,6 +3158,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     choice(this, "loadFromDisk", "Load from disk") { editor.reload() }
                 }
                 spacer()
+                gitStatus?.let { status ->
+                    div {
+                        id("branch")
+                        row(); itemsCenter(); gap(4.px); minW(0.px); maxW(200.px)
+                        label("Git branch ${status.branch}")
+                        icon(BRANCH_ICON) { size(13.px); shrink0(); stroke(2f); color(palette.textMuted) }
+                        text(status.branch) { maxLines(1); ellipsis() }
+                    }
+                }
                 if (editor != null) {
                     val (errors, warnings) = editor.problemCounts()
                     // A click on the counts opens the project's problems, as IntelliJ's widget does.
@@ -3113,6 +3215,7 @@ private const val RECENT_IN_MENU = 12
 
 private const val MENU_ICON = "M4 6h16M4 12h16M4 18h16"
 private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-4.2"
+private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 8c0 5-6 4-12 7"
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
@@ -3123,6 +3226,9 @@ private const val FILES_WAIT_MILLIS = 10L
 
 // How long a file another program writes must rest before it is read.
 private const val WATCH_DELAY = 150L
+
+// How long Git is asked later than the first change, since they come in crowds.
+private const val GIT_DELAY = 200L
 
 // How long Find in Files waits for typing to rest before it looks.
 private const val FIND_DELAY_MILLIS = 150L
