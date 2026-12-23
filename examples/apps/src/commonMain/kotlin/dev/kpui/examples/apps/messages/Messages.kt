@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.Image
+import dev.kpui.ImageRequest
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.contacts.PhoneNumbers
@@ -61,9 +62,10 @@ sealed class MessagePart {
     /**
      * A picture, loaded only when it scrolls into view ([MessageStore.picture]). [key] names it
      * in the store; [width] and [height] are its size where the store knows it, for the space
-     * it takes before it is there.
+     * it takes before it is there. [mayMove] is set for a type that can hold an animation, which
+     * the bubble then plays ([MessageStore.movingPicture]).
      */
-    data class Picture(val key: String, val width: Int = 0, val height: Int = 0) : MessagePart()
+    data class Picture(val key: String, val width: Int = 0, val height: Int = 0, val mayMove: Boolean = false) : MessagePart()
 
     /**
      * A voice message or other sound (S4), played in its bubble through [MessageAudio]. [key]
@@ -288,6 +290,9 @@ interface MessageStore {
 
     /** The picture [key] of an MMS, made to be shown at most [maxSide] pixels wide and high. */
     suspend fun picture(key: String, maxSide: Int): Image? = null
+
+    /** The picture [key] as a request that can play it, for a GIF, a WebP or a PNG; `null` where the store has none. */
+    fun movingPicture(key: String): ImageRequest? = null
 
     /**
      * The messages of every conversation whose text holds [query], whatever its case, the
@@ -699,7 +704,7 @@ class SampleMessages(
                     part.data?.let { files[key] = it }
                     when {
                         part.text != null -> MessagePart.Text(part.text)
-                        type.startsWith("image/") -> MessagePart.Picture(key)
+                        type.startsWith("image/") -> MessagePart.Picture(key, mayMove = mayMove(type))
                         type.startsWith("video/") -> MessagePart.Video(key, part.name)
                         type.startsWith("audio/") -> MessagePart.Audio(key, part.name)
                         else -> MessagePart.File(kindOf(type), part.name)
@@ -744,9 +749,14 @@ const val MMS_MAX_BYTES = 300 * 1024
 /** Room in an MMS for its headers, its layout and its text, besides what it carries. */
 const val MMS_OVERHEAD_BYTES = 8 * 1024
 
+/** Whether a picture of [type] can hold an animation that kpui plays. */
+fun mayMove(type: String): Boolean = MOVING_TYPES.any { type.startsWith(it, ignoreCase = true) }
+
+private val MOVING_TYPES = listOf("image/gif", "image/webp", "image/png", "image/apng")
+
 /** The parts an attachment of the composer becomes in a sent message, by its type. */
 private fun partOf(attachment: Attachment): MessagePart = when {
-    attachment.type.startsWith("image/", ignoreCase = true) -> MessagePart.Picture(attachment.key)
+    attachment.type.startsWith("image/", ignoreCase = true) -> MessagePart.Picture(attachment.key, mayMove = mayMove(attachment.type))
     attachment.type.startsWith("video/", ignoreCase = true) -> MessagePart.Video(attachment.key, attachment.name)
     attachment.type.startsWith("audio/", ignoreCase = true) -> MessagePart.Audio(attachment.key, attachment.name)
     else -> MessagePart.File(kindOf(attachment.type), attachment.name)

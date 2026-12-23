@@ -36,10 +36,22 @@ abstract class InputEvent {
         internal set
 
     fun propagate() { propagating = true }
+
+    // An element painted turned (`rotate()`) gets the pointer as it is for that element; the
+    // elements around it get it as the window has it. What the host gave is kept here from the
+    // first time the window changes it for an element.
+    internal var windowPoint: Point? = null
+    internal var windowDistanceX = Float.NaN
+    internal var windowDistanceY = Float.NaN
+
+    /** Where the pointer of this event is, for an event that has one. */
+    internal open var point: Point?
+        get() = null
+        set(_) {}
 }
 
 class MouseEvent(
-    val position: Point,
+    position: Point,
     val button: MouseButton = MouseButton.Left,
     val modifiers: Modifiers = Modifiers.None,
     val clickCount: Int = 1,
@@ -51,8 +63,19 @@ class MouseEvent(
      */
     val pointer: PointerKind = PointerKind.Mouse,
 ) : InputEvent() {
+    /**
+     * Where the pointer is, in window coordinates. For an element that is painted turned
+     * ([rotate]), where it is before the turn, so that it goes with [bounds] as it does upright.
+     */
+    var position: Point = position
+        internal set
+
     /** Pointer position relative to the top-left corner of the handling element. */
     val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
+
+    override var point: Point?
+        get() = position
+        set(value) { if (value != null) position = value }
 
     /**
      * How fast the finger moved when it lifted, in logical pixels a second, positive to the
@@ -73,13 +96,68 @@ class MouseEvent(
 
 typealias ClickEvent = MouseEvent
 
-class ScrollEvent(
-    val position: Point,
-    /** Scroll distance in logical pixels; positive values scroll content towards the end. */
-    val deltaX: Float,
-    val deltaY: Float,
+/**
+ * Files and folders that were dragged out of another program, a file manager as a rule, and let
+ * go over the window: what [Div.onFileDrop] hears. The desktop hosts send it
+ * ([Window.dropFiles]); a phone and a browser's page have no such paths and send nothing.
+ */
+class FileDropEvent(
+    position: Point,
+    /** The absolute paths of what was dropped, in the order the other program gave them. Never empty. */
+    val paths: List<String>,
     val modifiers: Modifiers = Modifiers.None,
-) : InputEvent()
+) : InputEvent() {
+    /** Where the pointer let go, in window coordinates; for an element painted turned ([rotate]), where it is before the turn. */
+    var position: Point = position
+        internal set
+
+    /** Where the pointer let go, relative to the top-left corner of the handling element. */
+    val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
+
+    override var point: Point?
+        get() = position
+        set(value) { if (value != null) position = value }
+}
+
+/**
+ * The user asked for the window to close, with its close button or the desktop's key for it:
+ * what [Div.onCloseRequest] hears. The window closes unless a handler calls [keepOpen], to
+ * ask about unsaved work for instance; that handler closes it later with [Window.close].
+ */
+class CloseRequestEvent : InputEvent() {
+    /** Whether a handler asked for the window to stay. */
+    var isKeptOpen: Boolean = false
+        private set
+
+    /** Keeps the window open. Handlers painted before this one do not hear of the request. */
+    fun keepOpen() { isKeptOpen = true }
+}
+
+class ScrollEvent(
+    position: Point,
+    deltaX: Float,
+    deltaY: Float,
+    val modifiers: Modifiers = Modifiers.None,
+) : InputEvent() {
+    /** Where the pointer is; for an element painted turned ([rotate]), where it is before the turn. */
+    var position: Point = position
+        internal set
+
+    /**
+     * Scroll distance in logical pixels; positive values scroll content towards the end. For an
+     * element painted turned ([rotate]) it is turned back with it: along the element's own axes.
+     */
+    var deltaX: Float = deltaX
+        internal set
+
+    /** See [deltaX]. */
+    var deltaY: Float = deltaY
+        internal set
+
+    override var point: Point?
+        get() = position
+        set(value) { if (value != null) position = value }
+}
 
 /**
  * A key press. [key] is a lowercase name in GPUI's style: letters and digits as themselves
@@ -90,6 +168,14 @@ class KeyEvent(
     val key: String,
     val modifiers: Modifiers = Modifiers.None,
     val isRepeat: Boolean = false,
+    /**
+     * The character the key types with its [modifiers] in the user's layout, where [key] names
+     * the key alone: Shift+8 is the key `"8"` and types `"*"` on a US keyboard, `"("` on a German
+     * one. `null` for a key that types nothing (an arrow, a shortcut with Ctrl, a dead key) and
+     * where the host does not know. For an element with keys of its own, such as a calculator;
+     * one that takes text hears what is typed, input methods included, in [Div.onTextInput].
+     */
+    val text: String? = null,
 ) : InputEvent()
 
 /**
@@ -170,6 +256,18 @@ data class ImeText(
     /** [text] without what is composed, as input methods that keep the composition to themselves read it (AWT's). */
     val committedText: String
         get() = if (compositionStart < 0) text else text.substring(0, compositionStart) + text.substring(compositionEnd)
+
+    /**
+     * Up to [count] characters of [text] before the selection, as an input method asks for them.
+     * Input methods ask for "all of it" with `Int.MAX_VALUE`, which added to an offset would
+     * wrap around, so the count is cut to what there is first.
+     */
+    internal fun textBefore(count: Int): String =
+        text.substring(selectionStart - count.coerceIn(0, selectionStart), selectionStart)
+
+    /** Up to [count] characters of [text] after the selection; see [textBefore]. */
+    internal fun textAfter(count: Int): String =
+        text.substring(selectionEnd, selectionEnd + count.coerceIn(0, text.length - selectionEnd))
 }
 
 /** Where a back gesture is in its course, see [BackGestureEvent]. */

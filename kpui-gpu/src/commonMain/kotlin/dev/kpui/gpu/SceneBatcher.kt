@@ -3,20 +3,29 @@ package dev.kpui.gpu
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
+import dev.kpui.Finish
+import dev.kpui.FinishLight
 import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathPaint
+import dev.kpui.PictureRepeat
 import dev.kpui.Scene
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
+import dev.kpui.TrianglePicture
+import dev.kpui.TrianglePictures
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Turns a [Scene] into a [GpuFrame]: instances in a few kinds, and as few draw calls as the
@@ -35,6 +44,9 @@ import kotlin.math.sin
  *   Instances that lie outside their clip are left out.
  * - **Opacity layers** are drawn into a texture of their own only when what is in them
  *   overlaps: otherwise each instance takes the layer's opacity, which gives the same pixels.
+ *   A layer drawn at another size or turned always is: the instances in it are written
+ *   upright, with the clips that were pushed inside it, and the picture of them is drawn
+ *   through the clips around it.
  * - Coordinates are multiplied by the window's scale here: a frame is in device pixels.
  */
 class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore? = null) {
@@ -56,8 +68,19 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
     private val pictures = InstanceBuffer(ImageInstance.SIZE)
     private val triangles = InstanceBuffer(TriangleInstance.SIZE)
     private var triangleCommands = IntArray(256)
-    // Operations of triangles with depths so far this frame.
-    private var depthOperations = 0
+    private val pictureTriangles = InstanceBuffer(PictureTriangleInstance.SIZE)
+    private var pictureTriangleCommands = IntArray(256)
+    private val finishTriangles = InstanceBuffer(FinishTriangleInstance.SIZE)
+    private var finishTriangleCommands = IntArray(256)
+
+    // The lights on them, one for each operation with some, as [FinishLight] has them.
+    private var finishLights = FloatArray(4 * FinishLight.ROWS)
+    private var finishLightCount = 0
+    private val sheetKeys = HashMap<Finish, List<Image?>>()
+
+    // The outline of the slanted line being drawn: the inner and the outer end of its smooth
+    // edge at each point around it.
+    private val rim = FloatArray(8 * (MOST_CAP_STEPS + 1))
     private var quadCommands = IntArray(256)
     private var pictureCommands = IntArray(16)
     private var shadowCommands = IntArray(64)
@@ -71,17 +94,20 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
     private var counts = IntArray(64)
     private var opacities = FloatArray(64)
     // For a layer's begin: how large it is drawn and around which point, three floats a command.
-    private var growths = FloatArray(3 * 64)
+    private var growths = FloatArray(GpuFrame.LAYER_DATA * 64)
     private var areas = FloatArray(4 * AREAS * 64)
     private var areaCounts = IntArray(64)
+    // Whether a command of triangles with depths goes on with the depth buffer of the one before.
+    private var goesOn = BooleanArray(64)
     private var commands = 0
 
     /** Commands before this one are not looked at for batching: a layer begins or ends there. */
     private var segmentStart = 0
 
     // Open layers, LAYER ints each: their begin command, the instance counts of quads, shadows,
-    // glyphs and pictures when they began, the segment start outside them, and the count of
-    // triangles.
+    // glyphs and pictures when they began, the segment start outside them, the count of
+    // triangles, for a turned layer the depth of the clips inside it, else -1, and the counts of
+    // triangles with pictures and with a finish.
     private var layers = IntArray(LAYER * 8)
     private var layerDepth = 0
 
@@ -103,12 +129,14 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         layerDepth = 0
         commands = 0
         segmentStart = 0
-        depthOperations = 0
         quads.clear()
         shadows.clear()
         glyphs.clear()
         pictures.clear()
         triangles.clear()
+        pictureTriangles.clear()
+        finishTriangles.clear()
+        finishLightCount = 0
         into.clear(width, height)
         frame = into
         atlas.beginFrame()
@@ -209,18 +237,10 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             val hasBorder = (borderTop != 0f || borderRight != 0f || borderBottom != 0f || borderLeft != 0f) &&
                 !borderColor.isTransparent
             if (fill == null && !hasBorder) return
+            val at = placeQuad(x, y, width, height)
+            if (at < 0) return
             val s = scale
-            val left = x * s
-            val top = y * s
-            val w = width * s
-            val h = height * s
-            // One pixel more on each side for the smoothed edge.
-            if (!visible(left - 1f, top - 1f, left + w + 1f, top + h + 1f)) return
-            val command = place(GpuFrame.DRAW_QUADS, 0, left - 1f, top - 1f, left + w + 1f, top + h + 1f)
-            val at = quads.add()
-            quadCommands = recordCommand(quadCommands, quads.count - 1, command)
             val d = quads.data
-            d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
             d[at + 4] = topLeft * s; d[at + 5] = topRight * s; d[at + 6] = bottomRight * s; d[at + 7] = bottomLeft * s
             if (hasBorder) {
                 d[at + 8] = borderTop * s; d[at + 9] = borderRight * s
@@ -229,18 +249,49 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
                 d[at + 8] = 0f; d[at + 9] = 0f; d[at + 10] = 0f; d[at + 11] = 0f
             }
             writeColor(d, at + QuadInstance.BORDER_COLOR, if (hasBorder) borderColor.argb else 0)
+            writeFill(d, at, fill, d[at], d[at + 1], d[at + 2], d[at + 3])
+        }
+
+        /** A box of one colour whose corners all have [radius]: no [Fill], which a [Color] would be boxed for. */
+        private fun plainQuad(x: Float, y: Float, width: Float, height: Float, radius: Float, color: Color) {
+            if (width <= 0f || height <= 0f) return
+            val at = placeQuad(x, y, width, height)
+            if (at < 0) return
+            val d = quads.data
+            d.fill(radius * scale, at + 4, at + 8)
+            d.fill(0f, at + 8, at + 12)
+            writeColor(d, at + QuadInstance.BORDER_COLOR, 0)
+            writePlainFill(d, at, color.argb)
+        }
+
+        /** Adds a box with its bounds and clip, unless nothing of it shows: then -1, else where it starts. */
+        private fun placeQuad(x: Float, y: Float, width: Float, height: Float): Int {
+            val s = scale
+            val left = x * s
+            val top = y * s
+            val w = width * s
+            val h = height * s
+            // One pixel more on each side for the smoothed edge.
+            if (!visible(left - 1f, top - 1f, left + w + 1f, top + h + 1f)) return -1
+            val command = place(GpuFrame.DRAW_QUADS, 0, left - 1f, top - 1f, left + w + 1f, top + h + 1f)
+            val at = quads.add()
+            quadCommands = recordCommand(quadCommands, quads.count - 1, command)
+            val d = quads.data
+            d[at] = left; d[at + 1] = top; d[at + 2] = w; d[at + 3] = h
             writeClip(d, at + QuadInstance.CLIP_RECT)
-            writeFill(d, at, fill, left, top, w, h)
+            return at
+        }
+
+        private fun writePlainFill(d: FloatArray, at: Int, argb: Int) {
+            d.fill(0f, at + QuadInstance.GRADIENT, at + QuadInstance.STOP_COLORS)
+            writeColor(d, at + QuadInstance.STOP_COLORS, argb)
+            d.fill(0f, at + QuadInstance.STOP_COLORS + 4, at + QuadInstance.STOP_COUNT)
+            d[at + QuadInstance.STOP_COUNT] = 1f
         }
 
         private fun writeFill(d: FloatArray, at: Int, fill: Fill?, x: Float, y: Float, w: Float, h: Float) {
             when (fill) {
-                null, is Color -> {
-                    d.fill(0f, at + QuadInstance.GRADIENT, at + QuadInstance.STOP_COLORS)
-                    writeColor(d, at + QuadInstance.STOP_COLORS, (fill as Color?)?.argb ?: 0)
-                    d.fill(0f, at + QuadInstance.STOP_COLORS + 4, at + QuadInstance.STOP_COUNT)
-                    d[at + QuadInstance.STOP_COUNT] = 1f
-                }
+                null, is Color -> writePlainFill(d, at, (fill as Color?)?.argb ?: 0)
                 is LinearGradient -> {
                     // The same line as the Skia renderer: through the centre, as long as the box is
                     // in that direction.
@@ -368,6 +419,37 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             }
         }
 
+        // A text's soft shadow is its glyphs blurred, one tile each, as Skia and Android blur
+        // them. The visitor's own way, faint copies of the sharp glyphs around the shadow's
+        // place, shows as so many texts once the blur is wider than the strokes are thick,
+        // which under small text is at once; it is kept for what would not fit the atlas.
+        override fun glyphShadow(run: GlyphRun, x: Float, y: Float, color: Color, offsetX: Float, offsetY: Float, blur: Float) {
+            if (color.isTransparent) return
+            val s = scale
+            val spread = blur * s
+            if (spread <= 0.5f) {
+                glyphs(run, x + offsetX, y + offsetY, color)
+                return
+            }
+            val size = run.size * s
+            if (!atlas.blursShadow(size, spread)) {
+                super.glyphShadow(run, x, y, color, offsetX, offsetY, blur)
+                return
+            }
+            val left = x + offsetX
+            val baseline = y + offsetY
+            // As for the glyphs themselves, with the blur's reach on every side.
+            val room = run.size + 1.5f * blur
+            if (!visible((left - room) * s, (baseline - room - run.size) * s, (left + run.advance + room) * s, (baseline + room) * s)) return
+            val ids = run.glyphs
+            val positions = run.positions
+            for (i in ids.indices) {
+                val tile = atlas.shadowTile(run.font, ids[i], size, spread)
+                if (tile < 0) continue
+                glyph(tile, floor((left + positions[2 * i]) * s + 0.5f).toInt(), floor((baseline + positions[2 * i + 1]) * s + 0.5f).toInt(), color)
+            }
+        }
+
         /** An instance showing [tile] of the atlas with its origin at pixel ([pixelX], [pixelY]). */
         private fun glyph(tile: Int, pixelX: Int, pixelY: Int, color: Color) {
             val left = (pixelX + atlas.tileLeft(tile)).toFloat()
@@ -431,6 +513,13 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             if (!stroke.isTransparent) mask(path, x, y, scaleX, scaleY, true, strokeWidth, stroke)
         }
 
+        override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+            if (paint.gradient == null && paint.color.isTransparent) return
+            if (!pathVisible(path, x, y, 1f, 1f, 0f)) return
+            // A gradient is in its tile, colours and all; a plain colour is given to the mask.
+            mask(path, x, y, 1f, 1f, false, 0f, if (paint.gradient == null) paint.color else Color(0xFF000000.toInt()), paint)
+        }
+
         /**
          * Whether [path] can reach into the frame and the clip, before it is drawn into the
          * atlas: the box of its points, which holds its curves too, widened by half its outline
@@ -463,7 +552,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
 
         private fun mask(
             path: Path, x: Float, y: Float, scaleX: Float, scaleY: Float,
-            stroke: Boolean, strokeWidth: Float, color: Color,
+            stroke: Boolean, strokeWidth: Float, color: Color, paint: PathPaint? = null,
         ) {
             if (!atlas.drawsPaths) {
                 frame?.let { it.skipped++ }
@@ -477,7 +566,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             val pixelY = quartersY.floorDiv(SUBPIXELS)
             val tiles = atlas.mask(
                 path, scaleX * s, scaleY * s, quartersX - pixelX * SUBPIXELS, quartersY - pixelY * SUBPIXELS,
-                stroke, strokeWidth,
+                stroke, strokeWidth, paint,
             ) ?: return
             for (tile in tiles) glyph(tile, pixelX, pixelY, color)
         }
@@ -487,47 +576,313 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
 
         // Each triangle is an instance of its own; those of one operation follow each other and
         // so join one draw call, in their order. With depths, those of one operation share a
-        // depth buffer and those of no other: the operation's number stands where a texture
-        // would, so that the next one starts a draw call of its own.
-        override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) {
+        // depth buffer and those of no other.
+        override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?) =
+            triangles(xy, colors, count, x, y, depths, null)
+
+        override fun triangles(
+            xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?,
+        ) {
             val s = scale
-            val kind = if (depths != null) GpuFrame.DRAW_DEPTH_TRIANGLES else GpuFrame.DRAW_TRIANGLES
-            val operation = if (depths != null) ++depthOperations else 0
+            // The first command of this operation, for those with depths.
+            val from = if (depths != null) commands else -1
+            // The picture of the triangle before, which most have too, and its texture.
+            var last: TrianglePicture? = null
+            var sizes: ImageStore.Sizes? = null
+            // The same of a finish, and which light is on this operation's.
+            val light = pictures?.finishLight
+            var lastFinish: Finish? = null
+            var lastColor: TrianglePicture? = null
+            var sheet: ImageStore.Sheet? = null
+            var lit = -1
             for (t in 0 until count) {
-                val c0 = colors[3 * t]
-                val c1 = colors[3 * t + 1]
-                val c2 = colors[3 * t + 2]
-                if ((c0 ushr 24) == 0 && (c1 ushr 24) == 0 && (c2 ushr 24) == 0) continue
                 val p = 6 * t
-                val x0 = (x + xy[p]) * s
-                val y0 = (y + xy[p + 1]) * s
-                val x1 = (x + xy[p + 2]) * s
-                val y1 = (y + xy[p + 3]) * s
-                val x2 = (x + xy[p + 4]) * s
-                val y2 = (y + xy[p + 5]) * s
-                val left = min(x0, min(x1, x2))
-                val top = min(y0, min(y1, y2))
-                val right = max(x0, max(x1, x2))
-                val bottom = max(y0, max(y1, y2))
-                if (!visible(left, top, right, bottom)) continue
-                val command = place(kind, operation, left, top, right, bottom)
-                val at = triangles.add()
-                triangleCommands = recordCommand(triangleCommands, triangles.count - 1, command)
-                val d = triangles.data
-                d[at] = x0; d[at + 1] = y0; d[at + 2] = x1; d[at + 3] = y1
-                d[at + 4] = x2; d[at + 5] = y2; d[at + 6] = 0f; d[at + 7] = 0f
-                writeColor(d, at + TriangleInstance.COLORS, c0)
-                writeColor(d, at + TriangleInstance.COLORS + 4, c1)
-                writeColor(d, at + TriangleInstance.COLORS + 8, c2)
-                writeClip(d, at + TriangleInstance.CLIP_RECT)
-                val z = at + TriangleInstance.DEPTHS
-                if (depths != null) {
-                    d[z] = depths[3 * t]; d[z + 1] = depths[3 * t + 1]; d[z + 2] = depths[3 * t + 2]
-                } else {
-                    d[z] = 0f; d[z + 1] = 0f; d[z + 2] = 0f
+                val picture = pictures?.pictures?.get(t)
+                val finish = if (light != null) pictures.finishes[t] else null
+                if (finish != null) {
+                    if (finish !== lastFinish || picture !== lastColor) {
+                        lastFinish = finish
+                        lastColor = picture
+                        sheet = images?.sheet(sheetOf(finish, picture))
+                    }
+                    // Without the pixels of its pictures it is one lit at its corners.
+                    if (sheet != null) {
+                        if (lit < 0) lit = keepLight(light!!)
+                        finishTriangle(from, xy, x, y, t, depths, pictures!!, finish, picture, sheet, lit)
+                        continue
+                    }
                 }
-                d[z + 3] = 0f
+                if (picture !== last) {
+                    last = picture
+                    sizes = if (picture != null) images?.sizes(picture.image) else null
+                }
+                // A picture whose pixels cannot be had leaves the triangle its plain colours.
+                val shown = if (sizes != null) picture else null
+                val c = if (shown != null) pictures!!.light else colors
+                triangle(
+                    from,
+                    (x + xy[p]) * s, (y + xy[p + 1]) * s, (x + xy[p + 2]) * s, (y + xy[p + 3]) * s,
+                    (x + xy[p + 4]) * s, (y + xy[p + 5]) * s,
+                    c[3 * t], c[3 * t + 1], c[3 * t + 2],
+                    if (depths != null) depths[3 * t] else 0f,
+                    if (depths != null) depths[3 * t + 1] else 0f,
+                    if (depths != null) depths[3 * t + 2] else 0f,
+                    shown, sizes, pictures?.places, p,
+                )
             }
+        }
+
+        /**
+         * One triangle, its corners in device pixels, with a colour and a depth each. With depths,
+         * [from] is the first command of its operation, else -1. With a [picture], [sizes] are
+         * its, and the corners' places in it are six floats of [places] from [placesAt] on.
+         */
+        private fun triangle(
+            from: Int,
+            x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float,
+            c0: Int, c1: Int, c2: Int, z0: Float, z1: Float, z2: Float,
+            picture: TrianglePicture? = null, sizes: ImageStore.Sizes? = null, places: FloatArray? = null, placesAt: Int = 0,
+        ) {
+            if ((c0 ushr 24) == 0 && (c1 ushr 24) == 0 && (c2 ushr 24) == 0) return
+            val left = min(x0, min(x1, x2))
+            val top = min(y0, min(y1, y2))
+            val right = max(x0, max(x1, x2))
+            val bottom = max(y0, max(y1, y2))
+            if (!visible(left, top, right, bottom)) return
+            val pictured = picture != null && sizes != null && places != null
+            val texture = if (pictured) sizes!!.id else 0
+            val command = if (from < 0) {
+                place(if (pictured) GpuFrame.DRAW_PICTURE_TRIANGLES else GpuFrame.DRAW_TRIANGLES, texture, left, top, right, bottom)
+            } else {
+                val opaque = (c0 and c1 and c2) ushr 24 == 0xFF && (!pictured || sizes!!.opaque)
+                val kind = if (pictured) GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES else GpuFrame.DRAW_DEPTH_TRIANGLES
+                placeWithDepth(kind, texture, from, opaque, left, top, right, bottom)
+            }
+            val into = if (pictured) pictureTriangles else triangles
+            val at = into.add()
+            if (pictured) {
+                pictureTriangleCommands = recordCommand(pictureTriangleCommands, into.count - 1, command)
+            } else {
+                triangleCommands = recordCommand(triangleCommands, into.count - 1, command)
+            }
+            val d = into.data
+            d[at] = x0; d[at + 1] = y0; d[at + 2] = x1; d[at + 3] = y1
+            d[at + 4] = x2; d[at + 5] = y2; d[at + 6] = 0f; d[at + 7] = 0f
+            writeColor(d, at + TriangleInstance.COLORS, c0)
+            writeColor(d, at + TriangleInstance.COLORS + 4, c1)
+            writeColor(d, at + TriangleInstance.COLORS + 8, c2)
+            writeClip(d, at + TriangleInstance.CLIP_RECT)
+            val z = at + TriangleInstance.DEPTHS
+            d[z] = z0; d[z + 1] = z1; d[z + 2] = z2; d[z + 3] = 0f
+            if (pictured) writePicture(d, at, picture!!, sizes!!, places!!, placesAt)
+        }
+
+        // The key of a finish's sheet, by finish and picture of the colour, so that asking for one
+        // that was there before makes no list.
+        private fun sheetOf(finish: Finish, picture: TrianglePicture?): List<Image?> {
+            if (picture == null && finish.roughMetalPicture == null && finish.normalPicture == null && finish.glowPicture == null) return NO_PICTURES
+            val kept = sheetKeys[finish]
+            if (kept != null && kept[0] === picture?.image) return kept
+            return listOf(picture?.image, finish.roughMetalPicture?.image, finish.normalPicture?.image, finish.glowPicture?.image)
+                .also {
+                    // A finish may be made anew for every frame: those of long ago are of no use.
+                    if (sheetKeys.size > 256) sheetKeys.clear()
+                    sheetKeys[finish] = it
+                }
+        }
+
+        private fun keepLight(light: FinishLight): Int {
+            val at = finishLightCount * light.numbers.size
+            if (at + light.numbers.size > finishLights.size) finishLights = finishLights.copyOf(finishLights.size * 2)
+            light.numbers.copyInto(finishLights, at)
+            return finishLightCount++
+        }
+
+        /** Triangle [t] of an operation as one that is lit at each pixel, by light [light] of [finishLights]. */
+        private fun finishTriangle(
+            from: Int, xy: FloatArray, x: Float, y: Float, t: Int, depths: FloatArray?, pictures: TrianglePictures,
+            finish: Finish, picture: TrianglePicture?, sheet: ImageStore.Sheet, light: Int,
+        ) {
+            val s = scale
+            val p = 6 * t
+            val x0 = (x + xy[p]) * s; val y0 = (y + xy[p + 1]) * s
+            val x1 = (x + xy[p + 2]) * s; val y1 = (y + xy[p + 3]) * s
+            val x2 = (x + xy[p + 4]) * s; val y2 = (y + xy[p + 5]) * s
+            val c0 = pictures.tints[3 * t]; val c1 = pictures.tints[3 * t + 1]; val c2 = pictures.tints[3 * t + 2]
+            if ((c0 ushr 24) == 0 && (c1 ushr 24) == 0 && (c2 ushr 24) == 0) return
+            val left = min(x0, min(x1, x2))
+            val top = min(y0, min(y1, y2))
+            val right = max(x0, max(x1, x2))
+            val bottom = max(y0, max(y1, y2))
+            if (!visible(left, top, right, bottom)) return
+            val command = if (from < 0) {
+                place(GpuFrame.DRAW_FINISH_TRIANGLES, sheet.id, left, top, right, bottom)
+            } else {
+                val opaque = (c0 and c1 and c2) ushr 24 == 0xFF && sheet.pictures[0]?.opaque != false
+                placeWithDepth(GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES, sheet.id, from, opaque, left, top, right, bottom)
+            }
+            val at = finishTriangles.add()
+            finishTriangleCommands = recordCommand(finishTriangleCommands, finishTriangles.count - 1, command)
+            val d = finishTriangles.data
+            d[at] = x0; d[at + 1] = y0; d[at + 2] = x1; d[at + 3] = y1; d[at + 4] = x2; d[at + 5] = y2
+            d[at + FinishTriangleInstance.LIGHT] = light.toFloat()
+            d[at + FinishTriangleInstance.NORMAL_SCALE] = finish.normalScale
+            writeColor(d, at + TriangleInstance.COLORS, c0)
+            writeColor(d, at + TriangleInstance.COLORS + 4, c1)
+            writeColor(d, at + TriangleInstance.COLORS + 8, c2)
+            writeClip(d, at + TriangleInstance.CLIP_RECT)
+            for (k in 0 until 3) {
+                d[at + TriangleInstance.DEPTHS + k] = if (depths != null) depths[3 * t + k] else 0f
+                val face = 18 * t + 6 * k
+                pictures.faces.copyInto(d, at + FinishTriangleInstance.CORNERS_IN_SPACE + 4 * k, face, face + 3)
+                pictures.faces.copyInto(d, at + FinishTriangleInstance.FACES + 4 * k, face + 3, face + 6)
+                d[at + FinishTriangleInstance.FACES + 4 * k + 3] = 0f
+            }
+            d[at + TriangleInstance.DEPTHS + 3] = 0f
+            d[at + FinishTriangleInstance.METALLIC] = finish.metallic
+            d[at + FinishTriangleInstance.ROUGHNESS] = finish.roughness
+            d[at + FinishTriangleInstance.ROUGHNESS + 4] = 0f
+            val places = at + FinishTriangleInstance.PLACES
+            pictures.places.copyInto(d, places, p, p + 6)
+            d[places + 6] = 0f; d[places + 7] = 0f
+            val glow = finish.glow
+            val shining = finish.glowStrength / 255f
+            d[at + FinishTriangleInstance.GLOW] = glow.red * shining
+            d[at + FinishTriangleInstance.GLOW + 1] = glow.green * shining
+            d[at + FinishTriangleInstance.GLOW + 2] = glow.blue * shining
+            d[at + FinishTriangleInstance.GLOW + 3] = 0f
+            val screen = abs((x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0))
+            val part = abs(
+                (d[places + 2] - d[places]) * (d[places + 5] - d[places + 1]) - (d[places + 3] - d[places + 1]) * (d[places + 4] - d[places]),
+            )
+            for (n in 0 until FinishTriangleInstance.PICTURES) {
+                val sizes = sheet.pictures[n]
+                val into = at + FinishTriangleInstance.PARTS + 4 * n
+                if (sizes == null) {
+                    d.fill(0f, into, into + 4)
+                    d[at + FinishTriangleInstance.HOW + n] = 0f
+                    continue
+                }
+                val shown = when (n) { 0 -> picture; 1 -> finish.roughMetalPicture; 2 -> finish.normalPicture; else -> finish.glowPicture }!!
+                val size = if (shown.smooth) sizeFor(part * sizes.part(0, 2) * sizes.part(0, 3) / screen, sizes.count) else 0
+                for (i in 0 until 4) d[into + i] = sizes.part(size, i).toFloat()
+                d[at + FinishTriangleInstance.HOW + n] = (repeat(shown.repeatX) + 3 * repeat(shown.repeatY) + if (shown.smooth) 9 else 0).toFloat()
+            }
+        }
+
+        // Apart from the above, which runs for every triangle there is and should stay short.
+        private fun writePicture(
+            d: FloatArray, at: Int, picture: TrianglePicture, sizes: ImageStore.Sizes, places: FloatArray, placesAt: Int,
+        ) {
+            places.copyInto(d, at + PictureTriangleInstance.PLACES, placesAt, placesAt + 6)
+            d[at + PictureTriangleInstance.REPEATS] = (repeat(picture.repeatX) + 3 * repeat(picture.repeatY)).toFloat()
+            d[at + PictureTriangleInstance.SMOOTH] = if (picture.smooth) 1f else 0f
+            val size = if (picture.smooth) {
+                val screen = abs((d[at + 2] - d[at]) * (d[at + 5] - d[at + 1]) - (d[at + 3] - d[at + 1]) * (d[at + 4] - d[at]))
+                val p = placesAt
+                val part = abs(
+                    (places[p + 2] - places[p]) * (places[p + 5] - places[p + 1]) -
+                        (places[p + 3] - places[p + 1]) * (places[p + 4] - places[p]),
+                ) * sizes.part(0, 2) * sizes.part(0, 3)
+                sizeFor(part / screen, sizes.count)
+            } else {
+                0
+            }
+            for (i in 0 until 4) d[at + PictureTriangleInstance.PART + i] = sizes.part(size, i).toFloat()
+        }
+
+        private fun repeat(repeat: PictureRepeat): Int = when (repeat) {
+            PictureRepeat.Clamp -> PictureTriangleInstance.CLAMP
+            PictureRepeat.Repeat -> PictureTriangleInstance.REPEAT
+            PictureRepeat.Mirror -> PictureTriangleInstance.MIRROR
+        }
+
+        /**
+         * Which of [count] sizes to look at where [pixels] of the full picture fall on one of the
+         * screen: the one nearest to one for one, as Skia picks it, each holding a quarter of the
+         * pixels of the one before.
+         */
+        private fun sizeFor(pixels: Float, count: Int): Int {
+            var size = 0
+            var limit = 2f
+            while (size < count - 1 && pixels > limit) {
+                size++
+                limit *= 4f
+            }
+            return size
+        }
+
+        // -----------------------------------------------------------------------------------------
+        // Lines
+        // -----------------------------------------------------------------------------------------
+
+        /**
+         * A line is not drawn as a path: a streak of rain is another line in every frame, and
+         * each would be worked out and uploaded as a mask of its own. An upright or level one is
+         * a box with round corners. A slanted one is triangles whose smooth edge is a rim one
+         * pixel wide, in which the colour fades out: over the pixels across it, that gives what
+         * the line covers of each.
+         */
+        override fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+            if (color.isTransparent || !(width > 0f)) return
+            if (x0 == x1 || y0 == y1) {
+                val half = width / 2f
+                val left = min(x0, x1) - half
+                val top = min(y0, y1) - half
+                plainQuad(left, top, max(x0, x1) + half - left, max(y0, y1) + half - top, half, color)
+                return
+            }
+            val s = scale
+            val ax = x0 * s
+            val ay = y0 * s
+            val bx = x1 * s
+            val by = y1 * s
+            val wide = width * s
+            val outer = (wide + 1f) / 2f
+            if (!visible(min(ax, bx) - outer, min(ay, by) - outer, max(ax, bx) + outer, max(ay, by) + outer)) return
+            // Narrower than a pixel, it covers none fully: paler instead, over the same rim.
+            val inner = abs(wide - 1f) / 2f
+            val body = if (wide >= 1f) color.argb else color.withAlpha(color.alpha / 255f * wide).argb
+            val faded = body and 0xFFFFFF
+
+            // Around each end half a circle in steps that stay within a quarter of a pixel of it.
+            val steps = ceil(PI.toFloat() / (2f * acos(1f - 0.25f / outer))).toInt().coerceIn(2, MOST_CAP_STEPS)
+            val length = sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay))
+            // From the line's left side over its far end to its right, and back over the near one.
+            var dx = (by - ay) / length
+            var dy = -(bx - ax) / length
+            val turnX = cos(PI.toFloat() / steps)
+            val turnY = sin(PI.toFloat() / steps)
+            val points = 2 * (steps + 1)
+            for (i in 0 until points) {
+                val far = i <= steps
+                rim[4 * i] = (if (far) bx else ax) + dx * inner
+                rim[4 * i + 1] = (if (far) by else ay) + dy * inner
+                rim[4 * i + 2] = (if (far) bx else ax) + dx * outer
+                rim[4 * i + 3] = (if (far) by else ay) + dy * outer
+                // Both ends have a point at each side of the line, in the same direction.
+                if (i == steps) continue
+                val turned = dx * turnX - dy * turnY
+                dy = dx * turnY + dy * turnX
+                dx = turned
+            }
+            for (i in 0 until points) {
+                val p = 4 * i
+                val q = 4 * ((i + 1) % points)
+                if (i in 1..points - 2) {
+                    lineTriangle(rim[0], rim[1], rim[p], rim[p + 1], rim[q], rim[q + 1], body, body, body)
+                }
+                lineTriangle(rim[p], rim[p + 1], rim[p + 2], rim[p + 3], rim[q + 2], rim[q + 3], body, faded, faded)
+                lineTriangle(rim[p], rim[p + 1], rim[q + 2], rim[q + 3], rim[q], rim[q + 1], body, faded, body)
+            }
+        }
+
+        private fun lineTriangle(
+            x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, c0: Int, c1: Int, c2: Int,
+        ) = triangle(-1, x0, y0, x1, y1, x2, y2, c0, c1, c2, 0f, 0f, 0f)
+
+        override fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+            if (!color.isTransparent) plainQuad(centerX - radius, centerY - radius, 2f * radius, 2f * radius, radius, color)
         }
 
         // -----------------------------------------------------------------------------------------
@@ -536,12 +891,33 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
 
         override fun pushLayer(opacity: Float) = pushLayer(opacity, 1f, 0f, 0f)
 
-        override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) {
+        override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float) =
+            pushLayer(opacity, scale, originX, originY, 0f)
+
+        override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
             val begin = addCommand(GpuFrame.BEGIN_LAYER, 0)
             opacities[begin] = opacity
-            growths[3 * begin] = scale
-            growths[3 * begin + 1] = originX * this@SceneBatcher.scale
-            growths[3 * begin + 2] = originY * this@SceneBatcher.scale
+            val data = GpuFrame.LAYER_DATA * begin
+            growths[data] = scale
+            growths[data + 1] = originX * this@SceneBatcher.scale
+            growths[data + 2] = originY * this@SceneBatcher.scale
+            growths[data + 3] = rotation
+            val turned = rotation != 0f
+            if (turned) {
+                // The clips around a turned layer lie as the window does, not as what is in the
+                // layer: the picture of the layer is drawn through them, and inside it the
+                // clips begin anew.
+                writeClip(growths, data + 4)
+                if ((clipDepth + 1) * 8 > clips.size) clips = clips.copyOf(clips.size * 2)
+                val c = clipDepth * 8
+                clips[c] = -NO_CLIP; clips[c + 1] = -NO_CLIP; clips[c + 2] = NO_CLIP; clips[c + 3] = NO_CLIP
+                clips.fill(0f, c + 4, c + 8)
+                clipDepth++
+            } else {
+                growths[data + 4] = -NO_CLIP; growths[data + 5] = -NO_CLIP
+                growths[data + 6] = NO_CLIP; growths[data + 7] = NO_CLIP
+                growths.fill(0f, data + 8, data + 12)
+            }
             if ((layerDepth + 1) * LAYER > layers.size) layers = layers.copyOf(layers.size * 2)
             val at = layerDepth * LAYER
             layers[at] = begin
@@ -551,6 +927,9 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             layers[at + 4] = pictures.count
             layers[at + 5] = segmentStart
             layers[at + 6] = triangles.count
+            layers[at + 7] = if (turned) clipDepth else -1
+            layers[at + 8] = pictureTriangles.count
+            layers[at + 9] = finishTriangles.count
             layerDepth++
             segmentStart = commands
         }
@@ -560,14 +939,17 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             layerDepth--
             val at = layerDepth * LAYER
             val begin = layers[at]
+            // The clips of a turned layer end with it, also those it did not pop.
+            if (layers[at + 7] >= 0) clipDepth = layers[at + 7] - 1
             var nested = false
             for (i in begin + 1 until commands) if (kinds[i] == GpuFrame.BEGIN_LAYER) nested = true
-            // What is drawn at another size is a picture of what is in the layer: that needs one.
-            val plain = growths[3 * begin] == 1f
-            if (plain && !nested && !overlaps(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], layers[at + 6])) {
+            // What is drawn at another size or turned is a picture of what is in the layer: that
+            // needs one.
+            val plain = growths[GpuFrame.LAYER_DATA * begin] == 1f && growths[GpuFrame.LAYER_DATA * begin + 3] == 0f
+            if (plain && !nested && !overlaps(at)) {
                 // Nothing in the layer is drawn over anything else in it: each instance can take the
                 // opacity itself, and the layer is not needed.
-                fade(layers[at + 1], layers[at + 2], layers[at + 3], layers[at + 4], layers[at + 6], opacities[begin])
+                fade(at, opacities[begin])
                 kinds[begin] = NONE
                 segmentStart = layers[at + 5]
             } else {
@@ -576,10 +958,18 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             }
         }
 
-        /** Whether any two instances added since the given counts cover a pixel in common. */
-        private fun overlaps(quadStart: Int, shadowStart: Int, glyphStart: Int, pictureStart: Int, triangleStart: Int): Boolean {
+        /** Whether any two instances added since the layer at [layer] of [layers] began cover a pixel in common. */
+        private fun overlaps(layer: Int): Boolean {
+            val quadStart = layers[layer + 1]
+            val shadowStart = layers[layer + 2]
+            val glyphStart = layers[layer + 3]
+            val pictureStart = layers[layer + 4]
+            val triangleStart = layers[layer + 6]
+            val pictureTriangleStart = layers[layer + 8]
+            val finishTriangleStart = layers[layer + 9]
             val n = (quads.count - quadStart) + (shadows.count - shadowStart) + (glyphs.count - glyphStart) +
-                (pictures.count - pictureStart) + (triangles.count - triangleStart)
+                (pictures.count - pictureStart) + (triangles.count - triangleStart) +
+                (pictureTriangles.count - pictureTriangleStart) + (finishTriangles.count - finishTriangleStart)
             if (n < 2) return false
             if (n > MAX_FADED) return true
             if (boxes.size < 4 * n) boxes = FloatArray(4 * n)
@@ -591,14 +981,12 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             }
             for (i in glyphStart until glyphs.count) k = box(glyphs.data, i * GlyphInstance.SIZE, 0f, k)
             for (i in pictureStart until pictures.count) k = box(pictures.data, i * ImageInstance.SIZE, 0f, k)
-            for (i in triangleStart until triangles.count) {
-                val d = triangles.data
-                val at = i * TriangleInstance.SIZE
-                boxes[4 * k] = min(d[at], min(d[at + 2], d[at + 4]))
-                boxes[4 * k + 1] = min(d[at + 1], min(d[at + 3], d[at + 5]))
-                boxes[4 * k + 2] = max(d[at], max(d[at + 2], d[at + 4]))
-                boxes[4 * k + 3] = max(d[at + 1], max(d[at + 3], d[at + 5]))
-                k++
+            for (i in triangleStart until triangles.count) k = triangleBox(triangles.data, i * TriangleInstance.SIZE, k)
+            for (i in pictureTriangleStart until pictureTriangles.count) {
+                k = triangleBox(pictureTriangles.data, i * PictureTriangleInstance.SIZE, k)
+            }
+            for (i in finishTriangleStart until finishTriangles.count) {
+                k = triangleBox(finishTriangles.data, i * FinishTriangleInstance.SIZE, k)
             }
             val b = boxes
             for (i in 0 until n) {
@@ -621,25 +1009,42 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             return k + 1
         }
 
-        private fun fade(quadStart: Int, shadowStart: Int, glyphStart: Int, pictureStart: Int, triangleStart: Int, opacity: Float) {
-            for (i in triangleStart until triangles.count) {
+        private fun triangleBox(d: FloatArray, at: Int, k: Int): Int {
+            boxes[4 * k] = min(d[at], min(d[at + 2], d[at + 4]))
+            boxes[4 * k + 1] = min(d[at + 1], min(d[at + 3], d[at + 5]))
+            boxes[4 * k + 2] = max(d[at], max(d[at + 2], d[at + 4]))
+            boxes[4 * k + 3] = max(d[at + 1], max(d[at + 3], d[at + 5]))
+            return k + 1
+        }
+
+        /** Gives the instances added since the layer at [layer] of [layers] began its [opacity]. */
+        private fun fade(layer: Int, opacity: Float) {
+            for (i in layers[layer + 6] until triangles.count) {
                 val at = i * TriangleInstance.SIZE + TriangleInstance.COLORS
                 for (corner in 0 until 3) triangles.data[at + 4 * corner + 3] *= opacity
             }
-            for (i in quadStart until quads.count) {
+            for (i in layers[layer + 8] until pictureTriangles.count) {
+                val at = i * PictureTriangleInstance.SIZE + TriangleInstance.COLORS
+                for (corner in 0 until 3) pictureTriangles.data[at + 4 * corner + 3] *= opacity
+            }
+            for (i in layers[layer + 9] until finishTriangles.count) {
+                val at = i * FinishTriangleInstance.SIZE + TriangleInstance.COLORS
+                for (corner in 0 until 3) finishTriangles.data[at + 4 * corner + 3] *= opacity
+            }
+            for (i in layers[layer + 1] until quads.count) {
                 val at = i * QuadInstance.SIZE
                 quads.data[at + QuadInstance.BORDER_COLOR + 3] *= opacity
                 for (s in 0 until QuadInstance.MAX_STOPS) {
                     quads.data[at + QuadInstance.STOP_COLORS + 4 * s + 3] *= opacity
                 }
             }
-            for (i in shadowStart until shadows.count) {
+            for (i in layers[layer + 2] until shadows.count) {
                 shadows.data[i * ShadowInstance.SIZE + ShadowInstance.COLOR + 3] *= opacity
             }
-            for (i in glyphStart until glyphs.count) {
+            for (i in layers[layer + 3] until glyphs.count) {
                 glyphs.data[i * GlyphInstance.SIZE + GlyphInstance.COLOR + 3] *= opacity
             }
-            for (i in pictureStart until pictures.count) {
+            for (i in layers[layer + 4] until pictures.count) {
                 pictures.data[i * ImageInstance.SIZE + ImageInstance.OPACITY] *= opacity
             }
         }
@@ -674,6 +1079,34 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             looked++
         }
         val command = addCommand(kind, texture)
+        grow(command, left, top, right, bottom)
+        counts[command] = 1
+        return command
+    }
+
+    /**
+     * [place] for a triangle with depths, whose operation began with command [from]: it joins
+     * that operation's commands only. What is nearer shows whatever is drawn first, so where
+     * pictures take turns and the operation has [MANY] commands already, an [opaque] triangle
+     * joins its own over ones that cover it, too. Only of two as near the wrong one could show.
+     */
+    private fun placeWithDepth(
+        kind: Int, texture: Int, from: Int, opaque: Boolean, left: Float, top: Float, right: Float, bottom: Float,
+    ): Int {
+        var i = commands - 1
+        val anywhere = opaque && commands - from >= MANY
+        val end = max(from, commands - if (anywhere) 8 * LOOKBACK else LOOKBACK)
+        while (i >= end) {
+            if (kinds[i] == kind && textures[i] == texture) {
+                grow(i, left, top, right, bottom)
+                counts[i]++
+                return i
+            }
+            if (!anywhere && covers(i, left, top, right, bottom)) break
+            i--
+        }
+        val command = addCommand(kind, texture)
+        goesOn[command] = command > from
         grow(command, left, top, right, bottom)
         counts[command] = 1
         return command
@@ -739,16 +1172,17 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
             textures = textures.copyOf(size)
             counts = counts.copyOf(size)
             opacities = opacities.copyOf(size)
-            growths = growths.copyOf(3 * size)
+            growths = growths.copyOf(GpuFrame.LAYER_DATA * size)
             areas = areas.copyOf(4 * AREAS * size)
             areaCounts = areaCounts.copyOf(size)
+            goesOn = goesOn.copyOf(size)
         }
         kinds[commands] = kind
         textures[commands] = texture
         counts[commands] = 0
         opacities[commands] = 1f
-        growths[3 * commands] = 1f
         areaCounts[commands] = 0
+        goesOn[commands] = false
         return commands++
     }
 
@@ -766,6 +1200,8 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         var glyphNext = 0
         var pictureNext = 0
         var triangleNext = 0
+        var pictureTriangleNext = 0
+        var finishTriangleNext = 0
         for (c in 0 until commands) {
             when (val kind = kinds[c]) {
                 NONE -> {}
@@ -791,10 +1227,21 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
                 }
                 GpuFrame.DRAW_TRIANGLES, GpuFrame.DRAW_DEPTH_TRIANGLES -> {
                     cursor[c] = triangleNext
-                    frame.addCommand(kind, 0, triangleNext, counts[c], 1f)
+                    frame.addCommand(kind, 0, triangleNext, counts[c], 1f, goesOn[c])
                     triangleNext += counts[c]
                 }
-                else -> frame.addCommand(kind, 0, 0, 0, opacities[c], growths[3 * c], growths[3 * c + 1], growths[3 * c + 2])
+                GpuFrame.DRAW_PICTURE_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES -> {
+                    cursor[c] = pictureTriangleNext
+                    frame.addCommand(kind, textures[c], pictureTriangleNext, counts[c], 1f, goesOn[c])
+                    pictureTriangleNext += counts[c]
+                }
+                GpuFrame.DRAW_FINISH_TRIANGLES, GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES -> {
+                    cursor[c] = finishTriangleNext
+                    frame.addCommand(kind, textures[c], finishTriangleNext, counts[c], 1f, goesOn[c])
+                    finishTriangleNext += counts[c]
+                }
+                GpuFrame.BEGIN_LAYER -> frame.addLayer(opacities[c], growths, GpuFrame.LAYER_DATA * c)
+                else -> frame.addCommand(kind, 0, 0, 0, opacities[c])
             }
         }
         scatter(quads, quadCommands, frame.quads)
@@ -802,6 +1249,27 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         scatter(glyphs, glyphCommands, frame.glyphs)
         scatter(pictures, pictureCommands, frame.images)
         scatter(triangles, triangleCommands, frame.triangles)
+        scatter(pictureTriangles, pictureTriangleCommands, frame.pictureTriangles)
+        scatter(finishTriangles, finishTriangleCommands, frame.finishTriangles)
+        lightFinishes(frame.finishTriangles)
+    }
+
+    /** Puts the lights after the triangles in [to] and tells each triangle where its own is. */
+    private fun lightFinishes(to: InstanceBuffer) {
+        val triangles = to.count
+        if (triangles == 0) return
+        to.ensureCount(triangles + finishLightCount)
+        val stride = to.stride
+        for (i in 0 until triangles) {
+            val at = i * stride + FinishTriangleInstance.LIGHT
+            to.data[at] = (triangles + to.data[at]) * (stride / 4)
+        }
+        val numbers = 4 * FinishLight.ROWS
+        for (n in 0 until finishLightCount) {
+            val at = (triangles + n) * stride
+            finishLights.copyInto(to.data, at, n * numbers, (n + 1) * numbers)
+            to.data.fill(0f, at + numbers, at + stride)
+        }
     }
 
     /** Copies [from] into [to] so that the instances of each command are next to each other. */
@@ -824,8 +1292,11 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         /** How many commands back an instance may join one, see [place]. */
         const val LOOKBACK = 32
 
+        /** From how many commands on an operation of triangles with depths keeps no order, see [placeWithDepth]. */
+        const val MANY = 8
+
         /** Ints per open layer, see [layers]. */
-        const val LAYER = 7
+        const val LAYER = 10
 
         /** How many boxes a command keeps of where its instances are, see [grow]. */
         const val AREAS = 8
@@ -836,8 +1307,14 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         /** Stands for "no clip": far beyond any window. */
         const val NO_CLIP = 1e9f
 
+        /** What a finish without pictures asks the [ImageStore] for. */
+        val NO_PICTURES: List<Image?> = listOf(null, null, null, null)
+
         /** How close two corners must be to count as the same, in device pixels. */
         const val CORNER = 0.5f
+
+        // The most corners a line's round end gets, enough for one as wide as a finger.
+        const val MOST_CAP_STEPS = 24
 
         fun writeColor(data: FloatArray, at: Int, argb: Int) {
             data[at] = ((argb ushr 16) and 0xFF) / 255f

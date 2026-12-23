@@ -750,8 +750,9 @@ class PaintScope internal constructor(
     val textStyle: TextStyle,
     private val origin: Point,
     private val cx: Window,
-    // Where what [scene3d] keeps lives: in the state of the canvas's parent, under the canvas's
-    // place among its children. None outside a canvas, or for a canvas without a parent.
+    // Where what [scene3d] keeps lives: in the state of what holds the canvas (its parent, or
+    // the view whose root it is), under the canvas's place among its children. None outside a
+    // canvas, or for a canvas that is a window's root.
     private val parentId: ElementId? = null,
     private val place: Int = 0,
 ) {
@@ -765,12 +766,41 @@ class PaintScope internal constructor(
     val frameTimeNanos: Long get() = cx.frameTimeNanos
 
     /**
+     * Whether any of the canvas shows: `false` when it is scrolled out of what its surroundings
+     * show, or lies beside the window. A drawing that costs something leaves it out then
+     * (`if (!inSight) return`), after [nextFrame] if it moves; it is painted again as soon as
+     * it comes into sight.
+     */
+    val inSight: Boolean get() = cx.inSight(origin.x, origin.y, width, height)
+
+    /**
      * Has the canvas painted again in the next frame, for a drawing that moves by itself (a
      * spinner, a live chart). Call it in every frame that should be followed by another; a
      * canvas that stops calling it, or is no longer painted, costs nothing more.
+     *
+     * Out of sight ([inSight]) it asks for no frame: the window draws none for a canvas nobody
+     * sees. Whatever frame comes next, for a scroll or anything else, paints the canvas again,
+     * and it moves on once that finds it in sight.
      */
     fun nextFrame() {
-        cx.requestAnimationFrame()
+        if (inSight) cx.requestAnimationFrame() else cx.wakeView(WAKE_WHEN_DRAWN)
+    }
+
+    /**
+     * [nextFrame] for a drawing that moves more slowly than the screen refreshes (drifting
+     * clouds, a clock's hand): has the canvas painted again about [afterMillis] after this
+     * frame, at the screen's refresh nearest that time, so `nextFrame(1000L / 24)` gives some
+     * 24 frames a second on a screen that shows 120. Frames that come sooner for something
+     * else show the canvas as it was painted, without painting it; work out what moves from
+     * [frameTimeNanos], since nothing promises the frames come evenly.
+     */
+    fun nextFrame(afterMillis: Long) {
+        when {
+            !inSight -> cx.wakeView(WAKE_WHEN_DRAWN)
+            // The refresh nearest a time this close is the next one.
+            afterMillis * 1_000_000L <= WAKE_EARLY_NANOS -> cx.requestAnimationFrame()
+            else -> cx.wakeViewAfter(afterMillis)
+        }
     }
 
     fun quad(
@@ -805,12 +835,66 @@ class PaintScope internal constructor(
         cx.scene.vector(path, origin.x, origin.y, 1f, 1f, fill, stroke, strokeWidth)
     }
 
-    fun line(from: Point, to: Point, color: Color, width: Float = 1f) {
-        path(Path().moveTo(from.x, from.y).lineTo(to.x, to.y), stroke = color, strokeWidth = width)
+    /** The inside of [path] filled as [paint] says: with a gradient across it, or cut by other paths. */
+    @ExperimentalKpuiApi
+    fun path(path: Path, paint: PathPaint) {
+        cx.scene.path(path, origin.x, origin.y, paint)
+    }
+
+    internal fun paintLottie(animation: Lottie, frame: Float, x: Float, y: Float, width: Float, height: Float) {
+        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height, cx.text)
+    }
+
+    /** A straight stroke of [width] with round ends. */
+    fun line(from: Point, to: Point, color: Color, width: Float = 1f) = line(from.x, from.y, to.x, to.y, color, width)
+
+    /**
+     * [line] from ([x0], [y0]) to ([x1], [y1]) in plain numbers. It makes no object, neither here
+     * nor where it is drawn, so a canvas can draw hundreds in every frame (rain, a chart's bars).
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float = 1f) {
+        cx.scene.line(origin.x, origin.y, x0, y0, x1, y1, color, width)
+    }
+
+    /**
+     * A circle around ([centerX], [centerY]) filled with [color]: what [quad] draws for a square
+     * box rounded by half its side, without an object, as [line] is.
+     */
+    fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (radius > 0f) cx.scene.circle(origin.x, origin.y, centerX, centerY, radius, color)
+    }
+
+    /**
+     * Draws [image] into [bounds], all of it and stretched to their shape: a frame of an
+     * [AnimatedImage] at a moment of the canvas's own choosing, a picture that is zoomed and
+     * moved. What lies outside the canvas is drawn too; clip the element around it
+     * (`overflowHidden()`) where that shows.
+     */
+    fun image(image: Image, bounds: Rect) {
+        if (image.width == 0 || image.height == 0 || bounds.isEmpty) return
+        val source = Rect(0f, 0f, image.width.toFloat(), image.height.toFloat())
+        cx.scene.picture(image, bounds.offset(origin.x, origin.y), source, Corners.all(0f))
     }
 
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {
         cx.scene.text(cx.text.layout(content, style), origin.x + x, origin.y + y)
+    }
+
+    /**
+     * Draws what [draw] draws turned by [degrees], clockwise, around [around] (the canvas's
+     * middle unless given): a compass needle, the hand of a clock, a label along a line.
+     * Inside, coordinates are the canvas's own, as if nothing were turned.
+     *
+     * The Skia and Android renderers turn the drawing itself. The GPU renderers draw each
+     * turned group into a picture as large as the window and turn that, which is right for a
+     * few groups in a frame and costly for hundreds; there, what lay outside the window before
+     * the turn is missing.
+     */
+    fun rotate(degrees: Float, around: Point = Point(width / 2f, height / 2f), draw: () -> Unit) {
+        if (degrees == 0f) return draw()
+        cx.scene.pushLayer(1f, 1f, origin.x + around.x, origin.y + around.y, degrees)
+        draw()
+        cx.scene.popLayer()
     }
 
     /**
@@ -832,9 +916,18 @@ class PaintScope internal constructor(
     fun scene3d(camera: Camera, lighting: Lighting = Lighting.Default, draw: Scene3DScope.() -> Unit) {
         if (width <= 0f || height <= 0f) return
         val scope = scene3dScope(scenes3d++)
-        scope.begin(camera, lighting, width, height)
+        val stats = cx.frameStats
+        val started = if (stats != null) cx.statsNanos() else 0L
+        scope.begin(camera, lighting, width, height, cx.scale)
         scope.draw()
-        scope.finish(cx.scene, origin.x, origin.y)
+        scope.finish(cx.scene, origin.x, origin.y, cx.hasDepthBuffer)
+        if (stats != null) {
+            stats.scenes3d++
+            stats.scene3dNanos += cx.statsNanos() - started
+            stats.trianglesCopied += scope.keptTriangles - scope.workedOutTriangles
+            stats.trianglesWorkedOut += scope.workedOutTriangles
+            stats.trianglesSorted += scope.sortedTriangles
+        }
     }
 
     private fun scene3dScope(index: Int): Scene3DScope {
@@ -865,15 +958,20 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
         into.add("style=$style")
     }
 
+    // What holds the canvas, as laid out: its parent's id, or the view's when it is the root
+    // of one, which has no parent element to keep a scene's work in.
+    private var holderId: ElementId? = null
+
     override fun buildLayout(cx: Window): LayoutNode {
         textStyle = cx.textStyle.refine(style)
+        holderId = cx.currentId
         return keptNode ?: LayoutNode(style, measure = { knownW, knownH, _, _ -> Size(knownW ?: 0f, knownH ?: 0f) })
     }
 
     override fun paint(origin: Point, cx: Window) {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
-        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx, parent?.idOrNull, indexInParent).draw()
+        PaintScope(bounds.width, bounds.height, textStyle, bounds.origin, cx, parent?.idOrNull ?: holderId, indexInParent).draw()
     }
 }
 
@@ -928,7 +1026,7 @@ class UniformList(
             floor(state.scrollY / itemHeight).toInt()
         }
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
-        val to = (firstVisible + ceil(viewport / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
+        val to = (firstVisible + ceil((viewport + cx.roomUnderBar) / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from == builtFrom && to == builtTo && children.isNotEmpty()) return
 
         val rows = spare

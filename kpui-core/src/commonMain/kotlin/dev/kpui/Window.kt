@@ -1,11 +1,14 @@
 package dev.kpui
 
 import kotlin.concurrent.Volatile
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cbrt
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.reflect.KClass
 import kotlin.time.TimeSource
 import kotlin.coroutines.resume
@@ -17,6 +20,13 @@ import kotlinx.coroutines.sync.withLock
 @ExperimentalKpuiApi
 interface WindowHost {
     val textSystem: TextSystem
+
+    /**
+     * Whether the renderer that shows this window draws triangles by their depths
+     * ([Scene.triangles]), so that the nearest shows at each pixel whatever their order.
+     * `scene3d` spares itself some work then ([Scene3DScope.mendOverlaps]).
+     */
+    val hasDepthBuffer: Boolean get() = false
 
     /** Schedule a call to [Window.draw] soon. Must be callable from any thread. */
     fun requestFrame()
@@ -50,6 +60,20 @@ interface WindowHost {
      * its back gesture; the desktop and the tests have no such gestures and ignore it.
      */
     fun setSystemGestureExclusion(areas: List<Rect>) {}
+
+    /**
+     * The window started or stopped showing an element with [Div.keepScreenOn]
+     * ([Window.keepsScreenOn]). Android sets `View.keepScreenOn` on its view, the browser holds
+     * a screen wake lock meanwhile; the JVM desktop, the native desktop and the tests ignore it.
+     */
+    fun setKeepScreenOn(on: Boolean) {}
+
+    /**
+     * Closes the window, without asking anyone ([Window.close]). The desktop's hosts do; a
+     * host whose window is not its own to close (an Android view, a browser's canvas, the
+     * tests) ignores it.
+     */
+    fun closeWindow() {}
 
     /**
      * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
@@ -215,6 +239,33 @@ class ElementState internal constructor() {
     }
 }
 
+/** A time for `Window.wakeView` that every frame has reached: the next one drawn, whenever it comes. */
+internal const val WAKE_WHEN_DRAWN = 1L
+
+// A frame comes with the screen's next refresh after the time asked for: half a refresh of a
+// fast screen (120 Hz) earlier, so that it is the refresh nearest that time.
+internal const val WAKE_EARLY_NANOS = 4_000_000L
+
+// A host's timer counts in whole milliseconds and may fire a moment before its time, so the
+// frame asked for a view can come just before the time the view waits for. That frame is the
+// one: taken as too early, nothing would ask for another, and the canvas would stand still
+// until a frame came for something else.
+internal const val WAKE_SLACK_NANOS = 2_000_000L
+
+/**
+ * The frames a second to ask a screen for whose picture changes every [paceNanos]
+ * ([Window.paceNanos]): one that a screen at 60 Hz shows evenly, 30, 20, 15, 12 or 10. 0 for
+ * any other, which is left to the system. 24 a second, above all, go evenly only into a faster
+ * screen: asked for, they could make it refresh more often than it would have.
+ */
+internal fun steadyFrameRate(paceNanos: Long): Int {
+    val refreshes = ((paceNanos * 60 + 500_000_000L) / 1_000_000_000L).toInt()
+    // Once a second or so (a clock's hand) is no rate, but a picture that stands.
+    if (refreshes !in 2..6) return 0
+    val even = refreshes * 1_000_000_000L / 60
+    return if (abs(paceNanos - even) <= WAKE_SLACK_NANOS) 60 / refreshes else 0
+}
+
 fun interface Easing {
     fun transform(t: Float): Float
 
@@ -236,6 +287,16 @@ private class Animation(var value: Float) {
     /** When the target last changed with a glide (a duration above 0); [Long.MIN_VALUE] for none. */
     var glidedAtNanos = Long.MIN_VALUE
 }
+
+// How wide and high a box is at least whose background goes on behind a system bar, in logical
+// pixels: a divider or a thin progress bar next to it does not colour the bar.
+private const val BAR_NEIGHBOUR = 8f
+
+// Below the first luminance a bar's signs are light whatever the app said, above the second dark.
+// White and black signs are equally legible at 0.18; white ones look right on a strong colour
+// up to about the second, a blue sky for one, so there the app's word counts.
+private const val DARK_BELOW = 0.18f
+private const val LIGHT_ABOVE = 0.45f
 
 /**
  * A target that changes again this soon after its last glide is taken at once: a value that
@@ -317,6 +378,9 @@ class Window(private val host: WindowHost, private val root: View) {
     internal val svgPaths = SvgPathCache()
 
     val scene = Scene()
+
+    /** See [WindowHost.hasDepthBuffer]. */
+    internal val hasDepthBuffer: Boolean get() = host.hasDepthBuffer
     private val layoutEngine = LayoutEngine()
 
     // Children of kept containers that got another node since the last layout pass, see
@@ -368,6 +432,10 @@ class Window(private val host: WindowHost, private val root: View) {
     private var mouse: Point? = null
     private var hovered: Set<ElementId> = emptySet()
 
+    // Where files of another program are dragged over the window, and who would take them there.
+    private var filesAt: Point? = null
+    private var filesOver: ElementId? = null
+
     /** The innermost element under the pointer, or `null`: what tells a pointer that moved on from one that rests. */
     internal var pointerOn: ElementId? = null
         private set
@@ -392,9 +460,38 @@ class Window(private val host: WindowHost, private val root: View) {
     var focused: ElementId? = null
         private set
 
+    /**
+     * Whether this is the window the user works in: the one that has the system's keyboard
+     * focus. In a window that is not, nothing is typed, so a text field shows no caret, a
+     * terminal's cursor is the hollow box of one without the focus, and neither wakes the
+     * window twice a second to blink. Which element has the focus stays as it is, and so does
+     * a selection.
+     *
+     * `true` until the host says otherwise with [setWindowActive]; views read it with
+     * [windowActive].
+     */
+    var isWindowActive = true
+        private set
+
     // Whether the focus should be shown, as a browser's `:focus-visible`: it came by keyboard or
     // by `focus(id)`, or a key was pressed since, not by a click or a tap.
     private var focusVisible = false
+
+    // Where focus was when the frame's elements began to paint: one of them may take it while
+    // it is painted ([Div.autoFocus], a [FocusHandle]), and a popover that opens with it wants
+    // to know where focus was before.
+    private var focusBeforePaint: ElementId? = null
+
+    // The handle of the element that has focus, if it has one: set when focus moves, and after
+    // each frame, in which another element may have come to the same id.
+    private var focusedHandle: FocusHandle? = null
+
+    /**
+     * How often focus went to an element, however it got there. A [FocusHandle] that waits for
+     * its element to be painted compares it: a request older than the last move is dropped.
+     */
+    internal var focusClaims = 0
+        private set
 
     // A touch moves focus when the finger lifts, so that one that turns into a scroll leaves it
     // (and a soft keyboard) where it was. `pendingFocus` is the target; `null` there blurs.
@@ -414,6 +511,7 @@ class Window(private val host: WindowHost, private val root: View) {
     // What the host was last told by setHandlesBack and setSystemGestureExclusion.
     private var reportedBack = false
     private var reportedExclusions: List<Rect> = emptyList()
+    private var reportedScreenOn = false
 
     // The platform views of the frame painted last, and what the host was last told of them.
     private var placedViews: List<PlatformViewBox> = emptyList()
@@ -422,6 +520,21 @@ class Window(private val host: WindowHost, private val root: View) {
     // What the focused element last asked to have in view, to bring back when the window shrinks.
     private var focusRevealRect: Rect? = null
     private var lastSafeArea = Edges.Zero
+
+    // Where the system's bars begin in the frame being drawn, on device pixels ([intoBars]), and
+    // whether they, or the window's edges, are elsewhere than in the frame before: what was
+    // painted up to them is painted again then.
+    private var barTop = 0f
+    private var barRight = 0f
+    private var barBottom = 0f
+    private var barLeft = 0f
+    private var barsMoved = false
+
+    /**
+     * Whether [SystemAppearance.safeArea] is about this window. Not so for a host's window over
+     * an activity (a status bar of kpui's own): it lies elsewhere than the edges it names.
+     */
+    internal var hasSystemBars = true
 
     // The scroll container one of whose scrollbars is pressed, along which axis, whether the
     // press is on the thumb (else on the track) and where on the thumb it landed.
@@ -512,7 +625,9 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Whether this window shows its inspector: an outline and the size of the box under the
      * pointer, which views rendered or were laid out in the last frame that did anything and
-     * why, and a timeline of the frames' render, layout and paint times. Meant for debugging;
+     * why, a timeline of the frames' render, layout and paint times, and what 3D scenes cost
+     * ([PaintScope.scene3d]: their time, and how many triangles were worked out and sorted
+     * again). Meant for debugging;
      * toggle it with [ToggleInspector] bound to a key, or here.
      *
      * While it is off it costs nothing beyond a check in a few places. While it is on, every view
@@ -565,6 +680,122 @@ class Window(private val host: WindowHost, private val root: View) {
         animating = true
     }
 
+    // The views with a canvas that moves by itself more slowly than frames come, or that lay
+    // out of sight when it painted (PaintScope.nextFrame): each is painted again by the first
+    // frame at or after its ViewCache.wakeNanos. Between those frames such a view is as any
+    // other that did not change, shown from its kept picture.
+    private val waking = ArrayList<ViewCache>()
+
+    // The time the host was last asked to draw a frame at for them.
+    private var wakeAskedNanos = Long.MAX_VALUE
+
+    // How often a view was marked for the next frame ([markPath]) or a frame set out to render
+    // or lay out everything, and how many of those marks were for a canvas whose time had come
+    // ([wakeViews]). Such a canvas draws something else and nothing more: its view's elements,
+    // their places and their states are those of the frame before. So a frame that began with
+    // no other mark since the frame before ([frameChanges] is the same) shows a screen reader
+    // what that one showed, and the semantics are not built again for it: a drawing that moves
+    // by itself (clouds, a clock's hand) would have them built for each of its frames.
+    private var marks = 0L
+    private var wakeMarks = 0L
+    private var frameChanges = 0L
+
+    /**
+     * Has the view being painted painted again in the first frame at or after [atNanos], or in
+     * the next frame, whatever asks for it, with [WAKE_WHEN_DRAWN]; the earliest of what its
+     * canvases ask for counts. A canvas that moves on [everyNanos] after each of its frames says
+     * so, which makes the window's [paceNanos].
+     */
+    internal fun wakeView(atNanos: Long, everyNanos: Long = 0L) {
+        val cache = currentView
+        if (cache == null) {
+            // Outside any view there is no picture kept: every frame paints it.
+            if (atNanos != WAKE_WHEN_DRAWN && !disposed) host.requestFrameAfter(max(0L, (atNanos - nowNanos()) / 1_000_000L))
+            return
+        }
+        if (cache.wakeNanos == 0L || atNanos < cache.wakeNanos) {
+            cache.wakeNanos = atNanos
+            cache.wakeEveryNanos = everyNanos
+        }
+        if (!cache.waking) {
+            cache.waking = true
+            waking.add(cache)
+        }
+    }
+
+    /** [wakeView] with the screen's refresh nearest the time [millis] after this frame. */
+    internal fun wakeViewAfter(millis: Long) =
+        wakeView(max(WAKE_WHEN_DRAWN + 1, frameTimeNanos + millis * 1_000_000L - WAKE_EARLY_NANOS), millis * 1_000_000L)
+
+    /** Marks the views whose time to paint again has come ([wakeView]); at the start of a frame. */
+    private fun wakeViews() {
+        var kept = 0
+        for (i in waking.indices) {
+            val cache = waking[i]
+            val at = cache.wakeNanos
+            if (at == 0L || !cache.registered) {
+                // Painted since without asking again, replaced by a new render, or gone.
+                cache.waking = false
+                cache.wakeNanos = 0L
+            } else if (at <= frameTimeNanos + WAKE_SLACK_NANOS) {
+                cache.waking = false
+                cache.wakeNanos = 0L
+                markStale(cache)
+                wakeMarks++
+            } else {
+                waking[kept++] = cache
+            }
+        }
+        while (waking.size > kept) waking.removeAt(waking.lastIndex)
+    }
+
+    /** Asks the host for the frame the earliest of the [waking] views waits for; at the end of a frame. */
+    private fun askForWake() {
+        var next = Long.MAX_VALUE
+        for (i in waking.indices) {
+            val at = waking[i].wakeNanos
+            if (at > frameTimeNanos && at < next) next = at
+        }
+        if (next == Long.MAX_VALUE) return
+        // Asked for already, unless that frame has come: hosts keep the earliest request only.
+        if (next >= wakeAskedNanos && wakeAskedNanos > frameTimeNanos + WAKE_SLACK_NANOS) return
+        wakeAskedNanos = next
+        // Whole milliseconds, rounded up: a timer that fires early brings a frame too soon.
+        if (!disposed) host.requestFrameAfter(max(0L, (next - nowNanos() + 999_999L) / 1_000_000L))
+    }
+
+    /**
+     * How far apart the frames come from here on, as far as the window knows: the shortest time
+     * a canvas that moves by itself asks for ([PaintScope.nextFrame] with a time), while nothing
+     * else moves. 0 when a frame is wanted as soon as there can be one, when something changed
+     * in this one (a finger on a list draws frame after frame that way), and when none is
+     * asked for. A host whose screen can refresh more slowly tells it this ([steadyFrameRate]).
+     */
+    internal var paceNanos = 0L
+        private set
+
+    /** Works out [paceNanos]; at the end of a frame. */
+    private fun findPace() {
+        var every = 0L
+        if (changedNanos == 0L && askedNanos == 0L) for (i in waking.indices) {
+            val cache = waking[i]
+            if (cache.wakeNanos <= frameTimeNanos) continue
+            // One that did not say how fast it is may be the fastest.
+            if (cache.wakeEveryNanos == 0L) { every = 0L; break }
+            if (every == 0L || cache.wakeEveryNanos < every) every = cache.wakeEveryNanos
+        }
+        paceNanos = every
+    }
+
+    /** Whether any of the box at ([x], [y]) in layout coordinates shows, inside the clip being painted in. */
+    internal fun inSight(x: Float, y: Float, width: Float, height: Float): Boolean {
+        val area = currentClip ?: bounds
+        val k = paintScale()
+        val left = paintedX(x)
+        val top = paintedY(y)
+        return top < area.bottom && top + height * k > area.top && left < area.right && left + width * k > area.left
+    }
+
     /** Asks for a frame in which every view renders again. Safe to call from any thread. */
     fun refresh() {
         refreshRequested = true
@@ -600,6 +831,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * so on. Where a mark is found, the rest of the way has one already.
      */
     internal fun markPath(cache: ViewCache) {
+        marks++
         var current = cache
         while (true) {
             var element: Element? = current.element ?: return
@@ -938,6 +1170,11 @@ class Window(private val host: WindowHost, private val root: View) {
                     host.setSystemGestureExclusion(areas)
                 }
             }
+            val screenOn = hitboxes.screenOnHolders > 0
+            if (screenOn != reportedScreenOn) {
+                reportedScreenOn = screenOn
+                host.setKeepScreenOn(screenOn)
+            }
             if (placedViews != reportedViews) {
                 reportedViews = placedViews
                 host.placePlatformViews(placedViews)
@@ -963,6 +1200,8 @@ class Window(private val host: WindowHost, private val root: View) {
         if (revealId == null && (width < this.width || height < this.height || covers(area, lastSafeArea))) {
             revealFocused()
         }
+        val hadBars = lastSafeArea != Edges.Zero
+        barsMoved = area != lastSafeArea || resized && hadBars
         lastSafeArea = area
         val fontScale = SystemAppearance.fontScale
         if (fontScale != text.fontScale) {
@@ -973,19 +1212,28 @@ class Window(private val host: WindowHost, private val root: View) {
         if (refreshRequested) {
             refreshRequested = false
             epoch++
+            marks++
         } else if (rescaled) {
             epoch++
+            marks++
         }
+        if (resized) marks++
         this.width = width
         this.height = height
         this.scale = scale
         layoutEngine.pixel = 1f / scale
+        barTop = snap(area.top)
+        barRight = snap(width - area.right)
+        barBottom = snap(height - area.bottom)
+        barLeft = snap(area.left)
         frameTimeNanos = timeNanos
         changedNanos = askedNanos
         askedNanos = 0L
         frame++
         animating = false
+        if (waking.isNotEmpty()) wakeViews()
         markChanges()
+        frameChanges = marks - wakeMarks
         val stats = frameStats
         val started = if (stats != null) statsNanos() else 0L
         stats?.reset()
@@ -1000,6 +1248,7 @@ class Window(private val host: WindowHost, private val root: View) {
         currentClip = null
         // A paint that threw inside a pager or a zoom left its transform pushed.
         paintDepth = 0
+        turnDepth = 0
         textStyles.clear()
         textStyles.add(defaultTextStyle)
         currentTextStyle = defaultTextStyle
@@ -1014,6 +1263,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         hitboxes.clear()
         deferred.clear()
+        focusBeforePaint = focused
         rootElement.paint(Point.Zero, this)
         val open = paintPopovers()
         // Before the inspector's overlay, which is not part of the UI.
@@ -1029,13 +1279,15 @@ class Window(private val host: WindowHost, private val root: View) {
 
         updatePopovers(open)
         updateHover()
-        val focusedId = focused
-        if (focusedId != null && hitboxes.indexOf(focusedId) < 0) setFocus(null, visible = false)
+        updateFilesOver()
+        keepFocusOnWhatIsShown()
         dropUnusedStates()
         text.endFrame()
         val staleReadCheck = Kpui.staleReadCheck
         if (staleReadCheck != null) checkStaleReads(staleReadCheck)
         if (animating) requestFrame()
+        if (waking.isNotEmpty()) askForWake()
+        findPace()
         if (stats != null) {
             // Views render while the layout tree is built, so their time is taken out of layout.
             stats.layoutNanos = laidOut - started - stats.renderNanos
@@ -1082,6 +1334,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
     fun isHovered(id: ElementId): Boolean = id in hovered
     fun isActive(id: ElementId): Boolean = id in active
+
+    /** Whether files are dragged over [id] that it would take, see [Div.filesOver]. */
+    fun isFilesOver(id: ElementId): Boolean = id == filesOver
     fun isFocused(id: ElementId): Boolean = id == focused
 
     /**
@@ -1103,6 +1358,22 @@ class Window(private val host: WindowHost, private val root: View) {
         if (!state.holdsInside) {
             state.holdsInside = true
             statesHolders++
+        }
+    }
+
+    /**
+     * [id] is painted, so it is no longer hidden: the states of what was inside it while it was
+     * live and die by their own use again. Without this an element that was hidden once (a page
+     * that slid in, say) would keep the state of everything that was ever inside it, and a field
+     * there that asks for the focus when it appears would get it only the first time.
+     */
+    internal fun keepsStatesInsideNoMore(id: ElementId) {
+        // Nothing to look up in most windows: none of their elements is hidden.
+        if (statesHolders == 0) return
+        val state = states[id] ?: return
+        if (state.holdsInside) {
+            state.holdsInside = false
+            statesHolders--
         }
     }
 
@@ -1242,6 +1513,150 @@ class Window(private val host: WindowHost, private val root: View) {
         pressEpoch++
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Behind the system's bars
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The box that an element with its box at [bounds] fills with its background: a side that
+     * ends where a system bar begins ([SystemAppearance.safeArea]) goes on behind the bar, to
+     * the edge of the window. The bars so look like what is next to them, an app's header or
+     * the tabs at its foot, without any of them knowing of the bars.
+     *
+     * Not a side with a border or a round corner, which is drawn to be seen as an edge; not a
+     * line (a divider, a thin progress bar), whose colour is not that of the place; and not
+     * what a clip keeps out of the bar, or what scrolls: a row that comes by the edge would
+     * otherwise fill the bar for a moment ([pushScrolledClip]).
+     */
+    internal fun intoBars(bounds: Rect, radii: Corners, borders: Edges): Rect {
+        val area = lastSafeArea
+        if (area === Edges.Zero || !hasSystemBars || turnDepth > 0) return bounds
+        if (bounds.width < BAR_NEIGHBOUR || bounds.height < BAR_NEIGHBOUR) return bounds
+        val clip = currentClip
+        val near = 0.5f / scale
+        var left = bounds.left
+        var top = bounds.top
+        var right = bounds.right
+        var bottom = bounds.bottom
+        var changed = false
+        if (area.top > 0f && abs(top - barTop) < near && borders.top == 0f && radii.topLeft == 0f && radii.topRight == 0f && (clip == null || clip.top < barTop - near)) {
+            top = 0f
+            changed = true
+        }
+        if (area.bottom > 0f && abs(bottom - barBottom) < near && borders.bottom == 0f && radii.bottomLeft == 0f && radii.bottomRight == 0f && (clip == null || reachesFoot(clip))) {
+            bottom = height
+            changed = true
+        }
+        if (area.left > 0f && abs(left - barLeft) < near && borders.left == 0f && radii.topLeft == 0f && radii.bottomLeft == 0f && (clip == null || clip.left < barLeft - near)) {
+            left = 0f
+            changed = true
+        }
+        if (area.right > 0f && abs(right - barRight) < near && borders.right == 0f && radii.topRight == 0f && radii.bottomRight == 0f && (clip == null || clip.right > barRight + near)) {
+            right = width
+            changed = true
+        }
+        return if (changed) Rect(left, top, right - left, bottom - top) else bounds
+    }
+
+    // Whether the place behind a bar at the window's foot is open to what [clip] holds; the clip
+    // of scrolled content ends a hair above it (pushScrolledClip).
+    private fun reachesFoot(clip: Rect): Boolean = clip.bottom > height - 0.125f / scale
+
+    /**
+     * How far down a list with its box at [bounds] shows what it scrolls, where its background
+     * reaches down to [filled]: behind the bar at the window's foot, so that nothing is cut off
+     * above the system's buttons. It still scrolls as if it ended at the bar, which leaves its
+     * last item clear of them. Not behind the keyboard, which covers everything there.
+     */
+    internal fun scrolledBottom(bounds: Rect, filled: Rect): Float =
+        if (filled.bottom > bounds.bottom && filled.bottom == height && roomUnderBar > 0f) height else bounds.bottom
+
+    /**
+     * How much more of its rows than its own box holds a list that ends at the bar at the
+     * window's foot shows ([scrolledBottom]); lists that build only what is seen build as much.
+     */
+    internal val roomUnderBar: Float
+        get() = if (hasSystemBars && SystemAppearance.keyboardHeight == 0f) lastSafeArea.bottom else 0f
+
+    /**
+     * The clip of scrolled content that goes on behind the bar at the window's foot. What is
+     * drawn is cut at [bounds]; the clip that is known inside ends a quarter of a pixel
+     * earlier, which tells [intoBars] and [replayView] that this is scrolled: rows draw no
+     * background into the bar and keep their pictures as they move.
+     */
+    internal fun pushScrolledClip(bounds: Rect) {
+        scene.pushClip(bounds)
+        val known = Rect(bounds.x, bounds.y, bounds.width, bounds.height - 0.25f / scale)
+        val clip = currentClip?.intersect(known) ?: known
+        clips.add(clip)
+        currentClip = clip
+    }
+
+    /**
+     * Lets scrolled content fade out into [ground], the colour behind it, from [top], where the
+     * system's buttons begin, down to the window's edge: they stay legible over it. Where there
+     * are none, only the line that one swipes along, content shows to the edge as it is.
+     */
+    internal fun fadeUnderBar(ground: Color, x: Float, top: Float, width: Float) {
+        if (ground.alpha < 0xFF || !SystemAppearance.barHasButtons) return
+        // Kept: a list draws it in every frame while it scrolls.
+        val veil = veil?.takeIf { ground == veilGround } ?: linearGradient(
+            90f, 0f to ground.withAlpha(0f), 0.35f to ground.withAlpha(0.82f), 1f to ground.withAlpha(0.97f),
+        ).also { veil = it; veilGround = ground }
+        scene.quad(Rect(x, top, width, height - top), Corners.Zero, veil)
+    }
+
+    private var veil: LinearGradient? = null
+    private var veilGround = Color.Transparent
+
+    /**
+     * Whether a picture kept of a view may be wrong now that the view is ([dx], [dy]) from
+     * where it was painted: something in it may have come to a system bar or left it
+     * ([intoBars]). What a clip keeps out of the bars, a list's rows above all, never does.
+     */
+    private fun movedAlongBars(dx: Float, dy: Float, newClip: Boolean): Boolean {
+        val area = lastSafeArea
+        if (area === Edges.Zero || !hasSystemBars) return false
+        if (dx == 0f && dy == 0f && !newClip) return false
+        val clip = currentClip ?: return newClip || dy != 0f && area.vertical > 0f || dx != 0f && area.horizontal > 0f
+        val near = 0.5f / scale
+        if ((dy != 0f || newClip) && area.vertical > 0f && (clip.top < barTop - near || reachesFoot(clip))) return true
+        return (dx != 0f || newClip) && area.horizontal > 0f && (clip.left < barLeft - near || clip.right > barRight + near)
+    }
+
+    /**
+     * Whether what the last frame drew behind the status bar is dark, so that its signs should
+     * be light: from the colours in the scene, and where those do not say (a picture, a 3D
+     * scene, the wallpaper) or lie in the middle, from [contentIsDark]. `null` if nobody said.
+     */
+    internal fun isDarkBehindStatusBar(): Boolean? {
+        val y = barTop / 2f
+        if (barTop <= 0f) return contentIsDark ?: SystemAppearance.contentIsDark
+        return isDarkAt(width * 0.12f, y, width * 0.88f, y)
+    }
+
+    /** [isDarkBehindStatusBar] for the bar with the system's buttons, at the foot or at a side. */
+    internal fun isDarkBehindNavigationBar(): Boolean? = when {
+        // The keyboard is part of the safe area; the bar is at the foot of it.
+        barBottom < height -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it) }
+        barRight < width -> ((barRight + width) / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f) }
+        barLeft > 0f -> (barLeft / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f) }
+        else -> contentIsDark ?: SystemAppearance.contentIsDark
+    }
+
+    private fun isDarkAt(x0: Float, y0: Float, x1: Float, y1: Float): Boolean? {
+        val said = contentIsDark ?: SystemAppearance.contentIsDark
+        val first = scene.colorAt(x0, y0)
+        val second = scene.colorAt(x1, y1)
+        if (first.alpha < 0xFF || second.alpha < 0xFF) return said
+        val light = (first.luminance() + second.luminance()) / 2f
+        return when {
+            light < DARK_BELOW -> true
+            light > LIGHT_ABOVE -> false
+            else -> said ?: (light < (DARK_BELOW + LIGHT_ABOVE) / 2f)
+        }
+    }
+
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
         scene.pushClip(bounds, radii)
         val clip = currentClip?.intersect(bounds) ?: bounds
@@ -1254,6 +1669,67 @@ class Window(private val host: WindowHost, private val root: View) {
         clips.removeAt(clips.lastIndex)
         currentClip = if (clips.isEmpty()) null else clips[clips.lastIndex]
     }
+
+    // How many turned layers are being painted in ([pushTurn]).
+    private var turnDepth = 0
+
+    /**
+     * Begins a layer of the given [opacity] that is drawn turned by [degrees], clockwise,
+     * around ([pivotX], [pivotY]), until [popTurn]. What is painted in it keeps the place its
+     * layout gives it, in the scene and for its hitboxes; the scene's layer turns what is
+     * drawn, and the hitboxes are told of the turn, so that a pointer finds them where they
+     * are drawn ([HitboxList.beginTurn]).
+     *
+     * The clip changes with it: inside, it is the upright box around what the clip outside
+     * leaves, turned back. It is not drawn with, the layer is drawn through the clips around
+     * it; it only decides what is left out as out of sight, and errs on the side of painting.
+     */
+    internal fun pushTurn(opacity: Float, pivotX: Float, pivotY: Float, degrees: Float) {
+        scene.pushLayer(opacity, 1f, pivotX, pivotY, degrees)
+        val radians = degrees * (PI / 180.0)
+        val cos = cos(radians).toFloat()
+        val sin = sin(radians).toFloat()
+        val outer = currentClip
+        hitboxes.beginTurn(pivotX, pivotY, cos, sin, outer)
+        // Turned back around the pivot: the same box as turned forth, mirrored, so its size.
+        val area = outer ?: bounds
+        val cx = area.x + area.width / 2f - pivotX
+        val cy = area.y + area.height / 2f - pivotY
+        val reachX = (area.width * abs(cos) + area.height * abs(sin)) / 2f
+        val reachY = (area.width * abs(sin) + area.height * abs(cos)) / 2f
+        val middleX = pivotX + cx * cos + cy * sin
+        val middleY = pivotY + cy * cos - cx * sin
+        val inner = Rect(middleX - reachX, middleY - reachY, 2f * reachX, 2f * reachY)
+        clips.add(inner)
+        currentClip = inner
+        turnDepth++
+        looseAround()
+    }
+
+    /** Ends the innermost [pushTurn]. */
+    internal fun popTurn() {
+        turnDepth--
+        clips.removeAt(clips.lastIndex)
+        currentClip = if (clips.isEmpty()) null else clips[clips.lastIndex]
+        hitboxes.endTurn()
+        scene.popLayer()
+    }
+
+    /**
+     * The views being painted have a turn in their pictures from here on. Such a picture is
+     * shown whole or painted anew, never put together around a view inside it that changed
+     * ([repaintAround]): where its hitboxes lie in a turn is kept for the whole of it only.
+     */
+    private fun looseAround() {
+        var view = currentView
+        while (view != null) {
+            view.pictureLoose = true
+            view = view.outer
+        }
+    }
+
+    /** Whether a turned layer is being painted in. */
+    internal val isTurned: Boolean get() = turnDepth > 0
 
     internal fun pushHitbox(id: ElementId, bounds: Rect, element: Div) {
         currentHitbox = hitboxes.add(id, element, bounds, currentClip, currentHitbox, clips.size)
@@ -1631,7 +2107,28 @@ class Window(private val host: WindowHost, private val root: View) {
         return y > area.bottom || y + node.height < area.top || x > area.right || x + node.width < area.left
     }
 
+    /**
+     * Whether nothing of [area] can be seen where painting is now: it lies outside the clip, or
+     * outside the window. An element that moves by itself asks this before it asks for its
+     * next frame, and calls [paintAgainWithTheNextFrame] instead while it is `true`.
+     */
+    internal fun outOfSight(area: Rect): Boolean {
+        val seen = currentClip ?: bounds
+        return area.y >= seen.bottom || area.bottom <= seen.y || area.x >= seen.right || area.right <= seen.x
+    }
+
+    /**
+     * Has the view that is being painted paint its elements again in the next frame, without
+     * asking for that frame: whenever something else brings one (a scroll, above all), the
+     * element is asked again and can see whether it came into sight. Until then it costs nothing.
+     */
+    internal fun paintAgainWithTheNextFrame() {
+        currentView?.let { markStale(it) }
+    }
+
     internal fun beginViewPaint(cache: ViewCache) {
+        // Its canvases say again when they want the next frame.
+        cache.wakeNanos = 0L
         cache.pictureMap?.newPicture()
         cache.pictureLoose = false
         cache.dirtyCount = 0
@@ -1642,6 +2139,7 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.intStart = scene.intCount
         cache.objectStart = scene.objectCount
         cache.hitboxStart = hitboxes.size
+        cache.turnStart = hitboxes.turnCount
         cache.deferredStart = deferred.size
         cache.clipDepth = clips.size
         cache.painted = false
@@ -1675,7 +2173,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         if (hitboxes.size > cache.hitboxStart || cache.hitboxes != null) {
             val boxes = cache.hitboxes ?: HitboxList().also { cache.hitboxes = it }
-            boxes.assign(hitboxes, cache.hitboxStart, cache.clipDepth)
+            boxes.assign(hitboxes, cache.hitboxStart, cache.clipDepth, cache.turnStart)
         }
         cache.hitboxX = x
         cache.hitboxY = y
@@ -1791,6 +2289,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     private fun repaintAround(cache: ViewCache, x: Float, y: Float, s: RepaintScratch): Boolean {
         val count = cache.dirtyCount
+        if (barsMoved) return false
         if (!cache.canRepaintAround || count == 0 || cache.pictureLoose) return false
         // The inspector learns where boxes are from their paint, as in replayView.
         if (inspector != null) return false
@@ -1840,6 +2339,7 @@ class Window(private val host: WindowHost, private val root: View) {
         cache.intStart = scene.intCount
         cache.objectStart = scene.objectCount
         cache.hitboxStart = hitboxes.size
+        cache.turnStart = hitboxes.turnCount
         cache.deferredStart = deferred.size
         // What was left out of the picture stays left out; nothing moved.
         enterView(cache)
@@ -1945,7 +2445,7 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun replayView(cache: ViewCache, x: Float, y: Float): Boolean {
         // The inspector learns where boxes are from their paint.
         if (inspector != null) return false
-        if (!cache.painted || cache.paintedPass != cache.node?.layoutPass) return false
+        if (barsMoved || !cache.painted || cache.paintedPass != cache.node?.layoutPass) return false
         val opsDx = x - cache.opsX
         val opsDy = y - cache.opsY
         val boxDx = x - cache.hitboxX
@@ -1954,12 +2454,16 @@ class Window(private val host: WindowHost, private val root: View) {
         // the same pixels only if it moves by whole pixels.
         if (!wholePixels(opsDx) || !wholePixels(opsDy) || !wholePixels(boxDx) || !wholePixels(boxDy)) return false
         val clip = currentClip
+        if (movedAlongBars(opsDx, opsDy, clip != cache.clip)) return false
         val boxes = cache.hitboxes
         val boxesMoved = boxDx != 0f || boxDy != 0f || clip != cache.clip
         // What a clip of the view's own leaves visible of a hitbox cannot be worked out here.
         if (boxesMoved && boxes != null && boxes.hasOwnClips) return false
         val popovers = cache.popovers
         if (boxesMoved && popovers != null && popovers.any { it.ownClip != null }) return false
+        // Where a popover hangs from something turned is worked out as it is painted.
+        if (turnDepth > 0 && !popovers.isNullOrEmpty()) return false
+        if (boxes != null && boxes.turnCount > 0) looseAround()
 
         // What lies outside the clip draws nothing, so it does not go into the scene at all.
         val visible = cache.drawsInto(clip ?: bounds, opsDx, opsDy)
@@ -2097,6 +2601,18 @@ class Window(private val host: WindowHost, private val root: View) {
     fun blur() = setFocus(null, visible = false)
 
     /**
+     * Whether the element with [id] in the frame painted last is the one [handle] was given to:
+     * focus can go to it, and it is not another element that came to the same place since.
+     */
+    internal fun tracksFocus(id: ElementId, handle: FocusHandle): Boolean = elementOf(id)?.focusHandle === handle
+
+    /** Whether focus is on [id] or on an element inside it. */
+    internal fun isFocusWithin(id: ElementId): Boolean {
+        val current = focused ?: return false
+        return isInside(current, id)
+    }
+
+    /**
      * Scrolls the focused element into view, or what it last asked to have in view (a text
      * input's caret), see [scrollIntoView]. The window does it itself when focus moves by Tab or
      * [focus], and when it gets smaller or [SystemAppearance.safeArea] grows, as when a soft
@@ -2105,6 +2621,28 @@ class Window(private val host: WindowHost, private val root: View) {
     fun revealFocused() {
         val id = focused ?: return
         scrollIntoView(id, focusRevealRect)
+    }
+
+    /**
+     * After a frame: focus cannot stay on an element that is gone. One that code holds by a
+     * [FocusHandle] may only have moved, to another id (another key, another parent): focus
+     * goes with the handle then, as in GPUI, where the handle is what has focus.
+     */
+    private fun keepFocusOnWhatIsShown() {
+        val id = focused
+        if (id == null) {
+            focusedHandle = null
+            return
+        }
+        val index = hitboxes.indexOf(id)
+        if (index >= 0) {
+            focusedHandle = hitboxes.elements[index]?.focusHandle
+            return
+        }
+        val handle = focusedHandle
+        val moved = handle?.shownId(this)
+        if (moved != null) setFocus(moved, visible = focusVisible) else setFocus(null, visible = false)
+        focusedHandle = if (moved != null) handle else null
     }
 
     private fun setFocus(id: ElementId?, visible: Boolean) {
@@ -2122,15 +2660,30 @@ class Window(private val host: WindowHost, private val root: View) {
         focusVisible = visible
         val previous = focused
         focused = id
+        // Losing focus claims nothing: a handle that waits for its element still gets it.
+        if (id != null) focusClaims++
         focusRevealRect = null
         // Focus styles and carets are part of what the views of both elements painted.
         previous?.let { invalidate(it) }
         id?.let { invalidate(it) }
         previous?.let { elementOf(it) }?.focusHandler?.invoke(false)
         val target = id?.let { elementOf(it) }
+        focusedHandle = target?.focusHandle
         target?.focusHandler?.invoke(true)
         host.setTextInputActive(target?.textInputHandler != null)
         requestFrame()
+    }
+
+    /**
+     * For hosts: the window got ([active]) or lost the system's keyboard focus, see
+     * [isWindowActive]. A host that cannot tell never calls it, and its window counts as active.
+     */
+    fun setWindowActive(active: Boolean) {
+        if (active == isWindowActive) return
+        isWindowActive = active
+        info.update(active)
+        // The caret is part of what the view of the focused element painted.
+        focused?.let { invalidate(it) }
     }
 
     /** Moves focus to the next focusable element, as Tab does; inside an open popover, to the next one in it. */
@@ -2198,6 +2751,12 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /** Called by a [Popover] while it is painted: it goes into the overlay pass of this frame. */
     internal fun deferPopover(popover: Popover, anchor: Rect) {
+        if (turnDepth > 0) {
+            // A popover is painted after the tree, upright: it hangs from the upright box
+            // around its turned anchor. The clip around the turns is in that box already.
+            deferred.add(DeferredPopover(popover, hitboxes.toWindow(hitboxes.openTurn, anchor), currentHitbox, null))
+            return
+        }
         deferred.add(DeferredPopover(popover, anchor, currentHitbox, currentClip))
     }
 
@@ -2627,6 +3186,13 @@ class Window(private val host: WindowHost, private val root: View) {
                 new.restoreFocus = new.anchorId?.takeIf { elementOf(it)?.focusable == true }
                 continue
             }
+            val current = focused
+            if (old == null && current != null && isInside(current, new.id)) {
+                // An element in it took focus while it was painted, by [Div.autoFocus] or a
+                // [FocusHandle]: it keeps it, and focus returns to where it was before the frame.
+                new.restoreFocus = focusBeforePaint
+                continue
+            }
             new.restoreFocus = focused
             // An element in it that asks for focus ([Div.autoFocus]), as a select's menu has
             // the chosen option, before the first one that takes it.
@@ -2697,7 +3263,11 @@ class Window(private val host: WindowHost, private val root: View) {
     private var building: HashMap<ElementId, Int>? = null
     private var nextSemanticId = 1
     private var builtSemantics: SemanticsTree? = null
-    private var builtSemanticsFrame = -1L
+
+    // [frameChanges] of the frame [builtSemantics] was built for, and of the one whose tree
+    // [onSemanticsChanged] heard about last: while it is the same, so is the tree.
+    private var builtSemanticsChanges = -1L
+    private var reportedChanges = -1L
     private var reportedSemantics: SemanticsTree? = null
 
     /**
@@ -2715,11 +3285,12 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * What a screen reader is told about the frame painted last: the elements that have a
      * [Div.role] or take input, with their labels, values and bounds, and the texts around
-     * them, in reading order. Built when asked, once per frame.
+     * them, in reading order. Built when asked, once for a frame and those after it in which
+     * nothing but a canvas that moves by itself ([PaintScope.nextFrame]) was painted again.
      */
     fun semantics(): SemanticsTree {
         val built = builtSemantics
-        if (built != null && builtSemanticsFrame == frame) return built
+        if (built != null && builtSemanticsChanges == frameChanges) return built
         val ids = HashMap<ElementId, Int>()
         building = ids
         val tree = try {
@@ -2732,20 +3303,24 @@ class Window(private val host: WindowHost, private val root: View) {
         for ((elementId, id) in ids) elements[id] = elementId
         semanticElements = elements
         builtSemantics = tree
-        builtSemanticsFrame = frame
+        builtSemanticsChanges = frameChanges
         return tree
     }
 
     /** Tells [onSemanticsChanged] what differs from the tree it heard about last. */
     private fun reportSemantics() {
         val listener = onSemanticsChanged ?: return
-        val tree = semantics()
         val before = reportedSemantics
+        // Nothing but a canvas of its own motion was painted again: the tree is the one told.
+        if (before != null && reportedChanges == frameChanges) return
+        val tree = semantics()
         reportedSemantics = tree
+        reportedChanges = frameChanges
         if (before == null) {
             listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
             return
         }
+        var live: ArrayList<Int>? = null
         val changed = ArrayList<Int>()
         var structure = before.roots != tree.roots || before.nodes.size != tree.nodes.size
         for (node in tree.nodes) {
@@ -2758,7 +3333,16 @@ class Window(private val host: WindowHost, private val root: View) {
             if (old.parent != node.parent || old.childIds != node.childIds) structure = true
             if (!old.sameContentAs(node) || old.bounds != node.bounds || old.visibleBounds != node.visibleBounds) changed.add(node.id)
         }
-        if (changed.isNotEmpty() || structure) listener(SemanticsUpdate(changed, structure))
+        // A live region speaks when its text as a whole changed, which can be a text deep inside
+        // it, or when it appeared with something to say.
+        for (node in tree.nodes) {
+            if (node.liveRegion == null) continue
+            val said = tree.spokenText(node.id)
+            val earlier = if (before.node(node.id) == null) "" else before.spokenText(node.id)
+            if (said.isNotEmpty() && said != earlier) (live ?: ArrayList<Int>().also { live = it }).add(node.id)
+        }
+        val speaks = live ?: emptyList()
+        if (changed.isNotEmpty() || structure || speaks.isNotEmpty()) listener(SemanticsUpdate(changed, structure, speaks))
     }
 
     /** The id of [id] in the tree being built: the one it had, or a new one. */
@@ -2780,6 +3364,25 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun visibleHitboxBounds(id: ElementId): Rect? {
         val index = hitboxes.indexOf(id)
         return if (index < 0) null else hitboxes.visibleBounds(index)
+    }
+
+    /**
+     * [rect], given as the element [id] has its box, where it is in the window: itself, or the
+     * upright box around it once the turns the element was painted in ([pushTurn]) are applied.
+     */
+    internal fun inWindow(id: ElementId, rect: Rect): Rect {
+        if (hitboxes.turnCount == 0) return rect
+        val index = hitboxes.indexOf(id)
+        return if (index < 0) rect else hitboxes.toWindow(hitboxes.turnOf(index), rect)
+    }
+
+    /** [point] as it is for the hitbox at [index]: itself, or brought back through the turns that hitbox was painted in. */
+    private fun pointFor(index: Int, point: Point): Point {
+        if (hitboxes.turnCount == 0) return point
+        val turn = hitboxes.turnOf(index)
+        if (turn < 0) return point
+        hitboxes.toLocal(turn, point.x, point.y, clipped = false)
+        return Point(hitboxes.mappedX, hitboxes.mappedY)
     }
 
     internal fun scrollStateOf(id: ElementId): ElementState? = states[id]
@@ -2818,7 +3421,8 @@ class Window(private val host: WindowHost, private val root: View) {
             AccessibilityAction.ScrollForward, AccessibilityAction.ScrollBackward -> {
                 val visible = hitboxes.visibleBounds(index)
                 val sign = if (action == AccessibilityAction.ScrollForward) 1f else -1f
-                val center = visible.center
+                // The pointer is looked up where the element is drawn.
+                val center = hitboxes.windowVisibleBounds(index).center
                 if (element.scrollsY) {
                     scroll(center.x, center.y, 0f, sign * visible.height * PAGE_FRACTION)
                 } else {
@@ -2931,6 +3535,12 @@ class Window(private val host: WindowHost, private val root: View) {
      */
     val handlesBack: Boolean get() = hitboxes.backHandlers > 0 || openPopovers.any { it.popover.dismissible }
 
+    /**
+     * Whether the last frame painted an element with [Div.keepScreenOn], which the host was
+     * told of ([WindowHost.setKeepScreenOn]).
+     */
+    val keepsScreenOn: Boolean get() = reportedScreenOn
+
     // The element that follows the back gesture in progress (Div.onBackProgress), by id: the
     // gesture usually renders its view again, which makes a new element under the same id.
     private var backGestureTarget: ElementId? = null
@@ -2988,6 +3598,33 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /** Index of the hitbox of the [Div.onBack] painted last, or -1. */
+    /**
+     * The user asked for the window to close, sent by the host before it closes it: every
+     * [Div.onCloseRequest] hears of it, the one painted last first, until one keeps the window
+     * open. Returns whether the window may close; a host that gets `false` leaves it open.
+     */
+    fun closeRequested(): Boolean {
+        if (disposed) return true
+        val event = CloseRequestEvent()
+        event.window = this
+        for (i in hitboxes.size - 1 downTo 0) {
+            val handler = hitboxes.elements[i]?.closeRequestHandler ?: continue
+            event.bounds = hitboxes.hitbox(i).bounds
+            handler(event)
+            if (event.isKeptOpen) return false
+        }
+        return true
+    }
+
+    /**
+     * Closes the window, as its close button does but without asking [Div.onCloseRequest]:
+     * what a handler that kept the window open calls once it may go. Where the window is not
+     * the host's to close (Android, the browser) nothing happens.
+     */
+    fun close() {
+        if (!disposed) host.closeWindow()
+    }
+
     private fun lastBackHandler(): Int {
         if (hitboxes.backHandlers == 0) return -1
         for (i in hitboxes.size - 1 downTo 0) if (hitboxes.elements[i]?.backHandler != null) return i
@@ -3087,7 +3724,8 @@ class Window(private val host: WindowHost, private val root: View) {
         // with [revealInside] the target scrolls its own content too.
         var current = if (inside) index else hitboxes.parents[index]
         while (current >= 0) {
-            val style = hitboxes.elements[current]!!.node.style
+            val element = hitboxes.elements[current]!!
+            val style = element.node.style
             val scrollsX = style.overflowX == Overflow.Scroll
             val scrollsY = style.overflowY == Overflow.Scroll
             val containerId = hitboxes.ids[current]!!
@@ -3106,6 +3744,9 @@ class Window(private val host: WindowHost, private val root: View) {
                     scrolled = true
                 }
             }
+            // A popover is painted over the window, not in the containers around its anchor:
+            // scrolling those would move the anchor, and the popover with it, out of view.
+            if (element.endsPointerChain) break
             current = hitboxes.parents[current]
         }
         return scrolled
@@ -3142,12 +3783,13 @@ class Window(private val host: WindowHost, private val root: View) {
      * A press on a scrollbar that is shown: on the thumb it starts a drag, on the track it scrolls
      * a page towards the press. Returns `false` if [point] is on no scrollbar.
      */
-    private fun pressScrollbar(point: Point): Boolean {
-        var index = hitboxes.indexAt(point.x, point.y)
+    private fun pressScrollbar(at: Point): Boolean {
+        var index = hitboxes.indexAt(at.x, at.y)
         while (index >= 0) {
             val id = hitboxes.ids[index]!!
             val state = states[id]
             if (state != null && state.scrollbarsShown) {
+                val point = pointFor(index, at)
                 val style = hitboxes.elements[index]!!.node.style
                 val inner = hitboxes.bounds(index).inset(style.borderWidths)
                 val onVertical = state.maxScrollY > 0f && style.overflowY == Overflow.Scroll &&
@@ -3182,7 +3824,7 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /** Moves the dragged thumb so that the point where it was grabbed is at [point]. */
-    private fun dragScrollbar(id: ElementId, point: Point) {
+    private fun dragScrollbar(id: ElementId, at: Point) {
         if (!draggingThumb) return
         val index = hitboxes.indexOf(id)
         val state = states[id]
@@ -3190,6 +3832,7 @@ class Window(private val host: WindowHost, private val root: View) {
             endScrollbarDrag()
             return
         }
+        val point = pointFor(index, at)
         val inner = hitboxes.bounds(index).inset(hitboxes.elements[index]!!.node.style.borderWidths)
         val vertical = dragVertical
         val start = if (vertical) inner.top else inner.left
@@ -3233,12 +3876,45 @@ class Window(private val host: WindowHost, private val root: View) {
     private fun chainOf(id: ElementId?): List<Hitbox> =
         if (id == null) emptyList() else chainFrom(hitboxes.indexOf(id))
 
+    /**
+     * Says where [event] is handled next: in the box of [hitbox]. An element painted turned
+     * ([rotate]) gets the pointer, and a wheel's, a pinch's or a fling's distance, as they are
+     * for it, before the turn, so that they go with its box; the elements around it get them
+     * as the host gave them.
+     */
+    private fun place(event: InputEvent, hitbox: Hitbox) {
+        event.bounds = hitbox.bounds
+        val turn = hitbox.turn
+        var given = event.windowPoint
+        if (turn < 0 && given == null) return
+        if (given == null) {
+            given = event.point ?: return
+            event.windowPoint = given
+            when (event) {
+                is ScrollEvent -> { event.windowDistanceX = event.deltaX; event.windowDistanceY = event.deltaY }
+                is PinchEvent -> { event.windowDistanceX = event.panX; event.windowDistanceY = event.panY }
+                is MouseEvent -> { event.windowDistanceX = event.velocityX; event.windowDistanceY = event.velocityY }
+                else -> {}
+            }
+        }
+        hitboxes.toLocal(turn, given.x, given.y, clipped = false)
+        event.point = if (turn < 0) given else Point(hitboxes.mappedX, hitboxes.mappedY)
+        if (event.windowDistanceX.isNaN()) return
+        hitboxes.toLocalDistance(turn, event.windowDistanceX, event.windowDistanceY)
+        when (event) {
+            is ScrollEvent -> { event.deltaX = hitboxes.mappedX; event.deltaY = hitboxes.mappedY }
+            is PinchEvent -> { event.panX = hitboxes.mappedX; event.panY = hitboxes.mappedY }
+            is MouseEvent -> { event.velocityX = hitboxes.mappedX; event.velocityY = hitboxes.mappedY }
+            else -> {}
+        }
+    }
+
     private inline fun <E : InputEvent> bubble(chain: List<Hitbox>, event: E, handler: (Div) -> ((E) -> Unit)?): Boolean {
         for (hitbox in chain) {
             val element = hitbox.element
             if (!element.enabled) return true
             val callback = handler(element) ?: continue
-            event.bounds = hitbox.bounds
+            place(event, hitbox)
             event.window = this
             event.propagating = false
             callback(event)
@@ -3556,7 +4232,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val handler = element.touchHandler ?: continue
             if (!element.enabled) return false
             val event = TouchEvent(pointerId, point, TouchPhase.Down, time)
-            event.bounds = hitbox.bounds
+            place(event, hitbox)
             event.window = this
             handler(event)
             if (!event.propagating) {
@@ -3578,7 +4254,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val element = current?.element ?: finger.element
         val handler = element.touchHandler ?: finger.element.touchHandler ?: return true
         val event = TouchEvent(pointerId, Point(x, y), phase, time)
-        event.bounds = current?.bounds ?: Rect.Zero
+        if (current != null) place(event, current)
         event.window = this
         handler(event)
         return true
@@ -3662,7 +4338,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val element = hitbox.element
             if (!element.enabled) return false
             val handler = element.longPressHandler ?: continue
-            event.bounds = hitbox.bounds
+            place(event, hitbox)
             event.window = this
             event.propagating = false
             handler(event)
@@ -3684,6 +4360,71 @@ class Window(private val host: WindowHost, private val root: View) {
 
     internal fun dispatchPinch(chain: List<Hitbox>, event: PinchEvent) {
         bubble(chain, event) { it.pinchHandler }
+    }
+
+    /**
+     * Whether files let go at this point would find an element with [Div.onFileDrop]: what a
+     * host that cannot tell the window of the drag ([dragFiles]) asks, to show the pointer that
+     * says so.
+     */
+    fun acceptsFiles(x: Float, y: Float): Boolean = fileTakerAt(Point(x, y)) != null
+
+    private fun fileTakerAt(point: Point): Hitbox? {
+        for (hitbox in chainAt(point)) {
+            if (!hitbox.element.enabled) return null
+            if (hitbox.element.fileDropHandler != null) return hitbox
+        }
+        return null
+    }
+
+    /**
+     * Files and folders of another program are dragged over the window and are at this point
+     * now: the element that would take them shows it ([Div.filesOver], [Div.onFilesOver]).
+     * Returns whether one would, for the pointer the host shows. [dropFiles] or
+     * [dragFilesExit] ends it.
+     */
+    fun dragFiles(x: Float, y: Float): Boolean {
+        filesAt = Point(x, y)
+        updateFilesOver()
+        return filesOver != null
+    }
+
+    /** The files that were dragged over the window ([dragFiles]) left it, or the drag was given up. */
+    fun dragFilesExit() {
+        filesAt = null
+        updateFilesOver()
+    }
+
+    // After every frame as well: what is under the files can change while they rest.
+    private fun updateFilesOver() {
+        val at = filesAt
+        if (at == null && filesOver == null) return
+        val taker = at?.let { fileTakerAt(it) }
+        val before = filesOver
+        if (taker?.id == before) return
+        filesOver = taker?.id
+        if (before != null) elementOf(before)?.let { element ->
+            if (element.filesOverStyle != null) invalidate(before)
+            element.filesOverHandler?.invoke(false)
+        }
+        if (taker != null) {
+            if (taker.element.filesOverStyle != null) invalidate(taker.id)
+            taker.element.filesOverHandler?.invoke(true)
+        }
+    }
+
+    /**
+     * Files and folders, dragged out of another program, were let go at this point: the
+     * innermost element there with [Div.onFileDrop] hears of them. Returns `false` if none
+     * took them, and for an empty list. [paths] are absolute paths of the machine's files.
+     */
+    fun dropFiles(x: Float, y: Float, paths: List<String>, modifiers: Modifiers = Modifiers.None): Boolean {
+        dragFilesExit()
+        if (paths.isEmpty()) return false
+        val point = Point(x, y)
+        // The pointer was the other program's while it dragged; from here on it is ours again.
+        mouseMove(x, y, modifiers)
+        return bubble(chainAt(point), FileDropEvent(point, paths.toList(), modifiers)) { it.fileDropHandler }
     }
 
     /**
@@ -3733,8 +4474,9 @@ class Window(private val host: WindowHost, private val root: View) {
         val element = hitbox.element
         // A handler that takes only wheels lets a finger's scroll pass on to the containers around.
         val handler = element.scrollHandler?.takeIf { !touch || element.scrollFingers }
+        // Also for the container's own scrolling below: a turned one scrolls along its own axes.
+        place(event, hitbox)
         if (handler != null) {
-            event.bounds = hitbox.bounds
             event.window = this
             event.propagating = false
             handler(event)
@@ -3782,12 +4524,13 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Returns `true` if an element, a key binding ([keymap], [Kpui.keymap]) or a default action
      * (Tab, Enter/Space on a clickable) used the key, or if it started or continued a key
-     * sequence.
+     * sequence. [text] is what the key types, for [KeyEvent.text]; it is not typed into a field,
+     * which [textInput] does.
      */
-    fun keyDown(key: String, modifiers: Modifiers = Modifiers.None, isRepeat: Boolean = false): Boolean {
+    fun keyDown(key: String, modifiers: Modifiers = Modifiers.None, isRepeat: Boolean = false, text: String? = null): Boolean {
         // A key that reaches the window was not taken by an input method: what follows is typed.
         echo = null
-        val event = KeyEvent(key, modifiers, isRepeat)
+        val event = KeyEvent(key, modifiers, isRepeat, text)
         // Someone using the keyboard needs to see where the keys go, whatever focused it.
         focused?.let { setFocus(it, visible = true) }
         val chain = keyChain()
@@ -3917,7 +4660,8 @@ class Window(private val host: WindowHost, private val root: View) {
         if (key == Keys.Escape && plain && back()) return true
         if (key == "f10" && modifiers.shift && !modifiers.primary && !modifiers.alt) {
             val chain = chainOf(focused)
-            val center = chain.firstOrNull()?.bounds?.center
+            // In the window, where the element is drawn; a turned element gets it back as its own.
+            val center = chain.firstOrNull()?.let { hitboxes.toWindow(it.turn, it.bounds).center }
             if (center != null && bubble(chain, MouseEvent(center, MouseButton.Right, modifiers)) { it.contextMenuHandler }) return true
         }
         val target = chainOf(focused).firstOrNull()

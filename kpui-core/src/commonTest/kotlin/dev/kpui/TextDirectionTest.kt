@@ -346,22 +346,22 @@ class TextDirectionTest {
         val box = window.boundsOf("field")
         // The left end of the text, in however many runs it is drawn.
         fun text() = window.scene.ops.filterIsInstance<DrawOp.Glyphs>().minBy { it.x }
-        // 130 wide in a field of 100. The caret starts after the last letter, as in every
-        // field, which is the left end here: that end shows.
-        assertEquals(box.x, text().x)
-        // A click near the right edge is on the seventh letter from the right, of which 30
-        // are out of sight on that side: typing lands after it.
-        window.click(box.right - 7f, box.center.y)
+        // 130 wide in a field of 100. A field nobody is in shows where its text starts, which
+        // is the right end here.
+        assertEquals(box.right - 1f - 130f, text().x)
+        // A click near the left edge, 31 out of sight on that side, is after the 18th letter
+        // from the right: typing lands there.
+        window.click(box.x + 7f, box.center.y)
         window.draw(400f, 400f)
-        assertEquals(box.x, text().x, "a click on what shows does not scroll")
+        assertEquals(box.right - 1f - 130f, text().x, "a click on what shows does not scroll")
         window.textInput("#")
-        assertEquals("ABCDEFG#HIJKLMNOPQRSTUVWXYZ", view.value)
-        // Home is at the right: the field scrolls there, and back with End.
-        window.keyDown(Keys.Home)
-        window.draw(400f, 400f)
-        assertEquals(box.right - 1f - 135f, text().x)
+        assertEquals("ABCDEFGHIJKLMNOPQR#STUVWXYZ", view.value)
+        // End is at the left: the field scrolls there, and back with Home.
         window.keyDown(Keys.End)
         window.draw(400f, 400f)
         assertEquals(box.x, text().x)
+        window.keyDown(Keys.Home)
+        window.draw(400f, 400f)
+        assertEquals(box.right - 1f - 135f, text().x)
     }
 }
