@@ -293,6 +293,10 @@ reads it, and <code>img</code> plays it at the file's own pace, as often as the 
 proportions. Read a file once and keep the <code>AnimatedImage</code>: it makes each frame when
 it first comes up and keeps it from then on, so a sticker costs nothing between two frames. A
 file that is no GIF throws an <code>IllegalArgumentException</code> that says why.</p>
+<p>A GIF has 256 colours and no soft edges. An animated PNG has both without loss, an animated WebP
+too and in a smaller file: <code>AnimatedImage.png(bytes)</code> and
+<code>AnimatedImage.webp(bytes)</code>. <code>AnimatedImage.read(bytes)</code> takes any of the
+three.</p>
 <p>A picture that is loaded when it is shown, <code>img(FileImage(file))</code> on the desktop or
 <code>img(ContentImage(context, uri))</code> on Android, shows the first frame of a GIF or a WebP.
 <code>play()</code> in its block has it move, and changes nothing for a photo:</p>

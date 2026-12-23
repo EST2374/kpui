@@ -375,7 +375,14 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     are there, one reading for two elements, nothing read for a photo beyond its first bytes,
     nothing held once nobody shows it (`AnimatedRequestTest`), and the three apps
     (`MovingPicturesTest`). *Done.*
-    *Not yet:* APNG.
+    *Animated PNG* (added 2026-12-23): `AnimatedImage.png(bytes)`, the chunks read in common
+    code, each frame's pixels decoded by the platform, which reads PNG everywhere (the browser
+    8 bits a channel, not interlaced). *Acceptance:* files from Pillow's encoder (frames cut
+    down to what changed, soft ones blended, cleared and taken back, a palette, a picture for
+    viewers without animation) come out pixel by pixel as the format's rules have them, which
+    is what Firefox shows; the same rules, a
+    cut-off and a damaged file tested with a stand-in decoder on every platform
+    (`AnimatedPngTest`, `AnimatedPngSkiaTest`). *Done.*
   - *Lottie* (added 2026-12-22). What a motion designer makes in After Effects and exports
     with Bodymovin, or takes from LottieFiles: `Lottie.parse(json)`, `lottie(animation)`, and
     `PaintScope.lottie(animation, frame)` to draw a frame on a canvas (driven by state, a

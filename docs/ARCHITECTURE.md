@@ -1476,8 +1476,15 @@ as a still file and decoded by `decodeStillPixels`: Skia or Android where there 
 else kpui's own reader (`Webp.kt`, with `WebpLossy.kt` and `WebpLossless.kt` for the two codecs),
 which also stands behind `decodeImage` there. Its arithmetic is libwebp's to the bit, so
 `WebpTest` holds a sum over the pixels against that of libwebp's decoder. The frames are composed premultiplied, since soft
-edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. Both
+edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. All
 readers sit behind `AnimationFrames`, which is all `AnimatedImage` needs.
+
+An animated PNG (`AnimatedImage.png`, `AnimatedPng.kt`) is read the same way: a frame (`fcTL`
+and the `IDAT` or `fdAT` chunks after it) is a PNG without its header, so it gets the file's
+header with its own size, the palette and the colour space, and goes to `decodeStillPixels`.
+Every platform decodes PNG, so this one plays in the browser and on the native desktop too.
+What the two formats share, laying one decoded rectangle over the last and clearing it or taking
+it back afterwards, is in `LaidFrames`.
 
 A Lottie file (`Lottie.kt`) is vectors, not frames, so it is drawn anew in every frame it
 moves. `Lottie.parse` reads the JSON (the small reader glTF uses) into layers, shape items and
@@ -1500,8 +1507,9 @@ the masks of the path and its clips on the CPU as the atlas makes the tile (`Mas
 puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
 dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
 `lottie(animation)` is a `LottiePlayer` that keeps its start time as `AnimatedImg` does and
-asks for the file's next whole frame (`requestFrameAfter`), so a 30-frames-a-second animation
-costs 30 frames a second. A frame of the test files costs 10 to 40 µs on the desktop's JVM.
+asks for the file's next frame as `PaintScope.nextFrame(afterMillis)` does, so a
+30-frames-a-second animation costs 30 frames a second on a screen of any rate. A frame of the
+test files costs 10 to 40 µs on the desktop's JVM.
 `LottieSkottieTest` holds kpui's frames against Skia's Skottie, pixel by pixel.
 
 ## The GPU renderer (roadmap M5)

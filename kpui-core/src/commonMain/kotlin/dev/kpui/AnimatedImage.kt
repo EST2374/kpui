@@ -3,8 +3,8 @@ package dev.kpui
 import kotlin.math.max
 
 /**
- * A picture that moves: the frames of an animated GIF or WebP, each with the time it is shown
- * (roadmap K17). [gif] and [webp] read one, [read] either by its first bytes,
+ * A picture that moves: the frames of an animated GIF, WebP or PNG, each with the time it is
+ * shown (roadmap K17). [gif], [webp] and [png] read one, [read] any of them by its first bytes,
  * `img(animation)` plays it, and [frame] with [frameAt] gives a canvas the frame of a moment to
  * draw itself.
  *
@@ -65,8 +65,7 @@ class AnimatedImage internal constructor(
 
     /**
      * Frame [index] as a picture. A frame is worked out when it is first asked for, with those
-     * before it, since a GIF's or a WebP's frame is drawn over the one before; after that it is
-     * kept.
+     * before it, since a frame is drawn over the one before; after that it is kept.
      */
     fun frame(index: Int): Image {
         images[index]?.let { return it }
@@ -124,13 +123,33 @@ class AnimatedImage internal constructor(
         }
 
         /**
-         * Reads a GIF or a WebP, whichever [bytes] are by their first bytes (see [gif] and
-         * [webp]); anything else throws an [IllegalArgumentException].
+         * Reads an animated PNG (APNG), as Android, browsers and tools such as `ffmpeg` or
+         * Pillow write them (a still one gives a single frame): full colours and soft edges
+         * without loss, on every platform. The file's frames, their places, times and how they
+         * are laid over each other are read here; each frame's pixels are decoded by the
+         * platform's image decoder, the first one here, the others as they are shown. The
+         * browser's decoder reads PNGs of 8 bits a channel that are not interlaced. Bytes that
+         * are not a PNG, or one that is damaged in its first frame or larger than 4096 pixels a
+         * side, throw an [IllegalArgumentException] that says why.
+         */
+        fun png(bytes: ByteArray): AnimatedImage = png(bytes, ::decodeStillPixels)
+
+        internal fun png(bytes: ByteArray, decode: (ByteArray) -> StillPixels): AnimatedImage {
+            val frames = PngFrames(bytes, decode)
+            // The first frame now, as for a WebP.
+            frames.composeUpTo(0)
+            return of(frames, MAX_BYTES)
+        }
+
+        /**
+         * Reads a GIF, a WebP or a PNG, whichever [bytes] are by their first bytes (see [gif],
+         * [webp] and [png]); anything else throws an [IllegalArgumentException].
          */
         fun read(bytes: ByteArray): AnimatedImage = when {
             isGif(bytes) -> gif(bytes)
             WebpFrames.isWebp(bytes) -> webp(bytes)
-            else -> throw IllegalArgumentException("This is neither a GIF nor a WebP")
+            PngFrames.isPng(bytes) -> png(bytes)
+            else -> throw IllegalArgumentException("This is neither a GIF, a WebP nor a PNG")
         }
 
         private fun isGif(bytes: ByteArray): Boolean =

@@ -3631,6 +3631,21 @@ class WindowTest {
     }
 
     @Test
+    fun aCanvasThatAsksForAFrameInAFewMillisecondsGetsTheNextOne() {
+        for (delay in 0L..6L) {
+            val host = FakeHost()
+            val window = Window(host, CountingView { div { canvas({ size(20.px) }) { nextFrame(delay) } } })
+            window.testNanos = 1_000_000_000L
+            window.draw(200f, 200f, timeNanos = 1_000_000_000L)
+            val asked = host.frames + host.laterFrames.size
+            window.testNanos = 1_016_000_000L
+            window.draw(200f, 200f, timeNanos = 1_016_000_000L)
+            assertTrue(host.frames + host.laterFrames.size > asked, "in $delay ms: it would stand still")
+            window.dispose()
+        }
+    }
+
+    @Test
     fun aLaterFrameThatComesAMomentEarlyStillPaintsTheCanvas() {
         var paints = 0
         val clouds = CountingView {

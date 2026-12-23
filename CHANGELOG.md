@@ -32,6 +32,23 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   draw both, and to go on with the depth buffer of the command before where
   `GpuFrame.sharesDepth` says so. A picture seen from afar is drawn from a smaller copy of it, so
   that it does not flicker.
+- `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
+  `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
+  loss, on every platform. A still PNG gives a single frame.
+- Example animation viewer: it plays animated PNGs (`.png`, `.apng`).
+- `kpui-core`: a playing Lottie draws each frame of its file once. The time of the next one was
+  rounded down, so that a frame could come just before it and another right after.
+- Example animation viewer: a Lottie is drawn as often as its file has frames in a second, at
+  every speed, and its timeline in the same frames. The picture followed the screen's refresh
+  rate: a file of 25 frames a second was drawn 144 times a second on a screen of 144 Hz. A GIF
+  or WebP is drawn once for each of its pictures, not twice.
+- `kpui-core`: `PaintScope.nextFrame(afterMillis)` with 1 to 4 ms asks for the next frame. It
+  asked for none, and the canvas stood still until something else brought one.
+- `kpui-core`: a Lottie layer that starts elsewhere than at frame 0, as one that was cut or moved
+  in After Effects does, plays its own keyframes at the right time. They were moved by the start.
+  What a Lottie animation has outside its stage is no longer drawn.
+  Masks of the mode "difference" show their inside, and an inverted matte that has masks of its
+  own takes away only what they let through.
 - `kpui-core`: `PaintScope.image(image, bounds)` draws a picture on a canvas, a frame of an
   `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
   stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`
