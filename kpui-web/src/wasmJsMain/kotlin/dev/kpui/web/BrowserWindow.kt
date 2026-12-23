@@ -191,6 +191,7 @@ class BrowserWindow private constructor(
             onResize = ::requestFrame,
             onTheme = { dark -> SystemAppearance.isDark = dark },
             onReducedMotion = { reduced -> SystemAppearance.motion = motionPreference(reduced) },
+            onActive = window::setWindowActive,
         )
         // A browser takes a WebGL context away when a page has too many, the GPU's driver
         // restarts or a phone needs the memory, and with it every texture and program. The
@@ -813,6 +814,7 @@ private fun jsAttach(
     onResize: () -> Unit,
     onTheme: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
+    onActive: (Boolean) -> Unit,
 ) {
     js(
         """{
@@ -881,6 +883,11 @@ private fun jsAttach(
         listen(dark, 'change', e => onTheme(e.matches));
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
         listen(reduced, 'change', e => onReducedMotion(e.matches));
+        // The page has the keyboard or not, whichever of its elements has the focus. Only the
+        // events count: a page that was never in front (a test's, a tab opened behind) hears
+        // none and stays as it is.
+        listen(window, 'focus', () => onActive(true));
+        listen(window, 'blur', () => onActive(false));
         // A new devicePixelRatio (zoom, another screen) changes the canvas's pixels, not its size.
         let ratio = null;
         const watchRatio = () => {

@@ -95,7 +95,10 @@ fun groupState(states: Collection<PermissionState>): PermissionState = when {
 
 /**
  * What an app takes and how long it was used, read with usage access (SE3): its code, its
- * data and its cache in bytes, and the time it was in front today and in the last seven days.
+ * data and its cache in bytes, the time it was in front today and in the last seven days, and
+ * what it sent and received over mobile data and Wi-Fi in the last [DATA_DAYS] days.
+ * [sharedCacheBytes] is the part of the cache in shared storage, the only one Android lets
+ * another app have emptied.
  */
 data class AppUsage(
     val appBytes: Long,
@@ -103,6 +106,9 @@ data class AppUsage(
     val cacheBytes: Long,
     val todayMillis: Long,
     val weekMillis: Long,
+    val mobileBytes: Long = 0,
+    val wifiBytes: Long = 0,
+    val sharedCacheBytes: Long = 0,
 ) {
     /** Everything the app takes on the storage. */
     val totalBytes: Long get() = appBytes + dataBytes + cacheBytes
@@ -123,5 +129,94 @@ fun formatUse(millis: Long): String {
         minutes == 0L -> "Under a minute"
         minutes < 60 -> "$minutes min"
         else -> "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')} min"
+    }
+}
+
+/** The three sounds the phone plays by itself, each chosen on a page of its own. */
+enum class ToneKind(val title: String) {
+    Ringtone("Ringtone"),
+    Notification("Notification sound"),
+    Alarm("Alarm sound"),
+}
+
+/**
+ * A sound the phone offers for a [ToneKind]: [id] is what the platform knows it by (a content
+ * URI on Android), [SILENT] for none.
+ */
+data class Tone(val id: String, val title: String) {
+    companion object {
+        /** The id of "no sound at all". */
+        const val SILENT = ""
+    }
+}
+
+/**
+ * What the phone's own storage holds, in bytes, by kind (read with usage access): the apps
+ * with their data, pictures, videos, audio, and the rest of what the user's files take.
+ * [system] is what is in use beyond all of them: Android itself and what it keeps.
+ */
+data class StorageParts(
+    val apps: Long,
+    val images: Long,
+    val videos: Long,
+    val audio: Long,
+    val otherFiles: Long,
+    val system: Long,
+) {
+    /** The parts with their names, in the order the page shows them. */
+    val named: List<Pair<String, Long>> get() = listOf(
+        "Apps" to apps,
+        "Pictures" to images,
+        "Videos" to videos,
+        "Audio" to audio,
+        "Other files" to otherFiles,
+        "System" to system,
+    )
+}
+
+/** The font sizes offered, as factors of the normal one: what the system's own slider offers. */
+val fontScales: List<Float> = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f)
+
+/** The names of [fontScales]. */
+val fontScaleTitles: List<String> = listOf("Small", "Default", "Large", "Larger", "Largest")
+
+/** How many days back the data used per app is counted, as the system's own page counts a month. */
+const val DATA_DAYS = 30
+
+/**
+ * The Wi-Fi network the phone is on, as far as Android tells an app: [name] needs location as a
+ * scan does, [level] is 0 to 4 like [WifiNetwork.level], the rest `null` where it is not known.
+ */
+data class WifiDetails(
+    val name: String?,
+    val level: Int,
+    val linkMbps: Int?,
+    val frequencyMhz: Int?,
+    val security: String?,
+    val ip: String?,
+    val gateway: String?,
+    val dns: List<String> = emptyList(),
+) {
+    /** The details as the page lists them, name and value, leaving out what is not known. */
+    val facts: List<Pair<String, String>> get() = buildList {
+        name?.let { add("Name" to it) }
+        add("Signal" to signalWords[level.coerceIn(0, 4)])
+        linkMbps?.takeIf { it > 0 }?.let { add("Speed" to "$it Mbps") }
+        frequencyMhz?.let(::band)?.let { add("Band" to it) }
+        security?.let { add("Security" to it) }
+        ip?.let { add("IP address" to it) }
+        gateway?.let { add("Router" to it) }
+        if (dns.isNotEmpty()) add("DNS" to dns.joinToString(", "))
+    }
+
+    private companion object {
+        val signalWords = listOf("Weak", "Weak", "Fair", "Good", "Excellent")
+
+        fun band(mhz: Int): String? = when (mhz) {
+            in 2400..2500 -> "2.4 GHz"
+            in 4900..5900 -> "5 GHz"
+            in 5925..7125 -> "6 GHz"
+            else -> null
+        }
     }
 }

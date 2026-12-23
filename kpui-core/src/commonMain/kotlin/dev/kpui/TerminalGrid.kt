@@ -284,7 +284,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
                 val at = if (row.decoKind[i] == DECO_UNDERLINE) y + grid.underlineY * scale else y + grid.strikeY * scale
                 scene.fill(x0, cx.snap(at), x1 - x0, thickness, row.decoFill[i])
             }
-            if (cursorHere && cx.isFocused(elementId) && terminal.cursorShape == CursorShape.Block) {
+            if (cursorHere && hasKeyboard(cx) && terminal.cursorShape == CursorShape.Block) {
                 // What stands under a block is drawn again, in the background's colour.
                 val column = terminal.cursorColumn
                 val x0 = cx.snap(left + column * cellWidth)
@@ -307,12 +307,18 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         max(1f, ceil(grid.lineThickness * scale * cx.scale - 0.5f)) / cx.scale
 
     /**
+     * Whether what is typed arrives here: the grid has the focus, in the window the user works
+     * in. Otherwise the cursor is that of a terminal without the focus, which does not blink.
+     */
+    private fun hasKeyboard(cx: Window): Boolean = cx.isFocused(elementId) && cx.isWindowActive
+
+    /**
      * Whether a cursor on [line] shows in this frame. One that blinks is dark every other half
      * second, but only while it rests: when it moved or its line changed since the last frame
      * it starts lit again, so it is seen while typing and while a program prints.
      */
     private fun cursorLit(grid: GridState, line: TerminalLine, cx: Window): Boolean {
-        if (!cursorBlink || !terminal.cursorBlinks || !cx.isFocused(elementId)) {
+        if (!cursorBlink || !terminal.cursorBlinks || !hasKeyboard(cx)) {
             grid.blinkLineId = -1
             return true
         }
@@ -337,7 +343,7 @@ class TerminalGrid(val terminal: Terminal) : Div() {
         val px = 1f / cx.scale
         val thick = max(px, cx.snap(height / 8f))
         val scene = cx.scene
-        if (!cx.isFocused(elementId)) {
+        if (!hasKeyboard(cx)) {
             // Without the focus a hollow box, as most terminals draw it.
             scene.fill(x0, y, x1 - x0, px, fill)
             scene.fill(x0, y + height - px, x1 - x0, px, fill)

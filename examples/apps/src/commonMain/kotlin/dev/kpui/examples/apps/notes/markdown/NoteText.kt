@@ -62,7 +62,7 @@ object NoteText {
                 text += lines[i]
             } else {
                 endText()
-                out += NoteBlock(ids(), item.second, item = true, checked = item.first)
+                out += NoteBlock(ids(), item.second, item = true, checked = item.first, bullet = lines[i][0])
             }
             i++
         }
@@ -86,7 +86,7 @@ object NoteText {
                     block.text.substringBefore('\n').contains('|')
                 ) out.append('\n')
             }
-            out.append(if (block.item) "- [${if (block.checked) "x" else " "}] ${block.text}" else block.text)
+            out.append(if (block.item) "${block.bullet} [${if (block.checked) "x" else " "}] ${block.text}" else block.text)
         }
         return out.toString()
     }
@@ -175,10 +175,11 @@ object NoteText {
 data class ListEdit(val start: Int, val end: Int, val replacement: String)
 
 /**
- * A piece of a note in the editor: a run of text, or one checklist [item]. [id] tells the
- * editor's fields apart while blocks come and go; it is not saved.
+ * A piece of a note in the editor: a run of text, or one checklist [item], written with its
+ * [bullet] (`-`, `*` or `+`, as the note had it). [id] tells the editor's fields apart while
+ * blocks come and go; it is not saved.
  */
-data class NoteBlock(val id: Int, val text: String, val item: Boolean = false, val checked: Boolean = false)
+data class NoteBlock(val id: Int, val text: String, val item: Boolean = false, val checked: Boolean = false, val bullet: Char = '-')
 
 /** One line of a note's preview in the list. */
 data class PreviewLine(val text: String, val item: Boolean = false, val checked: Boolean = false)
