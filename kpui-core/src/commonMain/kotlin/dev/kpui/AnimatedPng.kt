@@ -186,6 +186,25 @@ internal class PngFrames(private val bytes: ByteArray, private val decode: (Byte
         /** Whether [bytes] begin as every PNG does. */
         fun isPng(bytes: ByteArray): Boolean = bytes.size >= SIGNATURE.size && SIGNATURE.indices.all { bytes[it] == SIGNATURE[it] }
 
+        /**
+         * Whether the PNG that starts with [head] says that it has more than one frame, which
+         * it does before its picture (`acTL` before `IDAT`). If [head] ends before either, it may.
+         */
+        fun mayMove(head: ByteArray): Boolean {
+            fun u32(at: Int): Int = (0 until 4).fold(0) { sum, i -> (sum shl 8) or (head[at + i].toInt() and 0xFF) }
+            var at = SIGNATURE.size
+            while (at + 12 <= head.size) {
+                when (head.decodeToString(at + 4, at + 8)) {
+                    "acTL" -> return u32(at + 8) > 1
+                    "IDAT" -> return false
+                }
+                val size = u32(at)
+                if (size < 0 || size > head.size - at - 12) return true
+                at += size + 12
+            }
+            return true
+        }
+
         private fun putU32(out: ByteArray, at: Int, value: Int) {
             for (i in 0 until 4) out[at + i] = (value shr (24 - 8 * i)).toByte()
         }

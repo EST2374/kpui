@@ -1004,8 +1004,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         fun videoArea(stage: Size): Rect = Rect(0f, 0f, stage.width, stage.height)
 
         // The thumbnail the grid already loaded, at once, and the picture instead once it has
-        // come, which plays if it is a GIF or a WebP that moves; a picture that cannot be read
-        // says so.
+        // come, which plays if it is a GIF, a WebP or a PNG that moves; a picture that cannot
+        // be read says so.
         fun Div.pictureLayers(item: MediaItem, zoomed: Boolean, playing: Boolean) {
             val picture = model.source.picture(item)
             val thumbnail = model.source.thumbnail(item)

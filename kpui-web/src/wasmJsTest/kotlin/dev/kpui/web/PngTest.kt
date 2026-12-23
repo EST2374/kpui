@@ -1,5 +1,7 @@
 package dev.kpui.web
 
+import dev.kpui.AnimatedImage
+import dev.kpui.WebImageDecoder
 import dev.kpui.decodeImage
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
@@ -55,6 +57,28 @@ class PngTest {
         assertEquals(9 to 3, image.width to image.height)
         val last = (image.platformImage as ByteArray).takeLast(4).map { it.toInt() and 0xFF }
         assertEquals(listOf(201, 40, 30, 255), last)
+    }
+
+    // Its frames go through the same decoder; a WebP's would not, kpui-core reads those itself.
+    @Test
+    fun anAnimatedPngPlays() {
+        if (WebImageDecoder.decode == null) WebImageDecoder.decode = ::decodePngImage
+        val moving = AnimatedImage.read(
+            Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAABQAAAAQAgMAAABrdreIAAAACVBMVEUAAADcKCgoWsiRHT6EAAAAAXRSTlMAQObYZgAAAAhhY1RM" +
+                    "AAAAAwAAAADO7brAAAAAGmZjVEwAAAAAAAAAFAAAABAAAAAAAAAAAAADADIAANqWJY8AAAAXSURBVHicY2DAAKyhDgwMTGAm8SQu" +
+                    "AAAxDQCrzZ+jNgAAABpmY1RMAAAAAQAAAAoAAAAJAAAAAgAAAAMAAwAyAACdTsm7AAAAFmZkQVQAAAACeJxjZFrxjYmBgQEfBgA3" +
+                    "tAGyYr5tkAAAABpmY1RMAAAAAwAAAAoAAAAJAAAABQAAAAMAAwAyAABZ4w/RAAAAFmZkQVQAAAAEeJxjZAz5zcTAwIAPAwAtDgFi" +
+                    "Nro71wAAAABJRU5ErkJggg==",
+            ),
+        )
+        assertEquals(3, moving.frameCount)
+        for (frame in 0 until 3) {
+            val pixels = (moving.frame(frame).platformImage as ByteArray).asList().chunked(4) { p -> p.map { it.toInt() and 0xFF } }
+            // A rectangle of 7 by 9, red, blue and red again, on nothing.
+            val colour = if (frame == 1) listOf(40, 90, 200, 255) else listOf(220, 40, 40, 255)
+            assertEquals(mapOf(colour to 63, listOf(0, 0, 0, 0) to 20 * 16 - 63), pixels.groupingBy { it }.eachCount(), "frame $frame")
+        }
     }
 
     @Test

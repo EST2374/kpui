@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
  * the media store keeps and which is much faster than decoding a 12 MP photo for a grid's cell;
  * before, it decodes like the full picture.
  *
- * An animated GIF or WebP of up to 32 MB moves where the element plays it
+ * An animated GIF, WebP or PNG of up to 32 MB moves where the element plays it
  * (`img(...) { play() }`); a [thumbnail] stands still.
  */
 class ContentImage(

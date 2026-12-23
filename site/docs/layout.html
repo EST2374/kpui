@@ -298,7 +298,7 @@ too and in a smaller file: <code>AnimatedImage.png(bytes)</code> and
 <code>AnimatedImage.webp(bytes)</code>. <code>AnimatedImage.read(bytes)</code> takes any of the
 three.</p>
 <p>A picture that is loaded when it is shown, <code>img(FileImage(file))</code> on the desktop or
-<code>img(ContentImage(context, uri))</code> on Android, shows the first frame of a GIF or a WebP.
+<code>img(ContentImage(context, uri))</code> on Android, shows the first frame of an animated GIF, WebP or PNG.
 <code>play()</code> in its block has it move, and changes nothing for a photo:</p>
 <pre class="code"><code class="language-kotlin">class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View() {
     override fun render() = div {

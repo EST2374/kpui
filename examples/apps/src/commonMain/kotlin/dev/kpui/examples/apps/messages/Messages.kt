@@ -291,7 +291,7 @@ interface MessageStore {
     /** The picture [key] of an MMS, made to be shown at most [maxSide] pixels wide and high. */
     suspend fun picture(key: String, maxSide: Int): Image? = null
 
-    /** The picture [key] as a request that can play it, for a GIF or a WebP; `null` where the store has none. */
+    /** The picture [key] as a request that can play it, for a GIF, a WebP or a PNG; `null` where the store has none. */
     fun movingPicture(key: String): ImageRequest? = null
 
     /**
@@ -750,7 +750,9 @@ const val MMS_MAX_BYTES = 300 * 1024
 const val MMS_OVERHEAD_BYTES = 8 * 1024
 
 /** Whether a picture of [type] can hold an animation that kpui plays. */
-fun mayMove(type: String): Boolean = type.startsWith("image/gif", ignoreCase = true) || type.startsWith("image/webp", ignoreCase = true)
+fun mayMove(type: String): Boolean = MOVING_TYPES.any { type.startsWith(it, ignoreCase = true) }
+
+private val MOVING_TYPES = listOf("image/gif", "image/webp", "image/png", "image/apng")
 
 /** The parts an attachment of the composer becomes in a sent message, by its type. */
 private fun partOf(attachment: Attachment): MessagePart = when {

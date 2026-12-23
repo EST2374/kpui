@@ -109,8 +109,9 @@ class AnimatedImage internal constructor(
          * places, times and how they are laid over each other are read here; each frame's
          * pixels are decoded as it is first shown, the first one's here, by Skia on the
          * desktop's JVM, by Android's own decoder, and by kpui itself on the native desktop and
-         * in the browser, all to the same pixels. Bytes that are not a WebP, or one that is cut off, damaged in its first frame
-         * or larger than 4096 pixels a side, throw an [IllegalArgumentException] that says why.
+         * in the browser, all to the same pixels. Bytes that are not a WebP, or one that is cut
+         * off, damaged in its first frame or larger than 4096 pixels a side, throw an
+         * [IllegalArgumentException] that says why.
          */
         fun webp(bytes: ByteArray): AnimatedImage = webp(bytes, ::decodeStillPixels)
 
@@ -155,19 +156,24 @@ class AnimatedImage internal constructor(
         private fun isGif(bytes: ByteArray): Boolean =
             bytes.size >= 3 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte()
 
-        /** How many bytes of a file's start [mayMove] looks at. */
-        internal const val HEAD_BYTES = 21
+        /**
+         * How many bytes of a file's start [mayMove] looks at: enough for what programs write
+         * into a PNG before its picture, a colour profile above all.
+         */
+        internal const val HEAD_BYTES = 4096
 
         /** The largest file a platform's request reads whole to play it; a larger one stays still. */
         internal const val MAX_FILE_BYTES = 32 * 1024 * 1024
 
         /**
-         * Whether a file that starts with [head] can hold more than one frame: any GIF, and a
-         * WebP that says so in its header. Most pictures are photos of several megabytes, and
-         * a request need not read those a second time to find that they stand still.
+         * Whether a file that starts with [head] can hold more than one frame: any GIF, a WebP
+         * that says so in its header, and a PNG that says so before its picture. Most pictures
+         * are photos of several megabytes, and a request need not read those a second time to
+         * find that they stand still.
          */
         internal fun mayMove(head: ByteArray): Boolean = isGif(head) ||
-            WebpFrames.isWebp(head) && head.size >= HEAD_BYTES && head.decodeToString(12, 16) == "VP8X" && head[20].toInt() and 0x02 != 0
+            WebpFrames.isWebp(head) && head.size > 20 && head.decodeToString(12, 16) == "VP8X" && head[20].toInt() and 0x02 != 0 ||
+            PngFrames.isPng(head) && PngFrames.mayMove(head)
 
         internal fun of(frames: AnimationFrames, maxBytes: Int): AnimatedImage {
             val count = frames.count

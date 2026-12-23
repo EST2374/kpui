@@ -7,11 +7,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 ## Unreleased
 
 - `kpui-core`: `img(request) { play() }` plays a picture that is loaded when it is shown, if it
-  is an animated GIF or WebP; without `play()` it shows its first frame, as before. `FileImage`
+  is an animated GIF, WebP or PNG; without `play()` it shows its first frame, as before. `FileImage`
   and `ContentImage` read such files, a request of an app's own gives the frames through
   `ImageRequest.loadAnimation`. `LoadedImg.placeholder(request)` shows another picture, a
   thumbnail for instance, until its own has come. The photo viewer, a note and a message's
-  bubble play GIFs and WebPs with it.
+  bubble play them with it.
 - `kpui-core`: `decodeImage` and `AnimatedImage.webp` read WebP on the native desktop and in the
   browser, too: lossy, lossless, with transparency, still and animated, turned the way up its
   EXIF orientation says. The pixels are those Skia gives; there is no library to link and no

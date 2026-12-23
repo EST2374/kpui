@@ -368,7 +368,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     kind come out as libwebp decodes them, pixel for pixel, on the JVM, natively and in the
     browser (`WebpTest`, `WebpSkiaTest`, `AnimatedWebpFilesTest`); a damaged file is refused
     or read, nothing else. *Done.*
-    *Pictures by request* (added 2026-12-23): a GIF or WebP shown with `img(request)` stood still
+    *Pictures by request* (added 2026-12-23): a GIF, WebP or PNG shown with `img(request)` stood still
     on its first frame. `play()` has it move, `ImageRequest.loadAnimation` gives the frames (from a
     file or a `content://` address by themselves), and the photo viewer, the notes and a
     message's bubble ask for it; grids do not. *Acceptance:* the still picture until the frames

@@ -34,7 +34,7 @@ abstract class ImageRequest {
 
     /**
      * The picture as it moves, for an element that plays it ([LoadedImg.play]): every frame of
-     * an animated GIF or WebP, or `null` for a picture that stands still, as here. An app's own
+     * an animated GIF, WebP or PNG, or `null` for a picture that stands still, as here. An app's own
      * request reads its bytes with [AnimatedImage.read] and gives `null` for a single frame.
      * Called as [load] is, on the UI thread, and cancelled in the same way.
      */
@@ -385,8 +385,8 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
  * version loaded before shows instead while a larger one loads, or the picture of another
  * request ([placeholder]).
  *
- * An animated GIF or WebP shows its first frame, so that a grid of them stands still; [play]
- * has it move.
+ * An animated GIF, WebP or PNG shows its first frame, so that a grid of them stands still;
+ * [play] has it move.
  */
 @KpuiDsl
 class LoadedImg(val request: ImageRequest) : Div() {

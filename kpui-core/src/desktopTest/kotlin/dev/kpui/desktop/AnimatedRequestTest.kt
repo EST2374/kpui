@@ -268,6 +268,8 @@ class AnimatedRequestTest {
         withFile(Base64.decode(GifSamples.ball)) { assertEquals(6, assertNotNull(it.loadAnimation()).frameCount) }
         withFile(Base64.decode(WebpSamples.bounce)) { assertTrue(assertNotNull(it.loadAnimation()).frameCount > 1) }
         withFile(Base64.decode(WebpSamples.still)) { assertNull(it.loadAnimation()) }
+        withFile(Base64.decode(ApngSamples.ball)) { assertTrue(assertNotNull(it.loadAnimation()).frameCount > 1) }
+        withFile(Surface.makeRasterN32Premul(4, 4).makeImageSnapshot().encodeToData()!!.bytes) { assertNull(it.loadAnimation()) }
         withFile(ByteArray(0)) { assertNull(it.loadAnimation()) }
         withFile("GIF of a cat".encodeToByteArray()) { image ->
             assertTrue(runCatching { image.loadAnimation() }.exceptionOrNull() is IllegalArgumentException)

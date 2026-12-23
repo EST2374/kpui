@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -252,6 +253,27 @@ class AnimatedPngTest {
             frames { repeat(4) { control(0, 0, 2, 1, 1, 10); more(2, blue) } },
             "no more than it says",
         )
+    }
+
+    /** What a request reads of a file before it reads all of it: only a file that says it moves is worth that. */
+    @Test
+    fun itsStartSaysWhetherItMoves() {
+        fun file(before: Int, frames: Int) = Writer(2, 1).apply {
+            chunk("iCCP", ByteArray(before))
+            if (frames > 0) animation(frames)
+            image(2, red)
+        }.file()
+        fun mayMove(file: ByteArray) = AnimatedImage.mayMove(file.copyOf(minOf(file.size, AnimatedImage.HEAD_BYTES)))
+        assertFalse(mayMove(file(before = 600, frames = 0)))
+        assertFalse(mayMove(file(before = 600, frames = 1)))
+        assertTrue(mayMove(file(before = 600, frames = 2)))
+        assertTrue(mayMove(file(before = 5000, frames = 0)), "its start does not say, so it has to be read")
+        // Also where the start ends between two chunks, or in the middle of the one that says it.
+        val moving = file(before = 600, frames = 2)
+        for (size in 8..moving.size) assertTrue(AnimatedImage.mayMove(moving.copyOf(size)), "$size bytes")
+        assertFalse(AnimatedImage.mayMove(moving.copyOf(7)))
+        // A size that cannot be.
+        assertTrue(AnimatedImage.mayMove(moving.copyOf().also { it[33] = -1 }))
     }
 
     @Test

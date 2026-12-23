@@ -22,10 +22,11 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.jetbrains.skia.Surface
 
-/** A GIF or a WebP moves where it is looked at: the photo viewer, a note, a message's bubble. */
+/** A GIF, a WebP or a PNG moves where it is looked at: the photo viewer, a note, a message's bubble. */
 class MovingPicturesTest {
     private val staleReads = ArrayList<StaleRead>()
     private var host: HeadlessWindow? = null
@@ -107,6 +108,12 @@ class MovingPicturesTest {
             }
         }
         window.assertPlays()
+    }
+
+    @Test
+    fun aMessageAsksForTheFramesOfWhatCanHaveThem() {
+        for (type in listOf("image/gif", "image/webp", "image/png", "IMAGE/PNG", "image/png; name=a.png")) assertTrue(mayMove(type), type)
+        for (type in listOf("image/jpeg", "image/heic", "video/mp4", "")) assertFalse(mayMove(type), type)
     }
 
     @Test
