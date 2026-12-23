@@ -9,10 +9,11 @@ import java.net.URLDecoder
  * and sync routes, with its rules (revisions from the space's sequence, conflicts on an old
  * `base_rev`, idempotent mutation ids, tombstones, a revoked device's tokens refused at once).
  * Each device talks to it through its own [transport]; [online] cuts a device off, and
- * [expireAccessTokens] makes the next call renew its token.
+ * [expireAccessTokens] makes the next call renew its token. [contract], [oldest] and [unknown]
+ * make it a server of another age than the app.
  */
 class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
-    private class User(val account: Account, val password: String)
+    private class User(val account: Account, var password: String, var code: String? = null, var pending: Boolean = false, val recovery: MutableList<String> = ArrayList())
     private class DeviceSession(val device: Device, val account: Account, var access: String, var refresh: String, var revoked: Boolean = false)
     private class Stored(val entity: ServerEntity)
 
@@ -22,6 +23,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     private val sequences = HashMap<String, Long>()
     private val results = HashMap<Pair<String, String>, MutationResult>()
     private val appPasswords = ArrayList<Pair<String, AppPassword>>()
+    private var epoch = 1
     private var counter = 0
 
     /** Whether this server has passwords for other programs; those before contract 0.5 do not. */
@@ -30,8 +32,17 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     /** Which devices (by the name they signed in with) cannot reach the server. */
     val offline = HashSet<String>()
 
-    /** Which devices get no answer: the server does what they asked, and the answer is lost. */
+    /** Which devices get no answer to what they push: the server does it, and the answer is lost. */
     val loseAnswers = HashSet<String>()
+
+    /** The contract it serves, which every answer names; `null` for a server from before that. */
+    var contract: String? = CONTRACT
+
+    /** The oldest contract it still takes from an app. */
+    var oldest: String = "0.1.0"
+
+    /** The collections it does not know, as one that is older than the app. */
+    val unknown = HashSet<String>()
 
     /** How many pushes and pulls were served, for a test that counts them. */
     var calls = 0
@@ -46,6 +57,17 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         return account
     }
 
+    /** Makes signing in to [username] ask for [code] too, as an authenticator app does; a code works once. */
+    fun askForCode(username: String, code: String) {
+        users.getValue(username).code = code
+    }
+
+    private val usedCodes = HashSet<String>()
+    private val invites = HashSet<String>()
+
+    /** An invite that makes one account. */
+    fun invite(): String = "invite-${id()}".also { invites += it }
+
     /** Ends every access token now, as an hour would; refresh tokens stay valid. */
     fun expireAccessTokens() {
         for (s in sessions) s.access = "expired-" + s.access
@@ -57,26 +79,62 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
             .filter { it.collection == collection && !it.deleted }
             .associate { it.id to (it.payload ?: emptyMap()) }
 
+    /**
+     * Keeps what the server holds now, and answers with what puts it back there: a restored backup.
+     * Whether the devices are still signed in then is the test's to say ([signOutAll]).
+     */
+    fun backup(): () -> Unit {
+        val kept = entities.mapValues { LinkedHashMap(it.value) }
+        val numbers = HashMap(sequences)
+        return {
+            entities.clear()
+            kept.forEach { (space, items) -> entities[space] = LinkedHashMap(items) }
+            sequences.putAll(numbers)
+            results.clear()
+            epoch++
+        }
+    }
+
+    /** Ends every session, as for devices whose sign-in a restored backup does not know. */
+    fun signOutAll() {
+        for (s in sessions) s.revoked = true
+    }
+
     /** The devices signed in to [account] and not revoked, by name. */
     fun devices(account: Account): List<String> = sessions.filter { it.account.id == account.id && !it.revoked }.map { it.device.name }
 
     /** The passwords of other programs that [account] has. */
     fun appPasswords(account: Account): List<AppPassword> = appPasswords.filter { it.first == account.id }.map { it.second }
 
-    /** The way the device named [device] reaches this server. */
-    fun transport(device: String): HttpTransport = object : HttpTransport {
+    /** The way the device named [device] reaches this server, with an app written for [app]'s contract. */
+    fun transport(device: String, app: () -> String = { CONTRACT }): HttpTransport = object : HttpTransport {
         override suspend fun send(request: HttpRequest): HttpResponse {
             if (device in offline) throw IOException("$device is offline")
-            val response = synchronized(this@FakeServer) { serve(request) }
-            if (device in loseAnswers) throw IOException("The answer to $device was lost")
-            return response
+            val response = synchronized(this@FakeServer) { if (outdated(app(), request)) tooOld() else serve(request) }
+            if (device in loseAnswers && request.path == "/api/v1/sync/push") throw IOException("The answer to $device was lost")
+            return HttpResponse(response.status, response.body, contract)
         }
 
         override suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit) {
             if (device in offline) throw IOException("$device is offline")
+            if (older(app(), oldest)) throw problemOf(426, tooOld().body)
             awaitCancellation()
         }
     }
+
+    // As the server's: whoever cannot update still signs out and removes a device.
+    private fun outdated(app: String, request: HttpRequest): Boolean = older(app, oldest) &&
+        !request.path.startsWith("/api/v1/account") && !request.path.startsWith("/api/v1/devices") &&
+        request.path != "/api/v1/auth/refresh" && request.path != "/api/v1/auth/logout"
+
+    private fun older(one: String, other: String): Boolean {
+        val a = one.split('.').map { it.toInt() }
+        val b = other.split('.').map { it.toInt() }
+        for (i in a.indices) if (a[i] != b[i]) return a[i] < b[i]
+        return false
+    }
+
+    private fun tooOld() = HttpResponse(426, Json.write(Problem(426, "client.outdated", "The app is too old for this server").json() + ("oldest_contract" to oldest)))
 
     private fun id() = Sync.uuid7(now() + counter++)
 
@@ -88,6 +146,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         return try {
             when {
                 path == "/api/v1/auth/login" -> login(body)
+                path == "/api/v1/auth/register" -> register(body)
                 path == "/api/v1/auth/refresh" -> refresh(body)
                 else -> {
                     val session = session(request.token)
@@ -104,6 +163,10 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
                             HttpResponse(204, "")
                         }
                         hasAppPasswords && path.startsWith("/api/v1/tokens") -> tokens(session, request.method, path, body)
+                        path.startsWith("/api/v1/account/") -> security(session, request.method, path.removePrefix("/api/v1/account/"), body)
+                        path == "/api/v1/invites" ->
+                            if (session.account.role != "admin") problem(403, "auth.admin_required", "Only an admin may invite")
+                            else ok(mapOf("token" to invite(), "expires_at" to Iso.format(now() + 7L * 86_400_000)), 201)
                         path == "/api/v1/sync/changes" -> { calls++; pull(session, query) }
                         path == "/api/v1/sync/push" -> { calls++; push(session, body) }
                         else -> problem(404, "not_found", "No route $path")
@@ -134,6 +197,56 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     private fun login(body: Map<String, Any?>): HttpResponse {
         val user = users[body.str("username")]
         if (user == null || user.password != body.str("password")) return problem(401, "auth.invalid_credentials", "Wrong name or password")
+        user.code?.let { code ->
+            val given = body.str("totp_code")?.filter { it != ' ' && it != '-' } ?: return problem(401, "auth.totp_required", "A code is needed")
+            if (!user.recovery.remove(body.str("totp_code")) && (given != code || !usedCodes.add(given))) return problem(401, "auth.totp_invalid", "The code is wrong")
+        }
+        return newSession(user, body)
+    }
+
+    private fun register(body: Map<String, Any?>): HttpResponse {
+        val username = body.str("username").orEmpty().lowercase()
+        if (body.str("invite_token") !in invites) return problem(403, "auth.invite_invalid", "The invite is not valid")
+        if (username in users) return problem(409, "auth.username_taken", "The username is taken")
+        invites -= body.str("invite_token")!!
+        addUser(username, body.str("password")!!, body.str("display_name")!!)
+        return newSession(users.getValue(username), body)
+    }
+
+    /** The code that an authenticator app shows for every account here, once it is turned on. */
+    val authenticatorCode = "246810"
+
+    private fun security(session: DeviceSession, method: String, what: String, body: Map<String, Any?>): HttpResponse {
+        val user = users.getValue(session.account.username)
+        fun newCodes() = ok(mapOf("codes" to List(10) { "code-$it-${counter++}" }.also { user.recovery.clear(); user.recovery += it }))
+        if (method == "GET") return ok(mapOf("enabled" to (user.code != null), "recovery_codes_left" to user.recovery.size))
+        if (what == "totp/confirm") {
+            if (!user.pending) return problem(404, "not_found", "Nothing to confirm")
+            if (body.str("code") != authenticatorCode) return problem(403, "auth.totp_invalid", "The code is wrong")
+            user.code = authenticatorCode
+            user.pending = false
+            return newCodes()
+        }
+        if (body.str("password") != user.password) return problem(403, "auth.password_mismatch", "Wrong password")
+        return when (what) {
+            "password" -> {
+                user.password = body.str("new_password")!!
+                if (body["sign_out_others"] == true) sessions.filter { it !== session && it.account.id == session.account.id }.forEach { it.revoked = true }
+                HttpResponse(204, "")
+            }
+            "totp" -> if (method == "DELETE") {
+                user.code = null
+                user.recovery.clear()
+                HttpResponse(204, "")
+            } else {
+                user.pending = true
+                ok(mapOf("secret" to "JBSWY3DPEHPK3PXP", "otpauth_uri" to "otpauth://totp/kpui%3A${session.account.username}?secret=JBSWY3DPEHPK3PXP&issuer=kpui"), 201)
+            }
+            else -> newCodes()
+        }
+    }
+
+    private fun newSession(user: User, body: Map<String, Any?>): HttpResponse {
         val info = body.obj("device").orEmpty()
         val device = Device(id(), info.str("name") ?: "Device", info.str("platform") ?: "other", Iso.format(now()), Iso.format(now()).take(10), true)
         val session = DeviceSession(device, user.account, "a-" + id(), "r-" + id())
@@ -174,21 +287,24 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         "account" to s.account.json(), "device" to s.device.json(),
     )
 
-    // The token is the space's last sequence the device has: "v1:<seq>".
+    // The token is the space's last sequence the device has, and before which restore: "v1:<epoch>:<seq>".
     private fun pull(session: DeviceSession, query: Map<String, String>): HttpResponse {
         val space = session.account.personalSpaceId
         val token = query["token"]
-        val since = token?.removePrefix("v1:")?.toLongOrNull()
+        val from = token?.split(':').orEmpty()
+        val restored = from.size == 3 && from[1] != "$epoch"
+        val since = from.getOrNull(2)?.toLongOrNull()?.takeUnless { restored }
         val reset = token != null && since == null
         val limit = query["limit"]?.toIntOrNull() ?: 500
         val wanted = query["collections"]?.split(',')?.toSet()
+        wanted?.firstOrNull { it in unknown }?.let { return problem(400, "sync.unknown_collection", "Unknown collection $it") }
         val all = entities[space].orEmpty().values.map { it.entity }
             .filter { wanted == null || it.collection in wanted }
             .filter { if (since == null) !it.deleted else it.rev > since }
             .sortedBy { it.rev }
         val page = all.take(limit)
         val last = if (all.size > limit) page.last().rev else sequences[space] ?: 0
-        return ok(mapOf("changes" to page.map { it.json() }, "token" to "v1:$last", "has_more" to (all.size > limit), "reset" to reset))
+        return ok(mapOf("changes" to page.map { it.json() }, "token" to "v1:$epoch:$last", "has_more" to (all.size > limit), "reset" to reset, "restored" to restored))
     }
 
     private fun push(session: DeviceSession, body: Map<String, Any?>): HttpResponse {
@@ -208,6 +324,9 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     private fun apply(session: DeviceSession, m: Mutation): MutationResult {
         if (m.spaceId != session.account.personalSpaceId) {
             return MutationResult(m.mutationId, MutationStatus.Rejected, problem = Problem(403, "sync.no_access", "No access to the space"))
+        }
+        if (m.collection in unknown) {
+            return MutationResult(m.mutationId, MutationStatus.Rejected, problem = Problem(400, "sync.unknown_collection", "Unknown collection ${m.collection}"))
         }
         val space = entities.getValue(m.spaceId)
         val current = space[m.collection to m.id]?.entity

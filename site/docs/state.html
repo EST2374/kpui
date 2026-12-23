@@ -167,7 +167,9 @@ not exist on the native desktop.</p>
 <p><code>windowSize()</code> and <code>windowSizeClass()</code> (<code>Compact</code>,
 <code>Medium</code>, <code>Expanded</code>, at 600 and 840 logical pixels) are state too. A
 view that reads the class renders again when a resize crosses a breakpoint; views that read
-neither are reused through a resize.</p>
+neither are reused through a resize. <code>windowActive()</code> says whether the window is the
+one the user works in; a view that reads it renders again when another window comes in front
+or this one comes back.</p>
 <pre class="code"><code class="language-kotlin">class Adaptive : View() {
     override fun render() = div {
         if (windowSizeClass() == SizeClass.Compact) col() else row()

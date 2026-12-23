@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: kpui-backend API
-  version: 0.3.0
+  version: 0.23.0
   summary: The self-hosted server behind the kpui apps.
   description: |
     The contract between kpui-backend and its clients. It is the only source of the API: the
@@ -14,10 +14,31 @@ info:
     - Lists page with an opaque `cursor` and a `limit`; responses carry `next_cursor`.
     - Within `/api/v1` changes are additive only. Clients must ignore unknown fields and
       tolerate unknown values of enums marked as extensible.
+    - Every answer below `/api/` and that of `/healthz` name the version of this contract that
+      the server serves, in the header `Kpui-Contract: 0.23.0`. An app names the one it was built
+      against in the same header, so that both can say what is wrong when they are of different
+      age. A server that is older than an app lacks what the app needs (`sync.unknown_collection`,
+      a 404), and the header says so before anything fails; a server without the header is older
+      than 0.21.0. An app older than the server takes gets a 426 with `client.outdated` and
+      `oldest_contract` from every operation that documents it. The others stay open to it: whoever
+      cannot update still signs out, removes a device, exports and erases. A request without the
+      header, or with something else in it, is served.
 
     Status 0.1.x: the MVP's routes (accounts, devices, sync, notes and tasks; roadmap B1 to
-    B5). 0.2.x: blobs and their uploads (B6). 0.3.x: shared spaces (B7). `api/not-implemented.txt`
-    lists the operations the server does not serve yet.
+    B5). 0.2.x: blobs and their uploads (B6). 0.3.x: shared spaces (B7). 0.4.x: push (B10). 0.5.x: API tokens and adding a device by
+    QR code (B11). 0.6.x: TOTP as a second factor (B11). 0.7.x: passkeys (B11). 0.8.x: the
+    `files` and `folders` collections (B8). 0.9.x: photos, albums and the server's analysis of
+    a picture (B9). 0.10.x: keys of end-to-end encryption (B12). 0.15.x: the collections
+    `address_books` and `contacts` (B13). 0.16.x: `calendars` and `calendar_items` (B14). 0.17.x: the live view.
+    0.21.x: the header `Kpui-Contract`. 0.22.x: changing the password.
+    0.23.x: what a restored server lost comes back from the devices, and its own backups.
+
+    Contacts are also served over CardDAV (RFC 6352) and calendars over CalDAV (RFC 4791) for
+    every other app, from the same entities: `/.well-known/carddav` and `/.well-known/caldav`
+    lead there, and a client signs in with the username and an API token (`contacts:read`,
+    `contacts:write`, `calendar:read`, `calendar:write`) as the password. Those routes, below
+    `/dav/`, are the standards' and not described here.
+    `api/not-implemented.txt` lists the operations the server does not serve yet.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -28,11 +49,117 @@ tags:
   - name: health
     description: Liveness and readiness, without authentication.
   - name: auth
-    description: Signing in and out, tokens, registration with an invite.
+    description: |
+      Signing in and out, tokens, registration with an invite, and signing in with a passkey.
+  - name: passkeys
+    description: |
+      Passkeys (WebAuthn, B11) as a second way to sign in. A passkey belongs to the server's
+      domain (the relying party id, `kpui.passkeys.rp-id`); a server without one has passkeys
+      off and answers these routes with 404 and `auth.passkeys_unavailable`. Each ceremony is
+      two requests: options, which hold a challenge valid for five minutes and good once, and
+      the authenticator's answer to them. The options' `public_key` and the answer's
+      `credential` are WebAuthn's own JSON forms (`PublicKeyCredentialCreationOptionsJSON`,
+      `RegistrationResponseJSON`, `PublicKeyCredentialRequestOptionsJSON`,
+      `AuthenticationResponseJSON`), in the specification's camelCase, so that an app passes
+      them to the platform (Android's Credential Manager, a browser's
+      `PublicKeyCredential.parseCreationOptionsFromJSON`) and back as they are. Passkeys are
+      discoverable and verify the user, so signing in needs no username and no TOTP code.
+  - name: server
+    description: |
+      How the server itself is doing, for whoever runs it: the live view (the page `/live`,
+      which is no part of this contract) reads these routes. They need a device of an admin
+      account; a member and every API token get a 403 (`auth.admin_required`,
+      `auth.scope_missing`). Off until the operator turns the live view on
+      (`kpui.live-view.enabled`); these routes then answer 404.
+  - name: feedback
+    description: |
+      Feedback from the apps for people without a GitHub account (kpui's
+      `docs/USER-FEEDBACK.md`): a report becomes an issue in the project's repository, made
+      with a token only this server has. Only the project's own server runs this; elsewhere the
+      route answers 404, and the apps send their reports by e-mail. The route needs no sign-in
+      and is open to pages of other origins, since the apps also run in a browser.
+  - name: oidc
+    description: |
+      This server as an OpenID Connect provider (B15), so that other servers of the same
+      installation, first the Matrix homeserver, sign people in with the accounts here and one
+      account is all a person has. Off until the operator sets the server's address
+      (`kpui.oidc.issuer`) and a client; these routes then answer 404.
+
+      Authorization code flow only (OpenID Connect Core 1.0, 3.1), for clients the operator
+      configured, with PKCE (`S256`) when the client sends a challenge. These are OpenID
+      Connect's routes, not this API's: their paths are outside `/api/v1`, the token endpoint
+      takes a form, and the token and userinfo endpoints answer errors as OAuth 2.0 writes
+      them (`OAuthError`), not as problems.
+
+      There is no sign-in page. The person proves who they are with the device they are signed
+      in on: where a browser would be sent to the authorization endpoint, the app calls it with
+      its access token (`authorizeOidc`) and requests the address it gets back. With the Matrix
+      homeserver: the app asks the homeserver for `/_matrix/client/v3/login/sso/redirect`, gets
+      a redirect to `authorizeOidc`, calls that with its token, requests the address of the
+      answer at the homeserver with the homeserver's cookie, and receives the `loginToken` of
+      Matrix's `m.login.token`. A relying party learns the account's id (`sub`), username
+      (`preferred_username`) and display name (`name`), and nothing else.
+  - name: chat
+    description: |
+      The Matrix homeserver beside this server (B15), which the chat app talks to in Matrix's
+      own protocol. This server only says where it is (`getChatConfig`), signs people in there
+      (tag `oidc`) and erases a person's Matrix account with theirs. An account's Matrix name
+      is given at its first sign-in there and stays: its username, or the username with a
+      number (`anna-2`) when an account that was erased had it before, because a Matrix name
+      never passes to another person. `preferred_username` is that name.
   - name: account
     description: The signed-in account, its export and its erasure.
   - name: devices
-    description: The account's device sessions.
+    description: The account's device sessions, and adding one by QR code.
+  - name: tokens
+    description: |
+      API tokens for scripts (B11): made by a signed-in device with the password, with scopes
+      and an expiry of at most a year. A token is sent like an access token
+      (`Authorization: Bearer kpui_pat_...`). It may read and change data as its scopes allow
+      (`sync:read`: changes, the events stream, spaces, blobs; `sync:write`: pushing changes and
+      uploading blobs; `contacts:read` and `contacts:write`: contacts over CardDAV,
+      `calendar:read` and `calendar:write`: calendars over CalDAV, where the
+      token is the password beside the username) and read the account, but nothing else: the account, its devices, its
+      tokens, push, export and erasure, and managing spaces need a device. Anything else is a
+      403 with `auth.scope_missing`.
+  - name: keys
+    description: |
+      End-to-end encryption (B12). The server stores public keys and space keys wrapped for
+      each recipient, and never a secret: keys are made, wrapped and unwrapped on the devices.
+      A device sets its X25519 and Ed25519 public keys once (`setDeviceKeys`); an account may
+      set the public half of a recovery key whose secret the user writes down
+      (`setRecoveryKey`). The space's owner turns encryption on, and later rotates, by adding a
+      key wrapped for every recipient (`createSpaceKey`); from then on the space takes only
+      `e2ee-v1` payloads under one of its keys (`sync.encryption_required`, `sync.unknown_key`).
+      A device that holds a key wraps it for recipients that have none yet, such as a new
+      device or a member who joined (`addKeyEnvelopes`). When a recipient that holds the current
+      key is gone (a device signed out, a member left or was removed), `getSpaceKeys` says
+      `rotation_needed`, and the owner's device makes a new key for the remaining recipients.
+      Clients read the key state when they start, after an `event: spaces`, and when they meet
+      a `key_id` they have no envelope for.
+
+      **Device verification.** The server could hand out keys of its own making, so a device
+      wraps a space key only for keys it has reason to trust. A device that has checked another
+      recipient's keys (the user compared a code on both screens, or scanned a QR code) signs
+      them with its Ed25519 key and stores the signature (`signKeys`); `getSpaceKeys` lists the
+      signatures over each recipient's keys. A device trusts keys it checked itself and keys
+      signed by a key it trusts, and should sign what it has come to trust that way, so that
+      trust does not hang on one device staying signed in. The holder of the recovery secret
+      vouches for a new device with the recovery key's signing key. The server checks only that
+      a signature is the signer's; whom to trust is decided on the devices.
+
+      The signed bytes are these six lines in UTF-8, each ended by a line feed (`\n`): the text
+      `kpui-key-signature-v1`; the subject's kind, `device` or `recovery`; the subject's id (the
+      device's id, or the account's id for a recovery key); the id of the subject's account;
+      the subject's `encryption_key` (a recovery key's `public_key`); the subject's
+      `signing_key`, or an empty line for a recovery key that has none. Keys are written as the
+      API gives them (base64url without padding), ids likewise. Example: the Ed25519 key of
+      RFC 8032's first test (public `11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo`) signs the
+      device `01937f6e-8a2b-7c4d-9e0f-112233445566` of account
+      `01937f6e-0000-7000-8000-aabbccddeeff` with the encryption key
+      `hSDwCYkwp1R0i33ctD73Wg2_Og0mOBr066SpjqqbTmo` and the signing key
+      `PUAXw-hDiVqStwqnTRt-vJyYLM8uxJaMwM1V8Sr0Zgw` as
+      `SIsptAvV2wkBtVfglJ3EpDLUt4O_uNskxp4qodBDEJaP33JMwe_8gLBi7yHXESulOAWgPHn-ZwZnpgnyAHOSCg`.
   - name: spaces
     description: |
       Containers of synced data and their members. Every account has a personal space; shared
@@ -45,6 +172,22 @@ tags:
       The bytes of files and photos, named by their SHA-256 within a space, and their
       resumable uploads. Entities refer to them in `blob_refs`; a blob nothing refers to is
       deleted after a grace period (7 days by default).
+  - name: photos
+    description: |
+      Photos (B9): the `photos`, `albums` and `album_photos` collections, and the server's
+      analysis of a plaintext picture for clients that cannot read pictures themselves. The
+      phone backs up its camera folder: it hashes each new picture, skips those whose SHA-256
+      a `photos` entity of the space names already (deduplication by hash), uploads the rest
+      resumably (`createUpload`), on Wi-Fi only if the user chose so, makes the two thumbnails
+      and reads EXIF itself, and pushes the entity.
+  - name: push
+    description: |
+      Push without Google (B10). A device registers the endpoint its UnifiedPush distributor
+      gave it; while it has no events stream open, the server posts a `PushMessage` there when
+      something the device syncs changes, at most one per 30 seconds however much changed. A
+      message never carries content: the app pulls. It is sent as Web Push (RFC 8030), encrypted
+      for the device when it gave keys (RFC 8291, `aes128gcm`), and signed with the server's
+      VAPID key (RFC 8292). An answer of 404 or 410 from the push server ends the subscription.
 security:
   - bearer: []
 paths:
@@ -86,7 +229,12 @@ paths:
       operationId: login
       tags: [auth]
       summary: Sign in a device with a username and a password.
-      description: Creates a device session and returns its tokens. Rate-limited per client address and per username.
+      description: |
+        Creates a device session and returns its tokens. Rate-limited per client address and
+        per username. An account with TOTP on also needs `totp_code` (a code of its
+        authenticator app or a recovery code): without it, a right password answers 401 with
+        `auth.totp_required` (not counted as a failure), so the app asks for the code and signs
+        in again; a wrong or used code is a 401 with `auth.totp_invalid`.
       security: []
       requestBody:
         required: true
@@ -105,8 +253,304 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /.well-known/assetlinks.json:
+    get:
+      operationId: getAssetLinks
+      tags: [passkeys]
+      summary: The Android apps that may use this domain's passkeys (Digital Asset Links).
+      description: |
+        Android checks this file of the relying party's domain before an app may use its
+        passkeys. It lists the apps of `kpui.passkeys.android-apps`; without any, 404.
+      security: []
+      responses:
+        "200":
+          description: The statements.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetLinks"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /.well-known/openid-configuration:
+    get:
+      operationId: getOidcDiscovery
+      tags: [oidc]
+      summary: The OpenID Connect provider's metadata (OpenID Connect Discovery 1.0).
+      description: |
+        Where the endpoints are and what they support. A relying party reads it once from
+        `<issuer>/.well-known/openid-configuration`. 404 while the provider is off.
+      security: []
+      responses:
+        "200":
+          description: The metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcDiscovery"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /oidc/jwks:
+    get:
+      operationId: getOidcKeys
+      tags: [oidc]
+      summary: The public keys that ID tokens are signed with (RFC 7517).
+      description: |
+        The server makes its signing key (RSA, 3072 bits, `RS256`) at first use and a new one
+        every 90 days; a key stays listed for a day after its successor was made, longer than
+        any token it signed is good. A relying party picks the key by the token's `kid` and
+        reads the set again when it meets one it does not know.
+      security: []
+      responses:
+        "200":
+          description: The key set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JsonWebKeySet"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /oidc/authorize:
+    get:
+      operationId: authorizeOidc
+      tags: [oidc]
+      summary: Sign the calling device's person in at a relying party.
+      description: |
+        The authorization endpoint (OpenID Connect Core, 3.1.2), called by the app in place of
+        a browser, with the device's access token; an API token is 403. Where a browser would
+        be redirected, the answer names the address: the client's `redirect_uri` with `code`,
+        `state` and `iss` (RFC 9207), which the app then requests itself, without its access
+        token. It is 200 and not a redirect so that no HTTP client follows it by itself and
+        carries the token along. A request the server refuses is answered the same way, the
+        address then carrying `error` and `error_description` (`unsupported_response_type`,
+        `invalid_scope`, `invalid_request`, `temporarily_unavailable`), except when `client_id`
+        or `redirect_uri` is not as configured: that is 400, and no address the server does
+        not know is named. The code is good once, for a minute, and only for the client it was
+        made for.
+      parameters:
+        - name: response_type
+          in: query
+          description: "`code`."
+          schema:
+            type: string
+        - name: client_id
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: redirect_uri
+          in: query
+          required: true
+          description: One of the client's configured addresses, exactly.
+          schema:
+            type: string
+        - name: scope
+          in: query
+          description: Space-separated; must contain `openid`. `profile` is known and adds nothing.
+          schema:
+            type: string
+        - name: state
+          in: query
+          description: Returned as it is; at most 1024 characters.
+          schema:
+            type: string
+        - name: nonce
+          in: query
+          description: Put into the ID token; at most 1024 characters.
+          schema:
+            type: string
+        - name: code_challenge
+          in: query
+          description: PKCE (RFC 7636); with it, the token endpoint asks for the verifier.
+          schema:
+            type: string
+        - name: code_challenge_method
+          in: query
+          description: "`S256`, the only method."
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Where the client takes the answer, with a code or an error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcRedirect"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /oidc/token:
+    post:
+      operationId: redeemOidcCode
+      tags: [oidc]
+      summary: Redeem an authorization code for an ID token (the relying party calls this).
+      description: |
+        The token endpoint (RFC 6749, 4.1.3). The client proves itself with its secret, in
+        `Authorization: Basic` (`client_secret_basic`) or in the form (`client_secret_post`),
+        and with `code_verifier` if the request had a challenge. The ID token is good for five
+        minutes, as is the access token, which opens only `getOidcUserinfo`. No refresh token:
+        the relying party keeps its own session. A code is good once; a second attempt is
+        refused and takes back the access token of the first. The code of a device that was
+        signed out since is refused.
+      security:
+        - oidcClient: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [grant_type, code, redirect_uri]
+              properties:
+                grant_type:
+                  type: string
+                  description: "`authorization_code`."
+                code:
+                  type: string
+                redirect_uri:
+                  type: string
+                  description: The one of the authorization request.
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                code_verifier:
+                  type: string
+      responses:
+        "200":
+          description: The tokens.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcTokens"
+        "400":
+          $ref: "#/components/responses/OAuthError"
+        "401":
+          $ref: "#/components/responses/OAuthError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /oidc/revoke:
+    post:
+      operationId: revokeOidcToken
+      tags: [oidc]
+      summary: Take back an access token of the token endpoint (the relying party calls this).
+      description: |
+        The revocation endpoint (RFC 7009). The client proves itself as at the token endpoint.
+        200 also for a token that is unknown, over or another client's, so that the answer
+        tells nothing; such a token stays as it is. Tuwunel, the Matrix homeserver, sends the
+        token as `Authorization: Bearer` and its secret in the form, which is taken as well.
+      security:
+        - oidcClient: []
+        - {}
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                token_type_hint:
+                  type: string
+                  description: Ignored; there are only access tokens.
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+      responses:
+        "200":
+          description: The token is good for nothing any more. The body is an empty object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcRevoked"
+        "400":
+          $ref: "#/components/responses/OAuthError"
+        "401":
+          $ref: "#/components/responses/OAuthError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /oidc/userinfo:
+    get:
+      operationId: getOidcUserinfo
+      tags: [oidc]
+      summary: The claims about the person an access token of the token endpoint stands for.
+      description: |
+        The userinfo endpoint (OpenID Connect Core, 5.3): the same claims as the ID token's.
+        401 with `invalid_token` once the token is over, the device was signed out or the
+        account is gone.
+      security:
+        - oidcAccessToken: []
+      responses:
+        "200":
+          description: The claims.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcUserinfo"
+        "401":
+          $ref: "#/components/responses/OAuthError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: postOidcUserinfo
+      tags: [oidc]
+      summary: The same as `getOidcUserinfo`; OpenID Connect asks for both methods.
+      security:
+        - oidcAccessToken: []
+      responses:
+        "200":
+          description: The claims.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcUserinfo"
+        "401":
+          $ref: "#/components/responses/OAuthError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v1/chat/config:
+    get:
+      operationId: getChatConfig
+      tags: [chat]
+      summary: Where the installation's Matrix homeserver is, for the chat app.
+      description: |
+        What the chat app needs to sign its person in at the homeserver without asking for
+        anything: it starts at `<homeserver>/_matrix/client/v3/login/sso/redirect/<identity_provider>`
+        with `redirectUrl=<redirect_url>` and goes on as the tag `oidc` describes. 404 with
+        `chat.unavailable` on a server without a homeserver, where the app offers to sign in at
+        another one.
+      responses:
+        "200":
+          description: The homeserver.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
   /api/v1/auth/register:
     post:
       operationId: register
@@ -132,8 +576,31 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /api/v1/invites:
+    post:
+      operationId: createInvite
+      tags: [auth]
+      summary: Make an invite for one new account; admins only.
+      description: |
+        Whoever has the token can make one member's account with it (`register`), within seven days.
+        Other accounts than an admin's get a 403 with `auth.admin_required`.
+      responses:
+        "201":
+          description: The invite, only this once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invite"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
   /api/v1/auth/refresh:
     post:
       operationId: refreshSession
@@ -172,12 +639,15 @@ paths:
           description: Signed out; both tokens are invalid.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/v1/account:
     get:
       operationId: getAccount
       tags: [account]
       summary: The signed-in account.
+      description: Any API token may read it, whatever its scopes (it names the personal space).
       responses:
         "200":
           description: The account.
@@ -232,8 +702,321 @@ paths:
                 contentMediaType: application/zip
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/account/password:
+    post:
+      operationId: changePassword
+      tags: [account]
+      summary: Change the password, with the present one.
+      description: |
+        A wrong password is a 403 with `auth.password_mismatch` and counts as a failed sign-in
+        (429 after a few). Devices stay signed in, unless `sign_out_others` ends every session
+        but this one; API tokens stay either way.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordChange"
+      responses:
+        "204":
+          description: Changed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/account/totp:
+    get:
+      operationId: getTotpStatus
+      tags: [account]
+      summary: Whether the account signs in with a TOTP code.
+      responses:
+        "200":
+          description: The status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TotpStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+    post:
+      operationId: startTotp
+      tags: [account]
+      summary: Start setting up TOTP; it takes effect with `confirmTotp`.
+      description: |
+        Makes a secret for an authenticator app (shown once, also as an `otpauth://` URI for a
+        QR code) and replaces a pending one. Requires the password again (403 with
+        `auth.password_mismatch`, counted as a failed sign-in). 409 with `auth.totp_enabled`
+        while TOTP is on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmPassword"
+      responses:
+        "201":
+          description: The secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TotpSetup"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      operationId: disableTotp
+      tags: [account]
+      summary: Turn TOTP off, with the password again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmPassword"
+      responses:
+        "204":
+          description: Off; the recovery codes are gone too.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/account/totp/confirm:
+    post:
+      operationId: confirmTotp
+      tags: [account]
+      summary: Turn TOTP on with the first code of the authenticator app.
+      description: |
+        Answers the account's recovery codes, only this once. A wrong code is a 403 with
+        `auth.totp_invalid`; without a pending setup, 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TotpConfirm"
+      responses:
+        "200":
+          description: TOTP is on.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodes"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+  /api/v1/account/totp/recovery-codes:
+    post:
+      operationId: renewRecoveryCodes
+      tags: [account]
+      summary: New recovery codes, replacing the earlier ones, with the password again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmPassword"
+      responses:
+        "200":
+          description: The new codes, only this once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodes"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/account/passkeys:
+    get:
+      operationId: listPasskeys
+      tags: [passkeys]
+      summary: The account's passkeys, without their keys.
+      responses:
+        "200":
+          description: The passkeys, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+    post:
+      operationId: createPasskey
+      tags: [passkeys]
+      summary: Add the passkey an authenticator made with `startPasskeyRegistration`.
+      description: |
+        An answer that does not hold (another challenge, origin or domain, no user
+        verification) is a 403 with `auth.passkey_invalid`; a passkey the server has already, a
+        409 with `auth.passkey_exists`; an account with 20 passkeys, a 409 with
+        `auth.too_many_passkeys`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyCreate"
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Passkey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+  /api/v1/account/passkeys/options:
+    post:
+      operationId: startPasskeyRegistration
+      tags: [passkeys]
+      summary: The options for adding a passkey to the account, with the password again.
+      description: |
+        A wrong password is a 403 with `auth.password_mismatch` and counts as a failed sign-in
+        (429 after a few), since a passkey outlives the device that adds it. The options ask
+        for a discoverable passkey that verifies the user, list the account's passkeys so that
+        an authenticator does not make a second one, and ask for no attestation. 409 with
+        `auth.too_many_passkeys` at 20 passkeys; 404 with `auth.passkeys_unavailable` while
+        passkeys are off.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmPassword"
+      responses:
+        "200":
+          description: The options.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyCreationOptions"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/account/passkeys/{passkey_id}:
+    parameters:
+      - name: passkey_id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/Id"
+    patch:
+      operationId: renamePasskey
+      tags: [passkeys]
+      summary: Rename a passkey.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyUpdate"
+      responses:
+        "200":
+          description: Renamed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Passkey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+    delete:
+      operationId: deletePasskey
+      tags: [passkeys]
+      summary: Remove a passkey from the account; it signs nobody in afterwards.
+      description: |
+        The authenticator keeps it until the user deletes it there (the app may tell the
+        platform with `signalAllAcceptedCredentials`).
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
 
   /api/v1/devices:
     get:
@@ -254,6 +1037,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/devices/current:
     get:
       operationId: getCurrentDevice
@@ -268,6 +1053,8 @@ paths:
                 $ref: "#/components/schemas/Device"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/devices/{device_id}:
     parameters:
       - name: device_id
@@ -296,8 +1083,12 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
     delete:
       operationId: revokeDevice
       tags: [devices]
@@ -307,8 +1098,200 @@ paths:
           description: Revoked.
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /api/v1/auth/link:
+    post:
+      operationId: linkDevice
+      tags: [auth]
+      summary: Sign in a new device with the code a signed-in one shows as a QR code.
+      description: |
+        The code comes from `createDeviceLink` on a device of the account and signs in one
+        device, once, within two minutes; the device that showed it must still be signed in. A
+        wrong, used or expired code is a 403 with `auth.link_invalid` and counts against the
+        client address (429 after a few).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LinkRequest"
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/auth/passkey/options:
+    post:
+      operationId: startPasskeySignIn
+      tags: [passkeys]
+      summary: The options for signing in with a passkey.
+      description: |
+        A challenge for the authenticator, with no credentials listed: the platform offers the
+        passkeys it has for the domain. Limited per client address (429). 404 with
+        `auth.passkeys_unavailable` while passkeys are off.
+      security: []
+      responses:
+        "200":
+          description: The options.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyRequestOptions"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/auth/passkey:
+    post:
+      operationId: signInWithPasskey
+      tags: [passkeys]
+      summary: Sign in a device with a passkey's answer to `startPasskeySignIn`.
+      description: |
+        Creates a device session of the passkey's account. A passkey the server does not know
+        (the app may tell the platform with `signalUnknownCredential`), or an answer that does
+        not hold (another challenge, origin or domain, no user verification, a bad signature),
+        is a 401 with `auth.passkey_invalid` and counts against the client address like a failed
+        sign-in (429 after a few).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeySignIn"
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/devices/link:
+    post:
+      operationId: createDeviceLink
+      tags: [devices]
+      summary: A code that signs a new device in to this account, to show as a QR code.
+      description: |
+        Valid for two minutes and for one device; a new code replaces this device's earlier
+        one. The app shows the server's address and the code as a QR code (the kpui apps use
+        `kpui-link:<server address>#<code>`), and the new device sends the code to `linkDevice`.
+      responses:
+        "201":
+          description: The code, only this once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceLink"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+
+  /api/v1/tokens:
+    get:
+      operationId: listApiTokens
+      tags: [tokens]
+      summary: The account's API tokens, without the tokens themselves.
+      description: Expired tokens are listed until the retention job removes them (30 days).
+      responses:
+        "200":
+          description: The tokens.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiTokenList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+    post:
+      operationId: createApiToken
+      tags: [tokens]
+      summary: Make an API token for a script.
+      description: |
+        Requires the password again: a wrong one is a 403 with `auth.password_mismatch` and
+        counts as a failed sign-in of the account (429 after a few). An account has at most 50
+        tokens that are neither deleted nor expired (409 with `auth.too_many_tokens`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApiTokenCreate"
+      responses:
+        "201":
+          description: The token, only this once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewApiToken"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/tokens/{token_id}:
+    parameters:
+      - name: token_id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/Id"
+    delete:
+      operationId: deleteApiToken
+      tags: [tokens]
+      summary: Delete an API token; it stops working at once.
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
 
   /api/v1/spaces:
     get:
@@ -329,6 +1312,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
     post:
       operationId: createSpace
       tags: [spaces]
@@ -351,6 +1338,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /api/v1/spaces/join:
@@ -384,6 +1375,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /api/v1/spaces/{space_id}:
@@ -402,8 +1395,12 @@ paths:
                 $ref: "#/components/schemas/Space"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
     patch:
       operationId: renameSpace
       tags: [spaces]
@@ -429,6 +1426,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
     delete:
       operationId: deleteSpace
       tags: [spaces]
@@ -448,6 +1447,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
   /api/v1/spaces/{space_id}/members:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -464,8 +1465,12 @@ paths:
                 $ref: "#/components/schemas/MemberList"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
   /api/v1/spaces/{space_id}/members/{account_id}:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -504,6 +1509,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
     delete:
       operationId: removeMember
       tags: [spaces]
@@ -525,6 +1532,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
   /api/v1/spaces/{space_id}/invitations:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -558,6 +1567,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
         "429":
           $ref: "#/components/responses/TooManyRequests"
     get:
@@ -577,6 +1588,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
   /api/v1/spaces/{space_id}/invitations/{invitation_id}:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -598,6 +1611,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
 
   /api/v1/sync/changes:
     get:
@@ -612,7 +1627,12 @@ paths:
         tombstones, other `collections` than the token was made for, or a token the server
         cannot read): the response then is the start of a full snapshot, and once it is
         complete the client drops local entities that were not in it, except changes it has
-        not pushed yet. A first sync and a snapshot contain no tombstones. A collection the
+        not pushed yet. With `restored: true` as well, the server went back to a backup and has
+        lost what came after it. The client then keeps the entities that are missing and pushes
+        them again as new ones with the same ids (one that was deleted before the backup is a
+        conflict with its tombstone, and goes), and merges the others field by field by their
+        `field_clock`, since revisions say nothing across a restore. As pending mutations carry such
+        revisions too, a client pulls before it pushes. A first sync and a snapshot contain no tombstones. A collection the
         server does not know is a 400 with `sync.unknown_collection`.
       parameters:
         - name: token
@@ -652,6 +1672,10 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /api/v1/sync/push:
@@ -683,8 +1707,12 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /api/v1/events:
@@ -696,8 +1724,9 @@ paths:
         Each `changed` event carries a `ChangeEvent` (a space and its new sequence) and no
         content; the client pulls. A `spaces` event carries a `SpaceEvent`: the account joined,
         left or was removed from a space, its role or the space's name changed, or the space was
-        deleted; the client lists its spaces again and drops the entities of spaces it lost. A comment line every 25 seconds keeps proxies from closing
-        the stream.
+        deleted; the client lists its spaces again and drops the entities of spaces it lost. A comment line, sent when
+        the stream opens and every 25 seconds, tells the client that it is open and keeps
+        proxies from closing it.
       responses:
         "200":
           description: The event stream.
@@ -710,6 +1739,10 @@ paths:
                 $ref: "#/components/schemas/ChangeEvent"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
   /api/v1/account/storage:
     get:
       operationId: getStorage
@@ -724,6 +1757,10 @@ paths:
                 $ref: "#/components/schemas/Storage"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
   /api/v1/spaces/{space_id}/uploads:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -766,6 +1803,8 @@ paths:
           $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "507":
@@ -802,6 +1841,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
     patch:
       operationId: appendUpload
       tags: [blobs]
@@ -864,6 +1905,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "422":
           $ref: "#/components/responses/UnprocessableContent"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
     delete:
       operationId: cancelUpload
       tags: [blobs]
@@ -877,6 +1920,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
   /api/v1/spaces/{space_id}/blobs/{sha256}:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -944,13 +1989,611 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+
+  /api/v1/spaces/{space_id}/blobs/{sha256}/analysis:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - name: sha256
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/Sha256"
+    post:
+      operationId: analyzePhoto
+      tags: [photos]
+      summary: Read a picture's EXIF and make its thumbnails on the server.
+      description: |
+        For plaintext uploads from clients that cannot decode pictures (a browser, a folder
+        sync on a desktop). The server reads the blob as JPEG, PNG, GIF, BMP or TIFF, stores two
+        upright JPEG thumbnails (at most 400 and 1600 pixels on the longer side, without any
+        metadata) as blobs of the same space, and answers what a `PhotoPayload` should say. It
+        writes no entity: the client puts the answer into the payload and lists the thumbnails
+        in `blob_refs`; thumbnails no entity names are collected after the grace period like any
+        blob. Anything else (HEIC, WebP, videos, ciphertext) is 422 `photos.unsupported`: the
+        phone makes those thumbnails itself. Pictures that would take too much of the server's
+        memory are 413 `photos.too_large`, and the client makes their thumbnails or shows none:
+        by default above 256 MiB or 250 megapixels, a progressive JPEG above 36 megapixels
+        (it is decoded as a whole, where the others are read line by line), and a TIFF whose
+        strips or tiles are larger than 64 MiB each; the operator may set the limits lower.
+        In an end-to-end encrypted space the server reads no content, so this is 422
+        `photos.unsupported` there whatever the blob holds; its devices make the thumbnails.
+        Needs write access to the space; the thumbnails count against the owner's quota (507).
+        Asking again for the same blob gives the same thumbnails.
+      responses:
+        "200":
+          description: What the picture says, and its thumbnails.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhotoAnalysis"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "507":
+          $ref: "#/components/responses/InsufficientStorage"
+
+  /api/v1/devices/current/keys:
+    get:
+      operationId: getDeviceKeys
+      tags: [keys]
+      summary: The public keys of this device.
+      responses:
+        "200":
+          description: The device's keys.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceKeys"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+    put:
+      operationId: setDeviceKeys
+      tags: [keys]
+      summary: Set this device's public keys, once.
+      description: |
+        201 the first time; 200 when the same keys are sent again (a retry). Other keys are 409
+        `keys.device_keys_set`: envelopes were made for the first ones, so a device with new
+        keys signs in again as a new device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceKeysUpload"
+      responses:
+        "200":
+          description: The same keys were set already.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceKeys"
+        "201":
+          description: The keys are set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceKeys"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/account/recovery-key:
+    get:
+      operationId: getRecoveryKey
+      tags: [keys]
+      summary: The public half of the account's recovery key.
+      responses:
+        "200":
+          description: The recovery key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryKey"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+    put:
+      operationId: setRecoveryKey
+      tags: [keys]
+      summary: Set or replace the account's recovery key.
+      description: |
+        The secret half never reaches the server: the app shows it once for the user to write
+        down. A new key drops every envelope made for the old one (the devices wrap the space
+        keys for the new one again) and every signature over it and made with it. `signing_key`
+        is the Ed25519 public key made from the same secret, with which its holder vouches for
+        a new device; the same `public_key` sent without it keeps the one that is set.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecoveryKeyUpload"
+      responses:
+        "200":
+          description: The recovery key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryKey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/keys/signatures:
+    post:
+      operationId: signKeys
+      tags: [keys]
+      summary: Vouch for a device's keys or a recovery key with a signature.
+      description: |
+        The calling device vouches that the subject's keys are genuine: with its own signing key
+        (`signer: device`), or, when the user has just entered the recovery secret on it, with
+        the recovery key's signing key (`signer: recovery`). The subject is a signed-in device
+        that set keys, or a recovery key, of the caller's own account or of an account it shares
+        a space with; anything else is 404, as is a subject that does not exist. The signature
+        is over the bytes the `keys` tag describes; one that is not the signer's over the keys
+        as the server has them is 422 `keys.signature_invalid`. 201 the first time; a signer's
+        later signature over the same subject replaces it (200). A device without keys gets 409
+        `keys.device_keys_missing`, an account without a recovery signing key 409
+        `keys.recovery_key_missing`. The members of the subject's spaces get `event: spaces`.
+        Signatures go when the keys they are about or were made with go: a device's with its
+        session, a recovery key's when it is replaced; and those between two accounts once
+        they share no space any more.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KeySignatureUpload"
+      responses:
+        "200":
+          description: The signature replaced the signer's earlier one.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeySignature"
+        "201":
+          description: The signature is stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeySignature"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/spaces/{space_id}/keys:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getSpaceKeys
+      tags: [keys]
+      summary: The space's keys and who may hold them.
+      description: |
+        For any member. `recipients` are the signed-in devices of the members that set keys,
+        and the members' recovery keys, each with whether it has an envelope of the current
+        key and with the signatures of the space's other recipients over its keys (`signKeys`).
+        `rotation_needed` is true when a recipient that holds the current key is gone.
+      responses:
+        "200":
+          description: The space's key state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceKeys"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+    post:
+      operationId: createSpaceKey
+      tags: [keys]
+      summary: Turn encryption on, or rotate the key; the owner only.
+      description: |
+        The new key becomes the current one. Its envelopes must include one for the calling
+        device, and may name only current recipients (`keys.recipient_unknown`); envelopes of
+        recipients that are gone are dropped for every key. Members get `event: spaces`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewSpaceKey"
+      responses:
+        "201":
+          description: The space's key state with the new key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceKeys"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/spaces/{space_id}/keys/envelopes:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getKeyEnvelopes
+      tags: [keys]
+      summary: The envelopes this device can open.
+      description: |
+        Every key of the space wrapped for this device, and for the account's recovery key
+        (which a new device opens with the written-down secret, then wraps for itself).
+      responses:
+        "200":
+          description: The envelopes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvelopeList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+  /api/v1/spaces/{space_id}/keys/{key_id}/envelopes:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - name: key_id
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/KeyId"
+    post:
+      operationId: addKeyEnvelopes
+      tags: [keys]
+      summary: Wrap a key the device holds for recipients that have none yet.
+      description: |
+        Any member, from a device that has an envelope of the key. Envelopes for recipients
+        that have one already are left as they are; `added` counts the new ones.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnvelopesUpload"
+      responses:
+        "200":
+          description: How many envelopes were added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnvelopesAdded"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableContent"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/server/status:
+    get:
+      operationId: getServerStatus
+      tags: [server]
+      summary: Since when the server runs, on what, and who is connected.
+      responses:
+        "200":
+          description: The state at this moment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServerStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+  /api/v1/server/requests:
+    get:
+      operationId: streamRequests
+      tags: [server]
+      summary: A Server-Sent Events stream of the requests the server answers.
+      description: |
+        Starts with the last requests (at most 200, from memory, none from before the server's
+        start), oldest first, and goes on with each one as it is answered. Each `request` event
+        carries a `RequestSummary`, which holds what the server's own log holds and, for the
+        admin's own devices, which one it was; never a path, a query, content or an address. A
+        stream (`streamEvents` or this one) is a request that is answered when it ends. A
+        comment line, sent when the stream opens and every 25 seconds, tells the client that it
+        is open and keeps proxies from closing it; it ends when the device is signed out.
+      responses:
+        "200":
+          description: The event stream.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Lines of `event:` and `data:`; the data of a `request` event is a `RequestSummary` as JSON.
+              x-event-data:
+                $ref: "#/components/schemas/RequestSummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+
+  /api/v1/feedback:
+    post:
+      operationId: sendFeedback
+      tags: [feedback]
+      summary: Send a report from an app's feedback form.
+      description: |
+        The report becomes an issue titled `[app] Wish|Bug|Feedback: first line of the text`
+        (the line cut at 60 characters), with the text, the app and, if sent, kpui's version and
+        the platform, and the labels `feedback` and `enhancement`, `bug` or `question`. `@` is
+        written so that nobody is mentioned. `contact` stays out of the issue: the server keeps
+        it beside the issue's number for the maintainer, for 90 days.
+
+        Any 2xx means taken. One client address may send 5 reports an hour, all together 60
+        (429 with `Retry-After`); when the issue tracker does not take the report it is 502
+        `feedback.tracker_failed`. In both cases nothing was kept, and the app offers its other
+        ways (e-mail). Unknown fields are ignored.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FeedbackReport"
+      responses:
+        "201":
+          description: The issue the report became.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedbackReceipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+    options:
+      operationId: allowFeedbackFromPages
+      tags: [feedback]
+      summary: The preflight of a browser before a page of another origin sends a report (CORS).
+      security: []
+      responses:
+        "204":
+          description: |
+            Any origin may `POST` with a `Content-Type` header; nothing here goes by cookies.
+          headers:
+            Access-Control-Allow-Origin:
+              schema:
+                type: string
+            Access-Control-Allow-Methods:
+              schema:
+                type: string
+            Access-Control-Allow-Headers:
+              schema:
+                type: string
+  /api/v1/push/config:
+    get:
+      operationId: getPushConfig
+      tags: [push]
+      summary: What a device needs before it registers with its distributor.
+      description: |
+        The server's VAPID public key: the device hands it to its UnifiedPush distributor when
+        it registers, so that only this server may send to the endpoint it gets.
+      responses:
+        "200":
+          description: The push settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushConfig"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/devices/current/push:
+    get:
+      operationId: getPushSubscription
+      tags: [push]
+      summary: The push endpoint of the device that asks.
+      responses:
+        "200":
+          description: The subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushSubscription"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    put:
+      operationId: registerPush
+      tags: [push]
+      summary: Set the push endpoint of the device that asks.
+      description: |
+        Replaces an earlier one; a device calls it whenever its distributor gives it a new
+        endpoint. The endpoint must be an `https` URL of a host on the internet, without
+        credentials or a fragment; hosts the operator listed (a distributor's server on the
+        same network) may be plain `http` and private. With `keys` messages are encrypted for
+        the device; without, the same content-free message is sent in plain. Signing the
+        device out ends the subscription.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushRegistration"
+      responses:
+        "200":
+          description: The subscription as stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushSubscription"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      operationId: unregisterPush
+      tags: [push]
+      summary: Forget the push endpoint of the device that asks.
+      description: Also 204 when the device has none, so that an app can call it whenever push is turned off.
+      responses:
+        "204":
+          description: The device gets no push messages any more.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /api/v1/devices/current/push/test:
+    post:
+      operationId: testPush
+      tags: [push]
+      summary: Send a test message to the device that asks, now.
+      description: |
+        Posts a `PushMessage` of type `test` to the device's endpoint, for the app's settings
+        to show whether push works. 502 `push.delivery_failed` when the push server did not
+        take it. Three at once, then one a minute per device (429 beyond).
+      responses:
+        "204":
+          description: The push server took the message.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/ClientOutdated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          $ref: "#/components/responses/BadGateway"
 
 components:
   securitySchemes:
     bearer:
       type: http
       scheme: bearer
-      description: An opaque access token from login, register or refresh.
+      description: |
+        An opaque access token from login, register, refresh or a device link, or an API token
+        (`kpui_pat_...`) with its scopes.
+    oidcClient:
+      type: http
+      scheme: basic
+      description: |
+        An OpenID Connect client's id and secret, each form-encoded (RFC 6749, 2.3.1). The
+        token endpoint also takes them in the form.
+    oidcAccessToken:
+      type: http
+      scheme: bearer
+      description: An access token of the OpenID Connect token endpoint (`kpo_...`); the API takes none.
 
   parameters:
     SpaceId:
@@ -991,7 +2634,9 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
     Forbidden:
-      description: Not allowed, for example an invalid invite or a wrong password confirmation.
+      description: |
+        Not allowed, for example an invalid invite, a wrong password confirmation, or an API
+        token without the scope the route needs (`auth.scope_missing`).
       content:
         application/problem+json:
           schema:
@@ -1026,6 +2671,27 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    BadGateway:
+      description: Another server that this request needed did not do its part, for example a push server.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    OAuthError:
+      description: An error of an OAuth 2.0 endpoint (RFC 6749, 5.2; RFC 6750, 3).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OAuthError"
+    ClientOutdated:
+      description: |
+        The request's `Kpui-Contract` is older than this server takes; `oldest_contract` is the
+        oldest it does (`client.outdated`). The app stops syncing until it is updated and keeps
+        what it has. Nothing of the request was done.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     TooManyRequests:
       description: Rate limit reached; retry after the `Retry-After` header's seconds.
       headers:
@@ -1038,6 +2704,191 @@ components:
             $ref: "#/components/schemas/Problem"
 
   schemas:
+    FeedbackReport:
+      type: object
+      required: [app, kind, text]
+      properties:
+        app:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: The app's name as the form's title has it.
+        kind:
+          type: string
+          enum: [wish, bug, other]
+        text:
+          type: string
+          minLength: 1
+          maxLength: 8000
+          description: What the sender wrote; trimmed by the server.
+        kpui:
+          type: string
+          maxLength: 64
+          description: kpui's version, when the sender left the tick on.
+        platform:
+          type: string
+          maxLength: 200
+          description: The platform, when the sender left the tick on.
+        contact:
+          type: string
+          maxLength: 200
+          description: |
+            Where the sender wants an answer, whatever they typed. Never published.
+    FeedbackReceipt:
+      type: object
+      required: [issue, url]
+      properties:
+        issue:
+          type: integer
+          format: int64
+          description: The issue's number in the repository.
+        url:
+          type: string
+          format: uri
+          description: The issue's page.
+    ChatConfig:
+      type: object
+      required: [homeserver, server_name, identity_provider, redirect_url]
+      properties:
+        homeserver:
+          type: string
+          format: uri
+          description: The address of the homeserver's client API, without a path.
+        server_name:
+          type: string
+          description: The part of Matrix ids after the colon (`@anna:example.org`).
+        identity_provider:
+          type: string
+          description: The id under which the homeserver knows this server as a way to sign in.
+        redirect_url:
+          type: string
+          format: uri
+          description: |
+            The `redirectUrl` to start the sign-in with. The homeserver knows it and answers the
+            last request with a redirect to it that carries the `loginToken`; the app reads the
+            token from there and requests nothing.
+    OidcDiscovery:
+      type: object
+      description: OpenID Provider Metadata (OpenID Connect Discovery 1.0, 3), in its own field names.
+      required:
+        - issuer
+        - authorization_endpoint
+        - token_endpoint
+        - userinfo_endpoint
+        - revocation_endpoint
+        - jwks_uri
+        - response_types_supported
+        - subject_types_supported
+        - id_token_signing_alg_values_supported
+      properties:
+        issuer:
+          type: string
+          format: uri
+        authorization_endpoint:
+          type: string
+          format: uri
+        token_endpoint:
+          type: string
+          format: uri
+        userinfo_endpoint:
+          type: string
+          format: uri
+        revocation_endpoint:
+          type: string
+          format: uri
+        jwks_uri:
+          type: string
+          format: uri
+        response_types_supported:
+          type: array
+          items:
+            type: string
+        subject_types_supported:
+          type: array
+          items:
+            type: string
+        id_token_signing_alg_values_supported:
+          type: array
+          items:
+            type: string
+      additionalProperties: true
+    JsonWebKeySet:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            description: An RSA public key as a JSON Web Key (RFC 7517).
+            required: [kty, kid, n, e]
+            properties:
+              kty:
+                type: string
+              use:
+                type: string
+              alg:
+                type: string
+              kid:
+                type: string
+              n:
+                type: string
+              e:
+                type: string
+    OidcRedirect:
+      type: object
+      required: [redirect_to]
+      properties:
+        redirect_to:
+          type: string
+          format: uri
+          description: The address to request next, as a browser would after a redirect.
+    OidcTokens:
+      type: object
+      required: [access_token, token_type, expires_in, id_token, scope]
+      properties:
+        access_token:
+          type: string
+          description: Opens `getOidcUserinfo` and nothing else.
+        token_type:
+          type: string
+          description: "`Bearer`."
+        expires_in:
+          type: integer
+          description: Seconds both tokens are good for.
+        id_token:
+          type: string
+          description: |
+            A JWT signed with `RS256` (a key of `getOidcKeys`, named by `kid`), with the claims
+            `iss`, `sub` (the account's id), `aud` (the client's id), `iat`, `exp`, `nonce` if
+            the request had one, `preferred_username` and `name`.
+        scope:
+          type: string
+          description: The scopes granted, space-separated.
+    OidcRevoked:
+      type: object
+      description: Empty; RFC 7009 gives the answer no content.
+    OidcUserinfo:
+      type: object
+      required: [sub, preferred_username, name]
+      properties:
+        sub:
+          $ref: "#/components/schemas/Id"
+        preferred_username:
+          type: string
+        name:
+          type: string
+    OAuthError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: |
+            `invalid_client` (401), `invalid_grant`, `invalid_request`,
+            `unsupported_grant_type` (400), or `invalid_token` (401, userinfo).
+        error_description:
+          type: string
     Id:
       type: string
       format: uuid
@@ -1087,12 +2938,21 @@ components:
             `request.invalid`, `request.too_large`, `request.method_not_allowed`,
             `internal`, `auth.invalid_credentials`,
             `auth.token_expired`, `auth.session_revoked`, `auth.invite_invalid`,
-            `auth.username_taken`, `auth.password_mismatch`, `rate_limited`, `not_found`,
+            `auth.username_taken`, `auth.password_mismatch`, `auth.scope_missing`,
+            `auth.too_many_tokens`, `auth.link_invalid`, `auth.totp_required`,
+            `auth.totp_invalid`, `auth.totp_enabled`, `auth.passkey_invalid`,
+            `auth.passkey_exists`, `auth.too_many_passkeys`, `auth.passkeys_unavailable`,
+            `rate_limited`, `not_found`,
             `sync.no_access`, `sync.payload_invalid`, `sync.payload_too_large`,
             `sync.unknown_collection`, `sync.blob_missing`, `blobs.too_large`,
             `blobs.quota_exceeded`, `blobs.offset_mismatch`, `blobs.checksum_mismatch`,
             `blobs.range_not_satisfiable`, `spaces.personal_space`, `spaces.owner_required`,
-            `spaces.invitation_invalid`, `spaces.already_member`, `spaces.full`.
+            `spaces.invitation_invalid`, `spaces.already_member`, `spaces.full`,
+            `push.delivery_failed`, `photos.unsupported`, `photos.too_large`,
+            `sync.encryption_required`, `sync.unknown_key`, `keys.device_keys_set`,
+            `keys.device_keys_missing`, `keys.key_exists`, `keys.recipient_unknown`,
+            `keys.signature_invalid`, `keys.recovery_key_missing`, `feedback.tracker_failed`,
+            `chat.unavailable`, `client.outdated`.
           examples: [auth.invalid_credentials]
         errors:
           type: array
@@ -1105,6 +2965,10 @@ components:
                 type: string
               message:
                 type: string
+        oldest_contract:
+          type: string
+          description: The oldest contract version the server takes, in a `client.outdated` problem.
+          examples: [0.15.0]
 
     Platform:
       type: string
@@ -1131,6 +2995,7 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+          description: Capital and small letters are the same.
         password:
           type: string
           minLength: 1
@@ -1138,6 +3003,23 @@ components:
           writeOnly: true
         device:
           $ref: "#/components/schemas/DeviceInfo"
+        totp_code:
+          type: string
+          minLength: 1
+          maxLength: 64
+          writeOnly: true
+          description: |
+            For accounts with TOTP on: six digits from the authenticator app, or a recovery
+            code (dashes and spaces are ignored).
+    Invite:
+      type: object
+      required: [token, expires_at]
+      properties:
+        token:
+          type: string
+          description: Only its hash is stored, so it is shown once.
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
     RegisterRequest:
       type: object
       required: [invite_token, username, display_name, password, device]
@@ -1148,7 +3030,8 @@ components:
           writeOnly: true
         username:
           type: string
-          pattern: "^[a-z0-9][a-z0-9._-]{1,31}$"
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$"
+          description: Kept in small letters; `Account.username` says how.
         display_name:
           type: string
           minLength: 1
@@ -1176,6 +3059,23 @@ components:
           type: string
           maxLength: 1024
           writeOnly: true
+    PasswordChange:
+      type: object
+      required: [password, new_password]
+      properties:
+        password:
+          type: string
+          maxLength: 1024
+          writeOnly: true
+        new_password:
+          type: string
+          minLength: 10
+          maxLength: 1024
+          writeOnly: true
+        sign_out_others:
+          type: boolean
+          default: false
+          description: Sign every other device of the account out at once.
     Session:
       type: object
       required: [access_token, access_expires_at, refresh_token, refresh_expires_at, account, device]
@@ -1212,6 +3112,105 @@ components:
         created_at:
           $ref: "#/components/schemas/Timestamp"
 
+    ServerStatus:
+      type: object
+      required: [started_at, database, database_bytes, memory_bytes, accounts, connected_devices, connected_others]
+      properties:
+        started_at:
+          $ref: "#/components/schemas/Timestamp"
+        database:
+          type: string
+          description: Extensible.
+          enum: [sqlite, postgresql]
+        database_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: What the database takes, without files and photos.
+        memory_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: What the server's objects take in memory (the Java heap in use).
+        accounts:
+          type: integer
+          minimum: 1
+        connected_devices:
+          type: array
+          description: The admin's own devices with an events stream open, so the apps in use right now.
+          items:
+            $ref: "#/components/schemas/Id"
+        connected_others:
+          type: integer
+          minimum: 0
+          description: How many devices of other accounts have one open.
+        home_network:
+          $ref: "#/components/schemas/HomeNetworkStatus"
+        backups:
+          $ref: "#/components/schemas/BackupsStatus"
+    BackupsStatus:
+      type: object
+      description: The backups the server makes of itself once a day; missing while it makes none.
+      required: [kept, failed]
+      properties:
+        last_at:
+          allOf:
+            - $ref: "#/components/schemas/Timestamp"
+          description: When the last one was made; missing before the first.
+        kept:
+          type: integer
+          minimum: 0
+          description: How many there are.
+        failed:
+          type: boolean
+          description: Whether the last try failed since the server started. The server's log says why.
+    HomeNetworkStatus:
+      type: object
+      description: |
+        The server's encrypted port for the devices of its own network; missing while it is off. No
+        authority vouches for its certificate: a client shows the code of the one it meets there,
+        and the user compares.
+      required: [addresses, code]
+      properties:
+        addresses:
+          type: array
+          description: Where the server is reached now, such as `https://192.168.1.5:8443`; none without a network.
+          items:
+            type: string
+            format: uri
+        code:
+          type: string
+          pattern: "^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$"
+          description: |
+            The first 80 bits of the SHA-256 of the certificate (DER), in Crockford's base 32.
+    RequestSummary:
+      type: object
+      required: [at, method, route, status, duration_ms, from]
+      properties:
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        method:
+          type: string
+        route:
+          type: string
+          description: |
+            The route's template as this contract writes it (`/api/v1/devices/{device_id}`), or
+            `unmatched` for a path the server does not serve.
+        status:
+          type: integer
+        duration_ms:
+          type: number
+          minimum: 0
+        from:
+          type: string
+          description: |
+            Who asked: the admin's own account, another one, or nobody signed in. Extensible.
+          enum: [own, other, nobody]
+        device_id:
+          allOf:
+            - $ref: "#/components/schemas/Id"
+          description: The device or API token that asked; only for `own`.
+
     Device:
       type: object
       required: [id, name, platform, created_at, last_seen_on, current]
@@ -1231,6 +3230,361 @@ components:
         current:
           type: boolean
           description: True for the device that made this request.
+    TotpStatus:
+      type: object
+      required: [enabled, recovery_codes_left]
+      properties:
+        enabled:
+          type: boolean
+        enabled_at:
+          $ref: "#/components/schemas/Timestamp"
+        recovery_codes_left:
+          type: integer
+          minimum: 0
+    TotpSetup:
+      type: object
+      required: [secret, otpauth_uri]
+      properties:
+        secret:
+          type: string
+          description: Base32, for typing into an authenticator app.
+        otpauth_uri:
+          type: string
+          description: The same as an `otpauth://totp/...` URI (SHA-1, six digits, 30 seconds), for a QR code.
+    TotpConfirm:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          maxLength: 64
+          writeOnly: true
+    RecoveryCodes:
+      type: object
+      required: [codes]
+      properties:
+        codes:
+          type: array
+          description: Ten codes, each good once for signing in instead of a TOTP code.
+          items:
+            type: string
+
+    Base64Url:
+      type: string
+      pattern: "^[A-Za-z0-9_-]*={0,2}$"
+      description: Binary data in base64url, as WebAuthn's JSON forms write it.
+    PasskeyCreationOptions:
+      type: object
+      required: [public_key]
+      properties:
+        public_key:
+          type: object
+          description: |
+            WebAuthn's `PublicKeyCredentialCreationOptionsJSON`, to hand to the platform as it
+            is. Fields may be added as the specification grows.
+          required: [challenge, rp, user, pubKeyCredParams]
+          properties:
+            challenge:
+              $ref: "#/components/schemas/Base64Url"
+            rp:
+              type: object
+              required: [id, name]
+              properties:
+                id:
+                  type: string
+                  description: The server's domain (the relying party id).
+                name:
+                  type: string
+            user:
+              type: object
+              required: [id, name, displayName]
+              properties:
+                id:
+                  $ref: "#/components/schemas/Base64Url"
+                name:
+                  type: string
+                  description: The username.
+                displayName:
+                  type: string
+            pubKeyCredParams:
+              type: array
+              items:
+                type: object
+                required: [type, alg]
+                properties:
+                  type:
+                    type: string
+                    enum: [public-key]
+                  alg:
+                    type: integer
+                    description: A COSE algorithm; the server takes EdDSA (-8), ES256 (-7) and RS256 (-257).
+            timeout:
+              type: integer
+              description: Milliseconds.
+            excludeCredentials:
+              type: array
+              items:
+                $ref: "#/components/schemas/PasskeyDescriptor"
+            authenticatorSelection:
+              type: object
+              properties:
+                residentKey:
+                  type: string
+                requireResidentKey:
+                  type: boolean
+                userVerification:
+                  type: string
+            attestation:
+              type: string
+    PasskeyRequestOptions:
+      type: object
+      required: [public_key]
+      properties:
+        public_key:
+          type: object
+          description: |
+            WebAuthn's `PublicKeyCredentialRequestOptionsJSON`, to hand to the platform as it
+            is. Fields may be added as the specification grows.
+          required: [challenge, rpId]
+          properties:
+            challenge:
+              $ref: "#/components/schemas/Base64Url"
+            rpId:
+              type: string
+            timeout:
+              type: integer
+              description: Milliseconds.
+            userVerification:
+              type: string
+            allowCredentials:
+              type: array
+              description: Empty, so that the authenticator offers its passkeys for the domain.
+              items:
+                $ref: "#/components/schemas/PasskeyDescriptor"
+    PasskeyDescriptor:
+      type: object
+      required: [type, id]
+      properties:
+        type:
+          type: string
+          enum: [public-key]
+        id:
+          $ref: "#/components/schemas/Base64Url"
+    RegistrationCredential:
+      type: object
+      description: |
+        WebAuthn's `RegistrationResponseJSON`, as the platform gave it (`PublicKeyCredential.toJSON()`
+        in a browser, `registrationResponseJson` on Android). Other fields are ignored.
+      required: [id, rawId, type, response]
+      properties:
+        id:
+          $ref: "#/components/schemas/Base64Url"
+        rawId:
+          $ref: "#/components/schemas/Base64Url"
+        type:
+          type: string
+          enum: [public-key]
+        response:
+          type: object
+          required: [clientDataJSON, attestationObject]
+          properties:
+            clientDataJSON:
+              $ref: "#/components/schemas/Base64Url"
+            attestationObject:
+              $ref: "#/components/schemas/Base64Url"
+    AuthenticationCredential:
+      type: object
+      description: |
+        WebAuthn's `AuthenticationResponseJSON`, as the platform gave it. Other fields are
+        ignored.
+      required: [id, rawId, type, response]
+      properties:
+        id:
+          $ref: "#/components/schemas/Base64Url"
+        rawId:
+          $ref: "#/components/schemas/Base64Url"
+        type:
+          type: string
+          enum: [public-key]
+        response:
+          type: object
+          required: [clientDataJSON, authenticatorData, signature, userHandle]
+          properties:
+            clientDataJSON:
+              $ref: "#/components/schemas/Base64Url"
+            authenticatorData:
+              $ref: "#/components/schemas/Base64Url"
+            signature:
+              $ref: "#/components/schemas/Base64Url"
+            userHandle:
+              $ref: "#/components/schemas/Base64Url"
+    PasskeyCreate:
+      type: object
+      required: [name, credential]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Chosen by the user or the app, for example "Phone" or "Security key".
+        credential:
+          $ref: "#/components/schemas/RegistrationCredential"
+    PasskeySignIn:
+      type: object
+      required: [credential, device]
+      properties:
+        credential:
+          $ref: "#/components/schemas/AuthenticationCredential"
+        device:
+          $ref: "#/components/schemas/DeviceInfo"
+    Passkey:
+      type: object
+      required: [id, name, created_at, synced]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        name:
+          type: string
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        last_used_on:
+          type: string
+          format: date
+          description: The day only, as for devices; absent until it signs a device in.
+        synced:
+          type: boolean
+          description: Whether the passkey is synced between the user's devices, or bound to one authenticator.
+    PasskeyList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Passkey"
+    PasskeyUpdate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+    AssetLinks:
+      type: array
+      items:
+        type: object
+        required: [relation, target]
+        properties:
+          relation:
+            type: array
+            items:
+              type: string
+          target:
+            type: object
+            required: [namespace, package_name, sha256_cert_fingerprints]
+            properties:
+              namespace:
+                type: string
+                enum: [android_app]
+              package_name:
+                type: string
+              sha256_cert_fingerprints:
+                type: array
+                items:
+                  type: string
+
+    LinkRequest:
+      type: object
+      required: [code, device]
+      properties:
+        code:
+          type: string
+          maxLength: 256
+          writeOnly: true
+        device:
+          $ref: "#/components/schemas/DeviceInfo"
+    DeviceLink:
+      type: object
+      required: [code, expires_at]
+      properties:
+        code:
+          type: string
+          description: Single use; only its hash is stored.
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+
+    ApiTokenScope:
+      type: string
+      description: |
+        What an API token may do. Extensible: clients must tolerate unknown values.
+        `sync:read`: changes, the events stream, spaces, blobs. `sync:write`: pushing changes
+        and uploading blobs. `contacts:read`: address books and contacts over CardDAV, and
+        nothing else. `contacts:write`: changing them there; a client that syncs both ways
+        needs both. `calendar:read` and `calendar:write`: the same for calendars with their
+        events and tasks over CalDAV.
+      enum: ["sync:read", "sync:write", "contacts:read", "contacts:write", "calendar:read", "calendar:write"]
+    ApiTokenCreate:
+      type: object
+      required: [name, scopes, expires_in_days, password]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: What the token is for, for example "Backup script".
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ApiTokenScope"
+        expires_in_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        password:
+          type: string
+          maxLength: 1024
+          writeOnly: true
+    ApiToken:
+      type: object
+      required: [id, name, scopes, created_at, expires_at, last_used_on]
+      properties:
+        id:
+          $ref: "#/components/schemas/Id"
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiTokenScope"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+        last_used_on:
+          type: string
+          format: date
+          description: The day only, as for devices.
+    ApiTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiToken"
+    NewApiToken:
+      type: object
+      required: [token, api_token]
+      properties:
+        token:
+          type: string
+          description: Starts with `kpui_pat_`. Only its hash is stored, so it is shown once.
+        api_token:
+          $ref: "#/components/schemas/ApiToken"
+
     DeviceUpdate:
       type: object
       required: [name]
@@ -1282,14 +3636,20 @@ components:
       pattern: "^[a-z][a-z0-9_]{0,47}$"
       description: |
         A collection of the sync engine. Known: `notes`, `note_folders`, `tasks`,
-        `task_lists`. The payload schema of each is `NotePayload`, `NoteFolderPayload`,
-        `TaskPayload` and `TaskListPayload`. More come with later roadmap items; clients
-        skip entities of collections they do not know.
+        `task_lists`, `files`, `folders`, `photos`, `albums`, `album_photos`, `address_books`,
+        `contacts`, `calendars`, `calendar_items`. The payload schema of each is `NotePayload`,
+        `NoteFolderPayload`, `TaskPayload`, `TaskListPayload`, `FilePayload`, `FolderPayload`,
+        `PhotoPayload`, `AlbumPayload`, `AlbumPhotoPayload`, `AddressBookPayload`,
+        `ContactPayload`, `CalendarPayload` and `CalendarItemPayload`. More come with later
+        roadmap items; clients skip entities of collections they do not know.
     PayloadFormat:
       type: string
       description: |
         `json`: the payload is the collection's schema, readable by the server.
-        `e2ee-v1`: the payload is base64url ciphertext under `key_id` (roadmap B12).
+        `e2ee-v1`: the payload is base64url ciphertext under `key_id` (roadmap B12). Once a
+        space has a key, it takes only `e2ee-v1` for puts (`sync.encryption_required`), under a
+        key it has (`sync.unknown_key`, not remembered: the same mutation applies once the key
+        is added). Entities written before stay as they are until a client writes them again.
         Extensible.
       enum: [json, e2ee-v1]
     Revision:
@@ -1346,6 +3706,12 @@ components:
         reset:
           type: boolean
           description: The old token could not be served; this pull starts a full snapshot.
+        restored:
+          type: boolean
+          default: false
+          description: |
+            With `reset`: the token is from before the server was restored from a backup, which may
+            lack what the client once pushed.
 
     Mutation:
       type: object
@@ -1605,6 +3971,668 @@ components:
         field_clock:
           $ref: "#/components/schemas/FieldClock"
 
+    FileName:
+      type: string
+      maxLength: 255
+      pattern: "^(?!\\.{1,2}$)[^/\\u0000]+$"
+      description: |
+        Not empty, no `/` and no NUL, and not `.` or `..`. Characters that some file systems
+        refuse (`\`, `:` on Windows) are the client's to replace where it writes the file.
+    FileContent:
+      type: object
+      required: [sha256, size]
+      properties:
+        sha256:
+          $ref: "#/components/schemas/Sha256"
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1099511627776
+        modified_at:
+          $ref: "#/components/schemas/Timestamp"
+    FilePayload:
+      type: object
+      description: |
+        Collection `files` (B8), at most 64 KiB. A file's bytes are a blob of its space
+        (`sha256`, uploaded first), and so is every version kept; the entity lists all of them
+        in `blob_refs`, which keeps them stored. `media_type` is the client's guess from the
+        name or the bytes.
+
+        Merge rule: `name`, `folder_id`, `media_type` and `trashed_at` by `field_clock`. The
+        content (`sha256`, `size`, `modified_at`) is one field, `field_clock.content`: the side
+        with the larger value keeps it, and the other side's content, if it differs, becomes a
+        version with `replaced_at` set to the merge's time, so that no write is lost. `versions`
+        merge as the union by `sha256`, newest `replaced_at` first.
+
+        Versions: writing new content puts the old one first in `versions` with `replaced_at`.
+        A client drops versions replaced more than 30 days ago, and the oldest ones beyond 50,
+        whenever it writes the file. The trash: moving a file there sets `trashed_at`; a client
+        deletes files trashed more than 30 days ago, and the user may empty the trash earlier.
+        A deletion wins over an edit made offline. A blob that no entity refers to any more is
+        removed after 7 days (B6).
+      required: [name, sha256, size]
+      properties:
+        name:
+          $ref: "#/components/schemas/FileName"
+        folder_id:
+          oneOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+          description: The folder it is in; null at the top of the space.
+        sha256:
+          $ref: "#/components/schemas/Sha256"
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1099511627776
+        modified_at:
+          $ref: "#/components/schemas/Timestamp"
+        media_type:
+          type: string
+          maxLength: 255
+        trashed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        versions:
+          type: array
+          maxItems: 50
+          items:
+            allOf:
+              - $ref: "#/components/schemas/FileContent"
+              - type: object
+                required: [replaced_at]
+                properties:
+                  replaced_at:
+                    $ref: "#/components/schemas/Timestamp"
+        field_clock:
+          $ref: "#/components/schemas/FieldClock"
+    FolderPayload:
+      type: object
+      description: |
+        Collection `folders` (B8), at most 16 KiB. Merge rule: every field by `field_clock`;
+        a deletion wins over an edit. Two folders of one parent may have the same name; the
+        client shows them as they are. A folder whose parents lead back to itself (two moves
+        made offline) is shown at the top of the space until the user moves it. Trashing or
+        deleting a folder is the client's walk over what it holds: the files and folders in it
+        get `trashed_at` or are deleted one by one, so that every device sees each change.
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/FileName"
+        parent_id:
+          oneOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        trashed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        field_clock:
+          $ref: "#/components/schemas/FieldClock"
+
+    ResourceName:
+      type: string
+      minLength: 1
+      maxLength: 255
+      pattern: "^(?!\\.{1,2}$)[^/\\u0000-\\u001f\\u007f]+$"
+      description: |
+        The last part of the item's address for CardDAV and CalDAV clients. The server sets it when such a
+        client makes the item; without it the address ends with the item's id (and `.vcf` for a
+        contact, `.ics` for a calendar item). Clients of this API keep it as it is and do not set it on new items.
+    AddressBookPayload:
+      type: object
+      description: |
+        Collection `address_books` (B13), at most 16 KiB. Merge rule: every field by
+        `field_clock`; a deletion wins over an edit.
+
+        The first address book of an account is in its personal space and has a fixed id, the
+        UUIDv5 (RFC 9562) of the name `address_books` in the namespace of the space's id: an
+        app that makes it offline and the server that makes it for a CardDAV client make the
+        same one. Whoever comes second gets a `conflict` with the book that is there and takes
+        that. Deleting an address book is the client's walk over what it holds: its contacts
+        are deleted one by one, then the book.
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          pattern: "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$"
+        description:
+          type: string
+          maxLength: 1000
+          pattern: "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$"
+        resource_name:
+          $ref: "#/components/schemas/ResourceName"
+        field_clock:
+          $ref: "#/components/schemas/FieldClock"
+    ContactPayload:
+      type: object
+      description: |
+        Collection `contacts` (B13), at most 2 MiB as UTF-8 JSON, the picture in the vCard
+        included. A contact whose address book is gone is shown by no CardDAV client; kpui's
+        apps show it in the first one.
+
+        Merge rule: a client that still has the version it started from merges the vCard
+        property by property, so that a new number from one device and a new address from
+        another both stay; where both changed the same property, and without that version, the
+        whole vCard goes by `field_clock`, as every other field does. A deletion wins over an
+        edit made without knowing of it.
+      required: [address_book_id, vcard]
+      properties:
+        address_book_id:
+          $ref: "#/components/schemas/Id"
+        vcard:
+          type: string
+          maxLength: 2000000
+          pattern: "^[Bb][Ee][Gg][Ii][Nn]:"
+          description: |
+            One vCard of version 3.0 (RFC 2426) with a `UID` of at most 255 characters, as the
+            app that saved it wrote it. Clients keep the properties they do not know. The
+            server refuses anything else (`sync.payload_invalid`), as well as characters that
+            XML cannot carry, since a CardDAV client could never read such a contact. The
+            `UID` should be unique in an address book; over CardDAV it has to be.
+        resource_name:
+          $ref: "#/components/schemas/ResourceName"
+        field_clock:
+          $ref: "#/components/schemas/FieldClock"
+
+    CalendarPayload:
+      type: object
+      description: |
+        Collection `calendars` (B14), at most 16 KiB. Merge rule: every field by `field_clock`;
+        a deletion wins over an edit.
+
+        The first calendar of an account is in its personal space and has a fixed id, the
+        UUIDv5 (RFC 9562) of the name `calendars` in the namespace of the space's id, as for
+        `AddressBookPayload`, and is deleted in the same way: its items first, then it.
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+          pattern: "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$"
+        description:
+          type: string
+          maxLength: 1000
+          pattern: "^[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f]*$"
+        color:
+          type: string
+          maxLength: 7
+          pattern: "^#[0-9A-Fa-f]{6}$"
+          description: Red, green and blue; without it an app picks one.
+        order:
+          type: integer
+          minimum: 0
+          maximum: 1000000
+          description: The place of the calendar in a list, the lowest first.
+        time_zone:
+          type: string
+          maxLength: 64
+          pattern: "^[A-Za-z0-9_+/-]+$"
+          description: |
+            The IANA name of the time zone (`Europe/Vienna`) in which whole days and times
+            without a zone are read when the server looks for events by time. UTC without it,
+            and where the server does not know the name.
+        components:
+          type: array
+          minItems: 1
+          maxItems: 2
+          uniqueItems: true
+          items:
+            type: string
+            enum: [VEVENT, VTODO]
+          description: |
+            What the calendar is for: events, tasks, or without this field both. Over CalDAV the
+            server refuses anything else; clients of this API do not put it there.
+        resource_name:
+          $ref: "#/components/schemas/ResourceName"
+        field_clock:
+          $ref: "#/components/schemas/FieldClock"
+    CalendarItemPayload:
+      type: object
+      description: |
+        Collection `calendar_items` (B14), at most 1 MiB as UTF-8 JSON: an event or a task. A
+        series with all its changed occurrences is one item. An item whose calendar is gone is
+        shown by no CalDAV client; kpui's apps show it in the first one.
+
+        Merge rule: a client that still has the version it started from merges the iCalendar
+        object component by component and property by property, an occurrence being known by its
+        `RECURRENCE-ID`; where both changed the same property, and without that version, the
+        whole object goes by `field_clock`, as every other field does. A deletion wins over an
+        edit made without knowing of it.
+      required: [calendar_id, icalendar]
+      properties:
+        calendar_id:
+          $ref: "#/components/schemas/Id"
+        icalendar:
+          type: string
+          maxLength: 1000000
+          pattern: "^[Bb][Ee][Gg][Ii][Nn]:"
+          description: |
+            One iCalendar object of version 2.0 (RFC 5545) as RFC 4791 (4.1) wants it stored:
+            events or tasks (not both) that share one `UID` of at most 255 characters, the
+            series itself at most once, the time zones they use, and no `METHOD`. It is kept as
+            the app that saved it wrote it, and clients keep what they do not know. The server
+            refuses anything else (`sync.payload_invalid`), as well as characters that XML
+            cannot carry. The `UID` should be unique in a calendar; over CalDAV it has to be.
+        resource_name:
+          $ref: "#/components/schemas/ResourceName"
+        field_clock:
+          $ref: "#/components/schemas/FieldClock"
+
+    PhotoTakenAt:
+      type: string
+      maxLength: 64
+      pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})?$"
+      description: |
+        When the picture was taken, as the camera's clock said: a local date and time
+        (`2026-05-01T14:03:22`), with fractions and the offset from UTC when the camera wrote
+        them (EXIF's `SubSecTimeOriginal`, `OffsetTimeOriginal`). Without an offset it is the
+        local time of wherever the picture was taken; the timeline sorts by it as written.
+    PhotoCamera:
+      type: object
+      properties:
+        make:
+          type: string
+          maxLength: 100
+        model:
+          type: string
+          maxLength: 100
+    PhotoLocation:
+      type: object
+      required: [latitude, longitude]
+      description: |
+        Where the picture was taken (WGS 84). Personal data: kept in the user's own space, and
+        left out of copies in shared spaces unless the user keeps it (see `PhotoPayload`).
+      properties:
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        altitude:
+          type: number
+          minimum: -20000
+          maximum: 100000
+          description: Metres above sea level; negative below it.
+    ThumbnailRef:
+      type: object
+      required: [sha256, size, width, height]
+      description: A thumbnail, a blob of the same space, already upright.
+      properties:
+        sha256:
+          $ref: "#/components/schemas/Sha256"
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1099511627776
+        width:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        height:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        media_type:
+          type: string
+          maxLength: 255
+    PhotoThumbnails:
+      type: object
+      properties:
+        small:
+          $ref: "#/components/schemas/ThumbnailRef"
+        large:
+          $ref: "#/components/schemas/ThumbnailRef"
+    PhotoPayload:
+      type: object
+      description: |
+        Collection `photos` (B9), at most 16 KiB: one picture or video. Its bytes are a blob of
+        the space (`sha256`), and so are its thumbnails (`small` for the grid, about 400 pixels
+        on the longer side, `large` for the screen, about 1600); the entity lists all three in
+        `blob_refs`. The phone makes the thumbnails and reads EXIF while it backs up (it decodes
+        what its camera writes, HEIC and videos included); other clients may ask the server
+        (`analyzePhoto`) for plaintext pictures. `width`, `height` and `orientation` describe
+        the stored pixels; thumbnails are upright already.
+
+        Backup: the phone uploads only pictures whose SHA-256 no `photos` entity of the space
+        names yet, so a picture backed up twice is one entity, and the same picture in two
+        spaces is two blobs (deduplication stays within a space).
+
+        Places are personal data. A copy of a photo in a shared space (a shared album) leaves
+        out `location`, and is made from a file whose EXIF place was removed, unless the user
+        chose to keep the place for that album.
+
+        Merge rule: every field by `field_clock`; a deletion wins over an edit. The trash: as
+        for files, `trashed_at`, and a client deletes photos trashed more than 30 days ago.
+      required: [sha256, size]
+      properties:
+        sha256:
+          $ref: "#/components/schemas/Sha256"
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 1099511627776
+        media_type:
+          type: string
+          maxLength: 255
+        file_name:
+          type: string
+          maxLength: 255
+          description: The name the camera gave the file, for exports.
+        taken_at:
+          $ref: "#/components/schemas/PhotoTakenAt"
+        width:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        height:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+        orientation:
+          type: integer
+          minimum: 1
+          maximum: 8
+          description: EXIF's orientation of the stored pixels; 1 is upright.
+        duration_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: A video's length.
+        camera:
+          $ref: "#/components/schemas/PhotoCamera"
+        location:
+          oneOf:
+            - $ref: "#/components/schemas/PhotoLocation"
+            - type: "null"
+        thumbnails:
+          $ref: "#/components/schemas/PhotoThumbnails"
+        favorite:
+          type: boolean
+        caption:
+          type: string
+          maxLength: 2000
+        trashed_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        field_clock:
+          $ref: "#/components/schemas/FieldClock"
+    AlbumPayload:
+      type: object
+      description: |
+        Collection `albums` (B9), at most 16 KiB. Its photos are `album_photos` entities of the
+        same space. A shared album is an album in a shared space (B7): the photos in it are
+        copies, as `photos` entities of that space with their own blobs. Deleting an album
+        deletes its `album_photos`, not the photos. Merge rule: every field by `field_clock`.
+      required: [name]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        cover_photo_id:
+          oneOf:
+            - $ref: "#/components/schemas/Id"
+            - type: "null"
+        field_clock:
+          $ref: "#/components/schemas/FieldClock"
+    AlbumPhotoPayload:
+      type: object
+      description: |
+        Collection `album_photos` (B9), at most 4 KiB: one photo of the space in one album.
+        Adding is a put, removing a deletion, so that two devices adding photos to one album
+        never conflict. The entity's id is a UUIDv5 of the album's and the photo's ids (the
+        album's id as the namespace), so that two devices adding the same photo make the same
+        entity; the order is `added_at`, or `taken_at` of the photo as the album shows it.
+      required: [album_id, photo_id]
+      properties:
+        album_id:
+          $ref: "#/components/schemas/Id"
+        photo_id:
+          $ref: "#/components/schemas/Id"
+        added_at:
+          $ref: "#/components/schemas/Timestamp"
+    PhotoAnalysis:
+      type: object
+      required: [media_type, width, height, thumbnails]
+      description: |
+        What `analyzePhoto` read and made: the fields of a `PhotoPayload` that come from the
+        picture. Fields the picture does not have are absent.
+      properties:
+        media_type:
+          type: string
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+        orientation:
+          type: integer
+          minimum: 1
+          maximum: 8
+        taken_at:
+          $ref: "#/components/schemas/PhotoTakenAt"
+        camera:
+          $ref: "#/components/schemas/PhotoCamera"
+        location:
+          $ref: "#/components/schemas/PhotoLocation"
+        thumbnails:
+          type: object
+          required: [small, large]
+          properties:
+            small:
+              $ref: "#/components/schemas/ThumbnailRef"
+            large:
+              $ref: "#/components/schemas/ThumbnailRef"
+
+    PublicKey:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{43}$"
+      description: A 32-byte public key (X25519 or Ed25519) in base64url without padding.
+    KeyId:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{1,128}$"
+      description: A space key's id, made by the device that made the key.
+    DeviceKeysUpload:
+      type: object
+      required: [encryption_key, signing_key]
+      properties:
+        encryption_key:
+          $ref: "#/components/schemas/PublicKey"
+        signing_key:
+          $ref: "#/components/schemas/PublicKey"
+    DeviceKeys:
+      type: object
+      required: [device_id, account_id, encryption_key, signing_key, created_at]
+      properties:
+        device_id:
+          $ref: "#/components/schemas/Id"
+        account_id:
+          $ref: "#/components/schemas/Id"
+        encryption_key:
+          $ref: "#/components/schemas/PublicKey"
+        signing_key:
+          $ref: "#/components/schemas/PublicKey"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    RecoveryKeyUpload:
+      type: object
+      required: [public_key]
+      properties:
+        public_key:
+          $ref: "#/components/schemas/PublicKey"
+        signing_key:
+          $ref: "#/components/schemas/PublicKey"
+    RecoveryKey:
+      type: object
+      required: [public_key, created_at]
+      properties:
+        public_key:
+          $ref: "#/components/schemas/PublicKey"
+        signing_key:
+          $ref: "#/components/schemas/PublicKey"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    KeySignatureValue:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{86}$"
+      description: An Ed25519 signature (64 bytes) in base64url without padding.
+    KeySignatureUpload:
+      type: object
+      required: [subject, subject_id, signer, signature]
+      properties:
+        subject:
+          $ref: "#/components/schemas/EnvelopeRecipient"
+        subject_id:
+          $ref: "#/components/schemas/Id"
+        signer:
+          allOf:
+            - $ref: "#/components/schemas/EnvelopeRecipient"
+          description: |
+            `device`: the calling device's signing key. `recovery`: the signing key of the
+            calling account's recovery key.
+        signature:
+          $ref: "#/components/schemas/KeySignatureValue"
+    KeySignature:
+      type: object
+      required: [signer, signer_id, signature, created_at]
+      properties:
+        signer:
+          $ref: "#/components/schemas/EnvelopeRecipient"
+        signer_id:
+          $ref: "#/components/schemas/Id"
+        signature:
+          $ref: "#/components/schemas/KeySignatureValue"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    EnvelopeRecipient:
+      type: string
+      enum: [device, recovery]
+      description: |
+        `device`: a device, `recipient_id` its id. `recovery`: an account's recovery key,
+        `recipient_id` the account's id.
+    EnvelopeUpload:
+      type: object
+      required: [recipient, recipient_id, wrapped]
+      properties:
+        recipient:
+          $ref: "#/components/schemas/EnvelopeRecipient"
+        recipient_id:
+          $ref: "#/components/schemas/Id"
+        wrapped:
+          type: string
+          maxLength: 1024
+          pattern: "^[A-Za-z0-9_-]+$"
+          description: The space key wrapped for the recipient's public key, base64url; opaque to the server.
+    NewSpaceKey:
+      type: object
+      required: [key_id, envelopes]
+      properties:
+        key_id:
+          $ref: "#/components/schemas/KeyId"
+        envelopes:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: "#/components/schemas/EnvelopeUpload"
+    EnvelopesUpload:
+      type: object
+      required: [envelopes]
+      properties:
+        envelopes:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: "#/components/schemas/EnvelopeUpload"
+    EnvelopesAdded:
+      type: object
+      required: [added]
+      properties:
+        added:
+          type: integer
+          minimum: 0
+    Envelope:
+      type: object
+      required: [key_id, recipient, recipient_id, wrapped, created_at]
+      properties:
+        key_id:
+          $ref: "#/components/schemas/KeyId"
+        recipient:
+          $ref: "#/components/schemas/EnvelopeRecipient"
+        recipient_id:
+          $ref: "#/components/schemas/Id"
+        wrapped:
+          type: string
+        by_device_id:
+          $ref: "#/components/schemas/Id"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    EnvelopeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Envelope"
+    KeyRecipient:
+      type: object
+      required: [recipient, recipient_id, account_id, encryption_key, has_current_key, signatures]
+      properties:
+        recipient:
+          $ref: "#/components/schemas/EnvelopeRecipient"
+        recipient_id:
+          $ref: "#/components/schemas/Id"
+        account_id:
+          $ref: "#/components/schemas/Id"
+        encryption_key:
+          $ref: "#/components/schemas/PublicKey"
+        signing_key:
+          $ref: "#/components/schemas/PublicKey"
+        has_current_key:
+          type: boolean
+        signatures:
+          type: array
+          description: |
+            Who vouches for these keys: the signatures of the space's other recipients that are
+            still signed in (or, for a recovery key, still set).
+          items:
+            $ref: "#/components/schemas/KeySignature"
+    SpaceKeys:
+      type: object
+      required: [space_id, rotation_needed, keys, recipients]
+      properties:
+        space_id:
+          $ref: "#/components/schemas/Id"
+        key_id:
+          $ref: "#/components/schemas/KeyId"
+        rotation_needed:
+          type: boolean
+        keys:
+          type: array
+          items:
+            type: object
+            required: [key_id, created_at]
+            properties:
+              key_id:
+                $ref: "#/components/schemas/KeyId"
+              created_at:
+                $ref: "#/components/schemas/Timestamp"
+        recipients:
+          type: array
+          items:
+            $ref: "#/components/schemas/KeyRecipient"
+
     UploadRequest:
       type: object
       required: [sha256, size]
@@ -1748,3 +4776,72 @@ components:
           minLength: 1
           maxLength: 256
           writeOnly: true
+
+    PushConfig:
+      type: object
+      required: [vapid_public_key]
+      properties:
+        vapid_public_key:
+          type: string
+          description: |
+            The server's VAPID public key (RFC 8292): a P-256 point in uncompressed form as
+            base64url without padding. It stays the same for the life of the installation.
+    PushKeys:
+      type: object
+      description: The device's keys for message encryption (RFC 8291), as its distributor's library gives them.
+      required: [p256dh, auth]
+      properties:
+        p256dh:
+          type: string
+          maxLength: 100
+          description: The device's P-256 public key, an uncompressed point (65 bytes) in base64url.
+        auth:
+          type: string
+          maxLength: 32
+          description: The authentication secret, 16 bytes in base64url.
+          writeOnly: true
+    PushRegistration:
+      type: object
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Where the device's distributor takes messages for it.
+        keys:
+          $ref: "#/components/schemas/PushKeys"
+    PushSubscription:
+      type: object
+      required: [endpoint, encrypted, created_at, updated_at]
+      properties:
+        endpoint:
+          type: string
+          format: uri
+        encrypted:
+          type: boolean
+          description: Whether messages are encrypted for the device (it gave keys).
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        failing_since:
+          allOf:
+            - $ref: "#/components/schemas/Timestamp"
+          description: |
+            Since when the push server has not taken messages; absent while it does. The
+            server keeps trying, less often, and drops the subscription after 30 days.
+    PushMessage:
+      type: object
+      description: |
+        What a push message says once the device decrypted it (or as it is, for a device
+        without keys): JSON in UTF-8, never content.
+      required: [type]
+      properties:
+        type:
+          type: string
+          description: |
+            `changed`: something the device syncs changed (entities, or the spaces of its
+            account); pull, and list the spaces again. `test`: the answer to `testPush`.
+            Extensible; apps ignore types they do not know.
+          enum: [changed, test]

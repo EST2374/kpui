@@ -43,7 +43,7 @@ class NotesSyncIntegrationTest {
         class App(name: String) {
             val store = MemoryNoteStore()
             val model = NotesModel(store, SettingsStore.inMemory(), SampleDates(), io = Dispatchers.Unconfined)
-            val backend = Backend(SettingsStore.inMemory(), DeviceInfo("$name $run", "linux"), MemoryVault()) { UrlTransport(it) }
+            val backend = Backend(SettingsStore.inMemory(), DeviceInfo("$name $run", "linux"), MemoryVault()) { UrlTransport(it, System.getenv("KPUI_BACKEND_CERTIFICATE")) }
             val sync = NotesSync(model, backend, MemorySyncStore(), listen = false)
             val window = HeadlessWindow(390, 800, clock = clock) { NotesView(model, notesThemes(ThemeMode.Light), sync) }
 

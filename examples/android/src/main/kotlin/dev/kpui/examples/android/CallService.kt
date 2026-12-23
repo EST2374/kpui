@@ -28,6 +28,7 @@ import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.phone.CallControl
 import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallPhase
+import dev.kpui.examples.apps.contacts.PhoneNumbers
 import java.util.Locale
 import dev.kpui.Notification as KpuiNotification
 import dev.kpui.NotificationChannel as KpuiChannel
@@ -90,8 +91,7 @@ object PhoneCalls {
     private fun format(number: String): String {
         if (number.isEmpty()) return number
         val telephony = appContext.getSystemService(TelephonyManager::class.java)
-        val country = listOf(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
-            .firstOrNull { !it.isNullOrEmpty() }!!.uppercase()
+        val country = PhoneNumbers.country(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
         return PhoneNumberUtils.formatNumber(number, country) ?: number
     }
 
