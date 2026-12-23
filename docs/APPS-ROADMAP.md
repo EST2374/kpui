@@ -90,10 +90,11 @@ beside Samsung's.
 Decided by the maintainer on 2026-12-15. Once every app above has a first working part (the
 items marked "maybe" aside), new app features pause for a checkpoint:
 
-- [ ] C1 Checkpoint: for each app, what works, what is used daily on the S24, and what is left;
+- [x] C1 Checkpoint: for each app, what works, what is used daily on the S24, and what is left;
   the open points of [FEEDBACK.md](../examples/apps/FEEDBACK.md) grouped by what they ask of
   the framework (text, input, layout, testing, platform) and ordered by how many apps they hold
   back · Depends on: a first part of every app
+  Written on 2026-12-22: [APPS-CHECKPOINT.md](APPS-CHECKPOINT.md).
 - [ ] C2 The feedback worked into kpui: each group becomes a framework item (in this roadmap's
   K list or in ROADMAP.md) with an issue, and the apps lose their workarounds as the items land;
   points that are fixed are marked *Done* in FEEDBACK.md · Depends on: C1
