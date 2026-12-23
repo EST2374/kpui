@@ -1758,3 +1758,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
 226. **A model's camera needs the room its animation takes (viewer).** `Model3D.min` and `max`
     are the box of the model as the file has it: a figure that jumps leaves a picture fitted
     to them. *Done:* `ModelPose.bounds`, asked at some moments of the animation once.
+234. **A file another app hands over is not a `PickedFile` (viewer).** What the picker answers
+    has a name, a size and its bytes; the same file from an "open with" or a share is a bare
+    URI, and `ViewerActivity` asks its provider for name and size and opens the stream itself,
+    as `PdfActivity` and `LogsActivity` each do too. kpui has just that code, kept to itself
+    (`pickedFile` in `AndroidFiles.kt`). *Would help:* it as a public function,
+    `intent.pickedFiles(context)`, for `ACTION_VIEW` and the two sends.

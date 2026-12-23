@@ -30,6 +30,11 @@ android {
         manifestPlaceholders["kpuiFeedbackServer"] = providers.gradleProperty("kpui.feedbackServer").orElse("").get()
     }
 
+    // The animation viewer's samples, the same files the desktop program brings; the scripts that
+    // made them stay out of the APK.
+    sourceSets["main"].assets.srcDir("../desktop/viewer-samples")
+    androidResources.ignoreAssetsPatterns += "!*.py"
+
     signingConfigs {
         if (kpuiDevKeystore != null) {
             create("dev") {
