@@ -258,6 +258,26 @@ class ViewerTest {
     }
 
     @Test
+    fun filesHeldOverItAreToldWhatLettingGoDoes() {
+        val model = model("heart.json")
+        val window = window(model)
+        fun hint() = window.find { it.text == "Drop to open" }.isNotEmpty()
+        assertFalse(hint())
+        // The whole window takes files, so the hint comes wherever they are held over it.
+        window.dragFiles("play")
+        window.renderPng()
+        assertTrue(hint())
+        window.window.dragFilesExit()
+        window.renderPng()
+        assertFalse(hint())
+        window.dragFiles("stage")
+        window.dropFiles("stage", File(samples, "dots.gif").absolutePath)
+        window.renderPng()
+        assertFalse(hint())
+        assertEquals("dots.gif", model.selected?.name)
+    }
+
+    @Test
     fun aFolderStandsForWhatItHolds() {
         val folder = File(scratch, "folder").apply { deleteRecursively(); mkdirs() }
         File(folder, "heart.json").writeBytes(ByteArray(1))
