@@ -96,6 +96,18 @@ class Adaptive : View() {
     }
 }
 
+class Tiles(private val names: List<String>) : View() {
+    private var room by state(Size.Zero)
+
+    override fun render() = div {
+        row(); wrap(); wFull()
+        onSizeChange { room = it }
+        // As many columns as fit, each at least 160 wide.
+        val columns = (room.width / 160).toInt().coerceAtLeast(1)
+        for (name in names) div { w((room.width / columns).px); p(2); text(name) }
+    }
+}
+
 // --- Layout and styling (site/docs/layout.html) ---------------------------------------------
 
 class Toolbar : View() {
@@ -189,6 +201,16 @@ class Sticker(file: ByteArray) : View() {
         img(animation, playing) {
             size(96.px)
             onClick { playing = !playing }
+        }
+    }
+}
+
+class Attachment(val picture: ImageRequest, val thumbnail: ImageRequest) : View() {
+    override fun render() = div {
+        img(picture) {
+            size(240.px)
+            placeholder(thumbnail)
+            play()
         }
     }
 }
@@ -806,6 +828,29 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun theAttachmentShowsItsThumbnailAndThenThePicture() {
+        class Plain(override val key: String, val color: Int) : ImageRequest() {
+            override suspend fun load(width: Int, height: Int): Image {
+                if (key == "picture") delay(50)
+                val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(width, height)
+                surface.canvas.clear(color)
+                return Image(width, height, surface.makeImageSnapshot())
+            }
+        }
+        val window = HeadlessWindow(240, 240, clock = VirtualClock()) {
+            Attachment(Plain("picture", 0xFF466EF0.toInt()), Plain("thumbnail", 0xFFE63C3C.toInt()))
+        }
+        fun colour(): Int = ImageIO.read(ByteArrayInputStream(window.renderPng(maxFrames = 1))).getRGB(120, 120) and 0xFFFFFF
+        colour()
+        window.advance(0)
+        assertEquals(0xE63C3C, colour())
+        window.advance(50)
+        assertEquals(0x466EF0, colour())
+        window.dispose()
+        Kpui.images.clear()
+    }
+
+    @Test
     fun theMailScreensGoForwardAndBack() {
         val model = MailModel()
         val window = HeadlessWindow(360, 480, clock = VirtualClock()) { MailView(model) }
@@ -1137,6 +1182,19 @@ class GuideSamplesTest {
         assertTrue(fields[0].y > window.find { it.text == "Delivery address" }.single().bounds.y)
         window.dispose()
     }
+
+    @Test
+    fun theTilesFillTheirRoom() {
+        for ((width, columns) in listOf(400 to 2, 500 to 3, 1000 to 6, 100 to 1)) {
+            val window = HeadlessWindow(width, 400) { Tiles(List(12) { "Tile $it" }) }
+            window.renderFrame()
+            val firstRow = window.boundsOfText("Tile 0").y
+            assertEquals(columns, (0 until 12).count { window.boundsOfText("Tile $it").y == firstRow }, "columns at $width")
+            window.dispose()
+        }
+    }
+
+    private fun HeadlessWindow.boundsOfText(text: String) = find { it.text == text }.single().bounds
 
     @Test
     fun theOtherSamplesDraw() {

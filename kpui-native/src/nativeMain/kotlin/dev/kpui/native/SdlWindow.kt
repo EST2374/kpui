@@ -57,6 +57,7 @@ class SdlWindow internal constructor(
     private val role: SurfaceRole? = null,
 ) : WindowHost {
     override val textSystem = NativeTextSystem()
+    override val hasDepthBuffer: Boolean get() = true
 
     /** The platform-independent window; it receives this window's input. */
     val window: Window
@@ -565,7 +566,10 @@ class SdlWindow internal constructor(
             }
             SDL_EVENT_KEY_DOWN -> {
                 val key = keyName(event.key.key) ?: return tellModifiers(event.key)
-                window.keyDown(key, modifiers(event.key.mod.toUInt()), event.key.repeat)
+                val modifiers = modifiers(event.key.mod.toUInt())
+                // The key's name leaves its modifiers out; asked with them, SDL says what it types.
+                val typed = SDL_GetKeyFromScancode(event.key.scancode, event.key.mod, false)
+                window.keyDown(key, modifiers, event.key.repeat, typedBy(typed, modifiers))
             }
             SDL_EVENT_KEY_UP -> {
                 val key = keyName(event.key.key) ?: return tellModifiers(event.key)
@@ -583,13 +587,17 @@ class SdlWindow internal constructor(
                 window.setComposition(text, if (start < 0) text.length else utf16Offset(text, start))
             }
             // SDL tells of what is let go over the window one file at a time, between a begin
-            // and a complete; the window hears of all of them at once, where the pointer was.
+            // and a complete; the window hears of all of them at once, where the pointer was. A
+            // drag that leaves ends with a complete too, without a file. What is dragged SDL
+            // does not say before the drop: a text looks like files until then.
             SDL_EVENT_DROP_BEGIN -> droppedFiles.clear()
+            SDL_EVENT_DROP_POSITION -> window.dragFiles(event.drop.x * toLogical, event.drop.y * toLogical)
             SDL_EVENT_DROP_FILE -> event.drop.data?.toKString()?.let { droppedFiles.add(it) }
             SDL_EVENT_DROP_COMPLETE -> {
                 val paths = droppedFiles.toList()
                 droppedFiles.clear()
-                if (paths.isNotEmpty()) window.dropFiles(event.drop.x * toLogical, event.drop.y * toLogical, paths, modifiers())
+                if (paths.isEmpty()) window.dragFilesExit()
+                else window.dropFiles(event.drop.x * toLogical, event.drop.y * toLogical, paths, modifiers())
             }
         }
     }
@@ -709,6 +717,13 @@ internal fun keyName(key: UInt): String? = when (key) {
         key < 0x10000u -> key.toInt().toChar().lowercaseChar().toString()
         else -> null
     }
+}
+
+/** What a key types that is [typed] with its modifiers down; null for a named key and for a shortcut. */
+internal fun typedBy(typed: UInt, modifiers: Modifiers): String? = when {
+    typed and SDLK_SCANCODE_MASK != 0u || typed < 32u || typed == SDLK_DELETE || typed >= 0x10000u -> null
+    modifiers.control || modifiers.meta -> null
+    else -> typed.toInt().toChar().toString()
 }
 
 /** What the SDL dialog's callback needs after it runs: the loop the answer goes to, what to free, the answer. */

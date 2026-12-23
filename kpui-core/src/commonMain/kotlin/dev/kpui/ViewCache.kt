@@ -148,6 +148,9 @@ internal class ViewCache(
      */
     var wakeNanos = 0L
 
+    /** How long after one frame the canvas that set [wakeNanos] wants the next; 0 if it did not say. */
+    var wakeEveryNanos = 0L
+
     /** Whether the window has this cache in its list of those with a [wakeNanos]. */
     var waking = false
 
