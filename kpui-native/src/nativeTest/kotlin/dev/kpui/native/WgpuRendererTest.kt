@@ -115,6 +115,37 @@ class WgpuRendererTest {
     }
 
     @Test
+    fun turnedLayers() {
+        // Layers put into the frame turned: the shader's filter between the layer's pixels and
+        // its clip, against the CPU's.
+        val scene = Scene().apply {
+            quad(Rect(0f, 0f, 320f, 160f), Corners.Zero, rgb(0xF0F1F3))
+            pushLayer(1f, 1f, 70f, 70f, 30f)
+            quad(Rect(20f, 64f, 100f, 12f), Corners.all(6f), rgb(0xD63B30))
+            popLayer()
+            pushLayer(0.5f, 1f, 190f, 70f, 90f)
+            quad(Rect(140f, 50f, 100f, 40f), Corners.all(6f), rgb(0x2F6FEB))
+            text(text.layout("Layer", TextStyle(fontSize = 14f, color = rgb(0xFFFFFF))), 160f, 60f)
+            popLayer()
+            pushLayer(1f, 0.75f, 300f, 20f, -45f)
+            quad(Rect(240f, 20f, 60f, 24f), Corners.all(4f), rgb(0x0F9D6E))
+            popLayer()
+            pushClip(Rect(20f, 100f, 120f, 50f), Corners.all(12f))
+            quad(Rect(20f, 100f, 120f, 50f), Corners.Zero, rgb(0xFFFFFF))
+            pushLayer(0.8f, 1f, 80f, 125f, 20f)
+            quad(Rect(10f, 115f, 140f, 20f), Corners.Zero, rgb(0x7C3AED))
+            pushLayer(1f, 1f, 80f, 125f, 45f)
+            quad(Rect(70f, 115f, 20f, 20f), Corners.Zero, rgb(0xE0672B))
+            popLayer()
+            popLayer()
+            popClip()
+        }
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            check("turned-layers-$scale", scene, (320 * scale).toInt(), (160 * scale).toInt(), scale)
+        }
+    }
+
+    @Test
     fun pathsAndImages() {
         val photo = checkerboard(48, 32)
         val scene = Scene().apply {

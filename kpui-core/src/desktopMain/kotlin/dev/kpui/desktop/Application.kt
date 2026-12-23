@@ -14,6 +14,7 @@ import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
 import dev.kpui.knownExtensionsOf
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.InternalKpuiApi
 import dev.kpui.filterNameOf
 import dev.kpui.onReadThread
@@ -168,8 +169,16 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
     }
 
     override fun requestFrame() {
-        if (SwingUtilities.isEventDispatchThread()) layer.needRedraw()
-        else SwingUtilities.invokeLater { layer.needRedraw() }
+        if (SwingUtilities.isEventDispatchThread()) redraw()
+        else SwingUtilities.invokeLater { redraw() }
+    }
+
+    // Skiko's layer disposes itself the moment it leaves its window (`removeNotify`, inside
+    // `Frame.dispose`) and throws when it is asked for a frame after that. Its window hears of
+    // the closing only in a later event; a picture that finished loading or an animation's
+    // next step in between still asks. Out of a window there is nothing to draw on anyway.
+    private fun redraw() {
+        if (layer.isDisplayable) layer.needRedraw()
     }
 
     override fun dispose() = layer.dispose()
@@ -217,6 +226,10 @@ class DesktopWindow internal constructor(
 
     private var timer: Timer? = null
     private var timerDeadline = Long.MAX_VALUE
+
+    // Once the frame is closed, nothing draws any more: what still runs for a view of this
+    // window, in a program that goes on with other windows, asks for frames in vain.
+    private var closed = false
     private val inputMethod = AwtInputMethod(layer, window, ::unitsPerPixel)
 
     /** AWT units per logical pixel: AWT's coordinates are divided by it, see [desktopScale]. */
@@ -232,14 +245,23 @@ class DesktopWindow internal constructor(
         frame.contentPane.preferredSize = Dimension((width * units).roundToInt(), (height * units).roundToInt())
         frame.contentPane.layout = java.awt.BorderLayout()
         frame.contentPane.add(layer, java.awt.BorderLayout.CENTER)
-        frame.addWindowListener(object : WindowAdapter() {
+        val listener = object : WindowAdapter() {
             override fun windowClosed(event: WindowEvent) {
+                closed = true
                 timer?.stop()
+                timer = null
                 window.dispose()
                 surface.dispose()
                 onClosed()
             }
-        })
+
+            // The frame has the keyboard or not, whichever of its components has AWT's focus: a
+            // dialog of the program in front of it takes it away like another program's window.
+            override fun windowGainedFocus(event: WindowEvent) = window.setWindowActive(true)
+            override fun windowLostFocus(event: WindowEvent) = window.setWindowActive(false)
+        }
+        frame.addWindowListener(listener)
+        frame.addWindowFocusListener(listener)
         frame.pack()
         frame.setLocationRelativeTo(null)
         frame.isVisible = true
@@ -255,9 +277,12 @@ class DesktopWindow internal constructor(
     // WindowHost
     // -----------------------------------------------------------------------------------------
 
-    override fun requestFrame() = surface.requestFrame()
+    override fun requestFrame() {
+        if (!closed) surface.requestFrame()
+    }
 
     override fun requestFrameAfter(delayMillis: Long) {
+        if (closed) return
         val deadline = System.currentTimeMillis() + delayMillis
         // Keep the earliest pending wake-up; later requests are renewed by the frame they cause.
         if (timer != null && timerDeadline <= deadline) return
@@ -266,7 +291,7 @@ class DesktopWindow internal constructor(
         timer = Timer(delayMillis.coerceAtLeast(1L).toInt()) {
             timer = null
             timerDeadline = Long.MAX_VALUE
-            surface.requestFrame()
+            requestFrame()
         }.apply {
             isRepeats = false
             start()
@@ -317,10 +342,11 @@ class DesktopWindow internal constructor(
     /**
      * Opens Swing's file dialog and answers with the files chosen, none when the user
      * cancelled. The dialog runs on the AWT event thread, where `ask` is called; a modal dialog
-     * pumps events while it waits, so the windows keep drawing behind it.
+     * pumps events while it waits, so the windows keep drawing behind it. It is as large as
+     * the window draws ([sizedForScreen]).
      */
-    @OptIn(InternalKpuiApi::class)
-    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) {
+    @OptIn(InternalKpuiApi::class, ExperimentalKpuiApi::class)
+    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) = sizedForScreen(frame) { units ->
         val chooser = JFileChooser().apply {
             fileSelectionMode = JFileChooser.FILES_ONLY
             isMultiSelectionEnabled = request.multiple
@@ -339,6 +365,7 @@ class DesktopWindow internal constructor(
                 isAcceptAllFileFilterUsed = false
             }
         }
+        chooser.fitScreen(units)
         val chosen = if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) chosenFiles(chooser) else emptyList()
         answer(PickFilesAnswer(chosen.map { file ->
             PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {

@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import dev.kpui.AccessibilityAction
+import dev.kpui.LiveRegion
 import dev.kpui.Role
 import dev.kpui.SemanticsNode
 import dev.kpui.SemanticsUpdate
@@ -66,6 +67,11 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
             for (id in update.changed) {
                 send(id, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.CONTENT_CHANGE_TYPE_UNDEFINED)
             }
+        }
+        // A live region's text changed: TalkBack reads a node marked as one when it hears that
+        // its text changed, also when the change was inside it.
+        for (id in update.live) {
+            send(id, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT)
         }
     }
 
@@ -161,6 +167,12 @@ internal class KpuiAccessibility(private val view: KpuiView) : AccessibilityNode
             info.isChecked = node.checked == true
         }
         if (node.role == Role.Heading && Build.VERSION.SDK_INT >= 28) info.isHeading = true
+        node.liveRegion?.let {
+            info.liveRegion = when (it) {
+                LiveRegion.Polite -> AndroidView.ACCESSIBILITY_LIVE_REGION_POLITE
+                LiveRegion.Assertive -> AndroidView.ACCESSIBILITY_LIVE_REGION_ASSERTIVE
+            }
+        }
         if (node.selected != null) info.isSelected = node.selected == true
         // A tree item that folds says so in words, as TalkBack has no state for it.
         if (node.expanded != null && Build.VERSION.SDK_INT >= 30 && node.value == null) {

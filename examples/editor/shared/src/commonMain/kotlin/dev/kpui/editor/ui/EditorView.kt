@@ -122,6 +122,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
 
     private fun show(name: String, rope: Rope, from: String?) {
         code.tokenizer = Tokenizer.forFile(name)
+        code.filePath = from ?: name
         code.rope = rope
         code.documentKey = ++opened
         filePath = from

@@ -357,6 +357,17 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-folder-open", layout = withFolder) { _, model ->
         model.openFolder("folder:1")
     }
+    // A folder of 21 apps: its panel is as large as one of sixteen, with a mark for the scrolling.
+    val many = SampleCatalog().apps().map { it.id }.filter { it != "sample.mail" }.take(21)
+    val withManyApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
+        "page - - - - - - - - sample.mail folder:1\n" +
+        "folder folder:1 n:Kpui%20Suite " + many.joinToString(" ") + "\n"
+    launcher("launcher-folder-many", layout = withManyApps) { window, model ->
+        model.openFolder("folder:1")
+        window.renderPng()
+        val apps = window.window.boundsOf("folder-apps")
+        window.window.scroll(apps.center.x, apps.center.y, 0f, 60f)
+    }
     // A web app that Chrome pinned, on the first free cell, and the question before it.
     launcher("launcher-pinned", catalog = SampleCatalog().apply { pin("Plant quiz") }) { _, model ->
         model.refreshPins()
@@ -1102,6 +1113,17 @@ private fun appShots(shot: Shot) {
             window.window.textInput("The list jumps when I delete a note.")
             window.advance(300)
         }
+        // The same form where a build names the project's feedback service: it sends by itself.
+        dev.kpui.examples.apps.Feedback.server = "https://feedback.example.org/reports"
+        shot("feedback-service", 390, 800, ThemeMode.Dark, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+            window.advance(0)
+            window.click("feedback")
+            window.advance(0)
+            window.window.clickText("What would you like the app to do?")
+            window.window.textInput("A dark mode for the list of notes.")
+            window.advance(300)
+        }
+        dev.kpui.examples.apps.Feedback.server = null
     }
 
     // The tools of the README: a log viewer and a database client.
@@ -1124,6 +1146,8 @@ private fun appShots(shot: Shot) {
         model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
     }
     logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    // Half of a tiled screen: too narrow for the levels beside the field, so they get a row of their own.
+    logs("logs-half", 736, 780, ThemeMode.Light) { model, _ -> model.append(dev.kpui.examples.apps.logs.SampleLogs.text(15_000)) }
     // W11's next steps: a line looked at with its Copy button, pressed once.
     logs("logs-copy", 1200, 780, ThemeMode.Light) { model, window ->
         window.click("level-error")
@@ -1323,6 +1347,11 @@ private fun appShots(shot: Shot) {
                     window.advance(0)
                     model.nav.push(screen)
                 }
+                is dev.kpui.examples.apps.settings.SettingsScreen.Tones -> {
+                    model.tap(dev.kpui.examples.apps.settings.PhoneSetting.Sound)
+                    window.advance(0)
+                    model.openTones(screen.kind)
+                }
                 else -> model.nav.push(screen)
             }
             window.advance(0)
@@ -1351,7 +1380,7 @@ private fun appShots(shot: Shot) {
     settings("settings-unlock-dark", ThemeMode.Dark, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.SecureSettings))
     // The lists (SE2, SE3): the networks around, the devices paired and found, the kinds of
     // notification, the permissions, all apps and one of them.
-    settings("settings-wifi", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Wifi))
+    settings("settings-wifi", ThemeMode.Light, height = 1300, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Wifi))
     settings(
         "settings-bluetooth-dark", ThemeMode.Dark, dark = true,
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Bluetooth),
@@ -1371,9 +1400,27 @@ private fun appShots(shot: Shot) {
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.AllApps),
     ) { it.appOrder = dev.kpui.examples.apps.settings.AppOrder.Size }
     settings(
-        "settings-storage", ThemeMode.Light,
+        "settings-storage", ThemeMode.Light, height = 1400,
         granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Storage),
+    )
+    settings("settings-sound", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Sound))
+    settings(
+        "settings-tones-dark", ThemeMode.Dark,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.WriteSettings),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Tones(dev.kpui.examples.apps.settings.ToneKind.Ringtone),
+    )
+    // Usage access (SE3) once more: the apps that used the most mobile data, and the battery's
+    // apps by time on screen.
+    settings(
+        "settings-mobile-data-dark", ThemeMode.Dark, dark = true, height = 1200,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.MobileData),
+    )
+    settings(
+        "settings-battery", ThemeMode.Light, height = 1400,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Battery),
     )
     settings("settings-storage-usage-access", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.UsageAccess))
 
@@ -1459,6 +1506,7 @@ private fun appShots(shot: Shot) {
 
             override fun open(link: String) = true
 
+            override val drawTiles: (dev.kpui.examples.apps.maps.TilePicture) -> dev.kpui.Image? = ::drawTile
             override val darkTiles: (ByteArray) -> dev.kpui.Image? = ::darkTile
         }
         val user = object : dev.kpui.examples.apps.PlatformAsker {
@@ -1556,6 +1604,12 @@ private fun appShots(shot: Shot) {
             window.advance(0)
             window.renderFrame()
         }
+        // The map turns to the way the phone goes.
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.TURN_MILLIS + 32)
+        window.renderFrame()
+        // And its tiles come without their streets' names, which are written over them.
+        window.advance(dev.kpui.examples.apps.maps.MapsModel.SWAP_MILLIS)
+        window.renderFrame()
     }
     maps(
         "maps-journey", ThemeMode.Light, width = 384, height = 832, safe = s24,
@@ -1871,6 +1925,23 @@ private fun appShots(shot: Shot) {
     music("music-search", 1280, ThemeMode.Light, Page.Search)
     music("music-phone-search", 390, ThemeMode.Dark, Page.Search, search = "night")
     music("music-phone-library", 390, ThemeMode.Dark, Page.Library)
+
+    // The toolbox: every app on its page, two of them open, a search, and a phone's width.
+    fun toolbox(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.toolbox.ToolboxModel, HeadlessWindow) -> Unit = { _, _ -> }) {
+        lateinit var model: dev.kpui.examples.apps.toolbox.ToolboxModel
+        // No windows here: an app that is asked for counts as open.
+        model = dev.kpui.examples.apps.toolbox.ToolboxModel({ app -> model.opened(app.id) })
+        shot(name, width, height, mode, { dev.kpui.examples.apps.toolbox.ToolboxView(model, dev.kpui.examples.apps.toolbox.toolboxThemes(it)) }) { window ->
+            act(model, window)
+        }
+    }
+    toolbox("toolbox", 1000, 700, ThemeMode.Light)
+    toolbox("toolbox-dark", 1000, 700, ThemeMode.Dark) { _, window ->
+        window.clickText("Music")
+        window.clickText("Notes")
+    }
+    toolbox("toolbox-search", 1000, 700, ThemeMode.Light) { _, window -> window.window.textInput("ph") }
+    toolbox("toolbox-phone", 390, 800, ThemeMode.Dark)
 }
 
 /** A Skia image of the editor's pixels, as the desktop's media source makes them. */

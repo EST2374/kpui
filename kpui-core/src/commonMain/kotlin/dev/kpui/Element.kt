@@ -935,6 +935,19 @@ open class Div : Element(), Styled, ParentElement {
     fun level(value: Int): Div = apply { semanticsProps().level = value }
 
     /**
+     * Has a screen reader tell the user when what the element shows changes, without the user
+     * going there: a journey's card that moves on to the next stop, a status line that a
+     * download updates, a count of search results. What is said is the element's text as a
+     * whole ([SemanticsTree.spokenText]), when it changed from the last frame or the element
+     * appeared. [mode] says whether it waits for the reader to finish ([LiveRegion.Polite]) or
+     * cuts in ([LiveRegion.Assertive]). Android marks the node as a live region, the browser
+     * says it through an ARIA live region, the native Linux desktop through AccessKit; the JVM
+     * window has no way to say it yet. Keep it to things that change seldom: a clock that
+     * ticks in a live region is read out every second.
+     */
+    fun liveRegion(mode: LiveRegion = LiveRegion.Polite): Div = apply { semanticsProps().live = mode }
+
+    /**
      * The text an element that draws it itself shows, for a screen reader, as a [TextInput]'s
      * is told: the element becomes a text field whose characters, words and lines can be read
      * and whose caret is followed. [provider] runs only when a screen reader asks, after a
@@ -1236,13 +1249,19 @@ open class Div : Element(), Styled, ParentElement {
             cx.keepStatesInside(elementId)
             return
         }
+        cx.keepsStatesInsideNoMore(elementId)
         val bounds = boundsAt(origin, cx)
         paintedBounds = bounds
         if (cx.inspector != null) cx.inspectBox(elementId, bounds, if (key != null) "$kind #$key" else kind)
         cx.pushId(elementId)
 
-        val layered = s.opacity < 1f
-        if (layered) cx.scene.pushLayer(s.opacity)
+        val turned = s.rotation != 0f
+        val layered = !turned && s.opacity < 1f
+        if (turned) {
+            cx.pushTurn(s.opacity, bounds.x + bounds.width / 2f, bounds.y + bounds.height / 2f, s.rotation)
+        } else if (layered) {
+            cx.scene.pushLayer(s.opacity)
+        }
 
         val radii = sides.radii.clampTo(bounds.width, bounds.height)
         val shadows = s.shadows
@@ -1300,7 +1319,7 @@ open class Div : Element(), Styled, ParentElement {
         // What is painted is what a press can grab: a scrollbar nobody sees takes no input.
         if (state != null) state.scrollbarsShown = showScrollbars && paintScrollbars(bounds, state, s, cx)
         if (interactive) cx.popHitbox()
-        if (layered) cx.scene.popLayer()
+        if (turned) cx.popTurn() else if (layered) cx.scene.popLayer()
 
         // After the hitbox is in the frame: focus goes to an element of it.
         focusHandle?.attach(cx, elementId)

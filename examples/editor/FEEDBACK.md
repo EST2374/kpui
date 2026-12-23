@@ -294,6 +294,26 @@ and what would have helped. When a framework change resolves a point, mark it *D
 52. **Secrets.** The token is kept in the app's private preferences; K7's secrets would keep it
     in the Android keystore.
 
+## Stage E5, sprint 4 (the popups over the code)
+
+67. **A number given as an id is the same id as a child's place.** `id(1)` and the second
+    child without an id are both `parent/1`: `ElementId` compares the key alone. The code
+    view gave the element that holds a document's rows the document's number as id, and the
+    hover card was its second child, so the window took the focused code for a part of the
+    card: when a card or a note closed without a press (Escape, a key, the pointer leaving),
+    it "returned" the focus to nowhere, and nothing typed afterwards arrived until a click.
+    Found by pressing Escape on a note and typing on. *Done here:* the key is wrapped in a
+    class of its own. *Would help:* an id that `id(...)` gave never equal to a sibling index
+    (the window already knows which is which, `Found.keyed`), or at least a word in `id`'s
+    KDoc that small numbers are taken.
+68. **A popover at a point covers its own line when it has no room.** `popover(at = Point)`
+    under the last row in view moves up over the row it belongs to, since a point has no
+    height to go to the other side of; the completion list hid the line being typed.
+    `anchorIn { }` gives a rectangle and is found each time the popover is painted, which
+    also makes the popup follow the text when it scrolls or an import arrives above; all of
+    the code view's popups hang from it now. *Would help:* `at` taking a rectangle too, or
+    the KDoc of `at` naming `anchorIn` for anything that has a height.
+
 ## Stage E5 (closer to IntelliJ)
 
 53. **Ctrl+/ never arrived on the JVM.** AWT names a key by its code for letters, digits and

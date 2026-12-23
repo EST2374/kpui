@@ -36,10 +36,22 @@ abstract class InputEvent {
         internal set
 
     fun propagate() { propagating = true }
+
+    // An element painted turned (`rotate()`) gets the pointer as it is for that element; the
+    // elements around it get it as the window has it. What the host gave is kept here from the
+    // first time the window changes it for an element.
+    internal var windowPoint: Point? = null
+    internal var windowDistanceX = Float.NaN
+    internal var windowDistanceY = Float.NaN
+
+    /** Where the pointer of this event is, for an event that has one. */
+    internal open var point: Point?
+        get() = null
+        set(_) {}
 }
 
 class MouseEvent(
-    val position: Point,
+    position: Point,
     val button: MouseButton = MouseButton.Left,
     val modifiers: Modifiers = Modifiers.None,
     val clickCount: Int = 1,
@@ -51,8 +63,19 @@ class MouseEvent(
      */
     val pointer: PointerKind = PointerKind.Mouse,
 ) : InputEvent() {
+    /**
+     * Where the pointer is, in window coordinates. For an element that is painted turned
+     * ([rotate]), where it is before the turn, so that it goes with [bounds] as it does upright.
+     */
+    var position: Point = position
+        internal set
+
     /** Pointer position relative to the top-left corner of the handling element. */
     val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
+
+    override var point: Point?
+        get() = position
+        set(value) { if (value != null) position = value }
 
     /**
      * How fast the finger moved when it lifted, in logical pixels a second, positive to the
@@ -74,12 +97,30 @@ class MouseEvent(
 typealias ClickEvent = MouseEvent
 
 class ScrollEvent(
-    val position: Point,
-    /** Scroll distance in logical pixels; positive values scroll content towards the end. */
-    val deltaX: Float,
-    val deltaY: Float,
+    position: Point,
+    deltaX: Float,
+    deltaY: Float,
     val modifiers: Modifiers = Modifiers.None,
-) : InputEvent()
+) : InputEvent() {
+    /** Where the pointer is; for an element painted turned ([rotate]), where it is before the turn. */
+    var position: Point = position
+        internal set
+
+    /**
+     * Scroll distance in logical pixels; positive values scroll content towards the end. For an
+     * element painted turned ([rotate]) it is turned back with it: along the element's own axes.
+     */
+    var deltaX: Float = deltaX
+        internal set
+
+    /** See [deltaX]. */
+    var deltaY: Float = deltaY
+        internal set
+
+    override var point: Point?
+        get() = position
+        set(value) { if (value != null) position = value }
+}
 
 /**
  * A key press. [key] is a lowercase name in GPUI's style: letters and digits as themselves
@@ -170,6 +211,18 @@ data class ImeText(
     /** [text] without what is composed, as input methods that keep the composition to themselves read it (AWT's). */
     val committedText: String
         get() = if (compositionStart < 0) text else text.substring(0, compositionStart) + text.substring(compositionEnd)
+
+    /**
+     * Up to [count] characters of [text] before the selection, as an input method asks for them.
+     * Input methods ask for "all of it" with `Int.MAX_VALUE`, which added to an offset would
+     * wrap around, so the count is cut to what there is first.
+     */
+    internal fun textBefore(count: Int): String =
+        text.substring(selectionStart - count.coerceIn(0, selectionStart), selectionStart)
+
+    /** Up to [count] characters of [text] after the selection; see [textBefore]. */
+    internal fun textAfter(count: Int): String =
+        text.substring(selectionEnd, selectionEnd + count.coerceIn(0, text.length - selectionEnd))
 }
 
 /** Where a back gesture is in its course, see [BackGestureEvent]. */

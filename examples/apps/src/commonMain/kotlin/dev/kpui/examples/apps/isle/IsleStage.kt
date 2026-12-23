@@ -132,6 +132,8 @@ internal class IsleStage {
 
     // Clocks of what moves by itself, in seconds, and metres for what falls.
     private var last = 0L
+    // Whether the last frame was one of the few a calm island asks for.
+    private var calm = false
     private var phase = 0f
     private var seaPhase = 0f
     private var bladeTurn = 0f
@@ -278,7 +280,8 @@ internal class IsleStage {
         val first = minute < 0f
         val passed = if (first) 0f else (now - last) / 1_000_000_000f
         last = now
-        if (passed > 0f) {
+        // The Studio's meter shows how fast frames can come, not how long a calm island waited.
+        if (passed > 0f && !calm) {
             frames[frameIndex] = passed * 1000f
             frameIndex = (frameIndex + 1) % FRAMES
         }
@@ -301,7 +304,16 @@ internal class IsleStage {
             glows(world, sky)
             if (world.labels && lift.value < 0.03f) names(width, height)
         }
-        if (busy || (world.moves && !above)) nextFrame()
+        // Every frame the screen has while something is on its way, a finger is down, or the
+        // Studio measures. What only moves by itself (the sea, the clouds, the fire) is slow
+        // enough for fewer: the window draws nothing in between, which on a screen of 120 Hz
+        // leaves three frames of four out.
+        val eager = busy || held || world.page == IslePage.Studio
+        calm = !eager
+        when {
+            eager -> nextFrame()
+            world.moves && !above -> nextFrame(CALM_FRAME_MILLIS)
+        }
     }
 
     /** Moves everything on by [dt] seconds; true while something is still on its way. */
@@ -825,6 +837,9 @@ internal class IsleStage {
         private const val CLOUDS = 9
         private const val STORM_EVERY = 6.5f
         const val FRAMES = 96
+
+        /** Between the frames of an island on which nothing but the sea and the weather moves: 30 a second. */
+        const val CALM_FRAME_MILLIS = 1000L / 30
 
         private val Craters = listOf(Triple(-0.35f, -0.2f, 0.2f), Triple(0.25f, 0.3f, 0.26f), Triple(0.35f, -0.4f, 0.13f))
     }
