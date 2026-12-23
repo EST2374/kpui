@@ -4149,6 +4149,7 @@ final fun dev.kpui/platformView(kotlin/Any, kotlin/Function1<dev.kpui/PlatformVi
 final fun dev.kpui/popover(kotlin/Boolean, kotlin/Function0<kotlin/Unit>, dev.kpui/Placement = ..., dev.kpui/Point? = ..., kotlin/Boolean = ..., dev.kpui/Color? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Float = ..., kotlin/Function1<dev.kpui/Div, kotlin/Unit>): dev.kpui/Popover // dev.kpui/popover|popover(kotlin.Boolean;kotlin.Function0<kotlin.Unit>;dev.kpui.Placement;dev.kpui.Point?;kotlin.Boolean;dev.kpui.Color?;kotlin.Boolean;kotlin.Boolean;kotlin.Float;kotlin.Function1<dev.kpui.Div,kotlin.Unit>){}[0]
 final fun dev.kpui/readOnlyText(kotlin/String, kotlin/Function1<dev.kpui/TextInput, kotlin/Unit> = ...): dev.kpui/TextInput // dev.kpui/readOnlyText|readOnlyText(kotlin.String;kotlin.Function1<dev.kpui.TextInput,kotlin.Unit>){}[0]
 final fun dev.kpui/reportContentBehindBars(kotlin/Boolean, dev.kpui/Color) // dev.kpui/reportContentBehindBars|reportContentBehindBars(kotlin.Boolean;dev.kpui.Color){}[0]
+final fun dev.kpui/reportContentBehindBars(kotlin/Boolean, kotlin/Boolean, dev.kpui/Color) // dev.kpui/reportContentBehindBars|reportContentBehindBars(kotlin.Boolean;kotlin.Boolean;dev.kpui.Color){}[0]
 final fun dev.kpui/rgb(kotlin/Int): dev.kpui/Color // dev.kpui/rgb|rgb(kotlin.Int){}[0]
 final fun dev.kpui/rgba(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Float = ...): dev.kpui/Color // dev.kpui/rgba|rgba(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float){}[0]
 final fun dev.kpui/rgba(kotlin/Long): dev.kpui/Color // dev.kpui/rgba|rgba(kotlin.Long){}[0]

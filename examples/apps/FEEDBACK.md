@@ -1502,7 +1502,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the S24). Workaround: the activity sets `APPEARANCE_LIGHT_NAVIGATION_BARS` itself, after
     kpui's first frame. *Would help:* the two told apart, `reportContentBehindBars(top = ...,
     bottom = ...)`. *Done since:* the Android host looks at what is drawn behind each bar and
-    picks its signs by that; the activity sets nothing any more.
+    picks its signs by that; the activity sets nothing any more. Where the scene does not say,
+    over a wallpaper, `reportContentBehindBars(dark, darkBehindButtons, color)` tells the two apart.
 196. **A sheet that is not modal has to follow the finger by itself (W8).** The routes' sheet
     and the place's card lie over the map and leave it usable, so `sheet(...)`, a modal popover
     with a scrim, does not fit; they have a handle that did nothing, and EST could not close

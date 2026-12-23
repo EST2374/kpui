@@ -88,9 +88,17 @@ enum class MotionPreference {
  * wallpaper (with a wallpaper theme), lets what is behind the window show behind the bars too.
  * Call it after `surface { }`, which reports first.
  */
-fun reportContentBehindBars(dark: Boolean, color: Color) {
+fun reportContentBehindBars(dark: Boolean, color: Color) = reportContentBehindBars(dark, darkBehindButtons = dark, color)
+
+/**
+ * The same for a window whose bars lie on different ground, a home screen over a picture with a
+ * white sky and a dark wood for one: [dark] is about the status bar, [darkBehindButtons] about
+ * the bar with the system's buttons, at the foot or at a side.
+ */
+fun reportContentBehindBars(dark: Boolean, darkBehindButtons: Boolean, color: Color) {
     val window = Kpui.windowDrawingHere() ?: return
     window.contentIsDark = dark
+    window.contentIsDarkBehindButtons = darkBehindButtons
     window.contentColor = color
 }
 

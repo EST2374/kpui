@@ -520,6 +520,31 @@ data class AppDrag(
  */
 enum class WallpaperTone { Dark, Light, Unknown }
 
+/**
+ * What the wallpaper has just behind one of the system's bars, which can differ from the
+ * picture as a whole: a white sky over a dark wood. [Uneven] is light in one half and not in
+ * the other, or lies between; white signs read there with a shade behind them.
+ */
+enum class BarGround {
+    Dark, Light, Uneven;
+
+    companion object {
+        // Black is easier to read than white from a luminance of 0.18 on, by WCAG's contrast.
+        private const val DARK = 0.18
+        private const val LIGHT = 0.3
+
+        /**
+         * From the mean luminance of the strip's two halves. Each counts by itself: dark signs
+         * on a dark half cannot be read.
+         */
+        fun of(first: Double, second: Double): BarGround = when {
+            first > LIGHT && second > LIGHT -> Light
+            first < DARK && second < DARK -> Dark
+            else -> Uneven
+        }
+    }
+}
+
 /** The clock on the home screen: the time and the date as the platform writes them. */
 fun interface LauncherClock {
     /** The time and the date now, e.g. `"09:41"` and `"Wednesday, 2 December"`. */
@@ -736,8 +761,30 @@ class LauncherModel(
      */
     var wallpaperTone by state(WallpaperTone.Dark)
 
+    /**
+     * What the wallpaper has behind the status bar and behind the system's buttons, or `null`
+     * where the launcher may not look at the picture; its tone has to do then.
+     */
+    var behindStatusBar by state<BarGround?>(null)
+    var behindButtons by state<BarGround?>(null)
+
+    /** Whether kpui's own status bar lies over the launcher, which brings its own shade. */
+    var ownStatusBar by state(false)
+
     /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade. */
-    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen
+    val darkSigns: Boolean get() = !drawerOpen && isLight(behindStatusBar)
+
+    /** [darkSigns] for the system's buttons. */
+    val darkButtons: Boolean get() = !drawerOpen && isLight(behindButtons)
+
+    /**
+     * Whether the status bar's white signs need a shade behind them: Android calls a picture
+     * dark that has a white sky, and says nothing at all of many live ones.
+     */
+    val shadesStatusBar: Boolean get() = !ownStatusBar && behindStatusBar != BarGround.Dark && !isLight(behindStatusBar)
+
+    private fun isLight(ground: BarGround?): Boolean =
+        if (ground == null) wallpaperTone == WallpaperTone.Light else ground == BarGround.Light
 
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.

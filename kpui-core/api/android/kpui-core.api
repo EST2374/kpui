@@ -2858,6 +2858,7 @@ public final class dev/kpui/SystemAppearance {
 
 public final class dev/kpui/SystemAppearanceKt {
 	public static final fun reportContentBehindBars-GKXrQ6I (ZI)V
+	public static final fun reportContentBehindBars-hCK7bRE (ZZI)V
 }
 
 public final class dev/kpui/Terminal : dev/kpui/Entity {

@@ -3,6 +3,7 @@ package dev.kpui.examples.apps
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.launcher.AppCatalog
+import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherSettings
@@ -614,6 +615,73 @@ class LauncherTest {
         host.renderPng()
         assertEquals(true, window.contentIsDark)
         assertTrue(window.scene.ops.any { it is DrawOp.GlyphShadow })
+    }
+
+    @Test
+    fun eachBarFollowsItsOwnPartOfTheWallpaper() {
+        // A dark picture as a whole, with a white sky.
+        model.wallpaperTone = WallpaperTone.Dark
+        model.behindStatusBar = BarGround.Light
+        model.behindButtons = BarGround.Dark
+        assertTrue(model.darkSigns)
+        assertFalse(model.darkButtons)
+        host.renderPng()
+        assertEquals(false, window.contentIsDark)
+
+        // And the other way round.
+        model.wallpaperTone = WallpaperTone.Light
+        model.behindStatusBar = BarGround.Dark
+        model.behindButtons = BarGround.Light
+        assertFalse(model.darkSigns)
+        assertTrue(model.darkButtons)
+
+        // The drawer darkens both.
+        model.openDrawer()
+        assertFalse(model.darkSigns || model.darkButtons)
+    }
+
+    @Test
+    fun whiteSignsGetAShadeOnlyWhereTheyMayNotBeReadable() {
+        // Seldom known, since Android shows the picture only to apps that may manage all files.
+        for (tone in listOf(WallpaperTone.Dark, WallpaperTone.Unknown)) {
+            model.wallpaperTone = tone
+            assertTrue(model.shadesStatusBar, "$tone")
+        }
+        model.wallpaperTone = WallpaperTone.Light
+        assertFalse(model.shadesStatusBar, "dark signs on a light picture")
+        model.behindStatusBar = BarGround.Uneven
+        assertTrue(model.shadesStatusBar)
+        model.ownStatusBar = true
+        assertFalse(model.shadesStatusBar, "kpui's own bar brings its shade")
+        model.ownStatusBar = false
+        model.behindStatusBar = BarGround.Dark
+        assertFalse(model.shadesStatusBar)
+    }
+
+    @Test
+    fun theShadeOverTheSystemsWallpaperEndsJustBelowTheStatusBar() {
+        val before = SystemAppearance.safeArea
+        SystemAppearance.safeArea = Edges(34f, 0f, 48f, 0f)
+        try {
+            val home = HeadlessWindow(390, 800) { LauncherView(model, systemWallpaper = true) }
+            fun shades() = home.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter { it.fill is LinearGradient && it.bounds.y == 0f }.map { it.bounds }
+            home.renderPng()
+            assertEquals(listOf(Rect(0f, 0f, 390f, 51f)), shades())
+            model.behindStatusBar = BarGround.Dark
+            home.renderPng()
+            assertEquals(emptyList(), shades())
+            home.dispose()
+        } finally {
+            SystemAppearance.safeArea = before
+        }
+    }
+
+    @Test
+    fun eachHalfOfTheStripBehindABarCounts() {
+        assertEquals(BarGround.Light, BarGround.of(0.9, 0.5))
+        assertEquals(BarGround.Dark, BarGround.of(0.0, 0.1))
+        assertEquals(BarGround.Uneven, BarGround.of(0.9, 0.05))
+        assertEquals(BarGround.Uneven, BarGround.of(0.25, 0.25), "in between")
     }
 
     private fun openMenuOn(id: String) {

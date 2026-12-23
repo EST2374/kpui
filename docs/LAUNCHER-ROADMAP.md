@@ -116,6 +116,12 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   the wallpaper look duller than under Samsung's launcher. A new
   screenshot shows `launcher-home-light.png`. The navigation bar shows the wallpaper once
   `KpuiView` drops the contrast scrim for transparent content (PR #61).
+- **Each bar by itself.** A picture that is dark as a whole can have a white sky, and the clock
+  was white on it. Where the launcher may read the picture (access to all files), it looks at the
+  strip behind the status bar and at the one behind the buttons (`BarGround`), and each gets
+  light or dark signs by its own. Where it may not, or a strip is light in one half only, the
+  white signs above get a soft shade that ends just below the status bar and leaves the rest of
+  the wallpaper as it is.
 
 ### H3 · App shortcuts and a fuller app menu
 

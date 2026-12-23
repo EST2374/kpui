@@ -283,7 +283,7 @@ class LauncherView(
         if (systemWallpaper) {
             bg(Color.Transparent)
             // The wallpaper is behind the bars too: their icons follow it, as the text does.
-            reportContentBehindBars(dark = !darkInk, color = Color.Transparent)
+            reportContentBehindBars(dark = !darkInk, darkBehindButtons = !model.darkButtons, color = Color.Transparent)
         } else {
             bg(if (lightWallpaper) LightWallpaper else DarkWallpaper)
             reportContentBehindBars(dark = !darkInk, color = if (darkInk) rgb(0xF4EDF2) else rgb(0x101018))
@@ -331,6 +331,7 @@ class LauncherView(
             freeTaps = 0
         }
 
+        if (systemWallpaper && model.shadesStatusBar) statusBarShade()
         drawerShade(drawerShown)
         home()
         drawer(drawerShown)
@@ -1296,6 +1297,13 @@ class LauncherView(
         animate(drawerTarget(), drawerMillis(), Easing.EaseOut) { t ->
             bg(if (systemWallpaper) Color.Black.withAlpha(0.55f * t) else rgb(0x101018).withAlpha(t))
         }
+    }
+
+    /** A soft shade behind the status bar's white signs, as kpui's own status bar has one. */
+    private fun ParentElement.statusBarShade() = div {
+        id("status-bar-shade")
+        absolute(); left(0.px); right(0.px); top(0.px); h((SystemAppearance.safeArea.top * 1.5f).px)
+        bg(linearGradient(90f, 0f to Color.Black.withAlpha(0.38f), 0.4f to Color.Black.withAlpha(0.3f), 1f to Color.Black.withAlpha(0f)))
     }
 
     private fun ParentElement.drawer(shown: Boolean) = div {
