@@ -18,12 +18,12 @@ internal fun Div.lookPage(reaches: String = "For all kpui apps and the launcher.
     text(reaches) {
         px(24.px); size(13.px); color(palette.textMuted); lineHeight(1.35f)
     }
-    title("Shape")
+    heading("Shape")
     div {
         gridCols(3); gap(8.px); mx(16.px); flexNone()
         for (shape in AppShape.entries) shapeTile(shape)
     }
-    title("Colour")
+    heading("Colour")
     div {
         col(); gap(16.px); mx(16.px); p(16.px); flexNone(); drop(20f); bg(palette.surface)
         div {
@@ -57,7 +57,7 @@ internal fun Div.lookPage(reaches: String = "For all kpui apps and the launcher.
             }
         }
     }
-    title("How it looks")
+    heading("How it looks")
     div {
         id("look-sample"); col(); gap(14.px); mx(16.px); p(16.px); flexNone(); drop(20f); bg(palette.surface)
         div {
@@ -85,8 +85,10 @@ internal fun Div.lookPage(reaches: String = "For all kpui apps and the launcher.
 // Enough of them that the blend between two is still the hue between them.
 private const val HUE_STOPS = 24
 
-private fun ParentElement.title(words: String) = text(words) {
-    px(24.px); pt(20.px); pb(8.px); size(13.px); weight(FontWeight.Medium); color(theme.palette.textMuted)
+/** What the user picked on the [lookPage], for the row that leads there. */
+internal fun lookSummary(): String = "${AppLook.shape.title} · " + when (val color = AppLook.color) {
+    null -> "Each app its own colour"
+    else -> AppColor.named.firstOrNull { it.second == color }?.first ?: "A colour of your own"
 }
 
 /** One shape to pick: a surface cut with it, in the theme's colour, over its name. */

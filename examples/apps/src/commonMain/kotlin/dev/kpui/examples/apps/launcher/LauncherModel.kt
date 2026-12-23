@@ -651,13 +651,15 @@ class LauncherModel(
     var settings by state(LauncherSettings.of(LauncherLayout.parse(store.load())?.settings.orEmpty()))
         private set
 
-    /** Whether the settings sheet is open, over the edit mode. */
+    /** Whether the settings are open, a page over the whole screen and the edit mode. */
     var settingsOpen by state(false)
         private set
 
-    /** Whether the page for the shape and the colour of the apps is open, which the settings lead to. */
-    var lookOpen by state(false)
-        private set
+    /** The pages of the settings, the list of them first. */
+    val settingsNav = Nav(LauncherSettingsPage.List)
+
+    /** Whether the settings show their page for the shape and the colour of the apps. */
+    val lookOpen: Boolean get() = settingsOpen && settingsNav.top == LauncherSettingsPage.Look
 
     /** The widget being dragged, if one is. */
     var widgetDrag by state<WidgetDrag?>(null)
@@ -744,8 +746,8 @@ class LauncherModel(
      */
     var wallpaperTone by state(WallpaperTone.Dark)
 
-    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade or the dark page over all of it. */
-    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen && !lookOpen
+    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade or the settings' dark page. */
+    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen && !settingsOpen
 
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.
@@ -1070,7 +1072,7 @@ class LauncherModel(
     val kidsApps: List<LauncherApp>
         get() = kids.apps.mapNotNull { app(it) }
 
-    /** Opens the kids mode's setup from the settings sheet, which closes. */
+    /** Opens the kids mode's setup from the settings, which close. */
     fun openKidsSetup() {
         settingsOpen = false
         editing = false
@@ -1197,7 +1199,6 @@ class LauncherModel(
         cancelDrag()
         openFolder = null
         settingsOpen = false
-        lookOpen = false
         if (editing) stopEditing()
         page = 0
     }
@@ -1238,7 +1239,6 @@ class LauncherModel(
         menu = null
         cancelDrag()
         settingsOpen = false
-        lookOpen = false
         closeWidgetPicker()
         pendingRemoval = null
         editing = false
@@ -1413,7 +1413,6 @@ class LauncherModel(
     fun stopEditing() {
         editing = false
         settingsOpen = false
-        lookOpen = false
         widgetPickerOpen = false
         pendingRemoval = null
     }
@@ -1438,11 +1437,14 @@ class LauncherModel(
         pendingRemoval = null
     }
 
-    /** Opens the settings sheet, in the edit mode. */
+    /** Opens the settings, in the edit mode. */
     fun openSettings() {
         // The kids mode shows only its tiles: nothing else of the launcher opens under it.
         if (kids.active) return
         editing = true
+        if (settingsOpen) return
+        // Not when they close: the page would change while it still slides out.
+        settingsNav.reset(listOf(LauncherSettingsPage.List))
         settingsOpen = true
     }
 
@@ -1450,18 +1452,16 @@ class LauncherModel(
         settingsOpen = false
     }
 
-    /** Opens the page for the shape and the colour in the place of the settings sheet. */
+    /** Opens the settings' page for the shape and the colour. */
     fun openLook() {
         if (kids.active) return
-        settingsOpen = false
-        editing = true
-        lookOpen = true
+        openSettings()
+        if (!lookOpen) settingsNav.push(LauncherSettingsPage.Look)
     }
 
-    /** Closes that page, back to the settings it was opened from. */
+    /** Closes that page, back to the list of settings. */
     fun closeLook() {
-        lookOpen = false
-        openSettings()
+        settingsNav.pop()
     }
 
     /** Changes the settings and saves them. */

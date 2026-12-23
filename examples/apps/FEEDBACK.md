@@ -1810,3 +1810,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
     its state is written from two threads.
+234. **No popover is a page (launcher).** The launcher's settings are a page over whatever is open,
+    which should come and go with motion, keep presses from what is under it and hold menus of its
+    own: a modal popover but for its place. `Placement.Bottom` stops 8 px below the window's top,
+    and `Placement.Start`, the only one from edge to edge, is meant for a drawer, so it needs the
+    window's width given and a motion of its own. *Would help:* a `Placement.Fill`, and a `page`
+    beside `sheet` and `drawer` that takes it.

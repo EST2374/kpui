@@ -216,6 +216,7 @@ class MovingTest {
         window.advance(400)
         window.renderPng()
         phone.cancelled = true
+        window.scrollSettingsTo("move-export")
         window.click("move-export")
         window.advance(0)
         window.renderPng()

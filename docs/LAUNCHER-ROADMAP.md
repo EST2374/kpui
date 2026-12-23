@@ -433,6 +433,10 @@ What the maintainer noticed with the launcher as their home app, and what change
   small, normal or large (0.86, 1 and 1.14 of the usual side, everywhere), and badges as a
   count, a dot or off; saved as `set labels`, `set icon-size` and `set badge-style`. Not yet:
   the grid's size, the dock's number of apps and the icon's shape.
+  **A page of its own:** the sheet had grown to fourteen rows, so the settings are a page over the
+  whole screen now (`LauncherSettingsPage.kt`), in groups: clock, icons, all apps, lock and status
+  bar, more. A choice between two or three words stays in its row; what is more than that is a
+  page of its own, on the settings' `Nav`, reached from "More". A new setting goes into its group.
 
 ### H12 · Motion and transitions
 
@@ -613,7 +617,7 @@ is still open, and the first step is to ask what is wanted.
 Asked as a benchmark of kpui more than as a product: a home screen a child can use, built
 with the framework's ordinary pieces.
 
-- The settings sheet's "Kids mode · Set up…" opens a list of every app; a parent picks the
+- "Kids mode" in the settings opens a list of every app; a parent picks the
   ones a child may open, then chooses a four-digit PIN and enters it again.
 - The kids mode then replaces the whole launcher: the time and large drop-shaped tiles of the
   chosen apps, two to a row. No drawer, dock, edit mode, menus, search, drag or double tap;
@@ -630,7 +634,7 @@ with the framework's ordinary pieces.
 
 ### H17 · A status bar of kpui's own
 
-A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
+A prototype, off by default: "kpui status bar" in the settings turns it on.
 
 - A bar in kpui's look lies over the system's in every app: time, notification icons, Wi-Fi,
   mobile network, battery. Pulled down, it opens a panel that follows the finger: brightness,

@@ -261,7 +261,15 @@ private fun launcherShots(shot: Shot) {
         window.window.click("search-engine")
         window.advance(600)
     }
-    // On its side the sheet keeps to the window, and its rows scroll under the title.
+    // Its lower groups, scrolled to.
+    launcher("launcher-settings-more") { window, model ->
+        model.openSettings()
+        window.advance(600)
+        window.renderPng()
+        window.window.scroll(195f, 500f, 0f, 2000f)
+        window.advance(100)
+    }
+    // On its side the cards keep to the middle, and scroll under the title.
     launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
         model.openSettings()
         window.advance(600)

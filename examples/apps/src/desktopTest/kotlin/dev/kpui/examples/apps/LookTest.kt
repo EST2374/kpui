@@ -220,7 +220,7 @@ class LookTest {
         open.click("look-open"); settle()
         assertTrue(model.lookOpen)
         assertFalse(model.darkSigns, "the phone's clock can be read on the dark page")
-        assertFalse(model.settingsOpen, "the page takes the sheet's place")
+        assertTrue(model.settingsOpen, "a page of the settings")
         open.click("shape-Leaf"); settle()
         open.click("color-Red"); settle()
         assertEquals(AppShape.Leaf, AppLook.shape)
