@@ -57,6 +57,9 @@ private val violet = rgb(0x9C5BD6)
 private val green = rgb(0x2E8B57)
 private val grey = rgb(0x7D8590)
 
+// The pages whose list of apps follows their facts.
+private val appListsLast = setOf(PhoneSetting.Storage, PhoneSetting.MobileData, PhoneSetting.Battery)
+
 // The storage's parts, in the order of [StorageParts.named]: apps, pictures, videos, audio,
 // other files, the system.
 private val partColours = listOf(rgb(0x3F8FD8), rgb(0x2E8B57), rgb(0x9C5BD6), rgb(0xD08A2E), rgb(0x4FA3A0), grey)
@@ -212,8 +215,9 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 heading(knob.title)
                 card { choiceRows(knob, state) }
             }
-            // The storage's list (its biggest apps) follows its facts; the others lead.
-            if (model.hasList(setting) && setting != PhoneSetting.Storage) lists(setting)
+            // The lists of apps (the biggest, the busiest, those using data) follow the page's
+            // facts; the other lists lead.
+            if (model.hasList(setting) && setting !in appListsLast) lists(setting)
             val facts = state.facts(setting)
             if (facts.isNotEmpty()) {
                 if (knobs.isNotEmpty()) heading("About it")
@@ -229,7 +233,27 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             }
             if (setting == PhoneSetting.Storage && model.hasList(setting)) {
                 model.storageParts?.let { storageParts(it, state.storageTotal, state.storageFree) }
+                caches()
                 biggestApps()
+            }
+            if (setting == PhoneSetting.MobileData && model.hasList(setting)) {
+                usedApps(
+                    "data", "Mobile data, last $DATA_DAYS days", model.dataApps,
+                    "With usage access, this page shows which apps used the most mobile data.",
+                    "No app used mobile data in that time.",
+                ) { formatSize(it.mobileBytes) }
+            }
+            if (setting == PhoneSetting.Battery && model.hasList(setting)) {
+                usedApps(
+                    "busy", "Used the longest today", model.busiestApps,
+                    "With usage access, this page shows which apps were used the longest today.",
+                    "No app was on the screen today yet.",
+                ) { formatUse(it.todayMillis) }
+                if (!model.needsUsageAccess) {
+                    text("Android tells only itself how much battery each app drew; the time on screen is the nearest an app may read.") {
+                        px(24.px); pt(8.px); size(12.px); color(palette.textMuted); lineHeight(1.35f)
+                    }
+                }
             }
             div { h(16.px); flexNone() }
             card { outsideRow(setting) }
@@ -405,6 +429,20 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
     }
 
     private fun Div.wifiList() {
+        val palette = theme.palette
+        model.wifiDetails?.let { details ->
+            heading("This network")
+            card {
+                for ((name, value) in details.facts) {
+                    div {
+                        id("wifi-$name"); row(); itemsCenter(); gap(12.px); px(16.px); py(12.px); minH(48.px); bg(palette.surface)
+                        text(name) { flex1(); size(15.px) }
+                        text(value) { size(14.px); color(palette.textMuted); ellipsis() }
+                    }
+                }
+            }
+            div { h(12.px); flexNone() }
+        }
         when (val wifi = model.wifi) {
             WifiScan.Unknown -> {}
             WifiScan.Off -> note("wifi-off", "The Wi-Fi is off. Android lets only its own panel turn it on: \"More in Android's settings\" below.")
@@ -636,6 +674,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             ),
         )
         rows("use", "Screen time", listOf("Today" to formatUse(use.todayMillis), "Last 7 days" to formatUse(use.weekMillis)))
+        rows("data", "Data, last $DATA_DAYS days", listOf("Mobile data" to formatSize(use.mobileBytes), "Wi-Fi" to formatSize(use.wifiBytes)))
     }
 
     /**
@@ -662,6 +701,69 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     text(name) { flex1(); size(15.px) }
                     text(formatSize(bytes)) { size(14.px); color(palette.textMuted) }
                 }
+            }
+        }
+    }
+
+    /**
+     * Apps with what [value] says of them (data used, time on screen), each leading to its page,
+     * under [title]; the note [words] in their place without usage access.
+     */
+    private fun Div.usedApps(
+        key: String,
+        title: String,
+        apps: List<Pair<InstalledApp, AppUsage>>,
+        words: String,
+        none: String,
+        value: (AppUsage) -> String,
+    ) {
+        val palette = theme.palette
+        if (model.needsUsageAccess) {
+            div { h(16.px); flexNone() }
+            usageNote("$key-usage", words)
+            return
+        }
+        heading(title)
+        // Read, and none: said, so that the page does not look as if it failed.
+        if (apps.isEmpty()) {
+            if (model.usage.isNotEmpty()) note("$key-none", none)
+            return
+        }
+        card {
+            for ((app, use) in apps) {
+                div {
+                    id("$key-${app.id}"); row(); itemsCenter(); gap(14.px); px(16.px); py(8.px); minH(56.px); cursorPointer(); bg(palette.surface)
+                    active { bg(palette.surfacePressed) }
+                    onClick { model.show(app) }
+                    appIcon(app, 36)
+                    text(app.label) { flex1(); minW(0.px); size(15.px); ellipsis() }
+                    text(value(use)) { size(14.px); color(palette.textMuted) }
+                }
+            }
+        }
+    }
+
+    // What the caches take, and the way to the system's dialog that empties them.
+    private fun Div.caches() {
+        val palette = theme.palette
+        val bytes = model.sharedCacheBytes ?: return
+        div { h(16.px); flexNone() }
+        card {
+            div {
+                id("caches"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(56.px); cursorPointer(); bg(palette.surface)
+                active { bg(palette.surfacePressed) }
+                onClick { model.clearCaches() }
+                div {
+                    col(); flex1(); minW(0.px)
+                    text("Empty the apps' caches") { size(15.px) }
+                    val words = when {
+                        model.cachesAsked -> "Android asked about it"
+                        bytes == 0L -> "Nothing in shared storage to empty"
+                        else -> "${formatSize(bytes)} in shared storage"
+                    }
+                    text(words) { size(12.px); color(palette.textMuted) }
+                }
+                icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
             }
         }
     }

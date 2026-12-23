@@ -201,6 +201,50 @@ class SettingsModel(
     var storageParts: StorageParts? by state(null)
         private set
 
+    /** The apps that used the most mobile data in the last [DATA_DAYS] days, for its page. */
+    val dataApps: List<Pair<InstalledApp, AppUsage>> get() = topApps { it.mobileBytes }
+
+    /**
+     * The apps used the longest today, for the battery page: Android tells only itself what
+     * each app drew, so screen time is the nearest an app may show.
+     */
+    val busiestApps: List<Pair<InstalledApp, AppUsage>> get() = topApps { it.todayMillis }
+
+    private fun topApps(measure: (AppUsage) -> Long): List<Pair<InstalledApp, AppUsage>> {
+        val known = usage
+        return apps.mapNotNull { app -> known[app.id]?.takeIf { measure(it) > 0 }?.let { app to it } }
+            .sortedByDescending { measure(it.second) }
+            .take(BIGGEST_APPS)
+    }
+
+    /** What all the apps' caches take, `null` without usage access. */
+    val cacheBytes: Long? get() = usage.takeIf { it.isNotEmpty() }?.values?.sumOf { it.cacheBytes }
+
+    /**
+     * What the apps' caches in shared storage take, `null` without usage access: Android's dialog
+     * empties only those, an app's own cache only Android's page of that app.
+     */
+    val sharedCacheBytes: Long? get() = usage.takeIf { it.isNotEmpty() }?.values?.sumOf { it.sharedCacheBytes }
+
+    /** The Wi-Fi network the phone is on, as last read for the Wi-Fi page. */
+    var wifiDetails: WifiDetails? by state(null)
+        private set
+
+    /** Whether the caches were asked to be emptied and the system's dialog came up. */
+    var cachesAsked: Boolean by state(false)
+        private set
+
+    /** Asks the system to empty every app's cache, or shows what it needs first. */
+    fun clearCaches() {
+        launch {
+            when (val result = platform.clearCaches()) {
+                is Change.Needs -> nav.push(SettingsScreen.Unlock(result.grant))
+                Change.Asked, Change.Done -> cachesAsked = true
+                else -> {}
+            }
+        }
+    }
+
     /** Whether the sizes and the screen time could be shown after [Grant.UsageAccess]. */
     val needsUsageAccess: Boolean get() = platform.offers(Grant.UsageAccess) && Grant.UsageAccess !in grants
 
@@ -237,6 +281,8 @@ class SettingsModel(
         if (stopWatching == null) stopWatching = platform.watch(::changedElsewhere)
         // Usage access granted on Android's page, whatever kpui shows now: the sizes and the
         // screen time follow the apps already read.
+        // Back from the system's dialog: the sizes read again say what came of it.
+        cachesAsked = false
         if (Grant.UsageAccess !in grants) {
             usage = emptyMap()
             storageParts = null
@@ -326,7 +372,10 @@ class SettingsModel(
     fun load(setting: PhoneSetting) {
         if (!platform.hasList(setting)) return
         when (setting) {
-            PhoneSetting.Wifi -> launch { wifi = platform.wifiNetworks(scan = false) }
+            PhoneSetting.Wifi -> launch {
+                wifiDetails = platform.wifiDetails()
+                wifi = platform.wifiNetworks(scan = false)
+            }
             PhoneSetting.Bluetooth -> launch {
                 val now = platform.pairedDevices()
                 // What a search found stays while it is not paired yet.
@@ -335,7 +384,7 @@ class SettingsModel(
             }
             PhoneSetting.Notifications -> launch { notifications = platform.notifications() }
             PhoneSetting.Permissions -> launch { permissions = readPermissions() }
-            PhoneSetting.AllApps, PhoneSetting.Storage -> launch {
+            PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.MobileData, PhoneSetting.Battery -> launch {
                 val now = platform.apps()
                 apps = now
                 if (Grant.UsageAccess in grants) {

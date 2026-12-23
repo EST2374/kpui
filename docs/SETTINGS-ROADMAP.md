@@ -112,8 +112,8 @@ leaves kpui. Today 21 of 21.
 
 - [ ] SE0 Measure on the S24 · Depends on: — · AOSP checked on the emulator, the S24 still open
 - [x] SE1 Pages, controls and the access model · Depends on: U1, U4
-- [ ] SE2 Everything tier A allows · Depends on: SE1 · all but the cache dialog and a network's details done
-- [ ] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done; schedules, per-app battery and data open
+- [x] SE2 Everything tier A allows · Depends on: SE1 · done; the cache dialog empties only shared storage, as Android allows
+- [ ] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too; kpui's own schedules open
 - [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode moved to SE5
 - [ ] SE5 A shell: Shizuku (B2, a decision first) · Depends on: SE4
 - [ ] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow and "More in Android's settings" done
@@ -266,6 +266,24 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   written as 1.15 and drawn larger; all set back afterwards. One UI's font sizes and its own
   sounds are still to be checked on the S24 (SE0). Left: per-app battery and mobile data,
   kpui's own schedules.
+- **Data per app, the battery's apps, the network's details and the cache dialog built
+  (2026-12-22).** With usage access each app's page shows what it sent and received in the
+  last 30 days over mobile data and over Wi-Fi (`NetworkStatsManager.querySummary` by uid,
+  every SIM at once), and the mobile data page lists the five apps that used the most of it.
+  Android tells only itself how much battery each app drew (`BatteryStats` needs a system
+  permission), so the battery page lists the five apps longest on the screen today and says
+  why it is not the drain. The Wi-Fi page starts with the network the phone is on: name
+  (with location, as Android asks), signal, speed, band, security (Android 12), IP address,
+  router and DNS (`WifiInfo` and the Wi-Fi network's `LinkProperties`). The storage page leads
+  to Android's dialog that empties the apps' caches (`ACTION_CLEAR_APP_CACHE`); it needs "All
+  files access" (`Grant.AllFiles`, its page opened for kpui), and Android lets it empty only
+  the caches in shared storage, so the row counts those (`externalCacheBytes`, Android 12) and
+  not an app's own, which only Android's page of the app empties. Five new cases in
+  `PhoneSettingsTest`, two new screenshots (`settings-mobile-data-dark`, `settings-battery`;
+  `settings-wifi` shows the details). On an emulator of its own (Android 17): the details
+  (AndroidWifi, 2.4 GHz, 10.0.2.16, router 10.0.2.2), 164 MB over Wi-Fi for the Play Store,
+  the battery's list, the mobile data page's note that no app used any, and the cache dialog
+  after granting all files access; all set back afterwards. Left: kpui's own schedules.
 
 ### SE4 · The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`)
 

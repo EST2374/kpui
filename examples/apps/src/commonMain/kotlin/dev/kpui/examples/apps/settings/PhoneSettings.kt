@@ -151,7 +151,14 @@ enum class Grant(val title: String, val why: String) {
     ),
     UsageAccess(
         "Usage access",
-        "Lets kpui Settings show how much space each app takes and how long it was used today and this week. " +
+        "Lets kpui Settings show how much space each app takes, how long it was used today and this week, " +
+            "and how much data it used. " +
+            "Android grants it on a page of its own; switch it on there for kpui and come back.",
+    ),
+    AllFiles(
+        "All files access",
+        "Lets kpui Settings ask Android to empty every app's cache, which Android offers only to an app that " +
+            "manages the files. kpui Files asks for the same. " +
             "Android grants it on a page of its own; switch it on there for kpui and come back.",
     ),
     SecureSettings(
@@ -278,6 +285,15 @@ interface PhoneSettings {
     /** The Wi-Fi networks in reach; with [scan], after asking the radio to look again. */
     suspend fun wifiNetworks(scan: Boolean): WifiScan = WifiScan.Off
 
+    /** The network the phone is on over Wi-Fi, `null` when it is on none. */
+    suspend fun wifiDetails(): WifiDetails? = null
+
+    /**
+     * Asks the system to empty every app's cache, which it does with a dialog of its own
+     * ([Change.Asked]); Android wants [Grant.AllFiles] for it.
+     */
+    suspend fun clearCaches(): Change = Change.Failed
+
     /** The paired Bluetooth devices, or [Devices.NeedsPermission]. */
     suspend fun pairedDevices(): Devices = Devices.NeedsPermission
 
@@ -327,7 +343,7 @@ interface PhoneSettings {
      * Whether this phone has [grant] to give at all. Usage access is offered only where
      * [usage] reads it, so a phone that cannot does not ask for it.
      */
-    fun offers(grant: Grant): Boolean = grant != Grant.UsageAccess
+    fun offers(grant: Grant): Boolean = grant != Grant.UsageAccess && grant != Grant.AllFiles
 
     /** The sounds the phone offers for [kind], [Tone.SILENT] not among them. */
     suspend fun tones(kind: ToneKind): List<Tone> = emptyList()
@@ -619,6 +635,22 @@ class SamplePhoneSettings(
         else -> WifiScan.Found(networks)
     }
 
+    override suspend fun wifiDetails(): WifiDetails? = if (now.wifi != true) null else WifiDetails(
+        // Android names the network only to an app that may know where the phone is, while it may.
+        name = networks.firstOrNull { it.connected }?.name?.takeIf { locationAllowed && now.location == true },
+        level = 3, linkMbps = 866, frequencyMhz = 5180, security = "WPA3",
+        ip = "192.168.1.23", gateway = "192.168.1.1", dns = listOf("192.168.1.1"),
+    )
+
+    /** How often [clearCaches] was asked, and with what. */
+    var cachesCleared = 0
+
+    override suspend fun clearCaches(): Change {
+        if (Grant.AllFiles !in granted) return Change.Needs(Grant.AllFiles)
+        cachesCleared++
+        return Change.Asked
+    }
+
     override suspend fun pairedDevices(): Devices = if (nearbyAllowed) Devices.Found(paired) else Devices.NeedsPermission
 
     override fun searchDevices(found: (BluetoothThing) -> Unit): (() -> Unit)? {
@@ -688,7 +720,8 @@ class SamplePhoneSettings(
         /** The pages with lists on the made-up phone: all of them. */
         private val listed = setOf(
             PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions,
-            PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.Sound,
+            PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.Sound, PhoneSetting.MobileData,
+            PhoneSetting.Battery,
         )
 
         // In the storage's own unit, so that the parts add up to what [sample] says is used.
@@ -708,11 +741,11 @@ class SamplePhoneSettings(
         private const val MB = 1024L * 1024L
 
         val sampleUsage = mapOf(
-            "com.example.maps" to AppUsage(310 * MB, 95 * MB, 140 * MB, 25 * 60_000L, 3 * 3_600_000L),
-            "org.mozilla.firefox" to AppUsage(260 * MB, 820 * MB, 410 * MB, 95 * 60_000L, 11 * 3_600_000L),
+            "com.example.maps" to AppUsage(310 * MB, 95 * MB, 140 * MB, 25 * 60_000L, 3 * 3_600_000L, mobileBytes = 640 * MB, wifiBytes = 210 * MB, sharedCacheBytes = 60 * MB),
+            "org.mozilla.firefox" to AppUsage(260 * MB, 820 * MB, 410 * MB, 95 * 60_000L, 11 * 3_600_000L, mobileBytes = 1_900 * MB, wifiBytes = 7_400 * MB, sharedCacheBytes = 180 * MB),
             "dev.kpui.examples.gallery" to AppUsage(48 * MB, 36 * MB, 12 * MB, 3 * 3_600_000L + 40 * 60_000L, 26 * 3_600_000L),
-            "com.whatsapp" to AppUsage(150 * MB, 3_900 * MB, 230 * MB, 50 * 60_000L, 6 * 3_600_000L),
-            "de.bahn.navigator" to AppUsage(120 * MB, 40 * MB, 30 * MB, 0, 20 * 60_000L),
+            "com.whatsapp" to AppUsage(150 * MB, 3_900 * MB, 230 * MB, 50 * 60_000L, 6 * 3_600_000L, mobileBytes = 880 * MB, wifiBytes = 2_300 * MB, sharedCacheBytes = 95 * MB),
+            "de.bahn.navigator" to AppUsage(120 * MB, 40 * MB, 30 * MB, 0, 20 * 60_000L, mobileBytes = 35 * MB),
         )
 
         val sampleNetworks = listOf(

@@ -14,7 +14,12 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
+import android.app.usage.NetworkStats
+import android.app.usage.NetworkStatsManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.ScanResult
+import android.net.wifi.WifiInfo
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -60,6 +65,8 @@ import dev.kpui.examples.apps.settings.InstalledApp
 import dev.kpui.examples.apps.settings.NotificationsState
 import dev.kpui.examples.apps.settings.PermissionGroup
 import dev.kpui.examples.apps.settings.StorageParts
+import dev.kpui.examples.apps.settings.WifiDetails
+import dev.kpui.examples.apps.settings.DATA_DAYS
 import dev.kpui.examples.apps.settings.Tone
 import dev.kpui.examples.apps.settings.ToneKind
 import dev.kpui.examples.apps.settings.fontScales
@@ -264,6 +271,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         if (quiet { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted } == true) add(Grant.DoNotDisturb)
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) add(Grant.SecureSettings)
         if (usageAllowed()) add(Grant.UsageAccess)
+        if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) add(Grant.AllFiles)
     }
 
     // Usage access is an app op, not a permission: the switch on Android's page sets the op.
@@ -399,6 +407,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         PhoneSetting.Notifications -> Build.VERSION.SDK_INT >= 26
         // The storage lists its biggest apps once usage access is granted.
         PhoneSetting.Permissions, PhoneSetting.AllApps, PhoneSetting.Storage -> true
+        // The apps that used the most data, and the longest today (usage access).
+        PhoneSetting.MobileData, PhoneSetting.Battery -> Build.VERSION.SDK_INT >= 26
         // Its three sounds, each with the phone's list.
         PhoneSetting.Sound -> true
         else -> false
@@ -414,6 +424,57 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         if (quiet { context.getSystemService(LocationManager::class.java)?.isLocationEnabled } == false) return WifiScan.LocationOff
         if (scan) awaitScan(wifi)
         return withContext(Dispatchers.Default) { WifiScan.Found(networks(wifi)) }
+    }
+
+    @Suppress("DEPRECATION")
+    override suspend fun wifiDetails(): WifiDetails? = withContext(Dispatchers.Default) {
+        val wifi = context.getSystemService(WifiManager::class.java) ?: return@withContext null
+        if (!wifi.isWifiEnabled) return@withContext null
+        val info: WifiInfo = quiet { wifi.connectionInfo } ?: return@withContext null
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        // The addresses come from the network that is Wi-Fi, whichever the phone uses for data.
+        val network = quiet {
+            connectivity?.allNetworks?.firstOrNull { connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+        } ?: return@withContext null
+        val link = quiet { connectivity?.getLinkProperties(network) }
+        val level = if (Build.VERSION.SDK_INT >= 30) {
+            wifi.calculateSignalLevel(info.rssi) * 4 / wifi.maxSignalLevel.coerceAtLeast(1)
+        } else {
+            WifiManager.calculateSignalLevel(info.rssi, 5)
+        }
+        WifiDetails(
+            name = info.ssid?.removeSurrounding("\"")?.takeIf { it.isNotEmpty() && it != "<unknown ssid>" },
+            level = level.coerceIn(0, 4),
+            linkMbps = info.linkSpeed.takeIf { it > 0 },
+            frequencyMhz = info.frequency.takeIf { it > 0 },
+            security = if (Build.VERSION.SDK_INT >= 31) securityName(info.currentSecurityType) else null,
+            ip = link?.linkAddresses?.firstOrNull { it.address is java.net.Inet4Address }?.address?.hostAddress,
+            gateway = link?.routes?.firstOrNull { it.isDefaultRoute && it.gateway is java.net.Inet4Address }?.gateway?.hostAddress,
+            dns = link?.dnsServers.orEmpty().mapNotNull { it.hostAddress },
+        )
+    }
+
+    private fun securityName(type: Int): String? = when (type) {
+        WifiInfo.SECURITY_TYPE_OPEN -> "None"
+        WifiInfo.SECURITY_TYPE_WEP -> "WEP"
+        WifiInfo.SECURITY_TYPE_PSK -> "WPA2"
+        WifiInfo.SECURITY_TYPE_SAE -> "WPA3"
+        WifiInfo.SECURITY_TYPE_OWE -> "Enhanced open"
+        WifiInfo.SECURITY_TYPE_EAP, WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE, WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT -> "Enterprise"
+        else -> null
+    }
+
+    override suspend fun clearCaches(): Change {
+        if (Build.VERSION.SDK_INT < 30) return Change.Failed
+        if (!Environment.isExternalStorageManager()) return Change.Needs(Grant.AllFiles)
+        // Android answers this only with a result, so it must come from an activity.
+        val from = activity ?: return Change.Failed
+        return try {
+            from.startActivityForResult(Intent(android.os.storage.StorageManager.ACTION_CLEAR_APP_CACHE), CLEAR_CACHE_REQUEST)
+            Change.Asked
+        } catch (e: Exception) {
+            Change.Failed
+        }
     }
 
     // Asks for a scan and waits for its results, at most a few seconds: Android allows four
@@ -608,13 +669,41 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         }.timeInMillis
         val today = foreground(usageStats, midnight, now)
         val week = foreground(usageStats, now - WEEK_MILLIS, now)
+        val from = now - DATA_DAYS * DAY_MILLIS
+        val mobile = dataByUid(ConnectivityManager.TYPE_MOBILE, from, now)
+        val wifiData = dataByUid(ConnectivityManager.TYPE_WIFI, from, now)
         val user = Process.myUserHandle()
         apps.mapNotNull { app ->
             val stats = quiet { storage?.queryStatsForPackage(StorageManager.UUID_DEFAULT, app.id, user) } ?: return@mapNotNull null
             // The data's bytes include the cache's: split them, so that the three add up.
             val cache = stats.cacheBytes
-            app.id to AppUsage(stats.appBytes, (stats.dataBytes - cache).coerceAtLeast(0), cache, today[app.id] ?: 0L, week[app.id] ?: 0L)
+            val uid = quiet { context.packageManager.getApplicationInfo(app.id, 0).uid }
+            app.id to AppUsage(
+                stats.appBytes, (stats.dataBytes - cache).coerceAtLeast(0), cache, today[app.id] ?: 0L, week[app.id] ?: 0L,
+                mobileBytes = uid?.let { mobile[it] } ?: 0L,
+                wifiBytes = uid?.let { wifiData[it] } ?: 0L,
+                // Android 12 tells the shared part apart; before, the whole cache is the nearest.
+                sharedCacheBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) stats.externalCacheBytes else cache,
+            )
         }.toMap()
+    }
+
+    // What each app sent and received over [networkType] between [from] and [to], by its uid.
+    // Usage access lets an app read it; a null subscriber counts every SIM (Android 10 and later).
+    private fun dataByUid(networkType: Int, from: Long, to: Long): Map<Int, Long> {
+        val manager = context.getSystemService(NetworkStatsManager::class.java) ?: return emptyMap()
+        val stats = quiet { manager.querySummary(networkType, null, from, to) } ?: return emptyMap()
+        val all = HashMap<Int, Long>()
+        val bucket = NetworkStats.Bucket()
+        try {
+            while (stats.hasNextBucket()) {
+                stats.getNextBucket(bucket)
+                all[bucket.uid] = (all[bucket.uid] ?: 0L) + bucket.rxBytes + bucket.txBytes
+            }
+        } finally {
+            stats.close()
+        }
+        return all
     }
 
     override suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = withContext(Dispatchers.Default) {
@@ -714,6 +803,12 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             Grant.UsageAccess -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
                 .takeIf { it.resolveActivity(context.packageManager) != null }
                 ?: Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            // The page for kpui alone where the phone has it, the list of apps otherwise.
+            Grant.AllFiles -> if (Build.VERSION.SDK_INT < 30) return false else {
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
+                    .takeIf { it.resolveActivity(context.packageManager) != null }
+                    ?: Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+            }
             Grant.SecureSettings -> return false
         }
         return try {
@@ -839,7 +934,12 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
 private const val PANELS = "android.settings.panel."
 
 // The seven days of the app page's weekly screen time.
-private const val WEEK_MILLIS = 7L * 24 * 60 * 60 * 1000
+private const val DAY_MILLIS = 24L * 60 * 60 * 1000
+private const val WEEK_MILLIS = 7 * DAY_MILLIS
+
+// The request code of the system's dialog that empties the caches; its answer is not needed,
+// the page reads the sizes again when kpui comes back.
+private const val CLEAR_CACHE_REQUEST = 41
 
 // How long the Wi-Fi page waits for a scan it asked for.
 private const val SCAN_WAIT_MILLIS = 8_000L

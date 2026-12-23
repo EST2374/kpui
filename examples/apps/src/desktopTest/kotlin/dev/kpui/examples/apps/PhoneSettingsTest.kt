@@ -167,10 +167,9 @@ class PhoneSettingsTest {
     fun aTapOpensTheSystemsPage() {
         val phone = SamplePhoneSettings()
         val (window, _) = open(phone)
-        window.click("setting-MobileData")
         window.click("setting-DarkMode")
         window.clickText("All settings")
-        assertEquals(listOf(PhoneSetting.MobileData, PhoneSetting.DarkMode, PhoneSetting.Everything), phone.opened)
+        assertEquals(listOf(PhoneSetting.DarkMode, PhoneSetting.Everything), phone.opened)
         assertFalse(window.shows("This phone has no page for Wi-Fi."))
     }
 
@@ -988,5 +987,80 @@ class PhoneSettingsTest {
         window.click("choice-FontSize-2")
         window.renderFrame()
         assertEquals(2, model.phone.value(Knob.FontSize))
+    }
+
+    @Test
+    fun theMobileDataPageListsTheAppsThatUsedTheMost() {
+        val (window, model) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess)))
+        window.click("setting-MobileData")
+        window.slideDone()
+        assertTrue(window.shows("Mobile data, last 30 days"))
+        assertEquals(listOf("Firefox", "WhatsApp", "Maps", "DB Navigator"), model.dataApps.map { it.first.label }, "kpui used none")
+        window.click("data-org.mozilla.firefox")
+        window.slideDone()
+        assertEquals(SettingsScreen.App("org.mozilla.firefox"), model.nav.top)
+        assertTrue(window.shows("Data, last 30 days"))
+        assertTrue(window.shows("7.7 GB"), "its Wi-Fi")
+    }
+
+    @Test
+    fun theBatteryPageShowsTheAppsUsedTheLongestAndSaysWhy() {
+        val (window, model) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess)))
+        window.click("setting-Battery")
+        window.slideDone()
+        assertEquals(listOf("kpui", "Firefox", "WhatsApp", "Maps"), model.busiestApps.map { it.first.label }, "an app not used today is left out")
+        assertTrue(window.shows("3 h 40 min"))
+        assertTrue(window.showsStart("Android tells only itself"))
+    }
+
+    @Test
+    fun theDataAndBatteryListsAskForUsageAccess() {
+        val (window, model) = open()
+        window.click("setting-MobileData")
+        window.slideDone()
+        window.click("data-usage-action")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.UsageAccess), model.nav.top)
+        model.nav.pop()
+        model.nav.pop()
+        window.slideDone()
+        window.click("setting-Battery")
+        window.slideDone()
+        // A wrapped text is found line by line.
+        assertTrue(window.showsStart("With usage access, this page shows which apps"))
+        assertTrue(window.shows("were used the longest today."))
+    }
+
+    @Test
+    fun theWifiPageShowsTheNetworkThePhoneIsOn() {
+        val (window, _) = open()
+        window.click("setting-Wifi")
+        window.slideDone()
+        assertTrue(window.shows("This network"))
+        for (value in listOf("Good", "866 Mbps", "5 GHz", "WPA3", "192.168.1.23")) assertTrue(window.shows(value), value)
+        val details = window.find { it.text == "This network" }.single().bounds
+        val around = window.find { it.text == "Networks here" }.single().bounds
+        assertTrue(details.y < around.y, "the network the phone is on comes first")
+    }
+
+    @Test
+    fun theCachesAreEmptiedThroughAndroidsDialog() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.UsageAccess))
+        val (window, model) = open(phone)
+        window.click("setting-Storage")
+        window.slideDone()
+        assertEquals(822L * 1024 * 1024, model.cacheBytes)
+        assertEquals(335L * 1024 * 1024, model.sharedCacheBytes)
+        assertTrue(window.shows("351 MB in shared storage"), "only what Android's dialog may empty, in the storage's units")
+        window.click("caches")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.AllFiles), model.nav.top, "Android wants all files access for it")
+        phone.granted.add(Grant.AllFiles)
+        model.nav.pop()
+        window.slideDone()
+        window.click("caches")
+        window.renderFrame()
+        assertEquals(1, phone.cachesCleared)
+        assertTrue(window.shows("Android asked about it"))
     }
 }
