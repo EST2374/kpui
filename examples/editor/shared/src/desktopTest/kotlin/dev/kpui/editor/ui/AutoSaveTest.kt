@@ -28,9 +28,9 @@ class AutoSaveTest {
     private val text = "fun twice(x: Int) = 2 * x\n"
     private val fs = TestDisk(util to text, "/work/kpui/README.md" to "# kpui\n")
 
-    private fun open(theme: Theme = Theme.light(), scale: Float = 1f): Pair<IdeView, HeadlessWindow> {
+    private fun open(theme: Theme = Theme.light(), scale: Float = 1f, width: Int = 1100): Pair<IdeView, HeadlessWindow> {
         val ide = IdeView(fs, "/work/kpui")
-        val window = HeadlessWindow(1100, 700, scale = scale, clock = clock) { Themed(theme, ide) }
+        val window = HeadlessWindow(width, 700, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         pass(window, 100)
         ide.open(util)
@@ -95,6 +95,21 @@ class AutoSaveTest {
         assertEquals("Tastatur$text", document.rope.toString(), "still the same word")
         pass(window, AUTO_SAVE_DELAY + 50)
         until(window, "the save of the word") { fs.contents[util] == "Tastatur$text" }
+    }
+
+    @Test
+    fun inANarrowWindowTheMessageGivesWayToTheShortFacts() {
+        val (ide, window) = open(width = 620)
+        fs.contents[util] = "// from another program\n$text"
+        type(ide, window, "a")
+        pass(window, AUTO_SAVE_DELAY + 50)
+        until(window, "the refusal") { ide.activeEditor!!.changedOnDisk }
+        // The bar is the window's last line.
+        for (fact in listOf("Ln 1, Col 2 · 2 lines", "4 spaces", "UTF-8", "Keep mine", "Load from disk")) {
+            val line = window.find { it.text == fact }.singleOrNull()
+            assertTrue(line != null, "$fact is on one line")
+            assertTrue(line.bounds.right <= 620f && line.bounds.bottom <= 700f, "$fact is inside: ${line.bounds}")
+        }
     }
 
     @Test

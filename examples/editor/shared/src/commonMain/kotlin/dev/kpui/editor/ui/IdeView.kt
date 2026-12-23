@@ -2987,6 +2987,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
         }
 
+        // A short fact that stays on one line whole: in a narrow window the path and the messages
+        // give way instead.
+        private fun fact(box: Div, value: String, color: Color? = null) {
+            box.text(value) { shrink0(); maxLines(1); if (color != null) color(color) }
+        }
+
         override fun render(): Element {
             val palette = theme.palette
             val editor = activeEditor
@@ -3001,8 +3007,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 row(); itemsCenter(); gap(12.px); px(12.px); h(26.px); shrink0()
                 bg(palette.window); borderT(1.px); borderColor(palette.border)
                 textSize(12.px); textColor(palette.textMuted)
-                text(relative ?: rootName) { maxLines(1) }
-                if (failure != null) text(failure) { color(palette.danger); maxLines(1) }
+                text(relative ?: rootName) { ellipsis() }
+                if (failure != null) text(failure) { color(palette.danger); ellipsis() }
                 if (editor != null && editor.changedOnDisk) {
                     choice(this, "keepMine", "Keep mine") { editor.save() }
                     choice(this, "loadFromDisk", "Load from disk") { editor.reload() }
@@ -3013,21 +3019,21 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     // A click on the counts opens the project's problems, as IntelliJ's widget does.
                     if (errors > 0 || warnings > 0) div {
                         id("problemCounts")
-                        row(); gap(8.px); cursorPointer(); keepFocus()
+                        row(); gap(8.px); shrink0(); cursorPointer(); keepFocus()
                         role(Role.Button); label("Show problems")
-                        if (errors > 0) text(if (errors == 1) "1 error" else "$errors errors") { color(CodeColors.forTheme(theme).error) }
-                        if (warnings > 0) text(if (warnings == 1) "1 warning" else "$warnings warnings") { color(CodeColors.forTheme(theme).warning) }
+                        if (errors > 0) fact(this, if (errors == 1) "1 error" else "$errors errors", CodeColors.forTheme(theme).error)
+                        if (warnings > 0) fact(this, if (warnings == 1) "1 warning" else "$warnings warnings", CodeColors.forTheme(theme).warning)
                         onClick { bottomTool = BottomTool.Problems }
                     }
                     when (server) {
-                        is ServerState.Starting -> text("Starting language server…")
-                        is ServerState.Running -> text(server.name)
-                        is ServerState.Failed -> text(server.reason) { maxLines(1) }
+                        is ServerState.Starting -> text("Starting language server…") { ellipsis() }
+                        is ServerState.Running -> text(server.name) { ellipsis() }
+                        is ServerState.Failed -> text(server.reason) { ellipsis() }
                         null -> {}
                     }
-                    text(editor.status()) { maxLines(1) }
-                    text("${size.tabSize} spaces")
-                    text("UTF-8")
+                    fact(this, editor.status())
+                    fact(this, "${size.tabSize} spaces")
+                    fact(this, "UTF-8")
                 }
             }
         }
