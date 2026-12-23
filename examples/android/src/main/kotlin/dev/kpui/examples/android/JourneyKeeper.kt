@@ -18,6 +18,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import dev.kpui.Kpui
 import dev.kpui.PlatformRequest
+import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.maps.JourneyGlance
 import dev.kpui.examples.apps.maps.MapsModel

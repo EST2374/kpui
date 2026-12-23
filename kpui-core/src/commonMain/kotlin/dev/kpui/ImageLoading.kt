@@ -32,6 +32,14 @@ abstract class ImageRequest {
      */
     abstract suspend fun load(width: Int, height: Int): Image?
 
+    /**
+     * The picture as it moves, for an element that plays it ([LoadedImg.play]): every frame of
+     * an animated GIF, WebP or PNG, or `null` for a picture that stands still, as here. An app's own
+     * request reads its bytes with [AnimatedImage.read] and gives `null` for a single frame.
+     * Called as [load] is, on the UI thread, and cancelled in the same way.
+     */
+    open suspend fun loadAnimation(): AnimatedImage? = null
+
     override fun toString(): String = "ImageRequest($key)"
 }
 
@@ -47,6 +55,10 @@ abstract class ImageRequest {
  * A picture that could not be read (its [ImageRequest.load] gave `null` or threw) is not tried
  * again while it is shown: its element keeps the placeholder. [forget] or [clear] let it be
  * tried again, for example once the app may read it.
+ *
+ * The frames of a picture that is played ([LoadedImg.play]) take far more than the picture, so
+ * they are not kept for later: they stay as long as an element shows them, and [maxBytes] does
+ * not count them.
  */
 class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     /** The most the kept pictures may take together, in bytes. */
@@ -69,8 +81,19 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         val bytes: Long get() = image.width.toLong() * image.height * 4
     }
 
-    /** A load asked for, waiting to start or running, with the elements waiting for it. */
-    private inner class Load(val request: ImageRequest, var width: Int, var height: Int, var asked: Long) {
+    /** Stands for the animation of the picture [key] where the picture itself stands for [key]. */
+    internal data class Moving(val key: Any)
+
+    /** An animation that elements show, and how many of them. */
+    private class Playing(val animation: AnimatedImage) {
+        var shownBy = 0
+    }
+
+    /**
+     * A load asked for, waiting to start or running, with the elements waiting for it: the
+     * request's picture, or its animation where [key] is [Moving].
+     */
+    private inner class Load(val key: Any, val request: ImageRequest, var width: Int, var height: Int, var asked: Long) {
         val waiting = ArrayList<Waiter>(2)
         var job: Job? = null
     }
@@ -78,6 +101,10 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     /** An element that waits for a picture: drawn again when it comes. */
     internal class Waiter(val window: Window, val id: ElementId) {
         var load: Any? = null
+
+        // For one that plays: the animation it holds on to, and what names it.
+        var animation: AnimatedImage? = null
+        var moving: Moving? = null
     }
 
     private val kept = LinkedHashMap<Any, Entry>()
@@ -85,6 +112,7 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     // on every frame: each failure invalidates it, and the next paint would want it again.
     private val failed = LinkedHashSet<Any>()
     private val loads = LinkedHashMap<Any, Load>()
+    private val playing = HashMap<Moving, Playing>()
     private var bytes = 0L
     private var clock = 0L
     private var running = 0
@@ -98,6 +126,9 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
 
     /** How many pictures are kept. */
     val keptCount: Int get() = kept.size
+
+    /** How many animations are held because an element shows them. */
+    internal val playingCount: Int get() = playing.size
 
     /** How many loads wait to start or run. */
     val pendingCount: Int get() = loads.size
@@ -139,6 +170,10 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     /** Forgets the picture of [key], which changed (an edited photo): it is loaded again when shown. */
     fun forget(key: Any) {
         failed.remove(key)
+        val moving = Moving(key)
+        failed.remove(moving)
+        // Elements that play the old one go on until they are gone; the next one reads it anew.
+        playing.remove(moving)
         val entry = kept.remove(key) ?: return
         bytes -= entry.bytes
     }
@@ -147,8 +182,32 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
      * Has [request] loaded at [width] × [height] pixels for [waiter], unless it is loading at that
      * size already, and moves it to the front of the queue.
      */
-    internal fun want(request: ImageRequest, width: Int, height: Int, waiter: Waiter) {
-        val key = request.key
+    internal fun want(request: ImageRequest, width: Int, height: Int, waiter: Waiter) =
+        want(request.key, request, width, height, waiter)
+
+    /**
+     * The animation of [request] for [waiter], which holds it until [release], or `null` while
+     * it loads, which this asks for, and for good when the picture stands still.
+     */
+    internal fun animation(request: ImageRequest, waiter: Waiter): AnimatedImage? {
+        var moving = waiter.moving
+        if (moving == null || moving.key != request.key) {
+            release(waiter)
+            moving = Moving(request.key)
+            waiter.moving = moving
+        }
+        waiter.animation?.let { return it }
+        val there = playing[moving]
+        if (there == null) {
+            want(moving, request, 0, 0, waiter)
+            return null
+        }
+        there.shownBy++
+        waiter.animation = there.animation
+        return there.animation
+    }
+
+    private fun want(key: Any, request: ImageRequest, width: Int, height: Int, waiter: Waiter) {
         // The element shows another picture now (a row of a list that was reused).
         if (waiter.load != null && waiter.load != key) release(waiter)
         if (key in failed) return
@@ -165,7 +224,7 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
             }
             return
         }
-        val created = Load(request, width, height, ++clock)
+        val created = Load(key, request, width, height, ++clock)
         created.waiting += waiter
         waiter.load = key
         loads[key] = created
@@ -185,8 +244,16 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         }
     }
 
-    /** [waiter]'s element is gone: a load nobody waits for any more is not needed. */
+    /** [waiter]'s element is gone: a load nobody waits for any more is not needed, nor an animation nobody shows. */
     internal fun release(waiter: Waiter) {
+        val shown = waiter.animation
+        if (shown != null) {
+            waiter.animation = null
+            val moving = waiter.moving!!
+            val entry = playing[moving]
+            // Another one by now if the picture was forgotten in between.
+            if (entry != null && entry.animation === shown && --entry.shownBy == 0) playing.remove(moving)
+        }
         val key = waiter.load ?: return
         waiter.load = null
         val load = loads[key] ?: return
@@ -216,6 +283,19 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         val current = scope ?: CoroutineScope(SupervisorJob()).also { scope = it }
         // The UI thread's dispatcher as it is now: a test sets its own.
         load.job = current.launch(Kpui.uiDispatcher) {
+            val moving = load.key as? Moving
+            if (moving != null) {
+                val animation = try {
+                    load.request.loadAnimation()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Damaged, or no longer there: the still picture stays, as far as it can be read.
+                    null
+                }
+                finish(load, moving, animation)
+                return@launch
+            }
             val image = try {
                 load.request.load(load.width, load.height)
             } catch (e: CancellationException) {
@@ -228,14 +308,39 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         }
     }
 
+    private fun finish(load: Load, moving: Moving, animation: AnimatedImage?) {
+        if (loads[moving] !== load) return
+        loads.remove(moving)
+        running--
+        if (animation == null) {
+            // Not asked again while it is shown; what the elements show stays right.
+            fail(moving)
+            for (waiter in load.waiting) waiter.load = null
+        } else {
+            val entry = Playing(animation)
+            playing[moving] = entry
+            for (waiter in load.waiting) {
+                waiter.load = null
+                waiter.animation = animation
+                entry.shownBy++
+                if (!waiter.window.isDisposed) waiter.window.invalidate(waiter.id)
+            }
+        }
+        startNext()
+    }
+
+    private fun fail(key: Any) {
+        failed += key
+        if (failed.size > MAX_FAILED) failed.remove(failed.first())
+    }
+
     private fun finish(load: Load, image: Image?) {
-        val key = load.request.key
+        val key = load.key
         if (loads[key] !== load) return
         loads.remove(key)
         running--
         if (image == null) {
-            failed += key
-            if (failed.size > MAX_FAILED) failed.remove(failed.first())
+            fail(key)
             // Nothing new to draw: the elements keep their placeholder without a frame.
             for (waiter in load.waiting) waiter.load = null
             startNext()
@@ -249,7 +354,9 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         entry.used = ++clock
         kept[key] = entry
         bytes += entry.bytes
-        trim()
+        // The picture that came stays even past the limit: trimmed away now, it would draw its
+        // elements again, which would ask for it again, a load on every frame.
+        trim(keep = key)
         for (waiter in load.waiting) {
             waiter.load = null
             if (!waiter.window.isDisposed) waiter.window.invalidate(waiter.id)
@@ -262,11 +369,12 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         const val MAX_FAILED = 512
     }
 
-    private fun trim() {
+    private fun trim(keep: Any? = null) {
         if (bytes <= maxBytes) return
         val byAge = kept.entries.sortedBy { it.value.used }
         for ((key, entry) in byAge) {
             if (bytes <= maxBytes) break
+            if (key == keep) continue
             kept.remove(key)
             bytes -= entry.bytes
         }
@@ -277,14 +385,39 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
  * Shows the picture of an [ImageRequest], loaded when it is shown and at the size it is shown
  * at (see [ImageLoader]). It is a box of the size it is given (`size(...)`, `w(...)`, a grid's
  * cell), whose background (`bg(...)`) is the placeholder until the picture has come; a smaller
- * version loaded before shows instead while a larger one loads.
+ * version loaded before shows instead while a larger one loads, or the picture of another
+ * request ([placeholder]).
+ *
+ * An animated GIF, WebP or PNG shows its first frame, so that a grid of them stands still;
+ * [play] has it move.
  */
 @KpuiDsl
 class LoadedImg(val request: ImageRequest) : Div() {
     private var fit = ObjectFit.Cover
+    private var placeholder: ImageRequest? = null
+    private var plays = false
+    private var playing = false
 
     /** How the picture fills the box: [ObjectFit.Cover] by default, as a grid's cells want. */
     fun fit(value: ObjectFit): LoadedImg = apply { fit = value }
+
+    /**
+     * Shows [request]'s picture until this one has come, and where this one cannot be read: the
+     * thumbnail a grid has loaded already, while the photo itself is decoded. It is not drawn
+     * under the picture, so it does not show through where that is clear.
+     */
+    fun placeholder(request: ImageRequest?): LoadedImg = apply { placeholder = request }
+
+    /**
+     * Plays the picture if it moves ([ImageRequest.loadAnimation]): its first frame shows as a
+     * still picture does, and it starts once its frames are read. Like [AnimatedImg] it costs
+     * nothing between two frames and out of sight. With [playing] `false` it stops where it is,
+     * and one that has not begun stays the still picture.
+     */
+    fun play(playing: Boolean = true): LoadedImg = apply {
+        plays = true
+        this.playing = playing
+    }
 
     override val kind: String get() = "img"
 
@@ -292,32 +425,66 @@ class LoadedImg(val request: ImageRequest) : Div() {
         super.describe(into)
         into.add("request=${request.key}")
         into.add("fit=$fit")
+        placeholder?.let { into.add("placeholder=${it.key}") }
+        if (plays) into.add("playing=$playing")
     }
 
     override fun paintOverlay(bounds: Rect, cx: Window) {
         if (bounds.isEmpty) return
         val loader = Kpui.images
+        if (plays) {
+            val animation = animation(loader, cx)
+            if (animation != null) {
+                paintAnimation(animation, playing, bounds, fit, cx.state(elementId), cx)
+                return
+            }
+        }
         val width = ceil(bounds.width * cx.scale).toInt()
         val height = ceil(bounds.height * cx.scale).toInt()
-        val sharp = loader.enough(request.key, width, height)
-        val image = sharp ?: loader.cached(request.key)
-        if (sharp == null) {
-            val id = elementId
-            val state = cx.state(id)
-            var waiter = state.slots[WAITER] as ImageLoader.Waiter?
-            if (waiter == null) {
-                val created = ImageLoader.Waiter(cx, id)
-                state.slots[WAITER] = created
-                state.onDrop { loader.release(created) }
-                waiter = created
+        var image = loader.enough(request.key, width, height)
+        if (image == null) {
+            loader.want(request, width, height, waiter(WAITER, loader, cx))
+            image = loader.cached(request.key)
+        }
+        val meanwhile = placeholder
+        if (meanwhile != null) {
+            if (image != null) {
+                // It is not waited for any more.
+                (cx.state(elementId).slots[PLACEHOLDER_WAITER] as ImageLoader.Waiter?)?.let(loader::release)
+            } else {
+                // At whatever size it is there: a sharper one is on its way already.
+                image = loader.cached(meanwhile.key)
+                if (image == null) loader.want(meanwhile, width, height, waiter(PLACEHOLDER_WAITER, loader, cx))
             }
-            loader.want(request, width, height, waiter)
         }
         if (image != null) paintImage(image, bounds, fit, null, cx)
     }
 
+    private fun animation(loader: ImageLoader, cx: Window): AnimatedImage? {
+        val state = cx.state(elementId)
+        val held = state.slots[ANIMATION_WAITER] as ImageLoader.Waiter?
+        val before = held?.animation
+        // One that is stopped before it began reads nothing.
+        if (!playing && (before == null || held.moving?.key != request.key)) return null
+        val animation = loader.animation(request, held ?: waiter(ANIMATION_WAITER, loader, cx))
+        // Another picture than the one this element played before: that starts at its beginning.
+        if (before != null && animation !== before) restartAnimation(state)
+        return animation
+    }
+
+    private fun waiter(slot: Any, loader: ImageLoader, cx: Window): ImageLoader.Waiter {
+        val state = cx.state(elementId)
+        (state.slots[slot] as ImageLoader.Waiter?)?.let { return it }
+        val created = ImageLoader.Waiter(cx, elementId)
+        state.slots[slot] = created
+        state.onDrop { loader.release(created) }
+        return created
+    }
+
     private companion object {
         val WAITER = Any()
+        val PLACEHOLDER_WAITER = Any()
+        val ANIMATION_WAITER = Any()
     }
 }
 

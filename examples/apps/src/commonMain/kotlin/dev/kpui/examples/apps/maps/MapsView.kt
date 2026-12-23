@@ -576,7 +576,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.searchBar() = div {
         absolute(); left(12.px); right(12.px); top(12.px); row(); itemsCenter(); gap(8.px)
         textField(model.query, placeholder = "Search places", style = {
-            id("search-field"); trackFocus(searchFocus); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
+            id("search-field"); trackFocus(searchFocus); includeComposition(); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
             onSubmit { model.submit() }
             onFocusChange { focused -> if (focused) model.openSearch() }
         }) { model.type(it) }

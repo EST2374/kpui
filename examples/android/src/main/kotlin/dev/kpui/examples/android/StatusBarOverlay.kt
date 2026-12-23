@@ -775,7 +775,9 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
     }
 
-    override fun openSettings() = start(Intent(service, SettingsActivity::class.java))
+    override fun openSettings() {
+        startFirst(service, Intent(service, SettingsActivity::class.java), Intent(Settings.ACTION_SETTINGS))
+    }
 
     override fun requestNotificationAccess() {
         val listener = ComponentName(service, BadgeListener::class.java)
