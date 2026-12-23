@@ -336,6 +336,19 @@
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="false" />
 
+        <!-- kpui Settings' Do not disturb schedules: switched at their times, and set again after
+             a restart, an update and a change of the clock (QuietSchedules). -->
+        <receiver
+            android:name=".QuietScheduleReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".ClockReceiver"
             android:exported="true">

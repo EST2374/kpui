@@ -6,6 +6,7 @@ import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
 import dev.kpui.StateSaver
+import dev.kpui.TimePart
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.RoleModel
 import dev.kpui.examples.apps.messages.MessagePermissions
@@ -69,6 +70,9 @@ sealed interface SettingsScreen {
 
     /** The sounds to choose from for [kind]. */
     data class Tones(val kind: ToneKind) : SettingsScreen
+
+    /** One of kpui's Do not disturb schedules, by its [QuietSchedule.id]; empty for a new one. */
+    data class Schedule(val id: String) : SettingsScreen
 }
 
 /** What a search found: the system's settings, the roles and the apps' switches that match. */
@@ -197,6 +201,24 @@ class SettingsModel(
     var toneChange: Change? by state(null)
         private set
 
+    /** kpui's own Do not disturb schedules, `null` until read or without Do not disturb access. */
+    var schedules: List<QuietSchedule>? by state(null)
+        private set
+
+    /** The schedule on the schedule screen, as changed there and not yet kept. */
+    var draft: QuietSchedule? by state(null)
+        private set
+
+    /** Whether the schedule screen's dial sets the end rather than the start. */
+    var draftEnd: Boolean by state(false)
+
+    /** What the schedule screen's dial shows, the hours or the minutes. */
+    var draftPart: TimePart by state(TimePart.Hours)
+
+    /** Whether Android refused the last schedule kept or removed; said until the next try. */
+    var scheduleRefused: Boolean by state(false)
+        private set
+
     /** What the storage holds by kind, `null` until read or without usage access. */
     var storageParts: StorageParts? by state(null)
         private set
@@ -292,6 +314,12 @@ class SettingsModel(
             is SettingsScreen.Page -> load(top.setting)
             is SettingsScreen.App -> load(PhoneSetting.AllApps)
             is SettingsScreen.Tones -> loadTones(top.kind)
+            // Back on a schedule after Android dropped kpui: what was changed there is gone,
+            // the schedule as kept comes back.
+            is SettingsScreen.Schedule -> if (draft == null) launch {
+                schedules = platform.schedules()
+                draft = schedules?.firstOrNull { it.id == top.id } ?: QuietSchedule()
+            }
             else -> {}
         }
     }
@@ -337,6 +365,89 @@ class SettingsModel(
             val result = platform.setTone(kind, tone)
             toneChange = result.takeIf { it != Change.Done }
             if (result == Change.Done) tonesSet = tonesSet + (kind to tone)
+        }
+    }
+
+    /** Shows [schedule] to change it, or a new one. */
+    fun openSchedule(schedule: QuietSchedule?) {
+        val shown = schedule ?: QuietSchedule()
+        draft = shown
+        draftEnd = false
+        draftPart = TimePart.Hours
+        scheduleRefused = false
+        nav.push(SettingsScreen.Schedule(shown.id))
+    }
+
+    /**
+     * Shows the schedule with [id] over the Do not disturb page, as when Android's own page of
+     * modes opens one of kpui's; it is read on the next [resume].
+     */
+    fun showSchedule(id: String) {
+        draft = null
+        draftEnd = false
+        draftPart = TimePart.Hours
+        scheduleRefused = false
+        nav.reset(listOf(SettingsScreen.List, SettingsScreen.Page(PhoneSetting.DoNotDisturb), SettingsScreen.Schedule(id)))
+    }
+
+    /** Leaves the schedule screen without keeping what was changed there. */
+    fun closeSchedule() {
+        nav.pop()
+        draft = null
+    }
+
+    /** Changes the schedule on the schedule screen; it is kept by [saveSchedule]. */
+    fun changeDraft(change: (QuietSchedule) -> QuietSchedule) {
+        draft = draft?.let(change)
+    }
+
+    /** Sets the time the dial shows, the start or the end, to [hour] and [minute]. */
+    fun setDraftTime(hour: Int, minute: Int) {
+        val minutes = hour * 60 + minute
+        changeDraft { if (draftEnd) it.copy(end = minutes) else it.copy(start = minutes) }
+    }
+
+    /** Turns the dial to the start or, with [end], the end, beginning with the hours. */
+    fun pickDraftTime(end: Boolean) {
+        draftEnd = end
+        draftPart = TimePart.Hours
+    }
+
+    /** Keeps the schedule on the screen and goes back to the list; a schedule on no day is not kept. */
+    fun saveSchedule() {
+        val schedule = draft ?: return
+        if (schedule.days == 0) return
+        keepSchedules { platform.saveSchedule(schedule) }
+    }
+
+    /** Removes the schedule on the screen and goes back to the list. */
+    fun removeSchedule() {
+        val id = draft?.id?.takeIf { it.isNotEmpty() } ?: return
+        keepSchedules { platform.removeSchedule(id) }
+    }
+
+    /** Switches [schedule] on or off, right in the list. */
+    fun switchSchedule(schedule: QuietSchedule, on: Boolean) {
+        keepSchedules { platform.saveSchedule(schedule.copy(enabled = on)) }
+    }
+
+    // Asks the platform for a change to the schedules, then reads them again; leaves the
+    // schedule screen once it is done.
+    private fun keepSchedules(ask: suspend () -> Change) {
+        launch {
+            val result = ask()
+            scheduleRefused = result == Change.Failed
+            when (result) {
+                is Change.Needs -> nav.push(SettingsScreen.Unlock(result.grant))
+                Change.Done -> {
+                    if (nav.top is SettingsScreen.Schedule) {
+                        nav.pop()
+                        draft = null
+                    }
+                    schedules = platform.schedules()
+                }
+                else -> {}
+            }
         }
     }
 
@@ -392,6 +503,7 @@ class SettingsModel(
                     if (setting == PhoneSetting.Storage) storageParts = platform.storageParts(now)
                 }
             }
+            PhoneSetting.DoNotDisturb -> launch { schedules = platform.schedules() }
             PhoneSetting.Sound -> launch {
                 var now = tonesSet
                 for (kind in ToneKind.entries) platform.tone(kind)?.let { now = now + (kind to it) }
@@ -624,6 +736,7 @@ class SettingsModel(
                 is SettingsScreen.Unlock -> "unlock:${screen.grant.name}"
                 is SettingsScreen.App -> "app:${screen.id}"
                 is SettingsScreen.Tones -> "tones:${screen.kind.name}"
+                is SettingsScreen.Schedule -> "schedule:${screen.id}"
             }
         },
         decode = { text ->
@@ -633,6 +746,7 @@ class SettingsModel(
                 text.startsWith("unlock:") -> Grant.entries.firstOrNull { it.name == text.removePrefix("unlock:") }?.let { SettingsScreen.Unlock(it) }
                 text.startsWith("app:") -> SettingsScreen.App(text.removePrefix("app:"))
                 text.startsWith("tones:") -> ToneKind.entries.firstOrNull { it.name == text.removePrefix("tones:") }?.let { SettingsScreen.Tones(it) }
+                text.startsWith("schedule:") -> SettingsScreen.Schedule(text.removePrefix("schedule:"))
                 else -> null
             }
         },

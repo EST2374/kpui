@@ -22,6 +22,7 @@ import dev.kpui.examples.apps.settings.Knob
 import dev.kpui.examples.apps.settings.PhoneSetting
 import dev.kpui.examples.apps.settings.PhoneState
 import dev.kpui.examples.apps.settings.Quiet
+import dev.kpui.examples.apps.settings.QuietSchedule
 import dev.kpui.examples.apps.settings.RingerMode
 import dev.kpui.examples.apps.settings.SECURE_SETTINGS_COMMAND
 import dev.kpui.examples.apps.settings.SettingsScreen
@@ -1062,5 +1063,163 @@ class PhoneSettingsTest {
         window.renderFrame()
         assertEquals(1, phone.cachesCleared)
         assertTrue(window.shows("Android asked about it"))
+    }
+
+    @Test
+    fun theDoNotDisturbPageListsKpuisSchedules() {
+        val (window, _) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb)))
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        assertTrue(window.shows("Schedules"))
+        assertTrue(window.shows("Night"))
+        // The line under a schedule wraps on a phone: its start is enough to know it.
+        assertTrue(window.showsStart("Every day · 22:30 to 06:45"))
+        assertTrue(window.showsStart("Weekdays · 09:00 to 11:30"))
+        assertTrue(window.shows("Add a schedule"))
+    }
+
+    @Test
+    fun withoutAccessTheSchedulesSayWhatTheyNeed() {
+        val (window, model) = open()
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        assertTrue(window.showsStart("With Do not disturb access, kpui keeps"))
+        window.click("schedules-needs-action")
+        window.slideDone()
+        assertEquals(SettingsScreen.Unlock(Grant.DoNotDisturb), model.nav.top)
+    }
+
+    @Test
+    fun aNewScheduleIsMadeOnItsOwnScreen() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-new")
+        window.slideDone()
+        assertEquals(SettingsScreen.Schedule(""), model.nav.top)
+        assertTrue(window.shows("New schedule"))
+        assertTrue(window.shows("Starts 22:00"))
+        assertTrue(window.shows("Ends 07:00 next day"))
+        window.click("schedule-name")
+        window.window.textInput(" at home")
+        // Weekdays only, from 21:15, letting through alarms.
+        window.click("schedule-day-5")
+        window.click("schedule-day-6")
+        model.setDraftTime(21, 15)
+        window.click("schedule-quiet-Alarms")
+        window.renderFrame()
+        assertTrue(window.shows("Starts 21:15"))
+        window.click("schedule-save")
+        window.slideDone()
+        assertEquals(SettingsScreen.Page(PhoneSetting.DoNotDisturb), model.nav.top, "back on the page once it is kept")
+        val made = phone.schedulesKept.last()
+        assertEquals(QuietSchedule("rule-3", "Quiet hours at home", QuietSchedule.WEEKDAYS, 21 * 60 + 15, 7 * 60, Quiet.Alarms), made)
+        assertTrue(window.showsStart("Weekdays · 21:15 to 07:00"))
+    }
+
+    @Test
+    fun theEndIsSetOnTheSameDial() {
+        val (window, model) = open(SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb)))
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-rule-2")
+        window.slideDone()
+        window.click("schedule-end")
+        window.renderFrame()
+        model.setDraftTime(12, 0)
+        window.renderFrame()
+        assertTrue(window.shows("Starts 09:00"), "the start stays")
+        assertTrue(window.shows("Ends 12:00"))
+        model.setDraftTime(8, 0)
+        window.renderFrame()
+        assertTrue(window.shows("Ends 08:00 next day"), "an end before the start is on the next day")
+    }
+
+    @Test
+    fun aScheduleIsSwitchedInTheListAndRemovedOnItsScreen() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-switch-rule-2")
+        window.renderFrame()
+        assertTrue(phone.schedulesKept.single { it.id == "rule-2" }.enabled, "Focus is on now")
+        assertEquals(SettingsScreen.Page(PhoneSetting.DoNotDisturb), model.nav.top, "a switch does not open the schedule")
+        window.click("schedule-rule-1")
+        window.slideDone()
+        assertEquals(SettingsScreen.Schedule("rule-1"), model.nav.top)
+        window.click("schedule-remove")
+        window.slideDone()
+        assertEquals(listOf("rule-2"), phone.schedulesKept.map { it.id })
+        assertFalse(window.shows("Night"))
+    }
+
+    @Test
+    fun aScheduleOnNoDayIsNotKept() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-new")
+        window.slideDone()
+        for (day in 0..6) window.click("schedule-day-$day")
+        window.renderFrame()
+        assertTrue(window.shows("Pick a day at least: a schedule on no day is not kept."))
+        model.saveSchedule()
+        window.renderFrame()
+        assertEquals(2, phone.schedulesKept.size)
+        assertEquals(SettingsScreen.Schedule(""), model.nav.top)
+    }
+
+    @Test
+    fun aScheduleComesBackWhenAndroidMadeTheActivityAgain() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        window.click("schedule-rule-1")
+        window.slideDone()
+        val saver = model.stateSaver()
+        window.dispose()
+
+        val (again, restored) = open(phone)
+        saver.saveInto(restored.stateSaver())
+        restored.resume()
+        again.slideDone()
+        assertEquals(SettingsScreen.Schedule("rule-1"), restored.nav.top)
+        assertTrue(again.shows("Starts 22:30"))
+    }
+
+    @Test
+    fun aScheduleKnowsWhenItIsQuietAndWhenThatChanges() {
+        // Weekdays from 22:00 to 07:00: Friday night runs into Saturday morning, Sunday's does not start.
+        val nights = QuietSchedule(days = QuietSchedule.WEEKDAYS, start = 22 * 60, end = 7 * 60)
+        assertTrue(nights.activeAt(4, 23 * 60), "Friday 23:00")
+        assertTrue(nights.activeAt(5, 6 * 60 + 59), "Saturday 06:59, from Friday")
+        assertFalse(nights.activeAt(5, 7 * 60), "Saturday 07:00 is the end")
+        assertFalse(nights.activeAt(5, 23 * 60), "no Saturday night")
+        assertFalse(nights.activeAt(0, 3 * 60), "Monday 03:00: Sunday had none")
+        assertEquals(60, nights.minutesToChange(4, 21 * 60), "Friday 21:00 starts in an hour")
+        assertEquals(8 * 60, nights.minutesToChange(4, 23 * 60), "and ends at 07:00")
+        // Saturday 07:00: the next is Monday 22:00.
+        assertEquals(2 * QuietSchedule.DAY_MINUTES + 15 * 60, nights.minutesToChange(5, 7 * 60))
+        val focus = QuietSchedule(days = 0b0000001, start = 9 * 60, end = 12 * 60)
+        assertTrue(focus.activeAt(0, 9 * 60))
+        assertFalse(focus.activeAt(0, 12 * 60))
+        assertEquals(7 * QuietSchedule.DAY_MINUTES - 3 * 60, focus.minutesToChange(0, 12 * 60), "next Monday")
+        assertFalse(focus.copy(enabled = false).activeAt(0, 10 * 60))
+        assertEquals(null, focus.copy(enabled = false).minutesToChange(0, 10 * 60))
+        val allDay = QuietSchedule(days = 0b0000001, start = 0, end = 0)
+        assertTrue(allDay.activeAt(0, 23 * 60 + 59), "a start and end alike last the whole day")
+        assertFalse(allDay.activeAt(1, 0))
+    }
+
+    @Test
+    fun aSchedulesDaysAndTimesReadAsWords() {
+        assertEquals("Mon, Wed, Fri", QuietSchedule(days = 0b0010101).daysText)
+        assertEquals("Weekends", QuietSchedule(days = QuietSchedule.WEEKEND).daysText)
+        assertEquals("Every day · 22:00 to 07:00 the next day", QuietSchedule().summary)
+        assertEquals("Weekdays · 09:05 to 17:00", QuietSchedule(days = QuietSchedule.WEEKDAYS, start = 9 * 60 + 5, end = 17 * 60).summary)
     }
 }

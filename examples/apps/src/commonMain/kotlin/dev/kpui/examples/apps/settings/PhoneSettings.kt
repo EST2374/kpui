@@ -105,7 +105,7 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     Location("Location", SettingsGroup.Connections, "gps position"),
     Volume("Volume", SettingsGroup.SoundAndDisplay, "loud quiet ring media alarm"),
     Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate notification alarm tone"),
-    DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence"),
+    DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence schedule night"),
     Brightness("Brightness", SettingsGroup.SoundAndDisplay, "display screen adaptive timeout rotate font text size"),
     DarkMode("Dark mode", SettingsGroup.SoundAndDisplay, "theme night display"),
     Battery("Battery", SettingsGroup.Phone, "power saving charge"),
@@ -146,7 +146,7 @@ enum class Grant(val title: String, val why: String) {
     ),
     DoNotDisturb(
         "Do not disturb access",
-        "Lets kpui Settings turn Do not disturb on and off and put the phone on silent. " +
+        "Lets kpui Settings turn Do not disturb on and off, keep schedules for it and put the phone on silent. " +
             "Android grants it on a page of its own; switch it on there for kpui and come back.",
     ),
     UsageAccess(
@@ -365,6 +365,21 @@ interface PhoneSettings {
      * without [Grant.UsageAccess] or where it cannot be read.
      */
     suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = null
+
+    /**
+     * kpui's own Do not disturb schedules; `null` where they cannot be read, which on Android
+     * is without [Grant.DoNotDisturb].
+     */
+    suspend fun schedules(): List<QuietSchedule>? = null
+
+    /**
+     * Keeps [schedule]: a new one (an empty [QuietSchedule.id]) is added, another replaces the
+     * one with its id. Android wants [Grant.DoNotDisturb] for it.
+     */
+    suspend fun saveSchedule(schedule: QuietSchedule): Change = Change.Failed
+
+    /** Removes the schedule with [id]. */
+    suspend fun removeSchedule(id: String): Change = Change.Failed
 }
 
 /**
@@ -716,12 +731,40 @@ class SamplePhoneSettings(
     override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> =
         if (Grant.UsageAccess in granted) used.filterKeys { id -> apps.any { it.id == id } } else emptyMap()
 
+    /** The schedules kept, as Android would keep kpui's rules. */
+    val schedulesKept: MutableList<QuietSchedule> = sampleSchedules.toMutableList()
+    private var lastScheduleId = schedulesKept.size
+
+    override suspend fun schedules(): List<QuietSchedule>? = if (Grant.DoNotDisturb in granted) schedulesKept.toList() else null
+
+    override suspend fun saveSchedule(schedule: QuietSchedule): Change {
+        if (Grant.DoNotDisturb !in granted) return Change.Needs(Grant.DoNotDisturb)
+        val at = schedulesKept.indexOfFirst { it.id == schedule.id }
+        when {
+            schedule.id.isEmpty() -> schedulesKept.add(schedule.copy(id = "rule-${++lastScheduleId}"))
+            at >= 0 -> schedulesKept[at] = schedule
+            else -> return Change.Failed
+        }
+        return Change.Done
+    }
+
+    override suspend fun removeSchedule(id: String): Change {
+        if (Grant.DoNotDisturb !in granted) return Change.Needs(Grant.DoNotDisturb)
+        return if (schedulesKept.removeAll { it.id == id }) Change.Done else Change.Failed
+    }
+
     companion object {
         /** The pages with lists on the made-up phone: all of them. */
         private val listed = setOf(
             PhoneSetting.Wifi, PhoneSetting.Bluetooth, PhoneSetting.Notifications, PhoneSetting.Permissions,
             PhoneSetting.AllApps, PhoneSetting.Storage, PhoneSetting.Sound, PhoneSetting.MobileData,
-            PhoneSetting.Battery,
+            PhoneSetting.Battery, PhoneSetting.DoNotDisturb,
+        )
+
+        /** A night every day, and mornings of work that are kept but switched off. */
+        val sampleSchedules = listOf(
+            QuietSchedule("rule-1", "Night", QuietSchedule.EVERY_DAY, 22 * 60 + 30, 6 * 60 + 45, Quiet.Priority),
+            QuietSchedule("rule-2", "Focus", QuietSchedule.WEEKDAYS, 9 * 60, 11 * 60 + 30, Quiet.Alarms, enabled = false),
         )
 
         // In the storage's own unit, so that the parts add up to what [sample] says is used.

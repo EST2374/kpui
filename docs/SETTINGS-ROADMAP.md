@@ -113,7 +113,7 @@ leaves kpui. Today 21 of 21.
 - [ ] SE0 Measure on the S24 · Depends on: — · AOSP checked on the emulator, the S24 still open
 - [x] SE1 Pages, controls and the access model · Depends on: U1, U4
 - [x] SE2 Everything tier A allows · Depends on: SE1 · done; the cache dialog empties only shared storage, as Android allows
-- [ ] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too; kpui's own schedules open
+- [x] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too, and kpui's own schedules
 - [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode moved to SE5
 - [ ] SE5 A shell: Shizuku (B2, a decision first) · Depends on: SE4
 - [ ] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow and "More in Android's settings" done
@@ -284,6 +284,20 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
   (AndroidWifi, 2.4 GHz, 10.0.2.16, router 10.0.2.2), 164 MB over Wi-Fi for the Play Store,
   the battery's list, the mobile data page's note that no app used any, and the cache dialog
   after granting all files access; all set back afterwards. Left: kpui's own schedules.
+- **kpui's own Do not disturb schedules built (2026-12-23).** The Do not disturb page lists
+  kpui's schedules, each with its days, times and what it lets through, switched on and off in
+  place, and "Add a schedule". A schedule has a screen of its own: its name, its days, the start
+  and the end on one dial (an end before the start is on the next day) and priority only,
+  alarms only or total silence. Android keeps each as an automatic rule of kpui's
+  (`addAutomaticZenRule`, `TYPE_SCHEDULE_TIME` from Android 15) that names kpui's settings as
+  the page to change it, so Android's own list of modes shows it and opens kpui for it. An app
+  may not hand its rule to the system's schedule provider: Android 17 drops it as the owner
+  (tried on the emulator), so nothing would switch it. kpui switches it itself
+  (`setAutomaticZenRuleState`) and wakes at the next start or end with an exact alarm, on the
+  clock app's `USE_EXACT_ALARM`, set again after a restart, an update and a change of the
+  clock (`QuietScheduleReceiver`). The times are worked out in common code
+  (`QuietSchedule.activeAt`, `minutesToChange`). Eight new cases in `PhoneSettingsTest`, two
+  new screenshots (`settings-dnd`, `settings-schedule-dark`).
 
 ### SE4 · The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`)
 

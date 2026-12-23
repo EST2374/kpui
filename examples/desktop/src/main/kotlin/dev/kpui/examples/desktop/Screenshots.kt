@@ -1422,6 +1422,16 @@ private fun appShots(shot: Shot) {
         granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Battery),
     )
+    // kpui's own Do not disturb schedules (SE3): the list on the page, and one to change.
+    settings(
+        "settings-dnd", ThemeMode.Light, height = 1100,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.DoNotDisturb),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.DoNotDisturb),
+    )
+    settings(
+        "settings-schedule-dark", ThemeMode.Dark, dark = true, height = 1500,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.DoNotDisturb),
+    ) { it.openSchedule(dev.kpui.examples.apps.settings.SamplePhoneSettings.sampleSchedules.first()) }
     settings("settings-storage-usage-access", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.UsageAccess))
 
     // The PDF reader (W7): a made-up handbook whose pages the desktop draws itself; a page, a

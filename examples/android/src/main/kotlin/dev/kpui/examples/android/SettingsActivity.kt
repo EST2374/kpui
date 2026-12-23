@@ -2,6 +2,7 @@ package dev.kpui.examples.android
 
 import android.Manifest
 import android.app.Activity
+import dev.kpui.examples.apps.settings.QuietSchedule
 import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.usage.StorageStatsManager
@@ -107,6 +108,19 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { SettingsView(model) }
         view.keepState("screens", model.stateSaver())
+        if (savedInstanceState == null) showRule(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        showRule(intent)
+    }
+
+    // Android's page of Do not disturb modes opens one of kpui's schedules here: kpui is the
+    // activity that changes the rules it made.
+    private fun showRule(intent: Intent?) {
+        val id = intent?.getStringExtra(NotificationManager.EXTRA_AUTOMATIC_RULE_ID) ?: return
+        model.showSchedule(id)
     }
 
     // Each time it comes to the front: the user was in the system's page, or anywhere.
@@ -411,6 +425,8 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         PhoneSetting.MobileData, PhoneSetting.Battery -> Build.VERSION.SDK_INT >= 26
         // Its three sounds, each with the phone's list.
         PhoneSetting.Sound -> true
+        // kpui's own schedules, kept as automatic rules that name the configuration activity.
+        PhoneSetting.DoNotDisturb -> Build.VERSION.SDK_INT >= 29
         else -> false
     }
 
@@ -704,6 +720,34 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             stats.close()
         }
         return all
+    }
+
+    // kpui's schedules are automatic rules of its own, switched by kpui (QuietSchedules).
+    override suspend fun schedules(): List<QuietSchedule>? = withContext(Dispatchers.Default) { QuietSchedules.read(context) }
+
+    override suspend fun saveSchedule(schedule: QuietSchedule): Change = withContext(Dispatchers.Default) {
+        if (Build.VERSION.SDK_INT < 29) return@withContext Change.Failed
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@withContext Change.Failed
+        if (!manager.isNotificationPolicyAccessGranted) return@withContext Change.Needs(Grant.DoNotDisturb)
+        val rule = QuietSchedules.ruleOf(context, schedule)
+        val kept = try {
+            if (schedule.id.isEmpty()) manager.addAutomaticZenRule(rule) != null else manager.updateAutomaticZenRule(schedule.id, rule)
+        } catch (e: Exception) {
+            // More rules than Android keeps for one app, or a rule it no longer knows.
+            false
+        }
+        // A schedule that holds now starts at once, one switched off ends at once.
+        if (kept) QuietSchedules.sync(context)
+        if (kept) Change.Done else Change.Failed
+    }
+
+    override suspend fun removeSchedule(id: String): Change = withContext(Dispatchers.Default) {
+        if (Build.VERSION.SDK_INT < 29) return@withContext Change.Failed
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return@withContext Change.Failed
+        if (!manager.isNotificationPolicyAccessGranted) return@withContext Change.Needs(Grant.DoNotDisturb)
+        val removed = quiet { manager.removeAutomaticZenRule(id) } == true
+        if (removed) QuietSchedules.sync(context)
+        if (removed) Change.Done else Change.Failed
     }
 
     override suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = withContext(Dispatchers.Default) {

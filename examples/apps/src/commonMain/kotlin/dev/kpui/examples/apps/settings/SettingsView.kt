@@ -43,6 +43,7 @@ internal object SettingsIcons {
     const val Rows = "M4 6h.5M8 6h12M4 12h.5M8 12h12M4 18h.5M8 18h12"
     const val Sliders = "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"
     const val Chevron = "M9 5l7 7-7 7"
+    const val Plus = "M12 5v14M5 12h14"
     /** An arrow out of a box: this opens Android's settings. */
     const val Outside = "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
     const val Key = "M8 14a4 4 0 1 1 3.5-6h8.5v3h-2v3h-3v-3h-3.5A4 4 0 0 1 8 14zM7 10.5v.5"
@@ -131,6 +132,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 is SettingsScreen.Unlock -> unlock(screen.grant)
                 is SettingsScreen.App -> appPage(screen.id)
                 is SettingsScreen.Tones -> tonesPage(screen.kind)
+                is SettingsScreen.Schedule -> schedulePage()
             }
         }
     }
@@ -361,6 +363,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             PhoneSetting.Permissions -> permissionList()
             PhoneSetting.AllApps -> appList()
             PhoneSetting.Sound -> toneRows()
+            PhoneSetting.DoNotDisturb -> scheduleList()
             else -> {}
         }
     }
@@ -384,6 +387,118 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                     }
                     icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
                 }
+            }
+        }
+    }
+
+    // kpui's own Do not disturb schedules, each switched on and off in place, and a new one.
+    private fun Div.scheduleList() {
+        val palette = theme.palette
+        heading("Schedules")
+        val schedules = model.schedules
+        if (schedules == null) {
+            if (Grant.DoNotDisturb !in model.grants) {
+                note(
+                    "schedules-needs",
+                    "With Do not disturb access, kpui keeps schedules of its own: quiet nights, quiet mornings at work.",
+                    "Allow it",
+                ) { model.nav.push(SettingsScreen.Unlock(Grant.DoNotDisturb)) }
+            }
+            return
+        }
+        if (model.scheduleRefused) {
+            text("Android did not take the change to the schedule.") { px(24.px); pb(8.px); size(13.px); color(palette.danger) }
+        }
+        card {
+            for (schedule in schedules) {
+                listRow("schedule-${schedule.id}", schedule.name, "${schedule.summary} · ${schedule.quiet.title}", onTap = { model.openSchedule(schedule) }) {
+                    switch(schedule.enabled, style = { id("schedule-switch-${schedule.id}") }) { on -> model.switchSchedule(schedule, on) }
+                }
+            }
+            listRow("schedule-new", "Add a schedule", null, onTap = { model.openSchedule(null) }) {
+                icon(SettingsIcons.Plus) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+            }
+        }
+        text("kpui switches them on and off at their times; Android lists them among its own modes, as kpui's.") {
+            px(24.px); pt(8.px); size(12.px); color(palette.textMuted); lineHeight(1.35f)
+        }
+    }
+
+    /** One schedule to change: its name, days, start and end on a dial, and what it lets through. */
+    private fun Div.schedulePage() {
+        val palette = theme.palette
+        val draft = model.draft
+        val new = draft == null || draft.id.isEmpty()
+        topBar(if (new) "New schedule" else "Schedule", onBack = { model.closeSchedule() })
+        if (draft == null) {
+            note("schedule-reading", "Reading the schedule.")
+            return
+        }
+        div {
+            id("schedule"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px); pt(4.px)
+            if (model.scheduleRefused) {
+                text("Android did not take this schedule.") { px(24.px); pb(8.px); size(13.px); color(palette.danger) }
+            }
+            card {
+                div {
+                    px(16.px); py(10.px); bg(palette.surface)
+                    textField(draft.name, placeholder = "Name", style = { id("schedule-name") }) { name ->
+                        model.changeDraft { it.copy(name = name.replace('\n', ' ')) }
+                    }
+                }
+            }
+            heading("Days")
+            div {
+                id("schedule-days"); row(); justifyBetween(); px(24.px); flexNone()
+                for (day in 0..6) {
+                    val on = draft.on(day)
+                    div {
+                        id("schedule-day-$day"); w(40.px); h(40.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                        label(QuietSchedule.WEEKDAY_NAMES[day])
+                        if (on) bg(palette.accent) else border(1.px, palette.border)
+                        onClick { model.changeDraft { it.copy(days = it.days xor (1 shl day)) } }
+                        text(QuietSchedule.WEEKDAY_LETTERS[day]) {
+                            size(14.px); weight(FontWeight.Medium); color(if (on) palette.onAccent else palette.text)
+                        }
+                    }
+                }
+            }
+            if (draft.days == 0) {
+                text("Pick a day at least: a schedule on no day is not kept.") { px(24.px); pt(8.px); size(12.px); color(palette.textMuted) }
+            }
+            heading("Time")
+            div {
+                row(); gap(8.px); px(16.px); flexNone()
+                chip("Starts ${QuietSchedule.clockTime(draft.start)}", selected = !model.draftEnd) {
+                    id("schedule-start"); cursorPointer(); onClick { model.pickDraftTime(end = false) }
+                }
+                val next = if (draft.overnight) " next day" else ""
+                chip("Ends ${QuietSchedule.clockTime(draft.end)}$next", selected = model.draftEnd) {
+                    id("schedule-end"); cursorPointer(); onClick { model.pickDraftTime(end = true) }
+                }
+            }
+            val minutes = if (model.draftEnd) draft.end else draft.start
+            timePicker(
+                minutes / 60, minutes % 60, model.draftPart, onPartChange = { model.draftPart = it },
+                dialSize = 260.px, style = { selfCenter(); mt(16.px) },
+            ) { hour, minute -> model.setDraftTime(hour, minute) }
+            heading("Lets through")
+            card {
+                for (quiet in Quiet.entries.drop(1)) {
+                    div {
+                        id("schedule-quiet-${quiet.name}"); row(); itemsCenter(); gap(14.px); px(16.px); py(10.px); minH(52.px)
+                        cursorPointer(); bg(palette.surface)
+                        active { bg(palette.surfacePressed) }
+                        onClick { model.changeDraft { it.copy(quiet = quiet) } }
+                        text(quiet.title) { flex1(); size(15.px) }
+                        radio(draft.quiet == quiet) { model.changeDraft { it.copy(quiet = quiet) } }
+                    }
+                }
+            }
+            div {
+                row(); gap(8.px); px(16.px); pt(20.px); flexNone()
+                button(if (new) "Add it" else "Keep it", enabled = draft.days != 0) { id("schedule-save"); onClick { model.saveSchedule() } }
+                if (!new) button("Remove", ButtonVariant.Ghost) { id("schedule-remove"); onClick { model.removeSchedule() } }
             }
         }
     }
