@@ -312,6 +312,12 @@ class SubscribedCalendars(
         return draft.copy(notify = listOfNotNull(if (draft.allDay) calendar.leads.wholeDays else calendar.leads.timed))
     }
 
+    override suspend fun file(id: String, start: Long, scope: EditScope): String? {
+        load()
+        val whole = id.substringBefore('/')
+        return kept[whole.substringBefore('.')]?.items?.get(whole.substringAfter('.'))?.forOthers(id.substringAfter('/', "").ifEmpty { null }, start, scope, now())
+    }
+
     override suspend fun save(draft: EventDraft, scope: EditScope): String? = null
     override suspend fun delete(id: String, start: Long, scope: EditScope): Boolean = false
 

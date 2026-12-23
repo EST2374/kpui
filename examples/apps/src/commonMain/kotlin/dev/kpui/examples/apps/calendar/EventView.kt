@@ -46,6 +46,9 @@ internal fun Div.eventPage(view: CalendarView) {
         row(); itemsCenter(); h(60.px); px(8.px); flexNone()
         iconButton("back", AppIcons.Back, "Back") { view.back() }
         div { flex1() }
+        if (event != null) iconButton("event-share", CalendarIcons.Share, "Share") {
+            if (event.repeats) view.askingScope = ScopeQuestion("Share which?", listOf(EditScope.One, EditScope.All)) { model.shareOpened(it) } else model.shareOpened(EditScope.All)
+        }
         if (event != null && model.canEditOpened) {
             iconButton("event-delete", CalendarIcons.Trash, "Delete") { askDelete(view, event) }
             iconButton("event-edit", AppIcons.Edit, "Edit") { model.editOpened() }

@@ -35,6 +35,12 @@ object CalendarFile {
     // The mark some programs put before a text (a BOM) is no part of the line.
     private val START = Regex("^\uFEFF?$BEGIN", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
 
+    /** What the file of an event with this [title] is called, without what a file's name may not have. */
+    fun fileName(title: String): String {
+        val name = title.map { if (it in "\\/:*?\"<>|" || it < ' ') ' ' else it }.joinToString("").trim(' ', '.').replace(Regex(" +"), " ").take(80).trim()
+        return name.ifEmpty { "Event" } + ".ics"
+    }
+
     /** The text of a file's [bytes]: UTF-8, or Latin-1 where an old program wrote that. */
     fun text(bytes: ByteArray): String =
         runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrElse { String(bytes, Charsets.ISO_8859_1) }

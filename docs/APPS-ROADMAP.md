@@ -2440,6 +2440,9 @@ that "remind me on that day to do this" rings.
   the times that were moved, called off or added, and keep the hours of their own time zone.
   What is in the calendar already is left out, and in the app's own calendars a newer file
   replaces what an older one brought, by the events' `UID`.
+  The other way round, "Share" on an event's page hands it to another app as such a file, on the
+  desktop to a file the user names: one time of a series, or all of it with what was moved and
+  called off. The reminders and the people who are asked stay out (`IcalItem.forOthers`).
 - [x] **Calendars from the web** (`SubscribedCalendars`): a school's timetable, public holidays,
   the days the bins are emptied. "Add from the web" takes the link a publisher gives, and a
   `webcal:` link in the browser or a mail opens the app with it filled in; the user still says
@@ -2454,9 +2457,9 @@ that "remind me on that day to do this" rings.
   for the whole calendar when it reminds, such as at 18:00 on the day before the bins are
   emptied (`CalendarLeads`), and one event of it, or of any other calendar that cannot be
   written to, can ring in the clock.
-- Left out on purpose: invitations and guests, attachments, time zones of single events in the
-  editor, and writing `.ics` files. Of the
-  sync: tasks are kept but not shown, the desktop does not remind, and which events ring in the
+- Left out on purpose: invitations and guests, attachments, and time zones of single events in
+  the editor. Of the sync: tasks are kept but not shown, the desktop does not remind, and which
+  events ring in the
   clock is each phone's own.
 - [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times
   changed and called off, a series split, moved and deleted with its exceptions, whole days, a

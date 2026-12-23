@@ -36,6 +36,9 @@ class JoinedCalendars(
     override suspend fun draft(id: String, start: Long): EventDraft? =
         if (isMine(id)) own.draft(id.drop(mark.length), start)?.let { it.copy(id = mark + it.id, calendar = mark + it.calendar) } else phone.draft(id, start)
 
+    override suspend fun file(id: String, start: Long, scope: EditScope): String? =
+        if (isMine(id)) own.file(id.drop(mark.length), start, scope) else phone.file(id, start, scope)
+
     override suspend fun save(draft: EventDraft, scope: EditScope): String? {
         if (!isMine(draft.calendar)) return phone.save(draft, scope)
         return own.save(draft.copy(id = draft.id?.drop(mark.length), calendar = draft.calendar.drop(mark.length)), scope)?.let { mark + it }

@@ -1,6 +1,7 @@
 package dev.kpui.examples.desktop
 
 import dev.kpui.Kpui
+import dev.kpui.SharedFile
 import dev.kpui.desktop.ApplicationScope
 import dev.kpui.desktop.DesktopWindow
 import dev.kpui.desktop.desktopScale
@@ -15,6 +16,7 @@ import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.RenderingHints
 import java.io.File
+import java.io.IOException
 import java.lang.management.ManagementFactory
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
@@ -30,6 +32,8 @@ import javax.swing.SwingUtilities
 import javax.swing.UIManager
 import javax.swing.plaf.FontUIResource
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Opens the toolbox (`--app=toolbox`, `./gradlew :examples:desktop:runToolbox`): every example
@@ -205,6 +209,29 @@ private fun pickFolder(owner: Component?, title: String, start: File?): File? = 
     val least = chooser.minimumSize
     chooser.preferredSize = Dimension(maxOf(size.width, (least.width * units).roundToInt()), maxOf(size.height, (least.height * units).roundToInt()))
     if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) chooser.selectedFile?.takeIf { it.isDirectory } else null
+}
+
+/** Asks where to keep [file] and writes it there; a file that is there already is only replaced when the user says so. */
+internal suspend fun saveFile(owner: Component?, file: SharedFile) {
+    val to = sizedForScreen(owner) { units ->
+        val chooser = object : JFileChooser() {
+            override fun approveSelection() {
+                if (selectedFile?.exists() != true || JOptionPane.showConfirmDialog(this, "Replace ${selectedFile.name}?", dialogTitle, JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) super.approveSelection()
+            }
+        }
+        chooser.dialogTitle = "Save ${file.name}"
+        chooser.selectedFile = File(chooser.currentDirectory, file.name)
+        val size = chooser.preferredSize
+        val least = chooser.minimumSize
+        chooser.preferredSize = Dimension(maxOf(size.width, (least.width * units).roundToInt()), maxOf(size.height, (least.height * units).roundToInt()))
+        if (chooser.showSaveDialog(owner) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+    } ?: return
+    val bytes = file.read()
+    try {
+        withContext(Dispatchers.IO) { to.writeBytes(bytes) }
+    } catch (e: IOException) {
+        JOptionPane.showMessageDialog(owner, "${to.name} could not be saved.", "Save ${file.name}", JOptionPane.WARNING_MESSAGE)
+    }
 }
 
 /**

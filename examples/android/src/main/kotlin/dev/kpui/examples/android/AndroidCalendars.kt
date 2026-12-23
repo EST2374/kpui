@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.calendar.EditScope
 import dev.kpui.examples.apps.calendar.EventDraft
 import dev.kpui.examples.apps.calendar.Repeat
 import dev.kpui.examples.apps.calendar.Series
+import dev.kpui.examples.apps.calendar.StoreEvent
 import dev.kpui.examples.apps.calendar.WallTime
 import java.util.TimeZone
 import java.util.UUID
@@ -161,6 +162,40 @@ class AndroidCalendars(context: Context) : CalendarSource {
     override suspend fun draft(id: String, start: Long): EventDraft? = read(null) {
         val event = row(id.toLongOrNull() ?: return@read null)?.event ?: return@read null
         event.copy(start = start, end = start + event.end - event.start, occurrence = start)
+    }
+
+    override suspend fun file(id: String, start: Long, scope: EditScope): String? = read(null) {
+        val number = id.toLongOrNull() ?: return@read null
+        var uid: String? = null
+        val columns = arrayOf(
+            Events.TITLE, Events.EVENT_LOCATION, Events.DESCRIPTION, Events.DTSTART, Events.DTEND, Events.DURATION, Events.ALL_DAY, Events.EVENT_TIMEZONE,
+            Events.RRULE, Events.RDATE, Events.EXDATE, Events.ORIGINAL_INSTANCE_TIME, Events.STATUS, Events.UID_2445,
+        )
+        fun events(where: String, seriesAllDay: Boolean): List<StoreEvent> {
+            val out = ArrayList<StoreEvent>()
+            resolver.query(Events.CONTENT_URI, columns, "$where AND ${Events.DELETED}=0", arrayOf(id), null)?.use { c ->
+                while (c.moveToNext()) {
+                    val calledOff = !c.isNull(12) && c.getInt(12) == Events.STATUS_CANCELED
+                    val instead = if (c.isNull(11)) null else c.getLong(11)
+                    // One that was called off may have nothing left but the time it stands for.
+                    val begin = if (c.isNull(3)) instead ?: continue else c.getLong(3)
+                    val allDay = if (c.isNull(3)) seriesAllDay else c.getInt(6) != 0
+                    val length = if (!c.isNull(4)) c.getLong(4) - begin else CalendarDuration.millis(c.getString(5)) ?: if (allDay) DAY_MILLIS else 0L
+                    if (uid == null) uid = c.getString(13)
+                    out += StoreEvent(
+                        c.getString(0).orEmpty(), c.getString(1).orEmpty(), c.getString(2).orEmpty(), begin, length, allDay, c.getString(7).orEmpty(),
+                        c.getString(8), c.getString(9), c.getString(10), instead, calledOff,
+                    )
+                }
+            }
+            return out
+        }
+        val event = events("${Events._ID}=?", false).singleOrNull() ?: return@read null
+        val zone = zone
+        val now = System.currentTimeMillis()
+        // One that was changed by itself is an event of its own for somebody else.
+        if (event.instead != null) event.alone().file(uid?.let { "$it-${event.instead}" }, emptyList(), start, EditScope.All, zone, now)
+        else event.file(uid, events("${Events.ORIGINAL_ID}=?", event.allDay), start, scope, zone, now)
     }
 
     // -----------------------------------------------------------------------------------------

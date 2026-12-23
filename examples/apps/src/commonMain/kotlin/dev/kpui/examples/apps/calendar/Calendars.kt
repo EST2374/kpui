@@ -164,6 +164,18 @@ interface CalendarSource {
         return id
     }
 
+    /**
+     * The event [id], opened at [start], as the text of a calendar file for somebody else
+     * ([IcalItem.forOthers]): that time alone, or the event with every time it takes place. `null` when it is gone.
+     */
+    suspend fun file(id: String, start: Long, scope: EditScope): String? {
+        val draft = draft(id, start) ?: return null
+        val zone = TimeZone.getDefault()
+        val now = System.currentTimeMillis()
+        return IcalItem(IcalItem.create(if (scope == EditScope.One) draft.copy(repeat = null, otherRule = null) else draft, "kpui-$id", zone, now), zone)
+            .forOthers(null, draft.start, EditScope.All, now)
+    }
+
     /** The next [count] times of the event [id] from the day [from] on, for what must be planned ahead. */
     suspend fun next(id: String, from: Long, count: Int): List<CalendarEvent> =
         events(from, from + 400).filter { it.id == id && it.firstDay >= from }.sortedBy { it.start }.take(count)

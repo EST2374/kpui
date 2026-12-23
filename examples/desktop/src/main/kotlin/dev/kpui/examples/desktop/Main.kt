@@ -339,11 +339,13 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 web == null -> stored
                 else -> dev.kpui.examples.apps.calendar.JoinedCalendars.withSubscriptions(stored, web)
             }
+            var opened: DesktopWindow? = null
             val model = dev.kpui.examples.apps.calendar.CalendarModel(
-                source, MadeUpPhone, time,
+                source, ThisComputer { opened!! }, time,
                 Kpui.settings(if (folder == null) "calendar" else "calendar-own"), CalendarLink, hasOwn = { stored != null }, subscriptions = web,
             )
             window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model, sync = sync) }.also {
+                opened = it
                 model.resume()
                 sync?.start()
                 val named = args.firstOrNull { !it.startsWith("--") }
@@ -413,6 +415,18 @@ private object MadeUpPhone : PlatformAsker {
         is PermissionRequest -> PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
         is RoleRequest -> true as A
         else -> request.fallback
+    }
+
+    override suspend fun openSettings() {}
+}
+
+/** What the calendar asks of a computer: files come from the system's dialog, and one to share is saved, since there is no app to hand it to. */
+private class ThisComputer(private val window: () -> DesktopWindow) : PlatformAsker {
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
+        is PickFilesRequest -> window().window.ask(request)
+        is ShareFilesRequest -> request.files.forEach { saveFile(window().frame, it) } as A
+        else -> MadeUpPhone.ask(request)
     }
 
     override suspend fun openSettings() {}

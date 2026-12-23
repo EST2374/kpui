@@ -166,6 +166,11 @@ class StoredCalendars(
         return kept.item.draft(kept.key, places()[kept.calendar] ?: places().getValue(""), id.substringAfter('/', "").ifEmpty { null }, start)
     }
 
+    override suspend fun file(id: String, start: Long, scope: EditScope): String? {
+        if (!ready()) return null
+        return items[id.substringBefore('/')]?.item?.forOthers(id.substringAfter('/', "").ifEmpty { null }, start, scope, now())
+    }
+
     override suspend fun save(draft: EventDraft, scope: EditScope): String? {
         if (!ready()) return null
         val id = draft.id

@@ -7,6 +7,8 @@ import dev.kpui.Nav
 import dev.kpui.PermissionRequest
 import dev.kpui.PickFilesRequest
 import dev.kpui.SettingsStore
+import dev.kpui.SharedFile
+import dev.kpui.ShareFilesRequest
 import dev.kpui.StateSaver
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.Access
@@ -674,6 +676,23 @@ class CalendarModel(
             // The model stays: its screen still slides out.
             showDay(first)
             load()
+        }
+    }
+
+    /**
+     * Hands the event whose page is open to another app as a calendar file, which every calendar
+     * reads: the time that is open, or with [EditScope.All] the whole series.
+     */
+    fun shareOpened(scope: EditScope) {
+        val draft = opened ?: return
+        val id = draft.id ?: return
+        launch {
+            val text = source.file(id, draft.occurrence ?: draft.start, scope)
+            if (text == null) {
+                problem = "The event could not be shared."
+                return@launch
+            }
+            asker.ask(ShareFilesRequest(listOf(SharedFile(CalendarFile.fileName(draft.title), CalendarFile.TYPE, text.encodeToByteArray())), draft.title.ifBlank { null }))
         }
     }
 

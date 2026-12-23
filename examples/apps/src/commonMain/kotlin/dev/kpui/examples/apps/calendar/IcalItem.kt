@@ -173,6 +173,41 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         )
     }
 
+    // -----------------------------------------------------------------------------------------
+    // For others
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * A calendar file with the event, as one hands it to somebody else: what it is, when and where, and not
+     * what is its owner's, the reminders and the people who are asked. [EditScope.One] is the time
+     * alone that starts at [start], or the changed one [stamp] names; anything else is the event with
+     * every time it takes place. `null` when there is no such event.
+     */
+    fun forOthers(stamp: String?, start: Long, scope: EditScope, now: Long): String? {
+        if (root == null) return null
+        val at = IcalLine("DTSTAMP", IcalTime.moment(now / 1000L) + "Z")
+        fun clean(event: IcalComponent) = IcalComponent(event.name, event.lines.filter { it.name in SHARED }).with("DTSTAMP", event.line("DTSTAMP") ?: at)
+        fun alone(event: IcalComponent, name: String) = clean(event).without(RECURRENCE, RULE, DATES, EXCEPT).with("UID", IcalLine("UID", "${uid.orEmpty()}-$name"))
+        val shared = when {
+            stamp != null -> listOf(alone(changed(stamp) ?: return null, stamp))
+            master == null || calledOff(master) -> return null
+            repeats && scope == EditScope.One -> {
+                val time = timeAt(start) ?: return null
+                val length = length(master, first ?: return null)
+                val end = if (length == 0L) null else if (time.allDay) time.at(time.local + length) else time.atMoment(time.utc + length)
+                listOf(alone(master, stampOf(time)).without(LENGTH).with(START, time.line(START)).with(END, end?.line(END)))
+            }
+            else -> events.map(::clean)
+        }
+        // Every zone that is named is described too: not all programs know them by name.
+        val named = shared.flatMap { event -> event.lines.mapNotNull { it.parameter("TZID") } }.distinct()
+        val zones = named.mapNotNull { name ->
+            root.children.firstOrNull { it.name == "VTIMEZONE" && it.line("TZID")?.value?.trim() == name }
+                ?: PlatformZone.named(name)?.takeIf { it.id == name }?.let { describeZone(it, CalendarText.year(WallTime.day(start))) }
+        }
+        return ICalendar.write(IcalComponent("VCALENDAR", listOf(IcalLine("VERSION", "2.0"), IcalLine("PRODID", PRODUCT)), zones + shared))
+    }
+
     private fun calledOff(event: IcalComponent): Boolean = event.line("STATUS")?.value?.trim().equals("CANCELLED", ignoreCase = true)
 
     /** Whether the time [stamp] is one of the changed ones. */
@@ -407,6 +442,12 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         private const val DATES = "RDATE"
         private const val EXCEPT = "EXDATE"
         private const val RECURRENCE = "RECURRENCE-ID"
+        private const val PRODUCT = "-//kpui//Calendar//EN"
+
+        // What somebody else gets to see of an event.
+        private val SHARED = setOf(
+            "UID", "DTSTAMP", "SEQUENCE", "STATUS", TITLE, PLACE, NOTES, "GEO", "URL", START, END, LENGTH, RULE, DATES, EXCEPT, RECURRENCE,
+        )
 
         private val DAY_KIND = IcalTime(0L, TimeForm.Date, UtcZone)
 
@@ -457,7 +498,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
             val item = IcalItem("", device)
             val nothing = EventDraft(start = 0L, end = 0L)
             val event = touched(item.timed(item.texts(empty, nothing, draft), nothing, draft), now)
-            val root = IcalComponent("VCALENDAR", listOf(IcalLine("VERSION", "2.0"), IcalLine("PRODID", "-//kpui//Calendar//EN")), listOf(event))
+            val root = IcalComponent("VCALENDAR", listOf(IcalLine("VERSION", "2.0"), IcalLine("PRODID", PRODUCT)), listOf(event))
             return item.write(root, draft)
         }
     }
