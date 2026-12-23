@@ -6,6 +6,59 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
+  the app behind them. The background of an element that ends at a bar (a header, a
+  `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
+  fades out there (with gestures it shows to the edge as it is), the system's scrim is gone, and each bar gets light or dark signs by the
+  colour drawn behind it. `setKpuiContent` draws edge to edge before Android 15 as well; an
+  activity that makes its `KpuiView` itself calls the new `Activity.drawBehindSystemBars()`.
+  Nothing to do for an app that uses `surface { }`.
+- `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
+  layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
+  Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
+  elements that take keys without being a text field.
+- `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
+  does not ask for it) keeps clear of the system bars once, not twice. When its window got the
+  focus, `KpuiView` took the insets that the window's frame had already used up.
+- `kpui-core` (Android): `KpuiView` follows the display size the user picks in Android's settings
+  while the app is open. An activity that lists `density` in `configChanges` kept the scale it
+  was made with until the app was started again.
+- `kpui-core` (Android): a field that takes the focus before its window has the input focus
+  (`autoFocus()` in an activity that is just starting) asks for the keyboard again once the
+  window has it. Android ignored the first request, and what a keyboard typed there never
+  reached the field until it was tapped.
+- `kpui-core` (Android): a field hears its keyboard where Android asks for an input connection
+  while the window gets the focus and then goes on with the one before (Android 17 does).
+  kpui took the latest one for the live one, and everything typed was dropped.
+- `kpui-core`: a window knows whether it is the one the user works in: `Window.isWindowActive`,
+  set by the hosts with `Window.setWindowActive` (AWT, SDL, Android, the browser), and
+  `windowActive()` / `WindowInfo.isActive` as state for views. In a window behind another one a
+  focused `textInput` or `textArea` shows no caret and a terminal the hollow cursor, and neither
+  asks for two frames a second to blink in any more.
+- `kpui-core` on Android: a question to the system (`Window.ask`, `pickFiles`) that Android ends
+  without an answer is answered as refused. The Home key in a launcher built with kpui, or a
+  crash of the system's file picker, left it open for good, and since a window asks one thing at
+  a time, no later question was ever shown.
+- `kpui-core` (desktop): the file dialog of `Window.pickFiles` is as large as the window it
+  belongs to where AWT's unit is not a logical pixel (XWayland left unscaled by the compositor,
+  `KPUI_SCALE`); it was half the size on a screen scaled by 2. `sizedForScreen(owner) { }` and
+  `JFileChooser.fitScreen(units)` do the same for a Swing dialog of the program's own.
+- `kpui-core`: `PinchEvent.turn`, how far two fingers turned since the last event, in degrees
+  clockwise, for content that can turn with them (a map).
+- `kpui-core`: files and folders dragged out of another program onto a window:
+  `Div.onFileDrop { }` with `FileDropEvent.paths`, sent by the desktop hosts through
+  `Window.dropFiles` (AWT's drop target, SDL's drop events); `Window.acceptsFiles` tells a host
+  whether a point would take them, and `Window.dropFiles("id", path)` drops in a test
+  (`HeadlessWindow.dropFiles` too).
+- `kpui-core`: a desktop window asks its views before it closes: `Div.onCloseRequest { }`
+  hears that the user closed the window and can keep it open (`CloseRequestEvent.keepOpen`,
+  for "Save changes?"), and `Window.close()` closes it afterwards without asking
+  (`WindowHost.closeWindow`). Hosts call `Window.closeRequested()`; the AWT and the SDL window
+  do. `DesktopWindow.close()` closes without asking, as before; `HeadlessWindow.isClosed`
+  says in a test whether a view closed the window.
+- `kpui-core` on Android: a native view in a `platformView` box keeps its size to the pixel while
+  the box moves. The box's edges snap to pixels one by one, so the view grew and shrank by a pixel
+  on its way and laid itself out again; now it grows once at most.
 - `kpui-core`: a model from a glTF file shows its pictures (base colour textures) between its
   vertices too, with every renderer: a box with a picture on it, a painted face. They were
   only looked at once per vertex. `Scene.triangles` and
@@ -22,6 +75,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
   stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`
   tells the animations of a scene's objects, which play together, from those of one figure.
+- `kpui-core`: a Lottie layer that starts elsewhere than at frame 0, as one that was cut or moved
+  in After Effects does, plays its own keyframes at the right time. They were moved by the start.
+  What a Lottie animation has outside its stage is no longer drawn.
+  Masks of the mode "difference" show their inside, and an inverted matte that has masks of its
+  own takes away only what they let through.
 - `kpui-core`: `PaintScope.line(x0, y0, x1, y1, color, width)` and
   `PaintScope.circle(centerX, centerY, radius, color)`, for a canvas that draws hundreds of small
   things a frame: plain numbers all the way to the renderer, no `Point`, `Path` or `Rect` each.
@@ -42,15 +100,31 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Scene3DScope.castShadow(mesh, transform)` casts a shadow alone, so that a simpler mesh can
   cast it, or the same one in coarser steps: the soft shadow of a small moving thing costs
   more than the thing.
-- `kpui-core` (desktop): the file dialog of `Window.pickFiles` is as large as the window it
-  belongs to where AWT's unit is not a logical pixel (XWayland left unscaled by the compositor,
-  `KPUI_SCALE`); it was half the size on a screen scaled by 2. `sizedForScreen(owner) { }` and
-  `JFileChooser.fitScreen(units)` do the same for a Swing dialog of the program's own.
-- `kpui-core`: files and folders dragged out of another program onto a window:
-  `Div.onFileDrop { }` with `FileDropEvent.paths`, sent by the desktop hosts through
-  `Window.dropFiles` (AWT's drop target, SDL's drop events); `Window.acceptsFiles` tells a host
-  whether a point would take them, and `Window.dropFiles("id", path)` drops in a test
-  (`HeadlessWindow.dropFiles` too).
+- `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
+  keeps the state of everything that was ever inside it after it shows again. A field there
+  that asks for the focus when it appears (`autoFocus()`) got it only the first time.
+- `kpui-web`: `BrowserWindow.backButton`. With it the browser's back button, and a phone's
+  back gesture, is the window's back action while there is somewhere to go back to (an open
+  dialog, a page with `onBack`), instead of leaving the page. `BrowserStorage.install(app)`
+  keeps `Kpui.settings` in the browser's `localStorage` (`LocalStorageSettingsHost`), so a
+  page's settings are there again on the next visit.
+- `kpui-core`: a GIF that says how often to repeat plays once more than that, as in browsers:
+  three repeats are four times.
+- `kpui-core`: the pages of a `pager` that is narrower than its window (beside a panel, in a
+  dialog) take the pager's width. They kept the window's, which is what the pager guesses
+  before its first paint, so the shown page was cut off and moved until it was built again.
+- `kpui-core`: a screen reader now reaches what takes input inside a button or another element
+  that takes clicks: the close button of a tab, the switch of a settings row, everything on a
+  card whose background takes clicks. Such controls were swallowed with the texts around them.
+  They come after the button, as nodes beside it; a switch or slider without words is read with
+  the words of its row, and an element that takes clicks but has only controls in it is a group.
+  `Role.Text` given to an element says that it is only text, whatever takes clicks inside it.
+- `kpui-core` on Android: a keyboard's Done takes the word that is still being composed. Keyboards
+  built on AOSP's send it without ending the word first, and `onSubmit` found the text without it.
+- `kpui-core`: the element that would take dragged files shows it while they are over it:
+  `Div.filesOver { bg(...) }` for its look, `Div.onFilesOver { }` for anything else. Hosts tell
+  of the drag with `Window.dragFiles` and `Window.dragFilesExit`; a test with
+  `Window.dragFiles("id")`.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
@@ -69,19 +143,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   picture. `PaintScope.inSight` says whether any of the canvas shows; out of sight `nextFrame`
   asks for no frame any more, so a spinner or a scene scrolled away no longer keeps the window
   drawing, and it moves on when the next frame finds it in sight.
-- `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
-  keeps the state of everything that was ever inside it after it shows again. A field there
-  that asks for the focus when it appears (`autoFocus()`) got it only the first time.
-- `kpui-web`: `BrowserWindow.backButton`. With it the browser's back button, and a phone's
-  back gesture, is the window's back action while there is somewhere to go back to (an open
-  dialog, a page with `onBack`), instead of leaving the page. `BrowserStorage.install(app)`
-  keeps `Kpui.settings` in the browser's `localStorage` (`LocalStorageSettingsHost`), so a
-  page's settings are there again on the next visit.
 - `kpui-core`: `Div.liveRegion(mode)` with `LiveRegion.Polite` and `Assertive`: a screen reader
   says what the element shows when it changes, without the user going there.
   `SemanticsNode.liveRegion`, `SemanticsTree.spokenText` and `SemanticsUpdate.live`; Android
   marks the node as a live region, the browser says it through an ARIA live region, the native
   Linux desktop through AccessKit. `kpui-components`: a snackbar's message is a live region.
+- `kpui-core`: Tab in a popover's menu no longer scrolls the containers around its anchor:
+  an entry below a short list scrolled the list, moved the anchor out of view and closed the
+  menu. `ImageLoader` keeps a picture that alone is larger than `maxBytes` instead of loading
+  it again on every frame it is shown.
 - `kpui-core`: a one-line `textInput` without the focus shows the start of its text, as
   Android's and a browser's fields do, instead of the end where its caret waits; a tap puts the
   caret where it lands, and the focus from the keyboard brings the caret into view as before.
@@ -243,6 +313,17 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `div { id(...) }` or to find it by what it says.
 - `HeadlessWindow.drag(...)` and `swipe(key, dx, dy)`: a finger's drag in tests, with the clock
   moving along. A fling no longer stops at a frame drawn at the same time as the one before.
+- `kpui-native`: windows that are part of the desktop, such as a bar or a wallpaper, on Wayland
+  compositors with wlr-layer-shell: `ApplicationScope.layer(LayerOptions(...))` with
+  `LayerLevel`, `LayerEdge` and `LayerKeyboard`, `SdlWindow.resizeLayer`,
+  `SdlWindow.setLayerInput` and `SdlWindow.setLayerKeyboard`. Their background may be
+  transparent. Experimental; the example `examples/shell` is a desktop shell made with it.
+- `kpui-native`: `delay` and `withTimeout` on `Kpui.uiDispatcher` are kept by the window's event
+  loop, which sleeps until the next one is due. Before, each waited on a thread of
+  kotlinx.coroutines that wakes ten times a second for as long as it is pending, so a program
+  with a clock never let the processor rest.
+- `kpui-native`: the first page of emoji in a window no longer sorts every installed font for
+  each of them (70 emoji: 157 ms before, 3 ms now, without drawing them).
 - `aspectRatio(width / height)` on `Styled` (`Style.aspectRatio`): a box with one side known
   gets the other from the ratio, as a page, a photo or a video needs.
 - `kpui-web`: a character that no font of the page has (an emoji a person types, a name in
