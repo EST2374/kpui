@@ -1399,7 +1399,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     wide as the window and cut off at the right: the pager guesses that width before its first
     paint, and in the dialog the guess stayed. In a page as wide as the window it does not
     show. Workaround: each page sets its own width (`w(wide.px)`). *Would help:* the pages
-    laid out again in a popover once the pager's width is known, with a test.
+    laid out again in a popover once the pager's width is known, with a test. *Done:* it was
+    any pager narrower than its window; the pages kept their first layout (found with the
+    calendar's weeks).
 180. **3D that lies close together needs layers by hand (isle).** Windows on a wall, a sign on a
     tile: sorted by the middle of their triangles, what is in front came out behind. Workaround:
     a layer for each such part, up to four per tile, counted from back to front; 14 tiles

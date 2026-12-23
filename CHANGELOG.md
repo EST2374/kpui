@@ -84,6 +84,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   page's settings are there again on the next visit.
 - `kpui-core`: a GIF that says how often to repeat plays once more than that, as in browsers:
   three repeats are four times.
+- `kpui-core`: the pages of a `pager` that is narrower than its window (beside a panel, in a
+  dialog) take the pager's width. They kept the window's, which is what the pager guesses
+  before its first paint, so the shown page was cut off and moved until it was built again.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
