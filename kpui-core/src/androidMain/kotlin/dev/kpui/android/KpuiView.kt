@@ -33,6 +33,7 @@ import android.window.OnBackInvokedDispatcher
 import dev.kpui.BackEdge
 import dev.kpui.Color
 import dev.kpui.Cursor
+import dev.kpui.DeadKeys
 import dev.kpui.Haptic
 import dev.kpui.Edges
 import dev.kpui.FontScale
@@ -94,7 +95,12 @@ class KpuiView @JvmOverloads constructor(
 ) : ViewGroup(context, attrs), WindowHost {
     override val textSystem: TextSystem = androidTextSystem()
 
-    private val density = resources.displayMetrics.density
+    /**
+     * Physical pixels per logical one. An activity that lists `density` in `configChanges` lives
+     * on when the user picks another display size, so it can change ([updateDensity]).
+     */
+    internal var density = resources.displayMetrics.density
+        private set
     private val renderer = AndroidSceneRenderer()
 
     private var window: Window? = null
@@ -282,12 +288,25 @@ class KpuiView @JvmOverloads constructor(
     }
 
     /**
-     * Activities that list `fontScale` in `android:configChanges` keep their state when the user
-     * changes the font size; the new size arrives here.
+     * Activities that list `fontScale` and `density` in `android:configChanges` keep their state
+     * when the user changes the font size or the display size; the new sizes arrive here.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        updateDensity()
         updateAppearance(newConfig)
+    }
+
+    /** Takes over the display size; the window lays everything out again for another scale. */
+    private fun updateDensity() {
+        val now = resources.displayMetrics.density
+        if (now == density) return
+        density = now
+        // The system's bars and cutouts can stay the same pixels, which are other logical ones now.
+        requestApplyInsets()
+        // Native views keep their logical boxes, and an input method its content's height.
+        requestLayout()
+        invalidate()
     }
 
     /**
@@ -303,6 +322,8 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // A view hears of no configuration while it is in no window.
+        updateDensity()
         updateMotion()
         updateBackCallback()
         accessibility.onAttachedToWindow()
@@ -311,6 +332,7 @@ class KpuiView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         accessibility.onDetachedFromWindow()
+        if (renderer.dropPictures()) invalidate()
         window?.touchCancel()
         updateBackCallback()
         if (safeAreaOwner?.get() === this) safeAreaOwner = null
@@ -338,9 +360,22 @@ class KpuiView @JvmOverloads constructor(
         super.onWindowFocusChanged(hasWindowFocus)
         // Back in front, after another activity of this process (or this one's own keyboard,
         // closed while it was hidden) left its own edges in the shared safe area.
-        // Dispatched, not read, so that a listener of the app's that changes them is asked here too.
-        if (hasWindowFocus && !isOverlay) rootWindowInsets?.let { dispatchApplyWindowInsets(it) }
+        // Asked for from the top: rootWindowInsets still has what the window's own frame took for
+        // itself (before Android 15 it keeps its content clear of the bars), and a listener of the
+        // app's that changes the insets is asked here too.
+        if (hasWindowFocus && !isOverlay) requestApplyInsets()
         if (hasWindowFocus) updateMotion()
+        if (hasWindowFocus) askForKeyboardAgain()
+        // Behind a dialog, the notification shade or another window, a field keeps the focus
+        // and shows no caret, as an EditText does. A window that never has the focus (an input
+        // method's, an overlay's) hears nothing here and stays as it is.
+        window?.setWindowActive(hasWindowFocus)
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        // Behind another app nothing is drawn, and the pictures are as large as the window.
+        if (visibility != VISIBLE && renderer.dropPictures()) invalidate()
     }
 
     private fun claimSafeArea(area: Edges, keyboard: Float) {
@@ -379,12 +414,10 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         val current = window ?: return
-        canvas.save()
-        canvas.scale(density, density)
         val scene = current.draw(width / density, height / density, density)
         renderer.inPlace = if (inPlaceViews.isEmpty()) null else inPlaceDrawer
-        renderer.render(canvas, scene)
-        canvas.restore()
+        renderer.scale = density
+        renderer.renderWindow(canvas, scene, width, height, current.frameTimeNanos)
         applySystemBars(current)
         // A keyboard whose content changed height (another layout, a taller row) is measured
         // again; its first frame at the new height is the next one.
@@ -662,16 +695,42 @@ class KpuiView @JvmOverloads constructor(
 
     override fun setCursor(cursor: Cursor) {}
 
+    // A field took the focus while this view's window did not have the input focus yet (a field
+    // with `autoFocus()` in an activity that is just starting): Android serves no view of such a
+    // window, so the keyboard was asked for in vain and has to be asked again.
+    private var keyboardOwed = false
+
     override fun setTextInputActive(active: Boolean) {
         // A keyboard's own field (a search among emoji) gets its text from the keyboard.
         if (isInputMethod) return
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         if (active) {
             requestFocus()
+            keyboardOwed = !hasWindowFocus()
             manager.restartInput(this)
             manager.showSoftInput(this, 0)
         } else {
+            keyboardOwed = false
             manager.hideSoftInputFromWindow(windowToken, 0)
+        }
+    }
+
+    /**
+     * The window has the input focus now: asks for the keyboard that a field asked for before
+     * ([keyboardOwed]). Android answered that request with "Ignoring showSoftInput() as view is
+     * not served", and where the activity's `windowSoftInputMode` brought the keyboard up all
+     * the same, what it typed went to a connection the field did not hear. Posted, because the
+     * input method manager learns of the window's focus only after the views did.
+     */
+    private fun askForKeyboardAgain() {
+        if (!keyboardOwed) return
+        keyboardOwed = false
+        post {
+            if (isInputMethod || !isAttachedToWindow || !hasWindowFocus() || window?.acceptsTextInput != true) return@post
+            val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            requestFocus()
+            manager.restartInput(this)
+            manager.showSoftInput(this, 0)
         }
     }
 
@@ -719,6 +778,15 @@ class KpuiView @JvmOverloads constructor(
                 if (sdk >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK
         }
         performHapticFeedback(constant)
+    }
+
+    // The flag of the window this view is in, held while the view is attached and visible, so
+    // an activity in the background or a view taken away lets the screen go dark again.
+    // WindowHost's function has View's own signature, so this overrides View.setKeepScreenOn
+    // too: `keepScreenOn = on` would call itself until the stack ran out (a journey's Start in
+    // Maps crashed the whole app on a phone). View's flag is set through super.
+    override fun setKeepScreenOn(on: Boolean) {
+        super<ViewGroup>.setKeepScreenOn(on)
     }
 
     // From Android 10 on, gesture navigation takes swipes from the left and right edge as back;
@@ -898,11 +966,29 @@ class KpuiView @JvmOverloads constructor(
         var handled = false
         keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0) }
         val char = event.unicodeChar
-        if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed && !Character.isISOControl(char)) {
-            if (current.textInput(String(Character.toChars(char)))) handled = true
+        if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed) {
+            val typed = typedText(char)
+            if (typed == null) handled = true
+            else if (typed.isNotEmpty() && current.textInput(typed)) handled = true
         }
         inputConnection?.sync(external = false)
         return handled || super.onKeyDown(keyCode, event)
+    }
+
+    // Dead keys of a hardware keyboard (^ on a German one), whose accent goes on the next character.
+    private val deadKeys = DeadKeys { accent, char -> KeyEvent.getDeadChar(accent, char) }
+
+    /**
+     * What a key with the character [char] types; `null` for a dead key, which types nothing
+     * yet. A dead key's character carries [KeyCharacterMap.COMBINING_ACCENT], which is no code
+     * point: typed as it came, it threw and ended the app.
+     */
+    private fun typedText(char: Int): String? {
+        if (char and KeyCharacterMap.COMBINING_ACCENT != 0) {
+            deadKeys.dead(char and KeyCharacterMap.COMBINING_ACCENT_MASK)
+            return null
+        }
+        return deadKeys.typed(char)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
@@ -924,10 +1010,19 @@ class KpuiView @JvmOverloads constructor(
         if (isInputMethod || !current.acceptsTextInput) return null
         // A real connection (roadmap M7, part 2): the keyboard composes in the field and reads
         // the text around the caret, see KpuiInputConnection.
-        val connection = KpuiInputConnection(this, current, density)
+        val connection = KpuiInputConnection(this, current)
         connection.describe(outAttrs)
         inputConnection = connection
         return connection
+    }
+
+    /** Android asked for a connection after [connection] and did not take it: [connection] is the one in use. */
+    internal fun keepConnection(connection: KpuiInputConnection, of: Window) {
+        // Not one of the content that was shown before.
+        if (window !== of || !of.acceptsTextInput) return
+        inputConnection?.active = false
+        connection.active = true
+        inputConnection = connection
     }
 }
 
@@ -937,11 +1032,10 @@ class KpuiView @JvmOverloads constructor(
  */
 private class AndroidFontScale(val factor: Float, resources: android.content.res.Resources) : FontScale {
     private val metrics = resources.displayMetrics
-    private val density = metrics.density
 
     override fun scale(size: Float): Float =
         if (Build.VERSION.SDK_INT >= 34) {
-            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, metrics) / density
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, metrics) / metrics.density
         } else {
             size * factor
         }

@@ -1,8 +1,10 @@
 package dev.kpui.examples.apps.maps
 
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.URLDecoder
 import java.time.Instant
+import java.util.zip.GZIPOutputStream
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToLong
@@ -107,12 +109,13 @@ object SampleTown {
 
 /**
  * A web server that is none: it answers a tile's address with what [picture] draws for the
- * tile (PNG bytes; `null` for a tile it does not have) and a search with [SampleTown]'s
- * places, in the words of a tile server and of Nominatim, cache headers included. The
- * desktop's `--sample` and the tests put it where [UrlHttp] goes, so that everything between
- * the servers and the screen is the real code.
+ * tile (PNG bytes; `null` for a tile it does not have), a vector tile's address (`.pbf`) with
+ * [SampleTown]'s own, any other address with the TileJSON that names those, and a search with
+ * [SampleTown]'s places, in the words of a tile server and of Nominatim, cache headers
+ * included. The desktop's `--sample` and the tests put it where [UrlHttp] goes, so that
+ * everything between the servers and the screen is the real code.
  */
-class SampleMapServer(private val picture: (TileId) -> ByteArray?) : MapHttp {
+class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : MapHttp {
     /** The addresses asked for, in order. */
     val asked = ArrayList<String>()
 
@@ -137,6 +140,13 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray?) : MapHttp {
 
     /** The tile addresses among [asked]. */
     val tilesAsked: List<String> get() = synchronized(this) { asked.filter { tile(it) != null } }
+
+    /** The TileJSON addresses among [asked]. */
+    val describesAsked: List<String> get() = synchronized(this) { asked.filter { described(it) } }
+
+    /** Whether vector tiles come gzipped when the request allows it, as OpenFreeMap sends them. */
+    @Volatile
+    var gzips = true
 
     /** The search addresses among [asked]. */
     val searchesAsked: List<String> get() = synchronized(this) { asked.filter { "/search?" in it } }
@@ -164,15 +174,31 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray?) : MapHttp {
             val answer = planAnswer ?: SampleRoutes.plan(url, tramDelay)
             return HttpAnswer(200, answer.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
         }
+        if (described(url)) {
+            val about = HashMap<String, String>()
+            about["content-type"] = "application/json"
+            maxAge?.let { about["cache-control"] = "max-age=$it" }
+            return HttpAnswer(200, SampleVectorTiles.describe(url).toByteArray(Charsets.UTF_8), about)
+        }
         val tile = tile(url) ?: return HttpAnswer(404, ByteArray(0))
         val etag = "\"$version-${tile.level}-${tile.x}-${tile.y}\""
         val about = HashMap<String, String>()
         about["etag"] = etag
         maxAge?.let { about["cache-control"] = "max-age=$it" }
         if (headers["If-None-Match"] == etag) return HttpAnswer(304, ByteArray(0), about)
+        if (url.endsWith(".pbf")) {
+            val plain = SampleVectorTiles.tile(tile) ?: return HttpAnswer(404, ByteArray(0))
+            if (!gzips || headers["Accept-Encoding"]?.contains("gzip") != true) return HttpAnswer(200, plain, about)
+            val packed = ByteArrayOutputStream()
+            GZIPOutputStream(packed).use { it.write(plain) }
+            return HttpAnswer(200, packed.toByteArray(), about)
+        }
         val bytes = picture(tile) ?: return HttpAnswer(404, ByteArray(0))
         return HttpAnswer(200, bytes, about)
     }
+
+    // A TileJSON's address is one that names no tile, no search and no route.
+    private fun described(url: String): Boolean = tile(url) == null && "/search?" !in url && "/plan?" !in url && '?' !in url && !url.endsWith(".png")
 
     private fun tile(url: String): TileId? {
         val match = TILE.find(url) ?: return null
@@ -192,7 +218,7 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray?) : MapHttp {
     }
 
     private companion object {
-        val TILE = Regex("/(\\d+)/(\\d+)/(\\d+)\\.png")
+        val TILE = Regex("/(\\d+)/(\\d+)/(\\d+)\\.(?:png|pbf)")
     }
 }
 

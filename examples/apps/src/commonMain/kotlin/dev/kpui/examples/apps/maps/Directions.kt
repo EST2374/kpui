@@ -493,6 +493,7 @@ class Directions internal constructor(
         collapsed = false
         expanded = emptySet()
         route.box?.let(maps::fitRoute)
+        maps.offline.look(route)
     }
 
     /** Starts travelling the route shown in detail: the map follows the phone along it ([Journey]). */
@@ -505,6 +506,28 @@ class Directions internal constructor(
             ?: route.legs.last().to.name.takeIf { it.isNotEmpty() && it != "END" }
             ?: "Destination"
         maps.journey.start(route, name, asked)
+    }
+
+    /**
+     * The directions a kept journey was started from ([Journey.restore]): its two ends, and its
+     * route as the only one found and the one in detail, so that the journey's end shows it.
+     * Nothing is asked of the route server.
+     */
+    internal fun restore(saved: SavedJourney) {
+        open = true
+        collapsed = false
+        editing = null
+        saved.from?.let { setEnd(RouteEnd.From, it) }
+        saved.to?.let { setEnd(RouteEnd.To, it) }
+        saved.question?.let { travel = it.travel }
+        asked = saved.question
+        plan = if (saved.route.direct) RoutePlan(emptyList(), listOf(saved.route)) else RoutePlan(listOf(saved.route), emptyList())
+        answeredAt = clock()
+        keptAt = null
+        note = null
+        chosen = 0
+        expanded = emptySet()
+        maps.offline.look(saved.route)
     }
 
     /** Lowers the sheet of routes to its header; only while it shows, not while an end is typed. */
