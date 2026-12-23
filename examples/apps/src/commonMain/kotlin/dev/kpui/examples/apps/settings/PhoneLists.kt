@@ -125,3 +125,51 @@ fun formatUse(millis: Long): String {
         else -> "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')} min"
     }
 }
+
+/** The three sounds the phone plays by itself, each chosen on a page of its own. */
+enum class ToneKind(val title: String) {
+    Ringtone("Ringtone"),
+    Notification("Notification sound"),
+    Alarm("Alarm sound"),
+}
+
+/**
+ * A sound the phone offers for a [ToneKind]: [id] is what the platform knows it by (a content
+ * URI on Android), [SILENT] for none.
+ */
+data class Tone(val id: String, val title: String) {
+    companion object {
+        /** The id of "no sound at all". */
+        const val SILENT = ""
+    }
+}
+
+/**
+ * What the phone's own storage holds, in bytes, by kind (read with usage access): the apps
+ * with their data, pictures, videos, audio, and the rest of what the user's files take.
+ * [system] is what is in use beyond all of them: Android itself and what it keeps.
+ */
+data class StorageParts(
+    val apps: Long,
+    val images: Long,
+    val videos: Long,
+    val audio: Long,
+    val otherFiles: Long,
+    val system: Long,
+) {
+    /** The parts with their names, in the order the page shows them. */
+    val named: List<Pair<String, Long>> get() = listOf(
+        "Apps" to apps,
+        "Pictures" to images,
+        "Videos" to videos,
+        "Audio" to audio,
+        "Other files" to otherFiles,
+        "System" to system,
+    )
+}
+
+/** The font sizes offered, as factors of the normal one: what the system's own slider offers. */
+val fontScales: List<Float> = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f)
+
+/** The names of [fontScales]. */
+val fontScaleTitles: List<String> = listOf("Small", "Default", "Large", "Larger", "Largest")

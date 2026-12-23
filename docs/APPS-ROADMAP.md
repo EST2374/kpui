@@ -2016,6 +2016,9 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
 - **Usage access** (2026-12-21, SE3): once granted on Android's page, all apps can be ordered by
   size or screen time, each app's page shows its app, data and cache and its screen time, and
   the storage page its biggest apps.
+- **Sounds, storage and font size** (2026-12-22, SE2/SE3): the ringtone, notification and alarm
+  sounds chosen from the phone's lists with a preview, the storage's parts by kind, and the
+  font size, all in kpui.
 
 ### W10 · Keyboard
 

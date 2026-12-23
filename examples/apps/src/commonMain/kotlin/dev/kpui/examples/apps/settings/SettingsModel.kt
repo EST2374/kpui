@@ -66,6 +66,9 @@ sealed interface SettingsScreen {
 
     /** One app of the all-apps page, by its [InstalledApp.id]. */
     data class App(val id: String) : SettingsScreen
+
+    /** The sounds to choose from for [kind]. */
+    data class Tones(val kind: ToneKind) : SettingsScreen
 }
 
 /** What a search found: the system's settings, the roles and the apps' switches that match. */
@@ -178,6 +181,26 @@ class SettingsModel(
             .take(BIGGEST_APPS)
     }
 
+    /** The sound set for each kind, as last read; a kind missing is not known (yet). */
+    var tonesSet: Map<ToneKind, Tone> by state(emptyMap())
+        private set
+
+    /** The sounds offered for the kind on the screen, empty until read. */
+    var tones: List<Tone> by state(emptyList())
+        private set
+
+    /** The sound picked last on the tones screen: it played, and is the one set unless that failed. */
+    var tonePicked: Tone? by state(null)
+        private set
+
+    /** What became of setting the last tone picked, `null` while nothing failed. */
+    var toneChange: Change? by state(null)
+        private set
+
+    /** What the storage holds by kind, `null` until read or without usage access. */
+    var storageParts: StorageParts? by state(null)
+        private set
+
     /** Whether the sizes and the screen time could be shown after [Grant.UsageAccess]. */
     val needsUsageAccess: Boolean get() = platform.offers(Grant.UsageAccess) && Grant.UsageAccess !in grants
 
@@ -214,12 +237,15 @@ class SettingsModel(
         if (stopWatching == null) stopWatching = platform.watch(::changedElsewhere)
         // Usage access granted on Android's page, whatever kpui shows now: the sizes and the
         // screen time follow the apps already read.
-        if (Grant.UsageAccess !in grants) usage = emptyMap()
-        else if (usage.isEmpty() && apps.isNotEmpty()) launch { usage = platform.usage(apps) }
+        if (Grant.UsageAccess !in grants) {
+            usage = emptyMap()
+            storageParts = null
+        } else if (usage.isEmpty() && apps.isNotEmpty()) launch { usage = platform.usage(apps) }
         // The user may have allowed something, paired a device or uninstalled an app meanwhile.
         when (val top = nav.top) {
             is SettingsScreen.Page -> load(top.setting)
             is SettingsScreen.App -> load(PhoneSetting.AllApps)
+            is SettingsScreen.Tones -> loadTones(top.kind)
             else -> {}
         }
     }
@@ -229,6 +255,43 @@ class SettingsModel(
         stopWatching?.invoke()
         stopWatching = null
         stopSearch()
+        platform.preview(ToneKind.Ringtone, null)
+    }
+
+    /** Shows the sounds for [kind]. */
+    fun openTones(kind: ToneKind) {
+        tones = emptyList()
+        tonePicked = null
+        toneChange = null
+        nav.push(SettingsScreen.Tones(kind))
+        loadTones(kind)
+    }
+
+    /** Leaves the tones screen, stopping what still plays. */
+    fun closeTones() {
+        platform.preview(ToneKind.Ringtone, null)
+        nav.pop()
+    }
+
+    private fun loadTones(kind: ToneKind) {
+        launch {
+            tones = platform.tones(kind)
+            platform.tone(kind)?.let { tonesSet = tonesSet + (kind to it) }
+        }
+    }
+
+    /**
+     * Plays [tone] and sets it for [kind], as the system's list does on a tap; silent only sets.
+     * Without "Modify system settings" it still plays, and [toneChange] says what is missing.
+     */
+    fun pickTone(kind: ToneKind, tone: Tone) {
+        tonePicked = tone
+        platform.preview(kind, tone.takeIf { it.id != Tone.SILENT })
+        launch {
+            val result = platform.setTone(kind, tone)
+            toneChange = result.takeIf { it != Change.Done }
+            if (result == Change.Done) tonesSet = tonesSet + (kind to tone)
+        }
     }
 
     // A slider dragged here, or the volume keys held, change a setting many times a second:
@@ -275,7 +338,15 @@ class SettingsModel(
             PhoneSetting.AllApps, PhoneSetting.Storage -> launch {
                 val now = platform.apps()
                 apps = now
-                if (Grant.UsageAccess in grants) usage = platform.usage(now)
+                if (Grant.UsageAccess in grants) {
+                    usage = platform.usage(now)
+                    if (setting == PhoneSetting.Storage) storageParts = platform.storageParts(now)
+                }
+            }
+            PhoneSetting.Sound -> launch {
+                var now = tonesSet
+                for (kind in ToneKind.entries) platform.tone(kind)?.let { now = now + (kind to it) }
+                tonesSet = now
             }
             else -> {}
         }
@@ -503,6 +574,7 @@ class SettingsModel(
                 is SettingsScreen.Page -> "page:${screen.setting.name}"
                 is SettingsScreen.Unlock -> "unlock:${screen.grant.name}"
                 is SettingsScreen.App -> "app:${screen.id}"
+                is SettingsScreen.Tones -> "tones:${screen.kind.name}"
             }
         },
         decode = { text ->
@@ -511,6 +583,7 @@ class SettingsModel(
                 text.startsWith("page:") -> PhoneSetting.entries.firstOrNull { it.name == text.removePrefix("page:") }?.let { SettingsScreen.Page(it) }
                 text.startsWith("unlock:") -> Grant.entries.firstOrNull { it.name == text.removePrefix("unlock:") }?.let { SettingsScreen.Unlock(it) }
                 text.startsWith("app:") -> SettingsScreen.App(text.removePrefix("app:"))
+                text.startsWith("tones:") -> ToneKind.entries.firstOrNull { it.name == text.removePrefix("tones:") }?.let { SettingsScreen.Tones(it) }
                 else -> null
             }
         },
