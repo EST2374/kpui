@@ -1038,6 +1038,8 @@ private fun appShots(shot: Shot) {
             if (page != model.page) model.openPage(page)
             window.advance(0)
             step(model)
+            // A file is read on a thread of its own.
+            if (name.startsWith("calendar-file")) while (model.importing?.there == null) { Thread.sleep(5); window.advance(0) }
             window.renderFrame()
             window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
         }
@@ -1064,6 +1066,18 @@ private fun appShots(shot: Shot) {
                 }
             }
         }) {}
+    }
+    // A file of events that another app sent.
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        fun event(uid: String, title: String, day: Int, vararg more: String) =
+            (listOf("BEGIN:VEVENT", "UID:$uid", "SUMMARY:$title", "DTSTART:202612${day.toString().padStart(2, '0')}T080000", "DTEND:202612${day.toString().padStart(2, '0')}T094000") + more + "END:VEVENT").joinToString("\n")
+        val file = listOf(
+            "BEGIN:VCALENDAR\nVERSION:2.0", event("a", "Maths exam", 10, "LOCATION:Room 210"), event("b", "Physics lab", 11, "RRULE:FREQ=WEEKLY;COUNT=6", "LOCATION:Lab 3"),
+            event("c", "Open day", 12).replace("T080000", "").replace("T094000", "").replace("DTEND:20261212", "DTEND:20261213"), "END:VCALENDAR",
+        ).joinToString("\n")
+        calendar("calendar-file" + if (mode == ThemeMode.Dark) "-dark" else "", 390, 800, mode, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
+            model.importFile("school.ics") { file.encodeToByteArray() }
+        }
     }
     calendar("calendar-month-wide", 1100, 720, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month)
     calendar("calendar-week-wide-dark", 1100, 720, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week)

@@ -65,6 +65,8 @@ data class CalendarEvent(
  * @property notify minutes before the start (for a whole day: before its midnight, so that
  *   -540 is 9:00 on the day) at which a notification reminds of it, the usual one first.
  * @property otherRule a repeat this app cannot show ([Repeat.read]) and leaves as it is.
+ * @property zone the time zone a new event keeps its hours in, by its name, where that is another
+ *   than the device's: a series from a file ([CalendarFile]). The times here are the device's all the same.
  */
 data class EventDraft(
     val id: String? = null,
@@ -79,6 +81,7 @@ data class EventDraft(
     val otherRule: String? = null,
     val notify: List<Int> = emptyList(),
     val occurrence: Long? = null,
+    val zone: String? = null,
 ) {
     /** Whether it comes more than once. */
     val repeats: Boolean get() = repeat != null || otherRule != null
@@ -121,6 +124,19 @@ interface CalendarSource {
 
     /** Deletes the times [scope] names of the event [id], opened at [start]; returns whether they are gone. */
     suspend fun delete(id: String, start: Long, scope: EditScope = EditScope.All): Boolean
+
+    /**
+     * Writes an [event] of a file into [calendar], a series with what was changed in it, and
+     * returns its id, or `null` when it was not written.
+     */
+    suspend fun add(event: FileEvent, calendar: String): String? {
+        val draft = event.event.copy(calendar = calendar)
+        val id = save(draft) ?: return null
+        for (start in event.without) delete(id, start, EditScope.One)
+        for (time in event.changed) save(time.copy(id = id, calendar = calendar), EditScope.One)
+        for (start in event.also) save(draft.copy(start = start, end = start + draft.end - draft.start, repeat = null, otherRule = null))
+        return id
+    }
 
     /** The next [count] times of the event [id] from the day [from] on, for what must be planned ahead. */
     suspend fun next(id: String, from: Long, count: Int): List<CalendarEvent> =

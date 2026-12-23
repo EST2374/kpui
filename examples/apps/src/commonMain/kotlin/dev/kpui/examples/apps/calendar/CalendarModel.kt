@@ -5,6 +5,7 @@ import dev.kpui.Entity
 import dev.kpui.Kpui
 import dev.kpui.Nav
 import dev.kpui.PermissionRequest
+import dev.kpui.PickFilesRequest
 import dev.kpui.SettingsStore
 import dev.kpui.StateSaver
 import dev.kpui.Subscription
@@ -13,8 +14,11 @@ import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.clock.ClockTime
 import dev.kpui.examples.apps.clock.LinkedAlarm
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** The calendar's pages, switched by the bar at the bottom. */
 enum class CalendarPage(val label: String) { Month("Month"), Week("Week"), Day("Day"), List("List") }
@@ -28,6 +32,9 @@ sealed interface CalendarScreen {
     data object Edit : CalendarScreen
     data object Search : CalendarScreen
     data object Calendars : CalendarScreen
+
+    /** The events of a file, and which calendar they go to. */
+    data object Import : CalendarScreen
 
     /** The account the calendars sync with. */
     data object Account : CalendarScreen
@@ -125,7 +132,7 @@ class CalendarModel(
             when (screen) {
                 CalendarScreen.Pages -> "pages"
                 is CalendarScreen.Event -> "event " + CalendarRings.link(screen.id, screen.start)
-                CalendarScreen.Edit -> null
+                CalendarScreen.Edit, CalendarScreen.Import -> null
                 CalendarScreen.Search -> "search"
                 CalendarScreen.Calendars -> "calendars"
                 CalendarScreen.Account -> "account"
@@ -483,6 +490,93 @@ class CalendarModel(
         return true
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Calendar files
+    // -----------------------------------------------------------------------------------------
+
+    /** The file whose events are to be added, while its screen is open. */
+    var importing: CalendarImport? by state(null)
+        private set
+
+    /** Asks for a calendar file and opens it. */
+    fun pickFile() {
+        launch {
+            val file = asker.ask(PickFilesRequest(listOf(CalendarFile.TYPE))).files.firstOrNull() ?: return@launch
+            if ((file.size ?: 0L) > CalendarFile.MOST_BYTES) problem = "${file.name} is too large for a calendar." else importFile(file.name, file::read)
+        }
+    }
+
+    /** Opens the calendar file [name], which [read] reads, as another app hands it on or the user chose it: only the user adds what is in it. */
+    fun importFile(name: String, read: suspend () -> ByteArray) = whenLoaded {
+        launch {
+            val events = try {
+                val bytes = read()
+                withContext(Dispatchers.Default) { CalendarFile.read(CalendarFile.text(bytes), time.zone) }
+            } catch (e: IOException) {
+                problem = "$name could not be read."
+                return@launch
+            }
+            if (events.isNullOrEmpty()) {
+                problem = if (events == null) "$name is not a calendar file." else "There are no events in $name."
+                return@launch
+            }
+            importing?.release()
+            importing = CalendarImport(name, events, usual())
+            if (nav.top != CalendarScreen.Import) nav.push(CalendarScreen.Import)
+            lookThere()
+        }
+    }
+
+    /** Chooses the calendar [id] for the events of the file. */
+    fun importTo(id: String) {
+        importing?.calendar = id
+        lookThere()
+    }
+
+    // Which of the file's events are in the calendar already: the same words at the same time.
+    private fun lookThere() {
+        val file = importing ?: return
+        val calendar = file.calendar
+        file.there = null
+        launch {
+            val from = file.events.minOf { WallTime.day(it.event.start) }
+            val to = file.events.maxOf { WallTime.day(it.event.start) }
+            val known = source.events(from, to).filter { it.calendar == calendar }.mapTo(HashSet()) { Triple(it.title, it.start, it.end) }
+            if (file.calendar == calendar) file.there = file.events.filterTo(HashSet()) { Triple(it.event.title, it.event.start, it.event.end) in known }
+        }
+    }
+
+    /** Writes the events of the file that are not there yet into the calendar chosen, and shows the first. */
+    fun importAll() {
+        val file = importing ?: return
+        val new = file.new
+        if (new.isEmpty() || file.adding) return
+        file.adding = true
+        launch {
+            if (new.any { it.event.notify.isNotEmpty() } && (notifies || platform.canNotify && calendar(file.calendar)?.own == true)) allowNotifications()
+            val added = new.count { source.add(it, file.calendar) != null }
+            file.adding = false
+            if (added == 0) {
+                problem = "The events could not be saved."
+                return@launch
+            }
+            settings[CALENDAR] = file.calendar
+            val of = if (new.size == 1) "The event was" else if (added < new.size) "$added of ${new.size} events were" else "$added events were"
+            val done = "$of added to ${calendar(file.calendar)?.name}."
+            problem = done
+            if (added == new.size) launch {
+                // Good news goes by itself.
+                delay(5_000L)
+                if (problem == done) problem = null
+            }
+            // A timetable began long ago: what comes next is what one looks for.
+            val first = new.map { WallTime.day(it.event.start) }.let { days -> days.filter { it >= today }.minOrNull() ?: days.max() }
+            // The model stays: its screen still slides out.
+            showDay(first)
+            load()
+        }
+    }
+
     // Android 13 shows no notification before the user allows them, and an alarm rings with one.
     private suspend fun allowNotifications() {
         val needed = Kpui.notifications.permissions
@@ -504,7 +598,7 @@ class CalendarModel(
         }
     }
 
-    /** What went wrong, in words, until it was read. */
+    /** What went wrong, or what came of adding a file, in words, until it was read. */
     var problem: String? by state(null)
 
     /** Hands the clock what is to ring next. */

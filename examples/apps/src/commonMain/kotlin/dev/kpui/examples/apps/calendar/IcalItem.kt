@@ -39,7 +39,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
     /** The times of the event on the days [from] to [to], as [id] in [calendar]. */
     fun events(id: String, calendar: String, from: Long, to: Long): List<CalendarEvent> = occurrences(from, to).mapNotNull { occurrence ->
         val event = occurrence.event
-        if (event.line("STATUS")?.value?.trim().equals("CANCELLED", ignoreCase = true)) return@mapNotNull null
+        if (calledOff(event)) return@mapNotNull null
         CalendarEvent(
             if (occurrence.changed == null) id else changedId(id, occurrence.changed), calendar, event.text(TITLE),
             occurrence.start.wall(clock), wallEnd(event, occurrence.start), occurrence.start.allDay, event.text(PLACE),
@@ -150,6 +150,27 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
             otherRule = if (repeat != null) null else rule ?: event.line(DATES)?.value, notify = event.children.mapNotNull(::minutesBefore).distinct(),
         )
     }
+
+    /** The item as [CalendarFile] hands it on, or `null` when it is no event, or one that was called off. */
+    fun inFile(): FileEvent? {
+        val master = master?.takeIf { !calledOff(it) } ?: return null
+        val first = first ?: return null
+        val event = draft(master.without(DATES)) ?: return null
+        fun starts(line: IcalLine): List<Long> = zones.times(line).map { time ->
+            // Some programs take a whole day out of a series that has a time.
+            if (time.allDay && !first.allDay) WallTime.day(time.local / 60L) * WallTime.DAY + WallTime.ofDay(event.start) else time.wall(clock)
+        }
+        val (off, moved) = changed.partition { calledOff(it.first) }
+        return FileEvent(
+            uid = uid ?: return null, text = text,
+            event = event.copy(zone = (first.zone as? PlatformZone)?.zone?.id?.takeIf { first.form == TimeForm.Zoned }),
+            changed = moved.mapNotNull { (time, instead) -> draft(time)?.copy(repeat = null, otherRule = null, occurrence = instead.wall(clock)) },
+            without = (master.all(EXCEPT).flatMap(::starts) + off.map { it.second.wall(clock) }).distinct(),
+            also = master.all(DATES).flatMap(::starts).filter { it != event.start }.distinct(),
+        )
+    }
+
+    private fun calledOff(event: IcalComponent): Boolean = event.line("STATUS")?.value?.trim().equals("CANCELLED", ignoreCase = true)
 
     /** Whether the time [stamp] is one of the changed ones. */
     fun hasChanged(stamp: String): Boolean = changed(stamp) != null

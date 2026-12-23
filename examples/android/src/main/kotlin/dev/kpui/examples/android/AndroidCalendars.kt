@@ -195,7 +195,7 @@ class AndroidCalendars(context: Context) : CalendarSource {
             put(Events.TITLE, draft.title)
             put(Events.EVENT_LOCATION, draft.location)
             put(Events.DESCRIPTION, draft.notes)
-            putTime(draft, zone.id)
+            putTime(draft, draft.zone ?: zone.id)
         }
         val id = resolver.insert(Events.CONTENT_URI, values)?.let(ContentUris::parseId) ?: return null
         writeReminders(id, draft.notify)

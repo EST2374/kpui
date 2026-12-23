@@ -92,6 +92,7 @@ class CalendarView(
                 CalendarScreen.Edit -> model.editor?.let { eventEditor(this@CalendarView, it) }
                 CalendarScreen.Search -> searchPage(this@CalendarView)
                 CalendarScreen.Calendars -> calendarsPage(this@CalendarView)
+                CalendarScreen.Import -> model.importing?.let { importPage(this@CalendarView, it) }
                 CalendarScreen.Account -> account?.let { child(it) }
             }
         }
@@ -174,6 +175,7 @@ class CalendarView(
             menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                 item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
                 item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
+                item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
                 if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
             }
         }

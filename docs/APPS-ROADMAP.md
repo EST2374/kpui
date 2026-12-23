@@ -2431,8 +2431,15 @@ that "remind me on that day to do this" rings.
   it, and at the minute an event ends or a day begins, without waking the phone. The picture
   is kpui's; over it lie invisible rows of the same heights, which take the taps and are read
   aloud (FEEDBACK 234).
+- [x] **Calendar files** (`CalendarFile`): an `.ics` file, a school's timetable or a ticket, opens
+  from a mail, a chat or the files (Android's "Open with" and "Share"; on the desktop the menu
+  entry of `installToolbox` takes such files), or with "Add from a file" in the menu. The app
+  shows what is in it and adds nothing until it is told to which calendar. Series come with
+  the times that were moved, called off or added, and keep the hours of their own time zone.
+  What is in the calendar already is left out, and in the app's own calendars a newer file
+  replaces what an older one brought, by the events' `UID`.
 - Left out on purpose: invitations and guests, attachments, time zones of single events in the
-  editor, and opening `.ics` files. Of the
+  editor, and writing `.ics` files. Of the
   sync: tasks are kept but not shown, the desktop does not remind, and which events ring in the
   clock is each phone's own.
 - [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times

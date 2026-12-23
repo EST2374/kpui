@@ -138,10 +138,10 @@ tasks.register("installToolbox") {
     doLast {
         // A value of the entry in quotes, as the Desktop Entry Specification wants one with spaces written.
         fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`") + "\""
-        fun entry(app: String, name: String, comment: String, icon: String, categories: String, folder: String?) {
+        fun entry(app: String, name: String, comment: String, icon: String, categories: String, folder: String?, opens: String? = null) {
             val file = File(entries.get(), "kpui-$app.desktop")
             file.parentFile.mkdirs()
-            val arguments = "--app=$app" + if (folder == null) "" else " " + quoted("--folder=" + data.get() + "/" + folder)
+            val arguments = "--app=$app" + (if (folder == null) "" else " " + quoted("--folder=" + data.get() + "/" + folder)) + (if (opens == null) "" else " %f")
             file.writeText(
                 """
                 [Desktop Entry]
@@ -153,12 +153,12 @@ tasks.register("installToolbox") {
                 Terminal=false
                 Categories=$categories
                 StartupWMClass=dev-kpui-examples-desktop-MainKt
-                """.trimIndent() + "\n",
+                """.trimIndent() + "\n" + if (opens == null) "" else "MimeType=$opens;\n",
             )
             println("$name is in the application menu: ${file.path}")
         }
         entry("toolbox", "kpui Toolbox", "Every kpui example app and tool on one page", "kpui-toolbox.png", "Utility;", null)
-        entry("calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "kpui-calendar.svg", "Office;Calendar;", "calendar")
+        entry("calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "kpui-calendar.svg", "Office;Calendar;", "calendar", "text/calendar")
         entry("notes", "kpui Notes", "Your notes, the same on every device with your kpui server", "kpui-notes.svg", "Office;", "notes")
     }
 }

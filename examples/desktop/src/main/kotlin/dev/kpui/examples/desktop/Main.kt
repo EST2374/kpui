@@ -320,7 +320,8 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
         }
         "calendar" -> run {
             // The user's calendars in a folder (`--folder=`), one that other calendar programs read as well and that
-            // syncs with their kpui-backend (its roadmap B14), or made-up ones around today.
+            // syncs with their kpui-backend (its roadmap B14), or made-up ones around today. A calendar file named
+            // beside it (`school.ics`) opens over them, to be added.
             val time = SystemClockTime
             val today = dev.kpui.examples.apps.calendar.WallTime.day(dev.kpui.examples.apps.calendar.WallTime.of(time.now(), time.zone))
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File)
@@ -338,6 +339,14 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model, sync = sync) }.also {
                 model.resume()
                 sync?.start()
+                args.firstOrNull { !it.startsWith("--") }?.let(::File)?.let { file ->
+                    model.importFile(file.name) {
+                        withContext(Dispatchers.IO) {
+                            if (file.length() > dev.kpui.examples.apps.calendar.CalendarFile.MOST_BYTES) throw java.io.IOException("too large for a calendar")
+                            file.readBytes()
+                        }
+                    }
+                }
             }.whenClosed {
                 model.pause()
                 sync?.release()

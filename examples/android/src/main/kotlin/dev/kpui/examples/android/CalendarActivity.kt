@@ -4,27 +4,34 @@ import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Events
+import android.provider.OpenableColumns
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.calendar.CalendarFile
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarRings
 import dev.kpui.examples.apps.calendar.CalendarView
 import dev.kpui.examples.apps.calendar.EventDraft
 import dev.kpui.examples.apps.calendar.Repeat
 import dev.kpui.examples.apps.calendar.WallTime
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The calendar of APPS-ROADMAP.md (W12), on the phone's own calendar store ([AndroidCalendars])
  * and the calendars it keeps in step with kpui-backend itself ([OwnCalendars]).
  * It answers what other apps ask of a calendar (`ACTION_INSERT` with `Events.CONTENT_URI`,
- * `ACTION_VIEW` of an event or of a moment), the launcher's tap on its date, the taps on its
+ * `ACTION_VIEW` of an event, of a moment or of a calendar file), the launcher's tap on its date, the taps on its
  * notifications, and the clock's on an alarm that belongs to an event.
  */
 class CalendarActivity : Activity() {
@@ -80,6 +87,10 @@ class CalendarActivity : Activity() {
             model.openLink(link)
             return
         }
+        file(intent)?.let { uri ->
+            model.importFile(name(uri)) { withContext(Dispatchers.IO) { read(uri) } }
+            return
+        }
         val path = intent.data?.pathSegments.orEmpty()
         when (intent.action) {
             Intent.ACTION_INSERT, Intent.ACTION_EDIT -> if (path.size < 2) add(intent) else view(intent)
@@ -88,6 +99,37 @@ class CalendarActivity : Activity() {
                 "events" -> view(intent)
             }
         }
+    }
+
+    // The calendar file another app opens with this one, or shares with it.
+    @Suppress("DEPRECATION")
+    private fun file(intent: Intent): Uri? = when (intent.action) {
+        Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" && it.authority != CalendarContract.AUTHORITY }
+        else -> null
+    }?.takeIf { it.scheme == "content" }
+
+    private fun name(uri: Uri): String = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: RuntimeException) {
+        null
+    } ?: "The file"
+
+    // Whatever the other app does wrong is said as a file that cannot be read.
+    private fun read(uri: Uri): ByteArray = try {
+        contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                bytes.write(buffer, 0, count)
+                if (bytes.size() > CalendarFile.MOST_BYTES) throw IOException("too large for a calendar")
+            }
+            bytes.toByteArray()
+        } ?: throw IOException("nothing behind $uri")
+    } catch (e: RuntimeException) {
+        throw IOException(e)
     }
 
     // An event of the store, at the time the other app names or else the one it is at next.

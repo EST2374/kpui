@@ -8,7 +8,7 @@ import dev.kpui.examples.apps.clock.WEEKDAY_SHORT
 import dev.kpui.examples.apps.drop
 
 // The edges of a page of text and settings: no line grows wider than a hand's width on a desktop.
-private fun sides(): Px = ((windowSize().width - 640f) / 2f).coerceAtLeast(20f).px
+internal fun sides(): Px = ((windowSize().width - 640f) / 2f).coerceAtLeast(20f).px
 
 /** Which times of a repeating event are meant: the question, its [scopes] and what the answer does. */
 internal class ScopeQuestion(val title: String, val scopes: List<EditScope>, val run: (EditScope) -> Unit)
@@ -161,7 +161,7 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
 }
 
 // Settings that belong together, on one drop.
-private fun ParentElement.group(content: Div.() -> Unit) = div {
+internal fun ParentElement.group(content: Div.() -> Unit) = div {
     col(); px(16.px); py(4.px); flexNone()
     drop(theme.palette.surface, 18f)
     content()
@@ -213,7 +213,7 @@ private fun ParentElement.value(key: String, words: String, open: Boolean, onTap
     text(words) { size(16.px); color(theme.palette.accent) }
 }
 
-private fun <T> ParentElement.chooser(view: CalendarView, key: String, words: String, options: List<T>, selected: T, label: (T) -> String, onChange: (T) -> Unit) = div {
+internal fun <T> ParentElement.chooser(view: CalendarView, key: String, words: String, options: List<T>, selected: T, label: (T) -> String, onChange: (T) -> Unit) = div {
     row(); itemsCenter(); minH(52.px); gap(12.px)
     text(words) { flex1(); minW(0.px); size(16.px); ellipsis() }
     // The options by their number: "Off" is null, which a select takes for nothing chosen.

@@ -185,6 +185,13 @@ class StoredCalendars(
         }.also { changedHere() }
     }
 
+    /** Keeps the event as the file has it; one that is here already, under any calendar, is replaced by it: a timetable that changed. */
+    override suspend fun add(event: FileEvent, calendar: String): String? {
+        if (!ready() || calendar !in shelves) return null
+        val key = items.values.firstOrNull { it.item.uid == event.uid }?.key ?: Sync.uuid7(now())
+        return writing { write(key, calendar, event.text); key }?.also { changedHere() }
+    }
+
     override suspend fun delete(id: String, start: Long, scope: EditScope): Boolean {
         if (!ready()) return false
         val kept = items[id.substringBefore('/')] ?: return false

@@ -35,6 +35,9 @@ class JoinedCalendars(
         return own.save(draft.copy(id = draft.id?.drop(OWN.length), calendar = draft.calendar.drop(OWN.length)), scope)?.let { OWN + it }
     }
 
+    override suspend fun add(event: FileEvent, calendar: String): String? =
+        if (isOwn(calendar)) own.add(event, calendar.drop(OWN.length))?.let { OWN + it } else phone.add(event, calendar)
+
     override suspend fun delete(id: String, start: Long, scope: EditScope): Boolean =
         if (isOwn(id)) own.delete(id.drop(OWN.length), start, scope) else phone.delete(id, start, scope)
 

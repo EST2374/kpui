@@ -37,6 +37,7 @@ class CalendarViewTest {
     private val platform = RecordedCalendarPlatform()
     private val settings = SettingsStore.inMemory()
     private var granted = true
+    private var picks = emptyList<PickedFile>()
 
     private val asker = object : PlatformAsker {
         @Suppress("UNCHECKED_CAST")
@@ -45,6 +46,7 @@ class CalendarViewTest {
                 if (request.ask) granted = true
                 PermissionAnswer(request.permissions.associateWith { if (granted) PermissionState.Granted else PermissionState.Denied }) as A
             }
+            is PickFilesRequest -> PickFilesAnswer(picks) as A
             else -> error("not asked for in the calendar")
         }
         override suspend fun openSettings() {}
@@ -290,5 +292,47 @@ class CalendarViewTest {
         window.advance(0)
         assertTrue(model.loaded)
         assertTrue(window.shows("Databases"))
+    }
+
+    @Test
+    fun aFileIsAddedToACalendar() {
+        fun event(uid: String, title: String, day: Int) =
+            "BEGIN:VEVENT\r\nUID:$uid\r\nSUMMARY:$title\r\nDTSTART:202612${day}T080000Z\r\nDTEND:202612${day}T090000Z\r\nEND:VEVENT\r\n"
+        fun file(name: String, events: String) = PickedFile(name, null) { "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events}END:VCALENDAR\r\n".encodeToByteArray() }
+        val window = window()
+        fun pick(file: PickedFile) {
+            picks = listOf(file)
+            window.click("more")
+            window.advance(300)
+            window.click("menu-file")
+            // The file is read on a thread of its own.
+            for (i in 0..200) if (model.importing?.there == null && model.problem == null) { Thread.sleep(5); window.advance(0) }
+            window.slide()
+        }
+
+        pick(file("exams.ics", event("a", "Maths exam", 10) + event("b", "Physics exam", 11)))
+        assertTrue(window.shows("Maths exam") && window.shows("Physics exam"))
+        window.clickText("Add 2")
+        window.slide()
+        assertEquals(listOf(CalendarScreen.Pages), model.nav.stack)
+        assertEquals(CalendarDate(2026, 12, 10).epochDay, model.day)
+        assertTrue(window.shows("Maths exam"), "the day of the first one")
+        assertEquals("2 events were added to Personal.", model.problem)
+        window.advance(5_500)
+        assertNull(model.problem)
+
+        // The same file with one more: only that one is new.
+        pick(file("exams.ics", event("a", "Maths exam", 10) + event("b", "Physics exam", 11) + event("c", "Art exam", 14)))
+        assertEquals(listOf("Art exam"), model.importing!!.new.map { it.event.title })
+        window.clickText("Add")
+        window.slide()
+        assertEquals(1, model.on(CalendarDate(2026, 12, 10).epochDay).count { it.title == "Maths exam" })
+        assertEquals("The event was added to Personal.", model.problem)
+        model.problem = null
+        window.advance(500)
+
+        model.importFile("page.html") { "<html>".encodeToByteArray() }
+        for (i in 0..200) if (model.problem == null) { Thread.sleep(5); window.advance(0) }
+        assertEquals("page.html is not a calendar file.", model.problem)
     }
 }
