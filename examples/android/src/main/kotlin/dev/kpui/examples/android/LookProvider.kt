@@ -31,9 +31,14 @@ class LookProvider : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
 
     companion object {
-        /** Tells those who watch the look whenever the user picks another, for as long as the process runs. */
+        /**
+         * Tells those who watch the look whenever the user picks another, for as long as the process
+         * runs. Not in a released app without the provider, where Android refuses it with an exception.
+         */
         fun announceChanges(context: Context) {
-            val uri = Uri.parse("content://${context.packageName}.look")
+            val authority = "${context.packageName}.look"
+            if (context.packageManager.resolveContentProvider(authority, 0) == null) return
+            val uri = Uri.parse("content://$authority")
             val kept = Kpui.settings(AppLook.STORE)
             for (key in listOf(AppLook.SHAPE, AppLook.COLOR)) kept.observe(key) { context.contentResolver.notifyChange(uri, null) }
         }
