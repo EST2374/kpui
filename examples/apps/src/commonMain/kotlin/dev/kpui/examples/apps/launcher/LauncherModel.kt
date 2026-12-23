@@ -126,8 +126,8 @@ interface AppCatalog {
     /** Opens one of the [settingsPages]. */
     fun openSettings(page: SettingsPage) {}
 
-    /** Searches the web for [query] in the user's browser. */
-    fun searchWeb(query: String) {}
+    /** Searches the web for [query] with [engine], in the user's browser. */
+    fun searchWeb(query: String, engine: SearchEngine) {}
 
     /** Shows [contact] in the user's contacts app. */
     fun showContact(contact: Contact) {}
@@ -433,6 +433,8 @@ data class LauncherSettings(
     val iconSize: IconSize = IconSize.Normal,
     /** How a badge looks, where [badges] are on. */
     val badgeStyle: BadgeStyle = BadgeStyle.Count,
+    /** Where a search of the web goes. */
+    val searchEngine: SearchEngine = SearchEngine.Startpage,
 ) {
     /** The settings as the `set` lines of a [LauncherLayout]. */
     fun toMap(): Map<String, String> = linkedMapOf(
@@ -445,6 +447,7 @@ data class LauncherSettings(
         "labels" to if (homeLabels) "on" else "off",
         "icon-size" to iconSize.name.lowercase(),
         "badge-style" to badgeStyle.name.lowercase(),
+        "search-engine" to searchEngine.name.lowercase(),
     )
 
     companion object {
@@ -461,6 +464,7 @@ data class LauncherSettings(
                 homeLabels = map["labels"]?.let { it != "off" } ?: default.homeLabels,
                 iconSize = IconSize.entries.firstOrNull { it.name.lowercase() == map["icon-size"] } ?: default.iconSize,
                 badgeStyle = BadgeStyle.entries.firstOrNull { it.name.lowercase() == map["badge-style"] } ?: default.badgeStyle,
+                searchEngine = SearchEngine.entries.firstOrNull { it.name.lowercase() == map["search-engine"] } ?: default.searchEngine,
             )
         }
     }
@@ -916,7 +920,7 @@ class LauncherModel(
             is SearchResult.AllowContacts -> return askForContacts()
             is SearchResult.Person -> catalog.showContact(result.contact)
             is SearchResult.Settings -> catalog.openSettings(result.page)
-            is SearchResult.Web -> catalog.searchWeb(result.query)
+            is SearchResult.Web -> catalog.searchWeb(result.query, settings.searchEngine)
         }
         closeSoon()
     }
@@ -2359,8 +2363,8 @@ class SampleCatalog : AppCatalog {
         launched.add("settings:${page.id}")
     }
 
-    override fun searchWeb(query: String) {
-        launched.add("web:$query")
+    override fun searchWeb(query: String, engine: SearchEngine) {
+        launched.add("web:${engine.address(query) ?: query}")
     }
 
     override fun showContact(contact: Contact) {

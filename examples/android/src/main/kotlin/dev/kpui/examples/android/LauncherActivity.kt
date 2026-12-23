@@ -48,8 +48,10 @@ import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherSettings
 import dev.kpui.examples.apps.launcher.LauncherStore
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.statusbar.Backdrop
@@ -569,16 +571,18 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun openSettings(page: SettingsPage) = start(Intent(page.id))
 
-    override fun searchWeb(query: String) {
+    override fun searchWeb(query: String, engine: SearchEngine) {
+        engine.address(query)?.let { return start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
         val search = Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query)
         try {
             context.startActivity(search.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         } catch (e: ActivityNotFoundException) {
-            // No app answers web searches (some browsers do not): the browser gets the search.
+            // No app answers web searches (some browsers do not): the browser gets the search,
+            // with the engine the launcher starts out with.
         } catch (e: SecurityException) {
         }
-        start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+        LauncherSettings().searchEngine.address(query)?.let { start(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
     }
 
     /** Starts [intent] in a task of its own, or does nothing when no app answers it. */

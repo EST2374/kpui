@@ -407,6 +407,11 @@ What the maintainer noticed with the launcher as their home app, and what change
   when they change; the launcher looks at the access each time it comes back. On a Galaxy S24
   (contacts allowed): "ma" lists three contacts, a tap opens Samsung's contact page. Waiting
   for the answer of a request is FEEDBACK, everyday apps 15.
+- **Which search engine** (2026-12-23, X4): "Web search" in the settings has Startpage (the
+  default), Ecosia, Qwant, DuckDuckGo, Google and "Phone's choice", which is the
+  `ACTION_WEB_SEARCH` of before and mostly ends at Google. The result's row names who gets the
+  words: "Search Startpage for …". The launcher sends nothing itself, the browser opens the
+  engine's page (`SearchEngine`). A launcher from before the setting changes to the default too.
 
 ### H11 · Settings and icon packs
 

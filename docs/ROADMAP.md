@@ -3228,8 +3228,8 @@ does not depend on remembering it per app:
 - Every server an app talks to is a setting with a default that needs no account and is in the
   EU or self-hostable, and the app's privacy page names it with its operator and policy (as the
   messenger's C10 does). Defaults to start from, each to be confirmed in its PR: the launcher's
-  web search (today `google.com`) goes to a search engine the user picks, defaulting to a
-  European one (Ecosia, Qwant or Startpage); weather from the national service or Open-Meteo
+  web search goes to a search engine the user picks, defaulting to a European one (done:
+  Startpage, with Ecosia, Qwant and others to choose); weather from the national service or Open-Meteo
   (W5); maps from OpenStreetMap tiles of a European host (W8); push through UnifiedPush with a
   distributor the user chooses (ntfy, self-hosted or an EU instance), never Firebase; contacts
   and calendar sync over CardDAV and CalDAV to a server of the user's choice (Nextcloud, or an

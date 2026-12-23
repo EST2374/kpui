@@ -253,6 +253,14 @@ private fun launcherShots(shot: Shot) {
         model.openSettings()
         window.advance(600)
     }
+    // Who gets a search of the web, chosen from a list.
+    launcher("launcher-settings-search-engine") { window, model ->
+        model.openSettings()
+        window.advance(600)
+        window.renderPng()
+        window.window.click("search-engine")
+        window.advance(600)
+    }
     // On its side the sheet keeps to the window, and its rows scroll under the title.
     launcher("launcher-settings-landscape", width = 844, height = 390) { window, model ->
         model.openSettings()

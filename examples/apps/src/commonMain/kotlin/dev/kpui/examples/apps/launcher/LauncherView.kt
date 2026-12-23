@@ -253,6 +253,9 @@ class LauncherView(
     // counted from there would first walk back over pages that no longer exist.
     private val drawerPage: Int get() = model.drawerPage.coerceIn(0, (drawerPages - 1).coerceAtLeast(0))
 
+    /** Whether the settings show the list of search engines. */
+    private var enginesOpen by state(false)
+
     /** How far a finger has pulled the drawer in (0 closed, 1 open), or -1 while none does. */
     private var pull by state(-1f)
 
@@ -1415,7 +1418,11 @@ class LauncherView(
                     is SearchResult.Person -> "" to result.contact.name
                     is SearchResult.AllowContacts -> "+" to "Find contacts too: allow access"
                     is SearchResult.Settings -> "⚙" to result.page.label
-                    is SearchResult.Web -> "↗" to "Search the web for “${result.query}”"
+                    // Says who gets the words before they are sent.
+                    is SearchResult.Web -> "↗" to when (val engine = model.settings.searchEngine) {
+                        SearchEngine.Phone -> "Search the web for “${result.query}”"
+                        else -> "Search ${engine.label} for “${result.query}”"
+                    }
                 }
                 if (result !is SearchResult.Calculation) {
                     cursorPointer(); active { bg(Color.White.withAlpha(0.12f)) }
@@ -1565,6 +1572,19 @@ class LauncherView(
         settingRow("Search in all apps") {
             choice("search-top", "Top", settings.searchBar == SearchBarPlace.Top) { model.changeSettings { it.copy(searchBar = SearchBarPlace.Top) } }
             choice("search-bottom", "Bottom", settings.searchBar == SearchBarPlace.Bottom) { model.changeSettings { it.copy(searchBar = SearchBarPlace.Bottom) } }
+        }
+        div {
+            row(); itemsCenter(); gap(8.px); flexNone()
+            text("Web search") { size(15.px); flex1(); minW(0.px); ellipsis(); color(Color.White.withAlpha(0.9f)) }
+            select(
+                SearchEngine.entries, settings.searchEngine, enginesOpen, { enginesOpen = it },
+                label = { it.label }, name = "Web search",
+                style = {
+                    id("search-engine")
+                    w(CHOICES_WIDTH.px); h(38.px); roundedFull(); pl(16.px); pr(12.px)
+                    bg(Color.White.withAlpha(0.08f)); border(0.px, Color.Transparent); textSize(13.px)
+                },
+            ) { engine -> model.changeSettings { it.copy(searchEngine = engine) } }
         }
         settingRow("Order in all apps") {
             choice("drawer-alphabetical", "A–Z", settings.drawerOrder == DrawerOrder.Alphabetical) {
