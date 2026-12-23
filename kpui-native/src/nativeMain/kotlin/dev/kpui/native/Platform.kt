@@ -42,7 +42,7 @@ internal expect fun windowAccessibility(host: SdlWindow, eventType: UInt): Windo
  */
 internal expect val weightTiesGoHeavier: Boolean
 
-/** The desktop's hold on a window made with [LayerOptions]: its surface as a layer of the compositor. */
+/** The desktop's hold on a window with a role of its own: its surface as a layer of the compositor, or a part of the lock screen. */
 internal interface LayerSurface {
     /** The size the compositor gave it last, in SDL's window coordinates. */
     val width: Int
@@ -79,6 +79,26 @@ internal interface LayerSurface {
  * null where the system or its compositor has none (Windows, X11, GNOME).
  */
 internal expect fun layerSurface(window: CPointer<cnames.structs.SDL_Window>, options: LayerOptions): LayerSurface?
+
+/** The screens of the desktop, or none where the system does not tell (Windows, X11). */
+internal expect fun desktopScreens(): List<DesktopScreen>
+
+/** Whether [desktopScreens] may give something else than when this was last asked. */
+internal expect fun desktopScreensChanged(): Boolean
+
+/** How far the session's lock is, see [SessionLock]. */
+internal enum class LockState { None, Asked, Locked, Over }
+
+/** Asks the compositor to lock the session; false where it cannot. */
+internal expect fun beginSessionLock(): Boolean
+
+internal expect fun sessionLockState(): LockState
+
+/** Makes [window], whose surface SDL gave no role, what the lock shows on [screen]; null if that is gone. */
+internal expect fun sessionLockSurface(window: CPointer<cnames.structs.SDL_Window>, screen: String): LayerSurface?
+
+/** Opens the session again, once it is [locked][LockState.Locked], and returns when the compositor knows. */
+internal expect fun endSessionLock()
 
 /** Whether SDL's video driver gives windows WebGPU can draw on (not the tests' offscreen driver). */
 internal expect fun hasSurfaceSource(): Boolean

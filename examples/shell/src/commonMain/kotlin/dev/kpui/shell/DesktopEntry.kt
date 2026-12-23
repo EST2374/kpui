@@ -20,7 +20,7 @@ fun parseDesktopEntry(text: String): App? {
     val command = entry["Exec"]?.replace(Regex("%(.)")) { if (it.groupValues[1] == "%") "%" else "" }?.trim()
     if (command.isNullOrEmpty()) return null
     val category = entry["Categories"].orEmpty().split(';').firstNotNullOfOrNull { CATEGORIES[it] } ?: "Other"
-    return App(name, entry["Comment"].orEmpty(), command, entry["Icon"].orEmpty(), category)
+    return App(name, entry["Comment"].orEmpty(), command, entry["Icon"].orEmpty(), category, windowClass = entry["StartupWMClass"].orEmpty())
 }
 
 /** The specification's main categories, under names for people. */

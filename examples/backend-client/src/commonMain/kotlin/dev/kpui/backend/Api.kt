@@ -55,6 +55,40 @@ data class Device(
     }
 }
 
+/**
+ * A password of its own for another program (the contract's `ApiToken`), without the password
+ * itself, which the server tells once ([Backend.createAppPassword]). [scopes] says what it opens;
+ * [lastUsedOn] is a day only.
+ */
+data class AppPassword(
+    val id: String,
+    val name: String,
+    val scopes: List<String>,
+    val createdAt: String,
+    val expiresAt: String,
+    val lastUsedOn: String,
+) {
+    internal fun json() = mapOf(
+        "id" to id, "name" to name, "scopes" to scopes, "created_at" to createdAt,
+        "expires_at" to expiresAt, "last_used_on" to lastUsedOn,
+    )
+
+    companion object {
+        /** Contacts over CardDAV, read and changed. */
+        val CONTACTS: List<String> = listOf("contacts:read", "contacts:write")
+
+        /** Calendars over CalDAV, read and changed. */
+        val CALENDAR: List<String> = listOf("calendar:read", "calendar:write")
+
+        /** The longest the server lets one last. */
+        const val MAX_DAYS: Int = 365
+
+        internal fun of(m: Map<String, Any?>) = AppPassword(
+            m.need("id"), m.need("name"), m.list("scopes").map { it.toString() }, m.need("created_at"), m.need("expires_at"), m.need("last_used_on"),
+        )
+    }
+}
+
 /** A device session: its two tokens, and whom and what they belong to. */
 data class Session(
     val accessToken: String,
@@ -108,8 +142,11 @@ data class ServerEntity(
     }
 }
 
-/** A pull's answer: the [changes], the [token] to send next, whether [hasMore] follow, and whether it is a [reset]. */
-data class ChangeBatch(val changes: List<ServerEntity>, val token: String, val hasMore: Boolean, val reset: Boolean)
+/**
+ * A pull's answer: the [changes], the [token] to send next, whether [hasMore] follow, and whether it is a [reset].
+ * [restored] says why: the server went back to a backup, and may lack what it once took.
+ */
+data class ChangeBatch(val changes: List<ServerEntity>, val token: String, val hasMore: Boolean, val reset: Boolean, val restored: Boolean = false)
 
 /** What a [Mutation] does. */
 enum class Op(internal val wire: String) { Put("put"), Delete("delete") }
@@ -190,6 +227,48 @@ data class Problem(val status: Int, val code: String, val title: String, val det
         fun of(m: Map<String, Any?>) = Problem(
             m.long("status")?.toInt() ?: 0, m.str("code") ?: "unknown", m.str("title") ?: "", m.str("detail"),
         )
+    }
+}
+
+/** Whether signing in to the account takes a code of an authenticator app, and how many recovery codes are left. */
+data class TotpStatus(val enabled: Boolean, val recoveryCodesLeft: Int) {
+    internal companion object {
+        fun of(m: Map<String, Any?>) = TotpStatus(m["enabled"] == true, m.long("recovery_codes_left")?.toInt() ?: 0)
+    }
+}
+
+/** What an authenticator app takes in: [uri] as a QR code, or [secret] by hand. The server shows it only this once. */
+data class TotpSetup(val secret: String, val uri: String) {
+    override fun toString() = "TotpSetup"
+
+    internal companion object {
+        fun of(m: Map<String, Any?>) = TotpSetup(m.need("secret"), m.need("otpauth_uri"))
+    }
+}
+
+/** An invite for one new account; the server shows [token] only this once. */
+data class Invite(val token: String, val expiresAt: String) {
+    /** What to send to the one invited: the address of [server], unless that leads to this device only, and the token. */
+    fun message(server: String): String {
+        val here = server.startsWith("http://")
+        return "An invite to my kpui server, until ${expiresAt.take(10)}.\n" + (if (here) "" else "Server: $server\n") + "Invite: $token"
+    }
+
+    /** What the one invited pasted: the server, where the text names one, and the token. */
+    internal class Pasted(val server: String?, val token: String)
+
+    internal companion object {
+        fun of(m: Map<String, Any?>) = Invite(m.need("token"), m.need("expires_at"))
+
+        // A field of one line leaves the line breaks out, with nothing in their place.
+        private val inMessage = Regex("""Invite:\s*(\S+)""")
+        private val serverInMessage = Regex("""Server:\s*(\S+?)(?=Invite:|\s|$)""")
+
+        /** Reads a whole [message], or takes [text] for the token itself. */
+        fun read(text: String): Pasted {
+            val token = inMessage.find(text)?.groupValues?.get(1) ?: return Pasted(null, text)
+            return Pasted(serverInMessage.find(text)?.groupValues?.get(1), token)
+        }
     }
 }
 

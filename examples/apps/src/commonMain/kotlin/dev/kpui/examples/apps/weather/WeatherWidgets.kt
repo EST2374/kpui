@@ -100,7 +100,7 @@ class WeatherWidget(
         div {
             row(); sizeFull(); px(16.px); py(12.px); gap(12.px)
             div {
-                col(); grow(1f); basis(0.px); minW(0.px); justifyBetween()
+                col(); flex1(); minW(0.px); justifyBetween()
                 div {
                     row(); itemsCenter(); gap(6.px)
                     weatherIcon(forecast.now.kind, forecast.now.day, 34.px, ink, 1.6f)
@@ -115,7 +115,7 @@ class WeatherWidget(
             }
             val next = forecast.days.dropWhile { it != today }.drop(1).take(4).ifEmpty { forecast.days.take(4) }
             div {
-                col(); grow(1.25f); basis(0.px); minW(0.px); justifyAround()
+                col(); flexWeight(1.25f); minW(0.px); justifyAround()
                 next.forEachIndexed { index, day ->
                     div {
                         row(); itemsCenter(); gap(6.px); flex1()

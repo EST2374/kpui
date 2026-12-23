@@ -32,9 +32,12 @@ class ViewerFile(
 /** Why a file is not shown, in words for the person who opened it. */
 class ViewerException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/** The names of the samples in `examples/desktop/viewer-samples`, which every host brings, in the order of the list. */
+val VIEWER_SAMPLES: List<String> = listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp")
+
 /** What the viewer opens, by the endings of the names. */
 internal val MODELS = setOf("glb", "gltf")
-internal val PICTURES = setOf("gif", "webp", "png", "jpg", "jpeg")
+internal val PICTURES = setOf("gif", "webp", "png", "apng", "jpg", "jpeg")
 private val PACKED = setOf("lottie", "zip")
 private val OPENS = MODELS + PICTURES + PACKED + "json"
 
@@ -52,6 +55,7 @@ internal fun contentOf(name: String, bytes: ByteArray, beside: (String) -> ByteA
         startsWith(bytes, "glTF") -> ViewerContent.Model(Model3D.gltf(bytes))
         startsWith(bytes, "GIF8") || startsWith(bytes, "RIFF") -> moving(bytes)
         startsWith(bytes, "PK") -> packed(name, bytes)
+        isPng(bytes) && isAnimated(bytes) -> moving(bytes)
         isPng(bytes) || isJpeg(bytes) -> ViewerContent.Still(decodeImage(bytes))
         firstSign(bytes) == '{' -> text(name, bytes, beside)
         else -> throw ViewerException(refusal(name))
@@ -120,12 +124,29 @@ private fun refusal(name: String): String = when (endingOf(name)) {
     "fbx", "obj", "stl", "dae", "usd", "usdz", "ply", "3ds" ->
         "$name is a model of another format. Blender can import it and export a .glb (File, Export, glTF 2.0)."
     "aep", "aet" -> "$name is After Effects' own file. Export it as Lottie JSON with the Bodymovin extension."
-    "mp4", "webm", "mov", "mkv" -> "$name is a video. The viewer shows glTF, Lottie, GIF and WebP."
-    else -> "$name is none of the files the viewer shows: glTF (.glb, .gltf), Lottie (.json, .lottie), GIF, WebP, PNG and JPEG"
+    "mp4", "webm", "mov", "mkv" -> "$name is a video. The viewer shows glTF, Lottie, GIF, WebP and APNG."
+    else -> "$name is none of the files the viewer shows: glTF (.glb, .gltf), Lottie (.json, .lottie), GIF, WebP, PNG (still or animated) and JPEG"
 }
 
 private fun startsWith(bytes: ByteArray, sign: String) = bytes.size >= sign.length && sign.indices.all { bytes[it].toInt().toChar() == sign[it] }
 private fun isPng(bytes: ByteArray) = bytes.size > 8 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte() && bytes[2] == 'N'.code.toByte()
+
+/** Whether a PNG says that it is animated, which it does before its first picture. */
+private fun isAnimated(png: ByteArray): Boolean {
+    var at = 8L
+    while (at + 12 <= png.size) {
+        val chunk = at.toInt()
+        when (png.decodeToString(chunk + 4, chunk + 8)) {
+            "acTL" -> return true
+            "IDAT" -> return false
+        }
+        var size = 0L
+        for (i in 0 until 4) size = (size shl 8) or (png[chunk + i].toLong() and 0xFF)
+        at += size + 12
+    }
+    return false
+}
+
 private fun isJpeg(bytes: ByteArray) = bytes.size > 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
 
 private fun firstSign(bytes: ByteArray): Char? {

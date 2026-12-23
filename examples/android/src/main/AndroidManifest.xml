@@ -13,6 +13,11 @@
          place does as well. Asked for only when the user taps the button for it. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
+    <!-- A journey (W8) goes on with another app on screen, and Android 16 may show where it
+         stands beside the clock; neither asks the user. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+
     <!-- The settings (W9) show whether the Wi-Fi and the mobile data are on; neither asks the user. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -349,6 +354,19 @@
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
             android:exported="false" />
 
+        <!-- kpui Settings' Do not disturb schedules: switched at their times, and set again after
+             a restart, an update and a change of the clock (QuietSchedules). -->
+        <receiver
+            android:name=".QuietScheduleReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".ClockReceiver"
             android:exported="true">
@@ -397,6 +415,31 @@
                 <data android:mimeType="vnd.android.cursor.item/event" />
                 <data android:mimeType="time/epoch" />
             </intent-filter>
+            <!-- Calendar files (.ics): from a mail, a chat, the browser's downloads. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+            <!-- Links to a calendar to subscribe to. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="webcal" />
+                <data android:scheme="webcals" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -422,6 +465,11 @@
         <service
             android:name=".CalendarSyncJob"
             android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+        <!-- No data of its own: it listens for the "Done" button of a task's reminder from the process's start. -->
+        <provider
+            android:name=".CalendarStart"
+            android:authorities="${applicationId}.calendar.start"
             android:exported="false" />
 
         <!-- The contacts of the user's kpui server among the phone's (OwnContacts.kt): the account
@@ -496,6 +544,7 @@
              are turned by how the phone is held. -->
         <activity
             android:name=".CameraActivity"
+            android:process=":media"
             android:icon="@mipmap/ic_camera"
             android:label="@string/camera_name"
             android:taskAffinity="dev.kpui.examples.camera"
@@ -550,6 +599,41 @@
             android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- The calendar's home-screen widget (W12). -->
+        <receiver
+            android:name=".CalendarAgendaWidget"
+            android:label="@string/calendar_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/calendar_widget" />
+        </receiver>
+
+        <!-- "Shape and colour" for an app that is released alone, from Android's page about it. -->
+        <activity
+            android:name=".LookActivity"
+            android:label="@string/look_name"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The shape and the colour picked in kpui Settings, for kpui's keyboard to follow: to
+             read only, and nothing else is in it. -->
+        <provider
+            android:name=".LookProvider"
+            android:authorities="${applicationId}.look"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <!-- The weather's home-screen widgets (W5). -->
         <receiver
@@ -620,6 +704,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Keeps the maps app going while the user is on the way (W8). -->
+        <service
+            android:name=".JourneyKeeper"
+            android:foregroundServiceType="location"
+            android:exported="false" />
         <!-- The maps app (W8): an icon of its own, and the app that takes geo: links. -->
         <activity
             android:name=".MapsActivity"
@@ -669,6 +758,44 @@
                 <data android:scheme="content" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/x-log" />
+            </intent-filter>
+        </activity>
+
+        <!-- The animation viewer (K17). Other apps open or share a model, a Lottie file, a GIF or an
+             animated WebP with it. A .lottie or .glb that its app calls a plain file of bytes is
+             opened from the viewer itself: taking that type would offer it for everything. -->
+        <activity
+            android:name=".ViewerActivity"
+            android:icon="@mipmap/ic_viewer"
+            android:label="@string/viewer_name"
+            android:taskAffinity="dev.kpui.examples.viewer"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="model/gltf-binary" />
+                <data android:mimeType="model/gltf+json" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/zip+dotlottie" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="model/gltf-binary" />
+                <data android:mimeType="model/gltf+json" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/zip+dotlottie" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
             </intent-filter>
         </activity>
 
@@ -748,6 +875,7 @@
 
         <activity
             android:name=".GalleryActivity"
+            android:process=":media"
             android:icon="@mipmap/ic_photos"
             android:label="@string/photos_name"
             android:taskAffinity="dev.kpui.examples.photos"
@@ -780,6 +908,7 @@
              videos too (G3). -->
         <activity
             android:name=".PhotoViewerActivity"
+            android:process=":media"
             android:icon="@mipmap/ic_photos"
             android:label="@string/photos_name"
             android:taskAffinity=""
