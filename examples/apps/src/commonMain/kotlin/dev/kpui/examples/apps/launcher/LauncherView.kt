@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlinx.coroutines.Job
@@ -1541,6 +1542,7 @@ class LauncherView(
         div {
             id("settings-rows")
             col(); gap(14.px); minH(0.px); shrink(1f); overflowYScroll()
+            whatsNew { bg(Color.White.withAlpha(0.12f)); textColor(Color.White) }
             settingRows()
         }
     }
