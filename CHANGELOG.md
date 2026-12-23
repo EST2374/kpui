@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `decodeImage` and `AnimatedImage.webp` read WebP on the native desktop and in the
+  browser, too: lossy, lossless, with transparency, still and animated, turned the way up its
+  EXIF orientation says. The pixels are those Skia gives; there is no library to link and no
+  decoder to install for it.
 - `kpui-core`: `decodeImage` reads JPEG on the native desktop and in the browser, too, baseline
   and progressive, turned the way up its EXIF orientation says: photos, and the pictures of
   most glTF models. The pixels are those Skia gives, and there is no library to link and no
@@ -171,8 +175,7 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: animated WebP (roadmap K17). `AnimatedImage.webp(bytes)` reads one, lossy or
   lossless, with soft edges; `AnimatedImage.read(bytes)` takes a GIF or a WebP by its first
   bytes. The file's frames, places, times and blending are read in common code, each frame's
-  pixels by the platform's decoder: Skia on the JVM, Android's own. The native desktop and the
-  browser cannot decode WebP yet and refuse it.
+  pixels by Skia on the JVM and by Android's own decoder.
 - `kpui-core`: Lottie animations (roadmap K17). `Lottie.parse(json)` reads what After
   Effects' Bodymovin and LottieFiles export, `lottie(animation)` plays it at the file's own
   frame rate, and `PaintScope.lottie(animation, frame)` draws a frame on a canvas. Read and

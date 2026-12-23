@@ -25,7 +25,7 @@ Wayland and X11 surfaces) and `mingwMain` (the `HWND` surface, Windows' choice o
 - `kpui-native`'s host needs SDL3 3.4. CI builds 3.4.18 from source into `/usr/local`, without
   X11 and Wayland (`SDL_UNIX_CONSOLE_BUILD`): its tests use SDL's offscreen driver and push SDL
   events, so they need no screen. On the native desktop `decodeImage` reads
-  JPEG in common code (`Jpeg.kt`) and everything else through `NativeImageDecoder`, which
+  JPEG and WebP in common code (`Jpeg.kt`, `Webp.kt`) and everything else through `NativeImageDecoder`, which
   `kpui-native` fills (PNG only so far).
 - Native windows draw with WebGPU (wgpu-native through cinterop, `wgpu.def`); `KPUI_RENDERER=cpu`
   forces the slow CPU reference. wgpu's callbacks pass structs by value, which Kotlin/Native

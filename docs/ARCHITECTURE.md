@@ -1461,9 +1461,11 @@ An animated WebP (`AnimatedImage.webp`, `AnimatedWebp.kt`) goes the same way wit
 handed to the platform. Its container is read in common code: the canvas, the loop count, and
 per frame (`ANMF`) its rectangle, its time, whether it is blended over the picture before or
 replaces it, and whether its rectangle is cleared after it. A frame's pixels are a WebP image of
-their own, VP8 (lossy, with an `ALPH` chunk for alpha) or VP8L (lossless); writing those two
-codecs again would be thousands of lines, so each frame is wrapped as a still file and decoded
-by `decodeStillPixels`, Skia's or Android's. The frames are composed premultiplied, since soft
+their own, VP8 (lossy, with an `ALPH` chunk for alpha) or VP8L (lossless); each frame is wrapped
+as a still file and decoded by `decodeStillPixels`: Skia or Android where there is one of them,
+else kpui's own reader (`Webp.kt`, with `WebpLossy.kt` and `WebpLossless.kt` for the two codecs),
+which also stands behind `decodeImage` there. Its arithmetic is libwebp's to the bit, so
+`WebpTest` holds a sum over the pixels against that of libwebp's decoder. The frames are composed premultiplied, since soft
 edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. Both
 readers sit behind `AnimationFrames`, which is all `AnimatedImage` needs.
 

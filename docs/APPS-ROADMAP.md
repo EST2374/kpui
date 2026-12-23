@@ -316,8 +316,8 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     every face points into, comes out exactly; a painted skin comes out as finely as the mesh
     is cut. With the sampler's repeating, mirroring and holding at the edge, mixing between
     pixels unless it says nearest, `KHR_texture_transform` and a second set of coordinates.
-    The picture is decoded by `decodeImage`: PNG and JPEG everywhere, WebP with Skia and on
-    Android; one that is missing or unreadable is left out.
+    The picture is decoded by `decodeImage`: PNG, JPEG and WebP everywhere; one
+    that is missing or unreadable is left out.
     *Acceptance:* the rules in `Model3DTest` with pictures of its own making, real PNG and
     JPEG files through Skia (`ModelTextureSkiaTest`), a model coloured from a sheet in
     Blender and Khronos' painted fox looked at as pictures. *Done.*
@@ -361,9 +361,13 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     frames cut down to what changed, lossy frames with alpha and clearing, a still file with
     alpha) match ImageMagick's decoder cell by cell; the container's rules (offsets in twos,
     blending, clearing, a cut-off file) tested with a stand-in decoder on every platform
-    (`AnimatedWebpTest`, `AnimatedWebpSkiaTest`, `AnimatedImgSkiaTest`). *Done* on the JVM and
-    Android. *Not yet:* the native desktop (libwebp beside libpng) and the browser (its
-    `ImageDecoder`, which is asynchronous) have no decoder for a frame and refuse the file.
+    (`AnimatedWebpTest`, `AnimatedWebpFilesTest`, `AnimatedImgSkiaTest`). *Done.*
+    *WebP without Skia* (added 2026-12-23): the native desktop has no libwebp to link, and the
+    browser's `ImageDecoder` answers later, so kpui reads both codecs itself there
+    (`WebpLossy.kt`, `WebpLossless.kt`), stills and frames alike. *Acceptance:* files of every
+    kind come out as libwebp decodes them, pixel for pixel, on the JVM, natively and in the
+    browser (`WebpTest`, `WebpSkiaTest`, `AnimatedWebpFilesTest`); a damaged file is refused
+    or read, nothing else. *Done.*
     *Not yet:* APNG; a GIF or WebP asked for by address (`img(url)`) still shows its first
     frame.
   - *Lottie* (added 2026-12-22). What a motion designer makes in After Effects and exports

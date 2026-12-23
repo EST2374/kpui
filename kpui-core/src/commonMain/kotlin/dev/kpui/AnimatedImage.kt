@@ -108,10 +108,9 @@ class AnimatedImage internal constructor(
          * Reads an animated WebP, as Android, browsers and tools such as `img2webp` or
          * ImageMagick write them (a still one gives a single frame). The file's frames, their
          * places, times and how they are laid over each other are read here; each frame's
-         * pixels are decoded, as it is first shown, by the platform's image decoder: Skia on the
-         * desktop's JVM, Android's own; the first frame is decoded here, the others as they
-         * are shown. The native desktop and the browser have no decoder for one yet and refuse a
-         * WebP. Bytes that are not a WebP, or one that is cut off, damaged in its first frame
+         * pixels are decoded as it is first shown, the first one's here, by Skia on the
+         * desktop's JVM, by Android's own decoder, and by kpui itself on the native desktop and
+         * in the browser, all to the same pixels. Bytes that are not a WebP, or one that is cut off, damaged in its first frame
          * or larger than 4096 pixels a side, throw an [IllegalArgumentException] that says why.
          */
         fun webp(bytes: ByteArray): AnimatedImage = webp(bytes, ::decodeStillPixels)
