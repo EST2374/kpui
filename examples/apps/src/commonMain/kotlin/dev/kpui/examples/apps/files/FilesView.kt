@@ -610,7 +610,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val palette = theme.palette
         val item = renaming
         dialog(item != null || naming, onClose = { renaming = null; naming = false }, title = if (item != null) "Rename" else "New folder") {
-            textField(nameText, placeholder = "Name", style = { id("name-field"); autoFocus() }) { nameText = it }
+            textField(nameText, placeholder = "Name", style = { id("name-field"); includeComposition(); autoFocus() }) { nameText = it }
             div {
                 row(); gap(8.px); justifyEnd()
                 button("Cancel") { onClick { renaming = null; naming = false } }

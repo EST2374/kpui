@@ -10,30 +10,36 @@ import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.hardware.GeomagneticField
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
-import android.view.WindowManager
 import dev.kpui.Image
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.maps.Compass
 import dev.kpui.examples.apps.maps.DarkMap
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.MapFix
 import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
 import dev.kpui.examples.apps.maps.MapsView
+import dev.kpui.examples.apps.maps.TilePicture
 import dev.kpui.examples.apps.maps.TileStore
 import dev.kpui.examples.apps.maps.UrlHttp
 import java.io.File
 
 /**
- * The maps app on Android (APPS-ROADMAP.md, W8): OpenStreetMap's tiles, kept in the app's
- * cache directory, Nominatim's search, the phone's place from Android's own `LocationManager`
+ * The maps app on Android (APPS-ROADMAP.md, W8): OpenStreetMap as vector tiles from OpenFreeMap,
+ * drawn here in the app's own look and kept in the app's cache directory, Nominatim's search, the phone's place from Android's own `LocationManager`
  * (no Google services), and `geo:` links from other apps. Android may empty the cache
  * directory when the phone runs short of space; the tiles then come from the server again.
  */
@@ -83,6 +89,10 @@ class MapsActivity : Activity() {
  */
 private class AndroidMaps(private val activity: Activity) : MapsPlatform {
     private val manager = activity.getSystemService(LocationManager::class.java)
+    private val sensors = activity.getSystemService(SensorManager::class.java)
+
+    // How far magnetic north lies from true north where the phone is, in degrees.
+    private var declination = 0f
 
     @Suppress("MissingPermission")
     override fun follow(onFix: (MapFix) -> Unit): AutoCloseable {
@@ -98,7 +108,15 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
                 best = location
                 // The way it is going means something only while it moves faster than a person stands.
                 val heading = if (location.hasBearing() && location.hasSpeed() && location.speed >= MOVING) location.bearing else null
-                onFix(MapFix(GeoPoint(location.latitude, location.longitude), if (location.hasAccuracy()) location.accuracy else 0f, heading))
+                declination = GeomagneticField(location.latitude.toFloat(), location.longitude.toFloat(), location.altitude.toFloat(), location.time).declination
+                onFix(
+                    MapFix(
+                        GeoPoint(location.latitude, location.longitude),
+                        if (location.hasAccuracy()) location.accuracy else 0f,
+                        heading,
+                        if (location.hasSpeed()) location.speed else null,
+                    ),
+                )
             }
 
             // Not optional before Android 11.
@@ -127,11 +145,31 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         return AutoCloseable { runCatching { manager.removeUpdates(listener) } }
     }
 
-    // A journey: the screen stays on, through the window's own flag, which Android drops by
-    // itself when the activity leaves the screen.
-    override fun keepScreenOn(on: Boolean) {
-        if (on) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    // The phone's attitude as Android works it out from the magnetometer, the accelerometer and
+    // the gyroscope; without a gyroscope, from the first two. Ten readings a second are enough
+    // for a map, and the readings come on the UI thread as asked for.
+    override fun compass(onHeading: (Float, Long) -> Unit): AutoCloseable? {
+        val manager = sensors ?: return null
+        val sensor = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            ?: manager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+            ?: return null
+        val matrix = FloatArray(9)
+        val vector = FloatArray(4)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                // The fifth value is how far off the direction may be, in radians, where the phone says so.
+                if (event.values.size > 4 && event.values[4] > LOST) return
+                // Some phones throw at a vector of more than four values.
+                System.arraycopy(event.values, 0, vector, 0, 4)
+                SensorManager.getRotationMatrixFromVector(matrix, vector)
+                val heading = Compass.heading(matrix, activity.window.decorView.display?.rotation ?: 0) ?: return
+                onHeading((heading + declination + 360f) % 360f, event.timestamp / 1_000_000)
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        if (!manager.registerListener(listener, sensor, COMPASS_MICROS)) return null
+        return AutoCloseable { manager.unregisterListener(listener) }
     }
 
     override fun open(link: String): Boolean {
@@ -162,6 +200,9 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         }
     }
 
+    // The map itself: vector tiles drawn here, a tile at a time (VectorTiles.kt).
+    override val drawTiles: (TilePicture) -> Image? = ::drawTile
+
     private val darkPaint = Paint().apply {
         // Android's matrix has its offsets in 0..255, the shared one in 0..1.
         val matrix = DarkMap.matrix.copyOf()
@@ -175,6 +216,11 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         const val UPDATE_METRES = 2f
         const val FRESH_MILLIS = 10_000L
         const val LAST_KNOWN_MILLIS = 5 * 60_000L
+
+        const val COMPASS_MICROS = 100_000
+
+        // A sixth of a turn off is no direction any more.
+        const val LOST = 1.05f
 
         // Metres a second: slower than this, a phone's bearing is noise.
         const val MOVING = 0.7f

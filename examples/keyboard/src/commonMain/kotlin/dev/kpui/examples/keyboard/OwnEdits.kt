@@ -178,6 +178,6 @@ fun KeyboardModel.fieldReported(
     // The report of Enter or an arrow, come after the next word was begun, does not end that word.
     val own = expected || edits.settled && composing.isNotEmpty() ||
         composing.isNotEmpty() && composingEnd >= 0 && selectionStart == composingEnd && selectionEnd == composingEnd
-    if (!own) selectionMoved(collapsed = selectionStart == selectionEnd)
+    if (!own) selectionMoved(collapsed = selectionStart == selectionEnd) else if (!expected) fieldChanged()
     return !own
 }

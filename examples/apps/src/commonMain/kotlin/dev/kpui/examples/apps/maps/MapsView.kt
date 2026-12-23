@@ -50,11 +50,68 @@ internal fun mapBox(): Size {
 /** The maps app's own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object MapsIcons {
     const val Locate = "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2v4M12 18v4M2 12h4M18 12h4"
+    const val Facing = "M12 3l7 17l-7-4l-7 4z"
     const val Minus = "M5 12h14"
     const val Settings = "M4 7h10M18 7h2M4 17h2M10 17h10M16 4.5v5M8 14.5v5"
     const val Pin = "M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21zM12 7.5a2.3 2.3 0 1 0 0 4.6a2.3 2.3 0 0 0 0-4.6z"
     const val Recent = "M12 7v5l3 2M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4.5v3.5h3.5"
     const val Outside = "M14 4h6v6M20 4l-9 9M10 6H5.5A1.5 1.5 0 0 0 4 7.5v11A1.5 1.5 0 0 0 5.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14"
+}
+
+/**
+ * The compass over a turned map: its needle shows where north is, and a tap turns the map back
+ * to it ([MapsModel.north]). A view of its own, as [MapSurface] is: the needle turns with the
+ * camera, which the buttons around it do not need to be rendered for.
+ */
+internal class MapCompass(val model: MapsModel) : View() {
+    override fun render(): Element = div {
+        val palette = theme.palette
+        val bearing = model.camera.bearing
+        id("map-north"); size(46.px); row(); center(); cursorPointer()
+        drop(14f); bg(palette.surface); shadowMd()
+        role(Role.Button); label("North up")
+        active { bg(palette.surfacePressed) }
+        onClick { model.north() }
+        val needle = Div()
+        needle.apply { size(26.px); rotate(-bearing) }
+        add(needle)
+        val north = rgb(0xD64533)
+        val south = palette.textMuted
+        needle.canvas({ size(26.px) }) {
+            // A needle of two halves, the red one to the north.
+            path(Path().moveTo(13f, 2f).lineTo(18f, 13f).lineTo(8f, 13f).close(), fill = north)
+            path(Path().moveTo(13f, 24f).lineTo(18f, 13f).lineTo(8f, 13f).close(), fill = south)
+        }
+    }
+}
+
+/**
+ * The wedge on the phone's dot that shows which way it points ([MapsModel.facing]). A view of
+ * its own, so that a phone turned in the hand draws this and not the map anew.
+ */
+internal class HereWedge(val model: MapsModel) : View() {
+    override fun render(): Element = div {
+        size((REACH * 2).px)
+        val facing = model.facing ?: return@div
+        id("here-heading")
+        val turn = facing * PI.toFloat() / 180f
+        canvas({ size((REACH * 2).px) }) {
+            // Clockwise from north, with y growing downwards.
+            fun at(angle: Float, radius: Float) = (REACH + sin(angle) * radius) to (REACH - cos(angle) * radius)
+            val (tipX, tipY) = at(turn, REACH - 1f)
+            val (leftX, leftY) = at(turn - 0.7f, DOT + 1f)
+            val (rightX, rightY) = at(turn + 0.7f, DOT + 1f)
+            path(Path().moveTo(leftX, leftY).lineTo(tipX, tipY).lineTo(rightX, rightY).close(), fill = hereBlue.withAlpha(0.8f))
+        }
+    }
+
+    companion object {
+        /** The dot's radius. */
+        const val DOT = 9f
+
+        /** How far from the dot's middle the wedge reaches. */
+        const val REACH = 22f
+    }
 }
 
 /**
@@ -70,6 +127,11 @@ internal class MapSurface(val model: MapsModel) : View() {
     private var pressed = false
     private var dragged = false
 
+    // Whether the drag turns the map instead of moving it.
+    private var turns = false
+
+    private val wedge = HereWedge(model)
+
     override fun render(): Element = div {
         val accent = theme.palette.accent
         // The box is never larger than the window, and the tiles that the window's size asks
@@ -81,28 +143,48 @@ internal class MapSurface(val model: MapsModel) : View() {
         // Read so that tiles given another try are asked for again.
         model.retries
         val dark = theme.isDark
-        id("map"); flex1(); relative(); overflowHidden(); bg(if (dark) darkGround else ground)
+        // A map drawn here has its own colours, and its land is what shows before a tile comes.
+        val palette = tiles?.palette(dark)
+        id("map"); flex1(); relative(); overflowHidden(); bg(palette?.land ?: if (dark) darkGround else ground)
         role(Role.Image); label("Map")
         gestures()
-        // Everything on the map is placed from the box's middle, where the camera looks.
+        // A turned map shows more of itself in the box's corners than the box is wide or high.
+        val wide = camera.coveredWidth(size.width, size.height)
+        val high = camera.coveredHeight(size.width, size.height)
+        // Everything on the map is placed from the box's middle, where the camera looks. What
+        // belongs to the ground is drawn with north up and turned as a whole around that
+        // middle; fingers are not asked to turn with it (the camera does that sum), so the
+        // layer takes no input of its own.
         div {
-            absolute(); left(50.percent); top(50.percent); size(0.px)
+            id("map-ground"); absolute(); left(50.percent); top(50.percent); size(0.px)
+            if (camera.bearing != 0f) rotate(-camera.bearing)
             if (tiles != null) {
-                val placed = camera.tiles(size.width, size.height, tiles.maxLevel)
+                val placed = camera.tiles(wide, high, tiles.maxLevel)
                 // After zooming in, the level left stays underneath, stretched, until the
                 // closer tiles have come over it.
                 val under = model.backdrop
                 if (under != null && placed.isNotEmpty() && under < placed[0].tile.level) {
-                    for (tile in camera.tiles(size.width, size.height, tiles.maxLevel, of = under)) {
+                    for (tile in camera.tiles(wide, high, tiles.maxLevel, of = under)) {
                         img(tiles.picture(tile.tile, dark, tile.width)) {
                             id("under-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
                             size(tile.width.px, tile.height.px); fit(ObjectFit.Fill)
                         }
                     }
                 }
+                // A turned map's tiles come without their streets' names, which are written
+                // over them upright; the tiles of before lie under them until they are drawn.
+                val bare = camera.bearing != 0f
+                if (model.changing) {
+                    for (tile in placed) {
+                        img(tiles.picture(tile.tile, dark, tile.width, !bare)) {
+                            id("was-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
+                            size(tile.width.px, tile.height.px); fit(ObjectFit.Fill)
+                        }
+                    }
+                }
                 for (tile in placed) {
-                    img(tiles.picture(tile.tile, dark, tile.width)) {
-                        id("tile-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
+                    img(tiles.picture(tile.tile, dark, tile.width, bare)) {
+                        id(if (bare) "tile-${tile.key}-bare" else "tile-${tile.key}"); absolute(); left(tile.left.px); top(tile.top.px)
                         size(tile.width.px, tile.height.px); fit(ObjectFit.Fill)
                     }
                 }
@@ -110,24 +192,37 @@ internal class MapSurface(val model: MapsModel) : View() {
                 // not a bright map in a dark frame.
                 if (dark && !tiles.darkens) {
                     div {
-                        id("map-dim"); absolute(); left((-size.width / 2).px); top((-size.height / 2).px)
-                        size(size.width.px, size.height.px); bg(Color.Black.withAlpha(DIM))
+                        id("map-dim"); absolute(); left((-wide / 2).px); top((-high / 2).px)
+                        size(wide.px, high.px); bg(Color.Black.withAlpha(DIM))
                     }
                 }
             }
-            (model.journey.route ?: model.directions.shown)?.let { routeOnMap(camera, size.width, size.height, it) }
+            (model.journey.route ?: model.directions.shown)?.let { routeOnMap(camera, wide, high, it) }
+            // The wedge on the phone's dot points the way it points on the ground: up, on a map
+            // that turns with it.
             model.fix?.let { here(camera, it) }
+        }
+        // What is read and what stands on the ground stays upright on a turned map.
+        div {
+            absolute(); left(50.percent); top(50.percent); size(0.px)
+            // The names a drawn map writes over its tiles; read so that new ones are written.
+            model.names
+            if (tiles != null && palette != null) {
+                val names = tiles.names(camera, wide, high)
+                val streets = if (camera.bearing != 0f) tiles.streetNames(camera, wide, high) else emptyList()
+                if (names.isNotEmpty() || streets.isNotEmpty()) namesOnMap(camera, size.width, size.height, names, streets, palette)
+            }
             model.place?.let { marker(camera, it, accent) }
         }
         // The scale moves out from under the directions' column or sheet, or the journey's.
         val journeying = model.journey.active
         val routing = model.directions.open
-        val wide = size.width >= DirectionsPanels.WIDE
+        val desk = size.width >= DirectionsPanels.WIDE
         scale(
             camera,
-            left = if ((routing || journeying) && wide) DirectionsPanels.PANEL_WIDTH + 36f else 12f,
+            left = if ((routing || journeying) && desk) DirectionsPanels.PANEL_WIDTH + 36f else 12f,
             bottom = when {
-                wide -> 10f
+                desk -> 10f
                 journeying -> JourneyPanels.BAR + 10f
                 routing && model.directions.editing == null -> DirectionsPanels.shownSheet(size.height, model.directions.collapsed) + 10f
                 else -> 10f
@@ -146,20 +241,10 @@ internal class MapSurface(val model: MapsModel) : View() {
                 roundedFull(); bg(hereBlue.withAlpha(0.14f)); border(1.px, hereBlue.withAlpha(0.35f))
             }
         }
-        // Where it is heading, while it moves: a wedge in front of the dot.
-        fix.bearing?.let { bearing ->
-            val turn = bearing * PI.toFloat() / 180f
-            val box = Div()
-            box.apply { id("here-heading"); absolute(); left((x - HEADING).px); top((y - HEADING).px); size((HEADING * 2).px) }
-            add(box)
-            box.canvas({ size((HEADING * 2).px) }) {
-                // Clockwise from north, with y growing downwards.
-                fun at(angle: Float, radius: Float) = (HEADING + sin(angle) * radius) to (HEADING - cos(angle) * radius)
-                val (tipX, tipY) = at(turn, HEADING - 1f)
-                val (leftX, leftY) = at(turn - 0.7f, DOT + 1f)
-                val (rightX, rightY) = at(turn + 0.7f, DOT + 1f)
-                path(Path().moveTo(leftX, leftY).lineTo(tipX, tipY).lineTo(rightX, rightY).close(), fill = hereBlue.withAlpha(0.8f))
-            }
+        // Which way it points: a wedge in front of the dot.
+        div {
+            absolute(); left((x - HereWedge.REACH).px); top((y - HereWedge.REACH).px); size((HereWedge.REACH * 2).px)
+            child(wedge)
         }
         div {
             id("here"); absolute(); left((x - DOT).px); top((y - DOT).px); size((DOT * 2).px)
@@ -170,14 +255,78 @@ internal class MapSurface(val model: MapsModel) : View() {
 
     // A pin: a round head on a short stem that stands on the place.
     private fun Div.marker(camera: MapCamera, place: MapPlace, accent: Color) {
-        val x = camera.offsetX(place.point)
-        val y = camera.offsetY(place.point)
+        val x = camera.screenX(place.point)
+        val y = camera.screenY(place.point)
         div { absolute(); left((x - 1.5f).px); top((y - STEM).px); size(3.px, STEM.px); bg(accent) }
         div {
             id("marker"); absolute(); left((x - HEAD / 2).px); top((y - STEM - HEAD + 2f).px); size(HEAD.px)
             roundedFull(); bg(accent); border(2.px, Color.White); shadowMd(); row(); center()
             role(Role.Image); label(place.name)
             div { size(8.px); roundedFull(); bg(Color.White) }
+        }
+    }
+
+    // Places' names over the tiles, each with its middle on its point, or beside its dot. They
+    // keep their size while two fingers zoom, and no tile's edge cuts them.
+    // On a turned map the streets' names are written here as well, each along its street as it
+    // now lies, and the way round that reads from the left.
+    private fun Div.namesOnMap(
+        camera: MapCamera,
+        width: Float,
+        height: Float,
+        names: List<MapLabel>,
+        streets: List<MapStreetName>,
+        palette: MapPalette,
+    ) {
+        val box = Div()
+        box.apply { id("map-names"); absolute(); left((-width / 2f).px); top((-height / 2f).px); size(width.px, height.px) }
+        add(box)
+        box.canvas({ size(width.px, height.px) }) {
+            val world = Mercator.worldSize(camera.zoom)
+            // The land's colour around the letters keeps a street's line from running through them.
+            val halo = TextShadow(palette.land, blur = 2f)
+            for (street in streets) {
+                var dx = street.x - camera.x
+                if (dx > 0.5) dx -= 1.0 else if (dx < -0.5) dx += 1.0
+                val east = (dx * world).toFloat()
+                val south = ((street.y - camera.y) * world).toFloat()
+                val x = width / 2f + camera.screenX(east, south)
+                val y = height / 2f + camera.screenY(east, south)
+                if (x < -NAME_REACH || y < -NAME_REACH || x > width + NAME_REACH || y > height + NAME_REACH) continue
+                // Between a quarter turn to the left and one to the right, never on its head.
+                var angle = (street.angle - camera.bearing) % 360f
+                if (angle > 180f) angle -= 360f else if (angle <= -180f) angle += 360f
+                if (angle > 90f) angle -= 180f else if (angle <= -90f) angle += 180f
+                val style = textStyle.copy(color = palette.streetText, fontSize = street.size, shadow = halo, lineHeight = null)
+                val laid = layout(street.text, style)
+                rotate(angle, Point(x, y)) { text(street.text, x - laid.width / 2f, y - laid.height / 2f, style) }
+            }
+            for (name in names) {
+                var dx = name.x - camera.x
+                if (dx > 0.5) dx -= 1.0 else if (dx < -0.5) dx += 1.0
+                val east = (dx * world).toFloat()
+                val south = ((name.y - camera.y) * world).toFloat()
+                val x = width / 2f + camera.screenX(east, south)
+                val y = height / 2f + camera.screenY(east, south)
+                if (x < -NAME_REACH || y < -20f || x > width + NAME_REACH || y > height + 20f) continue
+                val ink = when (name.kind) {
+                    LabelKind.Water -> palette.waterText
+                    LabelKind.Station, LabelKind.Stop -> palette.stationText
+                    LabelKind.Park -> palette.parkText
+                    LabelKind.Suburb, LabelKind.Village -> palette.textMuted
+                    else -> palette.text
+                }
+                val weight = if (name.kind == LabelKind.City || name.kind == LabelKind.Country) FontWeight.Medium else FontWeight.Normal
+                val style = textStyle.copy(color = ink, fontSize = name.size, fontWeight = weight, shadow = halo, lineHeight = null)
+                val laid = layout(name.text, style)
+                if (name.dotted) {
+                    val dot = if (name.kind == LabelKind.Station) 3.5f else 2.5f
+                    quad(Rect(x - dot, y - dot, dot * 2f, dot * 2f), ink, radius = dot, borderWidth = 1f, borderColor = palette.land)
+                    text(name.text, x + dot + 4f, y - laid.height / 2f, style)
+                } else {
+                    text(name.text, x - laid.width / 2f, y - laid.height / 2f, style)
+                }
+            }
         }
     }
 
@@ -199,17 +348,26 @@ internal class MapSurface(val model: MapsModel) : View() {
             lastY = event.position.y
             pressed = true
             dragged = false
+            // A mouse has no second finger to turn the map with: Ctrl makes its drag a turn, as
+            // on the maps of a browser.
+            turns = event.modifiers.control && event.pointer == PointerKind.Mouse
         }
         onMouseMove { event ->
             if (pressed && event.isDragging) {
-                model.panBy(event.position.x - lastX, event.position.y - lastY)
+                if (turns) {
+                    model.turnBy((event.position.x - lastX) * TURN_PER_PIXEL)
+                } else {
+                    model.panBy(event.position.x - lastX, event.position.y - lastY)
+                }
                 lastX = event.position.x
                 lastY = event.position.y
                 dragged = true
             }
         }
         onMouseUp { event ->
-            if (pressed && dragged) model.fling(event.velocityX, event.velocityY)
+            if (pressed && dragged) {
+                if (turns) model.turnEnded() else model.fling(event.velocityX, event.velocityY)
+            }
             pressed = false
         }
         onPressCancel {
@@ -222,9 +380,9 @@ internal class MapSurface(val model: MapsModel) : View() {
                 GesturePhase.Start -> model.press()
                 GesturePhase.Move -> {
                     val levels = if (event.scale > 0f) log2(event.scale) else 0f
-                    model.pinchBy(event.panX, event.panY, levels, focusX(event.position, event.bounds), focusY(event.position, event.bounds))
+                    model.pinchBy(event.panX, event.panY, levels, focusX(event.position, event.bounds), focusY(event.position, event.bounds), event.turn)
                 }
-                GesturePhase.End -> model.settle()
+                GesturePhase.End -> model.pinchEnded()
             }
         }
         // Only for wheels: as a scroll handler for fingers too, it made every swipe of one finger a
@@ -266,8 +424,7 @@ internal class MapSurface(val model: MapsModel) : View() {
     private fun focusY(position: Point, bounds: Rect): Float = position.y - bounds.y - bounds.height / 2f
 
     private companion object {
-        const val DOT = 9f
-        const val HEADING = 22f
+        const val DOT = HereWedge.DOT
         const val HEAD = 26f
         const val STEM = 12f
 
@@ -276,6 +433,12 @@ internal class MapSurface(val model: MapsModel) : View() {
 
         // How much wheel makes one zoom level.
         const val WHEEL_LEVEL = 200f
+
+        // How far a mouse that turns the map turns it, in degrees: a quarter for 225 pixels.
+        const val TURN_PER_PIXEL = 0.4f
+
+        // How far beside the box a name's point may lie for its letters to reach into it.
+        const val NAME_REACH = 160f
     }
 }
 
@@ -288,6 +451,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Maps")
     private val surface = MapSurface(model)
+    private val compass = MapCompass(model)
     private val panels = DirectionsPanels(model)
     private val travel = JourneyPanels(model)
 
@@ -349,10 +513,14 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         div {
             absolute(); right(0.px); bottom(0.px); col(); itemsEnd(); gap(10.px); p(12.px)
             animate(lift, if (lift > 0f) CARD_IN else CARD_OUT) { t -> translate(0.px, (-t).px) }
-            buttons(zoom = room >= ALL_BUTTONS, locate = room >= LOCATE_BUTTON)
-            credit()
+            // The compass, while the map is turned, comes before the zoom on a short phone.
+            val compass = if (model.turned) COMPASS_BUTTON else 0f
+            buttons(zoom = room >= ALL_BUTTONS + compass, locate = room >= LOCATE_BUTTON)
+            credit(narrow = size.width < NARROW)
         }
         if (journeying) {
+            // The screen stays on while the journey's panels show (FEEDBACK 192).
+            keepScreenOn()
             with(travel) { panels(size.width) }
         } else if (routing) {
             with(panels) { panels(size.width, size.height) }
@@ -367,7 +535,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.searchBar() = div {
         absolute(); left(12.px); right(12.px); top(12.px); row(); itemsCenter(); gap(8.px)
         textField(model.query, placeholder = "Search places", style = {
-            id("search-field"); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
+            id("search-field"); includeComposition(); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
             onSubmit { model.submit() }
             onFocusChange { focused -> if (focused) model.openSearch() }
         }) { model.type(it) }
@@ -454,6 +622,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.buttons(zoom: Boolean, locate: Boolean) = div {
         val palette = theme.palette
         col(); gap(10.px); itemsEnd()
+        if (model.turned) child(compass)
         if (zoom) {
             div {
                 col(); drop(14f); bg(palette.surface); shadowMd(); overflowHidden()
@@ -466,9 +635,15 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             val refused = model.location == PermissionState.DeniedForGood
             div {
                 drop(14f); bg(palette.surface); shadowMd(); overflowHidden()
+                val turns = model.following && model.canTurn && !model.journey.active
                 mapButton(
-                    "locate", MapsIcons.Locate,
-                    if (refused) "Allow the location in the settings" else "Show my place",
+                    "locate", if (model.headingUp) MapsIcons.Facing else MapsIcons.Locate,
+                    when {
+                        refused -> "Allow the location in the settings"
+                        model.headingUp -> "North up"
+                        turns -> "Turn the map with the phone"
+                        else -> "Show my place"
+                    },
                     tint = if (model.following) hereBlue else if (model.locating) palette.text else palette.textMuted,
                 ) { model.locate() }
             }
@@ -502,7 +677,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     // OpenStreetMap's credit, always in view; a tap opens the page on its licence. The tiles'
     // trouble, when there is any, stands beside it.
-    private fun Div.credit() = div {
+    // On a phone the line leaves the scale its room: it takes the shorter words there.
+    private fun Div.credit(narrow: Boolean) = div {
+        val words = if (narrow) model.shortCredit else model.credit
         // The plates are of the map's own colours, light or dark, like the tiles they lie on.
         val dark = theme.isDark
         val plate = if (dark) DarkMap.color(Color.White).withAlpha(0.85f) else Color.White.withAlpha(0.85f)
@@ -519,7 +696,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             id("credit"); px(6.px); py(2.px); rounded(6.px); bg(plate); cursorPointer()
             role(Role.Button); label(model.credit)
             onClick { model.openLicence() }
-            text(model.credit) { size(11.px); color(ink) }
+            text(words) { size(11.px); color(ink) }
         }
     }
 
@@ -608,10 +785,18 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         }
         div {
             col(); flex1(); minH(0.px); overflowYScroll(); px(16.px); pb(24.px); gap(18.px)
-            section("Map tiles", "The address the map's pictures come from, with {z}, {x} and {y} where the tile's level, column and row go, and {r} where a server that has sharper tiles wants @2x. Empty for no map.") {
-                textField(tileField, placeholder = MapDefaults.TILES, style = { id("tiles-field"); w(100.percent) }) { tileField = it }
+            val drawn = model.defaultTiles != MapDefaults.TILES
+            section(
+                "Map tiles",
+                if (drawn) {
+                    "Where the map comes from. The app draws it itself from vector tiles in the OpenMapTiles schema: the address of their TileJSON, or the tiles' own with {z}, {x} and {y} where the level, column and row go. An address of pictures (.png) shows those instead, with {r} where a server that has sharper ones wants @2x. Empty for no map."
+                } else {
+                    "The address the map's pictures come from, with {z}, {x} and {y} where the tile's level, column and row go, and {r} where a server that has sharper tiles wants @2x. Empty for no map."
+                },
+            ) {
+                textField(tileField, placeholder = model.defaultTiles, style = { id("tiles-field"); w(100.percent) }) { tileField = it }
                 if (tileField.isNotBlank() && !model.usableTiles(tileField)) {
-                    text("An address needs http(s):// and all of {z}, {x} and {y}.") { size(12.px); color(palette.danger) }
+                    text(if (drawn) "An address needs http(s):// and all of {z}, {x} and {y}, or none of them." else "An address needs http(s):// and all of {z}, {x} and {y}.") { size(12.px); color(palette.danger) }
                 }
             }
             section("Search", "The address of a Nominatim server. The search asks it only when you send a search off. Empty for no search.") {
@@ -636,10 +821,18 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                     id("servers-use"); onClick { model.setServers(tileField, searchField, routeField) }
                 }
             }
-            section("About the map", "The map is made by the people of OpenStreetMap and free to use under the Open Database License. Tiles you have looked at are kept on this device, so that they are not fetched twice.") {
+            section(
+                "About the map",
+                "The map is made by the people of OpenStreetMap and free to use under the Open Database License. " +
+                    (if (model.tileServer == MapDefaults.VECTOR_TILES) "Its tiles come from OpenFreeMap, a free service run on donations, in the OpenMapTiles schema; the app draws them itself. " else "") +
+                    "Tiles you have looked at are kept on this device, so that they are not fetched twice.",
+            ) {
                 div {
                     row(); gap(8.px); wrap()
                     button("Licence") { id("about-licence"); onClick { model.openLicence() } }
+                    if (model.tileServer == MapDefaults.VECTOR_TILES) {
+                        button("OpenFreeMap") { id("about-tiles"); onClick { model.openPage(MapDefaults.VECTOR_ABOUT) } }
+                    }
                     button("Report a mistake on the map") { id("about-report"); onClick { model.reportMapIssue() } }
                 }
             }
@@ -674,6 +867,10 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         // crosshair alone; its padding and room to spare included.
         const val ALL_BUTTONS = 214f
         const val LOCATE_BUTTON = 110f
+        const val COMPASS_BUTTON = 56f
+
+        // Below this width the credit and the scale would meet on one line.
+        const val NARROW = 480f
 
         // The card is a small sheet; the panel hangs from its field like a menu (docs/LOOK.md, Motion).
         const val CARD_IN = 200
