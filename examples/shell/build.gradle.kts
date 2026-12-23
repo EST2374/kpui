@@ -13,8 +13,8 @@ val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
 
 kotlin {
     linuxX64 {
-        // D-Bus for notifications, the tray, Bluetooth and power, and the night light's protocol.
-        for (name in listOf("sdbus", "nightlight")) compilations.getByName("main").cinterops.create(name) {
+        // D-Bus for notifications, the tray, Bluetooth and power, the night light's protocol, and PAM for the lock screen.
+        for (name in listOf("sdbus", "nightlight", "pam")) compilations.getByName("main").cinterops.create(name) {
             definitionFile.set(project.file("src/nativeInterop/cinterop/$name.def"))
             packageName("dev.kpui.shell.$name")
         }

@@ -58,6 +58,8 @@ internal class LinuxShell : ShellSystem {
             .associate { it.substringBeforeLast('=') to (it.substringAfterLast('=').toIntOrNull() ?: 0) }
         model.lastEmojis = saved["emojis"].orEmpty().split(' ').filter { it.isNotEmpty() }
         model.wallpaper = saved["wallpaper"]?.let(::Wallpaper)?.takeIf { exists(it.path) }
+        model.ownWallpapers = saved["wallpapers"].orEmpty().split('\t').filter { '=' in it }
+            .associate { it.substringBefore('=') to Wallpaper(it.substringAfter('=')) }.filterValues { exists(it.path) }
         useLocalNames()
         model.clock = now()
     }
@@ -75,12 +77,7 @@ internal class LinuxShell : ShellSystem {
         scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
         devices = Devices(model, machine, ::onUi)
         connections = Connections(model, ::onUi)
-        scope.launch {
-            while (true) {
-                delay(millisToNextMinute())
-                model.clock = now()
-            }
-        }
+        followClock()
         scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
         scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
         // Who and where: there before the control center opens for the first time.
@@ -133,6 +130,7 @@ internal class LinuxShell : ShellSystem {
             }
         }
         if (saved["nightLight"] == "true") model.toggleNightLight()
+        if (locker == null) scope.launch { guardSession() }
     }
 
     /**
@@ -233,28 +231,117 @@ internal class LinuxShell : ShellSystem {
         }
     }
 
+    /** The command that locks instead of this shell's own lock screen; what else locks, such as before sleep, is then its business too. */
+    private val locker = environment("KPUI_SHELL_LOCK")
+
     /**
-     * This shell has no lock screen of its own: it runs the command `KPUI_SHELL_LOCK` names, or
-     * else a locker that is installed, or else asks the session to lock, which a program that
-     * waits for that (hypridle, swayidle) answers.
+     * Shows the shell's own lock screen, or runs the command `KPUI_SHELL_LOCK` names. Where the
+     * one of its own cannot work (no PAM), it tries a locker that is installed, or else asks the
+     * session to lock, which a program that waits for that (hypridle, swayidle) answers.
      */
     private suspend fun lock() {
-        val named = environment("KPUI_SHELL_LOCK")
-        if (named != null) { if (output(named) != null) return } else {
+        if (locker != null) { if (output(locker) != null) return } else {
+            if (lockScreen()) return
             for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { hyprland?.run(locker) ?: output("$locker &"); return }
             if (output("loginctl lock-session") != null) return
         }
-        onUi { model.notify(Notice(-1, "kpui shell", "Not locked", "There is no screen locker. Install hyprlock or swaylock, or name a command in KPUI_SHELL_LOCK.", urgent = true)) }
+        onUi { model.notify(Notice(-1, "kpui shell", "Not locked", "There is nothing to check a password with. Install PAM, or name a command that locks in KPUI_SHELL_LOCK.", urgent = true)) }
+    }
+
+    /** Whether the lock screen is up; only the UI thread touches it. */
+    private var locking: CompletableDeferred<Boolean>? = null
+
+    /** Starts the lock screen, a process of its own ([lockSession]), and tells whether the session is locked now. */
+    private suspend fun lockScreen(): Boolean = withContext(Kpui.uiDispatcher) {
+        locking?.let { return@withContext it.await() }
+        val locked = CompletableDeferred<Boolean>()
+        locking = locked
+        val weather = model.weather?.let { " --weather ${it.code},${if (it.day) 1 else 0},${it.temperature}" }.orEmpty()
+        aside {
+            // It is not tied to this program's life: the session stays locked when that ends.
+            follow("exec ${quote(ownPath())} lock$weather", '\n'.code.toByte()) {
+                val line = it.decodeToString()
+                println("kpui-shell lock: $line")
+                if (line == "locked" && locked.complete(true)) aside { hint(true) }
+            }
+            onUi { locking = null }
+            if (!locked.complete(false)) hint(false)
+        }
+        locked.await()
+    }
+
+    private fun ownPath(): String = memScoped {
+        val path = allocArray<ByteVar>(PATH_MAX)
+        val length = readlink("/proc/self/exe", path, (PATH_MAX - 1).convert()).toInt()
+        path.readBytes(length.coerceAtLeast(0)).decodeToString()
+    }
+
+    private var loginSession: String? = null
+
+    /** Tells logind whether the session is locked, for those who ask it. */
+    private suspend fun hint(locked: Boolean) { loginSession?.let { machine.call(LOGIN, it, "$LOGIN.Session", "SetLockedHint", "b", locked) } }
+
+    /** Keeps the machine awake until the session is locked when it is about to sleep, and locks when logind is asked to. */
+    private suspend fun guardSession() {
+        loginSession = environment("XDG_SESSION_ID")?.let { machine.call(LOGIN, "/org/freedesktop/login1", "$LOGIN.Manager", "GetSession", "s", it) }?.firstOrNull() as? String
+        suspend fun hold() = machine.call(LOGIN, "/org/freedesktop/login1", "$LOGIN.Manager", "Inhibit", "ssss", "sleep", "kpui shell", "Locks the session first", "delay")?.firstOrNull() as? Int
+        var held = hold()
+        val told = Channel<Boolean>(Channel.UNLIMITED)
+        val listener = BusListener(system = true, names = emptyList(), rules = listOf("type='signal',sender='$LOGIN'")) {
+            when (it.member) {
+                "PrepareForSleep" -> told.trySend(it.args.firstOrNull() == true)
+                "Lock" -> if (it.path == loginSession) scope.launch { lockScreen() }
+            }
+        }
+        Threads.forever("kpui-shell-login") { listener.run() }
+        for (sleeping in told) {
+            if (sleeping) {
+                // logind waits five seconds at most, whatever is held.
+                withTimeoutOrNull(4_000) { lockScreen() }
+                held?.let { close(it) }
+                held = null
+            } else if (held == null) held = hold()
+        }
+    }
+
+    /** What the lock screen's own process follows: the time, what plays and the battery. */
+    fun startLock() {
+        scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
+        devices = Devices(model, machine, ::onUi)
+        followClock()
+        readMedia = watcher { readPlayer() }
+        val readPower = watcher { devices.readPower() }
+        val players = BusListener(system = false, names = emptyList(), rules = listOf("type='signal',path='$MPRIS_PATH',member='PropertiesChanged'")) { readMedia() }
+        Threads.forever("kpui-shell-players") { players.run() }
+        val power = BusListener(system = true, names = emptyList(), rules = listOf("type='signal',sender='${Devices.UPOWER}'")) { readPower() }
+        Threads.forever("kpui-shell-power") { power.run() }
+    }
+
+    private fun followClock() {
+        scope.launch {
+            while (true) {
+                delay(millisToNextMinute())
+                model.clock = now()
+            }
+        }
     }
 
     private suspend fun readWindows(hyprland: Hyprland) {
         val workspaces = parseJson(hyprland.request("j/workspaces") ?: return) as? List<*> ?: return
-        val active = (parseJson(hyprland.request("j/activeworkspace") ?: return).at("id") as? Double)?.toInt() ?: return
+        val monitors = parseJson(hyprland.request("j/monitors") ?: return) as? List<*> ?: return
         val title = parseJson(hyprland.request("j/activewindow") ?: return).at("title") as? String ?: ""
-        val known = workspaces.map { Workspace((it.at("id") as? Double)?.toInt() ?: 0, (it.at("windows") as? Double)?.toInt() ?: 0) }
+        fun number(value: Any?) = (value as? Double)?.toInt() ?: 0
+        val known = workspaces.map { Workspace(number(it.at("id")), number(it.at("windows")), screen = it.at("monitor") as? String ?: "") }
+        val screens = monitors.map { monitor ->
+            val shown = number(monitor.at("activeWorkspace", "id"))
+            ScreenState(monitor.at("name") as? String ?: "", shown, workspaces.find { number(it.at("id")) == shown }.at("lastwindowtitle") as? String ?: "")
+        }
+        val focused = monitors.find { it.at("focused") == true }.at("name") as? String ?: screens.firstOrNull()?.name ?: return
         onUi {
             model.workspaces = known
-            model.activeWorkspace = active
+            model.screens = screens
+            model.focusedScreen = focused
+            model.activeWorkspace = model.workspaceOn(focused)
             model.windowTitle = title
         }
     }
@@ -691,6 +778,7 @@ internal class LinuxShell : ShellSystem {
     private companion object {
         /** There is no standard place for their names; other shells bring a list. */
         val EMOJI_FILES = listOfNotNull(environment("KPUI_SHELL_EMOJI"), "/usr/share/noctalia/assets/emoji.json")
+        const val LOGIN = "org.freedesktop.login1"
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 
@@ -704,7 +792,7 @@ internal class LinuxShell : ShellSystem {
         /** The events after which workspaces, the active window or its title may differ. */
         val WINDOW_EVENTS = setOf(
             "workspace", "createworkspace", "destroyworkspace", "focusedmon", "activewindow",
-            "openwindow", "closewindow", "movewindow", "windowtitle",
+            "openwindow", "closewindow", "movewindow", "windowtitle", "moveworkspace", "monitoradded", "monitorremoved",
         )
     }
 }

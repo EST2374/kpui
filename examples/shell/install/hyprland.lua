@@ -5,6 +5,9 @@ local msg = shell .. " msg "
 
 hl.on("hyprland.start", function () hl.exec_cmd(shell .. " --wallpaper") end)
 
+-- Should the lock screen crash, the one started after it may take over the locked session.
+hl.config({ misc = { allow_session_lock_restore = true } })
+
 hl.bind("SUPER + Space", hl.dsp.exec_cmd(msg .. "launcher"))
 hl.bind("SUPER + period", hl.dsp.exec_cmd(msg .. "emoji"))
 hl.bind("SUPER + V", hl.dsp.exec_cmd(msg .. "clipboard"))

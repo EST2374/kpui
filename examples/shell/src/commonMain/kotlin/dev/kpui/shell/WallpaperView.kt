@@ -2,13 +2,13 @@ package dev.kpui.shell
 
 import dev.kpui.*
 
-/** The desktop's background: the chosen picture if there is one, else kpui's drops in its green. */
-class WallpaperView(private val model: ShellModel, private val look: Themes) : View() {
+/** The background of the monitor [screen]: the picture chosen for it if there is one, else kpui's drops in its green. */
+class WallpaperView(private val model: ShellModel, private val look: Themes, private val screen: String = "") : View() {
     override fun render(): Element = themed(look) {
         val dark = theme.isDark
         val accent = theme.palette.accent
         sizeFull(); overflowHidden()
-        val picture = model.wallpaper?.let { model.system.picture(it.path) }
+        val picture = model.wallpaperOn(screen)?.let { model.system.picture(it.path) }
         if (picture != null) {
             img(picture) { sizeFull() }
         } else {

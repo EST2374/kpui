@@ -19,7 +19,8 @@ private typealias RawBus = CPointer<cnames.structs.sd_bus>
 /**
  * A D-Bus connection for calls. What it reads becomes plain values: strings, `Int` for whole
  * numbers up to 32 bits and `Long` for larger or unsigned ones, `Double`, `Boolean`, lists,
- * maps, `ByteArray` for bytes, a variant's content for the variant.
+ * maps, `ByteArray` for bytes, a variant's content for the variant. A file descriptor is an `Int`
+ * and the caller's to close.
  */
 internal class Bus(private val system: Boolean) {
     private var bus: RawBus? = null
@@ -216,6 +217,8 @@ private fun readValue(message: Raw, type: Char, contents: String): Any? = memSco
                 'u' -> place.reinterpret<UIntVar>().value.toLong()
                 'x', 't' -> place.value
                 'd' -> place.reinterpret<DoubleVar>().value
+                // The message's own is closed with it.
+                'h' -> fcntl(place.reinterpret<IntVar>().value, F_DUPFD_CLOEXEC, 3)
                 's', 'o', 'g' -> place.reinterpret<CPointerVar<ByteVar>>().value?.toKString().orEmpty()
                 else -> null
             }

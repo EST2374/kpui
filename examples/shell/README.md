@@ -1,7 +1,7 @@
 # kpui shell
 
 A prototype of a Linux desktop shell drawn with kpui: a bar, a control center, notifications and
-a wallpaper, as layers of a Wayland compositor. One native program, no JVM. It is an experiment,
+a wallpaper on every monitor, as layers of a Wayland compositor, and a lock screen. One native program, no JVM. It is an experiment,
 not a replacement for a full shell. What it can do follows the bar of
 noctalia; the look is kpui's own.
 
@@ -37,9 +37,22 @@ installs it for the user: `~/.local/bin/kpui-shell` runs the shell and starts it
 crash, `kpui-shell stop` ends it. `install/hyprland.lua` is what Hyprland's configuration needs
 for it: the start with the session and a key for each command.
 
-It has no lock screen of its own. `lock` runs the command `KPUI_SHELL_LOCK` names, or else
-hyprlock or swaylock where one is installed, or else asks the session to lock
-(`loginctl lock-session`), which hypridle and swayidle answer.
+## Locking
+
+`kpui-shell msg lock`, or `kpui-shell lock` when the shell does not run, locks the session
+(ext-session-lock) with a lock screen on every monitor: the time, what plays, and a field for the
+password, which PAM checks. The service is `kpui-shell` if `/etc/pam.d` has one, else
+`system-auth`, `common-auth` or `login`; an empty password is never asked about, since wrong
+tries may lock the account. The shell also locks before the machine sleeps, which waits for it,
+and when logind asks for it (`loginctl lock-session`).
+
+The lock screen is a process of its own. The session stays locked whatever happens to the shell,
+and should the lock screen itself crash, it is started again; Hyprland lets the new one take over
+only with `misc.allow_session_lock_restore`, which `install/hyprland.lua` sets. `pkill -USR1 -f
+lock-screen` opens the session, for a way in from another terminal.
+
+A command in `KPUI_SHELL_LOCK` locks instead; locking before sleep is then its business too.
+Without PAM, hyprlock or swaylock is used where one is installed.
 
 A session can add to the start script in `~/.config/kpui-shell/session.sh`: a program that runs
 beside the shell, what takes over when the shell crashed three times in a row, and what
@@ -95,8 +108,14 @@ kotlinx.coroutines' pools wake each of their threads ten times a second on Kotli
 it takes 0.02 to 0.07 s of processor time a minute and wakes about three times a second
 (measured in a Hyprland session on a laptop; 1.7 s and 275 times before it worked this way).
 
+## Several monitors
+
+Every monitor has a bar and a wallpaper, also one that is plugged in later. A bar shows the
+workspaces and the window's title of its own monitor, and a panel hangs from the bar it was
+opened at. What comes up by itself, a panel opened with a key, a notification or a level, is on
+the monitor in use. In the wallpaper panel one picture is chosen for all monitors or for one.
+
 ## What is missing
 
-A lock screen of its own, settings, tooltips, an audio visualizer, calendar events,
-Bluetooth devices that want a code typed, and more than one screen: the bar is on the one the
-compositor picks.
+Settings, tooltips, an audio visualizer, calendar events,
+and Bluetooth devices that want a code typed.

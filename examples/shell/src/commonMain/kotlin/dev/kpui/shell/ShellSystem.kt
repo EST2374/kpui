@@ -2,7 +2,11 @@ package dev.kpui.shell
 
 import dev.kpui.*
 
-data class Workspace(val id: Int, val windows: Int, val urgent: Boolean = false)
+/** [screen] is the name of the monitor it is on, empty while nobody knows. */
+data class Workspace(val id: Int, val windows: Int, val urgent: Boolean = false, val screen: String = "")
+
+/** A monitor by its connector's name, with the workspace it shows and the title of the window last used there. */
+data class ScreenState(val name: String, val workspace: Int, val title: String = "")
 
 /** [seconds] until it is empty or full, 0 while nobody knows; [limited] is null where charging cannot be limited. */
 data class Battery(
@@ -172,7 +176,6 @@ interface ShellSystem {
     fun choose(item: TrayItem, entry: TrayEntry) {}
 
     fun findPlace(name: String) {}
-    fun setWallpaper(wallpaper: Wallpaper) {}
     fun readMonitors() {}
     fun applyMonitors(rules: List<MonitorRule>) {}
     fun keepMonitors(keep: Boolean) {}

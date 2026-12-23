@@ -20,6 +20,10 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var activeWorkspace by state(1)
     var windowTitle by state("")
 
+    /** The monitors with what each shows, and the one in use. Bars on several each show their own; one alone shows it all. */
+    var screens by state(emptyList<ScreenState>())
+    var focusedScreen by state("")
+
     /** 0 to 1, or null where there is none to set. */
     var volume by state<Float?>(null)
     var muted by state(false)
@@ -65,6 +69,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var clips by state(emptyList<Clip>())
     var wallpapers by state(emptyList<Wallpaper>())
     var wallpaper by state<Wallpaper?>(null)
+    /** The monitors with a picture of their own instead of [wallpaper], by name. */
+    var ownWallpapers by state(emptyMap<String, Wallpaper>())
     var weather by state<Weather?>(null)
     var weatherTrouble by state("")
 
@@ -82,24 +88,28 @@ class ShellModel(val system: ShellSystem) : Entity() {
         private set
     var page by state(Page.Home)
         private set
+    /** The monitor whose bar the [panel] hangs from. */
+    var panelScreen by state("")
+        private set
 
     /** The bar's widget the control center hangs from, by its id. */
     var anchor by state("control")
         private set
 
-    fun open(which: Panel) {
+    fun open(which: Panel, on: String = focusedScreen) {
+        panelScreen = on
         panel = which
         system.opened(which, page)
     }
 
-    fun toggle(which: Panel) { if (panel == which) close() else open(which) }
+    fun toggle(which: Panel, on: String = focusedScreen) { if (panel == which && panelScreen == on) close() else open(which, on) }
 
     /** Opens the control center at [which] below the widget [from], or closes it if it shows just that. */
-    fun toggle(which: Page, from: String) {
-        if (panel == Panel.Control && page == which && anchor == from) return close()
+    fun toggle(which: Page, from: String, on: String = focusedScreen) {
+        if (panel == Panel.Control && page == which && anchor == from && panelScreen == on) return close()
         anchor = from
         page = which
-        open(Panel.Control)
+        open(Panel.Control, on)
     }
 
     fun turnTo(which: Page) {
@@ -126,14 +136,26 @@ class ShellModel(val system: ShellSystem) : Entity() {
                 .map { known[it] ?: Workspace(it, 0) }
         }
 
+    /** The workspaces for the bar on [screen]: those on it, where there are several monitors. */
+    fun workspacesOn(screen: String): List<Workspace> {
+        val here = screens.find { it.name == screen }?.takeIf { screens.size > 1 } ?: return shownWorkspaces
+        val known = workspaces.filter { it.id > 0 && it.screen == screen }
+        return if (here.workspace <= 0 || known.any { it.id == here.workspace }) known.sortedBy { it.id }
+        else (known + Workspace(here.workspace, 0, screen = screen)).sortedBy { it.id }
+    }
+
+    fun workspaceOn(screen: String): Int = screens.find { it.name == screen }?.workspace ?: activeWorkspace
+
+    fun titleOn(screen: String): String = if (screens.size < 2) windowTitle else screens.find { it.name == screen }?.title ?: windowTitle
+
     fun focusWorkspace(id: Int) {
         if (id != activeWorkspace) system.focusWorkspace(id)
     }
 
-    /** One workspace on or back, staying among those shown. */
-    fun stepWorkspace(step: Int) {
-        val ids = shownWorkspaces.map { it.id }
-        ids.getOrNull(ids.indexOf(activeWorkspace) + step)?.let(::focusWorkspace)
+    /** One workspace on or back, staying among those shown on [screen]. */
+    fun stepWorkspace(step: Int, screen: String = "") {
+        val ids = workspacesOn(screen).map { it.id }
+        ids.getOrNull(ids.indexOf(workspaceOn(screen)) + step)?.let(::focusWorkspace)
     }
 
     /** The apps started most, most used first. */
@@ -464,10 +486,13 @@ class ShellModel(val system: ShellSystem) : Entity() {
         close()
     }
 
-    fun chooseWallpaper(which: Wallpaper) {
-        wallpaper = which
-        system.setWallpaper(which)
-        system.save("wallpaper", which.path)
+    fun wallpaperOn(screen: String): Wallpaper? = ownWallpapers[screen] ?: wallpaper
+
+    /** Makes [which] the background of the monitor [on], or of all of them. */
+    fun chooseWallpaper(which: Wallpaper, on: String? = null) {
+        if (on == null) { wallpaper = which; ownWallpapers = emptyMap() } else ownWallpapers = ownWallpapers + (on to which)
+        system.save("wallpaper", wallpaper?.path.orEmpty())
+        system.save("wallpapers", ownWallpapers.entries.joinToString("\t") { "${it.key}=${it.value.path}" })
     }
 
     companion object {

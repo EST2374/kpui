@@ -13,8 +13,10 @@ private const val ISLAND = 32f
  *
  * The panels are popovers of this window. The bar's surface is only as high as the bar while
  * none is open; [roomy] says when it has grown for one, so a panel is never laid out in 42 pixels.
+ *
+ * There is one bar for each monitor, [screen] being its name; empty is the only one there is.
  */
-class BarView(private val model: ShellModel, private val look: Themes) : View() {
+class BarView(private val model: ShellModel, private val look: Themes, private val screen: String = "") : View() {
     private val launcher = LauncherPanel(model)
     private val wallpapers = WallpaperPanel(model)
     private val emoji = EmojiPanel(model)
@@ -28,21 +30,28 @@ class BarView(private val model: ShellModel, private val look: Themes) : View() 
     /** The open panel, once there is room for it. */
     private var open: Panel? = null
 
+    /** Whether the open panel, if there is one, hangs from this bar. */
+    private val here: Boolean get() = screen.isEmpty() || model.panelScreen == screen
+
+    private fun shows(panel: Panel) = model.panel == panel && here
+
     override fun render(): Element {
         val roomy = windowSize().height > BAR_HEIGHT * 4
-        open = model.panel.takeIf { roomy }
+        open = model.panel.takeIf { roomy && here }
         return themed(look) {
             sizeFull(); col()
             textColor(theme.palette.text); textSize(13.px)
+            // A press beside a panel closes it, on the other monitors too.
+            if (roomy && model.panel != null && !here) div { id("elsewhere"); absolute(); inset(0.px); onMouseDown { model.close() } }
             div {
                 row(); itemsCenter(); gap(8.px); h(BAR_HEIGHT.px); px(10.px); pt(4.px)
                 div {
                     flex1(); row(); itemsCenter(); gap(8.px); minW(0.px)
                     island {
                         px(3.px); gap(1.px)
-                        widget("launcher", ShellIcons.Drop, "Applications", model.panel == Panel.Launcher, filled = true, tint = theme.palette.accent) { model.toggle(Panel.Launcher) }
-                        widget("wallpapers", ShellIcons.Picture, "Wallpapers", model.panel == Panel.Wallpapers) { model.toggle(Panel.Wallpapers) }
-                        widget("monitors", ShellIcons.Monitor, "Monitors", model.panel == Panel.Monitors) { model.toggle(Panel.Monitors) }
+                        widget("launcher", ShellIcons.Drop, "Applications", shows(Panel.Launcher), filled = true, tint = theme.palette.accent) { model.toggle(Panel.Launcher, screen) }
+                        widget("wallpapers", ShellIcons.Picture, "Wallpapers", shows(Panel.Wallpapers)) { model.toggle(Panel.Wallpapers, screen) }
+                        widget("monitors", ShellIcons.Monitor, "Monitors", shows(Panel.Monitors)) { model.toggle(Panel.Monitors, screen) }
                         panel(Panel.Launcher, Placement.BelowStart, launcher)
                         panel(Panel.Emoji, Placement.BelowStart, emoji)
                         panel(Panel.Wallpapers, Placement.BelowStart, wallpapers)
@@ -66,9 +75,9 @@ class BarView(private val model: ShellModel, private val look: Themes) : View() 
         val palette = theme.palette
         island {
             id("workspaces"); px(5.px); gap(4.px)
-            onScrollWheel { model.stepWorkspace(if (it.deltaY + it.deltaX > 0f) 1 else -1) }
-            for (workspace in model.shownWorkspaces) {
-                val active = workspace.id == model.activeWorkspace
+            onScrollWheel { model.stepWorkspace(if (it.deltaY + it.deltaX > 0f) 1 else -1, screen) }
+            for (workspace in model.workspacesOn(screen)) {
+                val active = workspace.id == model.workspaceOn(screen)
                 div {
                     id("workspace-${workspace.id}")
                     h(22.px); center(); row(); drop(9f); cursorPointer()
@@ -93,7 +102,7 @@ class BarView(private val model: ShellModel, private val look: Themes) : View() 
     }
 
     private fun Div.windowTitle() {
-        val title = model.windowTitle
+        val title = model.titleOn(screen)
         if (title.isEmpty()) return
         island {
             id("title"); px(12.px); shrink(); minW(0.px); maxW(260.px)
@@ -103,7 +112,7 @@ class BarView(private val model: ShellModel, private val look: Themes) : View() 
 
     private fun Div.clock() {
         val now = model.clock
-        val shown = model.panel == Panel.Control && model.anchor == CLOCK
+        val shown = shows(Panel.Control) && model.anchor == CLOCK
         island {
             id(CLOCK); px(14.px); gap(8.px); flexNone(); role(Role.Button); cursorPointer()
             if (shown) bg(theme.palette.surfaceHover) else hover { bg(theme.palette.surface) }
@@ -113,7 +122,7 @@ class BarView(private val model: ShellModel, private val look: Themes) : View() 
                 icon(weatherIcon(weather.code, weather.day)) { size(15.px); stroke(1.7f); color(theme.palette.textMuted) }
                 text("${weather.temperature}°") { color(theme.palette.textMuted) }
             }
-            onClick { model.toggle(Page.Calendar, CLOCK) }
+            onClick { model.toggle(Page.Calendar, CLOCK, screen) }
             panel(Panel.Control, Placement.BelowCenter, calendar, here = model.anchor == CLOCK)
         }
     }
@@ -128,7 +137,7 @@ class BarView(private val model: ShellModel, private val look: Themes) : View() 
                 onClick { model.media(MediaCommand.PlayPause) }
             }
             text(if (media.artist.isEmpty()) media.title else "${media.title} · ${media.artist}") { ellipsis(); color(palette.textMuted) }
-            onClick { model.toggle(Page.Media, STATUS) }
+            onClick { model.toggle(Page.Media, STATUS, screen) }
             onScrollWheel { model.media(if (it.deltaY > 0f) MediaCommand.Next else MediaCommand.Previous) }
         }
     }
@@ -143,7 +152,7 @@ class BarView(private val model: ShellModel, private val look: Themes) : View() 
                 picture(model.system, item.icon, item.title, 17f)
                 if (item.attention) div { absolute(); top(3.px); right(3.px); size(6.px); roundedFull(); bg(theme.palette.danger) }
                 onClick { if (model.panel == Panel.Tray) model.close() else model.system.activate(item) }
-                onContextMenu { model.openTrayMenu(item); if (item.menu != null) model.open(Panel.Tray) }
+                onContextMenu { model.openTrayMenu(item); if (item.menu != null) model.open(Panel.Tray, screen) }
                 menu(open == Panel.Tray && model.trayItem?.id == item.id && model.trayMenu.isNotEmpty(), model::close, Placement.BelowEnd) {
                     entries(model.trayMenu)
                 }
@@ -161,32 +170,32 @@ class BarView(private val model: ShellModel, private val look: Themes) : View() 
 
     private fun Div.status() {
         val palette = theme.palette
-        fun shows(page: Page) = model.panel == Panel.Control && model.anchor == STATUS && model.page == page
+        fun shows(page: Page) = shows(Panel.Control) && model.anchor == STATUS && model.page == page
         island {
             id(STATUS); px(3.px); gap(1.px); flexNone()
-            widget("notifications", if (model.quiet) ShellIcons.Quiet else ShellIcons.Bell, "Notifications", shows(Page.Notifications)) { model.toggle(Page.Notifications, STATUS) }
+            widget("notifications", if (model.quiet) ShellIcons.Quiet else ShellIcons.Bell, "Notifications", shows(Page.Notifications)) { model.toggle(Page.Notifications, STATUS, screen) }
                 .also { bell ->
                     bell.onContextMenu { model.toggleQuiet() }
                     if (model.unread > 0) bell.div { absolute(); top(5.px); right(6.px); size(7.px); roundedFull(); bg(palette.accent) }
                 }
-            widget("clipboard", ShellIcons.Clipboard, "Clipboard", model.panel == Panel.Clipboard) { model.toggle(Panel.Clipboard) }
-            widget("network", networkIcon(model.network), "Network", shows(Page.Network), tint = if (model.network.kind == Network.Kind.Offline) palette.textMuted else null) { model.toggle(Page.Network, STATUS) }
+            widget("clipboard", ShellIcons.Clipboard, "Clipboard", shows(Panel.Clipboard)) { model.toggle(Panel.Clipboard, screen) }
+            widget("network", networkIcon(model.network), "Network", shows(Page.Network), tint = if (model.network.kind == Network.Kind.Offline) palette.textMuted else null) { model.toggle(Page.Network, STATUS, screen) }
             model.bluetooth?.let { bluetooth ->
                 val connected = bluetooth.devices.any { it.connected }
-                widget("bluetooth", if (bluetooth.on) ShellIcons.Bluetooth else ShellIcons.BluetoothOff, "Bluetooth", shows(Page.Bluetooth), tint = if (connected) palette.accent else if (bluetooth.on) null else palette.textMuted) { model.toggle(Page.Bluetooth, STATUS) }
+                widget("bluetooth", if (bluetooth.on) ShellIcons.Bluetooth else ShellIcons.BluetoothOff, "Bluetooth", shows(Page.Bluetooth), tint = if (connected) palette.accent else if (bluetooth.on) null else palette.textMuted) { model.toggle(Page.Bluetooth, STATUS, screen) }
             }
             model.volume?.let { volume ->
-                widget("volume", if (model.muted) ShellIcons.Muted else ShellIcons.Volume, "Volume", shows(Page.Audio), percent(volume), tint = if (model.muted) palette.danger else null) { model.toggle(Page.Audio, STATUS) }
+                widget("volume", if (model.muted) ShellIcons.Muted else ShellIcons.Volume, "Volume", shows(Page.Audio), percent(volume), tint = if (model.muted) palette.danger else null) { model.toggle(Page.Audio, STATUS, screen) }
                     .onContextMenu { model.toggleMuted() }
                     .onScrollWheel { event -> model.volume?.let { model.changeVolume(it - event.deltaY / 48f * 0.05f) } }
             }
             model.brightness?.let { brightness ->
-                widget("brightness", ShellIcons.Sun, "Brightness", shows(Page.Display), percent(brightness)) { model.toggle(Page.Display, STATUS) }
+                widget("brightness", ShellIcons.Sun, "Brightness", shows(Page.Display), percent(brightness)) { model.toggle(Page.Display, STATUS, screen) }
                     .onScrollWheel { event -> model.brightness?.let { model.changeBrightness(it - event.deltaY / 48f * 0.05f) } }
             }
             model.battery?.let { battery -> batteryGauge(battery, shows(Page.Power)) }
-            widget("control", ShellIcons.Sliders, "Control center", shows(Page.Home)) { model.toggle(Page.Home, STATUS) }
-            widget("session", ShellIcons.Power, "Session", model.panel == Panel.Session) { model.toggle(Panel.Session) }
+            widget("control", ShellIcons.Sliders, "Control center", shows(Page.Home)) { model.toggle(Page.Home, STATUS, screen) }
+            widget("session", ShellIcons.Power, "Session", shows(Panel.Session)) { model.toggle(Panel.Session, screen) }
             panel(Panel.Control, Placement.BelowEnd, control, here = model.anchor == STATUS)
             panel(Panel.Clipboard, Placement.BelowEnd, clipboard)
             panel(Panel.Session, Placement.BelowEnd, session)
@@ -205,7 +214,7 @@ class BarView(private val model: ShellModel, private val look: Themes) : View() 
             }
             if (battery.charging) icon(ShellIcons.Bolt) { size(11.px); color(color) }
             text("${battery.percent}%") { color(if (low) palette.danger else palette.text) }
-            onClick { model.toggle(Page.Power, STATUS) }
+            onClick { model.toggle(Page.Power, STATUS, screen) }
             onContextMenu { model.nextProfile() }
         }
     }
