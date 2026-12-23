@@ -121,6 +121,26 @@ class PagerTest {
     }
 
     @Test
+    fun aPagerNarrowerThanTheWindowTakesItsOwnWidth() {
+        // Beside something, and with a page that fills its width: the pages were built as wide as
+        // the window before the first paint, and have to be laid out again at the pager's width.
+        val widths = HashMap<String, Float>()
+        val (window, _, host) = window { view ->
+            div {
+                row(); sizeFull()
+                div { w(60.px); hFull() }
+                pager(5, view.page, onPageChange = { view.page = it }, block = { flex1(); hFull() }) { index ->
+                    row()
+                    for (half in 0..1) div { id("half-$half"); flex1(); canvas({ sizeFull() }) { widths["$index-$half"] = width } }
+                }
+            }
+        }
+        window.settleAsAHostDraws(host, 0L)
+        assertEquals(70f, widths["0-0"])
+        assertEquals(70f, widths["0-1"])
+    }
+
+    @Test
     fun aControlledPageJumpsAndBuildsOnlyItsWindow() {
         val built = mutableSetOf<Int>()
         val (window, view, _) = window { view ->

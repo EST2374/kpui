@@ -15,6 +15,8 @@ import dev.kpui.Window
 import dev.kpui.WindowHost
 import dev.kpui.boundsOf
 import dev.kpui.click
+import dev.kpui.dragFiles
+import dev.kpui.dropFiles
 import dev.kpui.clickText
 import dev.kpui.find
 import dev.kpui.hoverText
@@ -118,6 +120,18 @@ class HeadlessWindow(
 
     override fun performHaptic(kind: Haptic) {
         haptics.add(kind)
+    }
+
+    /**
+     * Whether a view closed the window ([Window.close]), for a test to check: after
+     * `window.closeRequested()` was kept open and the view's question was answered, for
+     * instance. The window itself goes on working.
+     */
+    var isClosed = false
+        private set
+
+    override fun closeWindow() {
+        isClosed = true
     }
 
     /** What the window last asked of the screen ([Window.keepsScreenOn]), for a test to check. */
@@ -258,6 +272,12 @@ class HeadlessWindow(
 
     /** Moves the pointer onto the line of text that reads [text]. */
     fun hoverText(text: String) = input { current().hoverText(text) }
+
+    /** Drags files over the element that was given `id(key)` without letting go; see [Window.dragFiles]. */
+    fun dragFiles(key: Any) = input { current().dragFiles(key) }
+
+    /** Lets go of dragged files over the element that was given `id(key)`; see [Window.dropFiles]. */
+    fun dropFiles(key: Any, vararg paths: String) = input { current().dropFiles(key, *paths) }
 
     /** Clicks at ([x], [y]), in logical pixels. */
     fun click(x: Float, y: Float) = input { current().click(x, y) }

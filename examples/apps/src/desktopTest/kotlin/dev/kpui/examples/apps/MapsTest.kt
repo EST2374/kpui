@@ -28,12 +28,20 @@ import dev.kpui.examples.apps.maps.TileStore
 import dev.kpui.examples.apps.maps.UrlHttp
 import dev.kpui.examples.apps.maps.WebTiles
 import dev.kpui.examples.apps.maps.mapsThemes
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.Base64
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -470,6 +478,42 @@ class MapsTest {
     }
 
     @Test
+    fun aLevelPassedThroughIsNotAskedForAndATileOnItsWayIsKept() = runBlocking {
+        val server = SampleMapServer { pixel }
+        val sent = CompletableDeferred<Unit>()
+        val slow = CompletableDeferred<Unit>()
+        val http = object : MapHttp {
+            override suspend fun get(url: String, headers: Map<String, String>): HttpAnswer {
+                if ("/11/" in url) {
+                    sent.complete(Unit)
+                    slow.await()
+                }
+                return server.get(url, headers)
+            }
+        }
+        val tiles = WebTiles(MapDefaults.TILES, http, TileStore(folder()), clock = { now })
+        // Where the map opens nothing waits.
+        assertNotNull(tiles.bytes(TileId(15, 1, 1)))
+        // Two fingers zoom out: each level's tile leaves the screen before the next one's comes.
+        for (level in 14 downTo 12) {
+            val passed = launch(Dispatchers.IO) { tiles.bytes(TileId(level, 1, 1)) }
+            delay(WebTiles.LEVEL_REST_MILLIS / 10)
+            passed.cancelAndJoin()
+        }
+        assertEquals(1, tiles.requests, "nobody saw those levels")
+        // The level it stays on is asked for; a tile whose request is out when it leaves the
+        // screen is there when the map comes back to it.
+        val left = launch(Dispatchers.IO) { tiles.bytes(TileId(11, 1, 1)) }
+        sent.await()
+        left.cancel()
+        slow.complete(Unit)
+        left.join()
+        assertEquals(2, tiles.requests)
+        assertContentEquals(pixel, tiles.bytes(TileId(11, 1, 1)))
+        assertEquals(2, tiles.requests, "paid for once")
+    }
+
+    @Test
     fun aRefusalStopsTheRequestsForAMinute() = runBlocking {
         val server = SampleMapServer { pixel }
         val tiles = WebTiles(MapDefaults.TILES, server, null, clock = { now })
@@ -730,6 +774,95 @@ class MapsTest {
     }
 
     @Test
+    fun twoFingersTurnTheMapOnceTheyMeanIt() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val touch = window.window
+        val box = window.boundsOf("map")
+        val x = box.x + box.width / 2 + 60f
+        val y = box.y + box.height / 2 + 40f
+        var time = 0L
+        // Two fingers 120 pixels apart about (x, y), whose line turns from one angle to another.
+        fun twist(from: Int, to: Int) {
+            fun put(degrees: Float, first: Boolean) {
+                val dx = 60f * cos(degrees * PI / 180).toFloat()
+                val dy = 60f * sin(degrees * PI / 180).toFloat()
+                time += 8
+                if (first) {
+                    touch.touchDown(0, x - dx, y - dy, time)
+                    touch.touchDown(1, x + dx, y + dy, time)
+                } else {
+                    touch.touchMove(0, x - dx, y - dy, time)
+                    touch.touchMove(1, x + dx, y + dy, time)
+                }
+            }
+            put(from.toFloat(), first = true)
+            for (step in 1..40) put(from + (to - from) * step / 40f, first = false)
+            touch.touchUp(1, x, y, time + 8)
+            touch.touchUp(0, x, y, time + 16)
+            time += 1_000
+            window.settle()
+        }
+
+        // Fingers that only waver leave north up.
+        twist(0, 9)
+        assertEquals(0f, model.camera.bearing)
+        // Fingers that turn take the map along, without a jump by the degrees it waited for.
+        val under = model.camera.pointAt(60f, 40f)
+        val before = model.camera
+        twist(0, 60)
+        window.advance(MapsModel.TURN_MILLIS + 32)
+        window.settle()
+        val up = model.camera.bearing
+        assertTrue(up in 310f..314f, "turned clockwise under the fingers: $up is up")
+        near(before.zoom.toDouble(), model.camera.zoom.toDouble(), 0.05)
+        assertTrue(model.turned)
+        val now = model.camera.pointAt(60f, 40f)
+        near(under.latitude, now.latitude, 1e-4)
+        near(under.longitude, now.longitude, 1e-4)
+        window.loaded()
+
+        // Back to almost north, and it goes all the way; the compass's button is gone then.
+        twist(0, -55)
+        window.advance(MapsModel.TURN_MILLIS + 32)
+        window.settle()
+        assertEquals(0f, model.camera.bearing)
+        assertFalse(model.turned)
+    }
+
+    @Test
+    fun aMouseTurnsTheMapWithCtrl() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val box = window.boundsOf("map")
+        val x = box.x + box.width / 2
+        val y = box.y + box.height / 2
+        val ctrl = Modifiers(control = true)
+        val before = model.camera
+        fun drag(by: Float, modifiers: Modifiers) {
+            window.window.mouseDown(x, y, modifiers = modifiers)
+            for (step in 1..10) window.window.mouseMove(x + by * step / 10, y, modifiers)
+            window.window.mouseUp(x + by, y, modifiers = modifiers)
+            window.advance(MapsModel.TURN_MILLIS + 32)
+            window.settle()
+        }
+        drag(100f, ctrl)
+        assertEquals(320f, model.camera.bearing, 0.01f)
+        near(before.x, model.camera.x, 1e-9)
+        near(before.y, model.camera.y, 1e-9)
+        window.loaded()
+        // Without it the mouse moves the map, as it lies.
+        drag(50f, Modifiers.None)
+        assertEquals(320f, model.camera.bearing, 0.01f)
+        assertTrue(abs(model.camera.screenX(before.center) - 50f) < 0.5f)
+        // Let go near north, it goes all the way.
+        drag(-90f, ctrl)
+        assertEquals(0f, model.camera.bearing)
+        assertFalse(model.turned)
+        window.loaded()
+    }
+
+    @Test
     fun theWheelZoomsAboutThePointerAndTheButtonsGlide() {
         val opened = open()
         val (window, model) = opened.window to opened.model
@@ -983,10 +1116,12 @@ class MapsTest {
         // The map follows while it is left alone; a drag ends that, the button takes it up again.
         val moved = SampleTown.point(450.0, 300.0)
         phone.onFix!!(MapFix(moved, 12f))
+        window.advance(MapsModel.MAX_GLIDE)
         near(moved.longitude, model.camera.center.longitude, 1e-9)
         model.panBy(80f, 0f)
         assertFalse(model.following)
         phone.onFix!!(MapFix(here, 12f))
+        window.advance(MapsModel.MAX_GLIDE)
         assertTrue(abs(model.camera.offsetX(here)) > 10f, "the map stays where the user put it")
         window.click("locate")
         window.loaded()
@@ -1004,6 +1139,126 @@ class MapsTest {
         assertEquals(listOf(true, false), user.asked.map { it.ask })
         assertNotNull(phone.onFix)
         assertEquals("true", opened.settings["locating"])
+    }
+
+    @Test
+    @OptIn(InternalKpuiApi::class)
+    fun theDotGlidesFromPlaceToPlace() {
+        val phone = Phone()
+        val opened = open(phone = phone, user = User(PermissionState.Granted))
+        val (window, model) = opened.window to opened.model
+        window.click("locate")
+        window.settle()
+        val from = SampleTown.point(400.0, 300.0)
+        val to = SampleTown.point(420.0, 300.0)
+        phone.onFix!!(MapFix(from, 40f))
+        window.loaded()
+
+        // Two seconds later the phone is 20 metres on. The dot goes there at an even pace, and
+        // the map with it, while everything that reckons with the phone's place knows at once.
+        now += 2_000
+        phone.onFix!!(MapFix(to, 20f))
+        window.advance(0)
+        assertEquals(to, model.fix?.point)
+        assertEquals(from, model.here?.point)
+        val way = model.camera.screenX(to) - model.camera.screenX(from)
+        assertTrue(way > 5f, "$way pixels")
+        val steps = HashSet<GeoPoint>()
+        repeat(100) {
+            window.advance(10)
+            steps.add(model.here!!.point)
+        }
+        val half = model.here!!
+        near((from.longitude + to.longitude) / 2, half.point.longitude, abs(to.longitude - from.longitude) / 20)
+        assertEquals(30f, half.accuracy, 1f)
+        assertTrue(abs(model.camera.screenX(half.point)) < 0.01f, "the map goes with the dot")
+        // No more steps than there are half pixels to go.
+        assertTrue(steps.size in 5..way.toInt() + 2, "${steps.size} steps for half of $way pixels")
+        window.advance(1_000)
+        assertEquals(to, model.here?.point)
+        near(to.longitude, model.camera.center.longitude, 1e-9)
+
+        // A map the user moved away stays, and only the dot is drawn anew on it.
+        model.panBy(80f, 0f)
+        window.settle()
+        val centre = model.camera.center
+        val rendered = ArrayList<Int>()
+        // The check renders the views that are reused, too, to compare them.
+        val check = Kpui.staleReadCheck
+        Kpui.staleReadCheck = null
+        window.window.onFrameStats = { rendered.add(it.viewsRendered) }
+        now += 2_000
+        phone.onFix!!(MapFix(from, 20f))
+        repeat(10) {
+            window.advance(100)
+            window.renderFrame()
+        }
+        // The first frame's other view reckons with where the phone is, once for each of its words.
+        assertTrue(rendered.sum() > 5 && rendered.drop(1).all { it <= 1 }, "$rendered")
+        assertEquals(centre, model.camera.center)
+        // The crosshair pressed meanwhile brings the map to the dot, and it goes on with it.
+        window.click("locate")
+        window.settle()
+        assertTrue(abs(model.camera.screenX(model.here!!.point)) < 0.01f)
+        window.advance(1_500)
+        assertEquals(from, model.here?.point)
+        near(from.longitude, model.camera.center.longitude, 1e-9)
+        // While the map goes with the dot, neither the search nor the buttons over it render.
+        now += 2_000
+        phone.onFix!!(MapFix(to, 20f))
+        window.renderFrame()
+        rendered.clear()
+        repeat(20) {
+            window.advance(100)
+            window.renderFrame()
+        }
+        assertTrue(rendered.max() == 2, "$rendered")
+        now += 2_000
+        phone.onFix!!(MapFix(from, 20f))
+        window.advance(MapsModel.MAX_GLIDE)
+        window.window.onFrameStats = null
+        Kpui.staleReadCheck = check
+
+        // A new word on the way: on from where the dot is, without a step back.
+        now += 2_000
+        phone.onFix!!(MapFix(to, 20f))
+        window.advance(1_000)
+        val between = model.here!!.point.longitude
+        now += 1_000
+        phone.onFix!!(MapFix(SampleTown.point(440.0, 300.0), 20f))
+        window.advance(MapsModel.FRAME_MILLIS)
+        assertTrue(model.here!!.point.longitude >= between)
+        window.advance(MapsModel.MAX_GLIDE)
+
+        // What lies outside the map is no way to glide, nor is any after a while away.
+        val far = SampleTown.point(4_000.0, 300.0)
+        now += 2_000
+        phone.onFix!!(MapFix(far, 20f))
+        assertEquals(far, model.here?.point)
+        model.pause()
+        model.resume()
+        window.settle()
+        phone.onFix!!(MapFix(SampleTown.point(4_020.0, 300.0), 20f))
+        assertEquals(SampleTown.point(4_020.0, 300.0), model.here?.point)
+    }
+
+    @Test
+    fun whoAskedForLessMotionSeesNoGlide() {
+        val phone = Phone()
+        val opened = open(phone = phone, user = User(PermissionState.Granted))
+        val (window, model) = opened.window to opened.model
+        SystemAppearance.motion = MotionPreference.Reduced
+        try {
+            window.click("locate")
+            window.settle()
+            phone.onFix!!(MapFix(SampleTown.point(400.0, 300.0), 40f))
+            window.loaded()
+            now += 2_000
+            phone.onFix!!(MapFix(SampleTown.point(420.0, 300.0), 40f))
+            assertEquals(SampleTown.point(420.0, 300.0), model.here?.point)
+        } finally {
+            SystemAppearance.motion = MotionPreference.Full
+        }
     }
 
     @Test
@@ -1106,7 +1361,10 @@ class MapsTest {
         val (window, model) = opened.window to opened.model
         val inView = model.camera.tiles(390f, 800f, 19).size
         assertEquals(inView, server.tilesAsked.size)
-        assertTrue(window.shows("No connection to the map server"))
+        // On one line, clear of the scale and of the buttons.
+        val trouble = window.find { it.text == "No connection to the map server" }.single().bounds
+        assertTrue(trouble.y + trouble.height <= window.boundsOf("credit").y, "above the credit")
+        assertTrue(trouble.y >= window.boundsOf("zoom-out").let { it.y + it.height }, "$trouble below the buttons")
         // Rendering alone does not hammer a server that is not there.
         window.loaded()
         assertEquals(inView, server.tilesAsked.size)
