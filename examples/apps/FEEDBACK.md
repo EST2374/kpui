@@ -370,6 +370,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     model only says so through its `access` state: the launcher polls it every 50 ms in a
     coroutine. *Would help:* `request()` and `check()` as `suspend` functions that return the
     new `Access`, or a callback, besides the state.
+    *Done:* `AccessModel.request { }` and `check { }` hand on how it ended; the launcher
+    polls no more.
 16. **A list forgets where it was when it leaves the tree.** The albums (G4) are a `list`;
     opening an album replaces it with the album's grid, and back builds the albums' `list`
     again at its top, while Samsung's Gallery returns to the card that was opened. The scroll
@@ -660,6 +662,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `role.asking`. Fixed in the example: `request(then)` passes the answer on. *Would help:*
     the same in K10's own docs, which show `window.ask` from a coroutine but not from a model
     that has no window.
+    *Done:* in the example, for both models.
 63. **One APK, one name in the system's dialogs.** The role dialog asks "Set kpui Gallery as
     your default SMS app?": Android names the package, not the activity that asked, and every
     example app is in one APK. Not kpui's to fix; a separate APK for the everyday apps would
@@ -801,6 +804,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     returns nothing, and the app sees the result only in a later render. Workaround: the
     weather's model asks with `PermissionRequest` itself and copies `AccessModel`'s care for
     a refusal for good. *Would help:* a `suspend fun request(): Access`, or an `onGranted`.
+    *Done:* `request { access -> }`, as `RoleModel` has it. The weather's model still asks
+    by itself, since it keeps the plain `PermissionState`.
 92. **An icon has one colour.** A sun behind a cloud with rain under it is three colours;
     `Icon` draws one path in one. Workaround: the parts are paths on the same 24-unit grid,
     drawn as icons over each other with `absolute()` (`weatherIcon`). *Would help:* an icon

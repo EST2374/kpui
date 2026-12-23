@@ -1140,10 +1140,7 @@ class LauncherModel(
      */
     fun checkContactsAccess() {
         val access = contactsAccess ?: return
-        access.check()
-        launch {
-            // The look answers at once on every platform; wait for it, then read if allowed.
-            while (access.access == Access.Unknown || access.access == Access.Asking) delay(50)
+        access.check {
             if (!access.allowed) {
                 contacts = null
                 contactsWatch?.cancel()
@@ -1155,13 +1152,7 @@ class LauncherModel(
     }
 
     private fun askForContacts() {
-        val access = contactsAccess ?: return
-        access.request()
-        launch {
-            // AccessModel says how a request ended only through its state.
-            while (access.access == Access.Asking) delay(50)
-            readContacts()
-        }
+        contactsAccess?.request { readContacts() }
     }
 
     /** Reads the contacts once the launcher may, and again whenever they change. */
