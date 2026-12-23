@@ -863,6 +863,18 @@ class PaintScope internal constructor(
         if (radius > 0f) cx.scene.circle(origin.x, origin.y, centerX, centerY, radius, color)
     }
 
+    /**
+     * Draws [image] into [bounds], all of it and stretched to their shape: a frame of an
+     * [AnimatedImage] at a moment of the canvas's own choosing, a picture that is zoomed and
+     * moved. What lies outside the canvas is drawn too; clip the element around it
+     * (`overflowHidden()`) where that shows.
+     */
+    fun image(image: Image, bounds: Rect) {
+        if (image.width == 0 || image.height == 0 || bounds.isEmpty) return
+        val source = Rect(0f, 0f, image.width.toFloat(), image.height.toFloat())
+        cx.scene.picture(image, bounds.offset(origin.x, origin.y), source, Corners.all(0f))
+    }
+
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {
         cx.scene.text(cx.text.layout(content, style), origin.x + x, origin.y + y)
     }

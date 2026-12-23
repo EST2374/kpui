@@ -1693,6 +1693,7 @@ final class dev.kpui/ModelAnimation { // dev.kpui/ModelAnimation|null[0]
     final val name // dev.kpui/ModelAnimation.name|{}name[0]
         final fun <get-name>(): kotlin/String // dev.kpui/ModelAnimation.name.<get-name>|<get-name>(){}[0]
 
+    final fun sharesNodesWith(dev.kpui/ModelAnimation): kotlin/Boolean // dev.kpui/ModelAnimation.sharesNodesWith|sharesNodesWith(dev.kpui.ModelAnimation){}[0]
     final fun toString(): kotlin/String // dev.kpui/ModelAnimation.toString|toString(){}[0]
 }
 
@@ -1705,6 +1706,7 @@ final class dev.kpui/ModelPose { // dev.kpui/ModelPose|null[0]
         final fun <get-model>(): dev.kpui/Model3D // dev.kpui/ModelPose.model.<get-model>|<get-model>(){}[0]
 
     final fun animate(dev.kpui/ModelAnimation, kotlin/Float, kotlin/Boolean = ..., kotlin/Float = ...): dev.kpui/ModelPose // dev.kpui/ModelPose.animate|animate(dev.kpui.ModelAnimation;kotlin.Float;kotlin.Boolean;kotlin.Float){}[0]
+    final fun bounds(kotlin/FloatArray): kotlin/Boolean // dev.kpui/ModelPose.bounds|bounds(kotlin.FloatArray){}[0]
     final fun nodeTransform(kotlin/String, dev.kpui/Transform3D): kotlin/Boolean // dev.kpui/ModelPose.nodeTransform|nodeTransform(kotlin.String;dev.kpui.Transform3D){}[0]
     final fun rest(): dev.kpui/ModelPose // dev.kpui/ModelPose.rest|rest(){}[0]
 }
@@ -1900,6 +1902,7 @@ final class dev.kpui/PaintScope { // dev.kpui/PaintScope|null[0]
         final fun <get-width>(): kotlin/Float // dev.kpui/PaintScope.width.<get-width>|<get-width>(){}[0]
 
     final fun circle(kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color) // dev.kpui/PaintScope.circle|circle(kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color){}[0]
+    final fun image(dev.kpui/Image, dev.kpui/Rect) // dev.kpui/PaintScope.image|image(dev.kpui.Image;dev.kpui.Rect){}[0]
     final fun layout(kotlin/String, dev.kpui/TextStyle = ...): dev.kpui/TextLayout // dev.kpui/PaintScope.layout|layout(kotlin.String;dev.kpui.TextStyle){}[0]
     final fun line(dev.kpui/Point, dev.kpui/Point, dev.kpui/Color, kotlin/Float = ...) // dev.kpui/PaintScope.line|line(dev.kpui.Point;dev.kpui.Point;dev.kpui.Color;kotlin.Float){}[0]
     final fun line(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color, kotlin/Float = ...) // dev.kpui/PaintScope.line|line(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Float){}[0]

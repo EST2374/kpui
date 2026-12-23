@@ -45,6 +45,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (`WindowHost.closeWindow`). Hosts call `Window.closeRequested()`; the AWT and the SDL window
   do. `DesktopWindow.close()` closes without asking, as before; `HeadlessWindow.isClosed`
   says in a test whether a view closed the window.
+- `kpui-core`: `PaintScope.image(image, bounds)` draws a picture on a canvas, a frame of an
+  `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
+  stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`
+  tells the animations of a scene's objects, which play together, from those of one figure.
 - `kpui-core`: `PaintScope.line(x0, y0, x1, y1, color, width)` and
   `PaintScope.circle(centerX, centerY, radius, color)`, for a canvas that draws hundreds of small
   things a frame: plain numbers all the way to the renderer, no `Point`, `Path` or `Rect` each.

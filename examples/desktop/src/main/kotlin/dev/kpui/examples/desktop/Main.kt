@@ -51,6 +51,7 @@ import kotlin.system.exitProcess
  * `--app=phone` and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
+ * `--app=viewer` the animation viewer, on the files and folders named after it or its samples;
  * `--app=editor` the code editor of examples/editor on the folder of `--folder=...`;
  * `--app=toolbox` shows them all on one page and opens each in a window of its own (Toolbox.kt);
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -333,6 +334,15 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 model.release()
             }
         }
+        "viewer" -> run {
+            // The files and folders named on the command line, as a file manager's "Open with"
+            // does, or the samples; more are opened with its button or dropped onto the window.
+            val files = args.filter { !it.startsWith("--") }.map { File(it).absoluteFile }
+            val model = dev.kpui.examples.apps.viewer.ViewerModel(viewerSamples())
+            window(title = "Animation viewer", width = 1180, height = 800) { dev.kpui.examples.apps.viewer.ViewerView(model) }.also {
+                if (files.isEmpty()) model.start() else model.open(dev.kpui.examples.apps.viewer.viewerFiles(files))
+            }.whenClosed { model.release() }
+        }
         "editor" -> run {
             // The code editor of examples/editor on the folder of `--folder=...`, or the one the
             // program was started in, with the language servers that are installed. Its own
@@ -361,6 +371,16 @@ internal fun DesktopWindow.whenClosed(block: () -> Unit): DesktopWindow {
     })
     return this
 }
+
+/** What the animation viewer shows without a file: the pictures of `viewer-samples`, in this program's resources. */
+private fun viewerSamples(): List<dev.kpui.examples.apps.viewer.ViewerFile> =
+    listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp").map { name ->
+        dev.kpui.examples.apps.viewer.ViewerFile(name) {
+            withContext(Dispatchers.IO) {
+                ToolboxInstance::class.java.getResourceAsStream("/viewer-samples/$name")!!.use { it.readBytes() }
+            }
+        }
+    }
 
 /** The phone behind the made-up phone app and messages: it allows what they ask for. */
 private object MadeUpPhone : PlatformAsker {
