@@ -1,15 +1,22 @@
 package dev.kpui.editor.model
 
 import kotlin.concurrent.AtomicReference
+import dev.kpui.editor.model.lsp.PosixLspTransport
+import kotlinx.cinterop.ByteVar
+import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArrayOf
 import kotlinx.cinterop.convert
+import kotlinx.cinterop.cstr
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
+import kotlinx.cinterop.value
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -24,23 +31,32 @@ import platform.linux.IN_MOVED_TO
 import platform.linux.inotify_add_watch
 import platform.linux.inotify_init1
 import platform.linux.inotify_rm_watch
+import platform.linux.posix_spawn
 import platform.posix.DT_DIR
 import platform.posix.DT_REG
+import platform.posix.EEXIST
 import platform.posix.EINTR
 import platform.posix.O_CLOEXEC
 import platform.posix.O_CREAT
+import platform.posix.O_EXCL
 import platform.posix.O_RDONLY
 import platform.posix.O_TRUNC
 import platform.posix.O_WRONLY
 import platform.posix.S_IFDIR
 import platform.posix.S_IFMT
+import platform.posix.__environ
 import platform.posix.close
 import platform.posix.closedir
 import platform.posix.errno
+import platform.posix.lstat
+import platform.posix.mkdir
 import platform.posix.opendir
 import platform.posix.readdir
+import platform.posix.rmdir
 import platform.posix.stat
 import platform.posix.strerror
+import platform.posix.unlink
+import platform.posix.waitpid
 
 /**
  * [ProjectFs] on Linux's file system for the native editor (roadmap E4), through POSIX calls;
@@ -114,6 +130,102 @@ object PosixProjectFs : ProjectFs {
                 close(fd)
             }
         }
+    }
+
+    override val managesFiles: Boolean get() = true
+
+    // As in NioProjectFs: GNOME's `gio trash` where it is installed, else deleting is for good.
+    // Tests set it to null, so that nothing of theirs lands in someone's trash.
+    internal var gio: String? = PosixLspTransport.find("gio")
+
+    override val deletesToTrash: Boolean get() = gio != null
+
+    override suspend fun createFile(path: String) {
+        withContext(Dispatchers.IO) {
+            makeParents(path)
+            // O_EXCL makes it fail for anything that is there, a link that points nowhere too.
+            val fd = platform.posix.open(path, O_WRONLY or O_CREAT or O_EXCL or O_CLOEXEC, 438u /* 0666, less the umask */)
+            if (fd < 0) fail("Cannot make", path)
+            close(fd)
+        }
+    }
+
+    override suspend fun createFolder(path: String) {
+        withContext(Dispatchers.IO) {
+            makeParents(path)
+            if (mkdir(path, FOLDER_MODE) != 0) fail("Cannot make", path)
+        }
+    }
+
+    // The missing folders above path, from the top; one that is there already is no failure.
+    private fun makeParents(path: String) {
+        val parent = PathText.parent(path) ?: return
+        if (isDirectory(parent)) return
+        makeParents(parent)
+        if (mkdir(parent, FOLDER_MODE) != 0 && errno != EEXIST) fail("Cannot make", parent)
+    }
+
+    override suspend fun rename(from: String, to: String) {
+        withContext(Dispatchers.IO) {
+            memScoped {
+                val old = alloc<stat>()
+                val new = alloc<stat>()
+                if (lstat(from, old.ptr) != 0) fail("Cannot rename", from)
+                // rename(2) replaces a file silently; nothing is replaced here. The same name in
+                // other letters is no other file where the disk ignores case.
+                if (lstat(to, new.ptr) == 0) {
+                    val sameName = from.equals(to, ignoreCase = true) && old.st_dev == new.st_dev && old.st_ino == new.st_ino
+                    if (!sameName) throw IllegalStateException("Cannot rename $from: $to is already there")
+                }
+            }
+            if (platform.posix.rename(from, to) != 0) fail("Cannot rename", from)
+        }
+    }
+
+    override suspend fun delete(path: String) {
+        withContext(Dispatchers.IO) {
+            if (kindOf(path) == null) fail("Cannot delete", path)
+            val trash = gio
+            if (trash == null) remove(path) else moveToTrash(trash, path)
+        }
+    }
+
+    // A link is removed, not what it points to.
+    private fun remove(path: String) {
+        if (kindOf(path) != S_IFDIR) {
+            if (unlink(path) != 0) fail("Cannot delete", path)
+            return
+        }
+        val dir = opendir(path) ?: fail("Cannot delete", path)
+        val names = ArrayList<String>()
+        try {
+            while (true) {
+                val name = (readdir(dir)?.pointed ?: break).d_name.toKString()
+                if (name != "." && name != "..") names.add(name)
+            }
+        } finally {
+            closedir(dir)
+        }
+        for (name in names) remove(if (path.endsWith('/')) path + name else "$path/$name")
+        if (rmdir(path) != 0) fail("Cannot delete", path)
+    }
+
+    // The path is an argument, never parsed by a shell.
+    private fun moveToTrash(gio: String, path: String) = memScoped {
+        val argv = allocArrayOf(listOf(gio, "trash", "--", path).map { it.cstr.getPointer(this) } + listOf<CPointer<ByteVar>?>(null))
+        val child = alloc<IntVar>()
+        val started = posix_spawn(child.ptr, gio, null, null, argv, __environ)
+        if (started != 0) throw IllegalStateException("Cannot move $path to the trash: ${strerror(started)?.toKString()}")
+        val status = alloc<IntVar>()
+        while (waitpid(child.value, status.ptr, 0) < 0) if (errno != EINTR) fail("Cannot move to the trash", path)
+        // Why it failed gio said on the program's error output; most often the disk has no trash.
+        if (status.value != 0) throw IllegalStateException("Cannot move $path to the trash")
+    }
+
+    // The type bits of what is at path itself, a link's own; null where nothing is.
+    private fun kindOf(path: String): Int? = memScoped {
+        val info = alloc<stat>()
+        if (lstat(path, info.ptr) != 0) null else info.st_mode.toInt() and S_IFMT
     }
 
     override suspend fun isFolder(path: String): Boolean? = withContext(Dispatchers.IO) {
@@ -194,4 +306,7 @@ object PosixProjectFs : ProjectFs {
 
     private fun fail(what: String, path: String): Nothing =
         throw IllegalStateException("$what $path: ${strerror(errno)?.toKString() ?: "error $errno"}")
+
+    // 0777, less the umask.
+    private const val FOLDER_MODE = 511u
 }
