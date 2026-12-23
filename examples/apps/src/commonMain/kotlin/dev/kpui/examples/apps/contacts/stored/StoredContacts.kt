@@ -1,11 +1,13 @@
 package dev.kpui.examples.apps.contacts.stored
 
 import dev.kpui.Image
+import dev.kpui.ParentElement
 import dev.kpui.Subscription
 import dev.kpui.View
 import dev.kpui.backend.Backend
 import dev.kpui.backend.Sync
 import dev.kpui.backend.SyncStore
+import dev.kpui.backend.outdatedNote
 import dev.kpui.decodeImage
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactDraft
@@ -18,6 +20,9 @@ import dev.kpui.examples.apps.sync.FolderStore
 import dev.kpui.examples.apps.sync.FolderSync
 import dev.kpui.examples.apps.sync.ShelvesCollection
 import dev.kpui.examples.apps.sync.accountView
+import dev.kpui.mb
+import dev.kpui.mx
+import dev.kpui.px
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -47,9 +52,6 @@ class StoredContacts(
 
     override val writes: Boolean get() = true
 
-    /** Nothing here needs to be called: a person may have an e-mail address only. */
-    override val needsNumber: Boolean get() = false
-
     override suspend fun newContactHome(): String? = place()
 
     override suspend fun contacts(): List<Contact> {
@@ -78,7 +80,7 @@ class StoredContacts(
     private fun contact(kept: FolderStore.Kept<VCard>, photo: Image?): Contact {
         val card = kept.item
         val called = card.name.ifEmpty { card.numbers.firstOrNull()?.number ?: card.emails.firstOrNull()?.number ?: "No name" }
-        return Contact(idOf(kept.key), called, card.numbers, card.starred, photo, card.emails)
+        return Contact(idOf(kept.key), called, card.numbers, card.starred, photo, card.emails, card.person.birthday)
     }
 
     override suspend fun lookup(number: String): Contact? {
@@ -94,6 +96,7 @@ class StoredContacts(
         return ContactDraft(
             id, card.name, card.numbers.mapIndexed { index, it -> DraftNumber(it.number, it.label, index.toLong()) }, card.starred,
             card.emails.mapIndexed { index, it -> DraftEmail(it.number, it.label, index.toLong()) },
+            card.person.birthday,
         )
     }
 
@@ -151,6 +154,7 @@ class ContactsSync(
     fun account(phone: PhoneContacts? = null): ContactsAccount = object : ContactsAccount {
         override val signedIn: Boolean get() = this@ContactsSync.signedIn
         override fun view(onBack: () -> Unit): View = accountView(sync, backend, onBack, phone?.let { it::show })
+        override fun note(place: ParentElement) = place.outdatedNote(sync) { mx(16.px); mb(8.px) }
         override fun refresh() {
             phone?.refresh()
         }

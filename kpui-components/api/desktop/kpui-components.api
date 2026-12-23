@@ -120,6 +120,24 @@ public final class dev/kpui/ComponentsKt {
 	public static synthetic fun textToolbar$default (Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
+public final class dev/kpui/CornerStyle : java/lang/Enum {
+	public static final field Drop Ldev/kpui/CornerStyle;
+	public static final field Leaf Ldev/kpui/CornerStyle;
+	public static final field Pill Ldev/kpui/CornerStyle;
+	public static final field Round Ldev/kpui/CornerStyle;
+	public static final field Square Ldev/kpui/CornerStyle;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/CornerStyle;
+	public static fun values ()[Ldev/kpui/CornerStyle;
+}
+
+public final class dev/kpui/CornerStyleKt {
+	public static final fun corners-2j8TMag (Ldev/kpui/Styled;FLdev/kpui/CornerStyle;)Ldev/kpui/Styled;
+	public static synthetic fun corners-2j8TMag$default (Ldev/kpui/Styled;FLdev/kpui/CornerStyle;ILjava/lang/Object;)Ldev/kpui/Styled;
+	public static final fun withCorners-SH8C6Sg (Ldev/kpui/Theme;Ldev/kpui/CornerStyle;F)Ldev/kpui/Theme;
+	public static synthetic fun withCorners-SH8C6Sg$default (Ldev/kpui/Theme;Ldev/kpui/CornerStyle;FILjava/lang/Object;)Ldev/kpui/Theme;
+}
+
 public final class dev/kpui/DateNames {
 	public static final field Companion Ldev/kpui/DateNames$Companion;
 	public fun <init> (Ljava/util/List;Ljava/util/List;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
@@ -156,6 +174,11 @@ public final class dev/kpui/Icons {
 	public static final field Search Ljava/lang/String;
 }
 
+public final class dev/kpui/MaterialKt {
+	public static final fun material3Theme-JUVb_Fs (IZ)Ldev/kpui/Theme;
+	public static synthetic fun material3Theme-JUVb_Fs$default (IZILjava/lang/Object;)Ldev/kpui/Theme;
+}
+
 public final class dev/kpui/MenuBarScope : dev/kpui/ParentElement {
 	public fun add (Ldev/kpui/Element;)Ldev/kpui/Element;
 	public final fun menu (Ljava/lang/String;Ljava/lang/Character;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -176,8 +199,8 @@ public final class dev/kpui/MenuScope : dev/kpui/ParentElement {
 
 public final class dev/kpui/Metrics {
 	public fun <init> ()V
-	public synthetic fun <init> (FFFFFFFLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (FFFFFFFLjava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (FFFFFFFLjava/lang/String;Ldev/kpui/CornerStyle;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (FFFFFFFLjava/lang/String;Ldev/kpui/CornerStyle;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1-BeYzXSo ()F
 	public final fun component2-BeYzXSo ()F
 	public final fun component3-BeYzXSo ()F
@@ -186,11 +209,13 @@ public final class dev/kpui/Metrics {
 	public final fun component6-BeYzXSo ()F
 	public final fun component7-BeYzXSo ()F
 	public final fun component8 ()Ljava/lang/String;
-	public final fun copy-eHHULA8 (FFFFFFFLjava/lang/String;)Ldev/kpui/Metrics;
-	public static synthetic fun copy-eHHULA8$default (Ldev/kpui/Metrics;FFFFFFFLjava/lang/String;ILjava/lang/Object;)Ldev/kpui/Metrics;
+	public final fun component9 ()Ldev/kpui/CornerStyle;
+	public final fun copy-_1HFZt8 (FFFFFFFLjava/lang/String;Ldev/kpui/CornerStyle;)Ldev/kpui/Metrics;
+	public static synthetic fun copy-_1HFZt8$default (Ldev/kpui/Metrics;FFFFFFFLjava/lang/String;Ldev/kpui/CornerStyle;ILjava/lang/Object;)Ldev/kpui/Metrics;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getBorderWidth-BeYzXSo ()F
 	public final fun getControlHeight-BeYzXSo ()F
+	public final fun getCornerStyle ()Ldev/kpui/CornerStyle;
 	public final fun getDropCorner-BeYzXSo ()F
 	public final fun getFontFamily ()Ljava/lang/String;
 	public final fun getFontSize-BeYzXSo ()F
@@ -455,6 +480,7 @@ public final class dev/kpui/StyleSheet {
 	public static final field Companion Ldev/kpui/StyleSheet$Companion;
 	public final fun apply (Ldev/kpui/Div;Ljava/lang/String;)V
 	public final fun extend (Lkotlin/jvm/functions/Function1;)Ldev/kpui/StyleSheet;
+	public final fun plus (Ldev/kpui/StyleSheet;)Ldev/kpui/StyleSheet;
 }
 
 public final class dev/kpui/StyleSheet$Companion {
@@ -544,7 +570,7 @@ public class dev/kpui/Themes : dev/kpui/Entity {
 	public fun <init> ()V
 	public fun <init> (Ldev/kpui/Theme;Ldev/kpui/Theme;Ldev/kpui/ThemeMode;)V
 	public synthetic fun <init> (Ldev/kpui/Theme;Ldev/kpui/Theme;Ldev/kpui/ThemeMode;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getCurrent ()Ldev/kpui/Theme;
+	public fun getCurrent ()Ldev/kpui/Theme;
 	public final fun getDark ()Ldev/kpui/Theme;
 	public final fun getLight ()Ldev/kpui/Theme;
 	public final fun getMode ()Ldev/kpui/ThemeMode;
@@ -572,6 +598,12 @@ public final class dev/kpui/ToggleCommandPalette : dev/kpui/Action {
 	public static final field INSTANCE Ldev/kpui/ToggleCommandPalette;
 	public fun getLabel ()Ljava/lang/String;
 	public fun getName ()Ljava/lang/String;
+}
+
+public final class dev/kpui/TonesKt {
+	public static final fun getTone-pUXEatA (I)F
+	public static final fun withTone-iKtKJds (IFF)I
+	public static synthetic fun withTone-iKtKJds$default (IFFILjava/lang/Object;)I
 }
 
 public final class dev/kpui/TopBarKt {

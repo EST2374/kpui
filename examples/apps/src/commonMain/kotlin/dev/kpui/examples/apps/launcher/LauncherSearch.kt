@@ -34,6 +34,52 @@ sealed interface SearchResult {
 }
 
 /**
+ * Who gets a search of the web from the launcher. A search says a lot about a person, so it goes
+ * where they chose and not where the phone's maker did; the default is a European one that needs
+ * no account (roadmap X4). The launcher itself sends nothing: it hands the browser [address].
+ */
+enum class SearchEngine(val label: String, private val page: String?) {
+    /** From the Netherlands: Google's and others' results, without telling them who asked. */
+    Startpage("Startpage", "https://www.startpage.com/do/search?q="),
+
+    /** From Germany, plants trees; results of its own European index, Bing's and Google's. */
+    Ecosia("Ecosia", "https://www.ecosia.org/search?q="),
+
+    /** From France; results of its own European index and Bing's. */
+    Qwant("Qwant", "https://www.qwant.com/?q="),
+
+    /** From the USA, without a profile of the person. */
+    DuckDuckGo("DuckDuckGo", "https://duckduckgo.com/?q="),
+
+    Google("Google", "https://www.google.com/search?q="),
+
+    /**
+     * Whichever app the phone gives web searches to: Google's on most phones, a browser with the
+     * engine set there on others.
+     */
+    Phone("Phone's choice", null);
+
+    /** The page that shows what [query] finds, or `null` for [Phone], which is not a page. */
+    fun address(query: String): String? = page?.let { it + encode(query) }
+
+    // By hand, since this is also compiled for the browser, which has no java.net.URLEncoder.
+    private fun encode(text: String): String = buildString {
+        for (byte in text.encodeToByteArray()) {
+            val char = (byte.toInt() and 0xFF).toChar()
+            if (char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || char in "-_.~") {
+                append(char)
+            } else {
+                append('%').append(HEX[char.code shr 4]).append(HEX[char.code and 15])
+            }
+        }
+    }
+
+    private companion object {
+        const val HEX = "0123456789ABCDEF"
+    }
+}
+
+/**
  * Arithmetic as a search field gets it, through the calculator app's [Arithmetic]: `+ - * / ^ %`,
  * brackets, `×` and `÷`, and a decimal point or comma. A query is only a calculation if it holds
  * an operator between numbers: a lone number is something else (a PIN, a year).
