@@ -1,11 +1,13 @@
 package dev.kpui.examples.apps.contacts.stored
 
 import dev.kpui.Image
+import dev.kpui.ParentElement
 import dev.kpui.Subscription
 import dev.kpui.View
 import dev.kpui.backend.Backend
 import dev.kpui.backend.Sync
 import dev.kpui.backend.SyncStore
+import dev.kpui.backend.outdatedNote
 import dev.kpui.decodeImage
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactDraft
@@ -18,6 +20,9 @@ import dev.kpui.examples.apps.sync.FolderStore
 import dev.kpui.examples.apps.sync.FolderSync
 import dev.kpui.examples.apps.sync.ShelvesCollection
 import dev.kpui.examples.apps.sync.accountView
+import dev.kpui.mb
+import dev.kpui.mx
+import dev.kpui.px
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -149,6 +154,7 @@ class ContactsSync(
     fun account(phone: PhoneContacts? = null): ContactsAccount = object : ContactsAccount {
         override val signedIn: Boolean get() = this@ContactsSync.signedIn
         override fun view(onBack: () -> Unit): View = accountView(sync, backend, onBack, phone?.let { it::show })
+        override fun note(place: ParentElement) = place.outdatedNote(sync) { mx(16.px); mb(8.px) }
         override fun refresh() {
             phone?.refresh()
         }

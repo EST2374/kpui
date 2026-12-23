@@ -61,6 +61,18 @@ class ContactsTest {
     }
 
     @Test
+    fun thePhonesCountryIsTheFirstThatNamesOneAndNoneIsNoCrash() {
+        // The network's first, then the SIM's, then the language's, in capitals.
+        assertEquals("AT", PhoneNumbers.country("at", "de", "DE"))
+        assertEquals("DE", PhoneNumbers.country("", "de", "AT"))
+        assertEquals("AT", PhoneNumbers.country(null, null, "AT"))
+        // A region that is a number (Latin American Spanish, es-419) names no country.
+        assertEquals("", PhoneNumbers.country(null, "", "419"))
+        // No SIM and a language without a region: the Android apps threw here, a call included.
+        assertEquals("", PhoneNumbers.country(null, "", ""))
+    }
+
+    @Test
     fun searchFindsWordsOfNamesAndDigitsOfNumbers() {
         val anna = Contact(1, "Anna Berg", listOf(PhoneNumber("+49 151 23456789")))
         val jonas = Contact(2, "Jonas Anders", listOf(PhoneNumber("0170 9876543")))
@@ -78,6 +90,23 @@ class ContactsTest {
         assertTrue(austrian.matches("0650 420"))
         assertTrue(austrian.matches("0043650"))
         assertFalse(austrian.matches("0660"))
+    }
+
+    @Test
+    fun aNumberTypedFromItsStartOnlyMatchesNumbersThatStartSo() {
+        // A national "0151" matched any saved "+.. …" number with 151 further on in it, and an
+        // international "+49170" any national number with "70" in it: the dial pad offered
+        // people whose numbers have nothing to do with what was typed.
+        val berlin = Contact(1, "Paul Weber", listOf(PhoneNumber("+49 30 2151234")))
+        val munich = Contact(2, "Eva Roth", listOf(PhoneNumber("089 4470123")))
+        assertFalse(berlin.matches("0151"))
+        assertFalse(munich.matches("+49170"))
+        // From their start they still match, also across the two forms.
+        assertTrue(berlin.matches("030 215"))
+        assertTrue(munich.matches("+4989447"))
+        // Digits without a leading 0 or + are looked for anywhere.
+        assertTrue(berlin.matches("151"))
+        assertTrue(munich.matches("70"))
     }
 
     private fun openPhone(source: SampleContacts, line: SampleLine = SampleLine()): Pair<HeadlessWindow, PhoneModel> {

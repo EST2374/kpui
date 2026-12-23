@@ -274,4 +274,36 @@ class ContactsSyncTest {
             pc.sync.release()
         }
     }
+
+    // R9 of docs/UPDATES-ROADMAP.md: a server from before it kept contacts.
+    @Test
+    fun aServerWithoutContactsIsNamedAboveTheListAndGetsThemOnceItIsUpdated() {
+        val pc = Device("pc")
+        server.unknown += listOf("address_books", "contacts")
+        pc.save(person("Anna Berg", "Mobile" to "0660 1"))
+        val asker = object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }
+        val model = PhoneModel(asker, pc.source, contactsOnly = true)
+        val window = HeadlessWindow(420, 760, clock = clock) { PhoneView(model, phoneThemes(ThemeMode.Light), pc.sync.account()) }
+        try {
+            model.resume()
+            window.advance(0)
+            pc.signIn()
+            repeat(2) { runBlocking { pc.sync.sync.syncNow() } }
+            window.advance(0)
+            assertTrue(window.shows("Your server needs an update"))
+            assertTrue(window.shows("Anna Berg"))
+            server.unknown.clear()
+            pc.syncNow()
+            window.advance(0)
+            assertFalse(window.shows("Your server needs an update"))
+            val phone = Device("phone")
+            phone.signIn(); phone.syncNow()
+            assertEquals(pc.shows(), phone.shows())
+        } finally {
+            window.dispose()
+        }
+    }
 }
