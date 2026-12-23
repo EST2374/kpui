@@ -1,6 +1,7 @@
 package dev.kpui
 
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -5130,6 +5131,43 @@ class WindowTest {
         window.redraw()
         assertEquals(Rect(0f, 30f, 100f, 50f), host.platformViews.single().bounds)
         window.dispose()
+    }
+
+    @Test
+    fun aPlatformViewThatMovesKeepsItsSizeInPixels() {
+        // A widget on a page that is swiped, a tenth of a pixel at a time, whatever fraction of one it is wide.
+        for (fraction in listOf(0f, 0.2f, 0.5f, 0.7f, 0.95f)) {
+            val (window, view, host) = window {
+                div {
+                    relative()
+                    div {
+                        absolute(); left((-count / 10f).px); top((count / 7f).px)
+                        platformView("widget") { w((361 + fraction).px); h((91 - fraction).px) }
+                    }
+                }
+            }
+            var width = 0
+            var height = 0
+            var sizes = 0
+            for (step in 0..200) {
+                view.count = step
+                window.redraw()
+                val box = host.platformViews.single().bounds
+                val wide = box.right.roundToInt() - box.x.roundToInt()
+                val high = box.bottom.roundToInt() - box.y.roundToInt()
+                val newWidth = steadyPixels(width, wide)
+                val newHeight = steadyPixels(height, high)
+                if (newWidth != width || newHeight != height) sizes++
+                width = newWidth
+                height = newHeight
+                assertTrue(width - wide in 0..1 && height - high in 0..1, "covers its box at step $step, fraction $fraction")
+            }
+            assertTrue(sizes <= 3, "the first size and at most a pixel more each way, not $sizes with fraction $fraction")
+            // A box that really gets another size gives it to the view.
+            assertEquals(width - 2, steadyPixels(width, width - 2))
+            assertEquals(width + 1, steadyPixels(width, width + 1))
+            window.dispose()
+        }
     }
 
     @Test

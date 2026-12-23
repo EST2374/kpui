@@ -1819,3 +1819,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     finger's speed, and a short flick turns the page. *Would help:* `animate` always starts from
     rest, so whatever a finger lets go of (the drawer, a sheet) stands still for one frame. And
     the inspector could say which views render in every frame of a gesture.
+237. **What moved at the desk stood waiting on the phone (launcher).** With 236 done a swipe was
+    even, and on the S24 one frame in nine still came late, as before. A trace said why: in 99
+    of 100 late frames the main thread slept, 11 of 14 ms, waiting for the system. A page with
+    Android widgets has their edges snapped to pixels one by one, so a widget on its way was
+    now 1 pixel wider, now narrower; the launcher told Android each new size, two calls that
+    wait for an answer for each widget and frame, and Android woke the widget's app for each,
+    up to 62 times a second. *Done:* a native view in a `KpuiView` grows by
+    that pixel once and keeps it, and a widget hears of its size once that has settled. *Would help:* nothing at the desk has a widget of
+    Android's on it, so a swipe was measured without the one thing that cost. A measurement on a
+    phone comes first, not last.

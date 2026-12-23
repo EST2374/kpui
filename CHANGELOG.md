@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: a native view in a `platformView` box keeps its size to the pixel while
+  the box moves. The box's edges snap to pixels one by one, so the view grew and shrank by a pixel
+  on its way and laid itself out again; now it grows once at most.
 - `kpui-core`: `PaintScope.image(image, bounds)` draws a picture on a canvas, a frame of an
   `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
   stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`
