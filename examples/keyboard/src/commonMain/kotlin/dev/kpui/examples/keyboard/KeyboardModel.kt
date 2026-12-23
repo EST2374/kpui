@@ -229,7 +229,14 @@ class KeyboardModel(
 
     /** The word being typed, shown underlined in the field. */
     var composing: String = ""
-        private set
+        private set(value) {
+            field = value
+            while (landings.size > value.length) landings.removeAt(landings.lastIndex)
+            while (landings.size < value.length) landings.add(null)
+        }
+
+    // Where the finger landed for each letter of [composing]; `null` where that is not known.
+    private val landings = ArrayList<Landing?>()
 
     /**
      * The word lists by language: loaded with `loadWords` away from the UI thread the first time
@@ -424,8 +431,11 @@ class KeyboardModel(
         updateAutoShift()
     }
 
-    /** A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis]. */
-    fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f) {
+    /**
+     * A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis].
+     * [landing] says where in the key that is, for the corrections.
+     */
+    fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f, landing: Landing? = null) {
         val target = target ?: return
         downs++
         // Within a run of keys the keyboard knows what it wrote; after a pause the app may
@@ -467,7 +477,7 @@ class KeyboardModel(
                 target.pressWithControl(key.text[0].lowercaseChar())
             } else {
                 if (control) control = false
-                press.typed = type(key)
+                press.typed = type(key, landing)
                 if (key.alternates.isNotEmpty()) {
                     // As the letter was typed: shift has gone by the time the alternates show.
                     val upper = press.typed != press.typed.lowercase()
@@ -835,8 +845,8 @@ class KeyboardModel(
     /** [text] as shift wants it: `ß` has no capital of its own here. */
     private fun cased(text: String): String = if (shift == ShiftState.Off || text == "ß") text else text.uppercase()
 
-    /** Types [key]'s character and answers what was typed. */
-    private fun type(key: Key): String {
+    /** Types [key]'s character, hit at [landing], and answers what was typed. */
+    private fun type(key: Key, landing: Landing?): String {
         val target = target ?: return ""
         val query = emojiQuery
         if (query != null) {
@@ -854,6 +864,7 @@ class KeyboardModel(
         val letter = text.all { it.isLetter() } || composing.isNotEmpty() && field.corrects && text.isApostrophe()
         if (field.composes && letter) {
             composing += text
+            if (text.length == 1) landings[landings.lastIndex] = landing
             target.compose(composing)
             suggest()
         } else {
@@ -1128,7 +1139,7 @@ class KeyboardModel(
             }
         }
         if (!known && typed.length >= 2) {
-            val corrections = list.corrections(typed, neighbours, 4)
+            val corrections = list.corrections(typed, neighbours, 4, landings)
             // The first is what a space does: the best correction near enough, or the typed word.
             // A short word has few letters to go wrong in: fewer slips are corrected there, and a
             // frequent word further away ("with" for "wifu") gives way to a nearer one ("wifi").
