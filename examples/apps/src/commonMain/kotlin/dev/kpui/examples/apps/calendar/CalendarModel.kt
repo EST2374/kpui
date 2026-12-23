@@ -1,0 +1,568 @@
+package dev.kpui.examples.apps.calendar
+
+import dev.kpui.CalendarDate
+import dev.kpui.Entity
+import dev.kpui.Kpui
+import dev.kpui.Nav
+import dev.kpui.PermissionRequest
+import dev.kpui.SettingsStore
+import dev.kpui.StateSaver
+import dev.kpui.Subscription
+import dev.kpui.examples.apps.AccessModel
+import dev.kpui.examples.apps.Need
+import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.clock.ClockTime
+import dev.kpui.examples.apps.clock.LinkedAlarm
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+
+/** The calendar's pages, switched by the bar at the bottom. */
+enum class CalendarPage(val label: String) { Month("Month"), Week("Week"), Day("Day"), List("List") }
+
+/** The screens of the calendar: its pages, and what opens over them. */
+sealed interface CalendarScreen {
+    data object Pages : CalendarScreen
+
+    /** One event, at the time that starts at [start]. */
+    data class Event(val id: String, val start: Long) : CalendarScreen
+    data object Edit : CalendarScreen
+    data object Search : CalendarScreen
+    data object Calendars : CalendarScreen
+}
+
+/** What only the platform can do for the calendar. */
+interface CalendarPlatform {
+    /** Whether there is a clock app that rings for events ([ring]). */
+    val canRing: Boolean
+
+    /** Hands the clock the alarms it is to ring, in place of the ones before. */
+    fun ring(alarms: List<LinkedAlarm>)
+
+    /**
+     * Whether the platform wakes the app for the notifications of events: Android does, for
+     * every calendar app at once.
+     */
+    val canNotify: Boolean get() = false
+
+    /** The name of another calendar app that reminds of the same events, or `null`. */
+    val otherReminder: String? get() = null
+
+    /** Shows [place] on a map; `null` where there is none. */
+    val openPlace: ((String) -> Unit)? get() = null
+}
+
+/** A [CalendarPlatform] that remembers what the clock was asked for: the tests and the screenshots. */
+class RecordedCalendarPlatform(
+    override val canNotify: Boolean = true,
+    override val otherReminder: String? = null,
+) : CalendarPlatform {
+    override val canRing: Boolean get() = true
+
+    /** What [ring] was given last. */
+    var rings: List<LinkedAlarm> = emptyList()
+        private set
+
+    /** The places [openPlace] was asked to show. */
+    val places = ArrayList<String>()
+
+    override fun ring(alarms: List<LinkedAlarm>) { rings = alarms }
+    override val openPlace: (String) -> Unit = { places += it }
+}
+
+/**
+ * The calendar app of APPS-ROADMAP.md (W12): a month, a week, a day and a list of what comes,
+ * from every calendar of the [source], with an editor for events and reminders that repeat. Times
+ * are the wall clock's minutes ([WallTime]) throughout; [time] says what the clock shows now.
+ *
+ * Only the months around the day shown are loaded, and again when the source says that
+ * something changed. An event can ring like an alarm, which the clock app does ([rings]).
+ */
+class CalendarModel(
+    private val source: CalendarSource,
+    private val asker: PlatformAsker,
+    val time: ClockTime,
+    private val settings: SettingsStore = SettingsStore.inMemory(),
+    val platform: CalendarPlatform = RecordedCalendarPlatform(),
+    /** The column weeks start in, 1 for Monday to 7 for Sunday. */
+    val firstDayOfWeek: Int = 1,
+) : Entity() {
+    /** Reading and writing the calendars, which Android asks for as one. */
+    val access = AccessModel(Need(listOf(CalendarPermissions.Read, CalendarPermissions.Write)), asker)
+
+    /** The minute the clock shows, moved on while the app is on screen. */
+    var now: Long by state(WallTime.of(time.now(), time.zone))
+        private set
+
+    /** Today, as an epoch day. */
+    val today: Long get() = WallTime.day(now)
+
+    /** The year times leave out. */
+    val thisYear: Int get() = CalendarText.year(today)
+
+    val is24Hour: Boolean get() = time.is24Hour
+
+    /** The page shown; the app opens on the one shown last. */
+    var page: CalendarPage by state(CalendarPage.entries.firstOrNull { it.name == settings[PAGE] } ?: CalendarPage.Month)
+        private set
+
+    /** The day chosen: the month and the week shown are the ones it is in. */
+    var day: Long by state(WallTime.day(WallTime.of(time.now(), time.zone)))
+        private set
+
+    val nav = Nav<CalendarScreen>(CalendarScreen.Pages)
+
+    /** Keeps the screens across Android dropping the activity (`KpuiView.keepState`); an unsaved event does not come back. */
+    fun stateSaver(): StateSaver = nav.saver(
+        encode = { screen ->
+            when (screen) {
+                CalendarScreen.Pages -> "pages"
+                is CalendarScreen.Event -> "event " + CalendarRings.link(screen.id, screen.start)
+                CalendarScreen.Edit -> null
+                CalendarScreen.Search -> "search"
+                CalendarScreen.Calendars -> "calendars"
+            }
+        },
+        decode = { text ->
+            when {
+                text == "pages" -> CalendarScreen.Pages
+                text == "search" -> CalendarScreen.Search
+                text == "calendars" -> CalendarScreen.Calendars
+                text.startsWith("event ") -> CalendarRings.event(text.removePrefix("event "))?.let { CalendarScreen.Event(it.first, it.second) }
+                else -> null
+            }
+        },
+        restore = { screens ->
+            if (!nav.canPop) {
+                nav.reset(screens)
+                loadOpened()
+            }
+        },
+    )
+
+    // -----------------------------------------------------------------------------------------
+    // The calendars
+    // -----------------------------------------------------------------------------------------
+
+    /** Every calendar of the source. */
+    var calendars: List<CalendarInfo> by state(emptyList())
+        private set
+
+    // What the user switched here, over what the source says: "+id" on, "-id" off.
+    private var switched: Set<String> by state(settings.lines(SWITCHED).toSet())
+
+    /** Whether the events of [calendar] show. */
+    fun shows(calendar: CalendarInfo): Boolean = when {
+        "+${calendar.id}" in switched -> true
+        "-${calendar.id}" in switched -> false
+        else -> calendar.shown
+    }
+
+    /** Shows the events of [calendar], or hides them in this app. */
+    fun show(calendar: CalendarInfo, on: Boolean) {
+        switched = switched - "+${calendar.id}" - "-${calendar.id}" + ((if (on) "+" else "-") + calendar.id)
+        settings.setLines(SWITCHED, switched)
+        sortIn()
+    }
+
+    /** The calendar [id], while there is one. */
+    fun calendar(id: String): CalendarInfo? = calendars.firstOrNull { it.id == id }
+
+    /** The colour [event] shows in, `0xRRGGBB`. */
+    fun colorOf(event: CalendarEvent): Int = event.color ?: calendar(event.calendar)?.color ?: 0x7A7A7A
+
+    // -----------------------------------------------------------------------------------------
+    // The events
+    // -----------------------------------------------------------------------------------------
+
+    /** Whether the first load has come back, to tell "nothing" from "not yet". */
+    var loaded: Boolean by state(false)
+        private set
+
+    // Everything loaded, and what of it shows, by the days it touches.
+    private var all: List<CalendarEvent> = emptyList()
+    private var byDay: Map<Long, List<CalendarEvent>> by state(emptyMap())
+    private var loadedFrom = 0L
+    private var loadedTo = -1L
+    private var loading = 0
+
+    /** What takes place on [day]: whole days first, then by time. */
+    fun on(day: Long): List<CalendarEvent> = byDay[day].orEmpty()
+
+    /** What comes from today on, by day, for a year: days without anything are left out. */
+    var agenda: List<Pair<Long, List<CalendarEvent>>> by state(emptyList())
+        private set
+
+    private var watching: Subscription? = null
+
+    /** The app came to the front: looks whether it may read, loads, and follows the clock. */
+    fun resume() {
+        access.check()
+        tick()
+        ticking?.cancel()
+        ticking = launch {
+            while (true) {
+                delay(60_000L - time.now().mod(60_000L))
+                tick()
+            }
+        }
+        if (access.allowed) load()
+    }
+
+    /** The app left the screen. */
+    fun pause() {
+        ticking?.cancel()
+        ticking = null
+    }
+
+    private var ticking: Job? = null
+
+    private fun tick() {
+        val before = today
+        now = WallTime.of(time.now(), time.zone)
+        if (today == before) return
+        // Past midnight, a calendar left on "today" goes along.
+        if (day == before) day = today
+        if (access.allowed) load()
+    }
+
+    init {
+        // What may be read is loaded as soon as it may be.
+        var was = false
+        own(access.observe {
+            val may = access.allowed
+            if (may && !was) load()
+            was = may
+        })
+    }
+
+    /** Loads the calendars and the events around [day]. */
+    fun load() {
+        if (watching == null) watching = own(source.observe { load() })
+        val shown = CalendarDate.ofEpochDay(day).firstOfMonth
+        // A month's page and its neighbours, and a margin so that not every swipe loads.
+        val from = shown.plusMonths(-3).epochDay - 7
+        val to = shown.plusMonths(5).epochDay + 7
+        val round = ++loading
+        launch {
+            val infos = source.calendars()
+            val events = source.events(from, to)
+            val coming = if (page == CalendarPage.List || searchable != null) source.events(today, today + YEAR) else null
+            if (round != loading) return@launch
+            calendars = infos
+            all = events
+            loadedFrom = from
+            loadedTo = to
+            if (coming != null) ahead = coming
+            sortIn()
+            loaded = true
+            val then = waiting
+            waiting = null
+            then?.invoke()
+        }
+        if (nav.top == CalendarScreen.Search) loadSearch()
+        loadOpened()
+        planRings()
+    }
+
+    // What another app asked for before the calendars were read, or could be.
+    private var waiting: (() -> Unit)? = null
+
+    /** Runs [then] once the calendars are there: now, or after the first load. */
+    fun whenLoaded(then: () -> Unit) {
+        if (loaded) then() else waiting = then
+    }
+
+    // What the list shows, loaded with it.
+    private var ahead: List<CalendarEvent> = emptyList()
+
+    private fun sortIn() {
+        val visible = calendars.filter(::shows).mapTo(HashSet()) { it.id }
+        val out = HashMap<Long, MutableList<CalendarEvent>>()
+        for (event in all) {
+            if (event.calendar !in visible) continue
+            for (day in maxOf(event.firstDay, loadedFrom)..minOf(event.lastDay, loadedTo)) out.getOrPut(day) { ArrayList() } += event
+        }
+        for (events in out.values) events.sortWith(order)
+        byDay = out
+        val days = HashMap<Long, MutableList<CalendarEvent>>()
+        for (event in ahead) if (event.calendar in visible) days.getOrPut(maxOf(event.firstDay, today)) { ArrayList() } += event
+        agenda = days.map { it.key to it.value.sortedWith(order) }.sortedBy { it.first }
+        found()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Moving around
+    // -----------------------------------------------------------------------------------------
+
+    /** Shows [page]; a tap on the one shown goes back to today. */
+    fun openPage(page: CalendarPage) {
+        if (page == this.page) {
+            show(today)
+            return
+        }
+        this.page = page
+        settings[PAGE] = page.name
+        if (page == CalendarPage.List && access.allowed) load()
+    }
+
+    /** Chooses [day] and shows the month and the week it is in. */
+    fun show(day: Long) {
+        this.day = day
+        val month = CalendarDate.ofEpochDay(day).firstOfMonth
+        if (access.allowed && (month.plusMonths(-1).epochDay - 7 < loadedFrom || month.plusMonths(2).epochDay + 7 > loadedTo)) load()
+    }
+
+    /** Shows [day] over whatever was open: the launcher's tap on the date, another app's "show this day". */
+    fun showDay(day: Long) {
+        nav.reset(listOf(CalendarScreen.Pages))
+        editor = null
+        show(day)
+    }
+
+    /** The first day of the week [day] is in. */
+    fun weekStart(day: Long): Long = day - (CalendarDate.ofEpochDay(day).dayOfWeek - firstDayOfWeek).mod(7)
+
+    // -----------------------------------------------------------------------------------------
+    // One event
+    // -----------------------------------------------------------------------------------------
+
+    /** The event whose page is open, read whole, or `null` while it is read. */
+    var opened: EventDraft? by state(null)
+        private set
+
+    /** Whether the event whose page is open rings, and how many minutes before. */
+    var openedRing: Int? by state(null)
+        private set
+
+    /** Opens the page of [event]. */
+    fun open(event: CalendarEvent) = open(event.id, event.start)
+
+    /** Opens the page of the event [id] at the time that starts at [start]. */
+    fun open(id: String, start: Long) {
+        opened = null
+        nav.push(CalendarScreen.Event(id, start))
+        loadOpened()
+    }
+
+    /** Opens the event a [link] names ([CalendarRings.link]) over its day: a notification, the clock's alarm. */
+    fun openLink(link: String) {
+        val (id, start) = CalendarRings.event(link) ?: return
+        whenLoaded {
+            showDay(WallTime.day(start))
+            open(id, start)
+        }
+    }
+
+    /** Opens the event [id] at [start], or, without one, at the next time it takes place: another app's "show this event". */
+    fun openEvent(id: String, start: Long?) = whenLoaded {
+        launch {
+            // One that is over has no next time and opens where it was.
+            val at = start ?: source.next(id, today, 1).firstOrNull()?.start ?: source.events(today - 10 * YEAR, today).lastOrNull { it.id == id }?.start
+            if (at != null) openLink(CalendarRings.link(id, at))
+        }
+    }
+
+    private fun loadOpened() {
+        val screen = nav.stack.filterIsInstance<CalendarScreen.Event>().lastOrNull() ?: return
+        if (!access.allowed) return
+        launch {
+            val draft = source.draft(screen.id, screen.start)
+            if (nav.stack.none { it == screen }) return@launch
+            opened = draft
+            openedRing = rings.of(screen.id)
+            // Deleted meanwhile, here or on another device.
+            if (draft == null && nav.top == screen) nav.pop()
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Writing
+    // -----------------------------------------------------------------------------------------
+
+    /** What rings like an alarm. */
+    val rings = CalendarRings(settings)
+
+    /** The editor while it is open. */
+    var editor: EventEditorModel? by state(null)
+        private set
+
+    /** The calendars events can be written to. */
+    val writable: List<CalendarInfo> get() = calendars.filter { it.writable }
+
+    // Where a new event goes: the calendar used last, else the first that may be written.
+    private fun usual(): String =
+        settings[CALENDAR]?.takeIf { id -> writable.any { it.id == id } } ?: writable.firstOrNull()?.id.orEmpty()
+
+    /**
+     * Opens the editor on a new event: at [start], or on the chosen day at the next full hour. A
+     * [reminder] is a moment without a length.
+     */
+    fun newEvent(start: Long? = null, reminder: Boolean = false) {
+        val hour = WallTime.ofDay(now) / 60 + 1
+        val at = start ?: if (day == today) today * WallTime.DAY + hour * 60 else day * WallTime.DAY + 9 * 60
+        create(EventDraft(start = at, end = if (reminder) at else at + 60, notify = listOf(if (reminder) 0 else 15)))
+    }
+
+    /** Opens the editor on [draft], a new event that another app may have filled in. */
+    fun create(draft: EventDraft) {
+        edit(draft.copy(id = null, calendar = draft.calendar.ifEmpty { usual() }), null)
+    }
+
+    /** Opens the editor on the event whose page is open. */
+    fun editOpened() {
+        val draft = opened ?: return
+        edit(draft, openedRing)
+    }
+
+    /** Whether the event whose page is open can be changed. */
+    val canEditOpened: Boolean get() = opened?.let { calendar(it.calendar)?.writable } == true
+
+    private fun edit(draft: EventDraft, ring: Int?) {
+        editor?.release()
+        editor = EventEditorModel(draft, ring, this)
+        if (nav.top != CalendarScreen.Edit) nav.push(CalendarScreen.Edit)
+    }
+
+    /** Leaves the editor without saving. */
+    fun closeEditor() {
+        // The model stays: its screen still slides out.
+        if (nav.top == CalendarScreen.Edit) nav.pop()
+    }
+
+    /**
+     * Writes [draft] for the times [scope] names, with an alarm [ring] minutes before; answers
+     * whether it was written. The editor calls it, and closes.
+     */
+    internal suspend fun save(draft: EventDraft, ring: Int?, scope: EditScope): Boolean {
+        if (draft.notify.isNotEmpty() && notifies) allowNotifications()
+        if (ring != null) allowNotifications()
+        val id = source.save(draft, scope) ?: return false
+        rings.set(id, ring)
+        settings[CALENDAR] = draft.calendar
+        // The page below shows what was saved: another event when only some of the times changed.
+        val whole = draft.id != null && id == draft.id
+        val screen = CalendarScreen.Event(id, draft.start)
+        closeEditor()
+        if (nav.top is CalendarScreen.Event) {
+            nav.replace(screen)
+            if (!whole) opened = null
+        }
+        show(WallTime.day(draft.start))
+        load()
+        return true
+    }
+
+    // Android 13 shows no notification before the user allows them, and an alarm rings with one.
+    private suspend fun allowNotifications() {
+        val needed = Kpui.notifications.permissions
+        if (needed.isNotEmpty()) asker.ask(PermissionRequest(needed))
+    }
+
+    /** Deletes the event whose page is open, for the times [scope] names. */
+    fun deleteOpened(scope: EditScope) {
+        val draft = opened ?: return
+        val id = draft.id ?: return
+        launch {
+            if (!source.delete(id, draft.occurrence ?: draft.start, scope)) {
+                problem = "The event could not be deleted."
+                return@launch
+            }
+            if (scope == EditScope.All) rings.set(id, null)
+            if (nav.top is CalendarScreen.Event) nav.pop()
+            load()
+        }
+    }
+
+    /** What went wrong, in words, until it was read. */
+    var problem: String? by state(null)
+
+    /** Hands the clock what is to ring next. */
+    private fun planRings() {
+        if (!platform.canRing || !access.allowed) return
+        launch { platform.ring(rings.plan(source, now)) }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Notifications
+    // -----------------------------------------------------------------------------------------
+
+    private var notifiesHere: Boolean? by state(settings.boolean(NOTIFIES))
+
+    /**
+     * Whether this app shows the notifications of events. Until the user decides, only when
+     * no other calendar app does, since every one of them reminds of the same events.
+     */
+    var notifies: Boolean
+        get() = platform.canNotify && (notifiesHere ?: (platform.otherReminder == null))
+        set(on) {
+            notifiesHere = on
+            settings[NOTIFIES] = on
+            if (on) launch { allowNotifications() }
+        }
+
+    // -----------------------------------------------------------------------------------------
+    // Searching
+    // -----------------------------------------------------------------------------------------
+
+    /** What the search field holds. */
+    var query: String
+        get() = queryState
+        set(value) {
+            queryState = value
+            found()
+        }
+
+    private var queryState: String by state("")
+
+    // The events the search looks through: a year back and two ahead, loaded when it opens.
+    private var searchable: List<CalendarEvent>? = null
+
+    /**
+     * What the search finds, what comes first and then what was, the latest first; of an event
+     * that repeats only the next time, or the last.
+     */
+    var hits: List<CalendarEvent> by state(emptyList())
+        private set
+
+    fun openSearch() {
+        query = ""
+        nav.push(CalendarScreen.Search)
+        loadSearch()
+    }
+
+    private fun loadSearch() {
+        if (!access.allowed) return
+        launch {
+            searchable = source.events(today - YEAR, today + 2 * YEAR)
+            found()
+        }
+    }
+
+    private fun found() {
+        val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+        val events = searchable
+        if (words.isEmpty() || events == null) {
+            hits = emptyList()
+            return
+        }
+        val visible = calendars.filter(::shows).mapTo(HashSet()) { it.id }
+        val matching = events.filter { event ->
+            event.calendar in visible && words.all { it in event.title.lowercase() || it in event.location.lowercase() }
+        }
+        val coming = matching.filter { it.lastDay >= today }.sortedWith(order).distinctBy { it.id }
+        val ids = coming.mapTo(HashSet()) { it.id }
+        hits = coming + matching.filter { it.lastDay < today && it.id !in ids }.sortedByDescending { it.start }.distinctBy { it.id }
+    }
+
+    private companion object {
+        const val PAGE = "page"
+        const val SWITCHED = "calendars"
+        const val CALENDAR = "calendar"
+        const val NOTIFIES = "notifies"
+        const val YEAR = 366L
+
+        // Whole days first, then by time; what goes on longer before what ends sooner.
+        val order: Comparator<CalendarEvent> =
+            compareBy({ if (it.allDay) 0 else 1 }, { it.start }, { -it.end }, { it.title })
+    }
+}

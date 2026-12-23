@@ -529,11 +529,14 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(CLOCK_APP), alarms)
     }
 
-    // The user's calendar app as it opens from its icon, which shows today. Viewing the calendar's
-    // `time/<millis>` URI would need READ_CALENDAR: without it Android cannot tell which app
-    // the URI belongs to and asks the user to choose.
-    override fun showCalendar() =
-        start(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
+    // kpui's own calendar (W12), as the tap on the time opens kpui's own clock; without it, as in
+    // the released launcher, the phone's.
+    override fun showCalendar() {
+        startFirst(
+            context, Intent(Intent.ACTION_MAIN).setClass(context, CalendarActivity::class.java),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR),
+        )
+    }
 
     // The system's picker (on a Galaxy, Samsung's wallpaper settings), or a choice of the apps
     // that set wallpapers where there are several.

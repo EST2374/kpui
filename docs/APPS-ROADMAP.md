@@ -72,6 +72,7 @@ More apps (added 2026-12-10, after the phone app)
 - [ ] W8 Maps (maybe) · Depends on: U1, U4, K9
 - [ ] W9 Settings (maybe) · Depends on: U1, U2, U4
 - [ ] W10 Keyboard · Depends on: U2, I4, K4, K15
+- [ ] W12 Calendar · Depends on: U1, U2, U4, K6, W1 (built; daily use to come)
 
 Work order: U1 and K8 come first; with them, G1 and G2 make a gallery that can replace
 Samsung's for looking at photos, and G3 to G6 make it the one the phone opens. Messages start
@@ -2499,6 +2500,49 @@ database clients)". The editor is track E; these are the other two, small, to sh
 Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `logs-copy`,
 `database`, `database-query-dark`, `database-phone`, `database-sorted`, `database-edit-dark`,
 `database-edit-phone`, `database-keys-phone`.
+
+### W12 · Calendar
+
+Added on 2026-12-22 at the maintainer's wish (issue #504): a calendar, linked with the clock, so
+that "remind me on that day to do this" rings.
+
+- [x] **The app** (`calendar/` in `examples/apps`): a month over the chosen day, the hours of a
+  week and of a day, and a list of what comes in the next year; on a wide window the month's
+  cells hold titles and the day stands beside it. Events and reminders (a moment without a
+  length) with a place, notes, a notification and a repeat (days, weeks on chosen weekdays,
+  months by the day or by "the second Tuesday", years; for good, until a day or a number of
+  times), changed or deleted for one time, the following ones or all of them. Search over
+  titles and places, calendars switched on and off, ISO week numbers. `CalendarSource` is where
+  the events come from, `MemoryCalendars` a made-up pupil's for the desktop
+  (`./gradlew :examples:desktop:runCalendar`), the tests and the screenshots.
+- [x] **Time.** The app counts the wall clock's minutes (`WallTime`), so that an event at 9:00 is
+  at 9:00 on both sides of a change to summer time and days are plain arithmetic; only the
+  source knows zones and moments. `Repeat` is the part of iCalendar's rules an editor shows;
+  a rule that says more is kept as it is and not simplified.
+- [x] **The clock rings for an event** (W1). "Alarm" in the editor gives an event an alarm: not a
+  notification that is missed, but the clock's own, over the lock screen, with snooze. Which
+  events ring is kept in the app (`CalendarRings`), as no calendar format has a word for it;
+  the clock gets the next three times of each (`ClockModel.setLinked`) and lists them under
+  "From the calendar", where a tap opens the event. Planned anew when the calendar changes,
+  when one rang, after a restart, and when a sync moved an event (`CalendarChangesJob`, a job
+  that waits for a change of the store and costs nothing until then).
+- [x] **Android**: `CalendarContract` (`AndroidCalendars`), the store all calendar apps and
+  accounts share. DAVx⁵ keeps it in step with a CalDAV server, kpui-backend's among them, so
+  no Google account is needed; a phone without any account gets a calendar of its own with
+  the first event. `CalendarActivity` answers `ACTION_INSERT`, `ACTION_VIEW` of an event and of
+  a moment, and the launcher's tap on the date. Notifications come from the store's
+  `EVENT_REMINDER`; since every calendar app hears it, kpui's stays quiet while another one is
+  installed, until it is switched on under "Calendars".
+- Left out on purpose: invitations and guests, attachments, time zones of single events in the
+  editor, `.ics` files, and a home-screen widget (W5's agenda could come next).
+- [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times
+  changed and called off, a series split, moved and deleted with its exceptions, whole days, a
+  rule the editor does not know, the notifications at their minute, and the clock ringing over the
+  lock screen after another app had moved the event. The store finds a series' exceptions by
+  the id a server gave it (`_sync_id`); in a calendar of the phone's own there is none, and the
+  first exception made the other times disappear, so the app gives such a series one itself.
+- [ ] Tried with a calendar that DAVx⁵ syncs.
+- [ ] In daily use on the S24 in place of the phone's calendar.
 
 ## Not planned
 
