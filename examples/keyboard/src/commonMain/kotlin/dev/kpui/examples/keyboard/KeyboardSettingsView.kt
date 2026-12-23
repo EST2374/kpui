@@ -6,12 +6,13 @@ import dev.kpui.*
  * The keyboard's settings (W10): how tall its keys are, with the keys shown at that height,
  * what it does by itself while typing (corrections, the point two spaces make, the row of
  * digits, the keys' tick), and the words it learned on this phone, each to forget or all at once. Opened by a long press on
- * the keyboard's globe, from kpui Settings and from Android's list of keyboards; [onClose] is
- * the header's way back.
+ * the keyboard's globe, from kpui Settings and from Android's list of keyboards; [onTick] plays
+ * the strength of the keys' tick just chosen, [onClose] is the header's way back.
  */
 class KeyboardSettingsView(
     private val model: KeyboardModel,
     private val themes: Themes = keyboardThemes(),
+    private val onTick: (KeyTick) -> Unit = {},
     private val onClose: () -> Unit = {},
 ) : View() {
     private var askingToForget by state(false)
@@ -57,8 +58,18 @@ class KeyboardSettingsView(
                 toggle("digits", "Row of digits", "Above the letters; without it, hold a key of the first row.", model.numberRow) {
                     model.numberRow = it
                 }
-                toggle("ticks", "Tick on every key", "As strong as the phone's settings make it.", model.keyTicks) {
-                    model.keyTicks = it
+                div {
+                    id("keyboard-tick"); col(); gap(10.px); px(16.px); py(12.px); bg(palette.surface)
+                    div {
+                        col(); gap(2.px)
+                        text("Tick on every key") { size(16.px) }
+                        text("Felt only where the phone's own touch feedback is on.") { size(13.px); color(palette.textMuted) }
+                    }
+                    segmentedButton(KeyTick.entries, model.keyTick, label = { it.name }, style = { wFull() }) {
+                        model.keyTick = it
+                        // Felt at once, to choose by.
+                        if (it != KeyTick.Off) onTick(it)
+                    }
                 }
             }
             heading("Learned words")

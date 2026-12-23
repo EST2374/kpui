@@ -4,8 +4,8 @@ package dev.kpui
  * The frames of a WebP file (roadmap K17). The container is read here: the canvas, the loop
  * count and per frame its rectangle, its time and how it is laid over the picture before. A
  * frame's pixels are a WebP image of their own (VP8 with an ALPH chunk, or VP8L); each is
- * wrapped as a still file and handed to [decode] when the frame is first composed, so the
- * codecs stay the platform's.
+ * wrapped as a still file and handed to [decode] when the frame is first composed, so that
+ * Skia and Android decode it where there is one of them.
  */
 internal class WebpFrames(private val bytes: ByteArray, private val decode: (ByteArray) -> StillPixels) : LaidFrames() {
     // Per frame: where its image chunks lie.

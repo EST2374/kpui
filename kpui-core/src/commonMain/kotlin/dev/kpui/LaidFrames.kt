@@ -7,10 +7,21 @@ package dev.kpui
 internal class StillPixels(val width: Int, val height: Int, val argb: IntArray)
 
 /**
- * Decodes a still image file (a WebP or PNG of one frame, with or without alpha) with the
- * platform's own decoder; throws [IllegalArgumentException] if it cannot.
+ * Decodes a still image file (a WebP or PNG of one frame, with or without alpha): Skia and
+ * Android do it themselves, elsewhere a WebP is read by [webpPixels] and a PNG by the decoder
+ * installed there. Throws [IllegalArgumentException] if it cannot.
  */
 internal expect fun decodeStillPixels(bytes: ByteArray): StillPixels
+
+/** The pixels of an [image] that a platform keeps as RGBA bytes, premultiplied, row after row. */
+internal fun stillPixelsOf(image: Image): StillPixels {
+    val rgba = image.platformImage as? ByteArray ?: throw IllegalArgumentException("The image decoder gave no pixels")
+    val argb = IntArray(image.width * image.height) { i ->
+        ((rgba[i * 4].toInt() and 0xFF) shl 16) or ((rgba[i * 4 + 1].toInt() and 0xFF) shl 8) or
+            (rgba[i * 4 + 2].toInt() and 0xFF) or ((rgba[i * 4 + 3].toInt() and 0xFF) shl 24)
+    }
+    return StillPixels(image.width, image.height, argb)
+}
 
 /**
  * Frames that are pictures of their own, laid one over the other, as animated WebPs and PNGs

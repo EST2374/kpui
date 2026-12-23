@@ -209,7 +209,7 @@ class LottieTest {
 
     @Test
     fun whatIsNotDrawnYetIsReadAndLeftOut() {
-        // An image that is not in the file, a text layer and a merge: read, and nothing drawn for them.
+        // An image that is not in the file, a text that says nothing and a merge: read, and nothing drawn for them.
         val extra = """,{"ty":2,"ind":5,"ip":0,"op":30,"st":0,"refId":"img","ks":{}},
             {"ty":5,"ind":6,"ip":0,"op":30,"st":0,"ks":{},"t":{}}"""
         val animation = Lottie.parse(mover(extra = extra))
@@ -227,7 +227,8 @@ class LottieTest {
         return out
     }
 
-    private object Nothing : SceneVisitor {
+    /** A visitor that draws nothing, for one that looks at one kind of operation only. */
+    internal object Nothing : SceneVisitor {
         override fun quad(
             x: Float, y: Float, width: Float, height: Float, topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
             fill: Fill?, borderTop: Float, borderRight: Float, borderBottom: Float, borderLeft: Float, borderColor: Color,
