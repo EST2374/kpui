@@ -90,6 +90,7 @@ class AccountView(
         }
         backend.signInError?.let { text(it) { size(13.px); color(palette.danger) } }
         homeNetworkNote { signIn() }
+        unknownServerNote { signIn() }
         button(if (backend.signingIn) "Signing in…" else "Sign in", ButtonVariant.Primary, enabled = !backend.signingIn && canSignIn()) {
             id("sign-in"); selfStart(); onClick { signIn() }
         }
@@ -144,6 +145,35 @@ class AccountView(
         }
     }
 
+    /** Asks whether a server that vouches for itself is the user's own; [again] goes on once it is. */
+    private fun Div.unknownServerNote(again: () -> Unit) {
+        val server = backend.unknownServer ?: return
+        val palette = theme.palette
+        div {
+            id("unknown-server"); col(); gap(10.px); p(14.px); rounded(12.px)
+            bg(if (server.changed) palette.danger.withAlpha(0.10f) else palette.surface)
+            text(if (server.changed) "Your server has a new code" else "Is this your server?") { size(16.px); weight(FontWeight.SemiBold) }
+            text(
+                if (server.changed) "Something else than before answers at ${server.address.removePrefix("https://")}. That is fine if you set your server up " +
+                    "again. If not, it may be somebody else's machine. Nothing was sent to it yet."
+                else "It is in your own network, where nobody but you can vouch for it. Nothing was sent to it yet.",
+            ) { size(13.px); color(palette.textMuted) }
+            text("Compare this code with the one that kpui Server shows under \"Connect a phone\":") { size(13.px); color(palette.textMuted) }
+            text(server.code) { size(20.px); weight(FontWeight.SemiBold) }
+            div {
+                row(); gap(10.px); wrap()
+                button("The codes match", if (server.changed) ButtonVariant.Danger else ButtonVariant.Primary, enabled = !backend.signingIn) {
+                    id("server-trust")
+                    onClick {
+                        backend.trust(server)
+                        again()
+                    }
+                }
+                button("They differ", ButtonVariant.Default) { id("server-distrust"); onClick { backend.distrust() } }
+            }
+        }
+    }
+
     private fun Div.signedIn(account: Account) {
         val palette = theme.palette
         div {
@@ -160,6 +190,12 @@ class AccountView(
         homeNetworkNote {
             if (!asking) launch {
                 allowHomeNetwork(backend.server)
+                sync?.syncNow()
+                backend.loadDevices()
+            }
+        }
+        unknownServerNote {
+            launch {
                 sync?.syncNow()
                 backend.loadDevices()
             }

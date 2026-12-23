@@ -1,5 +1,6 @@
 package dev.kpui.backend
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -8,6 +9,8 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLException
 
 /** A request to the server: [path] starts with `/` and carries its query. */
 class HttpRequest(val method: String, val path: String, val body: String? = null, val token: String? = null)
@@ -34,11 +37,15 @@ interface HttpTransport {
 /**
  * HTTP through `java.net`, which the desktop and Android both have, to the server at [baseUrl]
  * (`https://kpui.example.org`, or `http://localhost:8080` for one on this machine).
+ *
+ * With [certificate], the SHA-256 of one that the user took ([Backend.trust]), the server must show
+ * that one, and an authority's word counts for nothing. A server in the user's own network whose
+ * certificate is not accepted makes the calls throw an [UnknownServerException].
  */
-class UrlTransport(baseUrl: String, private val timeoutMillis: Int = 20_000) : HttpTransport {
+class UrlTransport(baseUrl: String, private val certificate: String? = null, private val timeoutMillis: Int = 20_000) : HttpTransport {
     private val base = baseUrl.trimEnd('/')
 
-    override suspend fun send(request: HttpRequest): HttpResponse = withContext(Dispatchers.IO) {
+    override suspend fun send(request: HttpRequest): HttpResponse = known {
         val connection = open(request.path, request.token)
         try {
             connection.requestMethod = request.method
@@ -57,7 +64,7 @@ class UrlTransport(baseUrl: String, private val timeoutMillis: Int = 20_000) : H
         }
     }
 
-    override suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit) = withContext(Dispatchers.IO) {
+    override suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit) = known {
         val connection = open(path, token)
         try {
             connection.connectTimeout = timeoutMillis
@@ -92,9 +99,26 @@ class UrlTransport(baseUrl: String, private val timeoutMillis: Int = 20_000) : H
         }
     }
 
+    /**
+     * Runs [call] and, when the server's certificate was not accepted, says which one it showed.
+     * Only at home: on the internet such a certificate is a mistake or an attack, and no question.
+     */
+    private suspend fun <T> known(call: suspend CoroutineScope.() -> T): T = withContext(Dispatchers.IO) {
+        try {
+            call()
+        } catch (e: SSLException) {
+            if (certificate == null && !HomeNetwork.has(base)) throw e
+            val shown = OwnCertificate.ask(base, timeoutMillis)
+            // The line broke for another reason, or the server has the right one again.
+            if (shown == null || shown == certificate) throw e
+            throw UnknownServerException(UnknownServer(base, shown, changed = certificate != null))
+        }
+    }
+
     private fun open(path: String, token: String?): HttpURLConnection {
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.setRequestProperty("Accept", "application/json, application/problem+json")
+        if (certificate != null && connection is HttpsURLConnection) OwnCertificate.require(connection, certificate)
         if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
         return connection
     }

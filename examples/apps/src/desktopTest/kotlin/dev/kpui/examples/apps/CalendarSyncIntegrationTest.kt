@@ -57,7 +57,7 @@ class CalendarSyncIntegrationTest {
         fun at(day: Long, hour: Int) = (tuesday + day) * WallTime.DAY + hour * 60
 
         class App(val name: String, zone: String, desktop: Boolean) {
-            val backend = Backend(SettingsStore.inMemory(), DeviceInfo("$name $run", "linux"), MemoryVault()) { UrlTransport(it) }
+            val backend = Backend(SettingsStore.inMemory(), DeviceInfo("$name $run", "linux"), MemoryVault()) { UrlTransport(it, System.getenv("KPUI_BACKEND_CERTIFICATE")) }
             val source = StoredCalendars(File(folder, name), { TimeZone.getTimeZone(zone) }, io = Dispatchers.Unconfined, starting = if (desktop) CalendarSync.first else null)
             val sync = CalendarSync(source, backend, MemorySyncStore(), listen = false)
 

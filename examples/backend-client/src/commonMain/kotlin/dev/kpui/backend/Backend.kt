@@ -64,7 +64,7 @@ class Backend(
     private val vault: TokenVault = SecretsVault,
     /** Set where the platform guards the user's own network ([HomeNetwork]). */
     private val homeNetwork: HomeNetwork? = null,
-    private val transportFor: (server: String) -> HttpTransport = { UrlTransport(it) },
+    private val transportFor: (server: String) -> HttpTransport = { UrlTransport(it, trustedAt(settings)[it] as? String) },
 ) : Entity() {
     /** The server's address, as last entered. */
     var server: String by state(settings[SERVER] ?: "")
@@ -98,6 +98,13 @@ class Backend(
     var barredBy: String? by state(null)
         private set
 
+    /**
+     * The server that the last call met and nobody vouches for, until the user takes it ([trust])
+     * or not ([distrust]); `null` when there is no such question.
+     */
+    var unknownServer: UnknownServer? by state(null)
+        private set
+
     /** Whether an account is signed in. */
     val signedIn: Boolean get() = account != null
 
@@ -129,6 +136,27 @@ class Backend(
         if (homeNetwork?.allowed != false) barredBy = null
     }
 
+    /** Takes the certificate of [server] from now on, and no other at its address: the user compared its code. */
+    fun trust(server: UnknownServer) {
+        settings[TRUSTED] = Json.write(trustedAt(settings) + (server.address to server.certificate))
+        unknownServer = null
+    }
+
+    /** Puts the question about [unknownServer] aside; the next call asks again. */
+    fun distrust() {
+        unknownServer = null
+    }
+
+    /**
+     * A certificate that was taken at another address is this user's server too: the network gave it
+     * a new address, and nobody else has its key. Says whether [server] was one, which is then trusted.
+     */
+    private fun knownElsewhere(server: UnknownServer): Boolean {
+        if (server.certificate !in trustedAt(settings).values) return false
+        trust(server)
+        return true
+    }
+
     /**
      * Signs this device in to [server] as [username], in capital or small letters. On success the
      * account and this device are kept, and the listeners hear of it; on failure [signInError] says why.
@@ -141,8 +169,14 @@ class Backend(
         }
         signingIn = true
         signInError = null
+        unknownServer = null
         try {
-            val session = BackendApi(transportFor(address)).login(username.trim().lowercase(), password, deviceInfo)
+            suspend fun login() = BackendApi(transportFor(address)).login(username.trim().lowercase(), password, deviceInfo)
+            val session = try {
+                login()
+            } catch (e: UnknownServerException) {
+                if (knownElsewhere(e.server)) login() else throw e
+            }
             this.server = address
             settings[SERVER] = address
             keep(session)
@@ -165,6 +199,9 @@ class Backend(
                 "auth.totp_required" -> "This account also needs a code from an authenticator app. kpui's apps cannot ask for it yet."
                 else -> e.problem.detail ?: e.problem.title.ifBlank { "The server refused: $code" }
             }
+            return false
+        } catch (e: UnknownServerException) {
+            unknownServer = e.server
             return false
         } catch (e: IOException) {
             barredBy = permissionFor(address)
@@ -232,7 +269,13 @@ class Backend(
         var tries = 0
         while (true) {
             try {
-                return call(api, token).also { if (barredBy != null) barredBy = null }
+                return call(api, token).also {
+                    if (barredBy != null) barredBy = null
+                    if (unknownServer != null) unknownServer = null
+                }
+            } catch (e: UnknownServerException) {
+                unknownServer = e.server
+                throw e
             } catch (e: IOException) {
                 barredBy = permissionFor()
                 throw e
@@ -319,6 +362,11 @@ class Backend(
         private const val SERVER = "server"
         private const val ACCOUNT = "account"
         private const val DEVICE = "device"
+        private const val TRUSTED = "trusted-certificates"
+
+        /** The certificates that the user took, by address. */
+        private fun trustedAt(settings: SettingsStore): Map<String, Any?> =
+            settings[TRUSTED]?.let { runCatching { Json.parseObject(it) }.getOrNull() }.orEmpty()
         private const val ACCESS = "kpui-backend.access"
         private const val REFRESH = "kpui-backend.refresh"
 
