@@ -3069,8 +3069,18 @@ renderer. It is where the input track and M7's Android part get their acceptance
     outline (`ProjectSymbols`, Kotlin and C#), so they are there without a language server:
     read once in the background (the kpui repository's 19,550 in under a second) and again
     after files changed, open files as they are in their editors. A server's
-    `workspace/symbol` for the languages without an outline, and Search Everywhere on a
-    double Shift, later. Pictures `ide-go-to-class` and `ide-go-to-symbol`.
+    `workspace/symbol` for the languages without an outline, later. Pictures
+    `ide-go-to-class` and `ide-go-to-symbol`.
+  - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
+    tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
+    lists a few of each kind under its title, a tab of its own thirty; before anything is
+    typed it lists the files opened lately. It searches what Go to File and Go to Symbol
+    search, and runs a command on what had the focus, as the command palette does. A double
+    Shift opens it in the JVM's window, where the program listens to AWT's keys itself
+    (`DoublePress`; kpui's windows report no modifier alone, FEEDBACK.md 69), and goes on a
+    tab while it is open; everywhere it is in the Navigate menu, behind the magnifier at the
+    menu bar's end, in the command palette and in the hints of an empty editor. Pictures
+    `ide-search-everywhere*`.
   - [x] Open Folder and Open File on the desktop: the window could only show the folder it
     was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
     palette) puts another project into the window, after asking about unsaved files (save,

@@ -409,3 +409,15 @@ and what would have helped. When a framework change resolves a point, mark it *D
 66. **`java.nio`'s exceptions say only the path.** `Files.list("/root")` fails with the
     message "/root", which the IDE showed in place of the tree. Not kpui's, but every app
     that shows `failure.message` meets it: `NioProjectFs` now says what it tried and why.
+
+## After E5 (Search Everywhere)
+
+69. **A modifier pressed alone is no event.** IntelliJ opens Search Everywhere on a double
+    Shift. A kpui window reports keys with their modifiers (`KeyEvent.modifiers`), never
+    Shift going down or up by itself: the AWT host drops `VK_SHIFT`, and a keymap has no way
+    to write such a binding. Workaround: the JVM program adds an `AWTEventListener` of its
+    own and feeds a small state machine (`DoublePress`); the native program and the browser
+    cannot, so there the search opens from the menu, the magnifier and the command palette
+    only. *Would help:* a `ModifiersChangedEvent` as GPUI has (`onModifiersChanged { }` on
+    elements, sent by every host), and with it a keymap syntax for a double tap
+    (`bind("shift shift", SearchEverywhere)`).

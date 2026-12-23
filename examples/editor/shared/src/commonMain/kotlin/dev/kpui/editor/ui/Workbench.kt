@@ -42,6 +42,17 @@ class Workbench(
     private val store: EditorStore? = null,
     private val exists: (String) -> Boolean = { false },
 ) : View() {
+    /**
+     * Whether the program calls [searchEverywhere] on a double Shift, which it has to notice
+     * itself; the IDE's menus then name those keys. Set before a project opens.
+     */
+    var doubleShift: Boolean = false
+
+    /** Opens Search Everywhere in the project that is open, as a double Shift does. */
+    fun searchEverywhere() {
+        if (picker == null && asking == null) ide?.openSearchEverywhere()
+    }
+
     /** The project that is open, or `null` while the start screen shows. */
     var ide: IdeView? by state(null)
         private set
@@ -271,6 +282,7 @@ class Workbench(
         view.onCloseProject = ::closeProject
         view.onOpenRecent = ::openPath
         view.mainMenu = true
+        view.doubleShift = doubleShift
         // The look and the font size are the editor's, not the project's.
         before?.let { view.changeSettings(it.settings) }
         ide = view
