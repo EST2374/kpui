@@ -133,13 +133,24 @@ public final class dev/kpui/gpu/ImageInstance {
 }
 
 public final class dev/kpui/gpu/ImageStore {
-	public fun <init> (ILkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (ILkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (IJLkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (IJLkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun endFrame ()V
+	public final fun getChanges ()I
 	public final fun getCount ()I
 	public final fun height (I)I
 	public final fun id (Ldev/kpui/Image;)I
 	public final fun pixels (I)[B
+	public final fun version (I)I
 	public final fun width (I)I
+}
+
+public final class dev/kpui/gpu/ImageTextures {
+	public fun <init> (Ldev/kpui/gpu/ImageStore;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function1;)V
+	public final fun close ()V
+	public final fun get (I)Ljava/lang/Object;
+	public final fun prepare (I)V
+	public final fun releaseForgotten ()V
 }
 
 public final class dev/kpui/gpu/InstanceBuffer {

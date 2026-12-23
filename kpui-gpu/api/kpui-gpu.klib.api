@@ -14,6 +14,15 @@ abstract interface dev.kpui.gpu/PathRasterizer { // dev.kpui.gpu/PathRasterizer|
     abstract fun rasterize(dev.kpui/Path, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Boolean, kotlin/Float, dev.kpui.gpu/GlyphBitmap): kotlin/Boolean // dev.kpui.gpu/PathRasterizer.rasterize|rasterize(dev.kpui.Path;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Boolean;kotlin.Float;dev.kpui.gpu.GlyphBitmap){}[0]
 }
 
+final class <#A: kotlin/Any> dev.kpui.gpu/ImageTextures { // dev.kpui.gpu/ImageTextures|null[0]
+    constructor <init>(dev.kpui.gpu/ImageStore?, kotlin/Function2<dev.kpui.gpu/ImageStore, kotlin/Int, #A>, kotlin/Function1<#A, kotlin/Unit>) // dev.kpui.gpu/ImageTextures.<init>|<init>(dev.kpui.gpu.ImageStore?;kotlin.Function2<dev.kpui.gpu.ImageStore,kotlin.Int,1:0>;kotlin.Function1<1:0,kotlin.Unit>){}[0]
+
+    final fun close() // dev.kpui.gpu/ImageTextures.close|close(){}[0]
+    final fun get(kotlin/Int): #A? // dev.kpui.gpu/ImageTextures.get|get(kotlin.Int){}[0]
+    final fun prepare(kotlin/Int) // dev.kpui.gpu/ImageTextures.prepare|prepare(kotlin.Int){}[0]
+    final fun releaseForgotten() // dev.kpui.gpu/ImageTextures.releaseForgotten|releaseForgotten(){}[0]
+}
+
 final class dev.kpui.gpu/AtlasPacker { // dev.kpui.gpu/AtlasPacker|null[0]
     constructor <init>(kotlin/Int, kotlin/Int) // dev.kpui.gpu/AtlasPacker.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
 
@@ -165,14 +174,19 @@ final class dev.kpui.gpu/GpuFrame { // dev.kpui.gpu/GpuFrame|null[0]
 }
 
 final class dev.kpui.gpu/ImageStore { // dev.kpui.gpu/ImageStore|null[0]
-    constructor <init>(kotlin/Int = ..., kotlin/Function1<dev.kpui/Image, kotlin/ByteArray?>) // dev.kpui.gpu/ImageStore.<init>|<init>(kotlin.Int;kotlin.Function1<dev.kpui.Image,kotlin.ByteArray?>){}[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Long = ..., kotlin/Function1<dev.kpui/Image, kotlin/ByteArray?>) // dev.kpui.gpu/ImageStore.<init>|<init>(kotlin.Int;kotlin.Long;kotlin.Function1<dev.kpui.Image,kotlin.ByteArray?>){}[0]
 
     final val count // dev.kpui.gpu/ImageStore.count|{}count[0]
         final fun <get-count>(): kotlin/Int // dev.kpui.gpu/ImageStore.count.<get-count>|<get-count>(){}[0]
 
+    final var changes // dev.kpui.gpu/ImageStore.changes|{}changes[0]
+        final fun <get-changes>(): kotlin/Int // dev.kpui.gpu/ImageStore.changes.<get-changes>|<get-changes>(){}[0]
+
+    final fun endFrame() // dev.kpui.gpu/ImageStore.endFrame|endFrame(){}[0]
     final fun height(kotlin/Int): kotlin/Int // dev.kpui.gpu/ImageStore.height|height(kotlin.Int){}[0]
     final fun id(dev.kpui/Image): kotlin/Int // dev.kpui.gpu/ImageStore.id|id(dev.kpui.Image){}[0]
     final fun pixels(kotlin/Int): kotlin/ByteArray // dev.kpui.gpu/ImageStore.pixels|pixels(kotlin.Int){}[0]
+    final fun version(kotlin/Int): kotlin/Int // dev.kpui.gpu/ImageStore.version|version(kotlin.Int){}[0]
     final fun width(kotlin/Int): kotlin/Int // dev.kpui.gpu/ImageStore.width|width(kotlin.Int){}[0]
 }
 

@@ -3,6 +3,7 @@ package dev.kpui.wgpu
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
+import dev.kpui.gpu.ImageTextures
 import dev.kpui.gpu.Shaders
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
@@ -23,7 +24,7 @@ class WgpuRenderer(
     private val context: WgpuContext,
     private val atlas: GlyphAtlas,
     private val format: Int = Enums.TextureFormat_RGBA8Unorm,
-    private val images: ImageStore? = null,
+    images: ImageStore? = null,
 ) : AutoCloseable {
     private val lib = context.lib
     private val device = context.device
@@ -83,7 +84,7 @@ class WgpuRenderer(
     // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
     // by depth.
     private val pageTextures = ArrayList<Texture>()
-    private val imageTextures = ArrayList<Texture?>()
+    private val imageTextures = ImageTextures(images, ::imageTexture, ::release)
     private val layerTextures = ArrayList<Texture>()
 
     // The depth buffer of triangles with depths, as large as the last frame that had them.
@@ -154,6 +155,7 @@ class WgpuRenderer(
      */
     fun render(frame: GpuFrame, target: MemorySegment, clear: FloatArray? = null) {
         uploadAtlas()
+        imageTextures.releaseForgotten()
         quads.upload(frame.quads.data, frame.quads.count * frame.quads.stride)
         shadows.upload(frame.shadows.data, frame.shadows.count * frame.shadows.stride)
         glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
@@ -162,7 +164,7 @@ class WgpuRenderer(
         pictureTriangles.upload(frame.pictureTriangles.data, frame.pictureTriangles.count * frame.pictureTriangles.stride)
         var layers = 0
         for (c in 0 until frame.commandCount) {
-            if (frame.drawsImage(c)) imageTexture(frame.texture(c))
+            if (frame.drawsImage(c)) imageTextures.prepare(frame.texture(c))
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
                 if (GpuFrame.LAYER_FLOATS * (layers + 1) > opacities.size) opacities = opacities.copyOf(opacities.size * 2)
                 frame.layerInstance(c, opacities, GpuFrame.LAYER_FLOATS * layers)
@@ -191,13 +193,13 @@ class WgpuRenderer(
                         draw(pass, pipeline, glyphs.group, pageTextures[page.id].group, frame.first(c), frame.count(c))
                     }
                     GpuFrame.DRAW_IMAGES -> {
-                        val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                        val texture = imageTextures[frame.texture(c)] ?: continue
                         draw(pass, imagePipeline, pictures.group, texture.group, frame.first(c), frame.count(c))
                     }
                     GpuFrame.DRAW_TRIANGLES ->
                         draw(pass, trianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
                     GpuFrame.DRAW_PICTURE_TRIANGLES -> {
-                        val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                        val texture = imageTextures[frame.texture(c)] ?: continue
                         draw(pass, pictureTrianglePipeline, pictureTriangles.group, texture.group, frame.first(c), frame.count(c))
                     }
                     GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES -> {
@@ -208,7 +210,7 @@ class WgpuRenderer(
                             endPass(pass)
                             pass = beginPass(scope, encoder, view, null, depthView(frame.width, frame.height))
                         }
-                        val texture = if (frame.drawsImage(c)) imageTextures.getOrNull(frame.texture(c)) else null
+                        val texture = if (frame.drawsImage(c)) imageTextures[frame.texture(c)] else null
                         if (texture != null) {
                             draw(pass, depthPictureTrianglePipeline, pictureTriangles.group, texture.group, frame.first(c), frame.count(c))
                         } else if (!frame.drawsImage(c)) {
@@ -336,11 +338,8 @@ class WgpuRenderer(
         atlas.markUploaded()
     }
 
-    /** The texture of image [id], made and filled the first time a frame draws the image. */
-    private fun imageTexture(id: Int): Texture? {
-        val store = images ?: return null
-        while (imageTextures.size <= id) imageTextures.add(null)
-        imageTextures[id]?.let { return it }
+    /** A texture with the pixels of image [id] of [store]. */
+    private fun imageTexture(store: ImageStore, id: Int): Texture {
         val width = store.width(id)
         val height = store.height(id)
         val made = texture(
@@ -360,7 +359,6 @@ class WgpuRenderer(
             Structs.Extent3D.write(size).int("width", width).int("height", height).int("depthOrArrayLayers", 1)
             lib.queueWriteTexture.invoke(queue, destination, data, row.toLong() * height, layout, size)
         }
-        imageTextures[id] = made
         return made
     }
 
@@ -518,7 +516,7 @@ class WgpuRenderer(
     override fun close() {
         for (texture in pageTextures) release(texture)
         for (texture in layerTextures) release(texture)
-        for (texture in imageTextures) texture?.let { release(it) }
+        imageTextures.close()
         releaseDepth()
         for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, layerOpacities)) {
             if (instances.buffer != MemorySegment.NULL) {

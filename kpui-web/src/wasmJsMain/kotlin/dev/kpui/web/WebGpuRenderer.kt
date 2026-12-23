@@ -3,6 +3,7 @@ package dev.kpui.web
 import dev.kpui.gpu.GlyphAtlas
 import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
+import dev.kpui.gpu.ImageTextures
 import dev.kpui.gpu.Shaders
 import kotlinx.coroutines.await
 import kotlin.math.max
@@ -21,7 +22,7 @@ import kotlin.math.max
 class WebGpuRenderer(
     private val context: WebGpuContext,
     private val atlas: GlyphAtlas,
-    private val images: ImageStore? = null,
+    images: ImageStore? = null,
     internal val format: String = "rgba8unorm",
 ) {
     private val device = context.device
@@ -88,7 +89,7 @@ class WebGpuRenderer(
     // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
     // by depth.
     private val pageTextures = ArrayList<Texture>()
-    private val imageTextures = ArrayList<Texture?>()
+    private val imageTextures = ImageTextures(images, ::imageTexture) { jsRelease(it.texture) }
     private val layerTextures = ArrayList<Texture>()
 
     private class Texture(val texture: JsAny, val view: JsAny, val group: JsAny, val width: Int, val height: Int)
@@ -103,6 +104,7 @@ class WebGpuRenderer(
     /** Draws [frame] into [view], a view of a texture of [format] as large as the frame. */
     internal fun render(frame: GpuFrame, view: JsAny, clear: FloatArray?) {
         uploadAtlas()
+        imageTextures.releaseForgotten()
         quads.upload(frame.quads.data, frame.quads.count * frame.quads.stride)
         shadows.upload(frame.shadows.data, frame.shadows.count * frame.shadows.stride)
         glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
@@ -111,7 +113,7 @@ class WebGpuRenderer(
         pictureTriangles.upload(frame.pictureTriangles.data, frame.pictureTriangles.count * frame.pictureTriangles.stride)
         var layers = 0
         for (c in 0 until frame.commandCount) {
-            if (frame.drawsImage(c)) imageTexture(frame.texture(c))
+            if (frame.drawsImage(c)) imageTextures.prepare(frame.texture(c))
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
                 if (GpuFrame.LAYER_FLOATS * (layers + 1) > opacities.size) opacities = opacities.copyOf(opacities.size * 2)
                 frame.layerInstance(c, opacities, GpuFrame.LAYER_FLOATS * layers)
@@ -140,13 +142,13 @@ class WebGpuRenderer(
                     jsDraw(pass, pipeline, glyphs.group!!, pageTextures[page.id].group, frame.first(c), frame.count(c))
                 }
                 GpuFrame.DRAW_IMAGES -> {
-                    val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                    val texture = imageTextures[frame.texture(c)] ?: continue
                     jsDraw(pass, imagePipeline, pictures.group!!, texture.group, frame.first(c), frame.count(c))
                 }
                 GpuFrame.DRAW_TRIANGLES ->
                     jsDraw(pass, trianglePipeline, triangles.group!!, null, frame.first(c), frame.count(c))
                 GpuFrame.DRAW_PICTURE_TRIANGLES -> {
-                    val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                    val texture = imageTextures[frame.texture(c)] ?: continue
                     jsDraw(pass, pictureTrianglePipeline, pictureTriangles.group!!, texture.group, frame.first(c), frame.count(c))
                 }
                 GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES -> {
@@ -157,7 +159,7 @@ class WebGpuRenderer(
                         jsEnd(pass)
                         pass = jsBeginDepthPass(encoder, target, depthView(frame.width, frame.height))
                     }
-                    val texture = if (frame.drawsImage(c)) imageTextures.getOrNull(frame.texture(c)) else null
+                    val texture = if (frame.drawsImage(c)) imageTextures[frame.texture(c)] else null
                     if (texture != null) {
                         jsDraw(pass, depthPictureTrianglePipeline, pictureTriangles.group!!, texture.group, frame.first(c), frame.count(c))
                     } else if (!frame.drawsImage(c)) {
@@ -219,16 +221,12 @@ class WebGpuRenderer(
         atlas.markUploaded()
     }
 
-    /** The texture of image [id], made and filled the first time a frame draws the image. */
-    private fun imageTexture(id: Int): Texture? {
-        val store = images ?: return null
-        while (imageTextures.size <= id) imageTextures.add(null)
-        imageTextures[id]?.let { return it }
+    /** A texture with the pixels of image [id] of [store]. */
+    private fun imageTexture(store: ImageStore, id: Int): Texture {
         val width = store.width(id)
         val height = store.height(id)
         val made = texture(width, height, "rgba8unorm", TEXTURE_BINDING or TEXTURE_COPY_DST)
         writeTexture(queue, made.texture, store.pixels(id), 0, width * height * 4, width * 4, 0, 0, width, height)
-        imageTextures[id] = made
         return made
     }
 
@@ -271,7 +269,7 @@ class WebGpuRenderer(
     fun close() {
         for (texture in pageTextures) jsRelease(texture.texture)
         for (texture in layerTextures) jsRelease(texture.texture)
-        for (texture in imageTextures) texture?.let { jsRelease(it.texture) }
+        imageTextures.close()
         jsRelease(depthTexture)
         for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, layerOpacities)) instances.release()
         jsRelease(viewport)

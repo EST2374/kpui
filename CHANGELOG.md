@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-gpu`: a window drawn by the GPU gives up pictures it no longer shows. It kept each one it
+  had ever drawn, with its texture, until it was closed: every wallpaper, cover and thumbnail.
+  Now those that the last frame did not draw are kept up to 32 MB together
+  (`ImageStore(maxUnusedBytes = ...)`), the longest unused go first, and one that comes back is
+  uploaded again. A number of an `ImageStore` can therefore go to another image; a backend of
+  your own holds its textures in the new `ImageTextures`, which sees to that.
 - `kpui-core`: a model from a glTF file shows its pictures (base colour textures) between its
   vertices too, with every renderer: a box with a picture on it, a painted face. They were
   only looked at once per vertex. `Scene.triangles` and

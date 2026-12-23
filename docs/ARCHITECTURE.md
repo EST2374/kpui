@@ -1603,6 +1603,9 @@ change it there and in the text above together.
   from four texels, and only inside the part of the image shown, as Skia's strict drawing
   does: enlarged, the edge of the part does not take colour from beyond it. Images larger
   than 8192 pixels a side, WebGPU's guaranteed limit, are left out and counted as skipped.
+  What a frame no longer draws stays while such images fit into 32 MB together, then the
+  longest unused goes, and its number to another image; `ImageTextures` has a renderer give up
+  the texture in time.
 - **`CpuRenderer`** runs the pipelines pixel by pixel with the math the shaders will have:
   signed distances for boxes and clips, Evan Wallace's error-function blur for shadows (the
   method GPUI uses, no second pass). `kpui-gpu`'s tests hold it against the Skia renderer

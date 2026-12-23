@@ -134,6 +134,7 @@ class SceneBatcher(private val atlas: GlyphAtlas, private val images: ImageStore
         while (layerDepth > 0) walker.popLayer()
         frame = null
         finish(into)
+        images?.endFrame()
     }
 
     /** What the scene is replayed into; it writes instances and commands. */

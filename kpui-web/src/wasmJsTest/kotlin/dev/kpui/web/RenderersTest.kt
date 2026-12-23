@@ -128,6 +128,34 @@ class RenderersTest {
         }
     }
 
+    /** Pictures come and go in a store with room for none: each frame must show its own, not one drawn before. */
+    @Test
+    fun forgottenPictures() = runTest(timeout = 5.minutes) {
+        val gl = assertNotNull(WebGlContext.create(), "no WebGL 2")
+        val gpu = assertNotNull(WebGpuContext.create(), "no WebGPU adapter (Chrome needs --enable-unsafe-webgpu)")
+        val atlas = GlyphAtlas(WebGlyphRasterizer(machineFonts()), paths = WebPathRasterizer())
+        val few = ImageStore(maxUnusedBytes = 0) { it.platformImage as? ByteArray }
+        val batcher = SceneBatcher(atlas, few)
+        val webGl = WebGlRenderer(gl, atlas, few)
+        val webGpu = WebGpuRenderer(gpu, atlas, few)
+        val glTarget = WebGlTarget(gl, 64, 64)
+        val gpuTarget = OffscreenTarget(gpu, 64, 64)
+        val white = floatArrayOf(1f, 1f, 1f, 1f)
+        val frame = GpuFrame()
+        for (n in 0 until 40) {
+            val shade = n * 6
+            val picture = Image(16, 16, ByteArray(16 * 16 * 4) { if (it % 4 == 3) -1 else shade.toByte() })
+            batcher.batch(Scene().apply { picture(picture, Rect(0f, 0f, 64f, 64f), Rect(0f, 0f, 16f, 16f), Corners.Zero) }, 1f, 64, 64, frame)
+            webGl.render(frame, glTarget, white)
+            assertEquals(shade, glTarget.read()[32 * 64 + 32] and 0xFF, "WebGL, picture $n")
+            gpu.checked { webGpu.render(frame, gpuTarget, white) }
+            assertEquals(shade, gpuTarget.read()[32 * 64 + 32] and 0xFF, "WebGPU, picture $n")
+        }
+        assertEquals(0, gl.error())
+        assertTrue(few.count <= 2, "${few.count} numbers")
+        webGl.close(); webGpu.close(); glTarget.close(); gpuTarget.close(); gl.close(); gpu.close()
+    }
+
     @Test
     fun primitives() = runTest(timeout = 5.minutes) {
         val with = renderers()

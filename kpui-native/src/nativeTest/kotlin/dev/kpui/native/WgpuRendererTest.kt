@@ -27,6 +27,7 @@ import dev.kpui.native.sdl.SDL_CreateDirectory
 import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -93,6 +94,27 @@ class WgpuRendererTest {
             difference.worst <= 2 || difference.over <= edgePixels,
             "$name: the GPU differs from the CPU by up to ${difference.worst} in ${difference.over} pixels",
         )
+    }
+
+    /** Pictures come and go in a store with room for none: each frame must show its own, not one drawn before. */
+    @Test
+    fun forgottenPictures() {
+        val context = context ?: return println("WGPU no adapter: forgotten pictures skipped")
+        val few = ImageStore(maxUnusedBytes = 0) { it.platformImage as? ByteArray }
+        val batcher = SceneBatcher(atlas, few)
+        val renderer = WgpuRenderer(context, atlas, images = few)
+        val target = OffscreenTarget(context, 64, 64)
+        val frame = GpuFrame()
+        for (n in 0 until 40) {
+            val shade = n * 6
+            val picture = Image(16, 16, ByteArray(16 * 16 * 4) { if (it % 4 == 3) -1 else shade.toByte() })
+            batcher.batch(Scene().apply { picture(picture, Rect(0f, 0f, 64f, 64f), Rect(0f, 0f, 16f, 16f), Corners.Zero) }, 1f, 64, 64, frame)
+            renderer.render(frame, target, clear = floatArrayOf(1f, 1f, 1f, 1f))
+            assertEquals(shade, target.read()[32 * 64 + 32] and 0xFF, "picture $n")
+        }
+        assertTrue(few.count <= 2, "${few.count} numbers")
+        target.close()
+        renderer.close()
     }
 
     @Test
