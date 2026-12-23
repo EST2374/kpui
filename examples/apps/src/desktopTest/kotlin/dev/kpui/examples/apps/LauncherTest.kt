@@ -955,6 +955,46 @@ class LauncherTest {
     }
 
     @Test
+    fun aScreenReaderReachesTheAppsOfAnOpenFolder() {
+        lift("sample.maps")
+        liftFinger(moveTo("cell-0-13"))
+        if (model.editing) model.stopEditing()
+        val folder = model.folders.values.single()
+        model.openFolder(folder.id)
+        settle()
+        // The dimmed page around the folder and its panel take taps too, and used to be read as
+        // one button without a name.
+        val tree = window.semantics()
+        val panel = tree.nodes.single { it.role == Role.Dialog }
+        fun inPanel(node: SemanticsNode): Boolean = node.parent == panel.id || tree.node(node.parent)?.let(::inPanel) == true
+        val inside = tree.nodes.filter(::inPanel)
+        assertEquals("Folder", panel.label)
+        assertTrue(inside.any { it.role == Role.TextField }, tree.dump())
+        for (name in listOf("Gallery", "Maps")) {
+            val app = inside.single { it.label == name }
+            assertTrue(app.role == Role.Button && AccessibilityAction.Default in app.actions, tree.dump())
+        }
+        assertTrue(window.performAccessibilityAction(inside.single { it.label == "Maps" }.id, AccessibilityAction.Default))
+        assertEquals(listOf("sample.maps"), catalog.launched)
+    }
+
+    @Test
+    fun aScreenReaderTakesAnAppOffTheHomeScreen() {
+        model.startEditing()
+        settle()
+        val remove = window.semantics().find("Remove Mail")!!
+        assertTrue(window.performAccessibilityAction(remove.id, AccessibilityAction.Default))
+        settle()
+        val tree = window.semantics()
+        for (text in listOf("Remove Mail from the home screen?", "The app stays installed and in All apps.")) {
+            assertTrue(tree.find(text)?.role == Role.Text, "'$text' in\n${tree.dump()}")
+        }
+        assertTrue(window.performAccessibilityAction(tree.find("Remove")!!.id, AccessibilityAction.Default))
+        settle()
+        assertTrue(window.semantics().find("Mail") == null)
+    }
+
+    @Test
     fun aFingerThatCrossesACellsEdgeToItsIconAndRestsThereMakesAFolder() {
         lift("sample.maps")
         val b = window.boundsOf("cell-0-13")
@@ -1044,14 +1084,69 @@ class LauncherTest {
     }
 
     @Test
-    fun aFullFolderTakesNoMoreApps() {
-        val folder = withFolderOf(LauncherModel.FOLDER_CAPACITY)
+    fun aFolderTakesAsManyAppsAsOnePutsIn() {
+        val folder = withFolderOf(16)
         lift("sample.terminal")
         val at = moveTo(folder)
-        assertFalse(model.drag?.over is DropSlot.Folder, "16 apps are as many as a folder holds")
+        assertTrue(model.drag?.over is DropSlot.Folder, "a folder of 16 takes a 17th")
         liftFinger(at)
-        assertEquals(LauncherModel.FOLDER_CAPACITY, model.folders.getValue(folder).apps.size)
-        assertTrue("sample.terminal" !in model.folders.getValue(folder).apps)
+        assertEquals(17, model.folders.getValue(folder).apps.size)
+        assertTrue("sample.terminal" in model.folders.getValue(folder).apps)
+    }
+
+    @Test
+    fun aFoldersPanelStaysOnTheScreenAndKeepsItsRowsApart() {
+        val folder = withFolderOf(21)
+        window.click(folder)
+        host.renderPng()
+        val upright = window.boundsOf("folder-panel")
+        val apps = model.appsOf(model.folders.getValue(folder))
+
+        // Larger icons scroll sooner, in the same panel, and touch no row below.
+        model.changeSettings { it.copy(iconSize = IconSize.Large) }
+        host.renderPng()
+        assertEquals(upright, window.boundsOf("folder-panel"))
+        assertTrue(window.boundsOf(apps[0].id).bottom <= window.boundsOf(apps[4].id).y, "rows apart")
+
+        // On its side the phone has no room for four rows: the panel ends at the screen.
+        model.changeSettings { it.copy(iconSize = IconSize.Normal) }
+        host.resize(800, 390)
+        host.renderPng()
+        val panel = window.boundsOf("folder-panel")
+        assertTrue(panel.y >= 0f && panel.bottom <= 390f, "$panel")
+        assertEquals(44f, window.boundsOf("folder-name").height)
+        val rows = window.boundsOf("folder-apps")
+        assertTrue(rows.bottom <= panel.bottom)
+        window.scroll(rows.center.x, rows.center.y, 0f, 800f)
+        host.renderPng()
+        assertTrue(window.boundsOf(apps.last().id).bottom <= rows.bottom + 1f, "the last app can be reached")
+    }
+
+    @Test
+    fun aFolderOfManyIsNoLargerThanOneOfSixteen() {
+        // Whether the mark beside the apps, a light bar on the dark panel, is drawn at [y].
+        fun marked(y: Float): Boolean {
+            val x = window.boundsOf("folder-apps").right + 11f
+            val picture = org.jetbrains.skia.Bitmap.makeFromImage(org.jetbrains.skia.Image.makeFromEncoded(host.renderPng()))
+            return (picture.getColor(x.toInt(), y.toInt()) shr 16 and 0xFF) > 110
+        }
+        val small = withFolderOf(16)
+        window.click(small)
+        host.renderPng()
+        val sixteen = window.boundsOf("folder-panel")
+        val rows = window.boundsOf("folder-apps")
+        assertFalse(marked(rows.y + 6f), "nothing to scroll, no mark")
+
+        val folder = withFolderOf(21)
+        window.click(folder)
+        host.renderPng()
+        assertEquals(sixteen, window.boundsOf("folder-panel"), "the panel of 21 apps is the panel of 16")
+        val apps = window.boundsOf("folder-apps")
+        assertEquals(rows, apps)
+        // The mark follows the apps: at the top at first, at the bottom once they are scrolled to the end.
+        assertTrue(marked(apps.y + 6f) && !marked(apps.bottom - 6f))
+        window.scroll(apps.center.x, apps.center.y, 0f, 400f)
+        assertTrue(!marked(apps.y + 6f) && marked(apps.bottom - 6f))
     }
 
     @Test
@@ -1060,14 +1155,14 @@ class LauncherTest {
         window.click(folder)
         host.renderPng()
         val apps = window.boundsOf("folder-apps")
-        assertTrue(apps.height <= 400f, "four rows in sight: ${apps.height}")
+        assertEquals(366f, apps.height, "four rows in sight, and room for a badge above the first")
         assertTrue(window.boundsOf("folder-apps").bottom < 800f)
         // The fifth row is below, reached by scrolling.
-        val last = model.appsOf(model.folders.getValue(folder)).last().id
-        assertTrue(window.boundsOf(last).bottom > apps.bottom, "the fifth row is cut off below")
+        val last = model.appsOf(model.folders.getValue(folder)).last()
+        assertFalse(window.shows(last.label), "the fifth row is cut off below")
         window.scroll(apps.center.x, apps.center.y, 0f, 400f)
         host.renderPng()
-        assertTrue(window.boundsOf(last).bottom <= apps.bottom + 1f, "and scrolls into sight")
+        assertTrue(window.boundsOf(last.id).bottom <= apps.bottom + 1f, "and scrolls into sight")
         assertEquals(folder, model.openFolder, "a scroll keeps it open")
     }
 
@@ -1339,6 +1434,162 @@ class LauncherTest {
 
         window.click("dot-0")
         assertEquals(0, model.page)
+    }
+
+    // Three pages with one app each in the same column, by whose places a test sees where the
+    // pages are; the finger moves 8 ms a step, as on a phone with 120 Hz.
+    private fun threePages() {
+        val three = "kpui-launcher 2\ndock sample.phone\npage - sample.mail\npage - sample.notes\npage - sample.maps\n"
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(three))
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+    }
+
+    /** Where the strip of pages is, as the last frame drew it: 0 for the first page, -390 for the second. */
+    private fun stripLeft(): Float {
+        val shown = listOf("Mail", "Notes", "Maps").withIndex().first { (_, name) -> window.shows(name) }
+        val icon = window.boundsOf("sample." + shown.value.lowercase())
+        return icon.x + icon.width / 2 - 1.5f * 390f / LauncherModel.COLUMNS - shown.index * 390f
+    }
+
+    /** Moves the finger from [from] to [to] in [steps] frames of 8 ms and gives the strip's place in each. */
+    private fun swipeFrames(from: Float, to: Float, steps: Int, y: Float = 600f): List<Float> = (1..steps).map { step ->
+        host.advance(8)
+        fingerMove(from + (to - from) * step / steps, y)
+        host.renderFrame()
+        stripLeft()
+    }
+
+    @OptIn(InternalKpuiApi::class)
+    @Test
+    fun aSwipeBuildsNoPageAgain() {
+        threePages()
+        val rendered = ArrayList<Int>()
+        window.onFrameStats = { rendered.add(it.viewsRendered) }
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 100f, steps = 10)
+        assertEquals(10, rendered.size)
+        assertTrue(rendered.all { it == 1 }, "only the strip renders while the finger moves it: $rendered")
+
+        rendered.clear()
+        fingerUp(100f, 600f)
+        settle()
+        assertEquals(1, model.page)
+        assertTrue(rendered.max() <= 2, "turning the page renders the strip and the dots: $rendered")
+
+        // The drawer's pages are the same: the page that comes within reach is built, no other.
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" })
+        host.dispose()
+        host = HeadlessWindow(390, 480, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        model.openDrawer()
+        settle()
+        rendered.clear()
+        window.onFrameStats = { rendered.add(it.viewsRendered) }
+        fingerDown(300f, 250f)
+        for (step in 1..10) {
+            host.advance(8)
+            fingerMove(300f - step * 20f, 250f)
+            host.renderFrame()
+        }
+        assertTrue(rendered.all { it == 1 }, "only the drawer's strip renders: $rendered")
+        rendered.clear()
+        fingerUp(100f, 250f)
+        settle()
+        assertEquals(1, model.drawerPage)
+        assertTrue(rendered.max() <= 3, "the strip, the dots and the page that came near: $rendered")
+    }
+
+    @Test
+    fun aSwipeStartsWithoutAJumpAndGoesOnFromWhereThePagesAre() {
+        threePages()
+        assertEquals(0f, stripLeft(), 0.5f)
+        // The pages wait until the finger has moved far enough to be a swipe, and start from there.
+        fingerDown(300f, 600f)
+        val first = swipeFrames(300f, 200f, steps = 20)
+        for ((a, b) in (listOf(0f) + first).zipWithNext()) {
+            assertTrue(a - b in -0.5f..5.5f, "5 pixels a frame at most, as the finger: $first")
+        }
+        assertEquals(-90f, first.last(), 0.5f)
+        fingerUp(200f, 600f)
+        assertEquals(1, model.page)
+
+        // A second swipe while they still glide takes hold of them where they are.
+        repeat(6) {
+            host.advance(8)
+            host.renderFrame()
+        }
+        val gliding = stripLeft()
+        assertTrue(gliding in -380f..-100f, "still on the way to page 1: $gliding")
+        fingerDown(300f, 600f)
+        host.renderFrame()
+        val held = stripLeft()
+        fingerMove(289f, 600f)
+        host.renderFrame()
+        assertEquals(held - 1f, stripLeft(), 0.5f)
+        fingerMove(150f, 600f)
+        fingerUp(150f, 600f)
+        settle()
+        assertEquals(2, model.page)
+        assertEquals(-780f, stripLeft(), 0.5f)
+    }
+
+    @Test
+    fun aFlickTurnsThePageHoweverShortAndOneBackDoesNot() {
+        threePages()
+        // 45 pixels, less than the 15 % of the width a slow finger needs, but fast.
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 255f, steps = 4)
+        fingerUp(255f, 600f)
+        settle()
+        assertEquals(1, model.page)
+
+        // The same way slowly stays.
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 255f, steps = 60)
+        fingerUp(255f, 600f)
+        settle()
+        assertEquals(1, model.page)
+
+        // Far to the left, then flicked back to the right: the finger thought better of it.
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 100f, steps = 10)
+        swipeFrames(100f, 200f, steps = 14)
+        fingerUp(200f, 600f)
+        settle()
+        assertEquals(1, model.page)
+        assertEquals(-390f, stripLeft(), 0.5f)
+    }
+
+    @Test
+    fun aFastSwipeGlidesOnAsFastAsTheFinger() {
+        threePages()
+        fingerDown(330f, 600f)
+        val swiped = swipeFrames(330f, 90f, steps = 10)
+        fingerUp(90f, 600f)
+        val glide = ArrayList<Float>()
+        glide.add(swiped.last())
+        repeat(40) {
+            host.advance(8)
+            host.renderFrame()
+            glide.add(stripLeft())
+        }
+        // 24 pixels a frame by finger; a glide of 280 ms would have begun with half of that.
+        // Nor do the pages stand still for a frame as the finger lifts.
+        val steps = glide.zipWithNext { a, b -> a - b }
+        assertTrue(steps[0] in 16f..30f && steps[1] in 16f..30f, "the glide begins at the finger's speed: $steps")
+        assertEquals(-390f, glide.last(), 0.5f)
+        // Past the last page the strip follows a third of the way and comes back.
+        model.showPage(2)
+        settle()
+        fingerDown(300f, 600f)
+        val past = swipeFrames(300f, 100f, steps = 20)
+        assertEquals(-780f - 190f / 3f, past.last(), 0.5f)
+        fingerUp(100f, 600f)
+        settle()
+        assertEquals(2, model.page)
+        assertEquals(-780f, stripLeft(), 0.5f)
     }
 
     @Test
@@ -1755,6 +2006,9 @@ class LauncherTest {
         host.renderPng()
         assertEquals(SearchBarPlace.Bottom, model.settings.searchBar)
         assertEquals(ClockAlign.Center, model.settings.clockAlign)
+        // A screen reader hears which one is on, not only that there are two.
+        assertEquals(true, window.semantics().find("Centred")!!.selected)
+        assertEquals(false, window.semantics().find("Left")!!.selected)
         assertTrue(window.back())
         host.renderPng()
         assertFalse(model.settingsOpen)
@@ -1990,6 +2244,23 @@ class LauncherTest {
             ),
         )
         assertEquals(mapOf("chat" to 5, "mail" to 5), counts)
+    }
+
+    @Test
+    fun whatAChatAppPostsQuietlyIsNoNewMessage() {
+        val quiet = listOf(
+            // "Checking for new messages", a finished backup: no sound, and no message in them.
+            PostedNotification("chat", silent = true),
+            PostedNotification("chat", silent = true, number = 1),
+            PostedNotification("chat", empty = true),
+        )
+        assertEquals(emptyMap(), countBadges(quiet))
+        // A muted group, or a mailbox without a sound, still has something to read.
+        val muted = listOf(
+            PostedNotification("chat", silent = true, messages = 2),
+            PostedNotification("mail", silent = true, category = "email"),
+        )
+        assertEquals(mapOf("chat" to 2, "mail" to 1), countBadges(quiet + muted))
     }
 
     @Test

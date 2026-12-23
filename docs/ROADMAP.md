@@ -136,8 +136,19 @@ the thirteen example apps (the launcher's in its settings): a form (wish, bug or
 text, whether the app, kpui's version and the platform go along) that opens a new issue of the
 project in the browser, filled in and labelled `feedback`, for the sender to look over and send.
 GitHub mails the maintainer each new issue, so one press makes both; the app holds no token and
-sends nothing itself. Left: a way without a GitHub account (a small service of our own, see the
-privacy track), and a screenshot of the window. `FeedbackTest`, screenshot `feedback-form`.
+sends nothing itself.
+The second part (2026-12-22, the maintainer's decision: "both, the service as soon as it
+runs") is for the people without an account on GitHub, who are most of the apps' users. The
+form's main button now needs no account: where a build names the project's feedback service
+(`Feedback.server`) the app sends the report itself and says that it arrived; without one, or
+when the service does not answer, the report opens as a filled-in mail to the project's
+mailbox in the sender's mail app; and where no mail app takes it, the form shows the address
+and copies the text. The issue on GitHub stays as a line under the form. Nothing leaves the
+device that the sender has not seen. What a sender sees, where the reports arrive, what a build
+sets and the service's whole contract are in [USER-FEEDBACK.md](USER-FEEDBACK.md).
+Left: the service itself (kpui-backend; until it runs no build names one and the reports go by
+mail), and a screenshot of the window. `FeedbackTest`, screenshots `feedback-form` and
+`feedback-service`.
 
 Also for later (noted 2026-12-08): languages. Today every text of the apps is English and
 written into the code. kpui needs a way to keep an app's texts per language (English, German,
@@ -1977,6 +1988,35 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
 - [x] K11 A pager ([#227](https://github.com/EST2374/kpui/issues/227))
 - [x] K14 Terminal grid ([#222](https://github.com/EST2374/kpui/issues/222))
 - [x] K15 A view in an input method's window
+- [x] K18 Focus and text fields from code (for the editor's panels and dialogs)
+
+**K18 · Focus and text fields from code** (for the editor; `examples/editor/FEEDBACK.md` 14,
+27 and 56 to 58).
+- The editor's panels and dialogs want what IntelliJ's do: the focus goes into the code when
+  a row of a tool window is opened, a field that is asked for again has the focus again, a
+  field opens with its text selected, and a field keeps its own keys when the view adds one.
+  None of them could be said from a view: `Window.focus` takes an `ElementId`, which a view
+  does not know.
+- **Focus handles, done** (2026-12-22). `FocusHandle`, kept in a view and given to an element
+  with `trackFocus(handle)`, as a `ScrollHandle` is: `focus()`, `blur()`, `isFocused`,
+  `containsFocus`. A request for an element that is not shown waits for the frame that paints
+  it and is dropped when focus went elsewhere before; focus follows a handle's element to
+  another id, as GPUI's focus belongs to the handle. On the way: a popover that opens on an
+  `autoFocus()` element lost the place focus returns to. `FocusHandleTest`, `SelectTest`, the
+  guide's "Focus and keys". The editor: `CodeView.focus`, Enter on a row of Find in Files,
+  Usages or Problems, the focus going with the file in front, and Find in Files' field.
+- **A field that opens selected, done** (2026-12-22). `TextInput.selectAllOnFocus()` selects
+  the text whenever the field takes focus by a key or from code (Tab, a popover that opens,
+  `autoFocus()`, a `FocusHandle`), also text a handler put into it in the same breath; a
+  press that brings the focus places the caret, a long press keeps its word.
+  `SelectAllOnFocusTest`, the guide's "Text entry". The editor's rename field and Go to Line
+  open with the old name and the caret's place selected.
+- **A field keeps its own keys, done** (2026-12-22). `onKeyDown` and `onFocusChange` on a
+  `TextInput` are kept beside the field's own handlers, where they replaced them before: the
+  caller gets a key first, what it passes on is the field's, and what the field does not use
+  goes on to the elements around. `TextInputHandlersTest`, the guide's "Text entry". The
+  editor's Find in Files has its Down into the matches again. Not done: the pointer handlers
+  of a field, which a view's `onMouseDown` still replaces.
 
 **K15 · A view in an input method's window** (for the keyboard W10).
 - A keyboard is an `InputMethodService`, not an activity: its view comes from
@@ -2145,8 +2185,8 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   through a `CancellationSignal`. The first `KpuiView` sets the limit to a quarter of the
   app's memory class (64 MB at most) and clears the cache on `onTrimMemory`.
   `dev.kpui.desktop.FileImage` reads a file and scales it with Skia. Ten cases in
-  `ImageLoadingTest`. Not done: JPEG and the other formats on the native desktop (only PNG),
-  the EXIF orientation on the desktop, a fade-in, and tiles of very large pictures (K9).
+  `ImageLoadingTest`. Not done: other formats than PNG, JPEG and WebP on the native
+  desktop, a fade-in, and tiles of very large pictures (K9).
 
 **K9 · Zoom and pan.**
 - A container a pinch zooms and a drag pans, as a photo viewer's picture:
@@ -2959,6 +2999,59 @@ renderer. It is where the input track and M7's Android part get their acceptance
     click makes the chosen one, its edits in every file it names, asking the server first
     when it fills them in only then (`codeAction/resolve`), and runs its command. Without a
     server a note says there is nothing. Picture `ide-code-actions`.
+  - [x] Generate and live templates for C#: Alt+Insert offers, for the class at the caret, a
+    constructor from the fields and properties ticked in a list (the key, foreign keys beside
+    their navigation property and collections unticked), handing the base class's parameters
+    on with `: base(...)` from wherever in the project it is; the protected parameterless
+    constructor EF Core needs, between the pragmas `TreatWarningsAsErrors` asks for; Equals
+    and GetHashCode; ToString; and in a DbContext the DbSet properties of the project's
+    classes (`CSharpCode`, `Generate`). Live templates expand with Tab, or from the completion
+    list where they come first, and Tab visits their stops: `prop`, `propg`, `ctor`, `efctor`,
+    `class`, `record`, `fact`, `throws`, `foreach`, `try` and the like, and EF Core's `unique`,
+    `owns`, `conv` and `disc`; Kotlin has `main`, `fun`, `sout` and a few more (`Templates`).
+    Checked on an EF Core exercise of a school (Spengergasse): the generated code compiles
+    with warnings as errors and its grading tests pass. Picture `ide-generate`.
+  - [x] Imports without a server, and Generate in every language with classes: a name typed
+    that only one import brings gets it once typing pauses (classes in Kotlin and C#, C#'s
+    extension methods such as `.Where`, C and C++ headers for `printf` or `std::vector`),
+    sorted where IntelliJ, Rider and CLion put it; Alt+Enter offers each import of the name
+    at the caret; the completion list proposes the classes of the project and the standard
+    libraries with their import; Ctrl+Alt+O sorts the imports and takes out duplicates and
+    Kotlin's unused ones (`Imports`, `StandardImports`, `ImportSymbols`, C#'s global and
+    implicit usings known). Generate writes Kotlin's secondary constructor, equals and
+    hashCode and toString, and C++'s constructor, getters and setters, equality operators and
+    `operator<<`, and imports what the generated code uses; C and C++ files are highlighted
+    and have live templates. Picture `ide-imports`.
+  - [x] Imports, tried as a person types (sprint 4): what the file declares itself is not
+    missing (an enum's entries, the name after `enum class` or `record struct`); a C function
+    counts where it is called, a C# attribute between its brackets, so `Range r` is System's
+    and `[Range(1, 5)]` the annotation; a name two libraries have (`Random`, `Test`, `Timer`)
+    is asked about, never given; a Kotlin star import of a package the editor cannot look
+    into holds the import back; implicit usings are those of the file's own project file. A
+    new import stays out of `#ifdef` blocks, behind a source file's own header, indented in a
+    namespace block and before aliases; the line typed on keeps its place on screen when the
+    import arrives above it. A C++ raw string no longer ends the tokenizer.
+  - [x] Generate and templates, tried on every kind of class (sprint 4): what Generate writes
+    was compiled, C# with `dotnet build` and warnings as errors, C++ with g++, Kotlin with
+    kotlinc-native. Equals names a generic class in full and compares with `Equals(a, b)`
+    what has no `==`; Kotlin checks a generic class with stars (`other !is Box<*>`); a sealed
+    class gets a private constructor for EF Core, a struct none, a static class, an object
+    and an enum only what they can have; a constructor made after the one for EF Core stays
+    out of its pragmas; the DbSet list leaves out structs, static, generic and nested classes
+    and ticks a class whose key comes from a generic base. A template is a word of its own in
+    code (not in a comment, a string or after a dot), and while one is filled in Tab goes to
+    its next stop whatever the completion list proposes, unless a proposal was picked.
+  - [x] The popups over the code (sprint 4): a note or a problem's card that closes leaves
+    the focus in the code (it took it along, and nothing typed afterwards arrived); every
+    popup hangs from its row of the document, so on the last row in view it goes above the
+    row instead of over it, follows the text when it scrolls and moves down with it when an
+    import arrives above; the completion list is never wider than the code, also at phone
+    width; a note goes when typing goes on. Pictures `ide-popup-last-row`, `ide-popup-phone`.
+  - [x] Line breaks and folded rows (sprint 4): in a file that ends its lines with `\r\n`,
+    Enter, Shift+Enter, Ctrl+Alt+Enter, Ctrl+Enter, duplicating and moving lines and pasting
+    end theirs the same way (they wrote a bare `\n` into such files); on a row that shows a
+    folded block, Shift+Enter starts its line below the block and Ctrl+Alt+Enter above its
+    first line, and the block stays folded.
   - [x] IntelliJ's line keys and problem stepping: Shift+Enter starts a new line below the
     caret's line (one level deeper after an opening bracket), Ctrl+Alt+Enter one above, Ctrl+Enter
     splits the line and leaves the caret; F2 and Shift+F2 go to the next and the previous
@@ -2968,6 +3061,110 @@ renderer. It is where the input track and M7's Android part get their acceptance
     (`textDocument/signatureHelp`), every overload, the one that fits first and its parameter
     at the caret in bold, with the first line of its documentation. It follows the caret
     along the call and closes outside it or with Escape. Picture `ide-parameter-info`.
+  - [x] Go to Class and Go to Symbol: Ctrl+N finds a class, interface, object or enum of the
+    project by its name, Ctrl+Alt+Shift+N any declaration, with the letters typed found in
+    order as in Go to File ("KM" finds `KeyboardModel`; `Outer.inner` looks inside a class);
+    each with a letter for its kind, the class it is in and its file, and Enter puts the caret
+    on the name, as a jump Back returns from. The declarations come from the editor's own
+    outline (`ProjectSymbols`, Kotlin and C#), so they are there without a language server:
+    read once in the background (the kpui repository's 19,550 in under a second) and again
+    after files changed, open files as they are in their editors. A server's
+    `workspace/symbol` for the languages without an outline, later. Pictures
+    `ide-go-to-class` and `ide-go-to-symbol`.
+  - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
+    tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
+    lists a few of each kind under its title, a tab of its own thirty; before anything is
+    typed it lists the files opened lately. It searches what Go to File and Go to Symbol
+    search, and runs a command on what had the focus, as the command palette does. A double
+    Shift opens it in the JVM's window, where the program listens to AWT's keys itself
+    (`DoublePress`; kpui's windows report no modifier alone, FEEDBACK.md 69), and goes on a
+    tab while it is open; everywhere it is in the Navigate menu, behind the magnifier at the
+    menu bar's end, in the command palette and in the hints of an empty editor. Pictures
+    `ide-search-everywhere*`.
+  - [x] Without a language server (none is installed on most machines the editor is tried
+    on, and then Ctrl+B, Ctrl+Q and Alt+F7 did nothing): Ctrl+B, F12 and Ctrl+click go to
+    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`,
+    Kotlin and C#), this file's first, and on to the next of the same name when pressed on
+    one; Ctrl+Q and the pointer show the declaration's line and the comment above it
+    (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
+    every place the name is written as a whole word, in the Usages tool window. They go by
+    the name alone, which a server does better, so a server's answers take their place where
+    one runs. Rename says that it needs a server: a search by name cannot tell which places
+    mean the same thing. Pictures `ide-quick-doc-offline*`, `ide-usages-offline`.
+  - [x] Open Folder and Open File on the desktop: the window could only show the folder it
+    was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
+    palette) puts another project into the window, after asking about unsaved files (save,
+    discard, stay); Ctrl+O opens a file from anywhere in a tab, as IntelliJ does. Both ask in
+    a prompt of the editor's own (`PathPicker`, after Zed's path prompt): a path that is typed
+    or pasted, with `~`, the folder's entries narrowed by it, Tab to go in, Backspace or
+    Alt+Up to go up, places and the recent projects beside it; the same in the JVM's window and
+    in the native program. Without a path the editor starts on a screen with the recent
+    projects (`Workbench`, `RecentProjects` in `~/.config/kpui-editor/`), a project comes back
+    with its tabs, and several paths open a folder and files (`StartPlan`). Pictures
+    `start-*`, `open-folder-*`, `open-file-light`, `unsaved-dark`.
+  - [x] Opening from anywhere in the window, as IntelliJ offers it: Open Folder and Open File
+    had keys and a place in the command palette, which nobody finds who does not know them.
+    On the desktop a menu bar runs along the top (File, Edit, View, Navigate, Code; F10, Alt
+    with a letter) with every command of the IDE and its keys, File | Open recent among them.
+    The project's name over the tree opens a menu like the project widget's: Open folder,
+    Open file, the projects opened lately (those that are still there, each with its path)
+    and Close project; with the tree hidden the tool stripe has a button for it. A recent
+    project opens in the window after the question about unsaved files. An editor without a
+    file lists what opens one, each line with its keys and a click away. Pictures
+    `project-menu-*`, `main-menu-*`, `empty-editor-*`.
+  - [x] Dragging in from the file manager: a folder let go anywhere over the window becomes
+    its project, after the question about unsaved files; files open in tabs, of the project
+    that is open or, on the start screen, of one project of their own. It rests on kpui's
+    `onFileDrop` (FEEDBACK.md 64), which the JVM's window and the native program both send;
+    while a dialog is open the window takes nothing. Checked with GNOME's Files.
+  - [x] Closing the window with unsaved files asks "Save changes?" (save all, discard, or
+    stay), as leaving the project does; until now the changes were lost without a word. It
+    rests on kpui's `onCloseRequest` (FEEDBACK.md 63), in the JVM's window and in the native
+    program alike.
+  - [x] Files and folders made, renamed and deleted in the project's tree, on a right click or
+    with IntelliJ's keys there (Alt+Insert, Shift+F6, Delete), and from File and the command
+    palette. A new file may be named through folders (`ui/Button.kt`), opens and has the
+    caret; a renamed file keeps its tab with its unsaved text and its undo history, a renamed
+    folder those of every file in it and what is unfolded; deleting asks first and uses
+    GNOME's trash where there is one (`gio trash`), else it says that it is for good.
+    Ctrl+Shift+C copies the path. In the JVM's and the native program, and from a phone in a
+    project on a computer (there with a long press in the drawer's tree; the host says whether
+    it can, one from before offers nothing), and in a folder on the phone itself: Android
+    gives its files ids that change with their names, `DocumentProjectFs` gives them paths. Pictures
+    `tree-menu-*`, `new-file-*`, `delete-file-light`, `ide-phone-tree-menu`.
+  - [x] Files save themselves: a second after the last change, when their project is left and
+    when the window closes (which used to drop what was not saved). Ctrl+S still works, and
+    the settings turn it off. A save that nobody asked for compares the file with what it held
+    when it was read or written last (`FileMark`): one that another program changed, or
+    deleted, or that is not UTF-8, is left alone, and the status bar offers "Keep mine" and
+    "Load from disk". A word an input method is composing goes on through a save. "Save
+    changes?" is asked only with the setting off, or where a file could not be written.
+    Pictures `ide-changed-on-disk*`, `ide-settings-autosave`.
+  - [x] The settings (look, font size, tab size, saving automatically) are kept across projects
+    and starts: in `~/.config/kpui-editor/settings` for the JVM's and the native program, one
+    `name=value` a line, and in the app's preferences on Android.
+  - [x] What another program writes to an open file (git, a formatter, another editor) shows in
+    its tab by itself: the folders of the open files are watched, on Android they are read again
+    when the editor comes back to the front. Only the lines that differ are replaced, so the
+    caret, the folds and the lines in sight stay where they are, and Ctrl+Z brings the old text
+    back. A file that has unsaved changes here as well is asked about, as before.
+  - [x] What changed since the last commit, asked of the `git` program and only ever read: a
+    strip beside new and changed lines and a wedge where lines are gone, following the typing;
+    a click shows the old lines, with Rollback (Ctrl+Alt+Z, for a selection too), Copy, and the
+    way to the next and the previous change (Alt+F3, Alt+Shift+F3; IntelliJ's keys add carets
+    here). Names in the tree and the tabs are coloured as in IntelliJ, the status bar names the
+    branch, and a commit or a checkout made elsewhere shows by itself. In the JVM's and the
+    native program, and from a phone in a project on a computer, whose Git answers over the
+    remote protocol (the branch stands in the drawer there). Pictures `git-*`.
+  - [x] A terminal under the editors (Alt+F12, the stripe's button, View): the user's shell on
+    K14's grid, in the project's folder or, from the tree's menu, in the one selected; more
+    of them in tabs (Ctrl+Shift+T), which go on while the tool window is hidden and end with
+    the project. The terminal takes every key but the few bound for it (`IdeKeys.TERMINAL`),
+    so Ctrl+C, Ctrl+D, Ctrl+R and Ctrl+W are the shell's. Linux only: the pseudo-terminal is
+    opened through the C library, by Java's FFM in the JVM's program (`LinuxShells`) and
+    directly in the native one (`PosixShells`), and one common loop (`PtyShell`) carries the
+    bytes, asleep while nothing happens. Pictures in `examples/editor/desktop/build/terminal/`.
+    Not done: links to files and lines in what is printed, a phone's shell on the computer.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

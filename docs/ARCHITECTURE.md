@@ -77,6 +77,19 @@ then renders when a resize crosses a breakpoint, not on every pixel. The update 
 for a frame of its own, as the frame it happens in renders those views already. Outside a
 frame (a test calling `render()`) the answers are those of a window of no size.
 
+### Whether the window is in front
+
+A host tells its window when it gets or loses the system's keyboard focus
+(`Window.setWindowActive`: AWT's window focus, SDL's focus events, Android's
+`onWindowFocusChanged`, the page's `focus` and `blur`). `Window.isWindowActive` is `true` until
+a host says otherwise, so a host that cannot tell, a test's and a window that never has the
+focus (an input method's) behave as before. In a window that is not active, a text field with
+the focus paints no caret and a terminal the hollow cursor, and neither asks for the frames a
+blink needs: a field left focused in a window behind another one cost two frames a second for
+as long as its program ran. The change paints the view of the focused element again and nothing
+else. A view that looks different behind another window reads `windowActive()` in `render`;
+that is a third entity of `WindowInfo`, so only such views render when it changes.
+
 ### Passing data to a child view
 
 A constructor argument or a plain field of a child view is read once: when the parent renders
@@ -193,7 +206,8 @@ any inherited value compare `null` with `null`.
 The host then hands the `Scene` to its `SceneRenderer`.
 
 `Window.onFrameStats` reports how long steps 1, 2–3 and 4 took, how many views rendered and how
-many draw operations the scene has. It is opt-in (`@InternalKpuiApi`) and exists for the
+many draw operations the scene has, and of the 3D scenes drawn how long they took and how many
+triangles were copied, worked out and sorted. It is opt-in (`@InternalKpuiApi`) and exists for the
 harness in `benchmarks/`; while it is unset the window reads no clocks. `HeadlessWindow`
 offers `frameRequested` and `renderFrame()` to run such a frame loop by hand.
 
@@ -588,6 +602,23 @@ a container that was at its end in the last paint is put at its new end, which k
 line of a chat or a log in view as content arrives or the container gets shorter (the soft
 keyboard). A new `ElementState` counts as at its end, so such a list opens at the bottom.
 
+Views give focus from code through a `FocusHandle` in the same way: the view keeps one in a
+property and hands it to an element with `trackFocus(handle)`, and the element tells the handle
+its `ElementId` each time it is painted, once its hitbox is in the frame. `focus()` on an
+element of the last frame is `Window.focus(id)`. On one that is not there (a panel the same
+handler opens, a file whose view comes with the next frame) the request waits in the handle and
+is done while that element is painted, before the popovers of the frame are looked at, so a
+popover that closed in the same handler does not take focus back. A request that waits is
+dropped if focus went to another element meanwhile (`Window.focusClaims` counts those moves);
+a handle that was never painted does not know a window to ask and focuses its element when it
+first appears, which is what `autoFocus()` does. As in GPUI, focus belongs to the handle
+rather than to a place in the tree: after each frame the window notes the handle of the focused
+element, and when that element is gone but the handle was painted under another id (another
+key or parent, as the editor's code is once its file is read), focus moves there instead of
+being lost. An element without a handle loses focus with its id, as before. A handle only
+counts as focused while the element at its id is its own, so two views that show in the same
+place do not both say yes.
+
 The system's back action reaches elements through `onBack { }`. Of the elements painted with
 one, the last gets it, so a page inside a screen, or a dialog above it, wins over the screen.
 Hitbox lists count these elements, cached views' lists included, so after each frame the window
@@ -602,6 +633,17 @@ element used (no handler consumed it, no binding took it) is back as well, every
 the popover on top or goes to the `onBack` painted last, while a field that has a meaning for
 Escape catches it first.
 
+A desktop's window that the user closes asks its views first: the host calls
+`Window.closeRequested()` and closes only on `true`. Every `onCloseRequest { }` hears of it,
+the element painted last first, until one calls `keepOpen()` on the event, to ask about
+unsaved work for instance; it closes the window itself with `Window.close()` once that is
+settled, which goes to the host (`WindowHost.closeWindow`) and asks nobody. The AWT window
+answers through its frame's close operation, so a program's own window listeners still hear
+of every request; the SDL window closes on SDL's request only after asking, and SDL no longer
+ends the program for the last window's request. Android and the browser never ask: there the
+window is not kpui's to close, and back has `onBack`. In a test `window.closeRequested()` is
+the user's request, and `HeadlessWindow.isClosed` says whether a view closed the window.
+
 Android 14's predictive back shows the gesture before it completes. There `KpuiView` registers
 an `OnBackAnimationCallback` and passes the gesture on as `Window.backStarted`,
 `backProgressed` and `backCancelled`; `back` completes it. The window picks the element that
@@ -609,6 +651,58 @@ back would go to when the gesture starts and remembers its `ElementId`, since a 
 follows the finger renders again on every step and so is a new element under the same id; that
 element hears the steps through `onBackProgress { }`. While a popover is open that back closes,
 the gesture is the popover's and no element hears it. The desktop sends no steps.
+
+Files and folders dragged out of another program, a file manager as a rule, arrive as one more
+pointer event: `onFileDrop { it.paths }` on the innermost element under the pointer that asks
+for them, bubbling like a click, so a handler on a window's root takes what no pane inside it
+wants and a modal popover keeps drops from what is behind it. A host calls
+`Window.dropFiles(x, y, paths)` when they are let go. While they hover it calls
+`Window.dragFiles(x, y)`, which says whether they would be taken, for the pointer to show, and
+`Window.dragFilesExit()` when they leave; the element that would take them has its
+`filesOver { }` style meanwhile and hears of it through `onFilesOver { }`. Only that one, not
+the elements around it: it answers where the files would go. The AWT window does all of it
+through a `DropTarget` and the SDL window sends SDL's drop events (it cannot say no while
+hovering, and SDL does not say before the drop whether files or a text are dragged); Android
+and the browser have no paths to give and send nothing. The other program has the pointer
+while it drags, so `hover { }` follows nothing until the drop, which moves the pointer there
+first. A test drags with `window.dragFiles("id")` and drops with
+`window.dropFiles("id", "/a/path")`.
+
+### Turned elements
+
+`rotate(degrees)` paints an element and everything in it turned around the middle of its box,
+clockwise, as CSS's `transform: rotate()` does: layout does not know of it, so the element
+keeps its room and its neighbours stay where they are. `Div.paint` wraps what it paints in
+`Window.pushTurn`/`popTurn`, which is a scene layer with a rotation. Everything inside is
+written into the scene *upright*, where the layout has it, and the layer turns it; so a cached
+view inside a turning element is reused as it is, and turning something costs no render and no
+layout, only a paint of the element that turns.
+
+Input follows what is drawn. Hitboxes also keep their upright boxes; `HitboxList` has a table
+of *turns* beside them (the hitboxes a turn holds, the turn around it, pivot, cosine and sine,
+and the clip that was around it), filled by `beginTurn`/`endTurn`. To find the hitbox under a
+pointer, the point is turned back through the turns around each candidate, outermost first,
+and cut by each turn's clip on the way; then it is compared with the upright box and clip as
+always. A handler of a turned element gets the event with the position turned back the same
+way (`Window.place`), and so `localPosition`, wheel deltas, a pinch's pan and a fling's speed
+along the element's own axes: a slider turned by a quarter is dragged up and down by code that
+only knows left and right. The elements around it get the window's values for the same event.
+Lookups (`find`, `boundsOf`, `clickText`), semantics, popover anchors and the areas a host is
+told of use the upright box *around* the turned one, in window coordinates.
+
+Inside a turn the window's clip for leaving out what is out of sight is the box around the
+outer clip turned back; it errs on the side of painting. A view with a turn in its picture,
+and every view around it, is shown whole from its cache or painted anew, never put together
+around a changed view inside it (`pictureLoose`): the turns of a hitbox list are kept for the
+whole list only.
+
+Renderers differ in how they turn. Skia and Android turn the canvas, so text and edges are as
+sharp as upright and nothing is lost. The GPU renderers draw the layer upright into a texture
+of the frame's size and put it into the frame turned, filtered between its pixels and cut by
+the clip that was around the layer; what the layer had outside the frame before the turn is
+not there to be turned in. That is enough for a needle, a chevron or a card that tips; a map
+that turns under a fixed window needs a layer larger than the frame, which is open. Platform
+views in a turned element are not turned.
 
 ### Popovers (roadmap I3)
 
@@ -646,7 +740,9 @@ mouse closes them as it presses; a finger when it lifts, so a touch the platform
 each frame the window compares the open popovers with those of the frame before: one that
 opened with `takesFocus` gets focus on the element in it marked `autoFocus()` (a select's
 chosen option), else on its first focusable element (shown only if focus was shown), one that closed gives focus back to where it was when it opened, unless a press outside
-closed it. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
+closed it. An element in it that took focus while the popover was painted for the first time
+(`autoFocus()` does, and a `FocusHandle` that was asked) keeps it, and "where it was" is then
+where focus was before that frame. While a modal popover is open, or focus is in one, Tab and `Window.focusNext` stay in
 it. A modal popover lays a scrim over the window that takes every press there.
 `popoverOnHover(delay)` opens while the pointer rests on its anchor, timed with the frame clock
 and `requestFrameAfter`; touch screens have no resting pointer, so it does not show there.
@@ -905,7 +1001,7 @@ on an element with `onLongPress` fires it when the window draws after the long p
 makes no click, and the window plays `Haptic.LongPress` through the host
 (`Window.performHaptic`, K4; `View.performHapticFeedback` on Android, nothing elsewhere). Two taps close in time and place give the second its `clickCount` of 2 and
 `onDoubleTap`; a second finger over an element with `onPinch` starts a pinch (`PinchEvent`,
-steps of zoom and pan) and ends the first finger's press. A finger that comes down on an
+steps of zoom, pan and turn) and ends the first finger's press. A finger that comes down on an
 element with `onTouch` is that element's alone (K15): it gets the finger's every step as a
 `TouchEvent` at once, several fingers at a time, and the gestures never see it, so a soft
 keyboard's next key can go down before the last is up. Android's `KpuiView` only translates
@@ -925,6 +1021,24 @@ and the caret's place in the text then, not from the handle's moving box, and ho
 it never scrolls what is below. The handles and the toolbar `keepFocus()`, so the field keeps the
 keyboard.
 
+A `TextInput` edits through the same handlers a view can set on any `Div` (`onKeyDown`,
+`onFocusChange`, the mouse handlers), and on a `Div` a second call replaces the first. So that a
+view's `onKeyDown` on a field does not take the field's keyboard away, `TextInput` overrides
+`onKeyDown` and `onFocusChange`: the caller's handler is kept beside the field's own. A key
+goes to the caller first and is its own unless it calls `propagate()`; what it passes on is
+handled by the field, and what the field does not use either goes on to the elements around.
+The caller's focus handler runs after the field's. The pointer handlers are not doubled: a
+view that sets `onMouseDown` on a field still replaces the field's.
+
+A field can open with its text selected, so that typing replaces it (`selectAllOnFocus()`,
+for a rename field or "go to line"). The field selects when the window tells it that it took
+focus, unless a press is down on it (`Window.isActive`): the window moves focus before it hands
+a mouse's press to the field and before it hands over a finger's lift, and both then place the
+caret, or keep the word a long press chose. A handler may put other text into the field in the
+same breath as it focuses it; the element that hears of the focus still holds the old text, so
+it also notes the wish in its `ElementState` (`selectAll`), and the next `prepare` selects all of
+the text it has then. Any move of the caret before that drops the note.
+
 Text that is selected but not edited (`readOnlyText`, `selectableText`) is the same element with
 `isReadOnly`, not an element of its own, so mouse, keys, handles and toolbar stay one piece of
 code. It sets no `onTextInput`/`onComposition`, which is what hosts look at to open a soft
@@ -943,7 +1057,11 @@ for views that were only reused or painted around (V1), with nothing cached anew
 are found by walking the elements, which a reused view keeps: a role that is read as one thing
 (button, checkbox, slider and the like) takes the texts inside it as its label, a group (no role,
 scroll view, menu, dialog) gets them as text nodes of their own, in tree order between its other
-children. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
+children. What takes input inside a button is not part of its label: it becomes a node right
+after it and beside it, not in it, because a browser hides whatever is inside a button. One
+without words takes the button's if it shows a state (a row's switch), else it is left out (a
+checkbox's box). A clickable element without a role that has no words, only controls, is a
+group. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
 which is exact because every scroll container is a node itself. Open popovers come last, as
 nodes at the top.
 
@@ -1160,8 +1278,9 @@ Editing code on a phone (roadmap EM1), in the editor (`dev.kpui.examples.android
 ## Scene and renderers
 
 A scene holds a small set of operations: quad, shadow, glyphs, text, picture, vector,
-triangles, clip push/pop, opacity-layer push/pop and the marker of a platform view, which
-draws nothing. `scene.text(layout, x, y)` writes a shaped layout as one
+triangles, clip push/pop, layer push/pop and the marker of a platform view, which
+draws nothing. A layer is a group drawn as one: faded (`opacity`), at another size around a
+point (a popover growing into place) or turned around a point (`rotate`, below). `scene.text(layout, x, y)` writes a shaped layout as one
 glyphs operation per run, plus quads for underline and strikethrough; only a layout of a
 platform's own kind (Android before version 12) becomes a text operation.
 
@@ -1183,6 +1302,37 @@ of 1.5), where the last bit of the sum decides which row the glyphs are rounded 
 view that moves has to arrive at the same bits as one painted in the new place, and it can
 promise that for a coordinate on a pixel only.
 
+### What stands still around what moves
+
+A canvas that moves by itself makes a frame of the whole window each time. The view caches keep
+that cheap up to the scene; what draws the scene still went through all of it. `SceneParts`
+(commonMain) compares each scene with the one before and finds the operations at its start and
+at its end that stay the same from frame to frame: the front and the back, around the middle
+that changes. It is not told by the views, so what it takes for unchanged is unchanged whatever
+painted it; triangles, whose arrays are filled again in place, never count as such. The parts
+are cut outside of any opacity layer, and the clips open at a cut are closed before it and
+opened again after it, so that each part can be drawn into something of its own.
+
+`AndroidSceneRenderer.renderWindow` keeps the front and the back in a `RenderNode` with a
+compositing layer each, a picture on the GPU that the system lays over the window without
+drawing what is in it again, and records the middle alone. A part must hold some ten lines of
+text to be worth a picture as large as the window, and must have stood still for three frames,
+more each time it turned out not to; frames more than 150 ms apart (a blinking caret) are drawn
+as before. The pictures go when the window is no longer shown.
+
+### How often the screen refreshes
+
+`PaintScope.nextFrame(afterMillis)` leaves out frames, but the screen does not know: Android
+has a view as large as the window refresh 60 times a second or as fast as the screen can,
+depending on the phone, however seldom it draws. So the window says after each frame how far apart the next ones come (`paceNanos`):
+the shortest time a canvas asks for, and 0 as soon as anything else moves or changed.
+`KpuiView` makes a rate of that (`steadyFrameRate`) and hands it to
+`View.setRequestedFrameRate` (Android 15 and later), as a video player does with its film's.
+Only rates that go evenly into 60 are asked for, 30 and 20 above all; 24 would need a faster
+screen than 60 Hz to look even, and is left to the system. Android drops the wish a tenth of a
+second after the last frame that had it, so an animation that begins without a touch may run
+that long at the lower rate; a touch makes the screen fast at once.
+
 ### 3D in a canvas (roadmap K16)
 
 `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,
@@ -1195,10 +1345,41 @@ then cuts the triangles that cross the near plane into one or two, sorts all of 
 front by the depth of their middles, projects them and writes one `Scene.triangles`
 operation, clipped to the canvas. The sort is by radix, three passes over a key of the
 layer and the depth cut to 16 bits; it keeps the order of triangles at the same depth. Every
-array is kept in the canvas's parent's `ElementState`, so a steady scene allocates nothing.
+array is kept in the `ElementState` of what holds the canvas (its parent, or the view whose
+root it is), so a steady scene allocates nothing.
 5000 triangles cost about 0.2 ms on the desktop and 0.9 ms on a phone (the `scene3d`
-benchmark). On Android's runtime, `coerceIn` and the private functions of a companion object
+benchmark).
+
+Most of that is the light, and most of a scene stands still from one frame to the next: the
+house while the person in it moves. So each call of `mesh`, `ground` and `softShadow` keeps
+what it added (its vertices moved and lit, its triangles kept and cut, by their place in the
+frame's arrays), keyed by its place among the frame's calls, the mesh (by identity and an
+edition that every change of shape or colour moves on), the transform's sixteen numbers and
+its other arguments. A frame whose camera and light work out to the same numbers as the last
+one's copies a call that matches instead of working it out again; any other frame drops all
+that was kept. The lamps are no part of the frame's numbers but of each call's: only those
+that reach the ball around the mesh, which are also the only ones its vertices are lit by.
+So a fire that flickers has the few things about it lit again and not the whole scene. The
+shadow a mesh casts is kept as a call of its own (`castShadow`): no lamp changes it, and a
+scene can cast it with a simpler mesh, or in coarser steps, than the mesh it belongs to. The
+same ball (`Mesh.measure`, found once per shape) tells whether any of a mesh can be on the
+canvas at all; one that cannot is skipped before its vertices are moved. A call is kept only
+once it came twice the same, so a mesh that moves every
+frame costs no copying. In the weather's scene this halved the 3D part of a frame while the person
+moves (about 175 µs to 87 µs on the laptop); leaving the sort out where the renderer has a
+depth buffer would have saved a tenth, and on the GPU only. On Android's runtime, `coerceIn` and the private functions of a companion object
 are calls, so the per-vertex loops clamp by hand and use functions at the top of the file.
+
+Projecting, sorting and writing depend on every triangle, but what stood still comes out of
+them as it did before. So from the third frame on that copies the same calls, the scene has
+the sorted triangles of all of those as they were written, with their sort keys. It projects
+and sorts the triangles of the other calls alone, finds the place of each among the kept ones
+and copies the stretches between them (`merge`). That gives, bit for bit, what sorting all of
+them gives, which holds only while the frame spans the same distances, as the keys and the
+depths are relative to those: a figure that comes nearer than everything else is sorted with
+the rest as before. A frame of the weather's person at the desk, 320 of 13,300 triangles in
+motion, paints in less than half the time (0.72 ms to 0.29 ms on the JVM).
+
 The triangles operation keeps those arrays rather than copies, which is safe because only a
 new paint of the same canvas changes them.
 
@@ -1206,9 +1387,35 @@ Sorting whole triangles instead of a depth buffer is what makes it fit every ren
 it is right for scenes of a few thousand triangles whose parts do not cut through each other.
 Two things it cannot sort are handled by layers: a floor (`ground`) and what lies flat on it
 (`softShadow`) go under everything else, and a decal such as a window on a wall goes in a layer
-above it. Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
+above it. What neither helps with, a model from a file whose parts lie close together, asks for
+`mendOverlaps` (`OverlapOrder`, after the sort and before the writing). It fills each layer's
+triangles into a grid of at most 80,000 points, which holds the nearest triangle at each point
+and the one drawn last. Where the two differ, the nearest gets a place right after the other,
+between the sorted ones; only the points under what was moved are looked at again, for at most
+seven more rounds, and in each the step behind the other is half as long, so that what moved
+first stays over what moves later behind the same one. Of two triangles that each ask to be
+over the other, which cut through each other or need a third to go between, the one that is
+nearer in more points has it. The points of a row lie a golden section further across than those
+of the row above: a thin upright gap, which a square grid misses as a whole, meets some of
+them (that alone took the wrong part of a bottle's picture from 0.29 % to 0.18 %). A scene that
+mends is sorted whole every frame, as what stood still may have to go elsewhere (no `merge`), and a
+host whose renderer has a depth buffer (`WindowHost.hasDepthBuffer`) skips all of it.
+Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
 without seams: Skia and Android with `drawVertices`, the GPU renderer with a pipeline of its
 own (below). For the GPU renderer the triangles also carry their depths (below).
+
+That leaves steps along every slanted outline, which `smoothEdges` hides. After a mesh's
+triangles, `addBand` goes over its edges (`Mesh.edges()`, the ones the soft shadows' rims use)
+and takes those between a triangle that shows and one that does not, or with nothing on the
+other side: the outline as the camera sees it. Along each it adds two triangles, a pixel of the
+screen wide (so `begin` knows the window's scale), whose outer corners have the inner ones'
+colour, picture and finish and no opacity. They are ordinary triangles of the scene from there
+on, so kept calls, the sort and every renderer take them as they are. They sort at the distance
+of the triangle they lie along and not at their own, which would bring the rim of a bottle's
+neck out in front of its cap, and `mendOverlaps` leaves them where they are. An edge of a
+triangle cut at the near plane gets none. The band lies outside the mesh and not half on it,
+which makes the mesh half a pixel larger all round: pulling the outline in by as much would open
+a light seam wherever two meshes touch.
 
 The depth of a corner is one over its distance, which is what changes evenly across a
 triangle on the screen, scaled between the nearest and the furthest vertex of the frame, and
@@ -1229,7 +1436,9 @@ shadows between `pushLayer` and `popLayer`, and the rest. The sort makes room fo
 a level between the ground's and the soft shadows', layers being odd levels. Fog fades a
 shadow's colour towards the fog's, so that through the layer it fades with the ground under
 it. In the `scene3d` benchmark the ring's shadows cost the paint 0.1 ms more on the desktop;
-the layer costs Skia's raster replay more than that.
+the layer costs Skia's raster replay more than that. A renderer makes a picture off screen for
+the layer, as large as the clip lets it be, so the scene is clipped to where the shadows lie
+first: a fifth of a phone's window for an island's instead of all of it.
 
 Their rims are soft without blurring anything (`CastShadows.softness`). A mesh's edges,
 between triangles and welded across sharp corners where each face has vertices of its own,
@@ -1242,6 +1451,181 @@ bands. The bands go into the shadows' layer with the rest: over a shadow they ch
 nothing, beyond it they fade. A blurred layer would do the same in every renderer at a
 higher cost, and none has one. The rims of the ring in the benchmark add 0.1 ms to the
 paint.
+
+### Models from files (roadmap K17)
+
+`Model3D.gltf(bytes)` reads what 3D tools write, glTF 2.0 as `.glb` or as `.gltf` with its
+buffers (`Gltf.kt`, in common code and without a dependency: the format is JSON plus arrays of
+numbers). What it keeps is small (`Model3D.kt`): the nodes in an order that has every parent
+before its children, each with its place at rest as translation, rotation and scale; per node
+the meshes it shows, one per material, in K16's form with the material's colour times the
+vertex's own in every vertex; skins; and animations as channels of key times and values.
+Colours are moved from glTF's linear light to sRGB once, when the file is read. A material
+that is unlit or glows is drawn in its own colour (`lit = false`). Back faces are added only
+to an open mesh whose material says it has two sides: Blender marks every material so unless
+told otherwise, and doubling a closed figure would double its cost and spoil its shadow.
+
+A `ModelPose` is one figure made from a model, and several can share one. Its numbers are ten
+per node (translation, a rotation as a quaternion, scale) plus the morph weights:
+`rest()` copies the file's, `animate(animation, seconds, loop, weight)` samples the channels
+into them, and a `weight` below one goes part of the way from what the pose held, which
+blends two animations and lays one that moves few bones (a wave) over one that moves all (a
+walk). Nothing else happens until the pose is drawn or asked: then, if a number changed, the
+nodes' matrices are worked out down the tree, and every mesh with a skin or morph targets is
+shaped again into a mesh of the pose's own, on the CPU (targets first, then up to four bones
+per vertex from a palette of joint matrix times inverse bind matrix, normals by the same
+matrix and brought back to length). That is the only way every renderer can draw it, and for
+figures of a few thousand vertices it is cheap: the gallery's (760 vertices, 13 bones) costs
+about half a millisecond a frame on the desktop with its light and shadow. The shaped mesh says `moved()`, which moves its
+edition on for K16's cache but keeps its edges, since bending moves none and finding them
+allocates. A pose in the same numbers as last frame shapes nothing, so its calls are copied
+by the cache like any standing mesh's.
+
+`Scene3DScope.model(pose, transform)` is then a `mesh` call per part, with the node's matrix
+after the caller's (a skinned part takes only the caller's: its bones place it). The reader
+checks what it reads (lengths, indices within their arrays, counts that fit the file) and
+says what is wrong in a `ModelFormatException`; a model comes from an artist, a download or a
+user's folder.
+
+A material's picture (its base colour texture) is used twice. While the file is read it is
+looked up once per vertex, where the vertex's coordinates point (after the sampler's wrapping
+and `KHR_texture_transform`), in linear light, and multiplied into the vertex's colour with the
+material's and the vertex's own. glTF cuts a mesh along the seams of its coordinates, so a
+vertex has one place in the picture and the lookup is exact at
+every corner; between corners the renderers interpolate as they do any colour. The picture's
+bytes go through `decodeImage`, and `imagePixels` hands the colours back from what each
+platform keeps (a Skia image, a `Bitmap`, premultiplied bytes); tests pass a decoder of their
+own, since the common tests also run where nothing decodes.
+
+For a sheet of colour fields that is all there is to see. The reader compares the picture with
+what the corners say at the middle of every triangle and its sides (`finer`), and where they
+differ the mesh carries the picture as well (`Mesh.picture`, internal: a `TrianglePicture`, each
+vertex's place in it and its colour without it). `scene3d` then works out a second colour per
+vertex, the light without the picture's colour, and hands the scene both, with the picture and
+the places per triangle (`Scene.triangles` with `TrianglePictures`). Skia and Android draw runs of
+triangles with the same picture with one `drawVertices` that multiplies the two, the GPU
+renderers with a pipeline of its own (below); a renderer that does not know pictures overrides
+nothing and draws the first colours, a blurred likeness. The kept calls and the kept order hold for pictures as for the
+rest, and a scene without any pays for none of it. Three things follow from drawing it in 2D.
+`drawVertices` lays a picture on evenly across a triangle, without the perspective, so a mesh's
+large triangles are cut until no side is longer than a sixth of the mesh (`Pieces`; both
+triangles at a side cut it at the same vertex, so that no gap opens), except where bones or
+morph targets hold the mesh. Light above white cannot brighten a picture, since a vertex colour
+ends at 1. And fog tints a picture with its colour rather than covering it. What the material makes of
+the picture's alpha (nothing, a cutoff, blending) is settled in the pixels once.
+
+### Finishes: light at each pixel (roadmap K17)
+
+A highlight is smaller than a triangle, and what metal shows is a picture of what is around it,
+so neither can be blended from corner to corner. A mesh that is shiny, uneven or glows in parts
+has a `Finish` (`Finish.kt`; `Gltf.kt` makes one of a material that is not matt), and for its
+triangles `scene3d` hands the scene, beside the two colours above, what a renderer needs to light
+them itself (`TrianglePictures`): where each corner is and the way it faces, as the camera sees
+them, its colour without light, and once per operation the light (`FinishLight`, 16 rows of four
+floats, ready for a shader). All of it is kept, copied and sorted with the triangles. A renderer
+that does not look at it draws the colours lit at the vertices, which are always there; an even
+glow is in them.
+
+Skia has no shader for a triangle, only `drawVertices` with one colour and one place in a picture
+per corner. `FinishShader.kt` holds a program in its shading language that makes do with the
+place: each triangle gets a cell of a grid, so the place says which triangle a pixel is in and,
+by its share of the corners, where. What the program needs to know about the corners it reads
+from a picture of half floats, eleven texels a triangle (`FinishCorners`), written anew when the
+triangles are. Knowing the corners in space it blends them with their distances, so the pictures
+of a finish lie on a large triangle in perspective, which a plain picture does not. The desktop
+(`SkiaTriangles`) and Android from 13 (`RuntimeShader`, on hardware canvases) run the same
+program. Triangles are drawn from back to front, so meshes with different finishes take turns; what
+differs between finishes without pictures is in the corners' picture too, and all of them are
+one draw call.
+
+The light is that of glTF's materials (GGX, Smith, Schlick) with one compromise: `scene3d` lights
+colours as they are shown, not as linear light, and a mesh must not change its brightness when it
+gets a finish. So the matt part keeps that sum, and shine, reflection and glow are added in
+linear light, with a square and a root for the curve. What a surface mirrors is not the scene but
+three colours (`Surroundings`), blended the wider the rougher it is; the way the picture of a
+normal map lies on a triangle is worked out from its places, so files need no tangents.
+
+### Animated pictures (roadmap K17)
+
+`AnimatedImage.gif(bytes)` reads an animated GIF in common code (`AnimatedImage.kt`), so that a
+file plays the same everywhere: Skia and Android have decoders for it, the native desktop and
+the browser's renderers have none that give frames. Reading finds the frames and their times
+and checks the file; a frame's pixels are worked out when it is first shown, on top of the
+frame before it as the format wants (a frame is often only the rectangle that changed), and
+handed to the platform once as an `Image` (`imageOfPixels`). That picture is kept and shown
+every time the frame comes round. One picture per frame, for good, is a rule and not only a
+saving: the GPU renderers keep each `Image` they were given in their atlas, so a new one per
+frame would fill it. It is also why a file's pixels are limited (`AnimatedImage.MAX_BYTES`,
+past which every second, third... frame is left out and the others shown longer).
+
+`img(animation)` is an `AnimatedImg`. It keeps the time it started in its `ElementState`, shows
+`frameAt` of the time since, and asks the window for a frame when that frame's time is up
+(`requestFrameAfter`), so between two frames of a slow animation nothing is drawn at all; one
+that has played as often as its file says asks for nothing more.
+
+A picture by request plays when its element says so: `img(request) { play() }`. The request's
+still picture (its first frame, decoded at the size of the box) comes first, then
+`ImageRequest.loadAnimation` reads the file for its frames; `FileImage` and `ContentImage` look at
+its first bytes before, so that a photo of several megabytes is not read twice. `ImageLoader`
+runs both in one queue but keeps them apart: a picture stays until `maxBytes` pushes it out,
+an animation as long as an element shows it, since its frames can take as much as all the kept
+pictures together and would push out a whole grid of them. Playing is asked for, not assumed,
+because the same request serves a grid's cell, where twenty moving pictures would be a
+nuisance and a cost, and the viewer.
+
+An animated WebP (`AnimatedImage.webp`, `AnimatedWebp.kt`) goes the same way with one step
+handed to the platform. Its container is read in common code: the canvas, the loop count, and
+per frame (`ANMF`) its rectangle, its time, whether it is blended over the picture before or
+replaces it, and whether its rectangle is cleared after it. A frame's pixels are a WebP image of
+their own, VP8 (lossy, with an `ALPH` chunk for alpha) or VP8L (lossless); each frame is wrapped
+as a still file and decoded by `decodeStillPixels`: Skia or Android where there is one of them,
+else kpui's own reader (`Webp.kt`, with `WebpLossy.kt` and `WebpLossless.kt` for the two codecs),
+which also stands behind `decodeImage` there. Its arithmetic is libwebp's to the bit, so
+`WebpTest` holds a sum over the pixels against that of libwebp's decoder. The frames are composed premultiplied, since soft
+edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. All
+readers sit behind `AnimationFrames`, which is all `AnimatedImage` needs.
+
+An animated PNG (`AnimatedImage.png`, `AnimatedPng.kt`) is read the same way: a frame (`fcTL`
+and the `IDAT` or `fdAT` chunks after it) is a PNG without its header, so it gets the file's
+header with its own size, the palette and the colour space, and goes to `decodeStillPixels`.
+Every platform decodes PNG, so this one plays in the browser and on the native desktop too.
+What the two formats share, laying one decoded rectangle over the last and clearing it or taking
+it back afterwards, is in `LaidFrames`.
+
+A Lottie file (`Lottie.kt`) is vectors, not frames, so it is drawn anew in every frame it
+moves. `Lottie.parse` reads the JSON (the small reader glTF uses) into layers, shape items and
+properties, each fixed or a list of keyframes. Painting a frame evaluates every property at
+that frame (CSS's `cubic-bezier` for the easing, a position along its curve by length), and
+works the shapes out as cubic curves already in the box's pixels: Lottie's groups, parents and
+precompositions are transforms that the scene does not have. The order of a shape layer's items
+is the format's own: a fill or stroke paints the shapes listed above it, a trim cuts them (also
+those in groups above, which their own paints then draw cut), a repeater makes copies of all
+above it; the first item and the first layer are on top. Each paint becomes one `vector` call,
+or one `path` call where it has a gradient or is cut.
+
+`Scene.path` fills a path with a `PathPaint`: a colour or a gradient placed anywhere across it,
+and a list of clips, each "inside any of these shapes" or "outside all of those", all of which
+must let a point through. Lottie's masks (added, subtracted, intersected, one after the other)
+and mattes (a layer's shapes, or their inverse) come down to such a list, so there is no stack
+of clips to push and pop, and an operation can be moved or left out by itself. Skia and Android
+clip and shade natively and keep the native objects with the paint; the GPU renderer multiplies
+the masks of the path and its clips on the CPU as the atlas makes the tile (`MaskPainter`), and
+puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
+dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
+
+A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
+animator is kept with the text; for a frame each animator says how much it takes hold of each
+letter, by its selector, and the letters get a transform and colours of their own from that. A
+letter whose shape is in the file is then a path like all others, so masks and mattes cut it and
+text can be a matte itself; letters of the same paint that follow each other are one path. One
+that is not in the file is laid out by the window's text system, at its own size and not at the
+one the user reads at (`TextLayoutCache.layoutAtOwnSize`), and turned by a layer.
+
+`lottie(animation)` is a `LottiePlayer` that keeps its start time as `AnimatedImg` does and
+asks for the file's next frame as `PaintScope.nextFrame(afterMillis)` does, so a
+30-frames-a-second animation costs 30 frames a second on a screen of any rate. A frame of the
+test files costs 10 to 40 µs on the desktop's JVM.
+`LottieSkottieTest` holds kpui's frames against Skia's Skottie, pixel by pixel.
 
 ## The GPU renderer (roadmap M5)
 
@@ -1285,6 +1669,31 @@ change it there and in the text above together.
   there the triangles go into a texture of the frame's size with a 24-bit depth buffer of its
   own, cleared for each operation, and that texture is laid onto the target as a layer of
   full opacity is.
+- **Triangles with a picture** are a kind of their own (`PictureTriangleInstance`: a triangle,
+  whose colours are the light, and the place in the picture of each corner), so that scenes
+  without pictures carry nothing more. A model whose materials have different pictures is
+  several commands of one operation, which must share one depth buffer: a depth command goes
+  on with the buffer of the one before when both are of the same operation
+  (`GpuFrame.sharesDepth`). Within an operation, opaque triangles with depths may be drawn in
+  any order, and the batcher does so once the operation has eight commands, or a model whose
+  sorted triangles alternate between two pictures would be a draw call per triangle. A pixel
+  where the picture shows nothing writes no depth.
+- **Pictures on triangles are kept in halves.** Seen from afar, many of a picture's pixels fall
+  on one of the screen's, and picking four of them flickers as the model turns. `ImageStore.sizes`
+  puts the picture and its halves down to one pixel side by side into one texture, half as large
+  again as the picture; the batcher picks the size for each triangle from the areas it covers in
+  the picture and on the screen, which is exact, since a triangle's picture lies on it evenly.
+  A picture larger than 4096 pixels a side starts at its half. The first frame pays for the
+  halves: some 100 ms on the JVM for one of 2048 by 2048.
+- **Triangles with a finish** (`FinishTriangleInstance`) carry their corners in space and are lit in
+  the fragment shader, which is `FinishShader`'s program again in WGSL and GLSL and line for line
+  `FinishPixel` on the CPU. A shader of a triangle's own needs no detour through a picture of the
+  corners: what is blended is divided by the distance and multiplied by it again. The lights
+  stand among the instances, behind the triangles, and each triangle knows where its own is, so
+  a scene with many finishes stays one draw call and no backend has another buffer to bind. For the
+  same reason the up to four pictures of a finish lie in one texture (`ImageStore.sheet`), each with
+  its halves; where they do not fit into 4096 pixels a side together, they begin at half their
+  size.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach
@@ -1300,11 +1709,26 @@ change it there and in the text above together.
 - **Opacity layers** need a texture of their own only if something in them overlaps something
   else in them; otherwise each instance takes the opacity, which gives the same pixels. A
   disabled button (text on a box) is a layer; two boxes side by side are not.
+- **Layers at another size or turned** always have a texture: the layer's picture is drawn
+  upright and laid into the frame through the inverse of its scale and rotation, with a
+  filter between its four nearest pixels. Each layer's instance is four vectors: opacity,
+  scale and the point it turns around; cosine and sine; and the clip that was around the
+  layer with its corner radii, which cuts the picture in the frame, since inside a turned
+  layer clips lie as the layer does and begin anew (`GpuFrame.layerInstance`).
 - **Glyph atlas.** Pages of 1024 × 1024, one byte per pixel, four for colour glyphs, packed
   along a skyline. A glyph is drawn at one of four positions between two pixels and in one of
   eight brightness steps of its colour: Skia corrects a mask for how light the text is, and so
   the mask depends on it. When the pages are full, the one used longest ago is emptied, unless
   it was used in the last 60 frames.
+- **A text's soft shadow is a blurred glyph in the atlas.** The pipelines cannot blur, so the
+  atlas does once, on the CPU: the glyph's coverage with room for the blur around it, blurred
+  with a Gaussian of half the blur (weighed out exactly below a sigma of two pixels, three
+  running averages above, which cost the same however wide), kept by glyph, size and blur to
+  half a pixel. The batcher then draws one glyph instance per glyph in the shadow's colour.
+  Neighbouring glyphs' hazes are laid over each other where Skia, which blurs the line as one
+  shape, adds them up: a few steps lighter where many meet. A tile grows with the glyph and
+  with three times the blur, so past 384 pixels a side the batcher falls back on
+  `SceneVisitor.glyphShadow`'s copies of the sharp glyph, which do under text that large.
 - **Paths are masks in the atlas**, not triangles: a `PathRasterizer` (Skia's on the desktop)
   draws a path filled or stroked, at its scale and at a quarter of a pixel, into a mask, and
   the mask is drawn like a glyph of the path's colour. A path is known by its identity and its
@@ -1313,6 +1737,11 @@ change it there and in the text above together.
   canvas that animates makes new ones in every frame, and they should not push glyphs out. A
   mask larger than a page is cut into tiles. An icon next to a label then takes a draw call of
   its own, as the two are on different pages.
+- **Lines are not** (`PaintScope.line`, `Scene.line`): rain is a few hundred of them, each another
+  in every frame, and so many masks to draw and upload. A level or upright line is a box with
+  round corners. A slanted one is triangles: its body, and around it a rim one device pixel wide
+  in which the colour fades out, so that a pixel gets as much of the colour as the line covers
+  of it. One thinner than a pixel is paler by as much instead.
 - **Images** are numbered by an `ImageStore`, which reads their pixels once, premultiplied;
   one draw command holds the pictures of one image. The pipeline samples bilinearly, by hand
   from four texels, and only inside the part of the image shown, as Skia's strict drawing
@@ -1543,6 +1972,35 @@ goes to the window being drawn (`reportContentBehindBars`), not to process-wide 
 windows or activities with different themes would otherwise overwrite each other's in every
 frame, each write rendering every view of both again.
 
+### Behind the system's bars
+
+On a phone the window reaches behind the status bar and the navigation bar, and
+`SystemAppearance.safeArea` says how far they cover it. `surface` pads its content by it. What
+is behind the bars then is the business of the paint, not of each app:
+
+- A box whose side ends where a bar begins fills on behind the bar with its background, its
+  shadow and its clip (`Window.intoBars`, called by `Div.paint`): an app's header colours the
+  status bar and its tabs the place of the three buttons. The box that is laid out and pressed
+  stays as it is. A side with a border or a round corner, a line thinner than 8 pixels and
+  what a clip keeps out of the bar do not.
+- What scrolls (`overflowYScroll`, `list`, `uniformList`) and ends at the bar at the foot is
+  drawn on behind it and fades there into the colour under it (with gestures, where the bar has
+  no buttons, it does not fade); it scrolls as if it ended at the bar, so its last item comes
+  clear of the buttons. The clip that is known inside ends a
+  quarter of a pixel above the window's edge, which is how `intoBars` and `replayView` tell
+  scrolled rows: they fill no bar, and their pictures move without a new paint. The keyboard
+  is part of the safe area, and nothing is drawn behind it.
+- A kept picture is no longer right when its view moves along a bar outside of a scroll
+  container, or when the window's size or the bars change; both paint it again
+  (`movedAlongBars`, `barsMoved`).
+- The Android host turns off the system's scrim behind the buttons and gives each bar light or
+  dark signs by the colour the scene has there (`Scene.colorAt`). Where that does not say, over
+  a picture, a 3D scene or the wallpaper, or is of middling brightness, `reportContentBehindBars`
+  decides.
+
+A window that is not the activity's own, as a status bar of kpui's own, has no bars
+(`KpuiView.isOverlay`, `Window.hasSystemBars`).
+
 ## Threading
 
 Everything runs on the platform's UI thread (the AWT event thread, Android's main thread).
@@ -1598,6 +2056,9 @@ does), draws a debug overlay on top of the frame, after the popovers (`Inspector
   decided on: new, its own state, an entity it read (named), an inherited value, a refresh;
   for a view laid out again, hover/focus/scrolling/time in it, a view inside it, or the text
   style around it;
+- under the times, when a canvas draws in 3D, what its scenes cost in the last frame that drew
+  any: their time, their triangles, and how many of those were worked out and sorted again. A
+  mesh that moves, or is made anew in every frame, shows there as triangles worked out;
 - the box under the pointer once more, with its `ElementId` and the view it belongs to.
 
 The overlay is elements like any other, laid out and painted by the window into the scene, but

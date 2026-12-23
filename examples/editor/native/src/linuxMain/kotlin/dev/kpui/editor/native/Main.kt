@@ -1,12 +1,16 @@
 package dev.kpui.editor.native
 
 import dev.kpui.*
+import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.PosixProjectFs
+import dev.kpui.editor.model.PosixShells
+import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
 import dev.kpui.editor.model.lsp.PosixLspTransport
 import dev.kpui.editor.model.lsp.ServerCommand
 import dev.kpui.editor.ui.IdeView
 import dev.kpui.editor.ui.OpenedProbe
+import dev.kpui.editor.ui.Workbench
 import dev.kpui.native.application
 import kotlin.system.exitProcess
 import kotlinx.cinterop.ByteVar
@@ -15,6 +19,7 @@ import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
+import kotlinx.coroutines.runBlocking
 import platform.posix.F_OK
 import platform.posix.PATH_MAX
 import platform.posix.access
@@ -23,32 +28,75 @@ import platform.posix.S_IFMT
 import platform.posix.fclose
 import platform.posix.fgets
 import platform.posix.fopen
+import platform.posix.getenv
+import platform.posix.mkdir
 import platform.posix.realpath
 import platform.posix.stat
 
 /**
  * The editor of roadmap track E as a native program (stage E4), the same IDE as the JVM's
  * `kpui-editor`: a folder opens in the tree, a file opens with its project ([projectRoot]),
- * nothing opens the folder it was started in. Language servers are found and chosen as there (`--lsp=`,
- * `--lsp-log`). With `--startup` it ends once the file it was given is painted and prints the
- * memory it held then.
+ * several paths open the first folder and every file in a tab, and nothing opens the start
+ * screen with the recent projects. Open Folder (Ctrl+Shift+O) and Open File (Ctrl+O) ask for a
+ * path in the editor's own prompt ([Workbench]); what was open is kept in
+ * `~/.config/kpui-editor/`, shared with the JVM's program. Language servers are found and
+ * chosen as there (`--lsp=`, `--lsp-log`). With `--startup` it ends once the file it was given
+ * is painted and prints the memory it held then; it opens one path, the folder it was started
+ * in without one, and remembers nothing.
  */
 fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
-    val given = absolute(args.firstOrNull { !it.startsWith("--") } ?: ".")
-    val isFolder = isDirectory(given)
-    val folder = if (isFolder) given else projectRoot(given.substringBeforeLast('/').ifEmpty { "/" }) { access(it, F_OK) == 0 }
+    val paths = args.filter { !it.startsWith("--") }.map { absolute(it) }
     val log: (String) -> Unit = if ("--lsp-log" in args) { line -> println("[lsp] $line") } else { _ -> }
     val commands = ServerCommand.fromArguments(args.toList()) { println("Ignored $it: expected --lsp=.ext,.ext=languageId:command args") }
     val servers = commands.map { PosixLspTransport.spec(it, log) }
-    val startup = "--startup" in args
-    application {
-        val ide = IdeView(PosixProjectFs, folder, servers)
-        val file = given.takeIf { !isFolder }
-        window(title = "kpui Editor — ${folder.substringAfterLast('/')}", width = 1200, height = 800) {
-            if (startup) OpenedProbe(ide, file) { reportAndExit() } else ide
+    if ("--startup" in args) {
+        val given = paths.firstOrNull() ?: absolute(".")
+        val isFolder = isDirectory(given)
+        val folder = if (isFolder) given else projectRoot(given.substringBeforeLast('/').ifEmpty { "/" }) { access(it, F_OK) == 0 }
+        application {
+            val ide = IdeView(PosixProjectFs, folder, servers)
+            val file = given.takeIf { !isFolder }
+            window(title = "kpui Editor — ${folder.substringAfterLast('/')}", width = 1200, height = 800) {
+                OpenedProbe(ide, file) { reportAndExit() }
+            }
+            if (file != null) ide.open(file)
         }
-        if (file != null) ide.open(file)
+        return
+    }
+    val plan = StartPlan.of(paths, { if (isDirectory(it)) true else if (access(it, F_OK) == 0) false else null }) { access(it, F_OK) == 0 }
+    val home = getenv("HOME")?.toKString()?.takeIf { it.startsWith('/') } ?: "/"
+    val bench = Workbench(PosixProjectFs, servers, home, PosixStore("$home/.config/kpui-editor")) { access(it, F_OK) == 0 }
+    bench.shells = PosixShells
+    application {
+        // The title stays as it is: an SDL window of kpui cannot be given another one (FEEDBACK.md 63).
+        window(title = "kpui Editor", width = 1200, height = 800) { bench }
+        bench.start(plan)
+    }
+    // The last window was closed: which files were open is written down for the next start.
+    bench.keep()
+}
+
+/** [EditorStore] as small files in [folder], through [PosixProjectFs]; the folder is made when the first one is written. */
+private class PosixStore(private val folder: String) : EditorStore {
+    override fun read(name: String): String? = try {
+        runBlocking { PosixProjectFs.read("$folder/$name") }
+    } catch (failure: Exception) {
+        null
+    }
+
+    override fun write(name: String, text: String) {
+        try {
+            // Its parents too: ~/.config is not there on a fresh account. 448 is 0700.
+            var made = ""
+            for (part in folder.split('/').filter { it.isNotEmpty() }) {
+                made += "/$part"
+                mkdir(made, 448u)
+            }
+            runBlocking { PosixProjectFs.write("$folder/$name", text) }
+        } catch (failure: Exception) {
+            // Not remembered this time; the editor works without.
+        }
     }
 }
 

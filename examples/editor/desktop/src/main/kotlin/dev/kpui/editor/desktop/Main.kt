@@ -2,7 +2,10 @@ package dev.kpui.editor.desktop
 
 import dev.kpui.*
 import dev.kpui.desktop.application
+import dev.kpui.editor.model.DoublePress
+import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.NioProjectFs
+import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
 import dev.kpui.editor.model.lsp.ProcessLspTransport
 import dev.kpui.editor.model.lsp.ServerCommand
@@ -13,56 +16,141 @@ import dev.kpui.editor.model.remote.RemoteProtocol
 import dev.kpui.editor.model.remote.SocketLspTransport
 import dev.kpui.editor.ui.IdeView
 import dev.kpui.editor.ui.OpenedProbe
+import dev.kpui.editor.ui.Workbench
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import java.awt.AWTEvent
+import java.awt.Component
+import java.awt.Toolkit
+import java.awt.Window
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.io.File
+import java.io.IOException
 import java.net.InetAddress
+import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 
 /**
  * The editor of roadmap track E in a window, as an IDE (stage E2): `kpui-editor path/to/project`
  * opens a folder in the tree, `kpui-editor path/to/File.kt` its project with that file open (the
- * folder of its build, see [projectRoot]); without an argument the folder it was started in.
- * Ctrl+S saves, Ctrl+W closes a tab. Ctrl+Shift+I shows kpui's inspector.
+ * folder of its build, see [projectRoot]). Several paths, as a file manager's "Open with" hands
+ * them over, open the first folder as the project and every file in a tab; without a folder
+ * among them, the project of the first file. Without a path it shows the start screen: the
+ * projects opened lately, Open Folder and Open File.
+ *
+ * Open Folder (Ctrl+Shift+O, the project's name over the tree, or the command palette) puts
+ * another project into the window, after asking about unsaved files; Open File (Ctrl+O) opens
+ * a file from anywhere in a tab ([Workbench]). The settings, the projects opened and each one's
+ * open files are kept in `~/.config/kpui-editor/` (`settings`, `recent-projects`, `session-…`),
+ * next to the token.
+ * Alt+F12 opens the user's shell in a terminal under the editors (on Linux, [LinuxShells]).
+ * Ctrl+S saves, Ctrl+F4 closes a tab. Ctrl+Shift+I shows kpui's inspector.
  *
  * Language servers (stage E3) are started for the files they handle when they are installed:
  * `kotlin-lsp` for Kotlin, `csharp-ls` for C#, `clangd` for C and C++. `--lsp=.kt,.kts=kotlin:kotlin-lsp --stdio`
  * replaces or adds one: the extensions, the protocol's language id, and the command. Their logs
  * go to standard error with `--lsp-log`.
  *
- * Remote projects (stage EM4): `--serve` serves the folder to the editor on a phone instead
- * of opening a window, on port 7341 of this machine only (`--port=`, and `--listen=0.0.0.0` for
- * the network); it prints the token the phone asks for, which stays the same across starts.
- * `--remote=host:port --token=...` opens such a served project in a window here, as the phone
- * does.
+ * Remote projects (stage EM4): `--serve` serves the folder (the one it was started in without a
+ * path) to the editor on a phone instead of opening a window, on port 7341 of this machine only
+ * (`--port=`, and `--listen=0.0.0.0` for the network); it prints the token the phone asks for,
+ * which stays the same across starts. `--remote=host:port --token=...` opens such a served
+ * project in a window here, as the phone does.
  *
  * With `--startup` (stage E4) the program ends once the file it was given is painted, and prints
- * the memory it held then (the time to it is measured from outside), for comparing with the native program.
+ * the memory it held then (the time to it is measured from outside), for comparing with the
+ * native program; it opens one path, the folder it was started in without one, and remembers nothing.
  */
 fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
-    val given = File(args.firstOrNull { !it.startsWith("--") } ?: ".").absoluteFile.normalize()
-    val folder = if (given.isDirectory) given else File(projectRoot(given.parentFile.path) { File(it).exists() })
+    val paths = args.filter { !it.startsWith("--") }.map { File(it).absoluteFile.normalize() }
     val log: (String) -> Unit = if ("--lsp-log" in args) { line -> System.err.println("[lsp] $line") } else { _ -> }
     val commands = ServerCommand.fromArguments(args.toList()) { System.err.println("Ignored $it: expected --lsp=.ext,.ext=languageId:command args") }
     val servers = commands.map { ProcessLspTransport.spec(it, log) }
     val startup = "--startup" in args
-    if ("--serve" in args) {
-        // Only the servers that are there: the phone offers what it is told about.
-        val installed = commands.filter { ProcessLspTransport.find(it.command.first()) != null }
-        serve(folder, installed.map { ProcessLspTransport.spec(it, log) }, args)
+    val remote = args.firstOrNull { it.startsWith("--remote=") }?.removePrefix("--remote=")
+    if ("--serve" in args || startup || remote != null) {
+        // One project for the whole run: served, measured, or on another machine.
+        val given = paths.firstOrNull() ?: File(".").absoluteFile.normalize()
+        val folder = if (given.isDirectory) given else File(projectRoot(given.parentFile.path) { File(it).exists() })
+        if ("--serve" in args) {
+            // Only the servers that are there: the phone offers what it is told about.
+            val installed = commands.filter { ProcessLspTransport.find(it.command.first()) != null }
+            serve(folder, installed.map { ProcessLspTransport.spec(it, log) }, args)
+            return
+        }
+        val project = remote?.let { openRemote(it, args.firstOrNull { a -> a.startsWith("--token=") }?.removePrefix("--token=").orEmpty()) }
+        application {
+            val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(NioProjectFs, folder.path, servers)
+            val file = given.path.takeIf { given.isFile }
+            window(title = titleOf(project?.root ?: folder.path), width = 1200, height = 800) {
+                if (startup) OpenedProbe(ide, file) { reportAndExit() } else ide
+            }
+            if (file != null) ide.open(file)
+        }
         return
     }
-    val remote = args.firstOrNull { it.startsWith("--remote=") }?.removePrefix("--remote=")
-    val project = remote?.let { openRemote(it, args.firstOrNull { a -> a.startsWith("--token=") }?.removePrefix("--token=").orEmpty()) }
+    val plan = StartPlan.of(paths.map { it.path }, { path -> File(path).let { if (it.isDirectory) true else if (it.exists()) false else null } }) { File(it).exists() }
     application {
-        val ide = if (project != null) IdeView(project.fs, project.root, project.servers) else IdeView(NioProjectFs, folder.path, servers)
-        val file = given.path.takeIf { given.isFile }
-        window(title = "kpui Editor — ${folder.name}", width = 1200, height = 800) {
-            if (startup) OpenedProbe(ide, file) { reportAndExit() } else ide
+        val home = System.getProperty("user.home")
+        val bench = Workbench(NioProjectFs, servers, home, FileStore(File(home, ".config/kpui-editor"))) { File(it).exists() }
+        val window = window(title = titleOf(plan.root), width = 1200, height = 800) { bench }
+        bench.onProjectChange = { root -> window.frame.title = titleOf(root) }
+        // Which files were open is written down before the window goes, on the UI thread.
+        window.frame.addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(event: WindowEvent) = bench.keep()
+        })
+        searchOnDoubleShift(window.frame, bench)
+        if (LinuxShells.available) bench.shells = LinuxShells
+        bench.start(plan)
+    }
+}
+
+/**
+ * Opens Search Everywhere when Shift is tapped twice in [frame], as IntelliJ does. kpui's
+ * window reports a key with its modifiers, never a modifier alone, so the program listens to
+ * AWT's keys itself (examples/editor/FEEDBACK.md 69); the native program cannot.
+ */
+private fun searchOnDoubleShift(frame: Window, bench: Workbench) {
+    val taps = DoublePress()
+    val others = InputEvent.CTRL_DOWN_MASK or InputEvent.ALT_DOWN_MASK or InputEvent.META_DOWN_MASK or InputEvent.ALT_GRAPH_DOWN_MASK
+    bench.doubleShift = true
+    Toolkit.getDefaultToolkit().addAWTEventListener({ event ->
+        val inside = (event.source as? Component)?.let { it === frame || SwingUtilities.getWindowAncestor(it) === frame } == true
+        when {
+            !inside -> Unit
+            event is KeyEvent && event.keyCode == KeyEvent.VK_SHIFT && event.modifiersEx and others == 0 -> when (event.id) {
+                KeyEvent.KEY_PRESSED -> if (taps.down(event.`when`)) bench.searchEverywhere()
+                KeyEvent.KEY_RELEASED -> taps.up(event.`when`)
+            }
+            event is KeyEvent && event.id == KeyEvent.KEY_PRESSED -> taps.other()
+            event is MouseEvent && event.id == MouseEvent.MOUSE_PRESSED -> taps.other()
         }
-        if (file != null) ide.open(file)
+    }, AWTEvent.KEY_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK)
+}
+
+private fun titleOf(root: String?): String = if (root == null) "kpui Editor" else "kpui Editor — ${File(root).name.ifEmpty { root }}"
+
+/** [EditorStore] as small files in [folder], which is made when the first one is written. */
+private class FileStore(private val folder: File) : EditorStore {
+    override fun read(name: String): String? = try {
+        File(folder, name).takeIf { it.isFile }?.readText()
+    } catch (failure: IOException) {
+        null
+    }
+
+    override fun write(name: String, text: String) {
+        try {
+            folder.mkdirs()
+            File(folder, name).writeText(text)
+        } catch (failure: IOException) {
+            // Not remembered this time; the editor works without.
+        }
     }
 }
 

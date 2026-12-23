@@ -1,5 +1,7 @@
 package dev.kpui.web
 
+import dev.kpui.FinishLight
+
 /**
  * The shaders of the GPU renderer once more, in the GLSL of WebGL 2 (GLSL ES 3.00), for
  * browsers without WebGPU: [dev.kpui.gpu.Shaders] function for function, so that the two draw
@@ -16,7 +18,8 @@ package dev.kpui.web
  * - **The window's origin is at the bottom left.** Clip space is the same, so pictures are the
  *   right way up, but `gl_FragCoord` counts rows from the bottom: `pixel()` turns it into the
  *   position the WGSL shaders get. A layer's texture is read back row for row as it was
- *   written, so it needs no turning.
+ *   written, so it needs no turning over; one drawn at another size or turned counts its rows
+ *   from the top to find where a pixel came from.
  * - **One shader per stage and program**, where WGSL has one module with entry points.
  */
 internal object GlslShaders {
@@ -429,6 +432,241 @@ void main() {
 """
 
     // -----------------------------------------------------------------------------------------
+    // Triangles with a picture: 11 vec4s. A triangle's eight, then the places of corners 0 and 1
+    // in the picture; the place of corner 2, how the picture repeats and whether it is smooth;
+    // and the part of the texture that is the picture, in the size that fits.
+    // -----------------------------------------------------------------------------------------
+
+    private const val PICTURE_TRIANGLE_MAIN = """
+out vec4 v_color;
+out vec2 v_place;
+
+void main() {
+    int i = gl_InstanceID + u_first;
+    int base = i * 11;
+    int k = gl_VertexID;
+    vec2 p = at(base + 1).xy;
+    vec2 place = at(base + 9).xy;
+    if (k == 0) {
+        p = at(base).xy;
+        place = at(base + 8).xy;
+    } else if (k == 1) {
+        p = at(base).zw;
+        place = at(base + 8).zw;
+    }
+    vec4 c = at(base + 2 + k);
+    gl_Position = clip_space(p);
+    if (DEPTH) gl_Position.z = (at(base + 7)[k] * 2.0 - 1.0) * 0.9999;
+    v_instance = i;
+    v_color = vec4(c.rgb * c.a, c.a);
+    v_place = place;
+}
+"""
+
+    const val PICTURE_TRIANGLE_VERTEX = VERTEX + "const bool DEPTH = false;\n" + PICTURE_TRIANGLE_MAIN
+    const val DEPTH_PICTURE_TRIANGLE_VERTEX = VERTEX + "const bool DEPTH = true;\n" + PICTURE_TRIANGLE_MAIN
+
+    private const val PICTURE_AT = """
+// Which of size texels i is, beyond them as repeat says: 0 the last one, 1 again, 2 mirrored.
+int wrap(int i, int size, int repeat) {
+    if (repeat == 0) {
+        return clamp(i, 0, size - 1);
+    }
+    int period = size * repeat;
+    // What % gives for a negative number is not defined here.
+    int m = i - period * int(floor(float(i) / float(period)));
+    m = clamp(m, 0, period - 1);
+    return m < size ? m : 2 * size - 1 - m;
+}
+
+// What the picture in part of the texture shows at place, beyond its edges as repeats says.
+vec4 picture_at(vec2 place, ivec4 part, int repeats, float smoothness) {
+    int repeat_x = repeats % 3;
+    int repeat_y = repeats / 3;
+    // Bilinear by hand, as for images, or the texel the place is in.
+    vec2 uv = place * vec2(part.zw) - vec2(0.5 * smoothness);
+    vec2 f = floor(uv);
+    vec2 w = (uv - f) * smoothness;
+    ivec2 i = ivec2(f);
+    int x0 = part.x + wrap(i.x, part.z, repeat_x);
+    int x1 = part.x + wrap(i.x + 1, part.z, repeat_x);
+    int y0 = part.y + wrap(i.y, part.w, repeat_y);
+    int y1 = part.y + wrap(i.y + 1, part.w, repeat_y);
+    vec4 top = mix(texelFetch(u_page, ivec2(x0, y0), 0), texelFetch(u_page, ivec2(x1, y0), 0), w.x);
+    vec4 low = mix(texelFetch(u_page, ivec2(x0, y1), 0), texelFetch(u_page, ivec2(x1, y1), 0), w.x);
+    return mix(top, low, w.y);
+}
+"""
+
+    const val PICTURE_TRIANGLE_FRAGMENT = FRAGMENT + PICTURE_AT + """
+in vec4 v_color;
+in vec2 v_place;
+
+void main() {
+    int base = v_instance * 11;
+    float clip = clip_coverage(pixel(), at(base + 5), at(base + 6));
+    if (clip <= 0.0) discard;
+    vec4 how = at(base + 9);
+    vec4 seen = picture_at(v_place, ivec4(at(base + 10)), int(how.z), how.w);
+    // Where the picture shows nothing there is no depth either; less than half a step of alpha
+    // is nothing, however a GPU rounds.
+    if (seen.a < 0.002) discard;
+    frag_color = v_color * seen * clip;
+}
+"""
+
+    // -----------------------------------------------------------------------------------------
+    // Triangles with a finish, lit at each pixel: 22 vec4s, FinishTriangleInstance has them, and
+    // behind the triangles the lights, 16 vec4s each.
+    // -----------------------------------------------------------------------------------------
+
+    private const val FINISH_TRIANGLE_MAIN = """
+out vec4 v_color;
+// The corner's place in space, x and y, and its nearness.
+out vec3 v_at;
+out vec3 v_face;
+out vec2 v_place;
+
+void main() {
+    int i = gl_InstanceID + u_first;
+    int base = i * 22;
+    int k = gl_VertexID;
+    vec2 p = at(base + 1).xy;
+    vec2 place = at(base + 15).xy;
+    if (k == 0) {
+        p = at(base).xy;
+        place = at(base + 14).xy;
+    } else if (k == 1) {
+        p = at(base).zw;
+        place = at(base + 14).zw;
+    }
+    gl_Position = clip_space(p);
+    if (DEPTH) gl_Position.z = (at(base + 7)[k] * 2.0 - 1.0) * 0.9999;
+    v_instance = i;
+    vec3 space = at(base + 8 + k).xyz;
+    float near = 1.0 / space.z;
+    v_color = at(base + 2 + k) * near;
+    v_at = vec3(space.xy * near, near);
+    v_face = at(base + 11 + k).xyz * near;
+    v_place = place * near;
+}
+"""
+
+    const val FINISH_TRIANGLE_VERTEX = VERTEX + "const bool DEPTH = false;\n" + FINISH_TRIANGLE_MAIN
+    const val DEPTH_FINISH_TRIANGLE_VERTEX = VERTEX + "const bool DEPTH = true;\n" + FINISH_TRIANGLE_MAIN
+
+    const val FINISH_TRIANGLE_FRAGMENT = FRAGMENT + PICTURE_AT + """
+in vec4 v_color;
+in vec3 v_at;
+in vec3 v_face;
+in vec2 v_place;
+
+// What picture n of a triangle with a finish shows at place.
+vec4 finish_picture(int base, int n, vec2 place) {
+    int how = int(at(base + 21)[n]);
+    return picture_at(place, ivec4(at(base + 17 + n)), how % 9, float(how / 9));
+}
+
+// The highlight of a light from l on a surface that faces n, seen from v.
+vec3 shine(vec3 n, vec3 v, vec3 l, float nv, float a, vec3 f0) {
+    vec3 h = (l + v) / max(length(l + v), 1e-10);
+    float nl = max(dot(n, l), 0.0);
+    float nh = max(dot(n, h), 0.0);
+    float vh = clamp(dot(v, h), 0.0, 1.0);
+    float a2 = a * a;
+    float d = nh * nh * (a2 - 1.0) + 1.0;
+    float seen = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2), 1e-4);
+    return (f0 + (1.0 - f0) * pow(1.0 - vh, 5.0)) * (a2 / (d * d) * seen * nl);
+}
+
+void main() {
+    int base = v_instance * 22;
+    float clip = clip_coverage(pixel(), at(base + 5), at(base + 6));
+    if (clip <= 0.0) discard;
+    float away = 1.0 / v_at.z;
+    vec3 space = vec3(v_at.xy * away, away);
+    vec2 place = v_place * away;
+    vec4 color = v_color * away;
+    if (at(base + 17).z > 0.0) {
+        vec4 seen = finish_picture(base, 0, place);
+        if (seen.a < 0.002) discard;
+        color = vec4(color.rgb * seen.rgb / seen.a, color.a * seen.a);
+    }
+    float metal = at(base + 8).w;
+    float rough = at(base + 9).w;
+    float open = 1.0;
+    if (at(base + 18).z > 0.0) {
+        vec4 seen = finish_picture(base, 1, place);
+        open = seen.r;
+        rough *= seen.g;
+        metal *= seen.b;
+    }
+    vec3 n = normalize(v_face * away);
+    if (at(base + 19).z > 0.0) {
+        vec4 seen = finish_picture(base, 2, place);
+        vec3 e1 = at(base + 9).xyz - at(base + 8).xyz;
+        vec3 e2 = at(base + 10).xyz - at(base + 8).xyz;
+        vec2 u1 = at(base + 14).zw - at(base + 14).xy;
+        vec2 u2 = at(base + 15).xy - at(base + 14).xy;
+        float turn = sign(u1.x * u2.y - u1.y * u2.x);
+        if (turn != 0.0) {
+            vec3 along = (e1 * u2.y - e2 * u1.y) * turn;
+            vec3 down = (e2 * u1.x - e1 * u2.x) * turn;
+            along -= n * dot(n, along);
+            down -= n * dot(n, down);
+            vec2 lean = (seen.rg * 2.0 - vec2(1.0 + 1.0 / 255.0)) * at(base + 1).w;
+            float rest = sqrt(max(1.0 - dot(lean, lean), 0.02));
+            n = normalize(n * rest + along * (lean.x / sqrt(max(dot(along, along), 1e-20)))
+                - down * (lean.y / sqrt(max(dot(down, down), 1e-20))));
+        }
+    }
+    vec3 glow = at(base + 16).rgb;
+    if (at(base + 20).z > 0.0) glow *= finish_picture(base, 3, place).rgb;
+    vec3 extra = glow * glow;
+
+    int light = int(at(base + 1).z);
+    float away_from_eye = length(space);
+    vec3 v = -space / away_from_eye;
+    float nv = max(dot(n, v), 0.02);
+    rough = clamp(rough, 0.05, 1.0);
+    float a = rough * rough;
+    vec3 f0 = mix(vec3(0.04), color.rgb * color.rgb, metal);
+    vec4 sun = at(light);
+    vec4 sun_color = at(light + 1);
+    vec3 lit = at(light + 2).rgb * open + sun_color.rgb * max(dot(n, sun.xyz), 0.0);
+    extra += shine(n, v, sun.xyz, nv, a, f0) * sun_color.rgb * sun_color.rgb;
+    for (int i = 0; i < min(int(sun.w), ${FinishLight.LAMPS}); i++) {
+        vec4 lamp = at(light + 8 + 2 * i);
+        vec3 way = lamp.xyz - space;
+        float far = length(way);
+        if (far >= lamp.w || far == 0.0) continue;
+        vec3 l = way / far;
+        float left = 1.0 - far / lamp.w;
+        vec3 ray = at(light + 9 + 2 * i).rgb * (left * left);
+        lit += ray * max(dot(n, l), 0.0);
+        extra += shine(n, v, l, nv, a, f0) * ray * ray;
+    }
+    float rx = 1.0 - rough;
+    float k = min(rx * rx, exp2(-9.28 * nv)) * rx + 0.0425 - 0.0275 * rough;
+    vec3 mirrored = f0 * (-1.04 * k + 1.04 - 0.572 * rough) + vec3(1.04 * k - 0.04 + 0.022 * rough);
+    float up = dot(2.0 * dot(n, v) * n - v, at(light + 4).xyz);
+    float spread = 0.05 + 0.95 * rough;
+    vec3 sky = mix(at(light + 6).rgb, at(light + 5).rgb, smoothstep(0.0, 0.6 + 0.4 * rough, up));
+    vec3 around = mix(at(light + 7).rgb, sky, smoothstep(-spread, spread * 0.6, up));
+    extra += mirrored * around * around * open;
+
+    vec3 plain = min(color.rgb * lit, vec3(1.0));
+    vec3 shown = min(sqrt(plain * plain * (1.0 - metal) + extra), vec3(1.0));
+    if (sun_color.w > 0.0) {
+        float begins = at(light + 2).w;
+        vec4 fog = at(light + 3);
+        shown = mix(shown, fog.rgb, clamp((away_from_eye - begins) / (fog.w - begins), 0.0, 1.0));
+    }
+    frag_color = vec4(shown * color.a, color.a) * clip;
+}
+"""
+
+    // -----------------------------------------------------------------------------------------
     // Layers: a texture as large as the target, drawn onto it with an opacity, one vec4 per layer.
     // -----------------------------------------------------------------------------------------
 
@@ -439,9 +677,38 @@ void main() {
 """
 
     const val LAYER_FRAGMENT = FRAGMENT + """
+// The layer's pixel in column p.x and row p.y from the top, nothing beyond its edges. The
+// texture's rows count from the bottom, as it was drawn.
+vec4 layer_texel(ivec2 p, ivec2 size) {
+    if (p.x < 0 || p.y < 0 || p.x >= size.x || p.y >= size.y) {
+        return vec4(0.0);
+    }
+    return texelFetch(u_page, ivec2(p.x, size.y - 1 - p.y), 0);
+}
+
 void main() {
-    // Row for row as the layer was drawn: both count from the bottom.
-    frag_color = texelFetch(u_page, ivec2(gl_FragCoord.xy), 0) * at(v_instance).x;
+    int first = 4 * v_instance;
+    vec4 layer = at(first);
+    vec4 turn = at(first + 1);
+    float scale = layer.y <= 0.0 ? 1.0 : layer.y;
+    if (scale == 1.0 && turn.x == 1.0 && turn.y == 0.0) {
+        // Row for row as the layer was drawn: both count from the bottom.
+        frag_color = texelFetch(u_page, ivec2(gl_FragCoord.xy), 0) * layer.x;
+        return;
+    }
+    vec2 origin = layer.zw;
+    // Back by the angle, then by the size: where this pixel came from.
+    vec2 d = pixel() - origin;
+    vec2 back = vec2(d.x * turn.x + d.y * turn.y, d.y * turn.x - d.x * turn.y);
+    vec2 source = origin + back / scale - vec2(0.5);
+    vec2 base = floor(source);
+    vec2 f = source - base;
+    ivec2 p = ivec2(base);
+    ivec2 size = textureSize(u_page, 0);
+    vec4 top = mix(layer_texel(p, size), layer_texel(p + ivec2(1, 0), size), f.x);
+    vec4 bottom = mix(layer_texel(p + ivec2(0, 1), size), layer_texel(p + ivec2(1, 1), size), f.x);
+    float clip = clip_coverage(pixel(), at(first + 2), at(first + 3));
+    frag_color = mix(top, bottom, f.y) * (layer.x * clip);
 }
 """
 }

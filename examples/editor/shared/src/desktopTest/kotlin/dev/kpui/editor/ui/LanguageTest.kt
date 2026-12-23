@@ -266,7 +266,8 @@ class LanguageTest {
         // Typing narrows it down: those that start with it, then those that contain it.
         window.window.textInput("r")
         settle(window)
-        assertEquals(listOf("trimIndent", "toString"), code.completionLabels())
+        // The live template `try` comes after the server's proposals.
+        assertEquals(listOf("trimIndent", "toString", "try"), code.completionLabels())
         window.window.keyDown(Keys.Down)
         window.window.keyDown(Keys.Up)
         window.window.keyDown(Keys.Enter)
@@ -610,7 +611,8 @@ class LanguageTest {
         val code = ide.activeEditor!!.code
         assertTrue(code.renameOpen)
         assertTrue(window.shows("Rename twice to"))
-        code.typeNewName("double")
+        // The field holds the old name, selected: typing replaces it.
+        for (c in "double") window.window.textInput(c.toString())
         settle(window)
         // Enter goes to the field, which has the focus, and not to the code.
         window.window.keyDown(Keys.Enter)

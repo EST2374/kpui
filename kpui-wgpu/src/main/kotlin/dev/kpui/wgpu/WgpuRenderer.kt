@@ -14,7 +14,7 @@ import kotlin.math.max
  * images as textures, and a texture per open layer. Instances go to the GPU as they are, in
  * storage buffers, and each draw command of the frame becomes one draw call of six vertices per
  * instance. Triangles with depths get a pass of their own with a depth buffer, cleared for each
- * such command, onto the same target.
+ * operation of the scene that has them, onto the same target.
  *
  * [format] is the format of the textures it draws into (RGBA8 for offscreen targets). [images]
  * has the pixels of the frames' images; the [dev.kpui.gpu.SceneBatcher] must use the same.
@@ -44,6 +44,10 @@ class WgpuRenderer(
     private val imagePipeline: MemorySegment
     private val trianglePipeline: MemorySegment
     private val depthTrianglePipeline: MemorySegment
+    private val pictureTrianglePipeline: MemorySegment
+    private val depthPictureTrianglePipeline: MemorySegment
+    private val finishTrianglePipeline: MemorySegment
+    private val depthFinishTrianglePipeline: MemorySegment
     private val layerPipeline: MemorySegment
 
     private val viewport = buffer(16, Enums.BufferUsage_Uniform or Enums.BufferUsage_CopyDst)
@@ -74,8 +78,10 @@ class WgpuRenderer(
     private val glyphs = Instances()
     private val pictures = Instances()
     private val triangles = Instances()
+    private val pictureTriangles = Instances()
+    private val finishTriangles = Instances()
     private val layerOpacities = Instances()
-    private var opacities = FloatArray(4 * 16)
+    private var opacities = FloatArray(GpuFrame.LAYER_FLOATS * 16)
 
     // Textures of the atlas pages, by page id, of the images, by image id, and of the layers,
     // by depth.
@@ -135,6 +141,14 @@ class WgpuRenderer(
             trianglePipeline = pipeline(scope, plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.TRIANGLE_FRAGMENT)
             depthTrianglePipeline =
                 pipeline(scope, plainLayout, Shaders.TRIANGLE_VERTEX, Shaders.DEPTH_TRIANGLE_FRAGMENT, depth = true)
+            pictureTrianglePipeline =
+                pipeline(scope, texturedLayout, Shaders.PICTURE_TRIANGLE_VERTEX, Shaders.PICTURE_TRIANGLE_FRAGMENT)
+            depthPictureTrianglePipeline =
+                pipeline(scope, texturedLayout, Shaders.PICTURE_TRIANGLE_VERTEX, Shaders.PICTURE_TRIANGLE_FRAGMENT, depth = true)
+            finishTrianglePipeline =
+                pipeline(scope, texturedLayout, Shaders.FINISH_TRIANGLE_VERTEX, Shaders.FINISH_TRIANGLE_FRAGMENT)
+            depthFinishTrianglePipeline =
+                pipeline(scope, texturedLayout, Shaders.FINISH_TRIANGLE_VERTEX, Shaders.FINISH_TRIANGLE_FRAGMENT, depth = true)
             layerPipeline = pipeline(scope, texturedLayout, Shaders.LAYER_VERTEX, Shaders.LAYER_FRAGMENT)
         }
         context.checkErrors()
@@ -152,19 +166,18 @@ class WgpuRenderer(
         glyphs.upload(frame.glyphs.data, frame.glyphs.count * frame.glyphs.stride)
         pictures.upload(frame.images.data, frame.images.count * frame.images.stride)
         triangles.upload(frame.triangles.data, frame.triangles.count * frame.triangles.stride)
+        pictureTriangles.upload(frame.pictureTriangles.data, frame.pictureTriangles.count * frame.pictureTriangles.stride)
+        finishTriangles.upload(frame.finishTriangles.data, frame.finishTriangles.count * frame.finishTriangles.stride)
         var layers = 0
         for (c in 0 until frame.commandCount) {
-            if (frame.kind(c) == GpuFrame.DRAW_IMAGES) imageTexture(frame.texture(c))
+            if (frame.drawsImage(c)) imageTexture(frame.texture(c))
             if (frame.kind(c) == GpuFrame.BEGIN_LAYER) {
-                if (4 * layers >= opacities.size) opacities = opacities.copyOf(opacities.size * 2)
-                opacities[4 * layers] = frame.opacity(c)
-                opacities[4 * layers + 1] = frame.layerScale(c)
-                opacities[4 * layers + 2] = frame.layerOriginX(c)
-                opacities[4 * layers + 3] = frame.layerOriginY(c)
+                if (GpuFrame.LAYER_FLOATS * (layers + 1) > opacities.size) opacities = opacities.copyOf(opacities.size * 2)
+                frame.layerInstance(c, opacities, GpuFrame.LAYER_FLOATS * layers)
                 layers++
             }
         }
-        layerOpacities.upload(opacities, 4 * max(layers, 1))
+        layerOpacities.upload(opacities, GpuFrame.LAYER_FLOATS * max(layers, 1))
         write(viewport, floatArrayOf(frame.width.toFloat(), frame.height.toFloat(), 0f, 0f), 4)
 
         Arena.ofConfined().use { scope ->
@@ -191,14 +204,34 @@ class WgpuRenderer(
                     }
                     GpuFrame.DRAW_TRIANGLES ->
                         draw(pass, trianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
-                    GpuFrame.DRAW_DEPTH_TRIANGLES -> {
-                        // A pass of their own onto the same target, with the depth buffer cleared.
+                    GpuFrame.DRAW_PICTURE_TRIANGLES -> {
+                        val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                        draw(pass, pictureTrianglePipeline, pictureTriangles.group, texture.group, frame.first(c), frame.count(c))
+                    }
+                    GpuFrame.DRAW_FINISH_TRIANGLES -> {
+                        val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                        draw(pass, finishTrianglePipeline, finishTriangles.group, texture.group, frame.first(c), frame.count(c))
+                    }
+                    GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES, GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES -> {
+                        // Those of one operation get a pass of their own onto the same target,
+                        // with the depth buffer cleared.
                         val view = targets[targets.size - 1]
-                        endPass(pass)
-                        pass = beginPass(scope, encoder, view, null, depthView(frame.width, frame.height))
-                        draw(pass, depthTrianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
-                        endPass(pass)
-                        pass = beginPass(scope, encoder, view, null)
+                        if (!frame.sharesDepth(c)) {
+                            endPass(pass)
+                            pass = beginPass(scope, encoder, view, null, depthView(frame.width, frame.height))
+                        }
+                        val texture = if (frame.drawsImage(c)) imageTextures.getOrNull(frame.texture(c)) else null
+                        if (texture != null && frame.kind(c) == GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES) {
+                            draw(pass, depthFinishTrianglePipeline, finishTriangles.group, texture.group, frame.first(c), frame.count(c))
+                        } else if (texture != null) {
+                            draw(pass, depthPictureTrianglePipeline, pictureTriangles.group, texture.group, frame.first(c), frame.count(c))
+                        } else if (!frame.drawsImage(c)) {
+                            draw(pass, depthTrianglePipeline, triangles.group, null, frame.first(c), frame.count(c))
+                        }
+                        if (!frame.sharesDepth(c + 1)) {
+                            endPass(pass)
+                            pass = beginPass(scope, encoder, view, null)
+                        }
                     }
                     GpuFrame.BEGIN_LAYER -> {
                         endPass(pass)
@@ -501,7 +534,7 @@ class WgpuRenderer(
         for (texture in layerTextures) release(texture)
         for (texture in imageTextures) texture?.let { release(it) }
         releaseDepth()
-        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, layerOpacities)) {
+        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, finishTriangles, layerOpacities)) {
             if (instances.buffer != MemorySegment.NULL) {
                 lib.bindGroupRelease.invoke(instances.group)
                 lib.bufferRelease.invoke(instances.buffer)
@@ -510,7 +543,8 @@ class WgpuRenderer(
         lib.bufferRelease.invoke(viewport)
         val pipelines = listOf(
             quadPipeline, shadowPipeline, glyphPipeline, colorGlyphPipeline, imagePipeline, trianglePipeline,
-            depthTrianglePipeline, layerPipeline,
+            depthTrianglePipeline, pictureTrianglePipeline, depthPictureTrianglePipeline,
+            finishTrianglePipeline, depthFinishTrianglePipeline, layerPipeline,
         )
         for (pipeline in pipelines) {
             lib.renderPipelineRelease.invoke(pipeline)
