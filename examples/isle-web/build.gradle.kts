@@ -35,6 +35,8 @@ kotlin {
             kotlin.srcDir(rootProject.file("examples/apps/src/commonMain/kotlin"))
             kotlin.include("java/**", "kotlinx/**")
             kotlin.include(appSources.map { "dev/kpui/examples/apps/$it" })
+            // Contacts kept in files, for the desktop and Android.
+            kotlin.exclude("dev/kpui/examples/apps/contacts/stored/**")
             dependencies {
                 implementation(project(":kpui-components"))
                 implementation(libs.coroutines.core)

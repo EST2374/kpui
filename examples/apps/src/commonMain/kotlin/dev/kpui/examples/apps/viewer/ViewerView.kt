@@ -19,17 +19,20 @@ fun viewerThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, 
  * above), the stage with what is shown, and below it the player: play and stop, the time, the
  * speed, a model's animations and what is behind it. A drag turns a model or moves a picture,
  * the wheel and two fingers zoom, a double click looks at it as in the beginning; space plays
- * and stops, the arrows up and down go through the list. Files dropped anywhere on it are opened.
+ * and stops, the arrows up and down go through the list. Files dropped anywhere on it are opened,
+ * and while they are held over it the stage says so.
  */
 class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : View() {
     private val stage = ViewerStage(model)
     private val timeline = ViewerTimeline(model)
+    private var filesOver by state(false)
 
     override fun render(): Element = surface(themes) {
         val narrow = windowSize().width < NARROW
         relative(); bg(theme.palette.window)
         focusable(); autoFocus()
         onFileDrop { event -> model.open(viewerFiles(event.paths.map(::File))) }
+        onFilesOver { filesOver = it }
         onKeyDown { event ->
             when (event.key) {
                 Keys.Space -> model.play(!model.playing)
@@ -67,6 +70,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
                 child(stage)
                 caption()
                 model.failure?.let { failed(it) }
+                dropHint()
             }
             player(narrow)
         }
@@ -122,6 +126,18 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         text(model.selected?.name ?: "Nothing open") { size(15.px); weight(FontWeight.Medium); color(ink); ellipsis() }
         val facts = if (model.content != null) model.facts else if (model.failure == null && model.selected != null) "Reading" else ""
         text(facts) { size(12.px); color(ink.withAlpha(0.7f)); ellipsis() }
+    }
+
+    /** What letting go does, over the stage while files are held over the window. */
+    private fun Div.dropHint() = div {
+        val palette = theme.palette
+        id("drop-hint"); absolute(); inset(0.px); center(); drop(palette.window.withAlpha(0.8f), 18f); border(2.px, palette.accent)
+        animate(if (filesOver) 1f else 0f, if (filesOver) 150 else 100) { t -> opacity(t); if (t == 0f) hidden() }
+        div {
+            col(); itemsCenter(); gap(4.px); px(24.px); py(18.px); drop(palette.surface, 16f); border(1.px, palette.border)
+            text("Drop to open") { size(17.px); weight(FontWeight.Medium) }
+            text("glTF, Lottie, GIF and WebP") { size(13.px); color(palette.textMuted) }
+        }
     }
 
     /** Why a file is not shown, whole: what it says to do instead may take three lines. */
