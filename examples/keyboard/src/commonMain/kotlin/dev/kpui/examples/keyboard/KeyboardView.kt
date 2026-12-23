@@ -26,7 +26,7 @@ import kotlinx.coroutines.delay
  */
 class KeyboardView(
     private val model: KeyboardModel,
-    private val themes: Themes = keyboardThemes(),
+    private val themes: Themes = keyboardThemes(look = model.look),
 ) : View() {
     private val presses = KeyPresses(model)
     private val suggestions = SuggestionStrip(model)
@@ -297,7 +297,7 @@ class KeyboardView(
     /** The icon of [key], with whether it is drawn as a line, or `null` for a key with a label. */
     private fun glyphOf(key: Key): Pair<String, Boolean>? = when (key.kind) {
         KeyKind.Backspace -> BACKSPACE to true
-        KeyKind.Language -> GLOBE to true
+        KeyKind.Settings -> SLIDERS to true
         KeyKind.EmojiSearch -> SEARCH to true
         KeyKind.Layer -> if (key.layer == Layer.Emoji) SMILEY to true else null
         // The four ways the caret goes while the bar moves it.
@@ -323,7 +323,7 @@ class KeyboardView(
         // Among the search's letters the action key ends the search.
         KeyKind.Action -> if (model.emojiQuery != null) ActionKey.Done.label else model.field.action.label
         KeyKind.Layer -> key.label
-        KeyKind.Language -> key.label
+        KeyKind.Settings -> "Settings"
         KeyKind.Edit, KeyKind.Control -> key.label
         KeyKind.EmojiSearch -> "Search"
     }
@@ -341,7 +341,7 @@ class KeyboardView(
             else -> "Symbols"
         }
         KeyKind.EmojiSearch -> "Search emoji"
-        KeyKind.Language -> "Next language"
+        KeyKind.Settings -> "Keyboard settings"
         KeyKind.Edit -> when (key.edit) {
             EditKey.Tab -> "Tab"
             EditKey.Escape -> "Escape"
@@ -382,7 +382,7 @@ class KeyboardView(
         const val CARET = "M4 12H20 M12 4V20 M7 9L4 12L7 15 M17 9L20 12L17 15 M9 7L12 4L15 7 M9 17L12 20L15 17"
         const val SMILEY = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M8 14C9 16 10.5 17 12 17S15 16 16 14 M9 9V10.5 M15 9V10.5"
         const val SEARCH = "M10.5 4.5C7.2 4.5 4.5 7.2 4.5 10.5S7.2 16.5 10.5 16.5S16.5 13.8 16.5 10.5S13.8 4.5 10.5 4.5Z M15 15L20 20"
-        const val GLOBE = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M3 12H21 M12 3C9 6 9 18 12 21 M12 3C15 6 15 18 12 21"
+        const val SLIDERS = "M3 7H12.5 M17.5 7H21 M12.5 7a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M3 17H6.5 M11.5 17H21 M6.5 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"
     }
 }
 

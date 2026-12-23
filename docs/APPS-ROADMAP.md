@@ -2456,6 +2456,91 @@ among what replaces Samsung's apps; this builds it.
   `VibrationEffect` and with it the VIBRATE permission, and this app asks for none at all. All
   of them follow the phone's setting for touch feedback. Who had switched the tick off keeps it
   off. Not checked on a phone: how far apart the three feel on the S24.
+- **Words that were typed right stay** (2026-12-22, sprint 5, on the above). A space changed one in
+  36 words of everyday German that were typed without a slip, since the keyboard did not know
+  them: "Minute" to "Minuten", "Handtuch" to "Handbuch", "lustiger" to "lustige". Three causes.
+  *The list was cut* at LatinIME's 50,000 most frequent words, which are an encyclopedia's; all
+  206,000 are in now (164,000 in English), and `EverydayWords` has more of what even those lack
+  ("überhaupt"). *An ending was taken for a slip*: a word that differs from a listed one in its
+  ending alone ("tierischem") or that is made of two listed ones ("Schneeregen") is changed only
+  where the finger was all but on the other key. *And dots typed were taken away* ("erkältet"
+  to "erkaltet"). The other way round, a word the list hardly ever sees gives way to a far more
+  usual one beside it ("ind" to "und"), and a noun or name LatinIME also found small gets its
+  capital ("american"). Simulated with 30 messages written for it after the rules were set (362
+  words, the 390 px phone of "Corrections by where the finger landed"): typed without a slip 3
+  come out changed instead of 10; typed three times over with thumbs that scatter by 9 px, 62 of
+  1,086 words come out wrong instead of 111. Of 3,000 words drawn from a dictionary of all
+  German forms, 141 are changed instead of 312. With so many words known, some more slips are
+  words themselves ("sank" for "dank") and stay: among the 20,000 most usual words alone 19 of
+  1,000 are wrong instead of 9. `WordList` keeps the words as one run of letters in
+  alphabetical order, about 6 MB for the German ones, and searches them as a tree: the
+  corrections of a word take 0.3 ms on the desktop (p99 0.5) instead of 1.8 (6.1) with a list
+  four times as long. The keyboard's APK is 3.6 MB instead of 2.3. `WordListTest`. Not checked on a phone:
+  how long the list takes to load there.
+- **A space bar that was missed** (2026-12-22, sprint 5, on the above). A thumb that misses the
+  bar hits nothing ("dasist") or the letter above it ("dasbist"). The space now comes back as
+  the next one is typed. Where a letter was hit, the finger's place in its key says how near the
+  bar it was (`KeyNeighbours.spaceFor`). Where nothing was, German is careful: it writes two
+  words as one all the time ("aufgeben", "Haustür"), so a space does it only next to a word
+  others are hardly ever made with (`LoneWords`: "ich", "du", "ist", "nicht"), and other pairs
+  are offered above the keys. A backspace right after gives the letters back as they were typed.
+  Two words that are likelier than any one also stop a correction ("derhund" became "Seehund").
+  Simulated with 302 pairs of neighbouring words from the messages of the entry above: typed
+  without their space 75 are put right, 3 come out as another word and 222 stay as typed; with a
+  letter above the bar in its place 85 of 114 are put right and none comes out wrong. Of the
+  221,000 forms in a dictionary of German that the list lacks, 33 are torn apart when typed
+  without a slip ("Karneval ist"). `MissedSpaceTest`. Not checked on a phone: how often real
+  thumbs miss the bar, and where they land then.
+- **The system's icons under the keys** (2026-12-22, sprint 5, on the above). With gesture
+  navigation Android draws two buttons below the keyboard (hide it, the next one), which were
+  white on its light ground. The service tells the system whether it is light or dark there.
+  Not checked on a phone.
+- **A word the caret comes back to** (2026-12-23, sprint 6, on the above). "Tisch", a space, a
+  backspace and "lerei" were two words to the keyboard, and the second was corrected by itself
+  ("leere") and could be learned. Now the letters before the caret are taken up again as the
+  word being typed (Android's `setComposingRegion`), after a backspace as well as after a tap
+  behind a word, and the strip offers others for it, also for one the list knows ("dank" for
+  "sank"). A space leaves a word that was only visited as it is, and one picked there gets no
+  second space. The field is asked where its caret is and what stands there before anything is
+  marked, and not within a key: with the suggestions, 30 ms later. Where a field does not say,
+  or the caret is in the middle of a word, the letters typed there are written and neither
+  corrected nor learned. `WordAgainTest`, `OwnEditsTest`. Tried on an Android 12 emulator in a
+  plain text field and in kpui's; not on the S24, nor in a web page's or Compose's field.
+- **The word list is read faster** (2026-12-23, sprint 6, on the above). Until it is read the
+  keyboard neither suggests nor corrects, and the long list made strings of every word and its
+  number on the way. `WordList.parse` reads it by the character now: the German list takes
+  28 ms instead of 190 the first time on the desktop, with the same words. Not measured on the
+  S24.
+- **No key for the language** (2026-12-23, sprint 6, from the maintainer's notes). The globe
+  stood beside the space bar, and a thumb that hit it by accident went on in English. The
+  language is chosen in the keyboard's settings now, and is the phone's own until then; the
+  space bar is wider by the key that went. The settings, which a long press on the globe opened,
+  have a key on the second page of signs, and open from kpui Settings and the launcher as before.
+- **Usual words that were missing** (2026-12-23, sprint 6, on the above). LatinIME marks words
+  that offend in one of their meanings, among them "kommen", "gekommen", "extrem" and "böse", and
+  the lists were made without any of them: "kommen" typed right came out as "Kommun", "reif" as
+  "rief". The usual ones are in now as other words are, and the rest (47 German, 1,367 English) with
+  the frequency 0: known, so that they are left as they are typed, and never offered.
+- **Learning from one's own slips** (2026-12-23, sprint 6, on the above; from the maintainer's
+  notes, to try out). Two things are learned, on the phone only and never in a field that asks
+  for privacy. A word taken back and typed again, or replaced by one of the strip, is kept with
+  what it was meant as (`OwnSlips`): after the first time the right word is offered, after the
+  second a space puts it in, unless what was typed is a usual word itself ("sank"). A backspace
+  right after forgets it again, and another ending, a longer word or another word altogether is a
+  change of mind and no slip. And `ThumbPlaces` keeps where the thumbs land beside the middle of
+  the keys, by which the corrections judge a slip. Simulated with thumbs that land 6 px right and
+  8 low of the keys and scatter by 8, 28 of 2,000 words come out wrong instead of 59, from some
+  25 words on; with thumbs that scatter by 10, 180 instead of 289; with thumbs that hit the
+  middle, as many as before. The keyboard's settings show the slips, each to forget, and where the
+  thumbs land, with a switch for all of it. `OwnSlipsTest`. Not tried by a person yet.
+- **The look of the other apps** (2026-12-23, sprint 6, on the above). The keys take the shape and
+  the colour picked in kpui Settings under "Shape and colour", also while the keyboard is open.
+  The keyboard is an app of its own and asks for them: `LookProvider` in the example app hands
+  out those two values, to read only, and the keyboard needs no permission for it (its manifest
+  names that one app under `queries`). The last answer is kept, so that the keys look right before
+  the next one comes; without the example app they stay as designed. In the keyboard's settings
+  "As in kpui's apps" can be turned off, and the keys then get a shape and a colour of their own.
+  `KeyboardLookTest`, pictures of four looks in light and dark.
 
 ### W11 · Log viewer and database client
 

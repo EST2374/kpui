@@ -69,6 +69,8 @@ For an app that means:
   `theme.palette.accent`, never with a colour of the file's own. Then it follows by itself.
 - Make its themes with `kpuiThemes` or `AppThemes`, not `Themes`; `Follows` says how much of the
   look they take (a page over a picture or a wallpaper keeps its surfaces).
+- An app in a package of its own asks `LookProvider` (`content://dev.kpui.examples.gallery.look`)
+  for the choice and watches it, as the keyboard does (`KeyboardLook`).
 - A colour that means something stays: calling is green and hanging up red whatever the accent.
 - Every shade passes 4.5:1 on both windows (`AppColor.of`, `LookTest`). So a yellow is ochre on
   a light page and a red is a light one on a dark page.
