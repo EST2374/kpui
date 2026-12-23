@@ -49,6 +49,10 @@ internal object IcalMerge {
         remote == base -> local
         // Written anew with every change: the later one is right for both.
         name in STAMPS -> listOf(maxOf(local.lastOrNull() ?: return remote, remote.lastOrNull() ?: return local, compareBy { it.value.trim().padStart(20, '0') }))
+        // When it was made, where the program that made it did not say: any will do.
+        name == "CREATED" -> remote
+        // Ticked off on both devices, a minute apart: done is done.
+        name == "STATUS" && local.any { it.name == "COMPLETED" } && remote.any { it.name == "COMPLETED" } -> remote
         // Each of the two took times out of the series: all of them are out.
         name == "EXDATE" -> {
             val was = base.flatMap(::dates)
@@ -62,7 +66,7 @@ internal object IcalMerge {
     private fun dates(line: IcalLine): List<Pair<String, String>> = line.value.split(',').map { line.head to it.trim() }
 
     // What belongs together: when an event is and how it repeats make sense only as one.
-    private fun group(line: IcalLine): String = if (line.name in TIMES) "DTSTART" else line.name
+    private fun group(line: IcalLine): String = if (line.name in TIMES) "DTSTART" else if (line.name in DONE) "STATUS" else line.name
 
     private fun key(component: IcalComponent): String = when (component.name) {
         "VALARM" -> ALARMS
@@ -72,5 +76,6 @@ internal object IcalMerge {
 
     private const val ALARMS = "VALARM"
     private val STAMPS = setOf("DTSTAMP", "LAST-MODIFIED", "SEQUENCE")
-    private val TIMES = setOf("DTSTART", "DTEND", "DURATION", "RRULE", "RDATE")
+    private val TIMES = setOf("DTSTART", "DTEND", "DUE", "DURATION", "RRULE", "RDATE")
+    private val DONE = setOf("STATUS", "COMPLETED", "PERCENT-COMPLETE")
 }
