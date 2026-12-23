@@ -356,6 +356,7 @@
              are turned by how the phone is held. -->
         <activity
             android:name=".CameraActivity"
+            android:process=":media"
             android:icon="@mipmap/ic_camera"
             android:label="@string/camera_name"
             android:taskAffinity="dev.kpui.examples.camera"
@@ -608,6 +609,7 @@
 
         <activity
             android:name=".GalleryActivity"
+            android:process=":media"
             android:icon="@mipmap/ic_photos"
             android:label="@string/photos_name"
             android:taskAffinity="dev.kpui.examples.photos"
@@ -640,6 +642,7 @@
              videos too (G3). -->
         <activity
             android:name=".PhotoViewerActivity"
+            android:process=":media"
             android:icon="@mipmap/ic_photos"
             android:label="@string/photos_name"
             android:taskAffinity=""
