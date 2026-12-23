@@ -11,6 +11,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   What a Lottie animation has outside its stage is no longer drawn.
   Masks of the mode "difference" show their inside, and an inverted matte that has masks of its
   own takes away only what they let through.
+- `kpui-core`: `PaintScope.image(image, bounds)` draws a picture on a canvas, a frame of an
+  `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
+  stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`
+  tells the animations of a scene's objects, which play together, from those of one figure.
 - `kpui-core`: `PaintScope.line(x0, y0, x1, y1, color, width)` and
   `PaintScope.circle(centerX, centerY, radius, color)`, for a canvas that draws hundreds of small
   things a frame: plain numbers all the way to the renderer, no `Point`, `Path` or `Rect` each.
@@ -31,6 +35,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Scene3DScope.castShadow(mesh, transform)` casts a shadow alone, so that a simpler mesh can
   cast it, or the same one in coarser steps: the soft shadow of a small moving thing costs
   more than the thing.
+- `kpui-core` (desktop): the file dialog of `Window.pickFiles` is as large as the window it
+  belongs to where AWT's unit is not a logical pixel (XWayland left unscaled by the compositor,
+  `KPUI_SCALE`); it was half the size on a screen scaled by 2. `sizedForScreen(owner) { }` and
+  `JFileChooser.fitScreen(units)` do the same for a Swing dialog of the program's own.
+- `kpui-core`: files and folders dragged out of another program onto a window:
+  `Div.onFileDrop { }` with `FileDropEvent.paths`, sent by the desktop hosts through
+  `Window.dropFiles` (AWT's drop target, SDL's drop events); `Window.acceptsFiles` tells a host
+  whether a point would take them, and `Window.dropFiles("id", path)` drops in a test
+  (`HeadlessWindow.dropFiles` too).
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and

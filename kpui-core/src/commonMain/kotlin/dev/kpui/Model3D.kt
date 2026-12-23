@@ -123,6 +123,14 @@ class ModelAnimation internal constructor(
 ) {
     internal var owner: Model3D? = null
 
+    /**
+     * Whether this animation and [other], of the same model, move a node in common. Blender
+     * writes one animation for each object's action: where none of them share a node they are
+     * the parts of one scene and belong together, each `animate`d in turn on the same pose;
+     * where they do (a walk and a jump of one figure) they are for playing one at a time.
+     */
+    fun sharesNodesWith(other: ModelAnimation): Boolean = channels.any { mine -> other.channels.any { it.node == mine.node } }
+
     override fun toString(): String = "ModelAnimation($name, $duration s)"
 }
 
@@ -362,8 +370,14 @@ class ModelPose internal constructor(
         }
     }
 
-    /** The box around the pose into [box] (the smallest corner, then the largest); false if nothing is drawn. */
-    internal fun bounds(box: FloatArray): Boolean {
+    /**
+     * Writes the box around the model as it stands into the first six numbers of [box]: the
+     * corner with the smallest x, y and z, then the one with the largest. `false`, and [box] as
+     * it was, when the model draws nothing. It looks at every vertex: a camera that must see all
+     * of an animation asks at some moments of it once, not in every frame.
+     */
+    fun bounds(box: FloatArray): Boolean {
+        require(box.size >= 6) { "A box takes 6 numbers, not ${box.size}" }
         update()
         var any = false
         for (n in nodes.indices) {

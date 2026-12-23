@@ -1652,7 +1652,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     scale; the factor itself, `awtUnitsPerPixel`, is internal. The host's own `pickFiles` and
     the notes' export folder still open the small dialog. *Would help:* the host sizing its
     file dialog itself, a `PickFolderRequest` beside `PickFilesRequest` so that apps need no
-    Swing, and in the end a file dialog drawn by kpui.
+    Swing, and in the end a file dialog drawn by kpui. *Since then:* the host sizes its file
+    dialog, and `sizedForScreen` with `JFileChooser.fitScreen` is in `dev.kpui.desktop` for a
+    dialog of a program's own; the toolbox and the notes' export use it. The request for a
+    folder and the dialog drawn by kpui are still open.
 214. **A canvas that moves slowly needed a clock of its own (W5 scene).** The scene drifts at
     24 frames a second, and `nextFrame()` knows only "the next refresh", 120 a second on the
     S24. So the scene counted its time with a coroutine that ticked 24 times a second and set
@@ -1746,3 +1749,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     joined both ways, and a tile that turns its back leaves its icon out, which takes two
     thirds of them away. *Would help:* a mesh with a picture on it (all four renderers can
     draw triangles from a bitmap).
+225. **A canvas could not draw a picture (viewer).** The animation viewer plays GIFs at a speed
+    of choice and stops them anywhere, zoomed and moved, which `img(animation)` does not do; a
+    canvas has the frames (`frame`, `frameAt`) but had no call to draw one. *Done:*
+    `PaintScope.image`. Files dropped onto the window come with `onFileDrop`. *Would help:* an
+    event while files are held over the window, for a hint of where to let go; on Android files
+    from the app beside it on a split screen, and in the browser those from the desktop.
+226. **A model's camera needs the room its animation takes (viewer).** `Model3D.min` and `max`
+    are the box of the model as the file has it: a figure that jumps leaves a picture fitted
+    to them. *Done:* `ModelPose.bounds`, asked at some moments of the animation once.
