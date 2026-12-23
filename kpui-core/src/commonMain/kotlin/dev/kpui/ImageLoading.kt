@@ -53,7 +53,7 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
     var maxBytes: Long = maxBytes
         set(value) {
             field = value
-            trim()
+            trim(value)
         }
 
     /** How many loads run at once. */
@@ -251,7 +251,7 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         bytes += entry.bytes
         // The picture that came stays even past the limit: trimmed away now, it would draw its
         // elements again, which would ask for it again, a load on every frame.
-        trim(keep = key)
+        trim(maxBytes, keep = key)
         for (waiter in load.waiting) {
             waiter.load = null
             if (!waiter.window.isDisposed) waiter.window.invalidate(waiter.id)
@@ -264,11 +264,18 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         const val MAX_FAILED = 512
     }
 
-    private fun trim(keep: Any? = null) {
-        if (bytes <= maxBytes) return
+    /**
+     * Forgets the pictures used longest ago until the others take [limit] bytes at most, as when
+     * the app is out of sight: what was on the screen last stays and is there at once when the
+     * user returns. The one used last stays also where it alone takes more.
+     */
+    internal fun shrinkTo(limit: Long) = trim(limit, keep = kept.entries.maxByOrNull { it.value.used }?.key)
+
+    private fun trim(limit: Long, keep: Any? = null) {
+        if (bytes <= limit) return
         val byAge = kept.entries.sortedBy { it.value.used }
         for ((key, entry) in byAge) {
-            if (bytes <= maxBytes) break
+            if (bytes <= limit) break
             if (key == keep) continue
             kept.remove(key)
             bytes -= entry.bytes

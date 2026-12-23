@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` (Android): an app that the user leaves forgets most of the pictures `Kpui.images`
+  kept, down to a quarter of its limit (16 MB of 64). What was on the screen last stays. Before,
+  they went only once Android counted the app among the background ones that it may end.
 - `kpui-core` (Android): settings work in an app with several processes (`android:process`).
   With `Kpui.settingsHost = AndroidSettingsHost(this)` in `Application.onCreate`, a further
   process reads and writes them through the main one, and its stores hear of every change.
