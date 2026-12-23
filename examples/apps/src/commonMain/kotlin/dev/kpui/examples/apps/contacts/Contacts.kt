@@ -18,6 +18,8 @@ data class Contact(
     val photo: Image? = null,
     /** The e-mail addresses with their labels, where the source lists them with the contact. */
     val emails: List<PhoneNumber> = emptyList(),
+    /** As [Birthdays] has it, empty where it is not known. */
+    val birthday: String = "",
 ) {
     /** A colour for the initials that stays the same for the same name. */
     val hue: Float get() = ((name.hashCode() % 360 + 360) % 360).toFloat()
@@ -35,8 +37,8 @@ data class DraftEmail(val address: String, val label: String = "", val row: Long
 
 /**
  * A contact as kpui's own editor reads and writes it: the name, the numbers and e-mail
- * addresses with their labels and whether it is a favourite. [id] is `null` for a contact that
- * is not saved yet. Everything else a contact holds (a photo, an address, a birthday) is the
+ * addresses with their labels, whether it is a favourite, and the birthday. [id] is `null` for a
+ * contact that is not saved yet. Everything else a contact holds (a photo, an address) is the
  * platform editor's ([ContactSource.edit]) and stays as it is when this is saved.
  */
 data class ContactDraft(
@@ -45,6 +47,10 @@ data class ContactDraft(
     val numbers: List<DraftNumber> = emptyList(),
     val starred: Boolean = false,
     val emails: List<DraftEmail> = emptyList(),
+    /** As [Birthdays] has it, empty for none. */
+    val birthday: String = "",
+    /** Whether the birthday belongs to another app's account and cannot be changed here. */
+    val birthdayFixed: Boolean = false,
 )
 
 /** The platform names of what changing contacts asks for. */
@@ -100,7 +106,8 @@ interface ContactSource {
 
     /**
      * Writes [draft]: a new contact when its id is `null`, else the changes to that contact,
-     * which are its name, the numbers that were changed, added or left out, and the favourite.
+     * which are its name, the numbers and addresses that were changed, added or left out, the
+     * favourite and the birthday.
      * Returns the contact's id, or `null` when nothing could be written. Needs
      * [ContactPermissions.Write] on Android; what was written comes back through [observe].
      */
@@ -251,6 +258,7 @@ class SampleContacts(
             contact.numbers.mapIndexed { index, n -> DraftNumber(n.number, n.label, index.toLong()) },
             contact.starred,
             emails[contact.id].orEmpty().mapIndexed { index, e -> e.copy(row = index.toLong()) },
+            contact.birthday,
         )
     }
 
@@ -261,7 +269,7 @@ class SampleContacts(
         val id = draft.id ?: ((current.maxOfOrNull { it.id } ?: 0L) + 1L)
         val before = current.firstOrNull { it.id == id }
         if (draft.id != null && before == null) return null
-        val contact = Contact(id, draft.name.trim().ifEmpty { numbers.firstOrNull()?.number ?: draft.emails.firstOrNull()?.address ?: "" }, numbers, draft.starred, before?.photo)
+        val contact = Contact(id, draft.name.trim().ifEmpty { numbers.firstOrNull()?.number ?: draft.emails.firstOrNull()?.address ?: "" }, numbers, draft.starred, before?.photo, birthday = draft.birthday)
         current = current.filter { it.id != id } + contact
         emails[id] = draft.emails.filter { it.address.isNotBlank() }.map { DraftEmail(it.address.trim(), it.label) }
         for (listener in listeners) listener()

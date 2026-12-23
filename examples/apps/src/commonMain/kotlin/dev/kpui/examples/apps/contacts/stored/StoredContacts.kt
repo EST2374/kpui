@@ -47,8 +47,6 @@ class StoredContacts(
 
     override val writes: Boolean get() = true
 
-    /** Nothing here needs to be called: a person may have an e-mail address only. */
-
     override suspend fun newContactHome(): String? = place()
 
     override suspend fun contacts(): List<Contact> {
@@ -77,7 +75,7 @@ class StoredContacts(
     private fun contact(kept: FolderStore.Kept<VCard>, photo: Image?): Contact {
         val card = kept.item
         val called = card.name.ifEmpty { card.numbers.firstOrNull()?.number ?: card.emails.firstOrNull()?.number ?: "No name" }
-        return Contact(idOf(kept.key), called, card.numbers, card.starred, photo, card.emails)
+        return Contact(idOf(kept.key), called, card.numbers, card.starred, photo, card.emails, card.person.birthday)
     }
 
     override suspend fun lookup(number: String): Contact? {
@@ -93,6 +91,7 @@ class StoredContacts(
         return ContactDraft(
             id, card.name, card.numbers.mapIndexed { index, it -> DraftNumber(it.number, it.label, index.toLong()) }, card.starred,
             card.emails.mapIndexed { index, it -> DraftEmail(it.number, it.label, index.toLong()) },
+            card.person.birthday,
         )
     }
 

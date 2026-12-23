@@ -1378,6 +1378,9 @@ Then:
     timeout): the account screen of all apps asks for it when the server is there, and says so
     when it is missing (`HomeNetwork`). And `ContactsContract.Data` no longer tells the account of
     a row, which "Copy to the server" asked it for; it is read from `RawContacts` now.
+  - The editor has the birthday too, typed as day, month and year or without the year
+    (`Birthdays`), and the contact's page shows it. It is the vCard's `BDAY` and Android's
+    birthday event, so the calendar and other programs find it.
   - Other programs (DAVx⁵, Thunderbird, a phone without kpui) reach the same contacts and
     calendars over CardDAV and CalDAV. The account screen of every app that syncs makes the
     password each of them needs, shows it once with the server and the name to copy, and lists

@@ -2,6 +2,7 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactDraft
 import dev.kpui.examples.apps.contacts.ContactLabels
@@ -576,6 +577,62 @@ class ContactsTest {
         assertEquals(listOf(saved.id), model.contacts.shown.map { it.id })
         // The keypad suggests numbers: 22766 spells "Aaron", and there is none to dial.
         assertEquals(emptyList(), dialSuggestions(model.contacts.contacts, "22766"))
+    }
+
+    @Test
+    fun birthdaysAreDaysWithOrWithoutAYear() {
+        assertEquals("1990-05-01", Birthdays.of("1", "5", "1990"))
+        assertEquals("--02-29", Birthdays.of("29", "02", ""))
+        for ((day, month, year) in listOf(Triple("29", "2", "1990"), Triple("31", "4", ""), Triple("1", "13", ""), Triple("0", "1", ""), Triple("1", "5", "90"), Triple("", "5", "1990"))) {
+            assertNull(Birthdays.of(day, month, year), "$day.$month.$year")
+        }
+        assertEquals("1 May 1990", Birthdays.words("1990-05-01"))
+        assertEquals("29 February", Birthdays.words("--02-29"))
+        assertEquals(Triple("1", "5", ""), Birthdays.parts("--05-01"))
+    }
+
+    @Test
+    fun aBirthdayIsTypedShownAndTakenAway() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-1")
+        window.renderFrame()
+        window.click("contact-edit")
+        window.advance(0)
+        val editor = model.editor!!
+        window.swipe("editor-page", 0f, -500f)
+        window.advance(1000)
+        window.click("editor-add-birthday")
+        window.advance(0)
+        assertFalse(editor.canSave, "nothing typed yet")
+        // The first field has the caret.
+        window.window.textInput("31")
+        window.click("editor-birthday-month"); window.window.textInput("4")
+        window.renderFrame()
+        assertTrue(window.shows("There is no such day."))
+        assertTrue(editor.changed, "leaving asks first")
+        assertFalse(editor.canSave)
+        window.click("editor-birthday-month"); window.window.textInput("2")
+        window.renderFrame()
+        editor.setBirthday("3", "12", "1990")
+        window.renderFrame()
+        assertTrue(window.shows("3 December 1990"))
+        window.click("editor-save")
+        window.advance(0)
+        assertEquals("1990-12-03", source.saved.single().birthday)
+        assertTrue(window.shows("3 December 1990"), "it is on the contact's page")
+
+        window.click("contact-edit")
+        window.advance(0)
+        val again = model.editor!!
+        assertEquals(Triple("3", "12", "1990"), again.typedBirthday)
+        assertFalse(again.changed)
+        again.removeBirthday()
+        assertTrue(again.canSave)
+        window.click("editor-save")
+        window.advance(0)
+        assertEquals("", source.saved.last().birthday)
+        assertFalse(window.shows("Birthday"))
     }
 
     @Test
