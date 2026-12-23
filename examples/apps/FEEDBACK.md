@@ -350,6 +350,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     The view keeps the start in fields set by `onMouseDown`, which AGENTS.md warns about for
     painting but which is the only way for a gesture. A swipe that the picture follows needs
     K11's pager. *Would help:* I4's `onDrag { start, delta, ended }`.
+    *Done:* `onDrag { }`, whose events carry the start, the step, the whole way and the end.
+    The crop box uses it.
 15. **Window size is not the room a view has.** The editor sizes the picture so that the crop
     handles fit, from `windowSize()` minus the bars and `SystemAppearance.safeArea`, by
     hand. *Would help:* the laid-out size of an element available to its children (a
@@ -405,6 +407,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and up on the same element), opening a photo. Workaround: a flag set by the drag. A long
     press does not have this (`mouseUpWithoutClick`). *Would help:* no click after a touch
     that became a drag, or `ClickEvent` saying the pointer moved.
+    *Done:* a drag that `onDrag { }` took is no click. The fast scroller lost its flag.
 22. **An absolute box without a width squeezes its text.** The scroller's month bubble
     (`absolute(); right(..)`, a text inside) laid "June 2026" out as "June": the box took the
     narrowest width its text allows. Workaround: a fixed width. *Would help:* absolute boxes
@@ -748,6 +751,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     for the hand. It works, but every app that drags something round writes the same three
     handlers. *Would help:* a drag handler that gives the position relative to the element,
     from the press to the release (as I4's gestures do for touch).
+    *Done:* the dial is kpui's own `timePicker` by now, and `onDrag { }` gives
+    `localPosition` from the press to the release for the next one.
 81. **8 a fifth time.** The clock's tests find rows by `click("alarm-3")`, but a text alone
     cannot carry the id. Workaround: the ids sit on the boxes around the texts.
 82. **What made W1 easy:** K6 had everything the ringing needed but a running clock: a
@@ -969,6 +974,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     then sees a release and a click without a press. *Would help:* an `onSwipe` (or
     `onDrag` with start, move and end) that claims the press so that no click follows, as
     `onLongPress` does.
+    *Done:* `onDrag { }` claims the press, and an element inside that takes it
+    (`onMouseDown`, or an `onDrag` of its own) keeps it. The camera's preview and its
+    exposure slider use it.
 119. **Tests have no drag (W6).** `HeadlessWindow` clicks, but a swipe or a slider's drag went
     through `window.window.touchDown`/`touchMove`/`touchUp` with times made up by hand.
     *Would help:* `drag(from, to)` and `swipe(...)` on `HeadlessWindow`, by key like `click`.
@@ -1070,6 +1078,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     frame: `animate` moves a style, not a value of the app. *Would help:* `onDrag` with the
     lift's velocity, and a value that glides (`animated(0f)` in an entity, with a fling's
     decay as one of its curves).
+    *Since then:* `onDrag { }` has the lift's velocity. A value that glides is still open.
 132. **What made W8 easy:** a tile is an `ImageRequest` of twenty lines, and the loader did
     the rest: a few at a time, none twice, cancelled when the map has moved on, kept within
     its memory. Placing everything from one element in the box's middle (`left(50.percent)`,
@@ -1450,6 +1459,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     a drag that may start on a button, which must then not be clicked; `claimPress` does that
     but is internal, and `holdPress` only keeps the press from scrolling. Workaround: a
     `dragged` flag the click handlers look at. *Would help:* a public `claimPress`.
+    *Done:* `Window.claimPress()` is public, and `onDrag { }` claims by itself.
 189. **`KpuiView` in a service works, but nothing says how (H17).** `setContent` in a window of
     the `WindowManager` needed no activity. Learned by trying: ask for
     `FLAG_HARDWARE_ACCELERATED`, and `requestFocus()` for back. The panel also wrote its empty

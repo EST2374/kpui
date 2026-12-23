@@ -6,6 +6,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `wheel(count, index, onIndexChange) { index -> }`, items on a wheel that a finger
+  turns, with the one in the middle chosen. A flick lets it spin on, a tap takes the item under it.
+- `kpui-components`: `timeWheels(hour, minute) { h, m -> }`, a time of day on two such wheels, beside
+  the dial of `timePicker`. Style rules `timewheels`, `timewheels.band` and `timewheels.wheel`.
+- `kpui-core`: `Div.onDrag(axis) { }`, a drag as one gesture for a finger and the mouse: its
+  start, every step and its end with how far it went (`DragEvent.deltaX`, `movedX`), the
+  finger's speed when it lifted and whether it was cancelled. It begins once the pointer has
+  moved a little in the direction of the `DragAxis`, makes no click and keeps lists from
+  scrolling. `Window.claimPress()` is public, for a gesture built from `onMouseMove`: it holds
+  the press as `holdPress()` does and takes its click away.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

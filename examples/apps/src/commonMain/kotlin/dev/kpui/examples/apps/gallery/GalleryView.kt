@@ -606,7 +606,6 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // strip's height.
     private var scrubAt: Float? by state(null)
     private var scrubHeight by state(0f)
-    private var scrubbed = false
 
     private fun Div.fastScroller(rows: List<GridRow>, side: Float, handle: ListHandle) {
         val palette = theme.palette
@@ -614,23 +613,18 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             id("fast-scroller")
             absolute(); right(0.px); top(0.px); bottom(0.px); w(SCROLLER_W.px)
             // A finger moving along the edge scrubs instead of scrolling the list beneath.
-            onMouseDown {
-                scrubbed = false
-                it.window.holdPress()
-            }
-            onMouseMove { event ->
-                if (!event.isDragging) return@onMouseMove event.propagate()
-                scrubbed = true
-                val at = ((event.position.y - event.bounds.top) / event.bounds.height).coerceIn(0f, 1f)
-                scrubHeight = event.bounds.height
+            onDrag { drag ->
+                if (drag.phase == GesturePhase.End) {
+                    scrubAt = null
+                    return@onDrag
+                }
+                val at = (drag.localPosition.y / drag.bounds.height).coerceIn(0f, 1f)
+                scrubHeight = drag.bounds.height
                 scrubAt = at
                 handle.scrollToItem((at * (rows.size - 1)).toInt())
             }
-            onMouseUp { scrubAt = null }
-            // A tap on the strip is a tap on the cell beneath it. The release that ends a scrub
-            // comes as a click too, since it is on the element pressed.
+            // A tap on the strip is a tap on the cell beneath it.
             onClick { event ->
-                if (scrubbed) return@onClick
                 val index = itemIndexAt(rows, side, handle, event.position.x, event.position.y - event.bounds.top)
                 val item = model.shown.getOrNull(index) ?: return@onClick
                 if (model.selecting) model.toggleSelected(item) else model.open(item)
@@ -1361,10 +1355,8 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
-    // The crop drag in progress: the box when it began and where the finger went down.
+    // The crop box when the drag in progress began.
     private var dragFrom = CropBox()
-    private var dragX = 0f
-    private var dragY = 0f
 
     private fun Div.editorScreen(editor: PhotoEditor) {
         id("editor")
@@ -1463,9 +1455,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             absolute(); left(l.px); top(t.px); size((r - l).px, (b - t).px)
             border(1.px, White.withAlpha(0.9f))
             cursorPointer()
-            onMouseDown { dragFrom = editor.edit.crop; dragX = it.position.x; dragY = it.position.y }
-            onMouseMove { if (it.isDragging) editor.moveCrop(dragFrom, (it.position.x - dragX) / w, (it.position.y - dragY) / h) else it.propagate() }
-            onMouseUp { editor.moveCrop(dragFrom, (it.position.x - dragX) / w, (it.position.y - dragY) / h, last = true) }
+            onDrag { drag ->
+                if (drag.phase == GesturePhase.Start) dragFrom = editor.edit.crop
+                editor.moveCrop(dragFrom, drag.movedX / w, drag.movedY / h, last = drag.phase == GesturePhase.End)
+            }
             for (i in 1..2) {
                 div { absolute(); left(((r - l) * i / 3f).px); top(0.px); size(1.px, (b - t).px); bg(White.withAlpha(0.35f)) }
                 div { absolute(); top(((b - t) * i / 3f).px); left(0.px); size((r - l).px, 1.px); bg(White.withAlpha(0.35f)) }
@@ -1479,9 +1472,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 // A finger-sized target around a small visible mark.
                 absolute(); left((x - HANDLE / 2).px); top((y - HANDLE / 2).px); size(HANDLE.px); center()
                 cursorPointer()
-                onMouseDown { dragFrom = editor.edit.crop; dragX = it.position.x; dragY = it.position.y }
-                onMouseMove { if (it.isDragging) editor.dragCorner(corner, dragFrom, (it.position.x - dragX) / w, (it.position.y - dragY) / h) else it.propagate() }
-                onMouseUp { editor.dragCorner(corner, dragFrom, (it.position.x - dragX) / w, (it.position.y - dragY) / h, last = true) }
+                onDrag { drag ->
+                    if (drag.phase == GesturePhase.Start) dragFrom = editor.edit.crop
+                    editor.dragCorner(corner, dragFrom, drag.movedX / w, drag.movedY / h, last = drag.phase == GesturePhase.End)
+                }
                 div { size(14.px); drop(White, radius = 5f) }
             }
         }

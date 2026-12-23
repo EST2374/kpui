@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.clock.ClockView
 import dev.kpui.examples.apps.clock.RecordedClockPlatform
 import dev.kpui.examples.apps.clock.RingingView
 import dev.kpui.examples.apps.clock.SetClockTime
+import dev.kpui.examples.apps.clock.TimeInput
 import java.util.TimeZone
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -74,6 +75,40 @@ class ClockViewTest {
         assertFalse(model.alarms.single().on)
         assertNull(platform.alarmAt)
         assertTrue(window.shows("No alarm is on"))
+    }
+
+    @Test
+    fun anAlarmIsSetOnWheelsAndTheChoiceIsKept() {
+        val settings = SettingsStore.inMemory()
+        val model = ClockModel(settings, time, platform, RecordedNotifications())
+        model.requestAlarm(6, 58, skipUi = true)
+        val window = window { ClockView(model) }
+        window.clickText("6:58")
+        window.slide()
+        assertFalse(window.shows("57"), "the dial, until the user says otherwise")
+        window.clickText("Wheels")
+        window.advance(0)
+        assertTrue(window.shows("57") && window.shows("59"))
+        assertEquals(TimeInput.Wheels, ClockModel(settings, time, platform, RecordedNotifications()).timeInput)
+
+        // A tap on the hour below, and a slow drag that brings the minutes round past the hour.
+        val hours = window.boundsOf("hour")
+        window.click(hours.center.x, hours.bottom - 20f)
+        val minutes = window.boundsOf("minute")
+        window.window.touchDown(0, minutes.center.x, minutes.center.y, 0)
+        for (i in 1..4) window.window.touchMove(0, minutes.center.x, minutes.center.y - i * 72f, 100L * i)
+        window.window.touchUp(0, minutes.center.x, minutes.center.y - 4 * 72f, 1_000)
+        assertEquals(listOf(7, 2), listOf(model.draft?.hour, model.draft?.minute))
+        window.advance(1_000)
+        window.click("edit-save")
+        window.slide()
+        assertEquals(listOf(7 to 2), model.alarms.map { it.hour to it.minute })
+
+        // The next alarm opens on the wheels again.
+        window.click("alarm-new")
+        window.slide()
+        assertEquals(216f, window.boundsOf("hour").height)
+        model.release()
     }
 
     @Test

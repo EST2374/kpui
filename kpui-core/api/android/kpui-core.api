@@ -367,6 +367,8 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onComposition (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onContextMenu (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onDrag (Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public static synthetic fun onDrag$default (Ldev/kpui/Div;Ldev/kpui/DragAxis;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 	public final fun onFileDrop (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onHover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
@@ -397,6 +399,31 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun trackScroll (Ldev/kpui/ScrollHandle;)Ldev/kpui/Div;
 	public final fun valueText (Ljava/lang/String;)Ldev/kpui/Div;
 	public final fun whenDisabled (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+}
+
+public final class dev/kpui/DragAxis : java/lang/Enum {
+	public static final field Both Ldev/kpui/DragAxis;
+	public static final field Horizontal Ldev/kpui/DragAxis;
+	public static final field Vertical Ldev/kpui/DragAxis;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Ldev/kpui/DragAxis;
+	public static fun values ()[Ldev/kpui/DragAxis;
+}
+
+public final class dev/kpui/DragEvent : dev/kpui/InputEvent {
+	public final fun getCancelled ()Z
+	public final fun getDeltaX ()F
+	public final fun getDeltaY ()F
+	public final fun getLocalPosition ()Ldev/kpui/Point;
+	public final fun getModifiers ()Ldev/kpui/Modifiers;
+	public final fun getMovedX ()F
+	public final fun getMovedY ()F
+	public final fun getPhase ()Ldev/kpui/GesturePhase;
+	public final fun getPointer ()Ldev/kpui/PointerKind;
+	public final fun getPosition ()Ldev/kpui/Point;
+	public final fun getStart ()Ldev/kpui/Point;
+	public final fun getVelocityX ()F
+	public final fun getVelocityY ()F
 }
 
 public abstract interface class dev/kpui/DrawOp {
@@ -3292,6 +3319,16 @@ public final class dev/kpui/VirtualListKt {
 	public static synthetic fun list-X5yPy9g$default (Ldev/kpui/ParentElement;ILkotlin/jvm/functions/Function1;FLdev/kpui/ListHandle;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/VirtualList;
 }
 
+public final class dev/kpui/Wheel : dev/kpui/Div {
+}
+
+public final class dev/kpui/WheelKt {
+	public static final fun wheel-lxhS7uk (Ldev/kpui/ParentElement;IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Wheel;
+	public static synthetic fun wheel-lxhS7uk$default (Ldev/kpui/ParentElement;IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Wheel;
+	public static final fun wheel-tn0n6qE (IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Ldev/kpui/Wheel;
+	public static synthetic fun wheel-tn0n6qE$default (IILkotlin/jvm/functions/Function1;FIZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Ldev/kpui/Wheel;
+}
+
 public final class dev/kpui/Window {
 	public fun <init> (Ldev/kpui/WindowHost;Ldev/kpui/View;)V
 	public final fun acceptsFiles (FF)Z
@@ -3310,6 +3347,7 @@ public final class dev/kpui/Window {
 	public final fun canScroll (FFFF)Z
 	public final fun cancelComposition ()Z
 	public final fun cancelPress ()V
+	public final fun claimPress ()V
 	public final fun close ()V
 	public final fun closeRequested ()Z
 	public final fun commitComposition (Ljava/lang/String;)Z

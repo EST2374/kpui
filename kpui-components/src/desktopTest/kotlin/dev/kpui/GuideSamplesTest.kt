@@ -509,6 +509,17 @@ class TimePickerSample : View() {
     }
 }
 
+class TimeWheelsSample : View() {
+    private var hour by state(7)
+    private var minute by state(30)
+
+    override fun render() = surface {
+        col(); gap(3); p(4)
+        timeWheels(hour, minute) { h, m -> hour = h; minute = m }
+        caption("Rings at $hour:${minute.toString().padStart(2, '0')}")
+    }
+}
+
 class DatePickerSample : View() {
     private var day by state(CalendarDate(2026, 12, 20))
     private var shown by state(day)
@@ -885,6 +896,17 @@ class GuideSamplesTest {
         window.clickText("Timer")
         window.renderFrame()
         assertTrue(window.shows("The Timer page"))
+        window.dispose()
+    }
+
+    @Test
+    fun theTimeWheelsTurnToTheNumberTapped() {
+        val window = HeadlessWindow(400, 520) { TimeWheelsSample() }
+        window.renderFrame()
+        window.clickText("08")
+        window.clickText("29")
+        window.renderFrame()
+        assertTrue(window.shows("Rings at 8:29"))
         window.dispose()
     }
 

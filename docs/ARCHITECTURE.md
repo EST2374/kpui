@@ -1003,6 +1003,14 @@ keyboard's next key can go down before the last is up. Android's `KpuiView` only
 Text entry goes through a `BaseInputConnection` that forwards committed text and emulates
 composing text with backspaces.
 
+A press, a finger's or the mouse's, becomes a drag for an element with `onDrag` once it has
+moved past the slop. The window asks for that once a press, in `mouseMove`: the innermost
+pressed element whose `DragAxis` fits the direction gets the press for good (`claimPress`: no
+scroll, no click) and a `DragEvent` for its start, every step and its end, a cancelled one
+included. `canScroll` walks the same elements, so an element that drags wins over the lists
+around it and a list over the draggable panel it is in. An `onMouseDown` further in that
+consumed the press keeps it from the elements around, as a slider in a draggable page does.
+
 A `TextInput` reads `MouseEvent.pointer` to treat a finger as Android's fields do (roadmap I5):
 a press does nothing until it lifts without having moved past the slop (a tap, which places the
 caret), and `onLongPress`/`onDoubleTap` select a word. What a finger's selection shows lives in
