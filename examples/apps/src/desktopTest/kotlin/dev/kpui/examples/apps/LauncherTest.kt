@@ -2051,6 +2051,23 @@ class LauncherTest {
     }
 
     @Test
+    fun whatAChatAppPostsQuietlyIsNoNewMessage() {
+        val quiet = listOf(
+            // "Checking for new messages", a finished backup: no sound, and no message in them.
+            PostedNotification("chat", silent = true),
+            PostedNotification("chat", silent = true, number = 1),
+            PostedNotification("chat", empty = true),
+        )
+        assertEquals(emptyMap(), countBadges(quiet))
+        // A muted group, or a mailbox without a sound, still has something to read.
+        val muted = listOf(
+            PostedNotification("chat", silent = true, messages = 2),
+            PostedNotification("mail", silent = true, category = "email"),
+        )
+        assertEquals(mapOf("chat" to 2, "mail" to 1), countBadges(quiet + muted))
+    }
+
+    @Test
     fun withoutAccessTheSettingsAskForIt() {
         catalog.notificationAccess = false
         model.refresh()
