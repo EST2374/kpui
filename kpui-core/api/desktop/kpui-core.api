@@ -204,6 +204,12 @@ public final class dev/kpui/CastShadows {
 public final class dev/kpui/CastShadows$Companion {
 }
 
+public final class dev/kpui/CloseRequestEvent : dev/kpui/InputEvent {
+	public fun <init> ()V
+	public final fun isKeptOpen ()Z
+	public final fun keepOpen ()V
+}
+
 public final class dev/kpui/Color : dev/kpui/Fill {
 	public static final field Companion Ldev/kpui/Color$Companion;
 	public static final synthetic fun box-impl (I)Ldev/kpui/Color;
@@ -357,9 +363,11 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onBack (Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
 	public final fun onBackProgress (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onClick (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onCloseRequest (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onComposition (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onContextMenu (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onFileDrop (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onHover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -654,6 +662,15 @@ public final class dev/kpui/EntityKt {
 }
 
 public abstract interface annotation class dev/kpui/ExperimentalKpuiApi : java/lang/annotation/Annotation {
+}
+
+public final class dev/kpui/FileDropEvent : dev/kpui/InputEvent {
+	public fun <init> (Ldev/kpui/Point;Ljava/util/List;Ldev/kpui/Modifiers;)V
+	public synthetic fun <init> (Ldev/kpui/Point;Ljava/util/List;Ldev/kpui/Modifiers;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getLocalPosition ()Ldev/kpui/Point;
+	public final fun getModifiers ()Ldev/kpui/Modifiers;
+	public final fun getPaths ()Ljava/util/List;
+	public final fun getPosition ()Ldev/kpui/Point;
 }
 
 public final class dev/kpui/FilesKt {
@@ -1208,6 +1225,7 @@ public final class dev/kpui/LookupKt {
 	public static final fun click (Ldev/kpui/Window;Ldev/kpui/Found;)V
 	public static final fun click (Ldev/kpui/Window;Ljava/lang/Object;)V
 	public static final fun clickText (Ldev/kpui/Window;Ljava/lang/String;)V
+	public static final fun dropFiles (Ldev/kpui/Window;Ljava/lang/Object;[Ljava/lang/String;)Z
 	public static final fun find (Ldev/kpui/Window;Lkotlin/jvm/functions/Function1;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/Window;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public static final fun hoverText (Ldev/kpui/Window;Ljava/lang/String;)V
@@ -1776,12 +1794,14 @@ public final class dev/kpui/PickedFile {
 }
 
 public final class dev/kpui/PinchEvent : dev/kpui/InputEvent {
-	public fun <init> (Ldev/kpui/Point;FFFLdev/kpui/GesturePhase;)V
+	public fun <init> (Ldev/kpui/Point;FFFLdev/kpui/GesturePhase;F)V
+	public synthetic fun <init> (Ldev/kpui/Point;FFFLdev/kpui/GesturePhase;FILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getPanX ()F
 	public final fun getPanY ()F
 	public final fun getPhase ()Ldev/kpui/GesturePhase;
 	public final fun getPosition ()Ldev/kpui/Point;
 	public final fun getScale ()F
+	public final fun getTurn ()F
 }
 
 public final class dev/kpui/Placement : java/lang/Enum {
@@ -3271,6 +3291,7 @@ public final class dev/kpui/VirtualListKt {
 
 public final class dev/kpui/Window {
 	public fun <init> (Ldev/kpui/WindowHost;Ldev/kpui/View;)V
+	public final fun acceptsFiles (FF)Z
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;)F
 	public final fun animate (Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;F)F
 	public static synthetic fun animate$default (Ldev/kpui/Window;Ldev/kpui/ElementId;Ljava/lang/Object;FILdev/kpui/Easing;FILjava/lang/Object;)F
@@ -3286,6 +3307,8 @@ public final class dev/kpui/Window {
 	public final fun canScroll (FFFF)Z
 	public final fun cancelComposition ()Z
 	public final fun cancelPress ()V
+	public final fun close ()V
+	public final fun closeRequested ()Z
 	public final fun commitComposition (Ljava/lang/String;)Z
 	public static synthetic fun commitComposition$default (Ldev/kpui/Window;Ljava/lang/String;ILjava/lang/Object;)Z
 	public final fun contentHeight (F)F
@@ -3296,6 +3319,8 @@ public final class dev/kpui/Window {
 	public final fun dispose ()V
 	public final fun draw (FFFJ)Ldev/kpui/Scene;
 	public static synthetic fun draw$default (Ldev/kpui/Window;FFFJILjava/lang/Object;)Ldev/kpui/Scene;
+	public final fun dropFiles (FFLjava/util/List;Ldev/kpui/Modifiers;)Z
+	public static synthetic fun dropFiles$default (Ldev/kpui/Window;FFLjava/util/List;Ldev/kpui/Modifiers;ILjava/lang/Object;)Z
 	public final fun endComposition ()V
 	public final fun finishComposition ()Z
 	public final fun focus (Ldev/kpui/ElementId;)V
@@ -3344,6 +3369,7 @@ public final class dev/kpui/Window {
 	public final fun isFocused (Ldev/kpui/ElementId;)Z
 	public final fun isHovered (Ldev/kpui/ElementId;)Z
 	public final fun isTouchScrolling ()Z
+	public final fun isWindowActive ()Z
 	public final fun keepState (Ljava/lang/String;Ldev/kpui/StateSaver;)V
 	public final fun keyBindingsFor (Ldev/kpui/Action;)Ljava/util/List;
 	public final fun keyBindingsFor (Ldev/kpui/Action;Ldev/kpui/ElementId;)Ljava/util/List;
@@ -3393,6 +3419,7 @@ public final class dev/kpui/Window {
 	public final fun setOnSemanticsChanged (Lkotlin/jvm/functions/Function1;)V
 	public final fun setTextFromAccessibility (ILjava/lang/String;)Z
 	public final fun setTextSelectionFromAccessibility (III)Z
+	public final fun setWindowActive (Z)V
 	public final fun showAccessibilityNode (I)Z
 	public final fun snap (F)F
 	public final fun snap (FFFF)Ldev/kpui/Rect;
@@ -3408,6 +3435,7 @@ public final class dev/kpui/Window {
 
 public abstract interface class dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public fun closeWindow ()V
 	public abstract fun getClipboardText ()Ljava/lang/String;
 	public abstract fun getTextSystem ()Ldev/kpui/TextSystem;
 	public fun performHaptic (Ldev/kpui/Haptic;)V
@@ -3426,6 +3454,7 @@ public abstract interface class dev/kpui/WindowHost {
 
 public final class dev/kpui/WindowHost$DefaultImpls {
 	public static fun ask (Ldev/kpui/WindowHost;Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
+	public static fun closeWindow (Ldev/kpui/WindowHost;)V
 	public static fun performHaptic (Ldev/kpui/WindowHost;Ldev/kpui/Haptic;)V
 	public static fun placePlatformViews (Ldev/kpui/WindowHost;Ljava/util/List;)V
 	public static fun resetInputMethod (Ldev/kpui/WindowHost;)V
@@ -3438,9 +3467,11 @@ public final class dev/kpui/WindowHost$DefaultImpls {
 public final class dev/kpui/WindowInfo {
 	public final fun getSize ()Ldev/kpui/Size;
 	public final fun getSizeClass ()Ldev/kpui/SizeClass;
+	public final fun isActive ()Z
 }
 
 public final class dev/kpui/WindowInfoKt {
+	public static final fun windowActive ()Z
 	public static final fun windowSize ()Ldev/kpui/Size;
 	public static final fun windowSizeClass ()Ldev/kpui/SizeClass;
 }
@@ -3501,6 +3532,7 @@ public abstract interface class dev/kpui/desktop/DesktopSurfaceFactory {
 public final class dev/kpui/desktop/DesktopWindow : dev/kpui/WindowHost {
 	public fun ask (Ldev/kpui/PlatformRequest;Lkotlin/jvm/functions/Function1;)V
 	public final fun close ()V
+	public fun closeWindow ()V
 	public fun getClipboardText ()Ljava/lang/String;
 	public final fun getFrame ()Ljavax/swing/JFrame;
 	public final fun getSurface ()Ldev/kpui/desktop/DesktopSurface;
@@ -3552,11 +3584,13 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun click (Ldev/kpui/Found;)V
 	public final fun click (Ljava/lang/Object;)V
 	public final fun clickText (Ljava/lang/String;)V
+	public fun closeWindow ()V
 	public final fun dispose ()V
 	public final fun drag (FFFFJIJ)V
 	public final fun drag (Ljava/lang/Object;FFJJ)V
 	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;FFFFJIJILjava/lang/Object;)V
 	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/Object;FFJJILjava/lang/Object;)V
+	public final fun dropFiles (Ljava/lang/Object;[Ljava/lang/String;)V
 	public final fun find (Lkotlin/jvm/functions/Function1;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/desktop/HeadlessWindow;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
 	public final fun getAnswerRequests ()Lkotlin/jvm/functions/Function1;
@@ -3578,6 +3612,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun getWidth ()I
 	public final fun getWindow ()Ldev/kpui/Window;
 	public final fun hoverText (Ljava/lang/String;)V
+	public final fun isClosed ()Z
 	public fun performHaptic (Ldev/kpui/Haptic;)V
 	public fun placePlatformViews (Ljava/util/List;)V
 	public final fun renderFrame ()Ldev/kpui/Scene;
@@ -3664,5 +3699,10 @@ public final class dev/kpui/desktop/SkiaTextSystem : dev/kpui/TextSystem {
 	public fun <init> ()V
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;FIZ)Ldev/kpui/TextLayout;
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZ)Ldev/kpui/TextLayout;
+}
+
+public final class dev/kpui/desktop/SwingDialogsKt {
+	public static final fun fitScreen (Ljavax/swing/JFileChooser;F)V
+	public static final fun sizedForScreen (Ljava/awt/Component;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
 }
 
