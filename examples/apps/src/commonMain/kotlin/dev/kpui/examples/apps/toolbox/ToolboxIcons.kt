@@ -153,6 +153,14 @@ object ToolboxIcons {
         AppIconLayer("M34,59 h6 M46,59 h30", stroke = 4f, color = rgb(0x5CC28A)),
     )
 
+    /** `ic_viewer`. */
+    val Viewer = AppIcon(
+        rgb(0x7C6BF0), rgb(0x3E2FA8),
+        AppIconLayer("M54,30 L76,42 L54,54 L32,42 z", color = Color.White),
+        AppIconLayer("M32,46 L52,57 V80 L32,69 z", color = Color.White.withAlpha(0.7f)),
+        AppIconLayer("M76,46 L56,57 V80 L76,69 z", color = Color.White.withAlpha(0.45f)),
+    )
+
     /** `ic_database`. */
     val Database = AppIcon(
         rgb(0x2E8B57), rgb(0x1E5E3B),

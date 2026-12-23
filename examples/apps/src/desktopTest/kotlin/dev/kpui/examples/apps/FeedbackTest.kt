@@ -2,11 +2,16 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.weather.Json
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
 import java.io.IOException
+import java.net.InetSocketAddress
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -73,6 +78,21 @@ class FeedbackTest {
         assertTrue(opened.isEmpty(), "the browser stays out of it")
         assertFalse(form.button.open, "the form closes")
         assertEquals("", form.button.text, "emptied for the next one")
+    }
+
+    @Test
+    fun aWordStillBeingComposedCanBeSent() {
+        val form = form()
+        form.window.click("feedback-text")
+        form.window.renderFrame()
+        // As a phone's keyboard does it: the word is composed until a space comes, and none has.
+        form.window.window.setComposition("Dunkelmodus")
+        form.window.renderFrame()
+        assertEquals("Dunkelmodus", form.button.text)
+        form.window.click("feedback-send")
+        form.window.renderFrame()
+        assertTrue(Feedback.encode("[Notes] Wish: Dunkelmodus") in mailed.single(), mailed.toString())
+        assertFalse(form.button.open)
     }
 
     @Test
@@ -186,6 +206,36 @@ class FeedbackTest {
     }
 
     @Test
+    fun insultsStayInTheFormWhicheverWayTheReportGoes() {
+        Feedback.server = "https://feedback.example.org/reports"
+        Feedback.post = { address, json ->
+            posted.add(address to json)
+            201
+        }
+        val form = form()
+        form.window.click("feedback-text")
+        form.window.window.textInput("Ihr Idioten, die Liste springt")
+        form.window.renderFrame()
+        form.window.click("feedback-send")
+        form.window.settle()
+        assertTrue(form.window.shows("Please say it without insults: \"Idioten\"."))
+        form.window.click("feedback-github")
+        form.window.settle()
+        assertTrue(posted.isEmpty() && opened.isEmpty() && mailed.isEmpty(), "nothing leaves the form")
+        assertTrue(form.button.open)
+        assertEquals("Ihr Idioten, die Liste springt", form.button.text, "nothing written is lost")
+        form.window.click("feedback-text")
+        form.window.window.textInput("!")
+        form.window.renderFrame()
+        assertNull(form.button.problem, "the next change takes the message away")
+        form.button.text = "Die Liste springt"
+        form.window.renderFrame()
+        form.window.click("feedback-send")
+        form.window.settle()
+        assertTrue("Die Liste springt" in posted.single().second)
+    }
+
+    @Test
     fun nothingIsSentEmptyOrWithoutDetailsWhenTheyAreLeftOut() {
         Feedback.open = { opened.add(it) }
         Feedback.openMail = { mailed.add(it) }
@@ -203,11 +253,75 @@ class FeedbackTest {
         assertEquals(Feedback.TEXT_LIMIT, long.count { it == 'q' }, "a report has an end")
     }
 
+    /** A report as it arrived at a service on this machine. */
+    private class Arrived(val method: String, val path: String, val headers: Map<String, String>, val body: ByteArray)
+
+    @Test
+    fun aServiceGetsTheReportAsItsContractSays() = runBlocking {
+        val arrived = ArrayList<Arrived>()
+        var status = 201
+        val service = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        service.createContext("/") { call ->
+            val headers = call.requestHeaders.entries.associate { it.key.lowercase() to it.value.joinToString() }
+            arrived.add(Arrived(call.requestMethod, call.requestURI.path, headers, call.requestBody.readBytes()))
+            if (status == 302) call.responseHeaders.add("Location", "/elsewhere")
+            val answer = """{"issue":7,"url":"https://github.com/EST2374/kpui/issues/7"}""".toByteArray()
+            call.sendResponseHeaders(status, answer.size.toLong())
+            call.responseBody.use { it.write(answer) }
+        }
+        service.start()
+        try {
+            // The backend's route (kpui-backend's api/openapi.yaml, sendFeedback).
+            Feedback.server = "http://127.0.0.1:${service.address.port}/api/v1/feedback"
+            Feedback.platform = "Android 17 (API 37, SM-S928B)"
+            Feedback.version = "0.3.0"
+            val text = "Grüße aus Wien 🚋\n\"Straßen\" \\ Namen\u0001"
+            assertNull(Feedback.send(Feedback.report("Maps", FeedbackKind.Bug, text, details = true, contact = "anna@example.org\t")))
+            val report = arrived.single()
+            assertEquals("POST", report.method)
+            assertEquals("/api/v1/feedback", report.path)
+            assertEquals("application/json; charset=utf-8", report.headers["content-type"])
+            assertTrue(report.headers.getValue("user-agent").startsWith("kpui-feedback/1"))
+            assertFalse("cookie" in report.headers || "authorization" in report.headers)
+            assertEquals(
+                mapOf(
+                    "app" to "Maps", "kind" to "bug", "text" to text, "kpui" to "0.3.0",
+                    "platform" to "Android 17 (API 37, SM-S928B)", "contact" to "anna@example.org",
+                ),
+                Json.parse(String(report.body, Charsets.UTF_8)),
+            )
+
+            // The longest report there is stays within the 128 KB the service reads, also in the
+            // characters that take the most room: six for each once escaped.
+            for (widest in listOf("語", "\u0001")) {
+                assertTrue(Feedback.report("Maps", FeedbackKind.Bug, "a" + widest.repeat(9_000), true, "x".repeat(300)).toByteArray().size < 128 * 1024)
+            }
+
+            // What the service answers when it does not take a report, in the sender's words.
+            for ((answer, words) in listOf(
+                400 to "The feedback service answered 400.",
+                404 to "The feedback service answered 404.",
+                429 to "Too many reports came in just now.",
+                502 to "The feedback service answered 502.",
+                302 to "The feedback service answered 302.",
+            )) {
+                status = answer
+                assertEquals(words, Feedback.send(Feedback.report("Maps", FeedbackKind.Wish, "Hi", details = false)))
+            }
+            assertTrue(arrived.none { it.path == "/elsewhere" }, "a report goes nowhere but to the service")
+        } finally {
+            service.stop(0)
+        }
+        assertEquals("The feedback service did not answer.", Feedback.send("{}"))
+    }
+
     @Test
     fun onlyASafeAddressIsAService() {
         assertTrue(Feedback.usableServer("https://feedback.example.org/reports"))
         assertTrue(Feedback.usableServer("http://localhost:8080/feedback"), "to try a service out")
         assertFalse(Feedback.usableServer("http://feedback.example.org/reports"), "a report is not sent in the clear")
+        assertFalse(Feedback.usableServer("http://localhost.example.org/reports"), "which is not this machine")
+        assertTrue(Feedback.usableServer("http://127.0.0.1"))
         assertFalse(Feedback.usableServer(""))
         assertFalse(Feedback.usableServer(null))
         assertFalse(Feedback.usableServer("https://"))
