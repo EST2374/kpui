@@ -1361,7 +1361,10 @@ class MapsTest {
         val (window, model) = opened.window to opened.model
         val inView = model.camera.tiles(390f, 800f, 19).size
         assertEquals(inView, server.tilesAsked.size)
-        assertTrue(window.shows("No connection to the map server"))
+        // On one line, clear of the scale and of the buttons.
+        val trouble = window.find { it.text == "No connection to the map server" }.single().bounds
+        assertTrue(trouble.y + trouble.height <= window.boundsOf("credit").y, "above the credit")
+        assertTrue(trouble.y >= window.boundsOf("zoom-out").let { it.y + it.height }, "$trouble below the buttons")
         // Rendering alone does not hammer a server that is not there.
         window.loaded()
         assertEquals(inView, server.tilesAsked.size)

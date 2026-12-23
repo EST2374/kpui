@@ -718,7 +718,8 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     // OpenStreetMap's credit, always in view; a tap opens the page on its licence. The tiles'
     // trouble, when there is any, stands beside it.
-    // On a phone the line leaves the scale its room: it takes the shorter words there.
+    // On a phone the line leaves the scale its room: it takes the shorter words there, and the
+    // trouble stands above it.
     private fun Div.credit(narrow: Boolean) = div {
         val words = if (narrow) model.shortCredit else model.credit
         // The plates are of the map's own colours, light or dark, like the tiles they lie on.
@@ -726,7 +727,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         val plate = if (dark) DarkMap.color(Color.White).withAlpha(0.85f) else Color.White.withAlpha(0.85f)
         val ink = if (dark) rgb(0xC9CDD0) else rgb(0x30363A)
         val warning = if (dark) rgb(0xF0A08F) else rgb(0x8A1F11)
-        row(); itemsCenter(); gap(6.px)
+        if (narrow) { col(); itemsEnd(); gap(2.px) } else { row(); itemsCenter(); gap(6.px) }
         model.trouble?.let { trouble ->
             text(trouble) { size(11.px); color(warning); bg(plate); px(6.px); py(2.px); rounded(6.px) }
         }
