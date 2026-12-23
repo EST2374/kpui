@@ -105,6 +105,7 @@ class CalendarWidgetPlan private constructor(
         fun nextChange(events: List<CalendarEvent>, now: Long): Long {
             var next = (WallTime.day(now) + 1) * WallTime.DAY
             for (event in events) {
+                if (event.isDone) continue
                 // A reminder has no length: it is over a minute after its time.
                 val end = if (event.isReminder) event.end + 1 else event.end
                 if (event.start in (now + 1) until next) next = event.start
@@ -114,6 +115,8 @@ class CalendarWidgetPlan private constructor(
         }
 
         private fun over(event: CalendarEvent, now: Long): Boolean = when {
+            // What is still to be done stays on its day.
+            event.task != null -> event.isDone || event.lastDay < WallTime.day(now)
             event.allDay -> event.lastDay < WallTime.day(now)
             event.isReminder -> event.start < now
             else -> event.end <= now
@@ -176,7 +179,7 @@ class CalendarWidget(private val plan: CalendarWidgetPlan?, dark: Boolean) : Vie
             when (line) {
                 is CalendarWidgetLine.Words -> text(line.text) { size(12.px); weight(FontWeight.Medium); color(palette.textMuted); ellipsis() }
                 is CalendarWidgetLine.Event -> {
-                    div { size(8.px); roundedFull(); flexNone(); bg(eventColor(line.color)) }
+                    div { size(8.px); roundedFull(); flexNone(); if (line.event.task != null) border(1.5.px, eventColor(line.color)) else bg(eventColor(line.color)) }
                     div {
                         col(); flex1(); minW(0.px)
                         text(line.event.title.ifBlank { "Untitled" }) { size(14.px); weight(FontWeight.Medium); lineHeight(1.28f); ellipsis() }

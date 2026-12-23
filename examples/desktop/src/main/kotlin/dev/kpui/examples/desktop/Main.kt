@@ -93,6 +93,12 @@ fun main(args: Array<String>) {
         calendars != null -> ToolboxInstance.claim(DesktopCalendars.socket(calendars), calendarAsked(args)) ?: exitProcess(0)
         else -> null
     }
+    // The calendar that is open would have done it itself.
+    val done = args.firstOrNull { it.startsWith("--done=") }
+    if (calendars != null && done != null) {
+        tickOff(calendars.absoluteFile, backend(), done.substringAfter('='))
+        exitProcess(0)
+    }
     application {
         if (app == "toolbox") openToolbox(args, instance) else openApp(app, args, instance)
     }
@@ -355,6 +361,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 when {
                     asked == "show" -> {}
                     asked.startsWith("--event=") -> model.openLink(asked.substringAfter('='))
+                    asked.startsWith("--done=") -> model.doneLink(asked.substringAfter('='))
                     asked.startsWith("webcal", ignoreCase = true) -> if (calendars != null) model.askSubscribe(asked)
                     else -> {
                         val file = File(asked)
@@ -376,7 +383,8 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 open(calendarAsked(args))
                 instance?.onStartedAgain = { asked ->
                     javax.swing.SwingUtilities.invokeLater {
-                        raise(it)
+                        // A tick needs no window.
+                        if (!asked.startsWith("--done=")) raise(it)
                         open(asked)
                     }
                 }
@@ -480,10 +488,11 @@ internal object MadeUpPhone : PlatformAsker {
 /**
  * What a start of the calendar asks it to open: a calendar file by its path or the `file:` address the
  * desktop hands one over with, to be added; a `webcal:` link, to subscribe to; an event, `--event=...`, as
- * its reminder names it; or nothing but the calendar, "show". The one that runs is told so too.
+ * its reminder names it; a task to tick off, `--done=...`; or nothing but the calendar, "show". The one that
+ * runs is told so too.
  */
 private fun calendarAsked(args: Array<String>): String {
-    args.firstOrNull { it.startsWith("--event=") }?.let { return it }
+    args.firstOrNull { it.startsWith("--event=") || it.startsWith("--done=") }?.let { return it }
     val named = args.firstOrNull { !it.startsWith("--") } ?: return "show"
     return when {
         named.startsWith("webcal", ignoreCase = true) && "://" in named -> named

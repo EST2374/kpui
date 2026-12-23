@@ -1112,6 +1112,12 @@ private fun appShots(shot: Shot) {
         model.newEvent()
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
+    // A task that is due again every week, and the editor on one that gets a day.
+    calendar("calendar-task", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Tasks) { model -> model.open(model.openTasks.first { it.repeats }) }
+    calendar("calendar-task-new", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Tasks) { model ->
+        model.newTask()
+        model.editor!!.apply { setTitle("Hand in the form"); setDated(true) }
+    }
     calendar("calendar-calendars", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars) }
     // The calendars that a desktop keeps itself, and where they are kept in step with a server.
     fun ownCalendar(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.calendar.CalendarModel) -> Unit) {

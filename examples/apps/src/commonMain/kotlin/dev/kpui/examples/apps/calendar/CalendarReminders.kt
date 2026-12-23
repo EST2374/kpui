@@ -19,7 +19,7 @@ object CalendarReminders {
         val events = source.events(WallTime.day(after) - 2, WallTime.day(until) + AHEAD_DAYS)
         val leads = HashMap<String, List<Int>>()
         for (event in events) {
-            if (event.calendar in hidden) continue
+            if (event.calendar in hidden || event.isDone) continue
             for (minutes in leads.getOrPut(event.id) { source.draft(event.id, event.start)?.notify.orEmpty() }) {
                 val at = event.start - minutes
                 if (at in after + 1..until) out += Due(at, event)

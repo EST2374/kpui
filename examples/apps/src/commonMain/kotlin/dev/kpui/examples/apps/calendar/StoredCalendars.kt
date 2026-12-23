@@ -52,7 +52,7 @@ class StoredCalendars(
 
     override suspend fun calendars(): List<CalendarInfo> {
         if (!ready()) return emptyList()
-        return store.sorted.map { CalendarInfo(it.key, it.name, it.color ?: colorFor(it.key), account(), own = true) }
+        return store.sorted.map { CalendarInfo(it.key, it.name, it.color ?: colorFor(it.key), account(), own = true, tasks = true) }
     }
 
     override suspend fun saveCalendar(id: String?, name: String, color: Int): String? {
@@ -82,7 +82,11 @@ class StoredCalendars(
         val places = places()
         // A series may go back years, and there may be thousands of events.
         return withContext(io) {
-            all.flatMap { it.item.events(it.key, places[it.shelf] ?: places[""] ?: it.shelf, from, to) }.sortedWith(compareBy({ it.start }, { it.id }))
+            all.flatMap { kept ->
+                val calendar = places[kept.shelf] ?: places[""] ?: kept.shelf
+                val task = kept.item.task ?: return@flatMap kept.item.events(kept.key, calendar, from, to)
+                listOf(task.event(kept.key, calendar)).filter { task.state.dated && it.firstDay <= to && it.lastDay >= from }
+            }.sortedWith(compareBy({ it.start }, { it.id }))
         }
     }
 
@@ -93,6 +97,7 @@ class StoredCalendars(
         if (!ready()) return emptyList()
         val kept = store.item(id.substringBefore('/')) ?: return emptyList()
         val calendar = places()[kept.shelf] ?: kept.shelf
+        kept.item.task?.let { task -> return listOf(task.event(id, calendar)).filter { !it.isDone && task.state.dated && it.firstDay >= from }.take(count) }
         return withContext(io) {
             // What comes yearly is looked for further ahead than what comes weekly.
             for (days in intArrayOf(60, 800, 3000)) {
@@ -106,6 +111,7 @@ class StoredCalendars(
     override suspend fun draft(id: String, start: Long): EventDraft? {
         if (!ready()) return null
         val kept = store.item(id.substringBefore('/')) ?: return null
+        kept.item.task?.let { return it.draft(kept.key, places()[kept.shelf] ?: places().getValue("")) }
         return kept.item.draft(kept.key, places()[kept.shelf] ?: places().getValue(""), id.substringAfter('/', "").ifEmpty { null }, start)
     }
 
@@ -120,9 +126,13 @@ class StoredCalendars(
         if (id == null) {
             if (store.shelf(draft.calendar) == null) return null
             val key = Sync.uuid7(now())
-            return store.writing { store.write(key, draft.calendar, IcalItem.create(draft, key, zone(), now())); key }?.also { store.changedHere() }
+            return store.writing { store.write(key, draft.calendar, if (draft.task != null) IcalTask.create(draft, key, zone(), now()) else IcalItem.create(draft, key, zone(), now())); key }?.also { store.changedHere() }
         }
         val kept = store.item(id.substringBefore('/')) ?: return null
+        kept.item.task?.let { task ->
+            val text = task.save(draft, now()) ?: return null
+            return store.writing { store.write(kept.key, kept.shelf, text); kept.key }.also { store.changedHere() }
+        }
         val added = Sync.uuid7(now())
         val change = kept.item.save(draft, id.substringAfter('/', "").ifEmpty { null }, scope, now(), added) ?: return null
         return store.writing {
@@ -143,11 +153,42 @@ class StoredCalendars(
     override suspend fun delete(id: String, start: Long, scope: EditScope): Boolean {
         if (!ready()) return false
         val kept = store.item(id.substringBefore('/')) ?: return false
+        if (kept.item.task != null) return store.writing { store.remove(kept.key); true }.also { store.changedHere() } == true
         val change = kept.item.delete(start, id.substringAfter('/', "").ifEmpty { null }, scope, now()) ?: return false
         return store.writing {
             if (change.text == null) store.remove(kept.key) else store.write(kept.key, kept.shelf, change.text)
             true
         }.also { store.changedHere() } == true
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The tasks
+    // -----------------------------------------------------------------------------------------
+
+    override val keepsTasks: Boolean get() = true
+
+    override suspend fun tasks(): List<CalendarEvent> {
+        if (!ready()) return emptyList()
+        val all = store.items
+        val places = places()
+        return withContext(io) { all.mapNotNull { kept -> kept.item.task?.event(kept.key, places[kept.shelf] ?: places[""] ?: kept.shelf) } }
+    }
+
+    override suspend fun tick(id: String, done: Boolean): Ticked? {
+        if (!ready()) return null
+        val kept = store.item(id) ?: return null
+        val ticked = kept.item.task?.tick(done, now(), WallTime.day(WallTime.of(now(), zone()))) ?: return null
+        store.writing { store.write(id, kept.shelf, ticked.text) } ?: return null
+        store.changedHere()
+        return Ticked(ticked.next) {
+            // Changed meanwhile, on another device perhaps, the tick alone is taken back.
+            if (store.item(id)?.text == ticked.text) {
+                store.writing { store.write(id, kept.shelf, kept.text) }
+                store.changedHere()
+            } else if (ticked.next == null) {
+                tick(id, false)
+            }
+        }
     }
 
     override fun observe(onChange: () -> Unit): Subscription = store.observe(onChange)

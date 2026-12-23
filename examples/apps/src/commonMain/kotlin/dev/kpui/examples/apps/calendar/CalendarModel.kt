@@ -24,7 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** The calendar's pages, switched by the bar at the bottom. */
-enum class CalendarPage(val label: String) { Month("Month"), Week("Week"), Day("Day"), List("List") }
+enum class CalendarPage(val label: String) { Month("Month"), Week("Week"), Day("Day"), List("List"), Tasks("Tasks") }
 
 /** The screens of the calendar: its pages, and what opens over them. */
 sealed interface CalendarScreen {
@@ -210,6 +210,9 @@ class CalendarModel(
     /** Whether calendars can be made here ([saveCalendar]). */
     val makesCalendars: Boolean get() = source.makesCalendars && hasOwn()
 
+    /** Whether there are tasks here: a calendar that holds them, or can be made for the first one. */
+    val keepsTasks: Boolean get() = source.keepsTasks
+
     /** Whether calendars from the web can be added ([subscribe]). */
     val subscribes: Boolean get() = subscriptions != null
 
@@ -313,6 +316,20 @@ class CalendarModel(
     var agenda: List<Pair<Long, List<CalendarEvent>>> by state(emptyList())
         private set
 
+    // Every task, and what of them shows.
+    private var allTasks: List<CalendarEvent> = emptyList()
+
+    /** The tasks that are to be done, what is due first and what is due on no day last. */
+    var openTasks: List<CalendarEvent> by state(emptyList())
+        private set
+
+    /** The tasks that were done, the latest first. */
+    var doneTasks: List<CalendarEvent> by state(emptyList())
+        private set
+
+    /** The tasks that were due before today and are not done. They stand with today's, or nobody would see them again. */
+    val overdue: List<CalendarEvent> get() = openTasks.filter { it.task?.dated == true && it.lastDay < today }
+
     private var watching: Subscription? = null
 
     /** The app came to the front: looks whether it may read, loads, and follows the clock. */
@@ -385,10 +402,12 @@ class CalendarModel(
         launch {
             val infos = source.calendars()
             val events = source.events(from, to)
+            val tasks = source.tasks()
             val coming = if (page == CalendarPage.List || searchable != null) source.events(today, today + YEAR) else null
             if (round != loading) return@launch
             calendars = infos
             all = events
+            allTasks = tasks
             loadedFrom = from
             loadedTo = to
             if (coming != null) ahead = coming
@@ -423,8 +442,12 @@ class CalendarModel(
         }
         for (events in out.values) events.sortWith(order)
         byDay = out
+        val (done, open) = allTasks.filter { it.calendar in visible }.partition { it.isDone }
+        openTasks = open.sortedWith(compareBy<CalendarEvent>({ it.task?.dated == false }, { it.firstDay }).then(order))
+        doneTasks = done.sortedWith(compareBy({ -(it.task?.done ?: 0L) }, { it.title }))
         val days = HashMap<Long, MutableList<CalendarEvent>>()
-        for (event in ahead) if (event.calendar in visible) days.getOrPut(maxOf(event.firstDay, today)) { ArrayList() } += event
+        for (event in ahead) if (event.calendar in visible && !event.isDone) days.getOrPut(maxOf(event.firstDay, today)) { ArrayList() } += event
+        if (overdue.isNotEmpty()) days.getOrPut(today) { ArrayList() }
         agenda = days.map { it.key to it.value.sortedWith(order) }.sortedBy { it.first }
         found()
     }
@@ -528,9 +551,16 @@ class CalendarModel(
     /** The calendars events can be written to. */
     val writable: List<CalendarInfo> get() = calendars.filter { it.writable }
 
-    // Where a new event goes: the calendar used last, else the first that may be written.
+    // Where a new event goes: the calendar used last, else the first that may be written and was not made for tasks.
     private fun usual(): String =
-        settings[CALENDAR]?.takeIf { id -> writable.any { it.id == id } } ?: writable.firstOrNull()?.id.orEmpty()
+        settings[CALENDAR]?.takeIf { id -> writable.any { it.id == id } } ?: (writable.firstOrNull { it.id != settings[MADE] } ?: writable.firstOrNull())?.id.orEmpty()
+
+    /** The calendars tasks can be written to. */
+    val taskCalendars: List<CalendarInfo> get() = writable.filter { it.tasks }
+
+    /** The calendar something new of a [kind] goes to, unless the user chooses another; none while there is none for tasks. */
+    internal fun usual(kind: EventKind): String = if (kind != EventKind.Task) usual() else
+        settings[TASKS]?.takeIf { id -> taskCalendars.any { it.id == id } } ?: taskCalendars.firstOrNull()?.id.orEmpty()
 
     /**
      * Opens the editor on a new event: at [start], or on the chosen day at the next full hour. A
@@ -540,6 +570,11 @@ class CalendarModel(
         val hour = WallTime.ofDay(now) / 60 + 1
         val at = start ?: if (day == today) today * WallTime.DAY + hour * 60 else day * WallTime.DAY + 9 * 60
         create(EventDraft(start = at, end = if (reminder) at else at + 60, notify = listOf(if (reminder) 0 else 15)))
+    }
+
+    /** Opens the editor on a new task, due on no day until the user says when. */
+    fun newTask() {
+        edit(EventDraft(calendar = usual(EventKind.Task), start = 0L, end = WallTime.DAY, allDay = true, task = TaskState(dated = false)), null)
     }
 
     /** Opens the editor on [draft], a new event that another app may have filled in. */
@@ -589,9 +624,14 @@ class CalendarModel(
     internal suspend fun save(draft: EventDraft, ring: Int?, scope: EditScope): Boolean {
         if (draft.notify.isNotEmpty() && (notifies || platform.canNotify && calendar(draft.calendar)?.own == true)) allowNotifications()
         if (ring != null) allowNotifications()
-        val id = source.save(draft, scope) ?: return false
+        val calendar = draft.calendar.ifEmpty {
+            // A phone without an account has no calendar that holds tasks before the first one.
+            if (draft.task == null) return false
+            source.saveCalendar(null, "Tasks", TASKS_COLOR)?.also { settings[MADE] = it } ?: return false
+        }
+        val id = source.save(draft.copy(calendar = calendar), scope) ?: return false
         rings.set(id, ring)
-        settings[CALENDAR] = draft.calendar
+        settings[if (draft.task != null) TASKS else CALENDAR] = calendar
         // The page below shows what was saved: another event when only some of the times changed.
         val whole = draft.id != null && id == draft.id
         val screen = CalendarScreen.Event(id, draft.start)
@@ -600,9 +640,49 @@ class CalendarModel(
             nav.replace(screen)
             if (!whole) opened = null
         }
-        show(WallTime.day(draft.start))
+        if (draft.task?.dated != false) show(WallTime.day(draft.start))
         load()
         return true
+    }
+
+    /**
+     * Ticks [task] off, or takes its tick back, and says so with a way back. One that repeats is
+     * due again instead.
+     */
+    fun tick(task: CalendarEvent) = tick(task.id, !task.isDone)
+
+    /** Ticks off the task whose page is open, or takes its tick back. */
+    fun tickOpened() {
+        val task = opened ?: return
+        tick(task.id ?: return, task.task?.done == null)
+    }
+
+    /** Ticks off the task that a notification reminded of ([CalendarNotes.done]): the button on it was pressed. */
+    fun doneLink(link: String) {
+        launch { if (CalendarNotes.done(source, link)) load() }
+    }
+
+    private fun tick(id: String, done: Boolean) {
+        val reminded = allTasks.firstOrNull { it.id == id }
+        launch {
+            val ticked = source.tick(id, done)
+            if (ticked == null) {
+                problem = "The task could not be saved."
+                return@launch
+            }
+            if (done) {
+                if (reminded != null) Kpui.notifications.cancel(CalendarNotes.id(reminded))
+                say(ticked.next?.let { "Done. Due again on ${CalendarText.medium(WallTime.day(it), thisYear)}." } ?: "Done.") {
+                    launch {
+                        ticked.undo()
+                        load()
+                    }
+                }
+            } else {
+                problem = null
+            }
+            load()
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -726,14 +806,26 @@ class CalendarModel(
     }
 
     /** What went wrong, or what came of adding a file, in words, until it was read. */
-    var problem: String? by state(null)
+    var problem: String?
+        get() = said
+        set(value) {
+            said = value
+            undo = null
+        }
+
+    private var said: String? by state(null)
+
+    /** What takes back what [problem] tells of, where that can be. */
+    var undo: (() -> Unit)? by state(null)
+        private set
 
     // Good news goes by itself.
-    private fun say(done: String) {
+    private fun say(done: String, undo: (() -> Unit)? = null) {
         problem = done
+        this.undo = undo
         launch {
             delay(5_000L)
-            if (problem == done) problem = null
+            if (problem == done && this@CalendarModel.undo === undo) problem = null
         }
     }
 
@@ -794,7 +886,8 @@ class CalendarModel(
     private fun loadSearch() {
         if (!reads) return
         launch {
-            searchable = source.events(today - YEAR, today + 2 * YEAR)
+            // A task without a day is on none of them.
+            searchable = source.events(today - YEAR, today + 2 * YEAR) + source.tasks().filter { it.task?.dated == false }
             found()
         }
     }
@@ -812,7 +905,8 @@ class CalendarModel(
         }
         val coming = matching.filter { it.lastDay >= today }.sortedWith(order).distinctBy { it.id }
         val ids = coming.mapTo(HashSet()) { it.id }
-        hits = coming + matching.filter { it.lastDay < today && it.id !in ids }.sortedByDescending { it.start }.distinctBy { it.id }
+        val (some, never) = matching.filter { it.lastDay < today && it.id !in ids }.partition { it.task?.dated != false }
+        hits = coming + never.sortedWith(compareBy({ it.isDone }, { it.title })) + some.sortedByDescending { it.start }.distinctBy { it.id }
     }
 
     companion object {
@@ -820,6 +914,10 @@ class CalendarModel(
         /** The setting with the calendars the user switched on and off, `+` or `-` and the id in each line. */
         const val SWITCHED = "calendars"
         private const val CALENDAR = "calendar"
+        // The calendar of the last task, and the one that was made for the first.
+        private const val TASKS = "task-calendar"
+        private const val MADE = "task-calendar-made"
+        private const val TASKS_COLOR = 0x8E44AD
         /** The setting of [CalendarModel.notifies]. */
         const val NOTIFIES = "notifies"
         private const val NOTICE_HIDDEN = "without-phone"

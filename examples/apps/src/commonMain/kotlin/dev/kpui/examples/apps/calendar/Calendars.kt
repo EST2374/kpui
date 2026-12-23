@@ -11,7 +11,8 @@ import java.util.TimeZone
  * calendar that is not [writable] (holidays, a calendar shared for reading) only show.
  * [shown] is whether the user has it switched on where the platform keeps such a choice, and
  * [own] whether this app may rename or delete it ([CalendarSource.saveCalendar]). [from] is where
- * one comes from that the user subscribed to ([SubscribedCalendars]).
+ * one comes from that the user subscribed to ([SubscribedCalendars]). [tasks] is whether it holds
+ * tasks beside events ([TaskState]), which Android's store and most calendars on the web do not.
  */
 data class CalendarInfo(
     val id: String,
@@ -22,6 +23,7 @@ data class CalendarInfo(
     val shown: Boolean = true,
     val own: Boolean = false,
     val from: CalendarOrigin? = null,
+    val tasks: Boolean = false,
 )
 
 /**
@@ -49,6 +51,13 @@ data class CalendarLeads(val timed: Int? = null, val wholeDays: Int? = null) {
 }
 
 /**
+ * What makes a [CalendarEvent] a task, something to tick off: [done] is the minute it was, or
+ * `null` while it is to be done. A task need not be [dated]: "buy a new lamp" is due on no day, and
+ * its start and end then mean nothing.
+ */
+data class TaskState(val done: Long? = null, val dated: Boolean = true)
+
+/**
  * One time an event takes place: an event that repeats comes as one of these for each time.
  *
  * Times are the minutes of the wall clock since 1 January 1970, `day * 1440 + minute`
@@ -58,6 +67,8 @@ data class CalendarLeads(val timed: Int? = null, val wholeDays: Int? = null) {
  *
  * @property id the event, the same for every time a repeating one takes place.
  * @property color the event's own colour, or `null` for its calendar's.
+ * @property task what it is when it is a task: due at its start, or on the day it takes whole. One that
+ *   repeats comes only once, at the time it is to be done next.
  */
 data class CalendarEvent(
     val id: String,
@@ -69,12 +80,16 @@ data class CalendarEvent(
     val location: String = "",
     val color: Int? = null,
     val repeats: Boolean = false,
+    val task: TaskState? = null,
 ) {
     /** The epoch day it starts on. */
     val firstDay: Long get() = WallTime.day(start)
 
     /** The last epoch day it touches; one that ends at midnight does not touch the day that begins. */
     val lastDay: Long get() = if (end > start) WallTime.day(end - 1) else firstDay
+
+    /** Whether it is a task that was ticked off. */
+    val isDone: Boolean get() = task?.done != null
 
     /**
      * Whether it is a reminder ("take the bins out") and not an event: something at a moment,
@@ -93,6 +108,7 @@ data class CalendarEvent(
  * @property otherRule a repeat this app cannot show ([Repeat.read]) and leaves as it is.
  * @property zone the time zone a new event keeps its hours in, by its name, where that is another
  *   than the device's: a series from a file ([CalendarFile]). The times here are the device's all the same.
+ * @property task what it is when it is a task ([CalendarEvent.task]).
  */
 data class EventDraft(
     val id: String? = null,
@@ -108,6 +124,7 @@ data class EventDraft(
     val notify: List<Int> = emptyList(),
     val occurrence: Long? = null,
     val zone: String? = null,
+    val task: TaskState? = null,
 ) {
     /** Whether it comes more than once. */
     val repeats: Boolean get() = repeat != null || otherRule != null
@@ -139,7 +156,7 @@ interface CalendarSource {
     /** Every calendar, in the order the app lists them. */
     suspend fun calendars(): List<CalendarInfo>
 
-    /** What takes place on the days [from] to [to] (epoch days, both included), also what began before or goes on after. */
+    /** What takes place on the days [from] to [to] (epoch days, both included), also what began before or goes on after, and the tasks due on them. */
     suspend fun events(from: Long, to: Long): List<CalendarEvent>
 
     /** The event [id] with the time that starts at [start], as the editor shows it, or `null` when it is gone. */
@@ -150,6 +167,15 @@ interface CalendarSource {
 
     /** Deletes the times [scope] names of the event [id], opened at [start]; returns whether they are gone. */
     suspend fun delete(id: String, start: Long, scope: EditScope = EditScope.All): Boolean
+
+    /** Whether tasks can be kept here, if need be in a calendar yet to be made ([saveCalendar]). */
+    val keepsTasks: Boolean get() = false
+
+    /** Every task, done or not and with a day or without. */
+    suspend fun tasks(): List<CalendarEvent> = emptyList()
+
+    /** Ticks the task [id] off, or takes the tick back; `null` when it was not written. One that repeats is due again instead ([Ticked.next]). */
+    suspend fun tick(id: String, done: Boolean): Ticked? = null
 
     /**
      * Writes an [event] of a file into [calendar], a series with what was changed in it, and
@@ -192,6 +218,9 @@ interface CalendarSource {
     /** Calls [onChange] when something in the calendars changed, in this app or another. */
     fun observe(onChange: () -> Unit): Subscription = Subscription {}
 }
+
+/** What came of a tick: when a task that repeats is due [next], and [undo], which puts it back as it was. */
+class Ticked(val next: Long?, val undo: suspend () -> Unit)
 
 /** The wall clock's minutes since 1970 that events count in, and the way to and from moments. */
 object WallTime {
@@ -309,8 +338,10 @@ object Series {
 
 /** Calendars kept in memory: the desktop, the tests and the screenshots. */
 class MemoryCalendars(
-    private val infos: List<CalendarInfo> = listOf(CalendarInfo("personal", "Personal", 0x2E8B57, "This phone")),
+    private val infos: List<CalendarInfo> = listOf(CalendarInfo("personal", "Personal", 0x2E8B57, "This phone", tasks = true)),
     events: List<EventDraft> = emptyList(),
+    /** What the clock shows, for ticks. */
+    private val now: () -> Long = { WallTime.of(System.currentTimeMillis(), TimeZone.getDefault()) },
 ) : CalendarSource {
     /** An event with the days on which it does not take place although it would. */
     private class Kept(val event: EventDraft, val without: Set<Long> = emptySet())
@@ -324,7 +355,8 @@ class MemoryCalendars(
 
     override suspend fun calendars(): List<CalendarInfo> = infos
 
-    override suspend fun events(from: Long, to: Long): List<CalendarEvent> = kept.flatMap { times(it, from, to) }
+    override suspend fun events(from: Long, to: Long): List<CalendarEvent> = kept.flatMap { if (it.event.task != null) listOf(task(it.event)) else times(it, from, to) }
+        .filter { it.task?.dated != false && it.firstDay <= to && it.lastDay >= from }
         .sortedWith(compareBy({ it.start }, { it.id }))
 
     private fun times(series: Kept, from: Long, to: Long): List<CalendarEvent> {
@@ -342,10 +374,33 @@ class MemoryCalendars(
         }.filter { it.lastDay >= from }.toList()
     }
 
+    private fun task(event: EventDraft) =
+        CalendarEvent(event.id!!, event.calendar, event.title, event.start, event.end, event.allDay, event.location, repeats = event.repeats, task = event.task)
+
+    override val keepsTasks: Boolean get() = infos.any { it.tasks }
+
+    override suspend fun tasks(): List<CalendarEvent> = kept.filter { it.event.task != null }.map { task(it.event) }
+
+    override suspend fun tick(id: String, done: Boolean): Ticked? {
+        val old = find(id)?.takeIf { saves } ?: return null
+        val event = old.event
+        val first = WallTime.day(event.start)
+        val next = if (done) event.repeat?.occurrences(first)?.takeWhile { it < first + 4000 }?.firstOrNull { it > first && it >= WallTime.day(now()) } else null
+        val by = ((next ?: first) - first) * WallTime.DAY
+        val new = Kept(event.copy(start = event.start + by, end = event.end + by, task = event.task?.copy(done = if (done && next == null) now() else null)))
+        replace(old, new)
+        changed()
+        return Ticked(next?.let { new.event.start }) {
+            replace(new, old)
+            changed()
+        }
+    }
+
     private fun find(id: String): Kept? = kept.firstOrNull { it.event.id == id }
 
     override suspend fun draft(id: String, start: Long): EventDraft? {
         val event = find(id)?.event ?: return null
+        if (event.task != null) return event.copy(occurrence = event.start)
         return event.copy(start = start, end = start + event.end - event.start, occurrence = start)
     }
 
@@ -410,7 +465,7 @@ class MemoryCalendars(
     }
 
     companion object {
-        /** A made-up pupil's calendars around [today] (an epoch day): lessons, a trip, birthdays, reminders. */
+        /** A made-up pupil's calendars around [today] (an epoch day): lessons, a trip, birthdays, reminders, tasks. */
         fun sample(today: Long): MemoryCalendars {
             val monday = today - (CalendarDate.ofEpochDay(today).dayOfWeek - 1)
             val year = CalendarDate.ofEpochDay(today).year
@@ -419,15 +474,22 @@ class MemoryCalendars(
                 EventDraft(null, calendar, title, day * WallTime.DAY + from, day * WallTime.DAY + to, location = place, notes = notes, repeat = repeat, notify = notify)
             fun days(calendar: String, title: String, first: Long, last: Long = first, place: String = "", repeat: Repeat? = null) =
                 EventDraft(null, calendar, title, first * WallTime.DAY, (last + 1) * WallTime.DAY, allDay = true, location = place, repeat = repeat)
+            fun task(calendar: String, title: String, day: Long?, minute: Int? = null, repeat: Repeat? = null, done: Long? = null): EventDraft {
+                val start = (day ?: 0L) * WallTime.DAY + (minute ?: 0)
+                return EventDraft(
+                    null, calendar, title, start, if (minute == null) start + WallTime.DAY else start, allDay = minute == null, repeat = repeat,
+                    notify = if (day == null) emptyList() else listOf(if (minute == null) -540 else 0), task = TaskState(done, dated = day != null),
+                )
+            }
             // The lessons began some weeks ago, so that the weeks before are not empty.
             val term = monday - 8 * 7
             fun lesson(weekday: Int, from: Int, to: Int, title: String, room: String) =
                 event("school", title, term + weekday, from, to, room, Repeat(RepeatUnit.Week), notify = emptyList())
             return MemoryCalendars(
                 listOf(
-                    CalendarInfo("personal", "Personal", 0x2E8B57, "This phone"),
-                    CalendarInfo("school", "School", 0x3367D6, "kpui server"),
-                    CalendarInfo("family", "Family", 0xD9822B, "kpui server"),
+                    CalendarInfo("personal", "Personal", 0x2E8B57, "This phone", tasks = true),
+                    CalendarInfo("school", "School", 0x3367D6, "kpui server", tasks = true),
+                    CalendarInfo("family", "Family", 0xD9822B, "kpui server", tasks = true),
                     CalendarInfo("holidays", "Holidays in Austria", 0xB3475E, "Subscribed", writable = false),
                 ),
                 listOf(
@@ -453,7 +515,17 @@ class MemoryCalendars(
                     days("holidays", "Immaculate Conception", CalendarDate(year - 1, 12, 8).epochDay, repeat = Repeat(RepeatUnit.Year)),
                     days("holidays", "Christmas Day", CalendarDate(year - 1, 12, 25).epochDay, repeat = Repeat(RepeatUnit.Year)),
                     days("holidays", "New Year's Day", CalendarDate(year - 1, 1, 1).epochDay, repeat = Repeat(RepeatUnit.Year)),
+                    task("personal", "Return the library books", today - 2),
+                    task("personal", "Print the German essay", today, 17 * 60),
+                    task("school", "Maths, page 84, 1 to 6", today + 1),
+                    task("family", "Clean the kitchen", today + 3, repeat = Repeat(RepeatUnit.Week)),
+                    task("personal", "Renew the bus ticket", today + 12),
+                    task("personal", "New batteries for the remote", null),
+                    task("family", "Find a present for Dad", null),
+                    task("personal", "Call the bike shop", today - 1, done = at(today - 1, 15, 20)),
+                    task("school", "Read chapter 3", today, done = at(today, 7, 50)),
                 ),
+                now = { at(today, 9, 41) },
             )
         }
     }

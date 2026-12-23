@@ -50,6 +50,12 @@ class JoinedCalendars(
     override suspend fun delete(id: String, start: Long, scope: EditScope): Boolean =
         if (isMine(id)) own.delete(id.drop(mark.length), start, scope) else phone.delete(id, start, scope)
 
+    override val keepsTasks: Boolean get() = own.keepsTasks || phone.keepsTasks
+
+    override suspend fun tasks(): List<CalendarEvent> = own.tasks().map(::marked) + phone.tasks()
+
+    override suspend fun tick(id: String, done: Boolean): Ticked? = if (isMine(id)) own.tick(id.drop(mark.length), done) else phone.tick(id, done)
+
     override suspend fun saveCalendar(id: String?, name: String, color: Int): String? {
         val mine = if (id == null) own.makesCalendars else isMine(id)
         return if (mine) own.saveCalendar(id?.drop(mark.length), name, color)?.let { mark + it } else phone.saveCalendar(id, name, color)

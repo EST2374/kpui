@@ -1822,3 +1822,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     its own systemd timer for the time it is closed (`examples/desktop`, `DesktopReminders.kt`).
     *Would help:* a `NotificationHost` for the desktop on `org.freedesktop.Notifications`, with
     actions; and a word for "start this program at that time", which every reminder needs.
+239. **A notification's button reaches only a process that already listens (calendar).** Android
+    starts the app for the press of "Done" on a task's reminder, without any activity.
+    `Kpui.notifications.respond` keeps a response until somebody asks for its channel, which is right
+    for a tap and here means that nothing happens until the app is opened. The handler must be there
+    from the process's start; the application is shared with apps that have no calendar, so an empty
+    `ContentProvider` (`CalendarStart`) registers it. *Would help:* a handler named in the manifest,
+    or a line in the log when a button's response finds nobody.

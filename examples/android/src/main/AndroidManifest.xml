@@ -444,6 +444,11 @@
             android:name=".CalendarSyncJob"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
+        <!-- No data of its own: it listens for the "Done" button of a task's reminder from the process's start. -->
+        <provider
+            android:name=".CalendarStart"
+            android:authorities="${applicationId}.calendar.start"
+            android:exported="false" />
 
         <!-- The contacts of the user's kpui server among the phone's (OwnContacts.kt): the account
              they belong to, and their sync, which Android calls. Only the system binds these two. -->

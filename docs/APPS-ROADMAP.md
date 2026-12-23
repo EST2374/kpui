@@ -2570,7 +2570,7 @@ that "remind me on that day to do this" rings.
   files (`StoredCalendars`, one folder a calendar, the layout vdirsyncer and khal use), so the
   desktop has a calendar of its own at last, with or without an account
   (`installToolbox` puts it into the application menu). An event is written back with
-  everything another program put into it, attendees and tasks included; two devices that
+  everything another program put into it, attendees included; two devices that
   changed different things of one event keep both (`IcalMerge`), and of the same thing the
   later change stays. Series follow the whole of iCalendar's rules (`RecurrenceRule`), in the
   zone the event names. On Android these calendars stand beside the phone's
@@ -2623,9 +2623,21 @@ that "remind me on that day to do this" rings.
   remind. There is one calendar window for a folder now: a file, a link or a reminder opens in
   the one that runs. "Alarm" shows only where the clock app can ring, so not in the installed
   calendar, whose alarms nothing would have rung.
+- [x] **Tasks** (`IcalTask`, `TaskState`), what is to be done and ticked off, beside "remind me
+  then": with a day or a time they are due, or without one. "Tasks" lists them by what comes first,
+  the overdue ones on top and the done ones folded away; on their day they stand among the events,
+  and what is overdue stands with today until it is done. The editor makes one as it makes an event
+  or a reminder, with a repeat, a notification, whose "Done" ticks it off without the app being
+  opened, and the clock's alarm. They are the `VTODO`s of the app's own calendars, so they sync with
+  kpui-backend, and those that Nextcloud Tasks, Tasks.org or Thunderbird wrote show and keep what
+  else those put into them. A task that repeats is there once: ticked off it is due again the next
+  time from today on, as Tasks.org does it, and a tick can be taken back. Android's own store knows no tasks, so
+  on a phone without an account the first one makes a calendar "Tasks" of the app's.
+  The home-screen widget shows those that are due.
 - Left out on purpose: invitations and guests, attachments, and time zones of single events in
-  the editor. Of the sync: tasks are kept but not shown, and which events ring in the clock is
-  each phone's own.
+  the editor; of tasks, which one belongs under which other, and priorities, which are kept but not
+  shown, and tasks in a calendar file or in a calendar from the web. Which events ring in the clock is each phone's
+  own.
 - [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times
   changed and called off, a series split, moved and deleted with its exceptions, whole days, a
   rule the editor does not know, the notifications at their minute, and the clock ringing over the

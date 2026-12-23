@@ -8,7 +8,8 @@ import java.util.TimeZone
  * the clock of [device], and makes the changed object for what the editor saves; [text] is the
  * object as whoever wrote it did, until something changes.
  *
- * An object that is no event (a task, or nothing that can be read) has no times and is only kept.
+ * An object with a [task] says that instead. One that is neither (nothing that can be read) has no
+ * times and is only kept.
  */
 internal class IcalItem(val text: String, private val device: TimeZone) {
     private val root: IcalComponent? = ICalendar.parse(text)
@@ -24,8 +25,11 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
 
     private val first: IcalTime? = zones.time(master?.line(START))
 
-    /** What makes the event the same one everywhere, whatever a server calls the item. */
-    val uid: String? = events.firstOrNull()?.line("UID")?.value?.trim()
+    /** The task in the object, where it is one and no event. */
+    val task: IcalTask? = IcalTask.of(root, device)
+
+    /** What makes the event or the task the same one everywhere, whatever a server calls the item. */
+    val uid: String? = (events.firstOrNull() ?: root?.children?.firstOrNull { it.name == "VTODO" })?.line("UID")?.value?.trim()
 
     /** Whether it takes whole days, or `null` when it is no event. */
     val allDay: Boolean? get() = (first ?: changed.firstOrNull()?.second)?.allDay
@@ -442,7 +446,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         private const val DATES = "RDATE"
         private const val EXCEPT = "EXDATE"
         private const val RECURRENCE = "RECURRENCE-ID"
-        private const val PRODUCT = "-//kpui//Calendar//EN"
+        const val PRODUCT = "-//kpui//Calendar//EN"
 
         // What somebody else gets to see of an event.
         private val SHARED = setOf(
@@ -468,7 +472,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         private fun IcalComponent.replace(old: IcalComponent, now: IcalComponent) = copy(children = children.map { if (it === old) now else it })
 
         // What tells other programs that the event is a newer version.
-        private fun touched(event: IcalComponent, now: Long): IcalComponent {
+        fun touched(event: IcalComponent, now: Long): IcalComponent {
             val at = IcalTime.moment(now / 1000L) + "Z"
             val sequence = event.line("SEQUENCE")?.value?.trim()?.toIntOrNull()
             var out = event.with("DTSTAMP", IcalLine("DTSTAMP", at)).with("LAST-MODIFIED", IcalLine("LAST-MODIFIED", at))
@@ -485,7 +489,7 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
         )
 
         // The minutes before the start at which the alarm shows something; null for one that sends mail, or is tied to something else.
-        private fun minutesBefore(alarm: IcalComponent): Int? {
+        fun minutesBefore(alarm: IcalComponent): Int? {
             if (alarm.name != "VALARM" || alarm.line("ACTION")?.value?.trim()?.uppercase() !in listOf("DISPLAY", "AUDIO")) return null
             val trigger = alarm.line("TRIGGER") ?: return null
             if (trigger.parameter("RELATED").equals("END", ignoreCase = true)) return null

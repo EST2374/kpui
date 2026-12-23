@@ -185,6 +185,21 @@ internal fun remindOfEvents(folder: File, backend: Backend) = runBlocking {
     }
 }
 
+/**
+ * What the button of a task's notification starts (`--app=calendar --folder=... --done=...`) while
+ * the calendar is closed: ticks the task off that [link] names, without a window, and tells the
+ * user's other devices.
+ */
+internal fun tickOff(folder: File, backend: Backend, link: String) = runBlocking {
+    Kpui.uiDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    val calendars = DesktopCalendars(folder, backend)
+    val sync = calendars.sync(listen = false)
+    if (!folder.isDirectory || !CalendarNotes.done(calendars.all, link)) return@runBlocking
+    // One that repeats reminds again.
+    DesktopReminders(calendars, Kpui.settings(OWN_CALENDAR_SETTINGS)).round()
+    if (backend.signedIn && withContext(Dispatchers.IO) { keyringOpen() }) withTimeoutOrNull(FETCH_TIMEOUT) { sync.sync.syncNow() }
+}
+
 /** The settings of the calendar on a folder of the user's; the made-up one has its own. */
 internal const val OWN_CALENDAR_SETTINGS = "calendar-own"
 
@@ -219,15 +234,15 @@ internal object DesktopNotifications {
         "--method", "org.freedesktop.DBus.$method", *arguments,
     )
 
-    /** Shows the one for [event] on the day [today]; a click on it opens the calendar of [folder] there. */
+    /** Shows the one for [event] on the day [today]; a click on it opens the calendar of [folder] there, and a task's button ticks it off. */
     fun show(event: CalendarEvent, today: Long, folder: File) {
         val note = CalendarNotes.of(event, today, SystemClockTime.is24Hour)
         val program = InstalledProgram.here
         // The text may hold marks of a simple HTML, so its own signs are written as such; the title may not.
         val text = note.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        val command = listOf("sh", "-c", SCRIPT, "sh", program?.start?.path.orEmpty(), "--folder=${folder.path}", "--event=" + note.target.orEmpty().removePrefix(CalendarNotes.TARGET)) +
+        val command = listOf("sh", "-c", SCRIPT, "sh", program?.start?.path.orEmpty(), "--folder=${folder.path}", note.target.orEmpty().removePrefix(CalendarNotes.TARGET)) +
             // It stays until somebody has seen it, as on a phone.
-            listOfNotNull("--app-name=kpui Calendar", "--expire-time=0", program?.let { "--icon=${it.home.path}/kpui-calendar.svg" }, "--", note.title, text)
+            note.actions.filter { program != null }.map { "--action=${it.id}=${it.label}" } + listOfNotNull("--app-name=kpui Calendar", "--expire-time=0", program?.let { "--icon=${it.home.path}/kpui-calendar.svg" }, "--", note.title, text)
         if (SystemdTimer.available) {
             // A unit of its own, since what the timer started ends before anybody clicks, and takes along what it
             // started itself; so systemd-run must have answered by then. "$" begins a variable there, "$$" is the sign.
@@ -251,7 +266,11 @@ internal object DesktopNotifications {
     private const val SCRIPT =
         "open=\$1; folder=\$2; event=\$3; shift 3\n" +
             "answer=\$(timeout 12h notify-send --action=default=Open \"\$@\") || { [ \$? = 124 ] || notify-send \"\$@\"; exit; }\n" +
-            "[ \"\$answer\" = default ] && [ -n \"\$open\" ] && exec \"\$open\" --app=calendar \"\$folder\" \"\$event\""
+            "[ -n \"\$open\" ] || exit\n" +
+            "case \"\$answer\" in\n" +
+            "default) exec \"\$open\" --app=calendar \"\$folder\" \"--event=\$event\" ;;\n" +
+            "${CalendarNotes.DONE}) exec \"\$open\" --app=calendar \"\$folder\" \"--done=\$event\" ;;\n" +
+            "esac"
 }
 
 /** This program as `installToolbox` or a release put it on the computer: something that can be started again later. */

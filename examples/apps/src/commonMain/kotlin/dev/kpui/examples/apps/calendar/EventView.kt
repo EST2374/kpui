@@ -46,7 +46,8 @@ internal fun Div.eventPage(view: CalendarView) {
         row(); itemsCenter(); h(60.px); px(8.px); flexNone()
         iconButton("back", AppIcons.Back, "Back") { view.back() }
         div { flex1() }
-        if (event != null) iconButton("event-share", CalendarIcons.Share, "Share") {
+        // A task is one's own; hardly any calendar would know what to do with it.
+        if (event != null && event.task == null) iconButton("event-share", CalendarIcons.Share, "Share") {
             if (event.repeats) view.askingScope = ScopeQuestion("Share which?", listOf(EditScope.One, EditScope.All)) { model.shareOpened(it) } else model.shareOpened(EditScope.All)
         }
         if (event != null && model.canEditOpened) {
@@ -55,7 +56,7 @@ internal fun Div.eventPage(view: CalendarView) {
         }
     }
     if (event == null) return
-    val shown = CalendarEvent(event.id.orEmpty(), event.calendar, event.title, event.start, event.end, event.allDay, event.location)
+    val shown = CalendarEvent(event.id.orEmpty(), event.calendar, event.title, event.start, event.end, event.allDay, event.location, task = event.task)
     div {
         id("event"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pb(24.px); gap(4.px)
         div {
@@ -63,9 +64,21 @@ internal fun Div.eventPage(view: CalendarView) {
             div { size(14.px); mt(11.px); roundedFull(); flexNone(); bg(eventColor(model.colorOf(shown))) }
             div {
                 col(); flex1(); minW(0.px); gap(4.px)
-                text(event.title.ifBlank { "Untitled" }) { size(26.px); weight(FontWeight.Medium) }
+                text(event.title.ifBlank { "Untitled" }) { size(26.px); weight(FontWeight.Medium); if (shown.isDone) { lineThrough(); color(palette.textMuted) } }
+                if (event.task?.dated == false) text("No date") { size(16.px); color(palette.textMuted) }
                 // The day and the hours on a line each, so that neither breaks in the middle.
-                for (part in CalendarWords.whole(shown, model.is24Hour, model.thisYear).split(" · ")) text(part) { size(16.px); color(palette.textMuted) }
+                else for (part in CalendarWords.whole(shown, model.is24Hour, model.thisYear).split(" · ")) text(part) { size(16.px); color(palette.textMuted) }
+            }
+        }
+        event.task?.let { task ->
+            val late = task.done == null && task.dated && shown.lastDay < model.today
+            if (late) text("This was due before today.") { size(14.px); color(palette.danger); pb(8.px) }
+            task.done?.takeIf { it > 0L }?.let { line(AppIcons.Check, "Done on " + CalendarText.long(WallTime.day(it), model.thisYear), key = "task-done") }
+            if (model.canEditOpened) div {
+                row(); pb(8.px)
+                button(if (task.done != null) "Not done yet" else "Mark as done", if (task.done != null) ButtonVariant.Default else ButtonVariant.Primary) {
+                    id("task-tick"); h(44.px); onClick { model.tickOpened() }
+                }
             }
         }
         val first = WallTime.day(event.start)
@@ -102,7 +115,7 @@ private fun ParentElement.line(path: String, words: String, key: String? = null,
 
 private fun askDelete(view: CalendarView, event: EventDraft) {
     val scopes = EventEditorModel.scopesOf(event)
-    val what = if (event.isReminder) "reminder" else "event"
+    val what = if (event.task != null) "task" else if (event.isReminder) "reminder" else "event"
     if (scopes.isEmpty()) {
         view.asking = Confirmation("Delete this $what?", event.title.ifBlank { "Untitled" }) { view.model.deleteOpened(EditScope.All) }
     } else {
@@ -121,7 +134,7 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
     div {
         row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(4.px); flexNone()
         iconButton("edit-cancel", AppIcons.Close, "Cancel") { view.back() }
-        val what = if (editor.reminder) "reminder" else "event"
+        val what = editor.kind.label.lowercase()
         text(if (editor.isNew) "New $what" else "Edit $what") { flex1(); minW(0.px); size(20.px); ellipsis() }
         button("Save", ButtonVariant.Primary, enabled = !editor.saving) {
             id("edit-save"); h(44.px)
@@ -136,23 +149,25 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
         id("editor"); col(); flex1(); minH(0.px); overflowYScroll(); px(sides()); pt(4.px); pb(32.px); gap(12.px)
         editor.problem?.let { text(it) { size(14.px); color(palette.danger) } }
         if (editor.isNew) segmentedButton(
-            listOf(false, true), editor.reminder, label = { if (it) "Reminder" else "Event" },
+            editor.kinds, editor.kind, label = { it.label },
             style = { id("edit-kind"); h(44.px) },
-        ) { editor.makeReminder(it) }
+        ) { editor.make(it) }
         textField(draft.title, placeholder = if (editor.reminder) "What to do" else "Title", style = {
             id("edit-title"); h(48.px)
             if (editor.isNew) autoFocus()
         }) { editor.setTitle(it) }
 
         group {
+            if (editor.kind == EventKind.Task) switchRow("edit-dated", "Due on a day", editor.dated) { editor.setDated(it) }
+            if (!editor.dated) return@group
             switchRow("edit-allday", "All day", draft.allDay) { editor.setAllDay(it) }
-            whenRow(view, editor, if (editor.reminder) "On" else "Starts", Picking.StartDay, Picking.StartTime, editor.firstDay, WallTime.ofDay(draft.start))
+            whenRow(view, editor, if (editor.kind == EventKind.Task) "Due" else if (editor.reminder) "On" else "Starts", Picking.StartDay, Picking.StartTime, editor.firstDay, WallTime.ofDay(draft.start))
             if (!editor.reminder) whenRow(view, editor, "Ends", Picking.EndDay, Picking.EndTime, editor.lastDay, WallTime.ofDay(draft.end))
         }
 
-        group { repeatRows(view, editor) }
+        if (editor.dated) group { repeatRows(view, editor) }
 
-        group {
+        if (editor.dated) group {
             chooser(view, "notify", "Notification", editor.leads, draft.notify.firstOrNull(), { CalendarWords.lead(it, draft.allDay, model.is24Hour) }) { editor.notifyBefore(it) }
             if (draft.notify.size > 1) text(
                 "And " + draft.notify.drop(1).joinToString(", ") { CalendarWords.lead(it, draft.allDay, model.is24Hour).replaceFirstChar(Char::lowercase) },
@@ -163,7 +178,7 @@ internal fun Div.eventEditor(view: CalendarView, editor: EventEditorModel) {
             }
         }
 
-        val calendars = model.writable
+        val calendars = if (editor.kind == EventKind.Task) model.taskCalendars else model.writable
         if (editor.isNew && calendars.size > 1) group {
             chooser(view, "calendar", "Calendar", calendars, calendars.firstOrNull { it.id == draft.calendar }, { it?.name.orEmpty() }) { it?.let { editor.setCalendar(it.id) } }
         }
@@ -305,7 +320,7 @@ internal fun Div.searchPage(view: CalendarView) {
     div {
         row(); itemsCenter(); h(60.px); pl(8.px); pr(16.px); gap(8.px); flexNone()
         iconButton("back", AppIcons.Back, "Back") { view.back() }
-        textField(model.query, placeholder = "Search events and places", style = { includeComposition(); id("search-field"); flex1(); minW(0.px); h(44.px); autoFocus() }) { model.query = it }
+        textField(model.query, placeholder = if (model.keepsTasks) "Search events, tasks and places" else "Search events and places", style = { includeComposition(); id("search-field"); flex1(); minW(0.px); h(44.px); autoFocus() }) { model.query = it }
     }
     val hits = model.hits
     when {
@@ -313,7 +328,7 @@ internal fun Div.searchPage(view: CalendarView) {
         hits.isEmpty() -> nothing(AppIcons.Search, "No event matches.")
         else -> list(count = hits.size, key = { hits[it].let { event -> "${event.id}-${event.start}" } }, estimatedHeight = 70.px, block = { id("hits"); flex1(); px(12.px); pt(4.px); pb(24.px) }) { index ->
             val event = hits[index]
-            eventRow(model, event, event.firstDay, CalendarText.medium(event.firstDay, model.thisYear) + " · " + CalendarWords.hours(event, model.is24Hour))
+            eventRow(model, event, event.firstDay, taskTime(model, event))
         }
     }
 }

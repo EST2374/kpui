@@ -8,12 +8,18 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
+import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
 import android.util.Log
+import dev.kpui.Kpui
+import dev.kpui.NotificationResponse
 import dev.kpui.android.AndroidNotifications
 import dev.kpui.backend.Backend
 import dev.kpui.backend.DeviceInfo
@@ -147,6 +153,15 @@ class OwnCalendars private constructor(private val context: Context) {
         }.invokeOnCompletion { then() }
     }
 
+    /** The button of a task's notification was pressed ([CalendarNotes.DONE]): ticks it off. */
+    fun respond(response: NotificationResponse) {
+        if (response.action != CalendarNotes.DONE) return
+        scope.launch {
+            CalendarNotes.done(all, response.target.orEmpty().removePrefix(CalendarNotes.TARGET))
+            AndroidNotifications(context).cancel(response.id)
+        }
+    }
+
     /** Syncs once and fetches the calendars from the web, and runs [then] when that is done. */
     fun syncOnce(then: () -> Unit): Job = scope.launch {
         if (sync.signedIn) launch { sync.sync.syncNow() }
@@ -194,6 +209,25 @@ class OwnReminderReceiver : BroadcastReceiver() {
         val pending = goAsync()
         OwnCalendars.of(context).remind { pending.finish() }
     }
+}
+
+/**
+ * Runs before anything else in the process, as every provider does, and holds nothing: Android
+ * may start the process only for the button of a task's notification, and somebody must listen
+ * for it then. The application is not the place, since the released apps without a calendar share it.
+ */
+class CalendarStart : ContentProvider() {
+    override fun onCreate(): Boolean {
+        val context = context ?: return false
+        Kpui.notifications.onResponse(CalendarNotes.channel.id) { OwnCalendars.of(context).respond(it) }
+        return true
+    }
+
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, arguments: Array<String>?, order: String?): Cursor? = null
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, arguments: Array<String>?): Int = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, arguments: Array<String>?): Int = 0
 }
 
 /**
