@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.DrawerOrder
+import dev.kpui.examples.apps.launcher.GuideStep
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -160,9 +161,10 @@ private fun launcherShots(shot: Shot) {
         layout: String? = null,
         height: Int = 800,
         catalog: SampleCatalog = SampleCatalog(),
+        guide: Boolean = false,
         interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
     ) {
-        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout))
+        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide)
         shot(name, width, height, ThemeMode.Dark, { LauncherView(model) }) { window ->
             interact(window, model)
             window.renderPng()
@@ -223,6 +225,29 @@ private fun launcherShots(shot: Shot) {
         model.badges = mapOf("sample.messages" to 4, "sample.mail" to 12, "sample.phone" to 1)
     }
     // The settings over the edit mode, with the clock centred and large.
+    // The first start's guide: over the home screen, over the drawer it explains, on its side,
+    // and with what only the user can allow.
+    for ((name, step) in listOf("launcher-guide" to 0, "launcher-guide-menu" to 2, "launcher-guide-edit" to 3, "launcher-guide-more" to 4)) {
+        launcher(name, guide = true) { window, model ->
+            repeat(step) { model.guide.next() }
+            window.advance(900)
+        }
+    }
+    launcher("launcher-guide-landscape", width = 844, height = 390, guide = true) { window, model ->
+        model.guide.next()
+        window.advance(900)
+    }
+    launcher("launcher-guide-drawer", guide = true) { window, model ->
+        model.guide.next()
+        window.renderPng()
+        model.openDrawer()
+        window.advance(900)
+    }
+    val asking = SampleCatalog().apply { homeApp = false; notificationAccess = false }
+    launcher("launcher-guide-allow", catalog = asking, guide = true) { window, model ->
+        while (model.guide.step != GuideStep.Finish) model.guide.next()
+        window.advance(900)
+    }
     launcher("launcher-settings") { window, model ->
         model.changeSettings { it.copy(clockAlign = ClockAlign.Center, clockSize = ClockSize.Large) }
         model.openSettings()
