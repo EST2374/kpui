@@ -49,6 +49,15 @@ class SyncTest {
     private val server = FakeServer()
     private val windows = ArrayList<HeadlessWindow>()
 
+    init {
+        // A device's sync starts its rounds with `launch` once it signs in. Without a window that
+        // installs this clock they ran on the real UI thread (Dispatchers.Main), at the same time
+        // as the rounds a test runs itself, depending on which test came first; on CI the queue
+        // test now and then found the wrong number of items on the server. The tests drive every
+        // round, so nothing moves this clock but a window's advance.
+        Kpui.uiDispatcher = clock
+    }
+
     @AfterTest
     fun close() {
         windows.forEach { it.dispose() }

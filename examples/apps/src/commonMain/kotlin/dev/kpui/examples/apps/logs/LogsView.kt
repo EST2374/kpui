@@ -90,22 +90,20 @@ class LogsView(val model: LogModel, val themes: Themes = logsThemes()) : View() 
     }
 
     private fun Div.filterBar() = div {
-        val palette = theme.palette
-        val narrow = compact
-        if (narrow) col() else row()
-        gap(8.px); px(12.px); pb(10.px); flexNone()
-        if (!narrow) itemsCenter()
+        // The field and the levels side by side where both have room, and the levels on a row
+        // of their own where they have not: a wrapping row, so that it is the room that
+        // decides and not a class of window. A desktop window of 736 pixels is no phone, and
+        // the levels still do not fit beside the field there.
+        row(); wrap(); itemsCenter(); gap(8.px); px(12.px); pb(10.px); flexNone()
         div {
-            id("filter"); row(); minW(180.px)
-            if (!narrow) flex1()
+            id("filter"); row(); flex1(); minW(180.px)
             textField(model.query, placeholder = "Filter", style = {
-                flex1(); h(40.px); drop(12f)
+                id("filter-field"); flex1(); h(40.px); drop(12f)
             }) { model.filter(it) }
         }
-        // On a phone the levels are a row of their own, to be swiped through.
+        // Narrower than the levels themselves, a phone: they are swiped through.
         div {
-            row(); itemsCenter(); gap(8.px); flexNone()
-            if (narrow) overflowXScroll()
+            id("levels"); row(); itemsCenter(); gap(8.px); flexNone(); maxW(100.percent); overflowXScroll()
             levels()
         }
     }

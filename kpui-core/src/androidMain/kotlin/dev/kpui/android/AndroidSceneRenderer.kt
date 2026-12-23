@@ -1,13 +1,18 @@
 package dev.kpui.android
 
+import android.annotation.TargetApi
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Region
+import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
+import android.util.LongSparseArray
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
@@ -15,14 +20,22 @@ import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathClip
+import dev.kpui.PathGradient
+import dev.kpui.PathPaint
 import dev.kpui.Scene
+import dev.kpui.SceneParts
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import android.graphics.LinearGradient as AndroidLinearGradient
 import android.graphics.Path as AndroidPath
 import android.graphics.Rect as AndroidRect
@@ -41,6 +54,18 @@ class AndroidSceneRenderer : SceneVisitor {
     private val radii = FloatArray(8)
     private val blurs = HashMap<Float, BlurMaskFilter>()
 
+    // The masks of shadows whose blur is wide for their shape, see [softMask].
+    private val softMasks = LongSparseArray<Bitmap>()
+    private var maskBytes = 0
+    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val maskPath = AndroidPath()
+
+    /**
+     * How many device pixels a logical one is, as the canvas given to [render] is scaled: what
+     * decides how a blur is drawn. A host sets it before it renders.
+     */
+    var scale: Float = 1f
+
     // The canvas of the frame being drawn; Android hands out a new one for every `onDraw`.
     private var canvas: Canvas? = null
 
@@ -52,6 +77,86 @@ class AndroidSceneRenderer : SceneVisitor {
         this.canvas = canvas
         try {
             scene.replay(this)
+        } finally {
+            this.canvas = null
+        }
+    }
+
+    // What stands still around something that moves, kept as pictures: the operations before
+    // it and those after it. The pictures are made when there is something to keep (Android 10).
+    private val parts = object : SceneParts() {
+        override fun revisionOf(content: Any): Int =
+            if (content is Image) (content.platformImage as? Bitmap)?.generationId ?: 0 else super.revisionOf(content)
+
+        // A native view drawn in place shows a new picture without telling the scene.
+        override fun restless(kind: Int): Boolean = super.restless(kind) || (kind == Scene.PLATFORM_VIEW && inPlace != null)
+    }
+    private var keptFront: KeptPicture? = null
+    private var keptBack: KeptPicture? = null
+
+    /**
+     * Draws the frame [scene] of a window [width] by [height] device pixels large, painted at
+     * [timeNanos], onto [canvas], which is not scaled yet.
+     *
+     * A frame in which only something in the middle of the scene moved, as a canvas that moves
+     * by itself does 24 or 120 times a second, records that alone. What is painted before it
+     * and after it lies in two render nodes with a layer each, pictures the system keeps on the
+     * GPU and lays over the window as they are: neither this thread goes through the page again
+     * nor the render thread, where its type, cards and shadows cost several times as much.
+     */
+    internal fun renderWindow(canvas: Canvas, scene: Scene, width: Int, height: Int, timeNanos: Long) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated || width <= 0 || height <= 0) {
+            canvas.save()
+            canvas.scale(scale, scale)
+            render(canvas, scene)
+            canvas.restore()
+            return
+        }
+        parts.update(scene, timeNanos)
+        if (parts.front > 0) {
+            val picture = keptFront ?: KeptPicture("kpui front").also { keptFront = it }
+            if (!picture.holds(parts.frontEdition, width, height, scale)) {
+                val into = picture.record(parts.frontEdition, width, height, scale)
+                try { drawing(into) { parts.replayFront(scene, this) } } finally { picture.recorded() }
+            }
+            picture.draw(canvas)
+        } else {
+            keptFront?.drop()
+        }
+        canvas.save()
+        canvas.scale(scale, scale)
+        drawing(canvas) { parts.replayMiddle(scene, this) }
+        canvas.restore()
+        if (parts.back > 0) {
+            val picture = keptBack ?: KeptPicture("kpui back").also { keptBack = it }
+            if (!picture.holds(parts.backEdition, width, height, scale)) {
+                val into = picture.record(parts.backEdition, width, height, scale)
+                try { drawing(into) { parts.replayBack(scene, this) } } finally { picture.recorded() }
+            }
+            picture.draw(canvas)
+        } else {
+            keptBack?.drop()
+        }
+    }
+
+    /**
+     * Lets go of the pictures kept for [renderWindow], as the window is not shown any more, and
+     * says whether there were any: what the view recorded last draws them.
+     */
+    internal fun dropPictures(): Boolean {
+        val any = parts.front > 0 || parts.back > 0
+        parts.clear()
+        if (any && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            keptFront?.drop()
+            keptBack?.drop()
+        }
+        return any
+    }
+
+    private inline fun drawing(canvas: Canvas, draw: () -> Unit) {
+        this.canvas = canvas
+        try {
+            draw()
         } finally {
             this.canvas = null
         }
@@ -121,6 +226,10 @@ class AndroidSceneRenderer : SceneVisitor {
             applyFill(fill, x, y, width, height)
             if (topLeft == 0f && topRight == 0f && bottomRight == 0f && bottomLeft == 0f) {
                 canvas.drawRect(x, y, x + width, y + height, paint)
+            } else if (topLeft == topRight && topRight == bottomRight && bottomRight == bottomLeft) {
+                // The same shape as the path below, said in one call: a canvas that draws
+                // hundreds of dots a frame (a drop's trail on the glass) feels the difference.
+                canvas.drawRoundRect(x, y, x + width, y + height, topLeft, topLeft, paint)
             } else {
                 canvas.drawPath(roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), paint)
             }
@@ -158,30 +267,120 @@ class AndroidSceneRenderer : SceneVisitor {
         if (shadowWidth <= 0f || shadowHeight <= 0f) return
         val canvas = target()
         canvas.save()
-        val box = roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft)
-        if (Build.VERSION.SDK_INT >= 26) {
-            canvas.clipOutPath(box)
-        } else {
-            @Suppress("DEPRECATION")
-            canvas.clipPath(box, Region.Op.DIFFERENCE)
+        // A box of no area (PaintScope.soft) hides nothing of its shadow.
+        if (width > 0f && height > 0f) {
+            val box = roundRect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft)
+            if (Build.VERSION.SDK_INT >= 26) {
+                canvas.clipOutPath(box)
+            } else {
+                @Suppress("DEPRECATION")
+                canvas.clipPath(box, Region.Op.DIFFERENCE)
+            }
         }
         resetPaint()
         paint.color = shadow.color.argb
+        val left = x + shadow.offsetX - spread
+        val top = y + shadow.offsetY - spread
+        val tl = max(0f, topLeft + spread)
+        val tr = max(0f, topRight + spread)
+        val br = max(0f, bottomRight + spread)
+        val bl = max(0f, bottomLeft + spread)
+        if (shadow.blur > 0f && drawSoftMask(canvas, left, top, shadowWidth, shadowHeight, tl, tr, br, bl, shadow.blur / 2f)) {
+            canvas.restore()
+            return
+        }
         if (shadow.blur > 0f) {
             // Android turns a blur radius into sigma = 0.57735 * radius + 0.5; CSS uses blur / 2.
             val radius = max(0.1f, (shadow.blur / 2f - 0.5f) / 0.57735f)
             paint.maskFilter = blurs.getOrPut(radius) { BlurMaskFilter(radius, BlurMaskFilter.Blur.NORMAL) }
         }
-        canvas.drawPath(
-            roundRect(
-                x + shadow.offsetX - spread, y + shadow.offsetY - spread, shadowWidth, shadowHeight,
-                max(0f, topLeft + spread), max(0f, topRight + spread),
-                max(0f, bottomRight + spread), max(0f, bottomLeft + spread),
-            ),
-            paint,
-        )
+        canvas.drawPath(roundRect(left, top, shadowWidth, shadowHeight, tl, tr, br, bl), paint)
         paint.maskFilter = null
         canvas.restore()
+    }
+
+    /**
+     * Draws the shape at ([x], [y]) blurred by [sigma] from a small picture of it, if its blur
+     * is wide for the shape, and says whether it did; the [paint] has the colour.
+     *
+     * Android draws a blurred rectangle, circle or rounded box from a formula while the blur is
+     * narrower than the box's straight edges. Anything else (a pill, a soft cloud or glow of
+     * [dev.kpui.PaintScope.soft], whose blur reaches across the whole shape) it renders into a
+     * picture off screen and blurs that with several passes over it, and does so again in every
+     * frame in which the shape has moved by a fraction of a pixel: the larger part of what a
+     * scene of drifting clouds costs a phone's battery. A blur holds nothing finer than its
+     * sigma, though, so a picture of [MASK_SIGMA] pixels a sigma holds all of it: that one is
+     * made once for a shape of these proportions, kept, and stretched over the shadow's place.
+     * A blur thinner than that on the screen (a streak of light on water, a small drop) has its
+     * picture at the screen's own pixels, one for each size and each quarter pixel of sigma.
+     */
+    private fun drawSoftMask(
+        canvas: Canvas,
+        x: Float, y: Float, width: Float, height: Float,
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        sigma: Float,
+    ): Boolean {
+        // The blur in the picture's pixels: MASK_SIGMA, or as many as it has on the screen where
+        // those are fewer, in quarters (the last four bits of the key), so that the picture is
+        // never larger than what it is drawn over. Below three quarters of a pixel Android's
+        // blur filter has no radius left to take.
+        val onScreen = sigma * scale
+        val quarters = if (onScreen >= MASK_SIGMA) 0 else (onScreen * 4f + 0.5f).toInt().coerceAtMost(15)
+        if (onScreen < MASK_SIGMA && quarters < 3) return false
+        val maskSigma = if (quarters == 0) MASK_SIGMA else quarters / 4f
+        val unit = maskSigma / sigma
+        val largest = max(max(topLeft, topRight), max(bottomRight, bottomLeft))
+        if (largest == 0f) return false
+        val reach = 3f * sigma
+        // What Android has a formula for: a box whose straight edges are longer than the blur is
+        // wide (the test its renderer makes, in logical pixels here). It has one for a circle
+        // too, but works it out for each circle on its own: forty blurred drops on a pane cost
+        // more that way than from their pictures.
+        val sameCorners = topLeft == topRight && topRight == bottomRight && bottomRight == bottomLeft
+        if (sameCorners && width > 2f * largest + 2f * reach && height > 2f * largest + 2f * reach) return false
+        // The shape's size and corners in halves of the picture's pixels: shapes of nearly the
+        // same proportions share a picture, which is stretched to the size of each.
+        val w = (width * unit * 2f + 0.5f).toInt().coerceAtLeast(1)
+        val h = (height * unit * 2f + 0.5f).toInt().coerceAtLeast(1)
+        if (w > MASK_LIMIT || h > MASK_LIMIT) return false
+        val a = (min(topLeft, min(width, height) / 2f) * unit * 2f + 0.5f).toInt()
+        val b = (min(topRight, min(width, height) / 2f) * unit * 2f + 0.5f).toInt()
+        val c = (min(bottomRight, min(width, height) / 2f) * unit * 2f + 0.5f).toInt()
+        val d = (min(bottomLeft, min(width, height) / 2f) * unit * 2f + 0.5f).toInt()
+        val key = w.toLong() or (h.toLong() shl 10) or (a.toLong() shl 20) or (b.toLong() shl 30) or
+            (c.toLong() shl 40) or (d.toLong() shl 50) or (quarters.toLong() shl 60)
+        val mask = softMasks.get(key) ?: softMask(w / 2f, h / 2f, a / 2f, b / 2f, c / 2f, d / 2f, maskSigma).also {
+            if (softMasks.size() >= MASK_COUNT || maskBytes > MASK_BYTES) {
+                softMasks.clear()
+                maskBytes = 0
+            }
+            softMasks.put(key, it)
+            maskBytes += it.width * it.height
+        }
+        // The picture has MASK_MARGIN pixels around the shape, which is (w / 2, h / 2) in it.
+        val px = width / (w / 2f)
+        val py = height / (h / 2f)
+        rect.set(x - MASK_MARGIN * px, y - MASK_MARGIN * py, x + width + MASK_MARGIN * px, y + height + MASK_MARGIN * py)
+        canvas.drawBitmap(mask, null, rect, paint)
+        return true
+    }
+
+    /** The picture of a rounded box of the given size and corners, blurred by [sigma] pixels, as its opacity. */
+    private fun softMask(
+        width: Float, height: Float, topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float, sigma: Float,
+    ): Bitmap {
+        val mask = Bitmap.createBitmap(
+            ceil(width).toInt() + 2 * MASK_MARGIN, ceil(height).toInt() + 2 * MASK_MARGIN, Bitmap.Config.ALPHA_8,
+        )
+        maskPath.rewind()
+        inner.set(MASK_MARGIN.toFloat(), MASK_MARGIN.toFloat(), MASK_MARGIN + width, MASK_MARGIN + height)
+        fillRadii(topLeft, topRight, bottomRight, bottomLeft)
+        maskPath.addRoundRect(inner, radii, AndroidPath.Direction.CW)
+        maskPaint.color = 0xFF000000.toInt()
+        maskPaint.maskFilter = BlurMaskFilter((sigma - 0.5f) / 0.57735f, BlurMaskFilter.Blur.NORMAL)
+        Canvas(mask).drawPath(maskPath, maskPaint)
+        maskPaint.maskFilter = null
+        return mask
     }
 
     override fun text(layout: TextLayout, x: Float, y: Float) {
@@ -251,8 +450,16 @@ class AndroidSceneRenderer : SceneVisitor {
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
     ) {
+        // A path of one straight stroke is drawn as a line, without a path object of Android's.
+        if (fill.isTransparent && scaleX == 1f && scaleY == 1f && path.verbCount == 2 &&
+            path.verb(0) == Path.Verb.Move && path.verb(1) == Path.Verb.Line
+        ) {
+            val p = path.coordinates
+            line(x + p[0], y + p[1], x + p[2], y + p[3], stroke, strokeWidth)
+            return
+        }
         val canvas = target()
-        val native = path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
+        val native = native(path)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(scaleX, scaleY)
@@ -262,15 +469,100 @@ class AndroidSceneRenderer : SceneVisitor {
             canvas.drawPath(native, paint)
         }
         if (!stroke.isTransparent) {
-            resetPaint()
-            paint.color = stroke.argb
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = strokeWidth
-            paint.strokeCap = Paint.Cap.ROUND
-            paint.strokeJoin = Paint.Join.ROUND
+            strokePaint(stroke, strokeWidth)
             canvas.drawPath(native, paint)
         }
         canvas.restore()
+    }
+
+    override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+        val gradient = paint.gradient
+        if (gradient == null && paint.color.isTransparent) return
+        val canvas = target()
+        canvas.save()
+        canvas.translate(x, y)
+        for (clip in paint.clips) {
+            canvas.clipPath(clip.platformClip as? AndroidPath ?: nativeClip(clip).also { clip.platformClip = it })
+        }
+        resetPaint()
+        if (gradient == null || !gradient.hasExtent) {
+            this.paint.color = (if (gradient == null) paint.color else gradient.stops.last().color).argb
+        } else {
+            this.paint.color = 0xFF000000.toInt()
+            this.paint.shader = shader(gradient)
+        }
+        canvas.drawPath(native(path), this.paint)
+        canvas.restore()
+    }
+
+    private fun shader(gradient: PathGradient): Shader {
+        val stops = gradient.stops
+        // Android refuses a gradient of one colour.
+        val count = max(2, stops.size)
+        val colors = IntArray(count) { stops[min(it, stops.size - 1)].color.argb }
+        val positions = FloatArray(count) { stops[min(it, stops.size - 1)].position }
+        val shader = if (gradient.isRadial) {
+            RadialGradient(0f, 0f, 1f, colors, positions, Shader.TileMode.CLAMP)
+        } else {
+            AndroidLinearGradient(0f, 0f, 1f, 0f, colors, positions, Shader.TileMode.CLAMP)
+        }
+        val map = Matrix()
+        map.setValues(floatArrayOf(gradient.a, gradient.c, gradient.tx, gradient.b, gradient.d, gradient.ty, 0f, 0f, 1f))
+        shader.setLocalMatrix(map)
+        return shader
+    }
+
+    /** The shape of what [clip] lets through. What lies outside a hole is a very large box without it. */
+    private fun nativeClip(clip: PathClip): AndroidPath {
+        val inside = AndroidPath()
+        for (shape in clip.shapes) inside.op(native(shape), AndroidPath.Op.UNION)
+        for (hole in clip.holes) {
+            val outside = AndroidPath().apply { addRect(-FAR, -FAR, FAR, FAR, AndroidPath.Direction.CW) }
+            outside.op(native(hole), AndroidPath.Op.DIFFERENCE)
+            inside.op(outside, AndroidPath.Op.UNION)
+        }
+        return inside
+    }
+
+    private fun native(path: Path): AndroidPath =
+        path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
+
+    // A path object for each of a few hundred streaks of rain, made anew in every frame since
+    // they move, cost the UI thread more than everything else such a frame draws.
+    override fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        if (color.isTransparent) return
+        val canvas = target()
+        val dx = x1 - x0
+        val dy = y1 - y0
+        val length = sqrt(dx * dx + dy * dy)
+        val half = width / 2f
+        // With its round ends the stroke is a pill along the line. Turned into place, a
+        // pill is drawn from a formula, many of them in one go; a line with round ends
+        // goes the way of any path, worked out one by one on the render thread.
+        resetPaint()
+        paint.color = color.argb
+        canvas.save()
+        canvas.rotate(atan2(dy, dx) * 180f / PI.toFloat(), x0, y0)
+        canvas.drawRoundRect(x0 - half, y0 - half, x0 + length + half, y0 + half, half, half, paint)
+        canvas.restore()
+    }
+
+    override fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        target().drawRoundRect(
+            centerX - radius, centerY - radius, centerX + radius, centerY + radius, radius, radius, paint,
+        )
+    }
+
+    private fun strokePaint(stroke: Color, strokeWidth: Float) {
+        resetPaint()
+        paint.color = stroke.argb
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = strokeWidth
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
     }
 
     override fun pushClip(
@@ -296,6 +588,14 @@ class AndroidSceneRenderer : SceneVisitor {
         pushLayer(opacity)
         // Inside the layer, which `restore` takes back with it.
         target().scale(scale, scale, originX, originY)
+    }
+
+    override fun pushLayer(opacity: Float, scale: Float, originX: Float, originY: Float, rotation: Float) {
+        // A group that is only turned needs no picture of its own: the canvas turns what is drawn.
+        val canvas = target()
+        if (opacity < 1f) pushLayer(opacity) else canvas.save()
+        canvas.rotate(rotation, originX, originY)
+        if (scale != 1f) canvas.scale(scale, scale, originX, originY)
     }
 
     override fun popLayer() { target().restore() }
@@ -333,6 +633,27 @@ class AndroidSceneRenderer : SceneVisitor {
         canvas.restore()
     }
 
+    private companion object {
+        /** Farther than anything a window shows, for what has no edge. */
+        const val FAR = 1e5f
+
+        // Pixels of a kept blur's picture per sigma: drawn larger with straight lines between
+        // its pixels, it is within a third of a hundredth of the blur itself.
+        const val MASK_SIGMA = 4f
+
+        // The picture's rim around the shape: three sigmas, where a blur has faded, and one more.
+        const val MASK_MARGIN = 13
+
+        // The longest side of a shape in halves of the picture's pixels, which the key has ten
+        // bits for: a longer one is blurred as before.
+        const val MASK_LIMIT = 1023
+
+        // How many pictures are kept, and how many bytes of them (one a pixel); beyond either
+        // all are dropped and made again as needed.
+        const val MASK_COUNT = 256
+        const val MASK_BYTES = 4 shl 20
+    }
+
     private fun buildPath(source: Path): AndroidPath {
         val result = AndroidPath()
         val p = source.coordinates
@@ -347,5 +668,35 @@ class AndroidSceneRenderer : SceneVisitor {
             }
         }
         return result
+    }
+}
+
+/** A picture of a part of a window that the system keeps on the GPU: a render node with a layer. */
+@TargetApi(Build.VERSION_CODES.Q)
+private class KeptPicture(name: String) {
+    private val node = RenderNode(name).apply { setUseCompositingLayer(true, null) }
+    private var edition = 0
+    private var scale = 0f
+
+    /** Whether the picture is there and what it should show. The system may drop it to save memory. */
+    fun holds(edition: Int, width: Int, height: Int, scale: Float): Boolean =
+        node.hasDisplayList() && this.edition == edition && this.scale == scale && node.width == width && node.height == height
+
+    /** The canvas to draw the picture on, in logical pixels, until [recorded]. */
+    fun record(edition: Int, width: Int, height: Int, scale: Float): Canvas {
+        this.edition = edition
+        this.scale = scale
+        node.setPosition(0, 0, width, height)
+        val canvas = node.beginRecording(width, height)
+        canvas.scale(scale, scale)
+        return canvas
+    }
+
+    fun recorded() = node.endRecording()
+
+    fun draw(canvas: Canvas) = canvas.drawRenderNode(node)
+
+    fun drop() {
+        if (node.hasDisplayList()) node.discardDisplayList()
     }
 }

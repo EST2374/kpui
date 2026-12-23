@@ -22,10 +22,22 @@ java {
 dependencies {
     implementation(project(":examples:gallery"))
     implementation(project(":examples:apps"))
+    // The toolbox (`--app=toolbox`) opens the code editor too (`--app=editor`). Not its program,
+    // `:examples:editor:desktop`: a project of this one's name and group, which a dependency on
+    // it would take for this one.
+    implementation(project(":examples:editor:shared"))
     // The database client (`--app=database`) opens SQLite files.
     implementation(libs.sqlite.jdbc)
     runtimeOnly(skikoRuntime)
     runtimeOnly(project(":kpui-wgpu"))
+}
+
+// What the animation viewer (`--app=viewer`) shows without a file; the scripts that made them lie beside them.
+tasks.processResources {
+    from("viewer-samples") {
+        into("viewer-samples")
+        exclude("*.py")
+    }
 }
 
 application {
@@ -43,8 +55,9 @@ application {
     )
 }
 
-// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runLogs` or `runDatabase`.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runLogs" to "logs", "runDatabase" to "database")) {
+// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runClock`, `runPhone`, `runMessages`, `runLogs`, `runDatabase` or `runViewer`;
+// `runToolbox` shows them all on one page and opens each from there.
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runPhone" to "phone", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runViewer" to "viewer", "runToolbox" to "toolbox")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."
@@ -102,3 +115,65 @@ tasks.register<JavaExec>("logsBench") {
     systemProperty("java.awt.headless", "true")
     maxHeapSize = "2g"
 }
+
+// Programs in the desktop's application menu (Linux). `installToolbox` copies the program to
+// ~/.local/share/kpui-toolbox (or under XDG_DATA_HOME), where it outlives `clean` and a change
+// of branch, and writes the entry that starts it with the JDK this build compiles with: the
+// program needs Java 22 or later, which `java` on the path need not be. `installViewer` does the
+// same for the animation viewer, which file managers then open models with. Run
+// them again after a change; `uninstallToolbox` and `uninstallViewer` remove what they installed.
+val dataHome = providers.environmentVariable("XDG_DATA_HOME")
+    .orElse(providers.systemProperty("user.home").map { "$it/.local/share" })
+
+/**
+ * Registers `install[task]` and `uninstall[task]` for the example app [app]: its entry is called
+ * `kpui-[app].desktop`, and says [title] and [comment]; [more] are further lines of it, and
+ * [arguments] what the program is started with after the app's name.
+ */
+fun menuEntry(task: String, app: String, title: String, comment: String, categories: String, arguments: String = "", more: List<String> = emptyList()) {
+    val home = dataHome.map { "$it/kpui-$app" }
+    val entry = dataHome.map { "$it/applications/kpui-$app.desktop" }
+    val files = tasks.register<Sync>("install${task}Files") {
+        from(tasks.named("installDist"))
+        from("src/main/desktop") { include("kpui-$app.png") }
+        into(home)
+    }
+    tasks.register("install$task") {
+        group = "application"
+        description = "Installs $title and adds it to the desktop's application menu (Linux)."
+        dependsOn(files)
+        val javaHome = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile.absolutePath }
+        doLast {
+            // A value of the entry in quotes, as the Desktop Entry Specification wants one with spaces written.
+            fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`") + "\""
+            val file = File(entry.get())
+            file.parentFile.mkdirs()
+            val lines = listOf(
+                "[Desktop Entry]",
+                "Type=Application",
+                "Name=$title",
+                "Comment=$comment",
+                "Exec=env ${quoted("JAVA_HOME=" + javaHome.get())} ${quoted(home.get() + "/bin/desktop")} --app=$app$arguments",
+                "Icon=${home.get()}/kpui-$app.png",
+                "Terminal=false",
+                "Categories=$categories",
+                "StartupWMClass=dev-kpui-examples-desktop-MainKt",
+            ) + more
+            file.writeText(lines.joinToString("\n", postfix = "\n"))
+            println("$title is in the application menu: ${file.path}")
+        }
+    }
+    tasks.register<Delete>("uninstall$task") {
+        group = "application"
+        description = "Removes what install$task installed."
+        delete(home, entry)
+    }
+}
+
+menuEntry("Toolbox", "toolbox", "kpui Toolbox", "Every kpui example app and tool on one page", "Utility;")
+// Models only: on a desktop without a program chosen for a type, an entry that names it becomes its
+// default, and GIF, WebP and JSON files belong to other programs.
+menuEntry(
+    "Viewer", "viewer", "kpui Animation Viewer", "Models from Blender, Lottie, GIF and WebP", "Graphics;Viewer;", arguments = " %F",
+    more = listOf("MimeType=model/gltf-binary;model/gltf+json;"),
+)

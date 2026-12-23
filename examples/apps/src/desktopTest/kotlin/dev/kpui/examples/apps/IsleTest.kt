@@ -13,6 +13,7 @@ import dev.kpui.examples.apps.isle.SampleKinds
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import java.io.File
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -40,6 +41,7 @@ class IsleTest {
         host?.dispose()
         Kpui.staleReadCheck = null
         SystemAppearance.motion = MotionPreference.Full
+        SystemAppearance.keyboardHeight = 0f
         assertEquals(emptyList(), stale.map { it.message })
     }
 
@@ -247,6 +249,92 @@ class IsleTest {
     }
 
     @Test
+    fun aSearchInTheSkyBringsTheStarsToTheMiddle() {
+        val (model, window) = open()
+        model.show(IslePage.Sky)
+        val maps = model.apps.first { it.label == "Maps" }
+        model.constellation = model.groups.indexOfFirst { maps in it.apps }
+        window.run(3000)
+        // Where a star's name is drawn says where the star is.
+        fun nameOf(label: String) = window.find { it.text == label }.single().bounds
+        val home = nameOf("Maps")
+        window.click("sky-search")
+        window.run(600)
+        assertTrue(model.search)
+        assertTrue(window.shows("What you type flies to the middle"))
+        // No sheet with a list: the stars are the list.
+        assertTrue(runCatching { window.boundsOf("search-list") }.isFailure)
+        window.window.textInput("ma")
+        window.run(200)
+        window.screenshot(File("build/isle/sky-search-gathering.png"))
+        window.run(3000)
+        assertFalse(window.frameRequested, "what was found has come to rest")
+        window.picture("sky-search")
+        assertEquals(listOf("Mail", "Maps"), model.skyHits?.map { it.label })
+        assertTrue(window.shows("2 apps · Enter opens Mail"))
+        // Mail, the best, is in the middle of the room and larger; Maps has left its place for one above it.
+        val best = nameOf("Mail")
+        val room = window.boundsOf("sky")
+        assertTrue(abs(best.center.x - room.center.x) < 1f, "$best")
+        assertTrue(best.height > 1.8f * home.height, "the best one's name is large: $best")
+        val other = nameOf("Maps")
+        assertNotEquals(home, other)
+        assertTrue(other.bottom < best.y - 60f && abs(other.center.x - room.center.x) < 110f, "$other above $best")
+        // What one opened more often comes first.
+        model.launch(maps)
+        window.run(3000)
+        assertEquals(listOf("Maps", "Mail"), model.skyHits?.map { it.label })
+        assertTrue(window.shows("2 apps · Enter opens Maps"))
+        // Enter opens the best, and the search is over.
+        window.window.keyDown(Keys.Enter)
+        window.run(100)
+        assertEquals(listOf(maps.id, maps.id), catalog.launched.takeLast(2))
+        assertFalse(model.search)
+        window.run(3000)
+        assertEquals(home, nameOf("Maps"), "and every star is at home again")
+        assertFalse(window.frameRequested)
+
+        // A tap on what was found opens it; back ends the search and stays in the sky.
+        window.click("sky-search")
+        window.run(300)
+        window.window.textInput("cal")
+        window.run(3000)
+        window.picture("sky-search-three")
+        window.clickText("Calendar")
+        assertEquals("sample.calendar", catalog.launched.last())
+        assertFalse(model.search)
+        model.openSearch("zzz")
+        window.run(3000)
+        assertTrue(window.shows("No app is called that"))
+        window.picture("sky-search-nothing")
+        window.window.keyDown(Keys.Escape)
+        window.run(100)
+        assertFalse(model.search)
+        assertEquals(IslePage.Sky, model.page, "Escape ends the search, and one stays in the sky")
+
+        // Many hits: the best nine come, the best of them in the middle, each with room for its name.
+        model.openSearch("a")
+        window.run(3000)
+        window.picture("sky-search-many")
+        val many = model.found
+        assertTrue(many.size > 9)
+        assertTrue(window.shows("${many.size} apps · Enter opens ${many[0].label}"))
+        val names = many.take(9).map { nameOf(it.label) }
+        assertTrue(many.drop(9).none { window.shows(it.label) }, "the others stay dim points")
+        for ((i, a) in names.withIndex()) for (b in names.drop(i + 1)) {
+            assertTrue(a.right <= b.x || b.right <= a.x || a.bottom <= b.y || b.bottom <= a.y, "$a and $b")
+        }
+        // With a keyboard up they gather in what it leaves free.
+        SystemAppearance.keyboardHeight = 330f
+        window.run(3000)
+        window.picture("sky-search-keyboard")
+        val above = many.filter { window.shows(it.label) }.map { nameOf(it.label) }
+        assertTrue(above.size >= 7, "${above.size}")
+        assertTrue(above.all { it.bottom < 800f - 330f }, "all above the keyboard: $above")
+        assertEquals(many[0].label, many.first { window.shows(it.label) }.label)
+    }
+
+    @Test
     fun aHeldFingerOpensTheIslandsMenu() {
         val (model, window) = open()
         window.drag("world", 0f, 0f, 50, holdMillis = 700)
@@ -256,6 +344,54 @@ class IsleTest {
         model.closeMenu()
         window.run(300)
         assertNull(model.menuAt)
+    }
+
+    @Test
+    fun aCalmIslandIsDrawnThirtyTimesASecondAndLessOnceLeftAlone() {
+        val (model, window) = open()
+        // What the 3D scene put where: it differs between two frames in which the sea moved.
+        fun drawn(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { op ->
+            var sum = 0.0
+            for (i in 0 until op.count * 6) sum += op.xy[i]
+            sum
+        }
+        window.run(4000)
+        // Nothing is on its way: the island asks for a later frame, not for the next one.
+        var before = drawn(window.renderFrame())
+        assertFalse(window.frameRequested, "the calm island waits")
+        // On a screen of 120 Hz three frames of four show the island as it was painted.
+        fun paintedInASecond(): Int {
+            var painted = 0
+            repeat(120) {
+                window.advance(1000L / 120)
+                val now = drawn(window.renderFrame())
+                if (now != before) painted++
+                before = now
+            }
+            return painted
+        }
+        assertTrue(paintedInASecond() in 28..31, "30 frames in a second, not 120")
+
+        // Left alone, as a home screen mostly is, it does with 20, until a finger comes back.
+        window.run(17_000)
+        assertTrue(paintedInASecond() in 18..21, "20 frames in a second")
+        window.drag("world", 40f, 0f, 100)
+        window.run(4000)
+        assertTrue(paintedInASecond() in 28..31, "30 again after a touch")
+
+        // On the way to another page every frame counts, and afterwards it is calm again.
+        model.show(IslePage.Apps)
+        window.renderFrame()
+        assertTrue(window.frameRequested, "the camera glides")
+        window.run(4000)
+        window.renderFrame()
+        assertFalse(window.frameRequested, "the ring in front of one is calm too")
+
+        // The Studio measures how fast frames come, so there they come as fast as they can.
+        model.show(IslePage.Studio)
+        window.run(4000)
+        window.renderFrame()
+        assertTrue(window.frameRequested, "the Studio's meter")
     }
 
     @Test
@@ -303,5 +439,36 @@ class IsleTest {
         model.show(IslePage.Sky)
         window.run(3000)
         window.picture("wide-sky")
+    }
+
+    @Test
+    fun theIslandIsWalkedWithTheTabKey() {
+        val (model, window) = open()
+        fun tab(): String {
+            window.window.keyDown(Keys.Tab)
+            window.renderFrame()
+            return window.window.focused?.key.toString()
+        }
+        val stops = List(16) { tab() }.distinct()
+        assertEquals(
+            listOf("clock", "date", "summary") + model.dock.map { "dock-${it.id}" } + listOf("go-island", "go-apps", "go-sky", "go-studio"),
+            stops,
+        )
+        // Enter presses what the focus is on.
+        while (tab() != "go-sky") { /* on to the sky */ }
+        window.window.keyDown(Keys.Enter)
+        window.run(600)
+        assertEquals(IslePage.Sky, model.page)
+        while (tab() != "go-island") { /* and back */ }
+        window.window.keyDown(Keys.Enter)
+        window.run(600)
+        while (tab() != "dock-${model.dock.first().id}") { /* to the dock */ }
+        window.window.keyDown(Keys.Enter)
+        window.run(600)
+        assertEquals(model.dock.first().id, catalog.launched.last())
+        // A tap on the bar still leaves the focus where it was.
+        window.click("go-island")
+        window.run(600)
+        assertEquals("dock-${model.dock.first().id}", window.window.focused?.key.toString())
     }
 }

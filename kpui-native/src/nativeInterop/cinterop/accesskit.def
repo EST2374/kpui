@@ -95,6 +95,7 @@ static struct {
     __typeof__(accesskit_node_set_selected) *node_set_selected;
     __typeof__(accesskit_node_set_expanded) *node_set_expanded;
     __typeof__(accesskit_node_set_level) *node_set_level;
+    __typeof__(accesskit_node_set_live) *node_set_live;
     __typeof__(accesskit_node_set_clips_children) *node_set_clips_children;
     __typeof__(accesskit_node_set_character_lengths) *node_set_character_lengths;
     __typeof__(accesskit_node_set_character_positions) *node_set_character_positions;
@@ -145,6 +146,7 @@ static int kpui_ak_load(void) {
         KPUI_AK_FIND(node_set_selected, accesskit_node_set_selected)
         KPUI_AK_FIND(node_set_expanded, accesskit_node_set_expanded)
         KPUI_AK_FIND(node_set_level, accesskit_node_set_level)
+        KPUI_AK_FIND(node_set_live, accesskit_node_set_live)
         KPUI_AK_FIND(node_set_clips_children, accesskit_node_set_clips_children)
         KPUI_AK_FIND(node_set_character_lengths, accesskit_node_set_character_lengths)
         KPUI_AK_FIND(node_set_character_positions, accesskit_node_set_character_positions)
@@ -195,6 +197,10 @@ static void kpui_ak_node_set_read_only(void *node) { kpui_ak.node_set_read_only(
 static void kpui_ak_node_set_selected(void *node, int selected) { kpui_ak.node_set_selected(node, selected != 0); }
 static void kpui_ak_node_set_expanded(void *node, int expanded) { kpui_ak.node_set_expanded(node, expanded != 0); }
 static void kpui_ak_node_set_level(void *node, int level) { kpui_ak.node_set_level(node, (size_t)level); }
+/* 1 polite, 2 assertive: AccessKit's AT-SPI adapter announces a live node's changed text. */
+static void kpui_ak_node_set_live(void *node, int live) {
+    kpui_ak.node_set_live(node, live == 2 ? ACCESSKIT_LIVE_ASSERTIVE : ACCESSKIT_LIVE_POLITE);
+}
 static void kpui_ak_node_set_clips_children(void *node) { kpui_ak.node_set_clips_children(node); }
 
 /*
