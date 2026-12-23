@@ -180,7 +180,11 @@ class Pager internal constructor(
                 pages.add(page)
             } else {
                 val known = kept.style.width
-                if (known !is Px || known.value != width) kept.style.width = Px(width)
+                if (known !is Px || known.value != width) {
+                    kept.style.width = Px(width)
+                    // Its style is the same object as before, which layout takes for no change.
+                    kept.node.invalidateLayout()
+                }
                 pages.add(kept)
             }
         }
