@@ -6,6 +6,17 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
+  the app behind them. The background of an element that ends at a bar (a header, a
+  `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
+  fades out there (with gestures it shows to the edge as it is), the system's scrim is gone, and each bar gets light or dark signs by the
+  colour drawn behind it. `setKpuiContent` draws edge to edge before Android 15 as well; an
+  activity that makes its `KpuiView` itself calls the new `Activity.drawBehindSystemBars()`.
+  Nothing to do for an app that uses `surface { }`.
+- `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
+  layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
+  Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
+  elements that take keys without being a text field.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.
@@ -49,6 +60,49 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (`WindowHost.closeWindow`). Hosts call `Window.closeRequested()`; the AWT and the SDL window
   do. `DesktopWindow.close()` closes without asking, as before; `HeadlessWindow.isClosed`
   says in a test whether a view closed the window.
+- `kpui-core` on Android: a native view in a `platformView` box keeps its size to the pixel while
+  the box moves. The box's edges snap to pixels one by one, so the view grew and shrank by a pixel
+  on its way and laid itself out again; now it grows once at most.
+- `kpui-core`: `smoothEdges = true` in a `scene3d` block smooths the outlines of the meshes and
+  grounds drawn after it, with every renderer: a band one pixel wide along each that fades
+  outwards. It is off unless asked for, since a mesh that moves costs up to about twice as much
+  with it.
+- `kpui-core`: `mendOverlaps = true` in a `scene3d` block puts triangles right that the sort by
+  their middles gets wrong, for renderers without a depth buffer (Skia, Android): a bottle no
+  longer shows through its holder. It is off unless asked for, since it takes a desktop a
+  millisecond or two, and a phone more, in each frame that moves. `WindowHost.hasDepthBuffer`
+  (and `DesktopSurface.hasDepthBuffer`) says that a renderer needs none of it.
+- `kpui-core`: metal, gloss, relief and glow in `scene3d`. `mesh.finish = Finish(metallic,
+  roughness, glow, ...)` has the mesh lit at each pixel: round highlights, a reflection of the
+  `Lighting.surroundings` (a sky and a ground as bright as the light, unless given), and
+  pictures that say where it is rough, metal, uneven or glowing. A model from a glTF file brings
+  all of that with its materials, so shiny ones look different now, and cost the graphics card
+  more; `Lighting(finishes = false)` draws them as before. With Skia on the desktop and on
+  Android from version 13 and with the GPU renderers; elsewhere they are lit at their vertices
+  as before.
+  `TrianglePictures` hands a renderer what it needs for it (`finishes`, `faces`, `tints`,
+  `finishLight`).
+- `kpui-gpu`: triangles with a `Finish` are instances of their own (`FinishTriangleInstance`,
+  `GpuFrame.finishTriangles`, with the lights behind them; the commands `DRAW_FINISH_TRIANGLES` and
+  `DRAW_DEPTH_FINISH_TRIANGLES`, the shaders `Shaders.FINISH_TRIANGLE_VERTEX` and `_FRAGMENT`). A backend
+  of your own draws them as it draws triangles with a picture, from one texture;
+  `GpuFrame.drawsDepth` says which commands need a depth buffer.
+- `kpui-core`: `decodeImage` reads JPEG on the native desktop and in the browser, too, baseline
+  and progressive, turned the way up its EXIF orientation says: photos, and the pictures of
+  most glTF models. The pixels are those Skia gives, and there is no library to link and no
+  decoder to install for it; `NativeImageDecoder` and `WebImageDecoder` are asked for every other format.
+- `kpui-core`: a model from a glTF file shows its pictures (base colour textures) between its
+  vertices too, with every renderer: a box with a picture on it, a painted face. They were
+  only looked at once per vertex. `Scene.triangles` and
+  `SceneVisitor.triangles` take `TrianglePictures` for it, a `TrianglePicture` for each
+  triangle with its places in it; a renderer that does not override the new function draws the
+  triangles' own colours as before.
+- `kpui-gpu`: the GPU renderers draw the pictures on triangles as instances of their own
+  (`PictureTriangleInstance`, `GpuFrame.pictureTriangles`, the commands
+  `DRAW_PICTURE_TRIANGLES` and `DRAW_DEPTH_PICTURE_TRIANGLES`). A backend of your own has to
+  draw both, and to go on with the depth buffer of the command before where
+  `GpuFrame.sharesDepth` says so. A picture seen from afar is drawn from a smaller copy of it, so
+  that it does not flicker.
 - `kpui-core`: `PaintScope.image(image, bounds)` draws a picture on a canvas, a frame of an
   `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
   stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`
@@ -91,6 +145,18 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: the pages of a `pager` that is narrower than its window (beside a panel, in a
   dialog) take the pager's width. They kept the window's, which is what the pager guesses
   before its first paint, so the shown page was cut off and moved until it was built again.
+- `kpui-core`: a screen reader now reaches what takes input inside a button or another element
+  that takes clicks: the close button of a tab, the switch of a settings row, everything on a
+  card whose background takes clicks. Such controls were swallowed with the texts around them.
+  They come after the button, as nodes beside it; a switch or slider without words is read with
+  the words of its row, and an element that takes clicks but has only controls in it is a group.
+  `Role.Text` given to an element says that it is only text, whatever takes clicks inside it.
+- `kpui-core` on Android: a keyboard's Done takes the word that is still being composed. Keyboards
+  built on AOSP's send it without ending the word first, and `onSubmit` found the text without it.
+- `kpui-core`: the element that would take dragged files shows it while they are over it:
+  `Div.filesOver { bg(...) }` for its look, `Div.onFilesOver { }` for anything else. Hosts tell
+  of the drag with `Window.dragFiles` and `Window.dragFilesExit`; a test with
+  `Window.dragFiles("id")`.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and

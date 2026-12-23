@@ -176,7 +176,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   away, and cancelling the work for rows that left before their picture came. Decoding stays
   platform code (`dev.kpui.android`); the cache, the placeholder and the cancelling go into
   common code, so the desktop and the tests have them too. JPEG on the native desktop belongs
-  here as well (the messenger's C7 notes it).
+  here as well (the messenger's C7 notes it; done with K17, 2026-12-23).
 - **K9 · Zoom and pan.** A container that scales and moves what is in it, paint and hitboxes
   together, without laying it out again: the viewer's zoom, and the `translate(x, y)` that
   FEEDBACK, launcher 10 asks for. Double tap and pinch from I4 drive it, it rubber-bands at the
@@ -266,8 +266,14 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     pass of its own with a depth buffer onto the target itself, so no texture is laid in.
     WebGL 2 has no depth buffer on its canvas, so there each operation is drawn into a texture
     with one and laid onto the target. Layers are bands of depth and keep their order. Skia
-    and Android keep the sort. The scene still sorts, for them; leaving the sort out where the
+    and Android keep the sort, which `mendOverlaps` puts right where parts lie close together
+    (on a grid of points, for models from files). The scene still sorts, for them; leaving the sort out where the
     renderer has depths would be the next saving for very large meshes.
+  - *Smooth outlines.* Triangles have no anti-aliasing in any renderer, and on the S24 the
+    steps showed. *Done:* `smoothEdges = true` in the `scene3d` block lays a band a pixel wide
+    along each mesh's outline that fades outwards; the weather, the viewer and the gallery use
+    it. Edges inside an outline (two faces of a box, one mesh cutting through another) keep
+    their steps. Not yet measured on a phone.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
@@ -318,14 +324,46 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     every face points into, comes out exactly; a painted skin comes out as finely as the mesh
     is cut. With the sampler's repeating, mirroring and holding at the edge, mixing between
     pixels unless it says nearest, `KHR_texture_transform` and a second set of coordinates.
-    The picture is decoded by the platform (`decodeImage`): PNG everywhere, JPEG and WebP with
-    Skia and on Android; one that is missing or unreadable is left out.
+    The picture is decoded by `decodeImage`: PNG and JPEG everywhere, WebP with Skia and on
+    Android; one that is missing or unreadable is left out.
     *Acceptance:* the rules in `Model3DTest` with pictures of its own making, real PNG and
     JPEG files through Skia (`ModelTextureSkiaTest`), a model coloured from a sheet in
     Blender and Khronos' painted fox looked at as pictures. *Done.*
-  - *Not yet.* Drawing textured triangles, for pictures finer than the mesh: that needs every
-    renderer. JPEG on the native desktop and in the browser, whose decoders read PNG only.
-    Cameras and lights of a file and more than four bones per vertex are items of their own.
+  - *Pictures on triangles* (added 2026-12-23). A painted skin on a coarse mesh came out as a
+    blur, and a box with a picture on it as a grey box, since its eight corners lie on the
+    picture's rim. Where a picture is finer than its mesh, the mesh now carries it and
+    `scene3d` hands it on with the triangles (`TrianglePictures`), multiplied by the light.
+    Large triangles are cut into smaller ones while the file is read, since a renderer's
+    triangles know no perspective.
+    *Acceptance:* a board of squares lies where the camera's own projection puts it, straight
+    ahead and turned by 50 degrees (`ModelTextureSkiaTest`); the kept order with pictures gives
+    what sorting afresh gives (`Scene3DTest`); Khronos' avocado, bottle, helmet, duck and walking
+    man looked at as pictures; the `scene3d` benchmark as fast as before. *Done* with Skia and on
+    Android, and since with the GPU renderers (WebGPU on the JVM, natively and in the browser,
+    WebGL 2, the CPU reference), held against Skia by `PipelinesTest` and against the CPU
+    reference by each backend's tests.
+  - *JPEG everywhere* (added 2026-12-23). Most models carry their pictures as JPEG, and phones
+    send photos so, but the native desktop and the browser read PNG only: libjpeg would be one
+    more library to link, and a browser's decoders answer later than `decodeImage` must. Common code
+    reads them there (`Jpeg.kt`: baseline and progressive, grey, YCbCr, RGB and print colours, restart
+    marks, EXIF orientation).
+    *Acceptance:* the very pixels of libjpeg-turbo for eleven files of every kind on every
+    platform (`JpegTest`), and Skia's on the JVM (`JpegSkiaTest`); damaged files give a picture
+    or an `IllegalArgumentException`. *Done.* Colour profiles are not looked at.
+  - *Metal, gloss, relief and glow* (added 2026-12-23). Everything looked like painted plaster: a
+    helmet of metal and glass came out grey. A material that is not matt gives its mesh a
+    `Finish`, which is lit at each pixel: metallic and rough shares, normal maps, creases
+    (occlusion) and glowing parts, with a sky and a ground to mirror. `mesh.finish = ...` does
+    the same for a mesh made in Kotlin.
+    *Acceptance:* a matt finish looks as none does, metal mirrors what is above and below it,
+    highlights are where the lamp says, normal maps lean the right way and glow is seen in the
+    dark (`FinishSkiaTest`); kept and sorted calls give what drawing afresh gives
+    (`Scene3DTest`); Khronos' helmet, bottle and avocado looked at as pictures. *Done* with Skia
+    on the desktop and with the GPU renderers, held against Skia (`PipelinesTest`) and against the
+    CPU reference by each backend's tests; written for Android 13 and up, where looking at it on
+    a phone, with its frame times and battery, is still open.
+  - *Not yet.* Cameras and lights of a file and more than four bones per vertex are items of
+    their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
     as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the
     platforms' decoders give one frame, or frames only on some of them) and `img(animation)`
@@ -364,6 +402,10 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     *Not yet:* masks and track mattes (drawn whole), gradients (their middle colour), dashes,
     stroke ends other than round, image and text layers, expressions; they need paths with
     gradients and clips in the scene (FEEDBACK 209).
+  - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
+    the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
+    which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A
+    `.gltf` needs its buffer and pictures shared or picked together with it.
 
 ## Shared groundwork
 

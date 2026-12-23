@@ -110,7 +110,7 @@ class AnimatedImage internal constructor(
          * places, times and how they are laid over each other are read here; each frame's
          * pixels are decoded, as it is first shown, by the platform's image decoder: Skia on the
          * desktop's JVM, Android's own; the first frame is decoded here, the others as they
-         * are shown. The native desktop and the browser decode only PNG so far and refuse a
+         * are shown. The native desktop and the browser have no decoder for one yet and refuse a
          * WebP. Bytes that are not a WebP, or one that is cut off, damaged in its first frame
          * or larger than 4096 pixels a side, throw an [IllegalArgumentException] that says why.
          */

@@ -421,7 +421,7 @@ internal fun DesktopWindow.whenClosed(block: () -> Unit): DesktopWindow {
 
 /** What the animation viewer shows without a file: the pictures of `viewer-samples`, in this program's resources. */
 private fun viewerSamples(): List<dev.kpui.examples.apps.viewer.ViewerFile> =
-    listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp").map { name ->
+    dev.kpui.examples.apps.viewer.VIEWER_SAMPLES.map { name ->
         dev.kpui.examples.apps.viewer.ViewerFile(name) {
             withContext(Dispatchers.IO) {
                 ToolboxInstance::class.java.getResourceAsStream("/viewer-samples/$name")!!.use { it.readBytes() }

@@ -632,6 +632,44 @@
             </intent-filter>
         </activity>
 
+        <!-- The animation viewer (K17). Other apps open or share a model, a Lottie file, a GIF or an
+             animated WebP with it. A .lottie or .glb that its app calls a plain file of bytes is
+             opened from the viewer itself: taking that type would offer it for everything. -->
+        <activity
+            android:name=".ViewerActivity"
+            android:icon="@mipmap/ic_viewer"
+            android:label="@string/viewer_name"
+            android:taskAffinity="dev.kpui.examples.viewer"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="model/gltf-binary" />
+                <data android:mimeType="model/gltf+json" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/zip+dotlottie" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="model/gltf-binary" />
+                <data android:mimeType="model/gltf+json" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/zip+dotlottie" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".DatabaseActivity"
             android:icon="@mipmap/ic_database"

@@ -917,9 +917,9 @@ class PaintScope internal constructor(
         val scope = scene3dScope(scenes3d++)
         val stats = cx.frameStats
         val started = if (stats != null) cx.statsNanos() else 0L
-        scope.begin(camera, lighting, width, height)
+        scope.begin(camera, lighting, width, height, cx.scale)
         scope.draw()
-        scope.finish(cx.scene, origin.x, origin.y)
+        scope.finish(cx.scene, origin.x, origin.y, cx.hasDepthBuffer)
         if (stats != null) {
             stats.scenes3d++
             stats.scene3dNanos += cx.statsNanos() - started
@@ -1025,7 +1025,7 @@ class UniformList(
             floor(state.scrollY / itemHeight).toInt()
         }
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
-        val to = (firstVisible + ceil(viewport / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
+        val to = (firstVisible + ceil((viewport + cx.roomUnderBar) / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from == builtFrom && to == builtTo && children.isNotEmpty()) return
 
         val rows = spare

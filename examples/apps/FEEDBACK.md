@@ -562,7 +562,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     taps. `onKeyDown` names only digits, letters and named keys: no signs, no number pad
     (`KEYCODE_NUMPAD_*`, AWT's `VK_ADD` …), and `*` is Shift+8 on one layout and Shift++ on
     another. Workaround: digits, Enter, Backspace and Escape only. *Would help:* the typed
-    character on `KeyEvent` (`event.text`), and the number pad's keys named.
+    character on `KeyEvent` (`event.text`), and the number pad's keys named. *Done:*
+    `KeyEvent.text` is what the key types with its modifiers, from every host; before, Shift+8
+    even typed an 8. The calculator takes digits, signs and brackets by it.
 49. **No character under the finger in a `Text`.** Tapping into the calculator's expression
     should put a caret there, as in the phone's own calculator. `TextLayout.offsetAt` exists,
     but app code cannot reach the layout of a `text { }`, and a `textInput` would bring up the
@@ -914,6 +916,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     were sorted by their middle points, so the wall's large triangles came out in front of
     them. The workaround was to make them flat planes in `layer = 1`. *Would help:* a GPU
     depth buffer (a later part of K16), or a sort by the nearest point and not the middle.
+    *Done:* the GPU renderers have the depth buffer; for the others `mendOverlaps = true` in the
+    `scene3d` block finds most of what the sort gets wrong. A layer stays exact, and free.
 112. **The keyboard was part of the bars.** Renaming a launcher folder squeezed the whole home
     screen above the keyboard, icons over each other, and the folder's panel slid under it:
     `SystemAppearance.safeArea` holds the keyboard with the bars, and `surface` pads by all of
@@ -1431,6 +1435,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     things are their own meshes on a higher `layer`, which means thinking about which layer
     every overlapping thing needs. *Would help:* the depth buffer of K16 on the Android and
     Skia renderers too, or a note in `scene3d`'s KDoc that `layer` is the tool for this.
+    *Done:* `mendOverlaps` (see 111) for models whose parts nobody wants to sort by hand, and the
+    note. The weather's room keeps its layers, which cost nothing.
 185. **What a rounded box costs is not said (W5).** Giving a room some forty rounded boxes,
     capsules and balls took the scene from 7,000 to 35,000 triangles and the page's paint
     from 3.4 to 5 ms before counting showed why: `roundedBox` with three segments is 588
@@ -1501,7 +1507,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     above while its bar below is white by day, so the three buttons were white on white (seen on
     the S24). Workaround: the activity sets `APPEARANCE_LIGHT_NAVIGATION_BARS` itself, after
     kpui's first frame. *Would help:* the two told apart, `reportContentBehindBars(top = ...,
-    bottom = ...)`.
+    bottom = ...)`. *Done since:* the Android host looks at what is drawn behind each bar and
+    picks its signs by that; the activity sets nothing any more.
 196. **A sheet that is not modal has to follow the finger by itself (W8).** The routes' sheet
     and the place's card lie over the map and leave it usable, so `sheet(...)`, a modal popover
     with a scrim, does not fit; they have a handle that did nothing, and EST could not close
@@ -1763,9 +1770,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
 225. **A canvas could not draw a picture (viewer).** The animation viewer plays GIFs at a speed
     of choice and stops them anywhere, zoomed and moved, which `img(animation)` does not do; a
     canvas has the frames (`frame`, `frameAt`) but had no call to draw one. *Done:*
-    `PaintScope.image`. Files dropped onto the window come with `onFileDrop`. *Would help:* an
-    event while files are held over the window, for a hint of where to let go; on Android files
-    from the app beside it on a split screen, and in the browser those from the desktop.
+    `PaintScope.image`. Files dropped onto the window come with `onFileDrop`, and
+    `onFilesOver` says while they are held over it, for the hint of what letting go does.
+    *Would help:* on Android files from the app beside it on a split screen, and in the browser
+    those from the desktop.
 226. **A model's camera needs the room its animation takes (viewer).** `Model3D.min` and `max`
     are the box of the model as the file has it: a figure that jumps leaves a picture fitted
     to them. *Done:* `ModelPose.bounds`, asked at some moments of the animation once.
@@ -1810,3 +1818,47 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
     its state is written from two threads.
+234. **A file another app hands over is not a `PickedFile` (viewer).** What the picker answers
+    has a name, a size and its bytes; the same file from an "open with" or a share is a bare
+    URI, and `ViewerActivity` asks its provider for name and size and opens the stream itself,
+    as `PdfActivity` and `LogsActivity` each do too. kpui has just that code, kept to itself
+    (`pickedFile` in `AndroidFiles.kt`). *Would help:* it as a public function,
+    `intent.pickedFiles(context)`, for `ACTION_VIEW` and the two sends.
+235. **A click handler on a box takes everything in it away from a screen reader (launcher).** The
+    apps of an open folder were missing in the tree: the page around the folder closes it on a
+    tap and the panel swallows taps with `onClick {}`, and each was read as one button, with the
+    texts inside as its label and the controls inside gone. The home screen had been bitten by
+    the same and got `role(Role.None)`. Looking for it in the tests of all apps found some
+    twenty more places: the close button of every editor tab, the switches of the settings and
+    of the alarms, the call button beside a contact, the zoom and exposure of the camera, the
+    launcher's own dialogs. *Done:* the window reads such controls after the button they are in,
+    and the apps gave names to the icon buttons that had none. *Would help:* a check in tests
+    that names every button without words. And what lies behind an open folder or a dialog is
+    still read: nothing says that a page is covered for now.
+236. **A swipe built every page again for every frame, and nothing showed it (launcher).** EST felt
+    that turning the home screen's pages is a little jerky. The finger's place was a state of
+    the view that holds all pages, so each move rendered, laid out and painted every icon of
+    every page and the dock (343 KB of garbage a frame at the desk), and letting go changed the
+    launcher's model, which rendered everything once more in the first frame of the glide. The
+    motion itself was uneven too: the page jumped by the 10 pixels that tell a swipe from a
+    tap, a second swipe during the glide jumped to where the first one was going, the glide
+    took 280 ms however fast the finger was, and it began with a frame that stood still.
+    *Done:* the strip of pages, each page and the dots are views of their own and the page that
+    shows an entity of its own, for the home screen and the drawer; a frame of a swipe renders
+    one view and allocates 5 KB. The strip is taken hold of where it is and goes on at the
+    finger's speed, and a short flick turns the page. *Would help:* `animate` always starts from
+    rest, so whatever a finger lets go of (the drawer, a sheet) stands still for one frame. And
+    the inspector could say which views render in every frame of a gesture.
+237. **What moved at the desk stood waiting on the phone (launcher).** With 236 done a swipe was
+    even, and on the S24 one frame in nine still came late, as before. A trace said why: in 99
+    of 100 late frames the main thread slept, 11 of 14 ms, waiting for the system. A page with
+    Android widgets has their edges snapped to pixels one by one, so a widget on its way was
+    now 1 pixel wider, now narrower; the launcher told Android each new size, two calls that
+    wait for an answer for each widget and frame, and Android woke the widget's app for each,
+    up to 62 times a second. *Done:* a native view in a `KpuiView` grows by
+    that pixel once and keeps it, and a widget hears of its size once that has settled. That uncovered another: after an
+    update of the app its own weather widget stayed empty, since Android's one request to draw it
+    was lost with the old process, and the many sizes had hidden it. The launcher now has the
+    app's widgets drawn once after each update. *Would help:* nothing at the desk has a widget of
+    Android's on it, so a swipe was measured without the one thing that cost. A measurement on a
+    phone comes first, not last.

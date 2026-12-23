@@ -656,12 +656,17 @@ Files and folders dragged out of another program, a file manager as a rule, arri
 pointer event: `onFileDrop { it.paths }` on the innermost element under the pointer that asks
 for them, bubbling like a click, so a handler on a window's root takes what no pane inside it
 wants and a modal popover keeps drops from what is behind it. A host calls
-`Window.dropFiles(x, y, paths)` when they are let go, and `Window.acceptsFiles(x, y)` while
-they hover, to show the pointer that says whether they would be taken. The AWT window does
-both through a `DropTarget` and the SDL window sends SDL's drop events (it cannot say no while
-hovering); Android and the browser have no paths to give and send nothing. The other program
-has the pointer while it drags, so the window hears of no move until the drop, which moves
-the pointer there first. A test drops with `window.dropFiles("id", "/a/path")`.
+`Window.dropFiles(x, y, paths)` when they are let go. While they hover it calls
+`Window.dragFiles(x, y)`, which says whether they would be taken, for the pointer to show, and
+`Window.dragFilesExit()` when they leave; the element that would take them has its
+`filesOver { }` style meanwhile and hears of it through `onFilesOver { }`. Only that one, not
+the elements around it: it answers where the files would go. The AWT window does all of it
+through a `DropTarget` and the SDL window sends SDL's drop events (it cannot say no while
+hovering, and SDL does not say before the drop whether files or a text are dragged); Android
+and the browser have no paths to give and send nothing. The other program has the pointer
+while it drags, so `hover { }` follows nothing until the drop, which moves the pointer there
+first. A test drags with `window.dragFiles("id")` and drops with
+`window.dropFiles("id", "/a/path")`.
 
 ### Turned elements
 
@@ -1052,7 +1057,11 @@ for views that were only reused or painted around (V1), with nothing cached anew
 are found by walking the elements, which a reused view keeps: a role that is read as one thing
 (button, checkbox, slider and the like) takes the texts inside it as its label, a group (no role,
 scroll view, menu, dialog) gets them as text nodes of their own, in tree order between its other
-children. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
+children. What takes input inside a button is not part of its label: it becomes a node right
+after it and beside it, not in it, because a browser hides whatever is inside a button. One
+without words takes the button's if it shows a state (a row's switch), else it is left out (a
+checkbox's box). A clickable element without a role that has no words, only controls, is a
+group. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
 which is exact because every scroll container is a node itself. Open popovers come last, as
 nodes at the top.
 
@@ -1365,9 +1374,35 @@ Sorting whole triangles instead of a depth buffer is what makes it fit every ren
 it is right for scenes of a few thousand triangles whose parts do not cut through each other.
 Two things it cannot sort are handled by layers: a floor (`ground`) and what lies flat on it
 (`softShadow`) go under everything else, and a decal such as a window on a wall goes in a layer
-above it. Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
+above it. What neither helps with, a model from a file whose parts lie close together, asks for
+`mendOverlaps` (`OverlapOrder`, after the sort and before the writing). It fills each layer's
+triangles into a grid of at most 80,000 points, which holds the nearest triangle at each point
+and the one drawn last. Where the two differ, the nearest gets a place right after the other,
+between the sorted ones; only the points under what was moved are looked at again, for at most
+seven more rounds, and in each the step behind the other is half as long, so that what moved
+first stays over what moves later behind the same one. Of two triangles that each ask to be
+over the other, which cut through each other or need a third to go between, the one that is
+nearer in more points has it. The points of a row lie a golden section further across than those
+of the row above: a thin upright gap, which a square grid misses as a whole, meets some of
+them (that alone took the wrong part of a bottle's picture from 0.29 % to 0.18 %). A scene that
+mends is sorted whole every frame, as what stood still may have to go elsewhere (no `merge`), and a
+host whose renderer has a depth buffer (`WindowHost.hasDepthBuffer`) skips all of it.
+Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
 without seams: Skia and Android with `drawVertices`, the GPU renderer with a pipeline of its
 own (below). For the GPU renderer the triangles also carry their depths (below).
+
+That leaves steps along every slanted outline, which `smoothEdges` hides. After a mesh's
+triangles, `addBand` goes over its edges (`Mesh.edges()`, the ones the soft shadows' rims use)
+and takes those between a triangle that shows and one that does not, or with nothing on the
+other side: the outline as the camera sees it. Along each it adds two triangles, a pixel of the
+screen wide (so `begin` knows the window's scale), whose outer corners have the inner ones'
+colour, picture and finish and no opacity. They are ordinary triangles of the scene from there
+on, so kept calls, the sort and every renderer take them as they are. They sort at the distance
+of the triangle they lie along and not at their own, which would bring the rim of a bottle's
+neck out in front of its cap, and `mendOverlaps` leaves them where they are. An edge of a
+triangle cut at the near plane gets none. The band lies outside the mesh and not half on it,
+which makes the mesh half a pixel larger all round: pulling the outline in by as much would open
+a light seam wherever two meshes touch.
 
 The depth of a corner is one over its distance, which is what changes evenly across a
 triangle on the screen, scaled between the nearest and the furthest vertex of the frame, and
@@ -1437,16 +1472,63 @@ checks what it reads (lengths, indices within their arrays, counts that fit the 
 says what is wrong in a `ModelFormatException`; a model comes from an artist, a download or a
 user's folder.
 
-A material's picture is not drawn but read off: `Scene.triangles` carries a colour per corner
-and no picture, and giving it one would mean a textured pipeline in every renderer. So the
-reader looks the base colour texture up once per vertex, where the vertex's coordinates point
-(after the sampler's wrapping and `KHR_texture_transform`), in linear light, and multiplies it
-into the vertex's colour with the material's and the vertex's own. glTF cuts a mesh along the
-seams of its coordinates, so a vertex has one place in the picture and the lookup is exact at
+A material's picture (its base colour texture) is used twice. While the file is read it is
+looked up once per vertex, where the vertex's coordinates point (after the sampler's wrapping
+and `KHR_texture_transform`), in linear light, and multiplied into the vertex's colour with the
+material's and the vertex's own. glTF cuts a mesh along the seams of its coordinates, so a
+vertex has one place in the picture and the lookup is exact at
 every corner; between corners the renderers interpolate as they do any colour. The picture's
 bytes go through `decodeImage`, and `imagePixels` hands the colours back from what each
 platform keeps (a Skia image, a `Bitmap`, premultiplied bytes); tests pass a decoder of their
 own, since the common tests also run where nothing decodes.
+
+For a sheet of colour fields that is all there is to see. The reader compares the picture with
+what the corners say at the middle of every triangle and its sides (`finer`), and where they
+differ the mesh carries the picture as well (`Mesh.picture`, internal: a `TrianglePicture`, each
+vertex's place in it and its colour without it). `scene3d` then works out a second colour per
+vertex, the light without the picture's colour, and hands the scene both, with the picture and
+the places per triangle (`Scene.triangles` with `TrianglePictures`). Skia and Android draw runs of
+triangles with the same picture with one `drawVertices` that multiplies the two, the GPU
+renderers with a pipeline of its own (below); a renderer that does not know pictures overrides
+nothing and draws the first colours, a blurred likeness. The kept calls and the kept order hold for pictures as for the
+rest, and a scene without any pays for none of it. Three things follow from drawing it in 2D.
+`drawVertices` lays a picture on evenly across a triangle, without the perspective, so a mesh's
+large triangles are cut until no side is longer than a sixth of the mesh (`Pieces`; both
+triangles at a side cut it at the same vertex, so that no gap opens), except where bones or
+morph targets hold the mesh. Light above white cannot brighten a picture, since a vertex colour
+ends at 1. And fog tints a picture with its colour rather than covering it. What the material makes of
+the picture's alpha (nothing, a cutoff, blending) is settled in the pixels once.
+
+### Finishes: light at each pixel (roadmap K17)
+
+A highlight is smaller than a triangle, and what metal shows is a picture of what is around it,
+so neither can be blended from corner to corner. A mesh that is shiny, uneven or glows in parts
+has a `Finish` (`Finish.kt`; `Gltf.kt` makes one of a material that is not matt), and for its
+triangles `scene3d` hands the scene, beside the two colours above, what a renderer needs to light
+them itself (`TrianglePictures`): where each corner is and the way it faces, as the camera sees
+them, its colour without light, and once per operation the light (`FinishLight`, 16 rows of four
+floats, ready for a shader). All of it is kept, copied and sorted with the triangles. A renderer
+that does not look at it draws the colours lit at the vertices, which are always there; an even
+glow is in them.
+
+Skia has no shader for a triangle, only `drawVertices` with one colour and one place in a picture
+per corner. `FinishShader.kt` holds a program in its shading language that makes do with the
+place: each triangle gets a cell of a grid, so the place says which triangle a pixel is in and,
+by its share of the corners, where. What the program needs to know about the corners it reads
+from a picture of half floats, eleven texels a triangle (`FinishCorners`), written anew when the
+triangles are. Knowing the corners in space it blends them with their distances, so the pictures
+of a finish lie on a large triangle in perspective, which a plain picture does not. The desktop
+(`SkiaTriangles`) and Android from 13 (`RuntimeShader`, on hardware canvases) run the same
+program. Triangles are drawn from back to front, so meshes with different finishes take turns; what
+differs between finishes without pictures is in the corners' picture too, and all of them are
+one draw call.
+
+The light is that of glTF's materials (GGX, Smith, Schlick) with one compromise: `scene3d` lights
+colours as they are shown, not as linear light, and a mesh must not change its brightness when it
+gets a finish. So the matt part keeps that sum, and shine, reflection and glow are added in
+linear light, with a square and a root for the curve. What a surface mirrors is not the scene but
+three colours (`Surroundings`), blended the wider the rougher it is; the way the picture of a
+normal map lies on a triangle is worked out from its places, so files need no tangents.
 
 ### Animated pictures (roadmap K17)
 
@@ -1543,6 +1625,31 @@ change it there and in the text above together.
   there the triangles go into a texture of the frame's size with a 24-bit depth buffer of its
   own, cleared for each operation, and that texture is laid onto the target as a layer of
   full opacity is.
+- **Triangles with a picture** are a kind of their own (`PictureTriangleInstance`: a triangle,
+  whose colours are the light, and the place in the picture of each corner), so that scenes
+  without pictures carry nothing more. A model whose materials have different pictures is
+  several commands of one operation, which must share one depth buffer: a depth command goes
+  on with the buffer of the one before when both are of the same operation
+  (`GpuFrame.sharesDepth`). Within an operation, opaque triangles with depths may be drawn in
+  any order, and the batcher does so once the operation has eight commands, or a model whose
+  sorted triangles alternate between two pictures would be a draw call per triangle. A pixel
+  where the picture shows nothing writes no depth.
+- **Pictures on triangles are kept in halves.** Seen from afar, many of a picture's pixels fall
+  on one of the screen's, and picking four of them flickers as the model turns. `ImageStore.sizes`
+  puts the picture and its halves down to one pixel side by side into one texture, half as large
+  again as the picture; the batcher picks the size for each triangle from the areas it covers in
+  the picture and on the screen, which is exact, since a triangle's picture lies on it evenly.
+  A picture larger than 4096 pixels a side starts at its half. The first frame pays for the
+  halves: some 100 ms on the JVM for one of 2048 by 2048.
+- **Triangles with a finish** (`FinishTriangleInstance`) carry their corners in space and are lit in
+  the fragment shader, which is `FinishShader`'s program again in WGSL and GLSL and line for line
+  `FinishPixel` on the CPU. A shader of a triangle's own needs no detour through a picture of the
+  corners: what is blended is divided by the distance and multiplied by it again. The lights
+  stand among the instances, behind the triangles, and each triangle knows where its own is, so
+  a scene with many finishes stays one draw call and no backend has another buffer to bind. For the
+  same reason the up to four pictures of a finish lie in one texture (`ImageStore.sheet`), each with
+  its halves; where they do not fit into 4096 pixels a side together, they begin at half their
+  size.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach
@@ -1820,6 +1927,35 @@ What `surface` knows about the look behind the system bars (dark or light, the w
 goes to the window being drawn (`reportContentBehindBars`), not to process-wide state: two
 windows or activities with different themes would otherwise overwrite each other's in every
 frame, each write rendering every view of both again.
+
+### Behind the system's bars
+
+On a phone the window reaches behind the status bar and the navigation bar, and
+`SystemAppearance.safeArea` says how far they cover it. `surface` pads its content by it. What
+is behind the bars then is the business of the paint, not of each app:
+
+- A box whose side ends where a bar begins fills on behind the bar with its background, its
+  shadow and its clip (`Window.intoBars`, called by `Div.paint`): an app's header colours the
+  status bar and its tabs the place of the three buttons. The box that is laid out and pressed
+  stays as it is. A side with a border or a round corner, a line thinner than 8 pixels and
+  what a clip keeps out of the bar do not.
+- What scrolls (`overflowYScroll`, `list`, `uniformList`) and ends at the bar at the foot is
+  drawn on behind it and fades there into the colour under it (with gestures, where the bar has
+  no buttons, it does not fade); it scrolls as if it ended at the bar, so its last item comes
+  clear of the buttons. The clip that is known inside ends a
+  quarter of a pixel above the window's edge, which is how `intoBars` and `replayView` tell
+  scrolled rows: they fill no bar, and their pictures move without a new paint. The keyboard
+  is part of the safe area, and nothing is drawn behind it.
+- A kept picture is no longer right when its view moves along a bar outside of a scroll
+  container, or when the window's size or the bars change; both paint it again
+  (`movedAlongBars`, `barsMoved`).
+- The Android host turns off the system's scrim behind the buttons and gives each bar light or
+  dark signs by the colour the scene has there (`Scene.colorAt`). Where that does not say, over
+  a picture, a 3D scene or the wallpaper, or is of middling brightness, `reportContentBehindBars`
+  decides.
+
+A window that is not the activity's own, as a status bar of kpui's own, has no bars
+(`KpuiView.isOverlay`, `Window.hasSystemBars`).
 
 ## Threading
 

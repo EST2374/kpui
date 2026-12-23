@@ -15,7 +15,7 @@ import org.jetbrains.skia.Image as SkiaImage
 /**
  * The picture in [file], for `img(...)` on the desktop: read and decoded off the UI thread, and
  * scaled down to the size it is shown at, so that a folder of camera photos fits in memory.
- * The EXIF orientation is not applied yet.
+ * Skia turns it the way up its EXIF orientation says.
  */
 class FileImage(val file: File) : ImageRequest() {
     override val key: Any = file.absoluteFile

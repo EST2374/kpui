@@ -18,7 +18,6 @@ import android.os.Process
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.text.format.DateFormat
-import android.view.WindowInsetsController
 import dev.kpui.CalendarDate
 import dev.kpui.Image
 import dev.kpui.Kpui
@@ -55,31 +54,9 @@ class IsleActivity : Activity() {
         )
     }
 
-    private var buttonsAtNight: Boolean? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setKpuiContent { IsleView(model) }
-        model.observe { if (model.dark != buttonsAtNight) showButtons(model.dark) }
-        // The page draws behind the navigation buttons itself.
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-    }
-
-    /**
-     * The sky behind the status bar always wants white signs, the bar behind the navigation
-     * buttons dark ones by day. kpui gives both the same (FEEDBACK.md), so the buttons' are set
-     * here, once its first frame has set its own.
-     */
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) showButtons(model.dark)
-    }
-
-    private fun showButtons(night: Boolean) {
-        buttonsAtNight = night
-        if (Build.VERSION.SDK_INT < 30) return
-        val dark = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(if (night) 0 else dark, dark)
     }
 
     // Apps may have come or gone meanwhile, and the time has moved on.

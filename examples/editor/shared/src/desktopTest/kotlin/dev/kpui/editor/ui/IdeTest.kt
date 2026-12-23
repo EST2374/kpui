@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.MemoryFs
+import dev.kpui.editor.model.TestDisk
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -772,6 +773,41 @@ class IdeTest {
         window.window.touchUp(0, drawer.right - 200f, 600f, time)
         window.after(400)
         assertFalse(ide.drawerOpen)
+    }
+
+    @Test
+    fun onAPhoneALongPressRenamesAndDeletesFiles() {
+        val out = File("build/editor").apply { mkdirs() }
+        val disk = TestDisk("/work/kpui/README.md" to "# kpui\n", "/work/kpui/src/App.kt" to "fun main() {}\n")
+        val ide = IdeView(disk, "/work/kpui")
+        val window = phone(ide, scale = 2f)
+        window.tap("Project")
+        fun hold(text: String) {
+            val at = window.find { it.text == text }.first().bounds.center
+            window.window.touchDown(0, at.x, at.y, time)
+            window.after(800)
+            window.window.touchUp(0, at.x, at.y, time)
+            window.after(400)
+        }
+        hold("README.md")
+        assertEquals(null, ide.files.activePath, "held, not tapped")
+        assertTrue(ide.drawerOpen, "the tree stays")
+        assertTrue(window.shows("Rename…") && window.shows("Delete…"))
+        window.screenshot(File(out, "ide-phone-tree-menu.png"))
+        window.tapText("Rename…")
+        assertEquals(IdeView.FilePrompt.Rename, ide.filePrompt)
+        window.screenshot(File(out, "ide-phone-rename.png"))
+        window.window.textInput("Notes.md")
+        window.window.keyDown(Keys.Enter)
+        window.after(400)
+        assertEquals(setOf("/work/kpui/Notes.md", "/work/kpui/src/App.kt"), disk.contents.keys.toSet())
+        hold("Notes.md")
+        window.tapText("Delete…")
+        window.screenshot(File(out, "ide-phone-delete.png"))
+        window.tap("deleteConfirm")
+        window.after(400)
+        assertEquals(listOf("/work/kpui/Notes.md"), disk.deleted)
+        assertFalse(window.shows("Notes.md"))
     }
 
     @Test
