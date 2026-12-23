@@ -3130,6 +3130,14 @@ renderer. It is where the input track and M7's Android part get their acceptance
     Ctrl+Shift+C copies the path. Only on the JVM so far: `ProjectFs.managesFiles` is off for
     the native program, a phone's folder and a computer over the network, and the commands
     are not offered there. Pictures `tree-menu-*`, `new-file-*`, `delete-file-light`.
+  - [x] Files save themselves: a second after the last change, when their project is left and
+    when the window closes (which used to drop what was not saved). Ctrl+S still works, and
+    the settings turn it off. A save that nobody asked for compares the file with what it held
+    when it was read or written last (`FileMark`): one that another program changed, or
+    deleted, or that is not UTF-8, is left alone, and the status bar offers "Keep mine" and
+    "Load from disk". A word an input method is composing goes on through a save. "Save
+    changes?" is asked only with the setting off, or where a file could not be written.
+    Pictures `ide-changed-on-disk*`, `ide-settings-autosave`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

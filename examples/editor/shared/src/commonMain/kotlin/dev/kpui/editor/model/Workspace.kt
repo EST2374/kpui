@@ -193,6 +193,8 @@ data class EditorSettings(
     val fontSize: Float = 13f,
     val tabSize: Int = 4,
     val appearance: Appearance = Appearance.System,
+    /** Whether files are written back by themselves a moment after they changed, and when they are left. */
+    val autoSave: Boolean = true,
 ) {
     init {
         require(fontSize in MIN_FONT..MAX_FONT) { "fontSize $fontSize outside $MIN_FONT..$MAX_FONT" }

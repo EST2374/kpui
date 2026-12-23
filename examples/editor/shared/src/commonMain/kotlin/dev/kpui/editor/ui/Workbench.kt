@@ -255,14 +255,13 @@ class Workbench(
     }
 
     /**
-     * The window is about to close: with unsaved files it stays open and asks about them, as
-     * leaving the project does, and [close] closes it once they are saved or given up.
-     * Returns whether it asks; `false` lets the window go at once.
+     * The window is about to close: with unsaved files it stays open until they are written,
+     * and asks about those that do not save themselves or could not be; [close] closes it
+     * then. Returns whether it waits; `false` lets the window go at once.
      */
     fun closing(close: () -> Unit): Boolean {
-        val files = modified()
-        if (files.isEmpty()) return false
-        asking = Leaving(files) {
+        if (modified().isEmpty()) return false
+        leaving {
             keep()
             close()
         }
@@ -276,9 +275,7 @@ class Workbench(
         asking = null
         current.saveAll()
         later {
-            // Each file is written by its own editor: the project is left once all of them are.
-            var waited = 0
-            while (leaving.files.any { current.editorOf(it)?.isSaving == true } && waited++ < SAVE_WAIT_STEPS) delay(SAVE_WAIT_MILLIS)
+            written(current, leaving.files)
             val left = modified()
             if (left.isEmpty()) {
                 leaving.go()
@@ -308,7 +305,27 @@ class Workbench(
 
     private fun leaving(go: () -> Unit) {
         val files = modified()
-        if (files.isEmpty()) go() else asking = Leaving(files, go)
+        val current = ide
+        when {
+            files.isEmpty() || current == null -> go()
+            // Nothing to ask where files save themselves, unless one of them cannot be written
+            // or changed on disk as well.
+            current.settings.autoSave -> {
+                current.saveAllUnasked()
+                later {
+                    written(current, files)
+                    val left = modified()
+                    if (left.isEmpty()) go() else asking = Leaving(left, go)
+                }
+            }
+            else -> asking = Leaving(files, go)
+        }
+    }
+
+    // Each file is written by its own editor: the project is left once all of them are.
+    private suspend fun written(current: IdeView, files: List<String>) {
+        var waited = 0
+        while (files.any { current.editorOf(it)?.isSaving == true } && waited++ < SAVE_WAIT_STEPS) delay(SAVE_WAIT_MILLIS)
     }
 
     private fun show(root: String, files: List<String> = emptyList()) {

@@ -280,6 +280,7 @@ class WorkbenchTest {
         val fs = disk()
         val bench = bench(fs, recents(kpui, site))
         val window = open(bench, kpui)
+        saveByHand(bench)
         val path = changeUtil(bench, window)
         window.press("projectName")
         window.press("recent:$site")
@@ -469,6 +470,7 @@ class WorkbenchTest {
         val fs = disk()
         val bench = bench(fs)
         val window = open(bench, kpui)
+        saveByHand(bench)
         val path = changeUtil(bench, window)
         window.window.dropFiles(700f, 300f, listOf(site))
         settle(window)
@@ -493,6 +495,7 @@ class WorkbenchTest {
         val bench = bench(fs, store)
         val window = open(bench, kpui)
         assertTrue(window.window.closeRequested(), "nothing unsaved: the window may go at once")
+        saveByHand(bench)
         val path = changeUtil(bench, window)
         assertFalse(window.window.closeRequested(), "it stays open and asks")
         settle(window)
@@ -516,6 +519,7 @@ class WorkbenchTest {
         val fs = disk()
         val bench = bench(fs)
         val window = open(bench, kpui)
+        saveByHand(bench)
         val path = changeUtil(bench, window)
         val before = fs.contents.getValue(path)
         assertFalse(window.window.closeRequested())
@@ -553,16 +557,22 @@ class WorkbenchTest {
         bench.ide!!.open(path)
         settle(window)
         window.clickText("fun twice(x: Int) = 2 * x")
+        // The click lands on the middle of a letter: which side of it depends on the font.
+        window.key(Keys.End)
         window.type("re")
         assertTrue(bench.ide!!.editorOf(path)!!.isModified)
         return path
     }
+
+    // Files that wait for Ctrl+S, as the settings offer.
+    private fun saveByHand(bench: Workbench) = bench.ide!!.let { it.changeSettings(it.settings.copy(autoSave = false)) }
 
     @Test
     fun anotherProjectAsksAboutUnsavedFilesFirst() {
         val fs = disk()
         val bench = bench(fs)
         val window = open(bench, kpui)
+        saveByHand(bench)
         val path = changeUtil(bench, window)
         val before = fs.contents.getValue(path)
         // Cancel: the project and the change stay.
@@ -590,6 +600,7 @@ class WorkbenchTest {
         val fs = disk()
         val bench = bench(fs)
         val window = open(bench, kpui)
+        saveByHand(bench)
         val path = changeUtil(bench, window)
         val before = fs.contents.getValue(path)
         // The disk refuses: the project stays open and says why.
@@ -609,6 +620,85 @@ class WorkbenchTest {
         window.press("unsavedDiscard")
         assertEquals(site, bench.ide?.root)
         assertEquals(before, fs.contents[path])
+    }
+
+    @Test
+    fun filesThatSaveThemselvesAreWrittenOnTheWayOutWithoutAQuestion() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        assertFalse("re" in fs.contents.getValue(path), "not yet: ${fs.contents[path]}")
+        bench.openFolder(site)
+        settle(window)
+        assertEquals(site, bench.ide?.root)
+        assertEquals(emptyList(), bench.unsaved)
+        assertTrue("re" in fs.contents.getValue(path), "written: ${fs.contents[path]}")
+    }
+
+    @Test
+    fun theWindowClosesOnceTheFilesAreWrittenAndAsksWhereOneCannotBe() {
+        val fs = disk()
+        val store = MemoryStore()
+        val bench = bench(fs, store)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        var closed = 0
+        // The disk refuses: the window stays and asks.
+        fs.failWrites = true
+        assertTrue(bench.closing { closed++ })
+        settle(window)
+        assertEquals(0, closed)
+        assertEquals(listOf(path), bench.unsaved)
+        assertTrue(window.shows("Save changes?"))
+        window.press("unsavedCancel")
+        assertEquals(0, closed)
+        // It has room again.
+        fs.failWrites = false
+        assertTrue(bench.closing { closed++ })
+        settle(window)
+        assertEquals(1, closed)
+        assertTrue("re" in fs.contents.getValue(path), "written: ${fs.contents[path]}")
+        assertTrue(path in store.texts.getValue(EditorStore.sessionOf(kpui)), "and what was open is noted")
+    }
+
+    @Test
+    fun theClosingWindowSavesWithoutAQuestion() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        assertFalse(window.window.closeRequested(), "it waits for the file")
+        settle(window)
+        assertTrue(window.isClosed)
+        assertEquals(emptyList(), bench.unsaved)
+        assertTrue("re" in fs.contents.getValue(path), "written: ${fs.contents[path]}")
+    }
+
+    @Test
+    fun aFileRenamedOrDeletedBeforeItSavedItselfDoesNotComeBack() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = openTree(bench, "$src/Util.kt")
+        val ide = bench.ide!!
+        val path = changeUtil(bench, window)
+        ide.openRenameFile()
+        settle(window)
+        window.type("Helfer.kt")
+        window.key(Keys.Enter)
+        val now = "$src/Helfer.kt"
+        assertTrue(ide.editorOf(now)!!.isModified)
+        repeat(16) { settle(window) }
+        assertFalse(path in fs.contents)
+        assertTrue("re" in fs.contents.getValue(now), "it saved itself under its new name")
+        assertNull(ide.editorOf(now)!!.error)
+        window.clickText("fun twice(x: Int) = 2 * xre")
+        window.type("x")
+        ide.openDeleteFile()
+        ide.confirmDelete()
+        repeat(16) { settle(window) }
+        assertEquals(listOf(now), fs.deleted)
+        assertFalse(now in fs.contents)
     }
 
     @Test
@@ -871,6 +961,7 @@ class WorkbenchTest {
         val bench = bench(fs)
         val window = openTree(bench, "$src/Util.kt")
         val ide = bench.ide!!
+        saveByHand(bench)
         changeUtil(bench, window)
         window.press("$src/Util.kt")
         window.key("f6", shift)
