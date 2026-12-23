@@ -192,8 +192,36 @@ class KeyboardModel(
     /** Whether a key ticks under the finger ([TextTarget.keyFeedback]). */
     var keyTicks: Boolean by saved(KEY_TICKS, true, settings)
 
+    // The phone's screen in logical pixels as it is held now; 0 while the host has not said.
+    private var screenWidth: Float by state(0f)
+    private var screenHeight: Float by state(0f)
+
+    /** The host says how large the phone's screen is, as it is held now, in logical pixels. */
+    fun screen(width: Float, height: Float) {
+        if (width == screenWidth && height == screenHeight) return
+        screenWidth = width
+        screenHeight = height
+    }
+
+    /**
+     * Whether the phone is held sideways and its screen is low: the keyboard then goes without
+     * the row of digits (they are a long press on the first row) and has lower keys.
+     */
+    val low: Boolean get() = screenHeight > 0f && screenHeight < LOW && screenWidth > screenHeight
+
+    /**
+     * How tall the keys' caps are now, with [others] logical pixels of the keyboard's height
+     * that are no keys and [gap] between two rows: [rowHeight], or less where the keyboard
+     * would leave the app under it too little of the screen.
+     */
+    fun capHeight(others: Float, gap: Float): Float {
+        if (screenHeight <= 0f) return rowHeight
+        val letters = keyRows(Layer.Letters, language, field, numberRow && !low, low).size
+        return ((screenHeight * MOST_OF_SCREEN - others) / letters - gap).coerceIn(LOWEST_CAP, rowHeight)
+    }
+
     /** The keys of the layer shown. */
-    val rows: Rows get() = keyRows(layer, language, this.field, numberRow)
+    val rows: Rows get() = keyRows(layer, language, this.field, numberRow && !low, low)
 
     /** Whether Ctrl of the code row holds for the next key. */
     var control: Boolean by state(false)
@@ -1342,6 +1370,11 @@ class KeyboardModel(
         const val EDGE = 10f
         const val LINE_BEATS = 3
         const val TAP_POINTER = -100
+        // A screen lower than this has no room for a keyboard as tall as an upright phone's.
+        const val LOW = 480f
+        // The most of the screen's height the keyboard takes, and the least a cap is tall.
+        const val MOST_OF_SCREEN = 0.6f
+        const val LOWEST_CAP = 30f
         // A correction rarer than this (LatinIME's 0 to 255) is offered, never made by a space.
         const val MIN_CORRECTION_FREQUENCY = 40
         val NEIGHBOURS = KeyboardLanguage.entries.associateWith { KeyNeighbours.of(it) }

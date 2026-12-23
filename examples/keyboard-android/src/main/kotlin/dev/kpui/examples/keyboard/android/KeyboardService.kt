@@ -2,6 +2,7 @@ package dev.kpui.examples.keyboard.android
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Paint
 import android.inputmethodservice.InputMethodService
 import android.os.Build
@@ -55,12 +56,25 @@ class KeyboardService : InputMethodService() {
     private var written: Target? = null
 
     override fun onCreateInputView(): AndroidView {
+        measureScreen(resources.configuration)
         val created = KpuiView(this)
         created.isInputMethod = true
         created.setContent(KeyboardView(model))
         view = created
         return created
     }
+
+    // Held sideways, Android would cover the app with a field of its own above the keyboard. This
+    // one leaves the app's field in sight instead ([KeyboardModel.low]).
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        measureScreen(newConfig)
+        super.onConfigurationChanged(newConfig)
+    }
+
+    private fun measureScreen(configuration: Configuration) =
+        model.screen(configuration.screenWidthDp.toFloat(), configuration.screenHeightDp.toFloat())
 
     // Shown with a hardware keyboard too (an emulator has one), as the phone's own keyboards are.
     override fun onEvaluateInputViewShown(): Boolean = true
