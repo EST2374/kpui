@@ -25,7 +25,15 @@ android {
         // an older one and the feedback reports name the version they came from.
         versionName = project.version.toString()
         versionCode = kpuiVersionCode
+        // The project's feedback service, for the apps' feedback buttons (docs/USER-FEEDBACK.md):
+        // -Pkpui.feedbackServer=https://... ; empty while there is none, and reports go by mail.
+        manifestPlaceholders["kpuiFeedbackServer"] = providers.gradleProperty("kpui.feedbackServer").orElse("").get()
     }
+
+    // The animation viewer's samples, the same files the desktop program brings; the scripts that
+    // made them stay out of the APK.
+    sourceSets["main"].assets.srcDir("../desktop/viewer-samples")
+    androidResources.ignoreAssetsPatterns += "!*.py"
 
     signingConfigs {
         if (kpuiDevKeystore != null) {
@@ -69,9 +77,14 @@ android {
     }
 }
 
+// The Kotlin and the resources next to this file are compiled by :examples:android-shared, which
+// the released apps use as well; here is only the manifest with every app in it.
+android.sourceSets.getByName("main") {
+    kotlin.directories.clear()
+    java.directories.clear()
+    res.directories.clear()
+}
+
 dependencies {
-    implementation(project(":examples:gallery"))
-    implementation(project(":examples:apps"))
-    implementation(project(":examples:editor:shared"))
-    implementation(libs.zxing.core)
+    implementation(project(":examples:android-shared"))
 }

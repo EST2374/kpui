@@ -4,19 +4,20 @@ import dev.kpui.*
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
-import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
+import dev.kpui.examples.apps.withAppSnackbars
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
 /** The gallery's light and dark theme, starting in [mode]: the phone's own gallery is plain. */
 fun galleryThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
-    light = Theme.light().withAccent(rgb(0x3B6FE0)).withAppNavigation(),
-    dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)).withAppNavigation(),
+    light = Theme.light().withAccent(rgb(0x3B6FE0)).withAppNavigation().withAppSnackbars(),
+    dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)).withAppNavigation().withAppSnackbars(),
     mode = mode,
 )
 
@@ -37,16 +38,37 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // What a delete asks before it happens (Confirm.kt): the phone's gallery asks too.
     private var asking: Confirmation? by state(null)
 
+    // The album whose menu is open and where. The album stays while the menu fades out.
+    private var arranging: Album? by state(null)
+    private var arrangingAt: Point? by state(null)
+
     private fun ask(title: String, detail: String, action: String = "Delete", run: () -> Unit) {
         asking = Confirmation(title, detail, action, run)
     }
 
-    /** "photo", "video" or "item", for [items]. */
-    private fun what(items: List<MediaItem>): String = when {
-        items.all { it.video } -> counted(items.size, "video")
-        items.none { it.video } -> counted(items.size, "photo")
-        else -> counted(items.size, "item")
+    // What goes into an album once the user says into which; kept while the dialog fades out.
+    private var adding: List<MediaItem> by state(emptyList())
+    private var addingOpen by state(false)
+
+    // The name asked for: of a new album, which gets [adding], or a new one for [renaming].
+    private var renaming: Album? by state(null)
+    private var namingOpen by state(false)
+    private var albumName by state("")
+
+    private fun addToAlbum(items: List<MediaItem>) {
+        adding = items
+        // Without an album of one's own there is nothing to choose from yet.
+        if (model.ownAlbums.isEmpty()) nameAlbum(null) else addingOpen = true
     }
+
+    private fun nameAlbum(album: Album?) {
+        renaming = album
+        albumName = album?.name.orEmpty()
+        namingOpen = true
+    }
+
+    private fun askDelete(album: Album) =
+        ask("Delete the album \"${album.name}\"?", "Only the album goes. Its photos and videos stay on the phone.", "Delete album") { model.deleteAlbum(album) }
 
     override fun render(): Element = surface(themes) {
         val shown = model.viewing
@@ -60,6 +82,13 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         // The viewer lies over the grid, which stays as it was: the photo grows from its cell
         // and goes back into it, and the grid keeps where it was scrolled to.
         if (shown != null) child(viewerView)
+        model.notice?.let { said ->
+            // Over the bars at the bottom, which every screen of the gallery has at about this height.
+            snackbar(said.text, action = if (said.undo != null) "Undo" else null, onAction = model::undoNotice,
+                style = { id("album-notice"); bottom((BOTTOM_BAR + 8f + SystemAppearance.safeArea.bottom).px) })
+        }
+        chooseAlbumDialog()
+        nameDialog()
         confirmDialog(asking) { asking = null }
     }
 
@@ -73,6 +102,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 is GalleryScreen.OpenAlbum -> model.albumOf(screen.key)?.let { albumScreen(it) }
                 GalleryScreen.Trash -> trashScreen()
                 GalleryScreen.Search -> searchScreen()
+                is GalleryScreen.Pick -> model.albumOf(screen.key)?.let { pickScreen(it) }
             }
         }
     }
@@ -94,6 +124,12 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         icon(AppIcons.Search) { size(22.px); stroke(1.8f); color(theme.palette.text) }
                     }
                 }
+                if (model.tab == GalleryTab.Albums && model.access.allowed) {
+                    headerButton("new-album", GalleryIcons.Plus, "New album") {
+                        adding = emptyList()
+                        nameAlbum(null)
+                    }
+                }
                 // The trash is under the albums, as the phone's gallery keeps it in its menu.
                 if (model.tab == GalleryTab.Albums && model.canChange) {
                     div {
@@ -106,6 +142,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 }
             }
         }
+        if (!model.selecting) whatsNew { mx(12.px); mb(8.px) }
         accessGate(
             model.access,
             title = "Your photos and videos",
@@ -155,19 +192,26 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun ParentElement.selectionActions() = div {
         id("selection-actions")
         row(); justifyCenter(); gap(8.px); h(60.px); flexNone(); py(6.px)
-        if (!model.canChange) return@div
         val allFavourite = model.selection.all { it.favorite }
-        action("selection-share", GalleryIcons.Share, "Share") { model.shareSelected() }
-        action("selection-favourite", AppIcons.Heart, if (allFavourite) "Unfavourite" else "Favourite") { model.favoriteSelected() }
-        action("selection-trash", GalleryIcons.Trash, "Delete") {
+        if (model.canChange) {
+            action("selection-share", GalleryIcons.Share, "Share") { model.shareSelected() }
+            action("selection-favourite", AppIcons.Heart, if (allFavourite) "Unfavourite" else "Favourite") { model.favoriteSelected() }
+        }
+        action("selection-album", GalleryIcons.AddToAlbum, "Album", "Add to an album") { addToAlbum(model.selection) }
+        if (model.album?.own == true) {
+            // Out of the album and not deleted, so nothing asks before it: the line that says so has an Undo.
+            action("selection-remove", GalleryIcons.TakeOut, "Take out", "Take out of the album") { model.removeFromAlbum(model.selection) }
+        }
+        if (model.canChange) action("selection-trash", GalleryIcons.Trash, "Delete") {
             val items = model.selection
-            ask("Move ${what(items)} to the trash?", "They stay there for 30 days, then they are deleted for good.", "Move to trash") { model.trashSelected() }
+            ask("Move ${countedMedia(items)} to the trash?", "They stay there for 30 days, then they are deleted for good.", "Move to trash") { model.trashSelected() }
         }
     }
 
-    private fun ParentElement.action(key: String, path: String, label: String, onTap: () -> Unit) = div {
-        id(key); w(96.px); col(); center(); gap(3.px); cursorPointer()
-        role(Role.Button); label(label)
+    // Up to five share the width of a phone; [says] is for a screen reader where [label] is short.
+    private fun ParentElement.action(key: String, path: String, label: String, says: String = label, onTap: () -> Unit) = div {
+        id(key); flex1(); minW(0.px); maxW(96.px); col(); center(); gap(3.px); cursorPointer()
+        role(Role.Button); label(says)
         onClick { onTap() }
         icon(path) { size(22.px); stroke(1.8f); color(theme.palette.text) }
         text(label) { size(11.px); weight(FontWeight.Medium); color(theme.palette.text) }
@@ -190,16 +234,67 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // The albums (G4): a card for each, its newest photo as the cover, two a row on a phone.
 
     private fun Div.albumList() {
-        val albums = model.albums
+        val albums = model.shownAlbums
+        val hidden = model.hiddenAlbums
         val width = windowSize().width
         val columns = maxOf(2, ((width - 2 * ALBUM_PAD) / MIN_ALBUM).toInt())
         val side = (width - 2 * ALBUM_PAD - ALBUM_GAP * (columns - 1)) / columns
         val rows = (albums.size + columns - 1) / columns
-        list(count = rows, key = { "albums$it" }, estimatedHeight = (side + 56f).px,
-            block = { id("albums"); flex1() }) { index ->
+        // Under the albums a line that opens the hidden ones, and those once it is open.
+        val line = if (hidden.isEmpty()) 0 else 1
+        val hiddenRows = if (model.showsHidden) (hidden.size + columns - 1) / columns else 0
+        list(count = rows + line + hiddenRows, key = { if (it < rows) "albums$it" else "hidden${it - rows}" },
+            estimatedHeight = (side + 56f).px, block = { id("albums"); flex1() }) { index ->
+            if (line == 1 && index == rows) {
+                hiddenLine(hidden.size)
+                return@list
+            }
             row(); gap(ALBUM_GAP.px); px(ALBUM_PAD.px); pb(18.px)
-            for (i in index * columns until minOf(albums.size, (index + 1) * columns)) albumCard(albums[i], side)
+            val from = if (index < rows) albums else hidden
+            val at = if (index < rows) index else index - rows - line
+            for (i in at * columns until minOf(from.size, (at + 1) * columns)) albumCard(from[i], side)
         }
+        albumMenu()
+    }
+
+    private fun Div.hiddenLine(count: Int) {
+        val open = model.showsHidden
+        div {
+            id("albums-hidden")
+            row(); flex1(); itemsCenter(); gap(8.px); px(ALBUM_PAD.px); h(48.px); mb(8.px)
+            cursorPointer(); role(Role.Button); label(if (open) "Put the hidden albums away" else "Show the hidden albums")
+            onClick { model.toggleHidden() }
+            text("Hidden albums") { size(14.px); color(theme.palette.textMuted) }
+            text("$count") { flex1(); size(14.px); color(theme.palette.textMuted) }
+            icon(if (open) GalleryIcons.Up else GalleryIcons.Down) { size(20.px); stroke(1.8f); color(theme.palette.textMuted) }
+        }
+    }
+
+    // What a long press or a right click on an album offers.
+    private fun Div.albumMenu() {
+        val album = arranging
+        contextMenu(arrangingAt, onClose = { arrangingAt = null }, style = { minW(190.px) }) {
+            if (album == null) return@contextMenu
+            val order = model.albumOrder
+            section(album.name)
+            if (album.key in order.pinned) {
+                item("Unpin") { model.pinAlbum(album, false) }
+            } else {
+                item("Pin to the top") { model.pinAlbum(album, true) }
+            }
+            if (album.key in order.hidden) {
+                item("Show again") { model.hideAlbum(album, false) }
+            } else {
+                item("Hide album") { model.hideAlbum(album, true) }
+            }
+            if (album.own) ownAlbumItems(album)
+        }
+    }
+
+    // What an own album's menu has besides: on its card and in the album itself.
+    private fun MenuScope.ownAlbumItems(album: Album) {
+        item("Rename") { nameAlbum(album) }
+        item("Delete album") { askDelete(album) }
     }
 
     private fun Div.albumCard(album: Album, side: Float) {
@@ -208,24 +303,39 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             id("album-${album.key}")
             col(); w(side.px); flexNone(); gap(2.px)
             role(Role.Button); label("${album.name}, ${albumCount(album)}")
-            if (album.items.isNotEmpty()) {
+            if (album.items.isNotEmpty() || album.own) {
                 cursorPointer()
                 onClick { model.openAlbum(album) }
+            }
+            if (album.arrangeable) {
+                onContextMenu { arrange(album, it) }
+                onLongPress { arrange(album, it) }
             }
             div {
                 size(side.px); flexNone(); overflowHidden(); mb(6.px)
                 drop(palette.surface, 18f)
-                val cover = album.cover
+                val cover = model.coverOf(album)
                 if (cover != null) {
                     img(model.source.thumbnail(cover)) { size(side.px); bg(palette.surfacePressed) }
                 } else {
-                    // The favourites before the first one: where they will be.
-                    div { size(side.px); center(); icon(AppIcons.Heart) { size(36.px); stroke(1.6f); color(palette.textMuted) } }
+                    // The favourites before the first one: where they will be. Or an own album still empty.
+                    div { size(side.px); center(); icon(if (album.own) GalleryIcons.Albums else AppIcons.Heart) { size(36.px); stroke(1.6f); color(palette.textMuted) } }
                 }
             }
-            text(album.name) { size(15.px); weight(FontWeight.Medium); ellipsis() }
+            div {
+                row(); itemsCenter(); gap(4.px)
+                if (album.key in model.albumOrder.pinned) {
+                    icon(GalleryIcons.Pin) { size(14.px); flexNone(); stroke(1.8f); color(palette.textMuted) }
+                }
+                text(album.name) { size(15.px); weight(FontWeight.Medium); minW(0.px); ellipsis() }
+            }
             text(albumCount(album)) { size(12.px); color(palette.textMuted); ellipsis() }
         }
+    }
+
+    private fun arrange(album: Album, event: MouseEvent) {
+        arranging = album
+        arrangingAt = event.position
     }
 
     // The trash (G5): what was deleted, the days each has left, and emptying it.
@@ -253,7 +363,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                     h(40.px); px(14.px); center(); cursorPointer(); flexNone()
                     role(Role.Button); label("Empty the trash")
                     onClick {
-                        ask("Empty the trash?", "${what(items)} ${if (items.size == 1) "is" else "are"} deleted for good. This cannot be undone.") { model.emptyTrash() }
+                        ask("Empty the trash?", "${countedMedia(items)} ${if (items.size == 1) "is" else "are"} deleted for good. This cannot be undone.") { model.emptyTrash() }
                     }
                     text("Empty") { size(14.px); weight(FontWeight.Medium); color(palette.danger) }
                 }
@@ -300,9 +410,144 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 text(album.name) { size(20.px); weight(FontWeight.Medium); ellipsis() }
                 text(albumCount(album)) { size(12.px); color(theme.palette.textMuted) }
             }
+            if (album.own) {
+                headerButton("album-add", GalleryIcons.Plus, "Add photos") { model.pickFor(album) }
+                div {
+                    flexNone()
+                    headerButton("album-more", GalleryIcons.More, "More") { albumMenuOpen = !albumMenuOpen }
+                    menu(albumMenuOpen, onClose = { albumMenuOpen = false }, placement = Placement.BelowEnd) { ownAlbumItems(album) }
+                }
+            }
+        }
+        if (album.items.isEmpty()) {
+            div {
+                col(); flex1(); center(); gap(14.px); px(32.px)
+                icon(GalleryIcons.Albums) { size(40.px); stroke(1.4f); color(theme.palette.textMuted) }
+                text("Nothing in this album yet.") { color(theme.palette.textMuted); textCenter() }
+                button("Add photos", ButtonVariant.Primary) { id("album-fill"); onClick { model.pickFor(album) } }
+            }
+            return
         }
         mediaGrid("album-grid", albumGridList) { model.albumRows(it) }
         if (model.selecting) selectionActions()
+    }
+
+    // Whether the menu of the own album open is.
+    private var albumMenuOpen by state(false)
+
+    private fun ParentElement.headerButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
+        id(key)
+        size(44.px); center(); flexNone(); cursorPointer()
+        role(Role.Button); label(label)
+        onClick { onTap() }
+        icon(path) { size(22.px); stroke(1.8f); color(theme.palette.text) }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The user's own albums (G4): choosing photos for one, choosing one for photos, its name.
+
+    // All photos that are not in [album] yet, by day; taps select from the start.
+    private fun Div.pickScreen(album: Album) {
+        id("pick")
+        val palette = theme.palette
+        val count = model.selected.size
+        div {
+            row(); itemsCenter(); gap(8.px); h(64.px); px(8.px); flexNone()
+            headerButton("pick-close", GalleryIcons.Close, "Cancel") { model.back() }
+            div {
+                col(); flex1(); minW(0.px)
+                text(if (count == 0) "Choose photos" else "$count selected") { size(20.px); weight(FontWeight.Medium); ellipsis() }
+                text("For ${album.name}") { size(12.px); color(palette.textMuted); ellipsis() }
+            }
+            button("Add", ButtonVariant.Primary, enabled = count > 0) { id("pick-add"); flexNone(); mr(8.px); onClick { model.addPicked() } }
+        }
+        if (album.items.size == model.media.size) {
+            div {
+                col(); flex1(); center(); px(32.px)
+                text("All photos are in this album.") { color(palette.textMuted); textCenter() }
+            }
+            return
+        }
+        mediaGrid("pick-grid", pickGridList) { model.pickRows(album, it) }
+    }
+
+    private fun Div.chooseAlbumDialog() {
+        dialog(addingOpen, onClose = { addingOpen = false }, title = "Add to an album") {
+            val palette = theme.palette
+            div {
+                id("choose-album"); col(); mx((-8).px); maxH(320.px); overflowYScroll()
+                albumRow("choose-new", "New album", null, null) {
+                    addingOpen = false
+                    nameAlbum(null)
+                }
+                for (album in model.ownAlbums) {
+                    albumRow("choose-${album.key}", album.name, albumCount(album), model.coverOf(album)) {
+                        addingOpen = false
+                        model.addToAlbum(album, adding)
+                    }
+                }
+            }
+            div {
+                row(); justifyEnd()
+                button("Cancel") { id("choose-cancel"); onClick { addingOpen = false } }
+            }
+        }
+    }
+
+    private fun Div.albumRow(key: String, name: String, count: String?, cover: MediaItem?, onTap: () -> Unit) = div {
+        val palette = theme.palette
+        id(key); row(); itemsCenter(); gap(12.px); px(8.px); py(6.px); flexNone(); rounded(12.px); cursorPointer()
+        role(Role.Button); label(if (count == null) name else "$name, $count")
+        hover { bg(palette.surfacePressed.withAlpha(0.5f)) }
+        active { bg(palette.surfacePressed) }
+        onClick { onTap() }
+        div {
+            size(44.px); flexNone(); center(); overflowHidden(); rounded(10.px); bg(palette.surfacePressed)
+            if (cover != null) {
+                img(model.source.thumbnail(cover)) { size(44.px) }
+            } else {
+                icon(if (count == null) GalleryIcons.Plus else GalleryIcons.Albums) { size(20.px); stroke(1.8f); color(palette.textMuted) }
+            }
+        }
+        div {
+            col(); flex1(); minW(0.px)
+            text(name) { size(15.px); weight(FontWeight.Medium); ellipsis() }
+            if (count != null) text(count) { size(12.px); color(palette.textMuted); ellipsis() }
+        }
+    }
+
+    private fun Div.nameDialog() {
+        val album = renaming
+        dialog(namingOpen, onClose = { namingOpen = false }, title = if (album == null) "New album" else "Rename the album") {
+            val problem = model.nameProblem(albumName, album)
+            val done = {
+                if (album != null) {
+                    if (model.renameAlbum(album, albumName)) namingOpen = false
+                } else {
+                    val made = model.createAlbum(albumName, adding)
+                    if (made != null) {
+                        namingOpen = false
+                        // Made to be filled: it opens with the way to its photos.
+                        if (adding.isEmpty()) model.openAlbum(made)
+                    }
+                }
+            }
+            if (album == null && adding.isEmpty()) {
+                text("An album is a list of photos. They stay in their folders, and one can be in several albums.") { size(13.px); color(theme.palette.textMuted) }
+            }
+            textField(albumName, placeholder = "Name", style = {
+                id("album-name"); w(100.percent); autoFocus(); selectAllOnFocus()
+                onSubmit { done() }
+            }) { albumName = it }
+            if (problem != null) text(problem) { size(13.px); color(theme.palette.danger) }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { id("name-cancel"); onClick { namingOpen = false } }
+                button(if (album == null) "Create" else "Rename", ButtonVariant.Primary, enabled = albumName.isNotBlank() && problem == null) {
+                    id("name-done"); onClick { done() }
+                }
+            }
+        }
     }
 
     // -----------------------------------------------------------------------------------------
@@ -408,6 +653,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private val gridList = ListHandle()
     private val albumGridList = ListHandle()
     private val searchGridList = ListHandle()
+    private val pickGridList = ListHandle()
 
     /**
      * A grid of media rows ([rowsFor] builds them for a column count): selecting by long press
@@ -421,11 +667,19 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         div {
             col(); flex1(); minH(0.px)
             onPinch { event -> pinch(event, handle, rowsFor) }
+            // Here and not on the cells: the one pressed scrolls out of the list, and is gone
+            // then, while the finger still selects.
+            onMouseMove { event -> if (event.isDragging && drag != null) dragTo(event, rows, side, handle) else event.propagate() }
+            onMouseUp { event ->
+                endDrag()
+                event.propagate()
+            }
+            onPressCancel { endDrag() }
             list(count = rows.size, key = { rows[it].key }, estimatedHeight = side.px, handle = handle,
                 block = { id(key); flex1() }) { index ->
                 when (val row = rows[index]) {
                     is GridRow.Header -> header(row)
-                    is GridRow.Cells -> cells(row, side, index, rows)
+                    is GridRow.Cells -> cells(row, side, selects = true)
                 }
             }
             if (rows.size > FAST_SCROLL_ROWS) fastScroller(rows, side, handle)
@@ -455,42 +709,78 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         return row.first + col
     }
 
-    // A drag that selects: where it started, what was selected before, and the pressed cell's
-    // row and box, from which the finger's row is counted.
-    private var dragAnchor = -1
-    private var dragBase: Set<Long> = emptySet()
-    private var dragRows: List<GridRow> = emptyList()
-    private var dragRow = 0
-    private var dragTop = 0f
-    private var dragLeft = 0f
-    private var dragSide = 0f
-
-    private fun startDrag(item: MediaItem, event: MouseEvent, rowIndex: Int, col: Int, rows: List<GridRow>, side: Float) {
-        model.select(item)
-        dragBase = model.selected
-        dragAnchor = model.shown.indexOfFirst { it.id == item.id }
-        dragRows = rows
-        dragRow = rowIndex
-        dragTop = event.bounds.top
-        dragLeft = event.bounds.left - col * (side + GAP)
-        dragSide = side
+    // A finger that selects by dragging: the item it began on, what was selected before, where
+    // it is now in the grid's box, and how fast the grid scrolls under it, in pixels a second.
+    private class SelectDrag(val anchor: Int, val base: Set<Long>, val startY: Float) {
+        var x = 0f
+        var y = 0f
+        var moved = false
+        var speed = 0f
+        var scrolling: Job? = null
     }
 
-    private fun dragTo(event: MouseEvent) {
-        if (dragAnchor < 0) return
-        val y = event.position.y
-        var r = dragRow
-        var top = dragTop
-        while (r > 0 && y < top) {
-            r--
-            top -= rowHeight(dragRows[r], dragSide)
+    private var drag: SelectDrag? = null
+
+    private fun startDrag(item: MediaItem, event: MouseEvent) {
+        endDrag()
+        model.select(item)
+        drag = SelectDrag(model.shown.indexOfFirst { it.id == item.id }, model.selected, event.position.y)
+    }
+
+    private fun endDrag() {
+        drag?.scrolling?.cancel()
+        drag = null
+    }
+
+    private fun dragTo(event: MouseEvent, rows: List<GridRow>, side: Float, handle: ListHandle) {
+        val drag = drag ?: return
+        if (drag.anchor < 0) return
+        val height = event.bounds.height
+        drag.x = event.position.x - event.bounds.left
+        // Past an edge counts as at it: what lies beyond is selected as it comes into view.
+        drag.y = (event.position.y - event.bounds.top).coerceIn(0f, height)
+        selectTo(drag, rows, side, handle)
+        // A long press near an edge is no wish to scroll; only a finger that went somewhere is.
+        if (abs(event.position.y - drag.startY) > EDGE_SLOP) drag.moved = true
+        // The nearer to the edge, or past it, the faster.
+        val zone = minOf(EDGE, height / 4)
+        val into = when {
+            !drag.moved -> 0f
+            drag.y < zone -> -((zone - drag.y) / zone).coerceAtMost(1f)
+            drag.y > height - zone -> ((drag.y - height + zone) / zone).coerceAtMost(1f)
+            else -> 0f
         }
-        while (r < dragRows.lastIndex && y >= top + rowHeight(dragRows[r], dragSide)) {
-            top += rowHeight(dragRows[r], dragSide)
-            r++
+        drag.speed = into * EDGE_SPEED
+        if (drag.speed == 0f) {
+            drag.scrolling?.cancel()
+            drag.scrolling = null
+        } else if (drag.scrolling == null) {
+            drag.scrolling = launch {
+                while (true) {
+                    delay(FRAME_MILLIS)
+                    if (!scrollBy(drag.speed * FRAME_MILLIS / 1000f, rows, side, handle)) continue
+                    // The finger rests, and what is under it changes.
+                    selectTo(drag, rows, side, handle)
+                }
+            }
         }
-        val target = cellIndex(dragRows, r, event.position.x - dragLeft, dragSide)
-        if (target >= 0) model.selectRange(dragBase, dragAnchor, target)
+    }
+
+    private fun selectTo(drag: SelectDrag, rows: List<GridRow>, side: Float, handle: ListHandle) {
+        val target = itemIndexAt(rows, side, handle, drag.x, drag.y)
+        if (target >= 0) model.selectRange(drag.base, drag.anchor, target)
+    }
+
+    // Scrolls the grid by [by] pixels; `false` where it ends.
+    private fun scrollBy(by: Float, rows: List<GridRow>, side: Float, handle: ListHandle): Boolean {
+        var row = handle.firstVisibleIndex
+        var offset = handle.firstVisibleOffset
+        if (row !in rows.indices || by > 0f && handle.isAtEnd || by < 0f && row == 0 && offset <= 0f) return false
+        offset += by
+        while (offset < 0f && row > 0) offset += rowHeight(rows[--row], side)
+        while (row < rows.lastIndex && offset >= rowHeight(rows[row], side)) offset -= rowHeight(rows[row++], side)
+        handle.scrollToItem(row, offset.coerceAtLeast(0f))
+        return true
     }
 
     // The fast scroller: where along the edge the finger is (0 to 1) while it drags, and the
@@ -608,9 +898,9 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
     }
 
-    private fun Div.cells(row: GridRow.Cells, side: Float, rowIndex: Int = -1, rows: List<GridRow> = emptyList()) {
+    private fun Div.cells(row: GridRow.Cells, side: Float, selects: Boolean = false) {
         row(); gap(GAP.px); h((side + GAP).px); pb(GAP.px)
-        for ((col, item) in row.items.withIndex()) cell(item, side, if (rowIndex >= 0) { e -> startDrag(item, e, rowIndex, col, rows, side) } else null)
+        for (item in row.items) cell(item, side, if (selects) { e -> startDrag(item, e) } else null)
     }
 
     private fun Div.cell(item: MediaItem, side: Float, onSelectStart: ((MouseEvent) -> Unit)? = null) {
@@ -624,8 +914,6 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             if (onSelectStart != null) {
                 onLongPress { onSelectStart(it) }
                 onContextMenu { if (model.selecting) model.toggleSelected(item) else onSelectStart(it) }
-                onMouseMove { if (it.isDragging && dragAnchor >= 0) dragTo(it) else it.propagate() }
-                onMouseUp { dragAnchor = -1; it.propagate() }
             }
             img(model.source.thumbnail(item)) { size(side.px); bg(palette.surfacePressed) }
             if (model.selecting && onSelectStart != null) {
@@ -971,7 +1259,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         w(Fraction(mix(home.width, live.width) / width)); h(Fraction(mix(home.height, live.height) / height))
                         if (cell == null) opacity(v)
                     }
-                    pictureLayers(item, z.zoomed)
+                    pictureLayers(item, z.zoomed, playing = !closing)
                 }
             }
         }
@@ -982,7 +1270,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             div {
                 absolute()
                 left(b.x.px); top(b.y.px); w(b.width.px); h(b.height.px)
-                pictureLayers(item, false)
+                pictureLayers(item, false, playing = false)
             }
         }
 
@@ -1003,12 +1291,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         @Suppress("UNUSED_PARAMETER")
         fun videoArea(stage: Size): Rect = Rect(0f, 0f, stage.width, stage.height)
 
-        // The thumbnail the grid already loaded, at once, and the picture over it once it has
-        // come; a picture that cannot be read says so.
-        fun Div.pictureLayers(item: MediaItem, zoomed: Boolean) {
+        // The thumbnail the grid already loaded, at once, and the picture instead once it has
+        // come, which plays if it is a GIF, a WebP or a PNG that moves; a picture that cannot
+        // be read says so.
+        fun Div.pictureLayers(item: MediaItem, zoomed: Boolean, playing: Boolean) {
             val picture = model.source.picture(item)
-            img(model.source.thumbnail(item)) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
+            val thumbnail = model.source.thumbnail(item)
             if (picture.key in unreadable) {
+                img(thumbnail) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
                 // A video plays without its thumbnail.
                 if (item.video) {
                     videoLayers(item)
@@ -1025,7 +1315,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             // Zoomed in, the picture is decoded larger, to the screen's pixels a few times over
             // at the most; tiles of a 200 MP photo at the zoom's resolution are K9's.
             val request = CappedPicture(picture, if (zoomed) ZOOMED_PIXELS else Long.MAX_VALUE) { key -> unreadable = unreadable + key }
-            img(request) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
+            img(request) {
+                absolute(); inset(0.px); fit(ObjectFit.Cover)
+                placeholder(thumbnail)
+                if (!item.video) play(playing)
+            }
             if (item.video) videoLayers(item)
         }
 
@@ -1091,6 +1385,13 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                             item("Details") { model.openDetails() }
                             item("Set as wallpaper") { model.setAsWallpaper() }
+                            item("Add to an album") { addToAlbum(listOf(item)) }
+                            if (model.album?.own == true) item("Take out of this album") { model.removeFromAlbum(listOf(item)) }
+                            if (model.isChosenCover) {
+                                item("Newest as album cover") { model.chooseCover(false) }
+                            } else if (model.album != null) {
+                                item("Use as album cover") { model.chooseCover(true) }
+                            }
                             item("Open with") { model.openWith() }
                         }
                     }
@@ -1487,6 +1788,13 @@ private const val THUMB_H = 44f
 private const val BUBBLE_W = 170f
 /** How far two fingers spread or close before the grid changes by a column. */
 private const val PINCH_STEP = 1.3f
+
+// A finger that selects scrolls the grid this near to its upper and lower edge, in pixels, at up
+// to this many a second, once it went this far from where it pressed.
+private const val EDGE = 90f
+private const val EDGE_SPEED = 1_100f
+private const val EDGE_SLOP = 24f
+private const val FRAME_MILLIS = 16L
 private const val ALBUM_PAD = 16f
 private const val ALBUM_GAP = 14f
 /** The narrowest an album's card gets before the list takes another column; a phone has two. */
@@ -1503,6 +1811,12 @@ private val FavouriteRed = rgb(0xFF4D5E)
 private object GalleryIcons {
     const val Back = "M15 5l-7 7 7 7"
     const val Albums = "M7 4h13v13H7zM4 7v13h13"
+    const val Plus = "M12 5v14M5 12h14"
+    const val AddToAlbum = "M20 11V4H7v13h5M4 7v13h8M18 14v7M14.5 17.5h7"
+    const val TakeOut = "M20 11V4H7v13h5M4 7v13h8M14.5 17.5h7"
+    const val Pin = "M9 4h6l-1 6 3.5 3.5h-11L10 10zM12 13.5V21"
+    const val Down = "M5 9l7 7 7-7"
+    const val Up = "M5 15l7-7 7 7"
     const val Check = "M5 12.5l4.5 4.5L19 7.5"
     const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
     const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"

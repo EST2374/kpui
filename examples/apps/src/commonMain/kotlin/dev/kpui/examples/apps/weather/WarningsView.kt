@@ -22,17 +22,10 @@ internal fun warningColor(level: WarningLevel, palette: Palette): Color = when (
  * tomorrow" once it is in force, "From 22:00 today until 06:00 tomorrow" before.
  */
 fun warningTime(warning: WeatherWarning, forecast: Forecast, now: Long): String {
-    fun day(millis: Long): Long = Math.floorDiv(millis / 1000 + forecast.offset, 86_400L)
-    fun word(millis: Long): String = when (day(millis) - day(now)) {
-        0L -> "today"
-        1L -> "tomorrow"
-        else -> WEEKDAYS[Math.floorMod(day(millis) + 3, 7L).toInt()]
-    }
+    fun word(millis: Long): String = forecast.dayWord(millis, now)
     val until = "${forecast.clock(warning.end)} ${word(warning.end)}"
     return if (warning.start <= now) "Until $until" else "From ${forecast.clock(warning.start)} ${word(warning.start)} until $until"
 }
-
-private val WEEKDAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 /**
  * The warnings for a place, as a card under the weather now: each with its level's colour,
@@ -51,7 +44,7 @@ internal fun Div.warningsCard(
     if (warnings.isEmpty()) return
     val palette = theme.palette
     div {
-        id("warnings"); col(); mx(12.px); mb(12.px); py(12.px); flexNone(); drop(palette.surface, 18f)
+        id("warnings"); col(); mx(12.px); mb(12.px); py(12.px); flexNone(); glass()
         text(counted(warnings.size, "warning")) { size(13.px); color(palette.textMuted); px(16.px); pb(4.px) }
         warnings.forEachIndexed { index, warning ->
             val color = warningColor(warning.level, palette)

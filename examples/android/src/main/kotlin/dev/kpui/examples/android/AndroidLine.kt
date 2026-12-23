@@ -30,8 +30,7 @@ class AndroidLine(private val activity: Activity, private val view: () -> View) 
     private val audio = activity.getSystemService(AudioManager::class.java)
 
     private val country: String by lazy {
-        listOf(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
-            .firstOrNull { !it.isNullOrEmpty() }!!.uppercase()
+        PhoneNumbers.country(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
     }
 
     // The system's as-you-type formatter, reached through the watcher that wraps it: it formats

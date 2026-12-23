@@ -66,7 +66,7 @@ fun decodePng(bytes: ByteArray): Image = memScoped {
     // libpng reads from the bytes until the image is finished, so they stay pinned throughout.
     val pixels = bytes.usePinned { source ->
         val opened = png_image_begin_read_from_memory(image.ptr, source.addressOf(0), bytes.size.convert())
-        require(opened != 0) { "Not a PNG image (only PNG is decoded on the native desktop so far)" }
+        require(opened != 0) { "Not a PNG image (only PNG and JPEG are decoded on the native desktop so far)" }
         image.format = PNG_FORMAT_RGBA
         val out = ByteArray(image.width.toInt() * image.height.toInt() * 4)
         val ok = out.usePinned { png_image_finish_read(image.ptr, null, it.addressOf(0), 0, null) }
@@ -87,7 +87,7 @@ fun decodePng(bytes: ByteArray): Image = memScoped {
     Image(width, height, pixels)
 }
 
-/** Makes [decodePng] what `decodeImage` uses on the native desktop. */
+/** Makes [decodePng] what `decodeImage` uses on the native desktop for everything but JPEG, which kpui-core reads. */
 fun installNativeImageDecoder() {
     NativeImageDecoder.decode = ::decodePng
 }

@@ -18,7 +18,6 @@ import android.os.Process
 import android.provider.AlarmClock
 import android.provider.MediaStore
 import android.text.format.DateFormat
-import android.view.WindowInsetsController
 import dev.kpui.CalendarDate
 import dev.kpui.Image
 import dev.kpui.Kpui
@@ -55,31 +54,9 @@ class IsleActivity : Activity() {
         )
     }
 
-    private var buttonsAtNight: Boolean? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setKpuiContent { IsleView(model) }
-        model.observe { if (model.dark != buttonsAtNight) showButtons(model.dark) }
-        // The page draws behind the navigation buttons itself.
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
-    }
-
-    /**
-     * The sky behind the status bar always wants white signs, the bar behind the navigation
-     * buttons dark ones by day. kpui gives both the same (FEEDBACK.md), so the buttons' are set
-     * here, once its first frame has set its own.
-     */
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) showButtons(model.dark)
-    }
-
-    private fun showButtons(night: Boolean) {
-        buttonsAtNight = night
-        if (Build.VERSION.SDK_INT < 30) return
-        val dark = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(if (night) 0 else dark, dark)
     }
 
     // Apps may have come or gone meanwhile, and the time has moved on.
@@ -116,12 +93,17 @@ private object IconPixels : AppPixels {
 private class IsleCatalog(private val activity: Activity) : AppCatalog, AppKinds {
     private val launcherApps = activity.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     private val user = Process.myUserHandle()
-    private val density = activity.resources.displayMetrics.density
+
+    // Read each time: the activity lives on when the user picks another display size.
+    private val density get() = activity.resources.displayMetrics.density
     private val icons = HashMap<String, Image>()
     private val kinds = HashMap<String, Int>()
 
-    /** The category an app's developer gave it; many give none. */
-    override fun of(app: LauncherApp): String? = when (kinds[app.id]) {
+    /**
+     * The category an app's developer gave it; many give none. The apps made with kpui are a
+     * kind of their own, whatever they say they are: this is their launcher.
+     */
+    override fun of(app: LauncherApp): String? = if (app.id.startsWith("dev.kpui.")) "kpui" else when (kinds[app.id]) {
         ApplicationInfo.CATEGORY_GAME -> "Games"
         ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE -> "Media"
         ApplicationInfo.CATEGORY_SOCIAL -> "People"
