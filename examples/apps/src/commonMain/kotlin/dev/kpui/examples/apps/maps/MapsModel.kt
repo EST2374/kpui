@@ -373,7 +373,8 @@ class MapsModel(
     private var updates: AutoCloseable? = null
 
     // Whether anybody sees the map, and whether the platform keeps a journey going without.
-    private var seen = true
+    internal var seen = true
+        private set
     private var accompanied = false
 
     // How often the phone is asked where it is while nobody looks; 0 while somebody does.

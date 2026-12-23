@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.maps.Compass
 import dev.kpui.examples.apps.maps.GeoPoint
+import dev.kpui.examples.apps.maps.Itinerary
 import dev.kpui.examples.apps.maps.HeadingFilter
 import dev.kpui.examples.apps.maps.Journey
 import dev.kpui.examples.apps.maps.JourneyGlance
@@ -1283,6 +1284,76 @@ class MapsJourneyTest {
             assertFalse(open(null, settings = settings, server = first.server).model.journey.active, junk)
             assertEquals(null, settings["journey"])
         }
+    }
+
+    // How long the route of [travel] is kept after its arrival: as long again as it takes.
+    private fun kept(route: Itinerary): Long = (route.end - route.start).coerceIn(Journey.KEEP_LEAST, Journey.KEEP_MILLIS)
+
+    @Test
+    fun aShortJourneyIsForgottenSoonerThanALongOne() {
+        val settings = settings()
+        val first = open(null, settings = settings)
+        first.travel()
+        val route = first.model.journey.route!!
+        assertTrue(kept(route) < Journey.KEEP_MILLIS, "a way through the town, ${kept(route) / 60_000L} min")
+        now = route.end + kept(route)
+        assertTrue(open(null, settings = settings, server = first.server).model.journey.active, "somebody may be late")
+        now = route.end + kept(route) + 1_000L
+        assertFalse(open(null, settings = settings, server = first.server).model.journey.active)
+        assertEquals(null, settings["journey"])
+    }
+
+    @Test
+    fun aForgottenJourneyDoesNotAskThePhoneForever() {
+        val phone = Phone().also { it.accompanies = true }
+        val opened = open(phone)
+        val (window, model) = opened.window to opened.model
+        opened.travel()
+        val journey = model.journey
+        val route = journey.route!!
+        val exit = route.legs[0].to.point
+        fun north(metres: Double) = GeoPoint(exit.latitude + metres / 111_195.0, exit.longitude)
+        phone.at(north(900.0))
+        window.advance(0)
+        model.pause()
+
+        // Late, but coming closer: still on the way.
+        now = route.end + kept(route) - 60_000L
+        phone.at(north(700.0))
+        window.answered()
+        now += 120_000L
+        phone.at(north(690.0))
+        window.answered()
+        assertTrue(journey.active)
+        assertNotNull(phone.onFix)
+
+        // Nobody came any further for as long again: the phone is left alone.
+        now += kept(route)
+        phone.at(north(695.0))
+        window.answered()
+        assertFalse(journey.active)
+        assertNull(phone.onFix, "nobody is asked any more")
+        assertNull(phone.said.last(), "and the notification goes")
+        assertTrue(phone.alarms.isEmpty())
+    }
+
+    @Test
+    fun aForgottenJourneyIsGoneWhenTheMapIsOpenedAgainAndNotBefore() {
+        val opened = open(null)
+        val (window, model) = opened.window to opened.model
+        opened.travel()
+        val journey = model.journey
+        val route = journey.route!!
+        // Looked at, it stays for as long as it is looked at.
+        now = route.end + kept(route) + 60_000L
+        window.advance(Journey.TICK_MILLIS)
+        window.answered()
+        assertTrue(journey.active)
+        model.pause()
+        model.resume()
+        window.settle()
+        assertFalse(journey.active)
+        assertTrue(model.directions.open, "the route is still there")
     }
 
     @Test

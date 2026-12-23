@@ -2084,12 +2084,14 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   made-up ride: screen off, the app swiped away, a missed tram, "End", and the arrival, after
   which nothing asks for the place any more. On the S24 (23 December) a
   journey ran on behind another app and with the screen off, for 0.1 s of CPU in two minutes at
-  rest. Its status bar shows the notification's icon and not the letters. Developers of other
-  apps report why: Samsung promotes the notifications of the apps on a list of its own, and of
-  others only with "Live notifications for all apps" on in the developer options (not tried here
-  yet). An undocumented extra is said to get round the list; it is not used, since any update may
-  end it. Left: a real ride on the S24, with its battery use; "End" and the letters in kpui's own
-  bar there.
+  rest. Its status bar shows the notification's icon and not the letters, until "Live
+  notifications for all apps" is on in the developer options: Samsung else promotes only the
+  notifications of the apps on a list of its own. With the switch on, "21:19" stands beside the
+  clock there. An undocumented extra is said to get round the list; it is not used, since any
+  update may end it. A journey nobody ended is let go once its arrival is as long past as the
+  route takes (15 to 60 minutes) and the phone has come no closer since; else it would ask for
+  the place until the battery is empty. Left: a real ride on the S24, with its battery use; the
+  letters in kpui's own bar there.
 - **Time to get off.** Once the stop before the exit is behind and the exit near (700 metres, or two
   minutes by the timetable), the journey's card says "Get off at the next stop" and the phone
   buzzes twice; with another app on screen or the screen off it is a notification of its own,

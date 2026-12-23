@@ -40,9 +40,9 @@ import kotlin.math.sqrt
  *
  * A journey outlasts the app: the route and how far the traveller is along it are written to
  * the settings as they change ([SavedJourney]), and a new [MapsModel] takes the journey up
- * again ([restore]) until [end] is pressed, the journey has arrived, or the route's arrival is
- * [KEEP_MILLIS] past. Android ends an app nobody looks at whenever it needs the memory, which
- * on a journey is the moment the ticket app or a message was opened.
+ * again ([restore]) until [end] is pressed, the journey has arrived, or it is [forgotten].
+ * Android ends an app nobody looks at whenever it needs the memory, which on a journey is the
+ * moment the ticket app or a message was opened.
  */
 class Journey internal constructor(
     private val maps: MapsModel,
@@ -144,6 +144,8 @@ class Journey internal constructor(
         getsOff = false
         sheetOpen = true
         showsDone = false
+        cameOn = clock()
+        nearest = Double.MAX_VALUE
         lastRefresh = clock()
         keepRoute()
         keepProgress()
@@ -217,13 +219,12 @@ class Journey internal constructor(
 
     /**
      * Takes up the journey the settings keep, if any: the one that was on when the app was
-     * closed or ended by the system. One that has arrived, or whose arrival is more than
-     * [KEEP_MILLIS] ago, is over and is let go instead.
+     * closed or ended by the system. One that has arrived or is [forgotten] is let go instead.
      */
     internal fun restore() {
         val saved = settings[ROUTE]?.let(SavedJourney::read)
         val progress = settings[PROGRESS]?.split('\t').orEmpty()
-        if (saved == null || progress.getOrNull(2) == "1" || clock() > saved.route.end + KEEP_MILLIS) {
+        if (saved == null || progress.getOrNull(2) == "1" || forgotten(saved.route)) {
             forget()
             return
         }
@@ -241,6 +242,19 @@ class Journey internal constructor(
         look()
         maps.journeyRestored()
     }
+
+    // When the traveller last came further, and how close the phone was to the leg's end then.
+    private var cameOn = 0L
+    private var nearest = Double.MAX_VALUE
+
+    /**
+     * Whether [route] should have arrived long ago and nobody has come any further on it since:
+     * whoever travelled got off somewhere else, or never left. How long depends on the way, as
+     * a delay does: as long again as the route takes, but [KEEP_LEAST] at least and
+     * [KEEP_MILLIS] at most.
+     */
+    private fun forgotten(route: Itinerary): Boolean =
+        clock() > max(route.end, cameOn) + (route.end - route.start).coerceIn(KEEP_LEAST, KEEP_MILLIS)
 
     private fun watch() {
         ticked = clock()
@@ -262,7 +276,8 @@ class Journey internal constructor(
 
     /** The app is on screen again: the card's times are brought up to date at once. */
     internal fun resume() {
-        if (route == null) return
+        val route = route ?: return
+        if (!arrived && forgotten(route)) return end()
         if (ticker == null) {
             watch()
             launch { tick() }
@@ -320,6 +335,12 @@ class Journey internal constructor(
         fixedAt = clock()
         val route = route ?: return
         if (arrived) return
+        // Out of the way for a while is still on the way, once it comes closer again.
+        val away = fix.point.metresTo(route.legs[leg].to.point)
+        if (away < nearest - CLOSER) {
+            nearest = away
+            cameOn = clock()
+        }
         var moved = false
         while (!arrived) {
             val now = route.legs[leg]
@@ -334,6 +355,8 @@ class Journey internal constructor(
 
     private fun advance() {
         val route = route ?: return
+        cameOn = clock()
+        nearest = Double.MAX_VALUE
         if (leg >= route.legs.size - 1) {
             arrived = true
         } else {
@@ -363,6 +386,9 @@ class Journey internal constructor(
     private suspend fun tick() {
         ticked = clock()
         minute = ticked / 60_000L
+        // Under somebody's eyes the journey stays until they end it. Unseen, a forgotten one
+        // would ask the phone for its place until the battery is empty.
+        if (!maps.seen && !arrived && route?.let(::forgotten) == true) return end()
         if (clock() - lastRefresh >= refreshEvery()) {
             lastRefresh = clock()
             refresh()
@@ -753,8 +779,15 @@ class Journey internal constructor(
         // For how long the phone's last place says something about where a line is.
         private const val FRESH_MILLIS = 60_000L
 
-        /** How long after its route's arrival a journey is still taken up again: a train may be that late. */
+        /** The longest a journey is kept after its route's arrival: a train may be that late. */
         const val KEEP_MILLIS = 60 * 60_000L
+
+        /** The shortest a journey is kept after its route's arrival, however short the way. */
+        const val KEEP_LEAST = 15 * 60_000L
+
+        // How many metres closer to a leg's end count as having come further: more than a phone
+        // that lies still is wrong from one time to the next.
+        private const val CLOSER = 100.0
 
         private const val ROUTE = "journey"
         private const val PROGRESS = "journey-at"
