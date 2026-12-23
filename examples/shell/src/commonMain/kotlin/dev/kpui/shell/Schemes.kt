@@ -53,16 +53,23 @@ fun contrast(a: Color, b: Color): Double {
  * mixed with the text's colour as far as that takes, and what is written on it is black or white.
  */
 fun SchemeColors.withAccent(color: Color): SchemeColors {
-    var shown = color
+    val shown = color.seenOn(window, surface, text)
+    return SchemeColors(window, surface, text, muted, shown, inkOn(shown), danger)
+}
+
+/** This colour, mixed with [text]'s as far as it takes to be seen on [window] and [surface]. */
+fun Color.seenOn(window: Color, surface: Color, text: Color): Color {
+    var shown = this
     var share = 0f
     while (share < 1f && minOf(contrast(shown, window), contrast(shown, surface)) < 3.0) {
         share += 0.04f
-        shown = color.mix(text, share)
+        shown = mix(text, share)
     }
-    val black = rgb(0x000000)
-    val white = rgb(0xFFFFFF)
-    return SchemeColors(window, surface, text, muted, shown, if (contrast(shown, white) >= 4.5) white else black, danger)
+    return shown
 }
+
+/** White or black, whichever can be read on [ground]. */
+fun inkOn(ground: Color): Color = rgb(0xFFFFFF).let { if (contrast(ground, it) >= 4.5) it else rgb(0x000000) }
 
 /** How the corners of the shell's surfaces and controls are cut; [Drop] is kpui's own. */
 enum class ShellShape(val title: String, val corners: CornerStyle) {

@@ -108,6 +108,57 @@ class ShellTest {
         window.dispose()
     }
 
+    @Test
+    fun theBarShowsWhatItIsToldTo() {
+        val look = shellThemes(ThemeMode.Dark)
+        look.dark = look.dark.copy(motion = Motion.None)
+        val window = HeadlessWindow(1400, 560) { Desktop(BarView(model, look), model, look) }
+        window.render()
+        val volume = window.boundsOf("volume")
+        model.moveOnBar(BarItem.Control, right = false)
+        for (item in listOf(BarItem.Volume, BarItem.Control)) while (model.placeOf(item).side != BarSide.Start) model.moveOnBar(item, right = false)
+        model.showOnBar(BarItem.Launcher, false)
+        model.showOnBar(BarItem.Clock, false)
+        model.colorOnBar(BarItem.Volume, rgb(0xF0803C))
+        model.colorOnBar(BarItem.Workspaces, rgb(0x9A6CF0))
+        model.colorOnBar(BarItem.Session, rgb(0xE5484D))
+        window.render()
+        assertTrue(window.boundsOf("volume").x < 700f && volume.x > 700f)
+        for (gone in listOf("launcher", "clock")) assertEquals(emptyList(), window.find { it.id?.key == gone }, gone)
+        window.picture("bar-own")
+        // The key for the applications opens them all the same, where their button would be.
+        model.open(Panel.Launcher)
+        window.render()
+        assertTrue(window.boundsOf("category-All").x < 300f)
+        window.picture("bar-own-launcher")
+        // The control center hangs from the side its button is on, and the settings where it was.
+        window.click("control")
+        window.render()
+        assertEquals(BarSide.Start, model.panelSide)
+        window.picture("bar-own-control")
+        model.open(Panel.Settings)
+        assertEquals(BarSide.Start, model.panelSide)
+        model.close()
+        // Toasts come up on the right, where nothing is open now.
+        model.notify(notice(1))
+        model.toggle(Page.Home, "status")
+        assertEquals(1, model.shownToasts.size)
+        model.close()
+        window.dispose()
+    }
+
+    @Test
+    fun aRightClickOnTheBarOpensTheSettings() {
+        val window = window()
+        window.render()
+        for (item in BarItem.entries) model.showOnBar(item, false)
+        window.render()
+        window.window.mouseDown(500f, 20f, MouseButton.Right)
+        window.window.mouseUp(500f, 20f, MouseButton.Right)
+        assertEquals(Panel.Settings, model.panel)
+        window.dispose()
+    }
+
     private fun notice(id: Int, millis: Long = 0) = Notice(id, "Chat", "Anna", "Are you coming?", actions = listOf("default" to "Open", "reply" to "Reply"), millis = millis)
 
     @AfterTest

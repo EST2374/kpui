@@ -17,6 +17,9 @@ object ShellIcons {
     const val Forward = "M9.5 6l6 6-6 6"
 
     const val Search = Icons.Search
+    const val Grid = "M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z"
+    const val Letter = "M5 8V5h14v3M12 5v14M9.500 19h5"
+    const val Tray = "M4 13l2.500-8h11L20 13v6.500H4zM4 13h5l1.500 2.500h3L15 13h5"
     const val Picture = "M4 5h16v14H4zM4 16l5-5 4 4 2.5-2.500L20 17M15 8.500v.1"
     const val Monitor = "M3.5 5h17v11h-17zM8.5 20h7M12 16v4"
     const val Bell = "M6 16.500V11a6 6 0 0 1 12 0v5.500l1.5 1.500h-15zM10 20.500a2.2 2.2 0 0 0 4 0"

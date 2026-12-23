@@ -99,7 +99,14 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var anchor by state("control")
         private set
 
+    /** The side of the bar the [panel] hangs from. It stays there while the bar is arranged anew below it. */
+    var panelSide by state(BarSide.End)
+        private set
+
     fun open(which: Panel, on: String = focusedScreen) {
+        val opener = if (which == Panel.Control && anchor == CLOCK) BarItem.Clock else barItemOf(which, page)
+        // From the control center to the settings is a step within one panel, not to another place.
+        if (!(which == Panel.Settings && panel == Panel.Control)) panelSide = placeOf(opener).side
         panelScreen = on
         panel = which
         system.opened(which, page)
@@ -125,6 +132,29 @@ class ShellModel(val system: ShellSystem) : Entity() {
         panel = null
         if (bluetooth?.searching == true) system.searchBluetooth(false)
         system.closedPanel()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The bar
+    // -----------------------------------------------------------------------------------------
+
+    /** Everything the bar can show, side by side, with what is hidden at its place. */
+    var bar by state(USUAL_BAR)
+
+    fun placeOf(item: BarItem): BarPlace = bar.first { it.item == item }
+
+    fun moveOnBar(item: BarItem, right: Boolean) = arrange(bar.moved(item, right))
+
+    fun showOnBar(item: BarItem, shown: Boolean) = change(item) { it.copy(shown = shown) }
+
+    /** Gives [item] a colour of its own on the bar; null is the usual one. */
+    fun colorOnBar(item: BarItem, color: Color?) = change(item) { it.copy(color = color) }
+
+    private fun change(item: BarItem, to: (BarPlace) -> BarPlace) = arrange(bar.map { if (it.item == item) to(it) else it })
+
+    fun arrange(places: List<BarPlace>) {
+        bar = places
+        system.save("bar", if (places == USUAL_BAR) "" else places.saved())
     }
 
     // -----------------------------------------------------------------------------------------
@@ -536,11 +566,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     /** The [toasts], or none while a panel is open in their corner: they would cover it, and come up again after it. */
     val shownToasts: List<Notice>
-        get() = when (panel) {
-            null, Panel.Launcher, Panel.Emoji, Panel.Wallpapers, Panel.Monitors -> toasts
-            Panel.Control -> if (anchor == CLOCK) toasts else emptyList()
-            else -> emptyList()
-        }
+        get() = if (panel == null || panelSide != BarSide.End) toasts else emptyList()
     var history by state(emptyList<Notice>())
         private set
     var quiet by state(false)

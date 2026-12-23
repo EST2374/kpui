@@ -212,6 +212,8 @@ class DesktopTest {
         assertEquals("Times 22:00 07:00", system.saved["nightPlan"])
         val switch = HeadlessWindow(520, 1200) { Framed(SettingsPanel(model, look), look) }
         switch.render()
+        switch.window.scroll(260f, 600f, 0f, 2_000f)
+        switch.render()
         switch.click("dock switch")
         assertTrue(model.dock)
         switch.dispose()
@@ -251,6 +253,66 @@ class DesktopTest {
         model.chooseScheme(SCHEMES.first(), look)
         assertEquals("", system.saved["appColor"])
         window.dispose()
+    }
+
+    @Test
+    fun theBarIsArrangedInTheSettingsAndKept() {
+        val look = look()
+        model.toggle(Panel.Settings)
+        val window = HeadlessWindow(520, 1100) { Framed(SettingsPanel(model, look), look) }
+        window.render()
+        window.click("bar-Volume")
+        window.render()
+        window.click("bar left")
+        assertEquals(listOf(BarItem.Volume, BarItem.Bluetooth), model.bar.map { it.item }.filter { it == BarItem.Volume || it == BarItem.Bluetooth })
+        window.render()
+        window.click("colour-Orange")
+        assertEquals(rgb(0xF0803C), model.placeOf(BarItem.Volume).color)
+        window.render()
+        window.click("bar-Clipboard")
+        window.render()
+        window.click("bar shown")
+        assertFalse(model.placeOf(BarItem.Clipboard).shown)
+        window.picture("settings-bar")
+        // What is in the file is the same bar again.
+        assertEquals(model.bar, barOf(system.saved.getValue("bar")))
+        // The tray's icons are other programs' and have no colour to choose.
+        window.click("bar-Tray")
+        window.render()
+        assertEquals(emptyList(), window.find { it.id?.key == "colour-Orange" })
+        window.click("bar usual")
+        assertEquals(USUAL_BAR, model.bar)
+        assertEquals("", system.saved["bar"])
+        window.dispose()
+    }
+
+    @Test
+    fun aStepPastTheLastGoesToTheNextSide() {
+        fun List<BarPlace>.on(side: BarSide) = filter { it.side == side }.map { it.item }
+        val once = USUAL_BAR.moved(BarItem.Title, right = true)
+        assertEquals(listOf(BarItem.Title, BarItem.Clock), once.on(BarSide.Middle))
+        val back = once.moved(BarItem.Title, right = false)
+        assertEquals(USUAL_BAR, back)
+        // At either end of the bar there is nowhere to go.
+        assertEquals(USUAL_BAR, USUAL_BAR.moved(BarItem.Launcher, right = false))
+        assertEquals(USUAL_BAR, USUAL_BAR.moved(BarItem.Session, right = true))
+        // A walk over the whole bar loses nothing.
+        var walked = USUAL_BAR
+        repeat(BarItem.entries.size + 2) { walked = walked.moved(BarItem.Launcher, right = true) }
+        assertEquals(BarItem.Launcher, walked.last().item)
+        assertEquals(BarItem.entries.toSet(), walked.map { it.item }.toSet())
+        assertEquals(BarItem.entries.size, walked.size)
+    }
+
+    @Test
+    fun aBarFromAnotherVersionIsRead() {
+        val read = barOf("Clock:Start:shown:#4C8DF5 Gone:End:shown: Clock:End:shown: Session:Nowhere:shown: Tray:End:hidden:red")
+        assertEquals(BarItem.entries.toSet(), read.map { it.item }.toSet())
+        assertEquals(BarItem.entries.size, read.size)
+        assertEquals(BarPlace(BarItem.Clock, BarSide.Start, true, rgb(0x4C8DF5)), read.first())
+        assertEquals(BarPlace(BarItem.Tray, BarSide.End, shown = false), read.first { it.side == BarSide.End })
+        assertEquals(USUAL_BAR, barOf(""))
+        assertEquals(USUAL_BAR, barOf(USUAL_BAR.saved()))
     }
 
     private class Framed(private val panel: SettingsPanel, private val look: Themes) : View() {

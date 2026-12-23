@@ -18,7 +18,10 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
   any accent colour, the shape of every surface and control (kpui's drop, round, pill, square, leaf,
   or the controls of Material 3), when the night light comes on (at sunset or at set times) and how warm it is,
   after how many minutes without a key or the pointer to lock and to switch the screens off, the
-  dock and the desktop's widgets.
+  dock and the desktop's widgets. A right click on the bar opens them too.
+- **The bar's buttons** are arranged there: each can go further left or right and to another side,
+  be hidden, or get a colour. A panel opens on the side its button is on; its key works while the
+  button is hidden.
 - **Window switcher:** hold SUPER and press Tab to go through the windows, the one used last first;
   letting go takes the one chosen. Shift goes back, Escape leaves everything as it was.
 - **Dock** (off at first): the applications kept there and those that run, along the lower edge.

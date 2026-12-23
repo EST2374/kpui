@@ -76,6 +76,7 @@ internal class LinuxShell : ShellSystem {
         }
         saved["nightKelvin"]?.toIntOrNull()?.let { model.nightKelvin = it.coerceIn(2_500, 6_000) }
         saved["idle"]?.split(' ')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.let { (lock, off) -> model.idleLock = lock; model.idleOff = off }
+        saved["bar"]?.takeIf { it.isNotEmpty() }?.let { model.bar = barOf(it) }
         model.dock = saved["dock"] == "true"
         model.kept = saved["kept"].orEmpty().split('\t').filter { it.isNotEmpty() }
         model.desktop = saved["desktop"].orEmpty().split(' ').mapNotNull { entry ->

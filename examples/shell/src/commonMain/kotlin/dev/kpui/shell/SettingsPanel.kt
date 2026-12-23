@@ -8,9 +8,13 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
     private var from by state("")
     private var until by state("")
     private var hex by state("")
+    private var barHex by state("")
+
+    /** The button of the bar that is being changed. */
+    private var picked by state<BarItem?>(null)
 
     init {
-        observe(model) { if (it.panel != Panel.Settings) { from = ""; until = ""; hex = "" } }
+        observe(model) { if (it.panel != Panel.Settings) { from = ""; until = ""; hex = ""; barHex = ""; picked = null } }
     }
 
     override fun render(): Element = div {
@@ -28,6 +32,7 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
                 for (shape in ShellShape.entries) shape(shape)
             }
         }
+        bar()
         night()
         box("When nobody is there") {
             minutes("lock after", "Lock after minutes", model.idleLock) { model.changeIdle(lock = it) }
@@ -65,25 +70,73 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
         onClick { model.chooseShape(shape, look) }
     }
 
-    private fun Div.accents() = div {
-        row(); itemsCenter(); gap(7.px)
-        muted("Accent") { flex1(); minW(48.px) }
+    private fun Div.accents() {
         val own = SCHEMES.first { it.name == model.scheme }
-        swatch("The scheme's own", (if (theme.isDark) own.dark else own.light).accent, model.accent == null) { hex = ""; model.chooseAccent(null, look) }
-        div { w(1.px); h(18.px); bg(theme.palette.border) }
-        for ((name, color) in ACCENTS) swatch(name, color, model.accent == color) { hex = ""; model.chooseAccent(color, look) }
-        val typed = hex.ifEmpty { model.accent?.hex().orEmpty() }
-        textField(typed, placeholder = "#4C8DF5", style = {
-            id("accent"); w(88.px); minW(88.px); px(9.px); label("Accent colour"); if (typed.isNotEmpty() && colorOf(typed) == null) border(1.px, theme.palette.danger)
-        }) { text -> hex = text.take(7); colorOf(hex)?.let { model.chooseAccent(it, look) } }
+        colors("accent", "Accent", "The scheme's own", (if (theme.isDark) own.dark else own.light).accent, model.accent, hex, { hex = it }) { model.chooseAccent(it, look) }
     }
 
-    private fun Div.swatch(name: String, color: Color, chosen: Boolean, onChoose: () -> Unit) = div {
-        id("accent-$name"); size(24.px); row(); center(); roundedFull(); cursorPointer(); role(Role.Button); label(name)
+    /** A colour to choose: the [usual] one, one of the [ACCENTS], or any other by its number, which is [typed] as long as somebody writes it. */
+    private fun Div.colors(key: String, title: String, usualName: String, usual: Color, chosen: Color?, typed: String, onType: (String) -> Unit, onChoose: (Color?) -> Unit) = div {
+        row(); itemsCenter(); gap(7.px)
+        muted(title) { flex1(); minW(48.px) }
+        swatch("$key-$usualName", usualName, usual, chosen == null) { onType(""); onChoose(null) }
+        div { w(1.px); h(18.px); bg(theme.palette.border) }
+        for ((name, color) in ACCENTS) swatch("$key-$name", name, color, chosen == color) { onType(""); onChoose(color) }
+        val shown = typed.ifEmpty { chosen?.hex().orEmpty() }
+        textField(shown, placeholder = "#4C8DF5", style = {
+            id(key); w(88.px); minW(88.px); px(9.px); label("$title colour"); if (shown.isNotEmpty() && colorOf(shown) == null) border(1.px, theme.palette.danger)
+        }) { text -> text.take(7).let { onType(it); colorOf(it)?.let(onChoose) } }
+    }
+
+    private fun Div.swatch(id: String, name: String, color: Color, chosen: Boolean, onChoose: () -> Unit) = div {
+        id(id); size(24.px); row(); center(); roundedFull(); cursorPointer(); role(Role.Button); label(name)
         border(2.px, if (chosen) theme.palette.text else Color.Transparent)
         div { size(16.px); roundedFull(); bg(color) }
         onClick { onChoose() }
         tooltip(name)
+    }
+
+    /** The bar as its three sides, and below them what can be done with the button that was picked. */
+    private fun Div.bar() = box("Bar") {
+        for (side in BarSide.entries) div {
+            row(); gap(8.px)
+            muted(side.title) { w(42.px); flexNone(); pt(8.px) }
+            div {
+                row(); wrap(); gap(4.px); flex1(); minW(0.px); minH(32.px)
+                for (place in model.bar) if (place.side == side) button(place)
+            }
+        }
+        val place = picked?.let(model::placeOf)
+        if (place == null) muted("Pick a button to move it, hide it or give it a colour.")
+        else {
+            div {
+                row(); itemsCenter(); gap(4.px)
+                text(place.item.title) { flex1(); minW(0.px); ellipsis() }
+                iconButton(ShellIcons.Back, "Further left", enabled = model.bar.moved(place.item, right = false) != model.bar) { id("bar left"); onClick { model.moveOnBar(place.item, right = false) } }
+                iconButton(ShellIcons.Forward, "Further right", enabled = model.bar.moved(place.item, right = true) != model.bar) { id("bar right"); onClick { model.moveOnBar(place.item, right = true) } }
+                muted("Shown") { pl(6.px); pr(4.px) }
+                switch(place.shown, style = { id("bar shown"); label("Shown") }) { model.showOnBar(place.item, it) }
+            }
+            if (place.item.colored) {
+                val usual = if (place.item == BarItem.Launcher || place.item == BarItem.Workspaces) theme.palette.accent else theme.palette.text
+                colors("colour", "Colour", "The usual one", usual, place.color, barHex, { barHex = it }) { model.colorOnBar(place.item, it) }
+            }
+        }
+        if (model.bar != USUAL_BAR) button("As it was", ButtonVariant.Ghost) { id("bar usual"); onClick { barHex = ""; model.arrange(USUAL_BAR) } }
+        muted("A right click on the bar opens these settings, whatever is hidden.")
+    }
+
+    private fun Div.button(place: BarPlace) = div {
+        val palette = theme.palette
+        val chosen = picked == place.item
+        id("bar-${place.item.name}"); size(32.px); row(); center(); drop(9f); cursorPointer(); focusable(); role(Role.RadioButton); label(place.item.title); checked(chosen)
+        border(1.5f.px, if (chosen) palette.accent else palette.border)
+        hover { bg(palette.surfaceHover) }
+        focusVisible { shadow(palette.focusRing, blur = 0.px, spread = 2.px) }
+        val color = place.color?.seenOn(palette.window, palette.surface, palette.text) ?: palette.text
+        icon(place.item.path) { size(16.px); stroke(1.8f); color(if (place.shown) color else color.withAlpha(0.3f)) }
+        onClick { picked = place.item; barHex = "" }
+        tooltip(place.item.title)
     }
 
     private fun Div.night() = box("Night light") {
