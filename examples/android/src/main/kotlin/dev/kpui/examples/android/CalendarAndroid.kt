@@ -7,11 +7,13 @@ import android.app.job.JobService
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.CalendarContract.CalendarAlerts
+import android.provider.ContactsContract
 import android.util.Log
 import dev.kpui.Kpui
 import dev.kpui.android.AndroidNotifications
@@ -46,7 +48,7 @@ object CalendarAlarms {
         val clock = Clocks.of(context)
         // The clock is not bothered by a calendar that never rang.
         if (alarms.isNotEmpty() || clock.alarms.any { it.link.isNotEmpty() }) clock.setLinked(alarms)
-        CalendarChangesJob.wait(context, CalendarRings(settings).any)
+        CalendarChangesJob.wait(context)
     }
 
     /** Plans the alarms anew; [receiver]'s broadcast is held open until that is done. */
@@ -54,8 +56,8 @@ object CalendarAlarms {
         // The app's own calendars remind by themselves: after a restart nothing would wake them.
         val own = OwnCalendars.of(context)
         val rings = CalendarRings(settings).any
-        if (!rings && !own.any) return
-        if (own.any && !rings) {
+        if (!rings && !own.showsAny) return
+        if (!rings) {
             val pending = receiver.goAsync()
             own.remind { pending.finish() }
             return
@@ -68,7 +70,7 @@ object CalendarAlarms {
     /** Plans the alarms anew. */
     fun plan(context: Context): Job = scope.launch {
         // Without the permission nothing is known, which is no reason to take alarms away.
-        if (!AndroidCalendars.allowed(context) && !OwnCalendars.of(context).any) return@launch
+        if (!AndroidCalendars.allowed(context) && !OwnCalendars.of(context).showsAny) return@launch
         try {
             val now = WallTime.of(System.currentTimeMillis(), TimeZone.getDefault())
             ring(context, CalendarRings(settings).plan(OwnCalendars.of(context).all, now))
@@ -78,13 +80,18 @@ object CalendarAlarms {
     }
 }
 
-/** Waits for a change in the calendars, without keeping the app alive, and plans the alarms again. */
+/** Waits for a change in the calendars and the birthdays, without keeping the app alive, plans the alarms and reminders again and draws the widgets. */
 class CalendarChangesJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
+        val drawn = CalendarWidgets.update(this)
+        // Android reminds of what is in its store itself, but not of birthdays.
+        if (OwnCalendars.of(this).birthdays.on) OwnCalendars.of(this).remind {}
         CalendarAlarms.plan(this).invokeOnCompletion {
-            // A job that waits for changes hears of one only, so it is set up anew.
-            wait(this, CalendarRings(CalendarAlarms.settings).any, again = true)
-            jobFinished(params, false)
+            drawn.invokeOnCompletion {
+                // A job that waits for changes hears of one only, so it is set up anew.
+                wait(this, again = true)
+                jobFinished(params, false)
+            }
         }
         return true
     }
@@ -94,18 +101,19 @@ class CalendarChangesJob : JobService() {
     companion object {
         private const val ID = 0x43414C
 
-        /** Waits for changes when [on], and stops waiting otherwise. */
-        fun wait(context: Context, on: Boolean, again: Boolean = false) {
+        /** Waits for changes while something here follows them, an alarm, a widget or the birthdays, and stops waiting otherwise. */
+        fun wait(context: Context, again: Boolean = false) {
             val jobs = context.getSystemService(JobScheduler::class.java)
-            if (!on) {
+            val birthdays = OwnCalendars.of(context).birthdays.on
+            if (!birthdays && !CalendarRings(CalendarAlarms.settings).any && !CalendarWidgets.any(context)) {
                 jobs.cancel(ID)
                 return
             }
-            if (!again && jobs.allPendingJobs.any { it.id == ID }) return
-            val changes = JobInfo.TriggerContentUri(CalendarContract.CONTENT_URI, JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS)
+            val stores = listOfNotNull(CalendarContract.CONTENT_URI, if (birthdays) ContactsContract.AUTHORITY_URI else null)
+            if (!again && jobs.allPendingJobs.any { it.id == ID && it.triggerContentUris?.size == stores.size }) return
             jobs.schedule(
                 JobInfo.Builder(ID, ComponentName(context, CalendarChangesJob::class.java))
-                    .addTriggerContentUri(changes)
+                    .apply { for (store in stores) addTriggerContentUri(JobInfo.TriggerContentUri(store, JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS)) }
                     // After a sync's last change, not each of them.
                     .setTriggerContentUpdateDelay(5_000L)
                     .setTriggerContentMaxDelay(60_000L)
@@ -130,6 +138,16 @@ class AndroidCalendarPlatform(private val context: Context) : CalendarPlatform {
             context.startActivity(maps)
         } catch (e: ActivityNotFoundException) {
             Log.w("kpui-calendar", "No maps", e)
+        }
+    }
+
+    // The phone's contacts app, as the launcher's search opens somebody.
+    override val openPerson: (String) -> Unit = { person ->
+        val contact = person.toLongOrNull()?.let { ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, it) }
+        try {
+            if (contact != null) context.startActivity(Intent(Intent.ACTION_VIEW, contact))
+        } catch (e: ActivityNotFoundException) {
+            Log.w("kpui-calendar", "No contacts app", e)
         }
     }
 

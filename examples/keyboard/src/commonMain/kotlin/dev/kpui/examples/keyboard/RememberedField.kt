@@ -96,6 +96,13 @@ internal class RememberedField(private val target: TextTarget, private val capit
         return if (answer.length <= length) answer else answer.substring(answer.length - length)
     }
 
+    override fun takeUp(word: String): Boolean {
+        if (!target.takeUp(word)) return false
+        composing = word.length
+        collapsed = true
+        return true
+    }
+
     override fun capitalHere(): Boolean {
         if (before == null) textBefore(KEPT)
         return capitalAfter(before ?: return target.capitalHere(), whole, capitals) ?: target.capitalHere()

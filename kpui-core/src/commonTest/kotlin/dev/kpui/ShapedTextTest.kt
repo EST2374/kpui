@@ -219,6 +219,43 @@ class ShapedTextTest {
         assertEquals(10f, layout("").height)
     }
 
+    /** Digits as a proportional font has them, at 10 px: a 1 is 2 wide, an 8 is 6, everything else 5. */
+    private class ProportionalDigits : TextShaper {
+        private fun width(char: Char, size: Float) = size / 10f * when (char) { '1' -> 2f; '8' -> 6f; else -> 5f }
+
+        override fun shape(text: String, start: Int, end: Int, fonts: List<FontRun>, size: Float): List<GlyphRun> {
+            val positions = FloatArray(2 * (end - start))
+            var x = 0f
+            for (i in start until end) {
+                positions[2 * (i - start)] = x
+                x += width(text[i], size)
+                // Two 1s are set closer, as kerning does.
+                if (text[i] == '1' && i + 1 < end && text[i + 1] == '1') x -= size / 10f
+            }
+            val glyphs = IntArray(end - start) { text[start + it].code }
+            return listOf(GlyphRun(text, start, end, fonts[0].font, size, 0, glyphs, positions, IntArray(end - start) { start + it }, x))
+        }
+
+        override fun lineBreaks(text: String, start: Int, end: Int): IntArray = IntArray(0)
+    }
+
+    @Test
+    fun tabularDigitsAreAllAsWideAsTheWidest() {
+        val system = ShapedTextSystem(FakeFonts(), ProportionalDigits())
+        fun layout(text: String, style: TextStyle) = system.layout(text, style, Float.POSITIVE_INFINITY, Int.MAX_VALUE, false) as ShapedTextLayout
+        val plain = TextStyle(fontSize = 10f)
+        val even = plain.copy(tabularNums = true)
+        assertEquals(10f, layout("11:1", plain).width)
+        for (text in listOf("11:1", "18:8", "00:1", "88:8")) assertEquals(23f, layout(text, even).width, text)
+
+        // Each in the middle of its 6 points, and what follows after them: the colon at 12.
+        val run = layout("18:1", even).lines[0].runs.single()
+        assertEquals(listOf(2f, 6f, 12f, 19f), run.glyphs.indices.map { run.positions[2 * it] })
+        assertEquals(12f, layout("11:1", even).caretX(2), "the caret goes with them")
+        assertEquals("ab", layout("ab", even).lines[0].drawn())
+        assertEquals(46f, layout("11:1", even.copy(fontSize = 20f)).width, "at another size")
+    }
+
     @Test
     fun maxLinesCutsOffAndTheEllipsisSaysSo() {
         val words = "hello world again"
@@ -613,6 +650,25 @@ class ShapedTextTest {
         val measured = layout("ab\ncd", maxLines = 1, ellipsis = true)
         assertEquals("ab…", measured.lines[0].drawn())
         assertEquals(15f, measured.width)
+    }
+
+    @Test
+    fun anEllipsisGoesWithSeveralLinesInEitherOrder() {
+        val view = object : View() {
+            override fun render(): Element = div {
+                div {
+                    col(); w(30.px); textSize(10.px)
+                    text("ab cd ef gh ij kl") { maxLines(2); ellipsis() }
+                    text("ab cd ef gh ij kl") { ellipsis(); maxLines(2) }
+                    text("ab cd ef gh ij kl") { ellipsis() }
+                }
+            }
+        }
+        val window = Window(host(), view)
+        window.draw(200f, 200f)
+        val glyphs = window.scene.ops.filterIsInstance<DrawOp.Glyphs>()
+        val lines = glyphs.groupBy { it.y }.values.map { line -> line.joinToString("") { it.text } }
+        assertEquals(listOf("ab cd ", "ef gh…", "ab cd ", "ef gh…", "ab cd…"), lines)
     }
 
     @Test

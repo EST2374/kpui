@@ -5,8 +5,8 @@ import kotlin.math.roundToInt
 
 // What the panels are made of.
 
-/** The drop shape: every corner rounded but the top right one. */
-fun <S : Styled> S.drop(radius: Float): S = rounded(radius.px, theme.metrics.dropCorner, radius.px, radius.px)
+/** The corners of the shell's surfaces: kpui's drop, every corner rounded but the top right one, or the [ShellShape] chosen instead. */
+fun <S : Styled> S.drop(radius: Float): S = corners(radius.px)
 
 /** A box on a panel for what belongs together. */
 fun ParentElement.box(title: String? = null, block: Div.() -> Unit): Div = div {
@@ -18,7 +18,7 @@ fun ParentElement.box(title: String? = null, block: Div.() -> Unit): Div = div {
 fun ParentElement.muted(content: String, block: Text.() -> Unit = {}): Text =
     text(content) { size(12.px); color(theme.palette.textMuted); block() }
 
-/** A small button in the drop shape that can be on. */
+/** A small button in the shell's shape that can be on. */
 fun ParentElement.toggle(id: String, path: String, title: String, on: Boolean, block: Div.() -> Unit = {}, onClick: () -> Unit): Div = div {
     val palette = theme.palette
     id(id); col(); center(); gap(5.px); h(62.px); flex1(); minW(0.px); px(4.px); drop(14f); cursorPointer()

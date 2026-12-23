@@ -118,17 +118,50 @@ without them.
    checks what is left: the data, the home role, the alarms, the access to the photos, and "What's new".
    Every line must say PASS. A change to what an app stores gets its data added to the script's
    `fill` and `check`. The key is not needed, and it refuses to run on a phone.
-4. Tag the merge commit and push the tag:
+4. An app that syncs and needs something new of kpui-backend waits until that is in a release of
+   the server: people update their servers themselves, and until then the app only says that the
+   server needs an update (roadmap R9 in `docs/UPDATES-ROADMAP.md`).
+5. Tag the merge commit and push the tag:
 
    ```bash
    git tag launcher-v1.2.0
    git push origin launcher-v1.2.0
    ```
 
-5. Allow the job `release` when GitHub asks. The APK is then under the repository's Releases, and
+6. Allow the job `release` when GitHub asks. The APK is then under the repository's Releases, and
    a few minutes later in the F-Droid repository and on the site's page about the apps,
    `https://est2374.github.io/kpui/apps/`. After the very first release, link that page from
    `site/index.html`.
 
 A release that is out cannot be taken back: Android installs no lower version over it. A mistake
 is mended with the next one.
+
+## Once per app: F-Droid's main repository
+
+Prepared in R10 of [UPDATES-ROADMAP.md](UPDATES-ROADMAP.md), which has what F-Droid asks for. It
+takes apps that were developed in public for six months (from June 2027) and that have a release.
+F-Droid's people review the request and may ask questions there.
+
+1. On [gitlab.com/fdroid/fdroiddata](https://gitlab.com/fdroid/fdroiddata), make a fork; clone it
+   and start a branch per app, such as `dev.kpui.clock`.
+2. Write the app's file for its latest release, with the tags fetched (`git fetch --tags`):
+
+   ```bash
+   python3 examples/released-apps/scripts/fdroiddata.py clock-v1.0.0 ../fdroiddata
+   ```
+
+3. In `fdroiddata`, check it with the same tools as F-Droid (`pip install --require-hashes -r
+   examples/released-apps/fdroid/requirements.txt` in a virtual environment of its own):
+
+   ```bash
+   fdroid lint dev.kpui.clock
+   fdroid rewritemeta dev.kpui.clock
+   fdroid build dev.kpui.clock
+   ```
+
+   `rewritemeta` must change nothing, and `build` ends with "compared built binary to supplied
+   reference binary successfully".
+4. Commit the file, push the branch and open a merge request, one app each, with the template
+   it offers filled in. Say in it that AI helped with the implementation.
+
+From then on nothing is to be done there: each new tag is found, built and offered within some days.

@@ -168,6 +168,14 @@ class KeyEvent(
     val key: String,
     val modifiers: Modifiers = Modifiers.None,
     val isRepeat: Boolean = false,
+    /**
+     * The character the key types with its [modifiers] in the user's layout, where [key] names
+     * the key alone: Shift+8 is the key `"8"` and types `"*"` on a US keyboard, `"("` on a German
+     * one. `null` for a key that types nothing (an arrow, a shortcut with Ctrl, a dead key) and
+     * where the host does not know. For an element with keys of its own, such as a calculator;
+     * one that takes text hears what is typed, input methods included, in [Div.onTextInput].
+     */
+    val text: String? = null,
 ) : InputEvent()
 
 /**
