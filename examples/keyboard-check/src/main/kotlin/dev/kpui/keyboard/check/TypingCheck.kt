@@ -31,7 +31,8 @@ import java.util.Random
  *   `lines` (the same words with Enter after every third, for a field of several lines; capitals
  *   a keyboard puts at a line's start are not counted as differences)
  * - `kind`: the field, see [FieldActivity.inputTypeOf] (default `text`), or `kpui` for a text field
- *   of kpui's ([KpuiFieldActivity])
+ *   of kpui's ([KpuiFieldActivity]) that is tapped, `kpui-auto` for one that takes the focus by
+ *   itself before its window has it
  * - `interval`: milliseconds from one finger's touch to the next (default 60)
  * - `hold`: milliseconds a finger stays down; more than `interval` and two overlap (default 80)
  * - `sigma`: how far from a key's middle the touches scatter, in dp, as the standard deviation of
@@ -76,7 +77,8 @@ class TypingCheck : Instrumentation() {
         val seed = argument("seed", "1").toLong()
         val wiggle = argument("wiggle", "2").toFloat()
 
-        val intent = Intent(targetContext, if (kind == "kpui") KpuiFieldActivity::class.java else FieldActivity::class.java)
+        val kpui = kind == "kpui" || kind == KpuiFieldActivity.AUTO_FOCUS
+        val intent = Intent(targetContext, if (kpui) KpuiFieldActivity::class.java else FieldActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra(FieldActivity.KIND, kind)
         val activity = startActivitySync(intent)
@@ -124,7 +126,7 @@ class TypingCheck : Instrumentation() {
             if (!lines) words else words.split(' ').chunked(3).joinToString("\n") { it.joinToString(" ") }
         }.let { it.take(argument("count", it.length.toString()).toInt()) }.let {
             // kpui's field holds a word once it is kept, not while it is composed: a last space keeps it.
-            if (kind == "kpui") it.trimEnd() + " " else it
+            if (kpui) it.trimEnd() + " " else it
         }
 
         // Without accessibility from here on: a keyboard does more per key while a service listens.
