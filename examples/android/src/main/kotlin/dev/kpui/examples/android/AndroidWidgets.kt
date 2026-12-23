@@ -10,10 +10,13 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import dev.kpui.Image
+import dev.kpui.Kpui
 import android.os.Bundle
 import android.util.SizeF
 import dev.kpui.android.KpuiView
@@ -56,7 +59,26 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
     private var pendingId = -1
     private var pendingDone: ((String?) -> Unit)? = null
 
-    fun startListening() = host.startListening()
+    fun startListening() {
+        host.startListening()
+        drawOwnAfterUpdate()
+    }
+
+    /**
+     * Has this app's own widgets draw themselves once after it was updated. Android empties them
+     * then and asks them to, in a message that is lost when the launcher, which is this very app,
+     * is started again at the same moment: the widget stayed empty until its next half hour
+     * (FEEDBACK.md, launcher 237).
+     */
+    private fun drawOwnAfterUpdate() {
+        val updated = activity.packageManager.getPackageInfo(activity.packageName, 0).lastUpdateTime
+        val settings = Kpui.settings("launcher-widgets")
+        if (settings.long(DRAWN_FOR) == updated) return
+        settings[DRAWN_FOR] = updated
+        val app = activity.applicationContext
+        // A moment later, so that the system is done emptying them.
+        Handler(Looper.getMainLooper()).postDelayed({ WeatherWidgets.updateAll(app) }, AFTER_UPDATE_MILLIS)
+    }
 
     fun stopListening() = host.stopListening()
 
@@ -289,6 +311,10 @@ class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
     private companion object {
         /** The host's own id, which keeps its widgets apart from other hosts' in this app ("kp"). */
         const val HOST_ID = 0x6B70
+
+        /** The app's update after which its own widgets were last drawn, in the settings. */
+        const val DRAWN_FOR = "drawn-for"
+        const val AFTER_UPDATE_MILLIS = 2_000L
         const val PREFIX = "app-"
         const val REQUEST_BIND = 0x6B71
         const val REQUEST_CONFIGURE = 0x6B72

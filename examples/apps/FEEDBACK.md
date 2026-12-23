@@ -1826,6 +1826,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     now 1 pixel wider, now narrower; the launcher told Android each new size, two calls that
     wait for an answer for each widget and frame, and Android woke the widget's app for each,
     up to 62 times a second. *Done:* a native view in a `KpuiView` grows by
-    that pixel once and keeps it, and a widget hears of its size once that has settled. *Would help:* nothing at the desk has a widget of
+    that pixel once and keeps it, and a widget hears of its size once that has settled. That uncovered another: after an
+    update of the app its own weather widget stayed empty, since Android's one request to draw it
+    was lost with the old process, and the many sizes had hidden it. The launcher now has the
+    app's widgets drawn once after each update. *Would help:* nothing at the desk has a widget of
     Android's on it, so a swipe was measured without the one thing that cost. A measurement on a
     phone comes first, not last.
