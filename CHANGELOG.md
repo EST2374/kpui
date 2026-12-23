@@ -6,6 +6,28 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
+  does not ask for it) keeps clear of the system bars once, not twice. When its window got the
+  focus, `KpuiView` took the insets that the window's frame had already used up.
+- `kpui-core` (Android): `KpuiView` follows the display size the user picks in Android's settings
+  while the app is open. An activity that lists `density` in `configChanges` kept the scale it
+  was made with until the app was started again.
+- `kpui-core` (Android): a field that takes the focus before its window has the input focus
+  (`autoFocus()` in an activity that is just starting) asks for the keyboard again once the
+  window has it. Android ignored the first request, and what a keyboard typed there never
+  reached the field until it was tapped.
+- `kpui-core` (Android): a field hears its keyboard where Android asks for an input connection
+  while the window gets the focus and then goes on with the one before (Android 17 does).
+  kpui took the latest one for the live one, and everything typed was dropped.
+- `kpui-core`: a window knows whether it is the one the user works in: `Window.isWindowActive`,
+  set by the hosts with `Window.setWindowActive` (AWT, SDL, Android, the browser), and
+  `windowActive()` / `WindowInfo.isActive` as state for views. In a window behind another one a
+  focused `textInput` or `textArea` shows no caret and a terminal the hollow cursor, and neither
+  asks for two frames a second to blink in any more.
+- `kpui-core` on Android: a question to the system (`Window.ask`, `pickFiles`) that Android ends
+  without an answer is answered as refused. The Home key in a launcher built with kpui, or a
+  crash of the system's file picker, left it open for good, and since a window asks one thing at
+  a time, no later question was ever shown.
 - `kpui-core` (desktop): the file dialog of `Window.pickFiles` is as large as the window it
   belongs to where AWT's unit is not a logical pixel (XWayland left unscaled by the compositor,
   `KPUI_SCALE`); it was half the size on a screen scaled by 2. `sizedForScreen(owner) { }` and
@@ -41,6 +63,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `SemanticsNode.liveRegion`, `SemanticsTree.spokenText` and `SemanticsUpdate.live`; Android
   marks the node as a live region, the browser says it through an ARIA live region, the native
   Linux desktop through AccessKit. `kpui-components`: a snackbar's message is a live region.
+- `kpui-core`: Tab in a popover's menu no longer scrolls the containers around its anchor:
+  an entry below a short list scrolled the list, moved the anchor out of view and closed the
+  menu. `ImageLoader` keeps a picture that alone is larger than `maxBytes` instead of loading
+  it again on every frame it is shown.
 - `kpui-core`: a one-line `textInput` without the focus shows the start of its text, as
   Android's and a browser's fields do, instead of the end where its caret waits; a tap puts the
   caret where it lands, and the focus from the keyboard brings the caret into view as before.
