@@ -27,6 +27,8 @@ new contributors.
 | The common tests as Windows programs under Wine (Windows and macOS: `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :kpui-core:linkDebugTestMingwX64`, then `wine kpui-core/build/bin/mingwX64/debugTest/test.exe` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
+| Serve Isle and the example apps that run in a browser as a web page (`?sample` makes up the weather) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
+| Its tests in a headless Chrome (the apps' decimals in the browser against the JVM's) | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -39,6 +41,8 @@ new contributors.
 | Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
+| The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
+| Put the toolbox into the desktop's application menu (Linux; `uninstallToolbox` takes it out) | `./gradlew :examples:desktop:installToolbox` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
@@ -92,13 +96,16 @@ examples/keyboard-android/  the keyboard as an Android app of its own (`dev.kpui
                    from the gallery APK so that it can go without any permission, INTERNET above all
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
+examples/isle-web/ Isle and the example apps that run in a browser, as a web page (Kotlin/Wasm); it
+                   compiles those of examples/apps' sources that its build file lists
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
                    native/ (Kotlin/Native program);
                    on Android it is EditorActivity in examples/android
 docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-ROADMAP.md,
                    UPDATES-ROADMAP.md, DESIGN-ROADMAP.md (visual fixes, rules in DESIGN-STANDARDS.md),
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md,
-                   RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, api/ (module pages for Dokka),
+                   RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
+                   apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
 site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
 ```

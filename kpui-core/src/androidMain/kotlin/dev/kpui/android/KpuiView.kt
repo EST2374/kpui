@@ -341,6 +341,11 @@ class KpuiView @JvmOverloads constructor(
         // Dispatched, not read, so that a listener of the app's that changes them is asked here too.
         if (hasWindowFocus && !isOverlay) rootWindowInsets?.let { dispatchApplyWindowInsets(it) }
         if (hasWindowFocus) updateMotion()
+        if (hasWindowFocus) askForKeyboardAgain()
+        // Behind a dialog, the notification shade or another window, a field keeps the focus
+        // and shows no caret, as an EditText does. A window that never has the focus (an input
+        // method's, an overlay's) hears nothing here and stays as it is.
+        window?.setWindowActive(hasWindowFocus)
     }
 
     private fun claimSafeArea(area: Edges, keyboard: Float) {
@@ -383,6 +388,7 @@ class KpuiView @JvmOverloads constructor(
         canvas.scale(density, density)
         val scene = current.draw(width / density, height / density, density)
         renderer.inPlace = if (inPlaceViews.isEmpty()) null else inPlaceDrawer
+        renderer.scale = density
         renderer.render(canvas, scene)
         canvas.restore()
         applySystemBars(current)
@@ -662,16 +668,42 @@ class KpuiView @JvmOverloads constructor(
 
     override fun setCursor(cursor: Cursor) {}
 
+    // A field took the focus while this view's window did not have the input focus yet (a field
+    // with `autoFocus()` in an activity that is just starting): Android serves no view of such a
+    // window, so the keyboard was asked for in vain and has to be asked again.
+    private var keyboardOwed = false
+
     override fun setTextInputActive(active: Boolean) {
         // A keyboard's own field (a search among emoji) gets its text from the keyboard.
         if (isInputMethod) return
         val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         if (active) {
             requestFocus()
+            keyboardOwed = !hasWindowFocus()
             manager.restartInput(this)
             manager.showSoftInput(this, 0)
         } else {
+            keyboardOwed = false
             manager.hideSoftInputFromWindow(windowToken, 0)
+        }
+    }
+
+    /**
+     * The window has the input focus now: asks for the keyboard that a field asked for before
+     * ([keyboardOwed]). Android answered that request with "Ignoring showSoftInput() as view is
+     * not served", and where the activity's `windowSoftInputMode` brought the keyboard up all
+     * the same, what it typed went to a connection the field did not hear. Posted, because the
+     * input method manager learns of the window's focus only after the views did.
+     */
+    private fun askForKeyboardAgain() {
+        if (!keyboardOwed) return
+        keyboardOwed = false
+        post {
+            if (isInputMethod || !isAttachedToWindow || !hasWindowFocus() || window?.acceptsTextInput != true) return@post
+            val manager = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            requestFocus()
+            manager.restartInput(this)
+            manager.showSoftInput(this, 0)
         }
     }
 
@@ -719,6 +751,15 @@ class KpuiView @JvmOverloads constructor(
                 if (sdk >= 27) HapticFeedbackConstants.TEXT_HANDLE_MOVE else HapticFeedbackConstants.CLOCK_TICK
         }
         performHapticFeedback(constant)
+    }
+
+    // The flag of the window this view is in, held while the view is attached and visible, so
+    // an activity in the background or a view taken away lets the screen go dark again.
+    // WindowHost's function has View's own signature, so this overrides View.setKeepScreenOn
+    // too: `keepScreenOn = on` would call itself until the stack ran out (a journey's Start in
+    // Maps crashed the whole app on a phone). View's flag is set through super.
+    override fun setKeepScreenOn(on: Boolean) {
+        super<ViewGroup>.setKeepScreenOn(on)
     }
 
     // From Android 10 on, gesture navigation takes swipes from the left and right edge as back;

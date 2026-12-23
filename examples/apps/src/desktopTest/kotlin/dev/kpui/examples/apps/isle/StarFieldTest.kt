@@ -94,4 +94,62 @@ class StarFieldTest {
         field.drag(-60f, 0f)
         assertEquals(1, field.release(0f, 0f))
     }
+
+    @Test
+    fun whatASearchFoundGathersAboutTheBestAndGoesHomeAgain() {
+        val field = field()
+        field.jumpTo(2, null)
+        val c = field.constellations[2]
+        // Apps from all over the sky, more than there is room for.
+        val wanted = field.stars.filterIndexed { i, _ -> i % 9 == 0 }.map { it.app }
+        field.gather(wanted, 390f, 560f, down = 30f)
+        assertEquals(1 + StarField.AROUND, field.hits.size)
+        assertEquals(wanted.take(field.hits.size), field.hits.map { it.app }, "the best first")
+        var frames = 0
+        while (field.advance(1f / 60f, 2, null)) check(++frames < 300) { "still moving after five seconds" }
+        assertEquals(1f, field.gathered)
+        // The best one is in the middle, a little above it, and the others stand about it:
+        // each with room for its name, and none beyond the window's edge.
+        val best = field.hits.first()
+        assertEquals(c.x, best.sx)
+        assertTrue(best.sy - c.y in 0f..30f, "${best.sy - c.y}")
+        for ((i, a) in field.hits.withIndex()) {
+            assertTrue(abs(a.sx - c.x) <= 390f / 2f - StarField.BOX_W / 2f, "${a.app.label} is at ${a.sx - c.x}")
+            for (b in field.hits.drop(i + 1)) {
+                val dx = abs(a.sx - b.sx)
+                val dy = abs(a.sy - b.sy)
+                assertTrue(dx >= StarField.BOX_W - 0.5f || dy >= StarField.BOX_H - 0.5f, "${a.app.label} and ${b.app.label} are only $dx, $dy apart")
+            }
+        }
+        // The better a hit, the nearer the top.
+        assertTrue(field.hits[1].sy < field.hits[7].sy)
+        // Everything else stays at home and grows dim.
+        val others = field.stars.filter { it.found < 0 }
+        assertTrue(others.all { it.sx == it.homeX && it.sy == it.homeY && it.light == StarField.DIM })
+        assertTrue(field.hits.all { it.light == 1f })
+
+        field.gather(null, 390f, 560f)
+        frames = 0
+        while (field.advance(1f / 60f, 2, null)) check(++frames < 300) { "still moving after five seconds" }
+        assertEquals(0f, field.gathered)
+        assertTrue(field.hits.isEmpty())
+        assertTrue(field.stars.all { it.sx == it.homeX && it.sy == it.homeY && it.light == 1f })
+    }
+
+    @Test
+    fun inALowWindowWhatWasFoundStandsInARow() {
+        val field = field()
+        field.jumpTo(0, null)
+        field.gather(field.stars.map { it.app }, 800f, 150f)
+        field.restAll()
+        assertTrue(field.hits.size in 5..9, "${field.hits.size}")
+        assertTrue(field.hits.all { it.sy == field.hits[0].sy })
+        val places = field.hits.map { it.sx }.sorted()
+        for (i in 1 until places.size) assertTrue(places[i] - places[i - 1] >= StarField.BOX_W)
+        // A single hit is alone in the middle, whatever the room.
+        field.gather(listOf(field.stars[40].app), 320f, 90f)
+        field.restAll()
+        assertEquals(listOf(field.stars[40]), field.hits)
+        assertEquals(field.x, field.stars[40].sx)
+    }
 }

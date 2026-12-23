@@ -26,7 +26,9 @@ import kotlin.time.Duration.Companion.minutes
  * in at most [SHARE] of the pixels, and the worst single pixel at most [WORST], except for up to
  * [EDGES] pixels on the edges of the 3D section's triangles: they are not anti-aliased, so a pixel
  * whose middle lies on an edge is wholly in or out, and Skia, which places vertices on sixteenths
- * of a pixel, can decide it apart from a renderer that does not.
+ * of a pixel, can decide it apart from a renderer that does not. [EDGES] was 64 until the
+ * section got its walking figure (K17), whose 1400 small triangles took the scrolled shot from
+ * 60 such pixels to 68.
  *
  * [MEAN] is 0.32 rather than M5's 0.3: the scrolled text shot, the page with the most text,
  * was at 0.299 with the browser's own hinting, and the soft rims of the 3D section's shadows
@@ -193,6 +195,6 @@ class GalleryTest {
         const val MEAN = 0.32
         const val SHARE = 0.01
         const val WORST = 112
-        const val EDGES = 64
+        const val EDGES = 96
     }
 }
