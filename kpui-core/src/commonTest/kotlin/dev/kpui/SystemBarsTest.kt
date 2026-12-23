@@ -31,6 +31,7 @@ class SystemBarsTest {
     fun none() {
         SystemAppearance.safeArea = Edges.Zero
         SystemAppearance.keyboardHeight = 0f
+        SystemAppearance.barHasButtons = true
     }
 
     private val head = rgb(0x203040)
@@ -149,6 +150,22 @@ class SystemBarsTest {
         window.scroll(10f, 60f, 0f, 1000f)
         scene = window.redraw()
         assertEquals(170f, scene.boxOf(rgb(10)).bottom)
+        assertTrue(scene.ops.none { it is DrawOp.Quad && it.fill is LinearGradient })
+    }
+
+    @Test
+    fun withoutButtonsAListShowsToTheEdgeAsItIs() {
+        SystemAppearance.barHasButtons = false
+        val (window, _) = window {
+            root {
+                div {
+                    flex1(); minH(0.px); col(); overflowYScroll()
+                    for (i in 1..10) div { h(30.px); flexNone(); bg(rgb(i)) }
+                }
+            }
+        }
+        val scene = window.redraw()
+        assertEquals(Rect(0f, 170f, 200f, 30f), scene.boxOf(rgb(6)))
         assertTrue(scene.ops.none { it is DrawOp.Quad && it.fill is LinearGradient })
     }
 

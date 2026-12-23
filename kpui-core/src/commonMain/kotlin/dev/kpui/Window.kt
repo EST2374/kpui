@@ -1528,15 +1528,20 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Lets scrolled content fade out into [ground], the colour behind it, from [top], where the
-     * system's buttons begin, down to the window's edge: they stay legible over it.
+     * system's buttons begin, down to the window's edge: they stay legible over it. Where there
+     * are none, only the line that one swipes along, content shows to the edge as it is.
      */
     internal fun fadeUnderBar(ground: Color, x: Float, top: Float, width: Float) {
-        if (ground.alpha < 0xFF) return
-        scene.quad(
-            Rect(x, top, width, height - top), Corners.Zero,
-            linearGradient(90f, 0f to ground.withAlpha(0f), 0.35f to ground.withAlpha(0.82f), 1f to ground.withAlpha(0.97f)),
-        )
+        if (ground.alpha < 0xFF || !SystemAppearance.barHasButtons) return
+        // Kept: a list draws it in every frame while it scrolls.
+        val veil = veil?.takeIf { ground == veilGround } ?: linearGradient(
+            90f, 0f to ground.withAlpha(0f), 0.35f to ground.withAlpha(0.82f), 1f to ground.withAlpha(0.97f),
+        ).also { veil = it; veilGround = ground }
+        scene.quad(Rect(x, top, width, height - top), Corners.Zero, veil)
     }
+
+    private var veil: LinearGradient? = null
+    private var veilGround = Color.Transparent
 
     /**
      * Whether a picture kept of a view may be wrong now that the view is ([dx], [dy]) from

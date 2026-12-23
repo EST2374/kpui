@@ -25,6 +25,13 @@ object SystemAppearance {
     var keyboardHeight: Float by globalState(0f)
 
     /**
+     * Whether the system's bar at the foot has buttons to press (back, home), which content
+     * scrolled behind it must leave legible; not so where one swipes instead. It comes with
+     * another [safeArea], so windows need not be told.
+     */
+    internal var barHasButtons = true
+
+    /**
      * Whether the UI behind the system bars is dark, so their icons should be light, for every
      * window that did not say so itself with [reportContentBehindBars] (the components'
      * `surface { }` does). The Android host goes by it where the colours drawn behind a bar do

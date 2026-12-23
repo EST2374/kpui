@@ -350,6 +350,12 @@ class KpuiView @JvmOverloads constructor(
         // view behind another activity would otherwise leave its keyboard's room there.
         if (isOverlay) return insets
         val area = safeAreaOf(insets)
+        // With gestures the bar at the foot is a line that takes no taps.
+        SystemAppearance.barHasButtons = when {
+            Build.VERSION.SDK_INT >= 30 -> insets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
+            Build.VERSION.SDK_INT >= 29 -> @Suppress("DEPRECATION") (insets.tappableElementInsets.bottom > 0)
+            else -> true
+        }
         // An input method's window never has focus; it is the only view of its process.
         if (isInputMethod) claimSafeArea(area, 0f)
         else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area, keyboardOf(insets))
