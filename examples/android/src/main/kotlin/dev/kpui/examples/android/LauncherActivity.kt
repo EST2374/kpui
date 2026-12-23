@@ -6,6 +6,7 @@ import android.app.ActivityOptions
 import android.app.SearchManager
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentUris
@@ -101,7 +102,7 @@ class LauncherActivity : Activity() {
         lateinit var view: KpuiView
         model = LauncherModel(
             catalog, AndroidClock(this), store = PreferencesStore(this), widgetHost = widgets,
-            contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view },
+            contactSource = AndroidContacts(this), asker = AndroidAsker(this) { view }, guideNewUsers = true,
         )
         view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
         widgets.view = view
@@ -126,7 +127,7 @@ class LauncherActivity : Activity() {
             model.wallpaperTone = tone
             readWallpaperTop()
         }
-        BadgeListener.onChange = { showBadges(it) }
+        BadgeListener.onChange = ::showBadges
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
         getSystemService(LauncherApps::class.java).registerCallback(packages, Handler(Looper.getMainLooper()))
@@ -207,9 +208,9 @@ class LauncherActivity : Activity() {
     override fun onDestroy() {
         // A second launcher activity may have taken over already.
         if (StatusBarOverlay.onCurrent == ::placeStatusBar) StatusBarOverlay.onCurrent = null
+        if (BadgeListener.onChange == ::showBadges) BadgeListener.onChange = null
         signs.forEach { it.cancel() }
         wallpaper?.stop()
-        BadgeListener.onChange = null
         getSystemService(LauncherApps::class.java).unregisterCallback(packages)
         super.onDestroy()
     }
@@ -231,6 +232,8 @@ class LauncherActivity : Activity() {
             // The user may have allowed the badges in the system's settings meanwhile.
             model.checkNotificationAccess()
         }
+        // What was counted while another launcher activity had the listener never came here.
+        showBadges(BadgeListener.counts)
         // And the contacts, for the search.
         model.checkContactsAccess()
         model.tick()
@@ -327,6 +330,9 @@ private class WallpaperWatcher(context: Context, private val onTone: (WallpaperT
     }
 }
 
+/** The request code of the question which app is the home app; its answer is looked up, not read. */
+private const val REQUEST_HOME = 0x6B74
+
 /** The installed apps, from [LauncherApps], with their icons drawn into bitmaps once. */
 private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
@@ -336,8 +342,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun apps(): List<LauncherApp> =
         launcherApps.getActivityList(null, user)
-            // Not the launcher itself: starting it from itself would do nothing.
-            .filter { it.name != LauncherActivity::class.java.name }
+            // Not the launcher itself: starting it from itself would do nothing. The one in another
+            // APK (the development build's beside the released app) is an app like any other.
+            .filter { it.componentName != ComponentName(context, LauncherActivity::class.java) }
             .map { info ->
                 val id = info.componentName.flattenToString()
                 LauncherApp(
@@ -392,6 +399,31 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         }
         start(intent)
+    }
+
+    override fun isHomeApp(): Boolean {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        // Without a choice made this is the system's chooser, which is not this app either.
+        return context.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == context.packageName
+    }
+
+    // Whether the system's question was asked: after "Don't ask again" it answers no by itself,
+    // without showing anything, so a second tap goes to the settings.
+    private var askedForHome = false
+
+    override fun requestHomeApp() {
+        val roles = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(RoleManager::class.java) else null
+        if (Build.VERSION.SDK_INT >= 29 && !askedForHome && context is Activity && roles?.isRoleAvailable(RoleManager.ROLE_HOME) == true) {
+            askedForHome = true
+            // For a result, although onResume looks by itself: the system wants to know who asks.
+            try {
+                context.startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_HOME), REQUEST_HOME)
+                return
+            } catch (e: ActivityNotFoundException) {
+                // No such question on this system: its settings, then.
+            }
+        }
+        start(Intent(Settings.ACTION_HOME_SETTINGS))
     }
 
     override fun statusBar(): Boolean = StatusBarSwitch.isOn(Kpui.settings(StatusBarSwitch.STORE))
@@ -490,9 +522,12 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         return info.flags and ApplicationInfo.FLAG_SYSTEM == 0
     }
 
-    // kpui's own clock (W1), which the APK carries: the system would ask which clock to open,
-    // since Samsung's answers the same intent.
-    override fun showClock() = start(Intent(AlarmClock.ACTION_SHOW_ALARMS).setClass(context, ClockActivity::class.java))
+    // kpui's own clock (W1), where the APK carries it or it is installed as an app of its own: the
+    // system would ask which clock to open, since Samsung's answers the same intent.
+    override fun showClock() {
+        val alarms = Intent(AlarmClock.ACTION_SHOW_ALARMS)
+        startFirst(context, Intent(alarms).setClass(context, ClockActivity::class.java), Intent(alarms).setPackage(CLOCK_APP), alarms)
+    }
 
     // The user's calendar app as it opens from its icon, which shows today. Viewing the calendar's
     // `time/<millis>` URI would need READ_CALENDAR: without it Android cannot tell which app

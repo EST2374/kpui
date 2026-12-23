@@ -25,6 +25,7 @@ import dev.kpui.Kpui
 import dev.kpui.Notification
 import dev.kpui.NotificationHost
 import dev.kpui.android.AndroidNotifications
+import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.clock.Alarm
 import dev.kpui.examples.apps.clock.ClockModel
 import dev.kpui.examples.apps.clock.ClockPlatform
