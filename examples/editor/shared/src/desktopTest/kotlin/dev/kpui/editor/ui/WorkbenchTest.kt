@@ -487,6 +487,48 @@ class WorkbenchTest {
     }
 
     @Test
+    fun closingTheWindowWithUnsavedFilesAsksAndSavesBeforeItGoes() {
+        val fs = disk()
+        val store = MemoryStore()
+        val bench = bench(fs, store)
+        val window = open(bench, kpui)
+        assertTrue(window.window.closeRequested(), "nothing unsaved: the window may go at once")
+        val path = changeUtil(bench, window)
+        assertFalse(window.window.closeRequested(), "it stays open and asks")
+        settle(window)
+        assertEquals(listOf(path), bench.unsaved)
+        assertTrue(window.shows("Save changes?"))
+        // Cancel: the window stays, and so does the change.
+        window.press("unsavedCancel")
+        assertFalse(window.isClosed)
+        assertEquals(kpui, bench.ide?.root)
+        assertFalse(window.window.closeRequested())
+        settle(window)
+        window.press("unsavedSave")
+        settle(window)
+        assertTrue(window.isClosed, "saved, then closed without asking again")
+        assertTrue("re" in fs.contents.getValue(path))
+        assertTrue(store.texts.keys.any { it != EditorStore.RECENT }, "which files were open is written down")
+    }
+
+    @Test
+    fun closingTheWindowCanGiveTheChangesUp() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        val before = fs.contents.getValue(path)
+        assertFalse(window.window.closeRequested())
+        settle(window)
+        window.press("unsavedDiscard")
+        assertTrue(window.isClosed)
+        assertEquals(before, fs.contents.getValue(path))
+        // The start screen has nothing to lose.
+        val empty = bench(disk())
+        assertTrue(open(empty).window.closeRequested())
+    }
+
+    @Test
     fun anEmptyEditorSaysHowToOpenAFile() {
         val bench = bench(disk())
         val window = open(bench, kpui)

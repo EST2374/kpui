@@ -397,6 +397,9 @@ and what would have helped. When a framework change resolves a point, mark it *D
     "kpui Editor" and it writes the session after `application` returns. *Would help:*
     `Window.title` as a property the hosts follow, and an `onCloseRequest` that can also keep
     the window open ("save changes?" before closing, which the editor still lacks).
+    *Since then:* `Div.onCloseRequest` with `keepOpen()` and `Window.close()` are that, and
+    the editor asks before its window goes (`Workbench.closing`). The title is still the
+    program's to set, through `DesktopWindow.frame`.
 64. **No file drop.** Dropping a folder or a file from the file manager onto the window is
     the other way people open things. Neither desktop host reports drops (GPUI has
     `ExternalPaths` and a `FileDropEvent` per window); not built here. *Would help:* an
