@@ -324,7 +324,10 @@ class IsleView(
                 item("Open") { model.launch(app, null) }
                 val shortcuts = model.shortcuts(app)
                 if (shortcuts.isNotEmpty()) submenu("Shortcuts") {
-                    for (shortcut in shortcuts) item(shortcut.label) { model.startShortcut(app, shortcut) }
+                    for (shortcut in shortcuts) {
+                        val image = shortcut.icon
+                        item(shortcut.label, icon = if (image == null) null else ({ img(image) { size(24.px) } })) { model.startShortcut(app, shortcut) }
+                    }
                 }
                 separator()
                 item(if (model.inDock(app)) "Take out of the dock" else "Add to the dock") { model.toggleDock(app) }

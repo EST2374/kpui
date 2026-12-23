@@ -57,8 +57,19 @@ class IsleTest {
         return model to window
     }
 
-    /** Lets [millis] pass, frame by frame, as a screen would. */
-    private fun HeadlessWindow.run(millis: Int) = repeat(millis / 25) { advance(25); renderFrame() }
+    /**
+     * Lets [millis] pass, frame by frame, as a screen would. Only the last frame is put into
+     * pixels: nobody looks at the others, and without a GPU the island's thousands of triangles
+     * take ten times what the rest of a frame does.
+     */
+    private fun HeadlessWindow.run(millis: Int) {
+        repeat(millis / 25 - 1) {
+            advance(25)
+            window.draw(width.toFloat(), height.toFloat(), 2f, timeNanos)
+        }
+        advance(25)
+        renderFrame()
+    }
 
     private fun HeadlessWindow.picture(name: String) {
         run(1500)
