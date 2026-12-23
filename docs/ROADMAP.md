@@ -3081,6 +3081,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     tab while it is open; everywhere it is in the Navigate menu, behind the magnifier at the
     menu bar's end, in the command palette and in the hints of an empty editor. Pictures
     `ide-search-everywhere*`.
+  - [x] Without a language server (none is installed on most machines the editor is tried
+    on, and then Ctrl+B, Ctrl+Q and Alt+F7 did nothing): Ctrl+B, F12 and Ctrl+click go to
+    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`,
+    Kotlin and C#), this file's first, and on to the next of the same name when pressed on
+    one; Ctrl+Q and the pointer show the declaration's line and the comment above it
+    (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
+    every place the name is written as a whole word, in the Usages tool window. They go by
+    the name alone, which a server does better, so a server's answers take their place where
+    one runs. Rename says that it needs a server: a search by name cannot tell which places
+    mean the same thing. Pictures `ide-quick-doc-offline*`, `ide-usages-offline`.
   - [x] Open Folder and Open File on the desktop: the window could only show the folder it
     was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
     palette) puts another project into the window, after asking about unsaved files (save,

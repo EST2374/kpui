@@ -26,6 +26,7 @@ import dev.kpui.editor.model.ProjectSearchResult
 import dev.kpui.editor.model.ProjectSymbol
 import dev.kpui.editor.model.ProjectSymbols
 import dev.kpui.editor.model.ProjectTree
+import dev.kpui.editor.model.QuickDoc
 import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
@@ -42,6 +43,7 @@ import dev.kpui.editor.model.lsp.ServerState
 import dev.kpui.editor.model.lsp.Severity
 import dev.kpui.editor.model.lsp.WorkspaceEdit
 import dev.kpui.editor.model.lsp.applyEdits
+import dev.kpui.editor.model.lsp.positionOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -486,6 +488,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 editor.onNavigate = { navigate(it) }
                 editor.code.onUsages = { name, found -> showUsages(name, found) }
                 editor.code.onWorkspaceEdit = { applyEdit(it) }
+                editor.code.declared = { name -> declarationsOf(name, path) }
+                editor.code.written = { name -> writtenIn(name) }
                 editor.code.otherFiles = { otherTexts(editor) }
                 editor.code.projectClasses = { projectClasses() }
                 editor.code.projectImports = { projectImports(path) }
@@ -956,6 +960,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private fun symbolsFor(query: String, classes: Boolean, limit: Int): List<SymbolMatch> {
         symbolsListed
         if (query.isBlank()) return emptyList()
+        return ProjectSymbols.find(query, allSymbols(), classes = classes, limit = limit)
+    }
+
+    // The declarations of the project as they are now: read from disk, and from the editors
+    // for the files that are open.
+    private fun allSymbols(): List<ProjectSymbol> {
         // An open file's declarations are the ones of its editor, unsaved changes included.
         val prefix = root.trimEnd('/', '\\') + "/"
         val live = ArrayList<ProjectSymbol>()
@@ -971,8 +981,63 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             }
             live.addAll(symbols)
         }
-        val all = if (open.isEmpty()) projectSymbols else projectSymbols.filter { it.file.path !in open } + live
-        return ProjectSymbols.find(query, all, classes = classes, limit = limit)
+        return if (open.isEmpty()) projectSymbols else projectSymbols.filter { it.file.path !in open } + live
+    }
+
+    // The text of [path]: the editor's while the file is open, else the disk's.
+    private suspend fun textOf(path: String): Rope? {
+        editors[path]?.takeIf { it.path == path && !it.loading }?.let { return it.code.document.rope }
+        return try {
+            Rope.of(fs.read(path))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            null
+        }
+    }
+
+    /**
+     * The declarations named [name] that the project's own outline knows, for an editor
+     * without a language server ([CodeView.declared]): those of the file [from] first, then
+     * classes, then the rest in the order of their paths.
+     */
+    suspend fun declarationsOf(name: String, from: String): List<Declared> {
+        readSymbols()
+        symbolJob?.join()
+        val named = allSymbols().filter { it.name == name }
+            .sortedWith(compareBy<ProjectSymbol>({ it.file.path != from }, { !it.isClass }, { it.file.relative }, { it.offset }))
+        val out = ArrayList<Declared>()
+        for (symbol in named.take(MAX_DECLARATIONS)) {
+            val text = textOf(symbol.file.path) ?: continue
+            if (symbol.offset > text.length) continue
+            val range = LspRange(text.positionOf(symbol.offset), text.positionOf(minOf(text.length, symbol.offset + name.length)))
+            val where = listOfNotNull(kindName(symbol.kind), symbol.container?.let { "in $it" }).joinToString(" ") + " · " + symbol.file.relative
+            out += Declared(symbol.file.path == from, symbol.offset, LspLocation(languages.uriOf(symbol.file.path), range), where, QuickDoc.of(text, symbol.offset))
+        }
+        return out
+    }
+
+    /** Where the word [name] is written in the project's files, for Find Usages without a language server ([CodeView.written]). */
+    suspend fun writtenIn(name: String): List<LspLocation> {
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            index.scan()
+            indexed++
+        }
+        val files = index.files
+        val open = HashMap<String, Rope>()
+        for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
+        val result = withContext(Dispatchers.Default) {
+            ProjectSearch.search(files, SearchQuery(name, matchCase = true, wholeWord = true), { path -> open[path] ?: Rope.of(fs.read(path)) }, limit = MAX_OWN_USAGES)
+        }
+        val out = ArrayList<LspLocation>()
+        for (file in result.files) {
+            val uri = languages.uriOf(file.file.path)
+            for (hit in file.hits) {
+                out += LspLocation(uri, LspRange(LspPosition(hit.line, hit.column), LspPosition(hit.line, hit.column + name.length)))
+            }
+        }
+        return out
     }
 
     /**
@@ -2626,6 +2691,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 // The two places the project's menu hangs from.
 private const val NAME_MENU = "name"
 private const val STRIPE_MENU = "stripe"
+
+// As many declarations of one name as Ctrl+B goes through, and as many places as Alt+F7
+// lists, where no language server narrows them down.
+private const val MAX_DECLARATIONS = 20
+private const val MAX_OWN_USAGES = 500
 
 // How the menus and hints write the keys of Search Everywhere.
 private const val DOUBLE_SHIFT = "Double Shift"
