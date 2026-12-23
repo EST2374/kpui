@@ -32,11 +32,12 @@ jobs:
 
       # Skia's CPU rasteriser still links against libGL and needs fonts to draw text. The runners
       # have no GPU: Mesa's software Vulkan (lavapipe) stands in for one for kpui-wgpu's tests.
-      # kpui-native links the system's text libraries (Kotlin/Native, roadmap M6).
+      # kpui-native links the system's text libraries (Kotlin/Native, roadmap M6), the desktop
+      # shell's tests systemd's library for D-Bus.
       - name: Install rendering dependencies
         run: >-
           .github/scripts/apt-update.sh && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core mesa-vulkan-drivers
-          pkg-config libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libpng-dev
+          pkg-config libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libpng-dev libsystemd-dev
 
       # SDL3 for kpui-native's window host, at the version its bindings are made from locally.
       # Built once per version and kept. The tests use SDL's offscreen driver, so it is built
