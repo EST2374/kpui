@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` (Android): a field that takes the focus before its window has the input focus
+  (`autoFocus()` in an activity that is just starting) asks for the keyboard again once the
+  window has it. Android ignored the first request, and what a keyboard typed there never
+  reached the field until it was tapped.
 - `kpui-core`: a window knows whether it is the one the user works in: `Window.isWindowActive`,
   set by the hosts with `Window.setWindowActive` (AWT, SDL, Android, the browser), and
   `windowActive()` / `WindowInfo.isActive` as state for views. In a window behind another one a
