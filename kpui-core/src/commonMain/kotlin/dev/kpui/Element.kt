@@ -441,6 +441,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var focusable = false
     internal var keepsFocus = false
     internal var hoverStyle: (StyleScope.() -> Unit)? = null
+    internal var filesOverStyle: (StyleScope.() -> Unit)? = null
     internal var activeStyle: (StyleScope.() -> Unit)? = null
     internal var focusStyle: (StyleScope.() -> Unit)? = null
     internal var focusVisibleStyle: (StyleScope.() -> Unit)? = null
@@ -451,6 +452,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var pressCancelHandler: (() -> Unit)? = null
     internal var mouseMoveHandler: ((MouseEvent) -> Unit)? = null
     internal var hoverHandler: ((Boolean) -> Unit)? = null
+    internal var filesOverHandler: ((Boolean) -> Unit)? = null
     internal var scrollHandler: ((ScrollEvent) -> Unit)? = null
     internal var scrollFingers = true
     internal var keyDownHandler: ((KeyEvent) -> Unit)? = null
@@ -464,6 +466,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var backProgressHandler: ((BackGestureEvent) -> Unit)? = null
     internal var contextMenuHandler: ((MouseEvent) -> Unit)? = null
     internal var fileDropHandler: ((FileDropEvent) -> Unit)? = null
+    internal var closeRequestHandler: ((CloseRequestEvent) -> Unit)? = null
     internal var longPressHandler: ((MouseEvent) -> Unit)? = null
     internal var doubleTapHandler: ((MouseEvent) -> Unit)? = null
     internal var pinchHandler: ((PinchEvent) -> Unit)? = null
@@ -567,6 +570,7 @@ open class Div : Element(), Styled, ParentElement {
         // What a refinement sets is known only by running it, on a style of its own.
         describeRefinement("hover", hoverStyle, into)
         describeRefinement("active", activeStyle, into)
+        describeRefinement("filesOver", filesOverStyle, into)
         describeRefinement("focus", focusStyle, into)
         describeRefinement("focusVisible", focusVisibleStyle, into)
         describeRefinement("disabled", disabledStyle, into)
@@ -580,12 +584,13 @@ open class Div : Element(), Styled, ParentElement {
         val handlers = listOf(
             "onClick" to clickHandler, "onMouseDown" to mouseDownHandler, "onMouseUp" to mouseUpHandler,
             "onPressCancel" to pressCancelHandler,
-            "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onScroll" to scrollHandler,
+            "onMouseMove" to mouseMoveHandler, "onHover" to hoverHandler, "onFilesOver" to filesOverHandler, "onScroll" to scrollHandler,
             "onKeyDown" to keyDownHandler, "onKeyUp" to keyUpHandler, "onTextInput" to textInputHandler,
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
             "imeEditable" to imeEditableValue,
             "onFocus" to focusHandler, "onBack" to backHandler, "onBackProgress" to backProgressHandler,
             "onContextMenu" to contextMenuHandler, "onFileDrop" to fileDropHandler,
+            "onCloseRequest" to closeRequestHandler,
             "onLongPress" to longPressHandler, "onDoubleTap" to doubleTapHandler, "onPinch" to pinchHandler,
             "onTouch" to touchHandler,
         )
@@ -668,6 +673,13 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Style overrides while the pointer is over the element. Repeated calls add up. */
     fun hover(block: StyleScope.() -> Unit): Div = apply { hoverStyle = chain(hoverStyle, block) }
+
+    /**
+     * Style overrides while files dragged out of another program are over the element and would
+     * go to its [onFileDrop] if they were let go: `filesOver { bg(rgb(0xE8F0FE)) }`.
+     * Only the element that would take them has it, not the ones around it. Repeated calls add up.
+     */
+    fun filesOver(block: StyleScope.() -> Unit): Div = apply { filesOverStyle = chain(filesOverStyle, block) }
 
     /** Style overrides while the element is pressed. */
     fun active(block: StyleScope.() -> Unit): Div = apply { activeStyle = chain(activeStyle, block) }
@@ -898,6 +910,14 @@ open class Div : Element(), Styled, ParentElement {
     fun onContextMenu(handler: (MouseEvent) -> Unit): Div = apply { contextMenuHandler = handler }
 
     /**
+     * Called with `true` when files that are dragged over the window come to where [onFileDrop]
+     * of this element would take them, and with `false` when they leave, are let go or the drag
+     * is given up; for a hint like "Drop to open". Where only the look changes, [filesOver] is
+     * enough. Without [onFileDrop] it is never called.
+     */
+    fun onFilesOver(handler: (Boolean) -> Unit): Div = apply { filesOverHandler = handler }
+
+    /**
      * Hears of files and folders that are dragged out of another program and let go over the
      * element: [FileDropEvent.paths] are their absolute paths. As with every event, the
      * innermost element under the pointer that has a handler takes it, so a handler on a
@@ -906,6 +926,16 @@ open class Div : Element(), Styled, ParentElement {
      * ([Window.acceptsFiles]). The desktop hosts send it; Android and the browser do not.
      */
     fun onFileDrop(handler: (FileDropEvent) -> Unit): Div = apply { fileDropHandler = handler }
+
+    /**
+     * Hears that the user asked for the window to close (its close button, Alt+F4), while the
+     * element is shown. The window closes afterwards unless the handler calls
+     * [CloseRequestEvent.keepOpen]: one that has to ask first ("Save changes?") keeps it open
+     * and closes it itself with [Window.close] once that is settled. Where several elements
+     * listen, the one painted last hears first, and the ones before it only if it let the
+     * window go. Only a desktop's window is closed this way; a phone has [onBack].
+     */
+    fun onCloseRequest(handler: (CloseRequestEvent) -> Unit): Div = apply { closeRequestHandler = handler }
 
     // --- Semantics: what a screen reader is told (see Semantics.kt) --------------------------
 
@@ -991,6 +1021,11 @@ open class Div : Element(), Styled, ParentElement {
     internal val isSemanticNode: Boolean
         get() = semantics != null || clickHandler != null || focusable || textInputHandler != null ||
             scrollsX || scrollsY || endsPointerChain
+
+    /** Whether it takes input of its own, so that a screen reader has to reach it also inside a button. */
+    internal val isControl: Boolean
+        get() = clickHandler != null || scrollsX || scrollsY || semantics?.actions != null || semantics?.text != null ||
+            (textInputHandler != null && (this as? TextInput)?.isReadOnly != true)
 
     internal val scrollsX: Boolean get() = style.overflowX == Overflow.Scroll
     internal val scrollsY: Boolean get() = style.overflowY == Overflow.Scroll
@@ -1093,7 +1128,7 @@ open class Div : Element(), Styled, ParentElement {
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
-            contextMenuHandler != null || fileDropHandler != null || showsPopoverOnHover ||
+            contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
             keepsScreenOn ||
             touchHandler != null || isInputMethodArea ||
@@ -1136,6 +1171,7 @@ open class Div : Element(), Styled, ParentElement {
             val animated = animations
             val restyle = if (enabled) {
                 (hoverStyle != null && cx.isHovered(elementId)) ||
+                    (filesOverStyle != null && cx.isFilesOver(elementId)) ||
                     (focusStyle != null && cx.isFocused(elementId)) ||
                     (focusVisibleStyle != null && cx.isFocusVisible(elementId)) ||
                     (activeStyle != null && cx.isActive(elementId))
@@ -1150,6 +1186,7 @@ open class Div : Element(), Styled, ParentElement {
                     if (cx.isFocused(elementId)) focusStyle?.invoke(scope)
                     if (cx.isFocusVisible(elementId)) focusVisibleStyle?.invoke(scope)
                     if (cx.isActive(elementId)) activeStyle?.invoke(scope)
+                    if (cx.isFilesOver(elementId)) filesOverStyle?.invoke(scope)
                 } else {
                     disabledStyle?.invoke(scope)
                 }
@@ -1276,10 +1313,14 @@ open class Div : Element(), Styled, ParentElement {
 
         val radii = sides.radii.clampTo(bounds.width, bounds.height)
         val shadows = s.shadows
-        for (i in shadows.indices) cx.scene.shadow(bounds, radii, shadows[i])
+        val clips = s.overflowX != Overflow.Visible || s.overflowY != Overflow.Visible
+        // What it fills goes on behind the system's bars where it ends at one; what it is, the
+        // box that is laid out, pressed and scrolled, does not.
+        val filled = if (s.background != null || clips || shadows.isNotEmpty()) cx.intoBars(bounds, radii, sides.borderWidths) else bounds
+        for (i in shadows.indices) cx.scene.shadow(filled, radii, shadows[i])
         val hasBorder = !sides.borderWidths.isZero && !s.borderColor.isTransparent
         if (s.background != null || hasBorder) {
-            cx.scene.quad(bounds, radii, s.background, sides.borderWidths, s.borderColor)
+            cx.scene.quad(filled, radii, s.background, sides.borderWidths, s.borderColor)
         }
 
         val interactive = isInteractive
@@ -1287,7 +1328,6 @@ open class Div : Element(), Styled, ParentElement {
 
         val scrollsX = s.overflowX == Overflow.Scroll
         val scrollsY = s.overflowY == Overflow.Scroll
-        val clips = s.overflowX != Overflow.Visible || s.overflowY != Overflow.Visible
         var scrollX = 0f
         var scrollY = 0f
         var state: ElementState? = null
@@ -1308,7 +1348,18 @@ open class Div : Element(), Styled, ParentElement {
             scrollX = cx.snap(state.scrollX)
             scrollY = cx.snap(state.scrollY)
         }
-        if (clips) cx.pushClip(bounds.inset(sides.borderWidths), radii.shrink(sides.borderWidths))
+        // Scrolled content goes on behind the bar at the foot, and ends at the others; what is in
+        // a box that does not scroll may fill the place behind all of them.
+        val foot = if (scrollsY) cx.scrolledBottom(bounds, filled) else bounds.bottom
+        val underBar = foot > bounds.bottom
+        var ground = Color.Transparent
+        if (underBar) {
+            ground = cx.scene.colorAt(bounds.x + bounds.width / 2f, (bounds.bottom + foot) / 2f)
+            val inner = bounds.inset(sides.borderWidths)
+            cx.pushScrolledClip(Rect(inner.x, inner.y, inner.width, foot - inner.y))
+        } else if (clips) {
+            cx.pushClip((if (scrollsX || scrollsY) bounds else filled).inset(sides.borderWidths), radii.shrink(sides.borderWidths))
+        }
 
         // The children start where the layout put them, untransformed: each of them makes its
         // own box painted from this, so a chain of containers applies a transform once.
@@ -1325,6 +1376,7 @@ open class Div : Element(), Styled, ParentElement {
         if (transformed) cx.popPaintTransform()
         paintOverlay(bounds, cx)
         if (values != null) cx.inherited = outerValues
+        if (underBar && scrollY < state!!.maxScrollY) cx.fadeUnderBar(ground, bounds.x, bounds.bottom, bounds.width)
 
         if (clips) cx.popClip()
         // What is painted is what a press can grab: a scrollbar nobody sees takes no input.

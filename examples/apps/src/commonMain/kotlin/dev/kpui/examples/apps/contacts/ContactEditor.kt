@@ -136,11 +136,11 @@ class ContactEditorModel(
     val changed: Boolean get() = loaded && !gone && draft != original.copy(id = id)
 
     /**
-     * Whether saving makes sense: something changed, and the contact has a number, where the
-     * apps list people by their numbers, or else anything to know them by.
+     * Whether saving makes sense: something changed, and the contact has anything to know it
+     * by: a name, a number or an e-mail address.
      */
     val canSave: Boolean get() = changed && !saving &&
-        (numbers.any { it.number.isNotBlank() } || !source.needsNumber && (name.isNotBlank() || emails.any { it.address.isNotBlank() }))
+        (name.isNotBlank() || numbers.any { it.number.isNotBlank() } || emails.any { it.address.isNotBlank() })
 
     /** Types [text] into the number of row [key]. */
     fun setNumber(key: Int, text: String) {

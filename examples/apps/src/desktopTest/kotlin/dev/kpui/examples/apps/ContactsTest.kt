@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.PlacedCall
 import dev.kpui.examples.apps.phone.SampleLine
+import dev.kpui.examples.apps.phone.dialSuggestions
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -59,6 +60,18 @@ class ContactsTest {
     }
 
     @Test
+    fun thePhonesCountryIsTheFirstThatNamesOneAndNoneIsNoCrash() {
+        // The network's first, then the SIM's, then the language's, in capitals.
+        assertEquals("AT", PhoneNumbers.country("at", "de", "DE"))
+        assertEquals("DE", PhoneNumbers.country("", "de", "AT"))
+        assertEquals("AT", PhoneNumbers.country(null, null, "AT"))
+        // A region that is a number (Latin American Spanish, es-419) names no country.
+        assertEquals("", PhoneNumbers.country(null, "", "419"))
+        // No SIM and a language without a region: the Android apps threw here, a call included.
+        assertEquals("", PhoneNumbers.country(null, "", ""))
+    }
+
+    @Test
     fun searchFindsWordsOfNamesAndDigitsOfNumbers() {
         val anna = Contact(1, "Anna Berg", listOf(PhoneNumber("+49 151 23456789")))
         val jonas = Contact(2, "Jonas Anders", listOf(PhoneNumber("0170 9876543")))
@@ -76,6 +89,23 @@ class ContactsTest {
         assertTrue(austrian.matches("0650 420"))
         assertTrue(austrian.matches("0043650"))
         assertFalse(austrian.matches("0660"))
+    }
+
+    @Test
+    fun aNumberTypedFromItsStartOnlyMatchesNumbersThatStartSo() {
+        // A national "0151" matched any saved "+.. …" number with 151 further on in it, and an
+        // international "+49170" any national number with "70" in it: the dial pad offered
+        // people whose numbers have nothing to do with what was typed.
+        val berlin = Contact(1, "Paul Weber", listOf(PhoneNumber("+49 30 2151234")))
+        val munich = Contact(2, "Eva Roth", listOf(PhoneNumber("089 4470123")))
+        assertFalse(berlin.matches("0151"))
+        assertFalse(munich.matches("+49170"))
+        // From their start they still match, also across the two forms.
+        assertTrue(berlin.matches("030 215"))
+        assertTrue(munich.matches("+4989447"))
+        // Digits without a leading 0 or + are looked for anywhere.
+        assertTrue(berlin.matches("151"))
+        assertTrue(munich.matches("70"))
     }
 
     private fun openPhone(source: SampleContacts, line: SampleLine = SampleLine()): Pair<HeadlessWindow, PhoneModel> {
@@ -235,10 +265,10 @@ class ContactsTest {
         val editor = model.editor!!
         assertFalse(editor.canSave)
 
-        // The name has the focus; a name alone is not saved, since people are listed by number.
+        // The name has the focus; a name alone is enough.
         window.window.textInput("Nora Lang")
         assertEquals("Nora Lang", editor.name)
-        assertFalse(editor.canSave)
+        assertTrue(editor.canSave)
         window.click("editor-number-0")
         window.window.textInput("0660 1234567")
         window.click("editor-label-0-Work")
@@ -541,6 +571,40 @@ class ContactsTest {
         window.advance(0)
         assertEquals(EditorProblem.NotDeleted, model.editor?.problem)
         assertEquals(1L, model.openContact?.id)
+    }
+
+    @Test
+    fun aContactWithoutANumberIsSavedListedAndFound() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-new")
+        window.advance(0)
+        val editor = model.editor!!
+        window.click("editor-add-email")
+        window.advance(0)
+        window.window.textInput("aaron@example.org")
+        assertTrue(editor.canSave, "an address is enough")
+        window.click("editor-name")
+        window.window.textInput("Aaron Abel")
+        window.click("editor-save")
+        window.advance(0)
+
+        // Their page has the address, and nothing to call.
+        val saved = model.openContact!!
+        assertEquals("Aaron Abel" to emptyList<PhoneNumber>(), saved.name to saved.numbers)
+        assertTrue(window.shows("aaron@example.org"))
+        assertEquals(emptyList(), window.find { it.key == "contact-call" })
+
+        // In the list, first by name, the address stands where a number would.
+        model.closeContact()
+        window.advance(0)
+        assertTrue(window.shows("Aaron Abel"))
+        assertTrue(window.shows("aaron@example.org"))
+        assertEquals(emptyList(), window.find { it.key == "call-${saved.id}" })
+        model.contacts.query = "aaron@"
+        assertEquals(listOf(saved.id), model.contacts.shown.map { it.id })
+        // The keypad suggests numbers: 22766 spells "Aaron", and there is none to dial.
+        assertEquals(emptyList(), dialSuggestions(model.contacts.contacts, "22766"))
     }
 
     @Test

@@ -8,10 +8,13 @@ import dev.kpui.examples.apps.viewer.ViewerFile
 import dev.kpui.examples.apps.viewer.ViewerModel
 import dev.kpui.examples.apps.viewer.ViewerView
 import dev.kpui.examples.apps.viewer.viewerFiles
+import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.imageio.ImageIO
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -122,6 +125,56 @@ class ViewerTest {
         assertEquals(0.3f, model.position, 0.05f)
     }
 
+    /** A tube of a few tall faces in one of [around] × 40 small ones, whose order a sort by their middles gets wrong. */
+    private fun tubeInTube(around: Int): ByteArray {
+        val places = ArrayList<Float>()
+        val corners = ArrayList<Int>()
+        fun tube(radius: Float, half: Float, segments: Int, rings: Int) {
+            val first = places.size / 3
+            for (ring in 0..rings) for (k in 0 until segments) {
+                val turn = 2 * Math.PI * k / segments
+                places += listOf(radius * Math.sin(turn).toFloat(), half * (2f * ring / rings - 1f), radius * Math.cos(turn).toFloat())
+            }
+            for (ring in 0 until rings) for (k in 0 until segments) {
+                val a = first + ring * segments + k
+                val b = first + ring * segments + (k + 1) % segments
+                corners += listOf(a, b, b + segments, a, b + segments, a + segments)
+            }
+        }
+        tube(0.95f, 1.6f, 9, 1)
+        tube(1.06f, 0.5f, around, 40)
+        val bytes = java.nio.ByteBuffer.allocate((places.size + corners.size) * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (place in places) bytes.putFloat(place)
+        for (corner in corners) bytes.putInt(corner)
+        val data = java.util.Base64.getEncoder().encodeToString(bytes.array())
+        return """{"asset":{"version":"2.0"},"buffers":[{"uri":"data:application/octet-stream;base64,$data","byteLength":${bytes.capacity()}}],
+            "bufferViews":[{"buffer":0,"byteLength":${places.size * 4}},{"buffer":0,"byteOffset":${places.size * 4},"byteLength":${corners.size * 4}}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":${places.size / 3},"type":"VEC3"},{"bufferView":1,"componentType":5125,"count":${corners.size},"type":"SCALAR"}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}""".encodeToByteArray()
+    }
+
+    @Test
+    fun aLargeModelIsPutInOrderOnceItStands() {
+        for (large in listOf(false, true)) {
+            val model = model("heart.json")
+            val window = window(model)
+            model.open(listOf(file("tubes.gltf", tubeInTube(if (large) 150 else 40))))
+            window.play(300)
+            assertNull(model.failure)
+            model.turning = false
+            model.ground = false
+            window.play(300)
+            fun order(): List<Float> = window.window.scene.ops.filterIsInstance<DrawOp.Triangles>().last().let { it.xy.take(it.count * 6) }
+            model.orbit(30f, 0f)
+            window.renderFrame()
+            val moving = order()
+            window.play(300)
+            val standing = order()
+            assertEquals(moving.size, standing.size)
+            assertEquals(large, moving != standing, if (large) "it moves as it is sorted, and is put right after" else "a small one is right all along")
+        }
+    }
+
     @Test
     fun aDragTurnsAModelAndMovesAPicture() {
         val model = model("jelly.glb", "heart.json")
@@ -194,6 +247,88 @@ class ViewerTest {
         assertIs<ViewerContent.Frames>(model.content)
     }
 
+    /** In how many of the frames of a second, on a screen of some 143 Hz, the stage or the timeline draws anew. */
+    private fun framesPainted(model: ViewerModel): Int {
+        val window = window(model)
+        window.play(1000) // what moves when the window opens
+        var painted = 0
+        repeat(1000 / 7) {
+            val before = model.position
+            window.advance(7)
+            window.renderFrame()
+            // The model's time goes on when one of the two canvases asks for it.
+            if (model.position != before) painted++
+        }
+        window.dispose()
+        return painted
+    }
+
+    @Test
+    fun aLottieIsDrawnAsOftenAsItsFileSaysWithItsTimelineAtAnySpeed() {
+        val slow = File(samples, "heart.json").readText().replace("\"fr\":60", "\"fr\":25").encodeToByteArray()
+        for (speed in ViewerModel.SPEEDS) {
+            val model = ViewerModel(listOf(file("heart.json", slow)), Dispatchers.Unconfined)
+            model.speed = speed
+            assertTrue(framesPainted(model) in 24..26, "at speed $speed")
+        }
+        assertTrue(framesPainted(model("heart.json")) in 59..61)
+    }
+
+    @Test
+    fun aGifIsDrawnOnceForEachOfItsPicturesWithItsTimeline() {
+        // 40 ms a picture.
+        assertTrue(framesPainted(model("dots.gif")) in 24..26)
+    }
+
+    @Test
+    fun filesAnotherAppHandsOverAreOpened() {
+        fun handed(name: String, read: suspend () -> ByteArray) = PickedFile(name, null, null, read)
+        val gltf = """{"asset":{"version":"2.0"},"buffers":[{"uri":"my%20box.bin","byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+            "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}]}"""
+        val model = model("heart.json")
+        val window = window(model)
+        // A model shared with its buffer is one entry, whichever of the two comes first.
+        model.openPicked(listOf(handed("my box.bin") { ByteArray(36) }, handed("box.gltf") { gltf.encodeToByteArray() }))
+        window.renderFrame()
+        assertNull(model.failure)
+        assertIs<ViewerContent.Model>(model.content)
+        assertEquals(listOf("box.gltf"), model.opened.map { it.name })
+        // A file its app no longer gives, and one that does not fit into memory.
+        model.openPicked(listOf(handed("gone.gif") { throw java.io.IOException("no grant") }))
+        window.renderFrame()
+        assertEquals("gone.gif could not be read: no grant", model.failure)
+        model.openPicked(listOf(handed("huge.glb") { throw OutOfMemoryError() }))
+        window.renderFrame()
+        assertEquals("huge.glb is too large to be shown", model.failure)
+        model.openPicked(listOf(handed("dots.gif") { File(samples, "dots.gif").readBytes() }))
+        window.renderFrame()
+        assertIs<ViewerContent.Frames>(model.content)
+    }
+
+    @Test
+    fun aPngPlaysIfItIsAnimated() {
+        // Two pictures of a single pixel, red and blue, for a tenth of a second each.
+        val animated = Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAA" +
+                "AAAAAAAAAAEACgAAWn8w0AAAAAxJREFUeJxj+M/AAAADAQEAyf6S7wAAABpmY1RMAAAAAQAAAAEAAAABAAAAAAAAAAAAAQAKAADB" +
+                "DNoEAAAAEGZkQVQAAAACeJxjYGD4DwABAwEAaL/t9AAAAABJRU5ErkJggg==",
+        )
+        val still = ByteArrayOutputStream().also {
+            ImageIO.write(BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), "png", it)
+        }.toByteArray()
+        val model = model("heart.json")
+        val window = window(model)
+        model.open(listOf(file("dots.png", animated)))
+        window.renderFrame()
+        val frames = assertIs<ViewerContent.Frames>(model.content).animation
+        assertEquals(2, frames.frameCount)
+        assertEquals(0.2f, model.duration, 0.001f)
+        model.open(listOf(file("still.png", still)))
+        window.renderFrame()
+        assertIs<ViewerContent.Still>(model.content)
+    }
+
     @Test
     fun aPackedLottieAndAZippedModelAreUnpacked() {
         fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
@@ -229,6 +364,26 @@ class ViewerTest {
         window.renderFrame()
         assertEquals("sunset.json", model.selected?.name)
         assertIs<ViewerContent.Vector>(model.content)
+    }
+
+    @Test
+    fun filesHeldOverItAreToldWhatLettingGoDoes() {
+        val model = model("heart.json")
+        val window = window(model)
+        fun hint() = window.find { it.text == "Drop to open" }.isNotEmpty()
+        assertFalse(hint())
+        // The whole window takes files, so the hint comes wherever they are held over it.
+        window.dragFiles("play")
+        window.renderPng()
+        assertTrue(hint())
+        window.window.dragFilesExit()
+        window.renderPng()
+        assertFalse(hint())
+        window.dragFiles("stage")
+        window.dropFiles("stage", File(samples, "dots.gif").absolutePath)
+        window.renderPng()
+        assertFalse(hint())
+        assertEquals("dots.gif", model.selected?.name)
     }
 
     @Test
