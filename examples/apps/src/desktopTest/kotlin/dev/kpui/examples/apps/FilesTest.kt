@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.files.FileKind
 import dev.kpui.examples.apps.files.FileSort
 import dev.kpui.examples.apps.files.FilesModel
 import dev.kpui.examples.apps.files.FilesPlatform
+import dev.kpui.examples.apps.files.startsWhenOpened
 import dev.kpui.examples.apps.files.FilesScreen
 import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
@@ -41,6 +42,56 @@ class FilesTest {
         root.deleteRecursively()
         Kpui.staleReadCheck = null
         assertEquals(emptyList<String>(), staleReads.map { it.message })
+    }
+
+    @Test
+    fun aMadeUpStorageOpensNothingInAnotherProgram() {
+        // The desktop's demo storage: names and sizes, and a real opener that would be handed an
+        // empty "apk" (which a desktop then tried to start as a Java program).
+        SampleFiles.create(root, now)
+        val opened = ArrayList<String>()
+        val model = FilesModel(DiskFiles(root, io = Dispatchers.Unconfined, madeUp = true), SettingsStore.inMemory(), SampleDates(), object : FilesPlatform {
+            override fun open(item: FileItem): Boolean { opened += item.path; return true }
+        })
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { FilesView(model, filesThemes(ThemeMode.Light)) }
+        host = window
+        model.start()
+        window.advance(0)
+        window.renderFrame()
+        model.goTo("Download")
+        window.go()
+        window.click("row-Download/kpui-gallery.apk")
+        window.click("row-Download/train-tickets.pdf")
+        window.renderFrame()
+        assertEquals(emptyList<String>(), opened, "no program is asked")
+        assertTrue(window.shows("A made-up file, with nothing in it to open"), "and the app says why")
+        // Folders are the app's own and open as ever.
+        model.goTo("Documents")
+        window.go()
+        window.click("row-Documents/Notes")
+        window.go()
+        assertTrue(window.shows("garden.md"))
+    }
+
+    @Test
+    fun whatADesktopWouldStartIsNotHandedToIt() {
+        root.mkdirs()
+        fun file(name: String, program: Boolean = false) = File(root, name).also {
+            it.writeText("x")
+            it.setExecutable(program)
+        }
+        for (name in listOf("kpui-gallery.apk", "tool.jar", "install.sh", "Setup.EXE", "app.AppImage", "launcher.desktop")) {
+            assertTrue(startsWhenOpened(file(name)), name)
+        }
+        for (name in listOf("photo.jpg", "report.pdf", "notes.md", "archive.zip", "song.mp3", "README")) {
+            assertFalse(startsWhenOpened(file(name)), name)
+        }
+        if (!System.getProperty("os.name").startsWith("Windows")) {
+            assertTrue(startsWhenOpened(file("backup", program = true)), "a program without an ending")
+            // A photo on a disk that marks every file as a program is still a photo.
+            assertFalse(startsWhenOpened(file("marked.jpg", program = true)))
+        }
+        assertFalse(startsWhenOpened(root), "a folder is opened, not started")
     }
 
     private val now = SampleDates.DEC_6_2026_NOON

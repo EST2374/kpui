@@ -3,16 +3,19 @@ package dev.kpui.examples.apps.maps
 import dev.kpui.Entity
 import dev.kpui.Image
 import dev.kpui.Kpui
+import dev.kpui.MotionPreference
 import dev.kpui.Nav
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
+import dev.kpui.SystemAppearance
 import dev.kpui.examples.apps.PlatformAsker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -26,11 +29,23 @@ enum class MapsScreen {
 }
 
 /**
- * Where the phone is, to how many metres the phone is sure of it (0 when it does not say), and
- * the way it is moving in degrees clockwise from north, where it says ([bearing], `null` while
- * it stands still or does not know).
+ * Where the phone is, to how many metres the phone is sure of it (0 when it does not say), the
+ * way it is moving in degrees clockwise from north, where it says ([bearing], `null` while it
+ * stands still or does not know), and how fast, in metres a second ([speed], `null` when
+ * unknown).
  */
-class MapFix(val point: GeoPoint, val accuracy: Float = 0f, val bearing: Float? = null)
+class MapFix(val point: GeoPoint, val accuracy: Float = 0f, val bearing: Float? = null, val speed: Float? = null) {
+    /** The place [share] (0 to 1) of the way from here to [to], as sure as that much of the way makes it. */
+    fun towards(to: MapFix, share: Float): MapFix = MapFix(
+        GeoPoint(
+            point.latitude + (to.point.latitude - point.latitude) * share,
+            point.longitude + (to.point.longitude - point.longitude) * share,
+        ),
+        accuracy + (to.accuracy - accuracy) * share,
+        to.bearing,
+        to.speed,
+    )
+}
 
 /** What only the platform can do for the maps app. */
 interface MapsPlatform {
@@ -39,6 +54,39 @@ interface MapsPlatform {
      * what it returns is closed. Called only once the location may be read.
      */
     fun follow(onFix: (MapFix) -> Unit): AutoCloseable
+
+    /**
+     * Starts telling which way the phone points ([Compass.heading], from true north), [onHeading]
+     * on the UI thread with each reading and its time in milliseconds of any steady clock, some
+     * ten times a second, until what it returns is closed; `null` (the default) where there is
+     * no compass. The readings may tremble: [MapsModel] smooths them. It asks only while the
+     * phone's place shows and its direction is not already known from how it moves.
+     */
+    fun compass(onHeading: (degrees: Float, atMillis: Long) -> Unit): AutoCloseable? = null
+
+    /**
+     * Shows [glance], where a journey stands, outside the app (a notification that stays), and
+     * keeps the app running for it with nobody looking; `null` takes it away. Called whenever
+     * the words change, for the first time while the app is on screen and may read the location.
+     * Returns whether the app keeps running; `false` (the default) where there is no such thing,
+     * and the journey then rests while the app is not on screen.
+     */
+    fun accompany(glance: JourneyGlance?): Boolean = false
+
+    /** What the user has to allow for [accompany] to be seen; `null` for nothing. Asked for at a journey's start. */
+    val accompanyPermission: String? get() = null
+
+    /**
+     * [follow] while [accompany] keeps the app running and nobody sees the map: a new place
+     * every [everyMillis] or so is enough, and the phone may save what it can.
+     */
+    fun followUnseen(everyMillis: Long, onFix: (MapFix) -> Unit): AutoCloseable = follow(onFix)
+
+    /**
+     * Calls [onWake] at [atMillis] by the clock, also when the phone sleeps by then: underground
+     * no new place wakes it. `null` where that cannot be; closing it calls it off.
+     */
+    fun wakeAt(atMillis: Long, onWake: () -> Unit): AutoCloseable? = null
 
     /** Opens [link] (a `geo:` link or a web page) in whatever app the system has for it; `false` when none took it. */
     fun open(link: String): Boolean
@@ -50,8 +98,21 @@ interface MapsPlatform {
      */
     val darkTiles: ((ByteArray) -> Image?)? get() = null
 
-    /** Keeps the screen on while [on], as a journey asks ([Journey]); does nothing by default. */
-    fun keepScreenOn(on: Boolean) {}
+    /**
+     * Draws a tile of the vector map: [TilePicture]'s shapes and names, in their order, into a
+     * picture of its size. `null` (the default) where the platform cannot; the map then takes
+     * pictures from a server instead ([MapDefaults.TILES]). Called off the UI thread.
+     */
+    val drawTiles: ((TilePicture) -> Image?)? get() = null
+}
+
+/**
+ * One thing that changes many times a second. A view renders again when anything changed of an
+ * entity it read, so what moves is kept apart from [MapsModel]: a map that glides under its
+ * buttons does not render them.
+ */
+private class Shown<T>(first: T) : Entity() {
+    var value: T by state(first)
 }
 
 /**
@@ -80,11 +141,86 @@ class MapsModel(
     val nav = Nav(MapsScreen.Map)
 
     /** What the map shows. */
-    var camera: MapCamera by state(savedCamera())
+    var camera: MapCamera
+        get() = shownCamera.value
+        private set(value) {
+            shownCamera.value = value
+            val away = value.bearing != 0f
+            if (away != turned) {
+                turned = away
+                // A turned map's tiles are other pictures, without their streets' names: the
+                // ones of before lie under them until they have had the time to be drawn.
+                changing = true
+                changed?.cancel()
+                changed = launch {
+                    delay(SWAP_MILLIS)
+                    changing = false
+                }
+            }
+        }
+
+    private val shownCamera = Shown(savedCamera())
+
+    /**
+     * Whether another way than north is up. Apart from [camera], so that the buttons over the
+     * map, which show a compass then, are not rendered at every step of a drag.
+     */
+    var turned: Boolean by state(false)
         private set
 
-    /** The tile server's address with `{z}`, `{x}` and `{y}` in it; empty for none. */
-    var tileServer: String by state(settings[TILES] ?: MapDefaults.TILES)
+    /**
+     * Whether [turned] has just changed. A turned map's tiles are other pictures than the ones
+     * with north up ([MapTiles.picture]), and the ones of before then lie under the new ones
+     * until those have had the time to be drawn, instead of the bare ground.
+     */
+    var changing: Boolean by state(false)
+        private set
+
+    private var changed: Job? = null
+
+    /**
+     * Whether a journey turns the map so that the way the phone goes is up. The compass turns
+     * it off ([north]), the crosshair on again ([locate]).
+     */
+    var turning: Boolean by state(true)
+        private set
+
+    /**
+     * Whether the map turns with the phone outside a journey: the crosshair pressed once more
+     * while the map already follows the phone. The compass, the crosshair and a finger that
+     * moves the map away end it.
+     */
+    var headingUp: Boolean by state(false)
+        private set
+
+    /**
+     * Which way the phone points, or goes where it moves too fast to be carried by a walker
+     * ([RIDE_SPEED]): in a tram a phone points anywhere, and steel is around it. Degrees
+     * clockwise from north; `null` while nothing says.
+     */
+    var facing: Float?
+        get() = shownFacing.value
+        private set(value) {
+            shownFacing.value = value
+        }
+
+    private val shownFacing = Shown<Float?>(null)
+
+    /** Whether the phone has ever said which way it points: the map can turn with it then. */
+    var canTurn: Boolean by state(false)
+        private set
+
+    /**
+     * Where the map comes from unless the settings say otherwise: OpenFreeMap's vector tiles,
+     * drawn here, where the platform can draw them, else OpenStreetMap's own pictures.
+     */
+    val defaultTiles: String get() = if (platform?.drawTiles != null) MapDefaults.VECTOR_TILES else MapDefaults.TILES
+
+    /**
+     * The tile server's address: with `{z}`, `{x}` and `{y}` in it for the tiles themselves, or
+     * a TileJSON's that names vector tiles; empty for none.
+     */
+    var tileServer: String by state(savedTiles())
         private set
 
     /** The search server's address; empty for none. */
@@ -120,6 +256,13 @@ class MapsModel(
     /** Counts the times failed tiles were given another try; the map reads it to ask for them again. */
     var retries: Int by state(0)
         private set
+
+    /** Counts the times the tiles brought new names to write over them ([MapTiles.names]); the map reads it to write them. */
+    var names: Int by state(0)
+        private set
+
+    // Whom the tiles are owed to in their server's own words, once it said so.
+    private var tileCredit: String? by state(null)
 
     // The map's box, as the view last laid it out: what a place's box is fitted into.
     private var width = 390f
@@ -181,6 +324,19 @@ class MapsModel(
     var fix: MapFix? by state(null)
         private set
 
+    /**
+     * Where the phone's dot is drawn. The phone says where it is every second or two; the dot
+     * glides from one place to the next in that time instead of jumping ([glideTo]), and so
+     * does the map that follows it. Whatever reckons with where the phone is reads [fix].
+     */
+    var here: MapFix?
+        get() = shownHere.value
+        private set(value) {
+            shownHere.value = value
+        }
+
+    private val shownHere = Shown<MapFix?>(null)
+
     /** Whether the phone is being asked where it is. */
     var locating: Boolean by state(false)
         private set
@@ -199,20 +355,60 @@ class MapsModel(
     val directions = Directions(this, clock, zone)
 
     /** A route being travelled; started from a route's details with [Journey.start]. */
-    val journey = Journey(this, clock)
+    val journey = Journey(this, clock, settings)
+
+    /** What leaves the stop on the card. */
+    val departures = Departures(this, clock, zone)
+
+    /** The map along the route shown in detail, saved for where there is no connection. */
+    val offline = OfflineMap(this)
+
+    /** Whether there is a place on the disk for the map's tiles. */
+    internal val keepsTiles: Boolean get() = store != null
 
     /** The search the directions' fields use: the map's own. */
     internal val placeSearch: MapSearch? get() = search
 
     private var wanted = settings.boolean(LOCATING) ?: false
     private var updates: AutoCloseable? = null
+
+    // Whether anybody sees the map, and whether the platform keeps a journey going without.
+    internal var seen = true
+        private set
+    private var accompanied = false
+
+    // How often the phone is asked where it is while nobody looks; 0 while somebody does.
+    private var unseenPace = 0L
+
+    // The alarm for the exit of a ride nobody looks at, and when it goes off; 0 without one.
+    private var alarm: AutoCloseable? = null
+    private var alarmAt = 0L
+
+    // The compass, while it is listened to, and what it says made steady.
+    private var compass: AutoCloseable? = null
+    private val headings = HeadingFilter()
+
+    // On a ride: from the first fix at a ride's speed until [RIDE_REST] after the last.
+    private var ride: Job? = null
     private var motion: Job? = null
+    private var turn: Job? = null
+
+    // The dot on its way to [fix], and when that came by [clock].
+    private var gliding: Job? = null
+    private var fixedAt = 0L
+
+    // Whether the phone was not asked for a while: the dot has no way from where it was then.
+    private var lost = false
+
+    // Where [turn] ends.
+    private var aim = 0f
     private var searchJob: Job? = null
     private var restJob: Job? = null
     private var lastRetry = 0L
 
     init {
         connect()
+        journey.restore()
     }
 
     // -----------------------------------------------------------------------------------------
@@ -232,12 +428,14 @@ class MapsModel(
         motion?.cancel()
         motion = null
         fitted = null
+        twisted = 0f
+        twisting = false
     }
 
     /** The map is dragged by [dx] and [dy] pixels. */
     fun panBy(dx: Float, dy: Float) {
         if (dx == 0f && dy == 0f) return
-        following = false
+        letGo()
         backdrop = null
         camera = camera.moved(dx, dy)
     }
@@ -246,14 +444,59 @@ class MapsModel(
     fun zoomBy(levels: Float, focusX: Float = 0f, focusY: Float = 0f) {
         if (levels == 0f) return
         // Zooming about another point than the middle moves the middle away from the phone's place.
-        if (focusX != 0f || focusY != 0f) following = false
+        if (focusX != 0f || focusY != 0f) letGo()
         zoom(camera.zoomed(camera.zoom + levels, focusX, focusY))
     }
 
-    /** Two fingers moved the map by [dx] and [dy] pixels and zoomed it by [levels] about the point between them. */
-    fun pinchBy(dx: Float, dy: Float, levels: Float, focusX: Float, focusY: Float) {
+    // How far the two fingers on the map have turned, in degrees, and whether the map turns with them.
+    private var twisted = 0f
+    private var twisting = false
+
+    /**
+     * Two fingers moved the map by [dx] and [dy] pixels, zoomed it by [levels] and turned by
+     * [degrees], clockwise, about the point between them. The map turns with them once they
+     * turned by [TWIST_SLOP] in all: two fingers that only zoom never keep quite level.
+     */
+    fun pinchBy(dx: Float, dy: Float, levels: Float, focusX: Float, focusY: Float, degrees: Float = 0f) {
+        letGo()
+        var next = camera.moved(dx, dy).zoomed(camera.zoom + levels, focusX, focusY)
+        twisted += degrees
+        if (twisting) {
+            next = next.turned(next.bearing - degrees, focusX, focusY)
+        } else if (abs(twisted) >= TWIST_SLOP) {
+            // From here on, without a jump by what was turned so far.
+            twisting = true
+            turn?.cancel()
+            turn = null
+        }
+        zoom(next)
+    }
+
+    /** The two fingers lifted: a map turned to almost north goes all the way. */
+    fun pinchEnded() {
+        if (twisting) turnEnded() else settle()
+        twisting = false
+    }
+
+    /** The mouse turned the map by [degrees], clockwise, around its middle. */
+    fun turnBy(degrees: Float) {
+        if (degrees == 0f) return
+        letGo()
+        turn?.cancel()
+        turn = null
+        camera = camera.turned(camera.bearing - degrees)
+    }
+
+    /** The mouse let go of the map it turned: one turned to almost north goes all the way. */
+    fun turnEnded() {
+        if (abs(Compass.turn(camera.bearing, 0f)) < NORTH_SNAP) turnTo(0f)
+        settle()
+    }
+
+    // The map is moved away from the phone's place, and no longer goes or turns with it.
+    private fun letGo() {
         following = false
-        zoom(camera.moved(dx, dy).zoomed(camera.zoom + levels, focusX, focusY))
+        headingUp = false
     }
 
     // Takes a camera that differs in its zoom, and keeps or drops the tiles of the level left.
@@ -288,7 +531,7 @@ class MapsModel(
     /** Glides to the zoom [target] about the point [focusX], [focusY] pixels from the box's middle. */
     fun zoomTo(target: Float, focusX: Float = 0f, focusY: Float = 0f) {
         press()
-        if (focusX != 0f || focusY != 0f) following = false
+        if (focusX != 0f || focusY != 0f) letGo()
         val from = camera
         val to = target.coerceIn(MapCamera.MIN_ZOOM, MapCamera.MAX_ZOOM)
         if (to == from.zoom) return
@@ -301,6 +544,8 @@ class MapsModel(
                 // Fast at first, slowing into place.
                 val eased = 1f - (1f - t) * (1f - t)
                 zoom(from.zoomed(from.zoom + (to - from.zoom) * eased, focusX, focusY))
+                // The dot may be gliding meanwhile, and lies off the middle under a panel.
+                here?.let { if (following) centreOn(it.point, camera.zoom) }
             }
             motion = null
             settle()
@@ -333,11 +578,14 @@ class MapsModel(
         val now = clock()
         if (!force && now - lastRetry < RETRY_MILLIS) return
         var any = false
-        for (placed in camera.tiles(width, height, tiles.maxLevel)) {
-            val key = tiles.picture(placed.tile).key
-            if (Kpui.images.hasFailed(key)) {
-                Kpui.images.forget(key)
-                any = true
+        for (placed in camera.tiles(camera.coveredWidth(width, height), camera.coveredHeight(width, height), tiles.maxLevel)) {
+            // The light picture and the dark one are two.
+            for (dark in BOTH) {
+                val key = tiles.picture(placed.tile, dark, 0f, turned).key
+                if (Kpui.images.hasFailed(key)) {
+                    Kpui.images.forget(key)
+                    any = true
+                }
             }
         }
         if (any) {
@@ -362,7 +610,9 @@ class MapsModel(
     /** Shows [shown] with a marker and a card, the map on it; at [zoom] when given, else as large as the place is. */
     fun show(shown: MapPlace, zoom: Float? = null) {
         press()
-        following = false
+        turn?.cancel()
+        turn = null
+        letGo()
         backdrop = null
         place = shown
         val box = shown.box
@@ -372,6 +622,68 @@ class MapsModel(
             else -> MapCamera(shown.point, max(camera.zoom, MapCamera.PLACE_ZOOM))
         }
         settle()
+    }
+
+    /**
+     * The station or stop drawn on the map within a fingertip of [dx] and [dy], pixels from the
+     * box's middle, or whose name lies there; `null` for none, and on tiles that are pictures,
+     * whose names nobody knows.
+     */
+    fun stopAt(dx: Float, dy: Float): MapPlace? {
+        val tiles = tiles ?: return null
+        val world = Mercator.worldSize(camera.zoom)
+        var best: MapLabel? = null
+        var nearest = Float.MAX_VALUE
+        for (label in tiles.names(camera, camera.coveredWidth(width, height), camera.coveredHeight(width, height))) {
+            if (label.transit == null) continue
+            val east = ((label.x - camera.x) * world).toFloat()
+            val south = ((label.y - camera.y) * world).toFloat()
+            val x = dx - camera.screenX(east, south)
+            val y = dy - camera.screenY(east, south)
+            // To the right of the mark stands the name; how wide it is only the view knows, and
+            // half its size a letter is near enough for a finger.
+            val name = if (label.named) label.beside + label.text.length * label.size * 0.5f else 0f
+            val beside = if (x > 0f) (x - name).coerceAtLeast(0f) else x
+            val away = hypot(beside, y)
+            if (away <= TAP_REACH && away < nearest) {
+                nearest = away
+                best = label
+            }
+        }
+        return best?.let { MapPlace(it.text, it.what, Mercator.point(it.x, it.y), kind = PlaceKind.Stop) }
+    }
+
+    /**
+     * A tap on the map at [dx] and [dy], pixels from the box's middle: on a stop, its card opens
+     * with what leaves it, and the map glides up when the card would cover the stop. Whether
+     * there was one.
+     */
+    fun tapStop(dx: Float, dy: Float): Boolean {
+        if (directions.open || journey.active || routes == null) return false
+        val stop = stopAt(dx, dy) ?: return false
+        place = stop
+        departures.open(stop)
+        val under = camera.screenY(stop.point) - (height / 2f - stopCard(height) - STOP_ROOM)
+        if (under > 0f) glide(-under)
+        return true
+    }
+
+    // Moves the map by [dy] pixels, fast at first and slowing into place.
+    private fun glide(dy: Float) {
+        press()
+        letGo()
+        val from = camera
+        motion = launch {
+            var elapsed = 0L
+            while (elapsed < ZOOM_MILLIS) {
+                delay(FRAME_MILLIS)
+                elapsed += FRAME_MILLIS
+                val t = (elapsed.toFloat() / ZOOM_MILLIS).coerceAtMost(1f)
+                camera = from.moved(0f, dy * (1f - (1f - t) * (1f - t)))
+            }
+            motion = null
+            settle()
+        }
     }
 
     /**
@@ -406,7 +718,7 @@ class MapsModel(
         coverTop = top
         coverBottom = bottom
         coverRight = right
-        val known = fix
+        val known = here
         if (journey.active && following && known != null) {
             centreOn(known.point, camera.zoom)
         } else {
@@ -422,7 +734,10 @@ class MapsModel(
     /** Shows all of [box], a route, in the part of the map the directions' panels leave free. */
     internal fun fitRoute(box: GeoBox, maxZoom: Float = MapCamera.MAX_ZOOM) {
         press()
-        following = false
+        // A route is shown whole with north up, as its list of steps reads.
+        turn?.cancel()
+        turn = null
+        letGo()
         backdrop = null
         val fitting = MapCamera.fitting(box, (width - coverLeft - coverRight).coerceAtLeast(64f), (height - coverTop - coverBottom).coerceAtLeast(64f))
         val free = if (fitting.zoom > maxZoom) MapCamera(fitting.center, maxZoom) else fitting
@@ -437,28 +752,154 @@ class MapsModel(
     // the right edge are no panel to move away from: on a phone the dot stays in the middle.
     private fun centreOn(point: GeoPoint, zoom: Float) {
         val dx = if (coverLeft > 0f) (coverLeft - coverRight) / 2f else 0f
-        camera = MapCamera(point, zoom).moved(dx, (coverTop - coverBottom) / 2f)
+        camera = MapCamera(point, zoom).turned(camera.bearing).moved(dx, (coverTop - coverBottom) / 2f)
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Which way is up
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * North up again, and for the rest of a journey: the compass's button. The crosshair
+     * ([locate]) lets the phone turn the map again.
+     */
+    fun north() {
+        turning = false
+        headingUp = false
+        turnTo(0f)
+    }
+
+    // The phone points or goes [way] now: the wedge on its dot shows it, and the map turns
+    // where it turns with the phone.
+    private fun face(way: Float) {
+        facing = way
+        canTurn = true
+        if (following && (if (journey.active) turning else headingUp)) turnTo(way)
+    }
+
+    // Glides to [target] at the top, the shorter way round. While the map follows the phone,
+    // it turns around the phone's dot, which stays where it is; else around its middle.
+    private fun turnTo(target: Float) {
+        // A phone's sense of direction trembles; the map does not tremble with it.
+        val off = Compass.turn(if (turn != null) aim else camera.bearing, target)
+        if (abs(off) < MIN_TURN && target != 0f) return
+        val from = camera.bearing
+        val by = Compass.turn(from, target)
+        if (by == 0f && turn == null) return
+        turn?.cancel()
+        aim = target
+        turn = launch {
+            var elapsed = 0L
+            while (elapsed < TURN_MILLIS) {
+                delay(FRAME_MILLIS)
+                elapsed += FRAME_MILLIS
+                val t = (elapsed.toFloat() / TURN_MILLIS).coerceAtMost(1f)
+                // Fast at first, slowing into place.
+                val eased = 1f - (1f - t) * (1f - t)
+                lookTo(if (t == 1f) target else from + by * eased)
+            }
+            turn = null
+        }
+    }
+
+    private fun lookTo(bearing: Float) {
+        val known = here
+        if (following && known != null) {
+            camera = camera.turned(bearing)
+            centreOn(known.point, camera.zoom)
+        } else {
+            camera = camera.turned(bearing)
+        }
+    }
+
+    // Straight to north, without the glide: for a map that is about to show something whole.
+    private fun upright() {
+        turn?.cancel()
+        turn = null
+        if (camera.bearing != 0f) camera = camera.turned(0f)
     }
 
     // ---- the journey ----
 
-    /** A journey began: the screen stays on, and the map follows the phone, close in, or shows the first leg. */
+    /** A journey began: the map follows the phone, close in, or shows the first leg. */
     internal fun journeyStarted() {
-        platform?.keepScreenOn(true)
         press()
         place = null
-        val known = fix
+        turning = true
+        headingUp = false
+        val known = here
         if (locating && known != null) {
             following = true
             backdrop = null
             centreOn(known.point, JOURNEY_ZOOM)
+            facing?.let(::turnTo)
             settle()
         } else {
             showLeg()
+        }
+        val asker = asker ?: return
+        val platform = platform ?: return
+        launch {
             // Asks for the location as the crosshair does, and the map follows once it is
             // there; a refusal for good is left alone instead of opening the settings.
-            if (location != PermissionState.DeniedForGood) locate()
+            if ((!locating || here == null) && location != PermissionState.DeniedForGood) {
+                location = look(asker, ask = true)
+                if (location == PermissionState.Granted) located()
+            }
+            // One question after the other: Android drops one that comes while another is open.
+            platform.accompanyPermission?.let { asker.ask(PermissionRequest(listOf(it), ask = true)) }
+            accompany()
         }
+    }
+
+    /**
+     * Shows where the journey stands outside the app, or takes that away. The platform starts
+     * with it only while somebody looks, as Android demands, and once the location may be read.
+     */
+    internal fun accompany() {
+        val platform = platform ?: return
+        val glance = journey.glance?.takeIf { !(seen && it.arrived) }
+        if (glance == null) {
+            if (accompanied) platform.accompany(null)
+            accompanied = false
+        } else if (accompanied || (seen && location == PermissionState.Granted)) {
+            accompanied = platform.accompany(glance)
+        }
+        // Over, or no longer kept running, with nobody looking: the phone has its rest.
+        if (!seen && (!accompanied || glance == null || glance.arrived)) fallAsleep() else pace()
+    }
+
+    /** The platform no longer keeps the app running for the journey: it rests until somebody looks. */
+    fun accompanyLost() {
+        accompanied = false
+        if (!seen) fallAsleep()
+    }
+
+    // The journey goes on unseen: the phone tells where it is only as often as that needs.
+    internal fun pace() {
+        if (seen || !accompanied) return
+        setAlarm(journey.wakeAt ?: 0L)
+        val pace = journey.pace
+        if (pace == unseenPace && updates != null) return
+        unseenPace = pace
+        updates?.close()
+        updates = platform?.followUnseen(pace) { found ->
+            fix = found
+            journey.moved(found)
+            journey.beat()
+        }
+    }
+
+    /**
+     * A journey from before the app was closed is on again: the map shows its leg until the
+     * phone says where it is, and follows it then, if it did before. Unlike [journeyStarted]
+     * this asks for nothing: nobody pressed anything yet.
+     */
+    internal fun journeyRestored() {
+        place = null
+        turning = true
+        following = wanted
+        showLeg()
     }
 
     /** The journey moved on to another leg: without the phone's place, the map shows that leg. */
@@ -466,9 +907,9 @@ class MapsModel(
         if (!following || fix == null) showLeg()
     }
 
-    /** The journey ended: the screen may go dark again, and the route's details show. */
+    /** The journey ended: the route's details show. */
     internal fun journeyEnded() {
-        platform?.keepScreenOn(false)
+        upright()
         directions.shown?.box?.let(::fitRoute)
     }
 
@@ -587,6 +1028,11 @@ class MapsModel(
         if (remember) remember(chosen)
         searchOpen = false
         show(chosen)
+        if (chosen.kind == PlaceKind.Stop && routes != null) {
+            departures.open(chosen)
+            // Into the middle of what the card leaves free.
+            camera = camera.moved(0f, -stopCard(height) / 2f)
+        }
     }
 
     /** Forgets the last places. */
@@ -612,16 +1058,29 @@ class MapsModel(
     /**
      * The button with the crosshair: asks for the location when it may not be read yet (or,
      * refused for good, opens the app's settings), then shows the phone's place and keeps the
-     * map on it until the user drags the map away.
+     * map on it until the user drags the map away. Pressed while the map is on it already, it
+     * turns the map with the phone ([headingUp]), and pressed once more it turns it north.
      */
     fun locate() {
         val asker = asker ?: return
         if (platform == null) return
-        val known = fix
+        val known = here
+        // On a journey the crosshair also gives the map back to the way the phone goes.
+        if (journey.active) turning = true
         if (locating && known != null) {
+            if (!journey.active && following && canTurn) {
+                if (headingUp) {
+                    north()
+                } else {
+                    headingUp = true
+                    facing?.let(::turnTo)
+                }
+                return
+            }
             following = true
             backdrop = null
             centreOn(known.point, max(camera.zoom, if (journey.active) JOURNEY_ZOOM else FIX_ZOOM))
+            if (journey.active) facing?.let(::turnTo)
             settle()
             return
         }
@@ -632,13 +1091,15 @@ class MapsModel(
             } else {
                 look(asker, ask = true)
             }
-            if (location == PermissionState.Granted) {
-                wanted = true
-                settings[LOCATING] = true
-                following = true
-                listen()
-            }
+            if (location == PermissionState.Granted) located()
         }
+    }
+
+    private fun located() {
+        wanted = true
+        settings[LOCATING] = true
+        following = true
+        listen()
     }
 
     private suspend fun look(asker: PlatformAsker, ask: Boolean): PermissionState {
@@ -662,43 +1123,187 @@ class MapsModel(
             fix = found
             directions.placeKnown()
             journey.moved(found)
-            if (following) {
-                backdrop = null
-                val close = if (journey.active) JOURNEY_ZOOM else FIX_ZOOM
-                centreOn(found.point, if (first) max(camera.zoom, close) else camera.zoom)
-                if (first) settle()
+            if (following) backdrop = null
+            if (first) {
+                fixedAt = clock()
+                lost = false
+                place(found, max(camera.zoom, if (journey.active) JOURNEY_ZOOM else FIX_ZOOM))
+                if (following) settle()
+            } else {
+                glideTo(found)
+            }
+            headed(found)
+        }
+        hearCompass()
+    }
+
+    // Draws the dot at [at], and brings the map along that follows it.
+    private fun place(at: MapFix, zoom: Float = camera.zoom) {
+        here = at
+        if (following) centreOn(at.point, zoom)
+    }
+
+    // Brings the dot to [found] in about the time until the phone's next word, at an even pace,
+    // so that somebody who walks or rides is seen to move and not to hop. The dot is that much
+    // behind the phone; what is said about the journey is not. It takes no more steps than are
+    // seen: a walker's few pixels a second cost few frames, a tram's more. There is no way to
+    // see where the dot comes from outside the map, or for one who asked for less motion.
+    private fun glideTo(found: MapFix) {
+        val now = clock()
+        val since = now - fixedAt
+        fixedAt = now
+        gliding?.cancel()
+        gliding = null
+        val from = if (lost) null else here
+        lost = false
+        val away = if (from == null) 0f else hypot(camera.screenX(found.point) - camera.screenX(from.point), camera.screenY(found.point) - camera.screenY(from.point))
+        if (from == null || away < GLIDE_STEP || away > max(width, height) || SystemAppearance.motion != MotionPreference.Full) {
+            place(found)
+            return
+        }
+        val whole = since.coerceIn(MIN_GLIDE, MAX_GLIDE)
+        val step = max(GLIDE_FRAME, (whole * GLIDE_STEP / away).toLong())
+        gliding = launch {
+            var elapsed = 0L
+            while (elapsed + step < whole) {
+                delay(step)
+                elapsed += step
+                place(from.towards(found, elapsed.toFloat() / whole))
+            }
+            delay(whole - elapsed)
+            gliding = null
+            place(found)
+        }
+    }
+
+    // What a fix says about the phone's direction. On a ride, the way it goes; the compass is
+    // let go meanwhile, and a stop at a light does not bring it back at once. On foot the
+    // compass knows better and says so while standing, too; without one, the way the phone
+    // goes has to do, and standing still the last one stands.
+    private fun headed(found: MapFix) {
+        if ((found.speed ?: 0f) >= RIDE_SPEED && found.bearing != null) {
+            hushCompass()
+            ride?.cancel()
+            ride = launch {
+                delay(RIDE_REST)
+                ride = null
+                if (updates != null) hearCompass()
             }
         }
+        if (compass == null) found.bearing?.let(::face)
+    }
+
+    private fun hearCompass() {
+        if (compass != null || ride != null) return
+        headings.reset()
+        compass = platform?.compass { degrees, at -> headings.add(degrees, at)?.let(::face) }
+    }
+
+    private fun hushCompass() {
+        compass?.close()
+        compass = null
     }
 
     /** The app is on screen: shows the phone's place again if it did when the app was left. */
     fun resume() {
+        seen = true
+        setAlarm(0L)
+        if (unseenPace > 0L) {
+            // It was asked seldom; now it is looked at.
+            unseenPace = 0L
+            updates?.close()
+            updates = null
+        }
         retry(force = true)
+        journey.resume()
+        departures.resume()
         val asker = asker ?: return
         if (!wanted || platform == null) return
         launch {
             location = look(asker, ask = false)
-            if (location == PermissionState.Granted) listen()
+            if (location == PermissionState.Granted) {
+                listen()
+                accompany()
+            }
         }
     }
 
-    /** The app left the screen: the phone is not asked where it is while nobody looks. */
+    /**
+     * The app left the screen: the phone is not asked where it is or points while nobody looks.
+     * Only a journey the platform accompanies goes on, without the map: its steps move on, its
+     * delays stay current, and what it says shows outside the app.
+     */
     fun pause() {
+        seen = false
+        // What comes after a while away is where the phone is now, not a way it went.
+        gliding?.cancel()
+        gliding = null
+        lost = true
+        departures.pause()
+        hushCompass()
+        ride?.cancel()
+        ride = null
+        facing = null
+        settle()
+        if (journey.active && !journey.arrived && accompanied) pace() else fallAsleep()
+    }
+
+    private fun setAlarm(at: Long) {
+        if (at == alarmAt) return
+        alarm?.close()
+        alarmAt = at
+        alarm = if (at == 0L) null else platform?.wakeAt(at) {
+            alarm = null
+            alarmAt = 0L
+            journey.wake()
+        }
+    }
+
+    // Nothing goes on while nobody looks.
+    private fun fallAsleep() {
         updates?.close()
         updates = null
+        unseenPace = 0L
+        setAlarm(0L)
+        journey.pause()
         locating = false
-        settle()
     }
 
     // -----------------------------------------------------------------------------------------
     // Settings
     // -----------------------------------------------------------------------------------------
 
-    /** Whether [template] can name tiles: an address with all three of `{z}`, `{x}` and `{y}`. */
+    /**
+     * Whether [template] can name tiles: an address with all three of `{z}`, `{x}` and `{y}`,
+     * or, where the platform draws vector tiles, one with none of them, which is a TileJSON's.
+     */
     fun usableTiles(template: String): Boolean {
         val address = template.trim()
-        return (address.startsWith("https://") || address.startsWith("http://")) &&
-            listOf("{z}", "{x}", "{y}").all { it in address }
+        if (!address.startsWith("https://") && !address.startsWith("http://")) return false
+        if (listOf("{z}", "{x}", "{y}").all { it in address }) return true
+        return platform?.drawTiles != null && '{' !in address && address.substringAfter("://").isNotEmpty()
+    }
+
+    // Whether [address] names vector tiles: a TileJSON, or tiles that end in .pbf or .mvt.
+    private fun vectorTiles(address: String): Boolean {
+        if ("{z}" !in address) return true
+        val path = address.substringBefore('?').lowercase(Locale.US)
+        return path.endsWith(".pbf") || path.endsWith(".mvt")
+    }
+
+    // The tiles' address as the settings have it. Until the map was drawn here, the settings
+    // kept OpenStreetMap's own address whenever any server was changed; that one address is
+    // taken for "the default", once, so that the map does not stay the old one by accident.
+    private fun savedTiles(): String {
+        val saved = settings[TILES]
+        if (platform?.drawTiles != null && settings[LOOK] == null) {
+            settings[LOOK] = "vector"
+            if (saved == MapDefaults.TILES) {
+                settings.remove(TILES)
+                return defaultTiles
+            }
+        }
+        return saved ?: defaultTiles
     }
 
     /**
@@ -715,13 +1320,32 @@ class MapsModel(
         connect()
     }
 
-    /** Back to OpenStreetMap's own servers, and Transitous for the routes. */
-    fun resetServers() = setServers(MapDefaults.TILES, MapDefaults.SEARCH, MapDefaults.ROUTES)
+    /** Back to the map's own servers ([defaultTiles], OpenStreetMap's search), and Transitous for the routes. */
+    fun resetServers() = setServers(defaultTiles, MapDefaults.SEARCH, MapDefaults.ROUTES)
 
     private fun connect() {
         trouble = null
         backdrop = null
-        tiles = if (usableTiles(tileServer)) WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }, darken = platform?.darkTiles) else null
+        tileCredit = null
+        offline.forget()
+        val drawn = platform?.drawTiles
+        tiles = when {
+            !usableTiles(tileServer) -> null
+            drawn != null && vectorTiles(tileServer) -> {
+                var made: VectorTiles? = null
+                made = VectorTiles(
+                    tileServer, http, store, drawn, clock, language,
+                    onTrouble = { trouble = it },
+                    onNames = {
+                        names++
+                        tileCredit = made?.credit
+                    },
+                )
+                made
+            }
+            "{z}" in tileServer -> WebTiles(tileServer, http, store, clock, onTrouble = { trouble = it }, darken = platform?.darkTiles)
+            else -> null
+        }
         search = if (searchServer.startsWith("https://") || searchServer.startsWith("http://")) {
             Nominatim(searchServer, http, language, clock)
         } else {
@@ -736,12 +1360,24 @@ class MapsModel(
         searchNote = null
     }
 
-    /** The line that says whose map this is: OpenStreetMap's credit, and the server when it is not theirs. */
+    /**
+     * The line that says whose map this is: what the tiles' server asks to be said where it
+     * says so (a TileJSON's `attribution`), else OpenStreetMap's credit, and the server when
+     * it is not theirs.
+     */
     val credit: String
         get() {
+            tileCredit?.let { return it }
+            if (tileServer == MapDefaults.VECTOR_TILES) return MapDefaults.VECTOR_CREDIT
             val host = tileServer.substringAfter("://", "").substringBefore('/')
             return if (host.isEmpty() || host.endsWith("openstreetmap.org")) MapDefaults.CREDIT else "${MapDefaults.CREDIT}, tiles by $host"
         }
+
+    /**
+     * [credit] where there is little room: without the tile server's own name where its terms
+     * leave that out to the app (OpenFreeMap's do), so that the data's makers stay in view.
+     */
+    val shortCredit: String get() = credit.removePrefix("OpenFreeMap ").ifEmpty { credit }
 
     fun openSettings() {
         if (nav.top != MapsScreen.Settings) nav.push(MapsScreen.Settings)
@@ -760,11 +1396,19 @@ class MapsModel(
         )
     }
 
-    /** One step back: the directions' steps, the search's panel, then the place's card, then the screen; `false` at the map itself. */
+    /**
+     * Whether [back] has something to close on the map itself. A `navHost` takes the system's
+     * back only while a screen lies below the one shown, and below the map there is none: the
+     * map takes back on its own as long as this is true, or Android would leave the app.
+     */
+    val closesOnBack: Boolean
+        get() = nav.top == MapsScreen.Map && (journey.active || directions.open || searchOpen || place != null)
+
+    /** One step back: from a journey to the choice of routes, the directions' steps, the search's panel, then the place's card, then the screen; `false` at the map itself. */
     fun back(): Boolean {
         if (nav.top == MapsScreen.Map) {
             if (journey.active) {
-                journey.end()
+                journey.leave()
                 return true
             }
             if (directions.back()) return true
@@ -781,11 +1425,13 @@ class MapsModel(
     }
 
     override fun release() {
-        if (journey.active) platform?.keepScreenOn(false)
         journey.release()
         directions.release()
+        departures.release()
         updates?.close()
         updates = null
+        setAlarm(0L)
+        hushCompass()
         super.release()
     }
 
@@ -801,14 +1447,52 @@ class MapsModel(
         /** How long a zoom by a button or a double tap takes. */
         const val ZOOM_MILLIS = 208L
 
+        /** The shortest and the longest time the phone's dot takes to its next place; the phone is asked every two seconds. */
+        const val MIN_GLIDE = 300L
+        const val MAX_GLIDE = 2_200L
+
+        // How far the dot goes at least in one step, in pixels, and how long a step lasts at least.
+        private const val GLIDE_STEP = 0.5f
+        private const val GLIDE_FRAME = 32L
+
         /** How close the map shows the phone's place when it was further out. */
         const val FIX_ZOOM = 16f
+
+        /** How long the map takes to turn to another way up. */
+        const val TURN_MILLIS = 320L
+
+        /** How long the tiles of before lie under a turned map's, or under the ones of a map that is north up again. */
+        const val SWAP_MILLIS = 700L
+
+        /** How far two fingers turn, in degrees, before the map turns with them. */
+        const val TWIST_SLOP = 12f
+
+        /** How close to north, in degrees, a map that fingers turned goes there by itself. */
+        const val NORTH_SNAP = 8f
+
+        /** The least change of the phone's direction, in degrees, that the map turns for. */
+        const val MIN_TURN = 4f
+
+        /** From how many metres a second on the phone is on a ride, and the way it goes counts instead of the way it points. */
+        const val RIDE_SPEED = 4f
+
+        /** How long after the last fix at a ride's speed the phone still counts as riding: a tram stops for that long. */
+        const val RIDE_REST = 20_000L
 
         /** How close the map follows the phone on a journey. */
         const val JOURNEY_ZOOM = 17f
 
         /** How long failed tiles wait for their next try while the map is moved. */
         const val RETRY_MILLIS = 5_000L
+
+        /** How high the card of a stop is on a map [mapHeight] pixels high: room for a few departures, and for the map above. */
+        internal fun stopCard(mapHeight: Float): Float = (mapHeight * 0.55f).coerceIn(200f, 380f)
+
+        // How far beside a stop's mark or its name a finger still means it.
+        private const val TAP_REACH = 22f
+
+        // The room a tapped stop keeps above its card.
+        private const val STOP_ROOM = 56f
 
         private const val REST_MILLIS = 300L
         private const val MIN_FLING = 120f
@@ -822,5 +1506,9 @@ class MapsModel(
         private const val ROUTES = "routes"
         private const val RECENTS = "recents"
         private const val LOCATING = "locating"
+
+        // Says that the settings were written since the map is drawn here ([savedTiles]).
+        private const val LOOK = "map-look"
+        private val BOTH = booleanArrayOf(false, true)
     }
 }

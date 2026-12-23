@@ -54,6 +54,87 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun saysWhatAPathNamesAlsoThroughALink() = runBlocking {
+        mkdir("$root/Über uns 日本", 0x1edu)
+        PosixProjectFs.write("$root/Über uns 日本/App.kt", "fun main() {}")
+        system("ln -s '$root/Über uns 日本' '$root/link'")
+        assertEquals(true, PosixProjectFs.isFolder("$root/Über uns 日本"))
+        assertEquals(false, PosixProjectFs.isFolder("$root/Über uns 日本/App.kt"))
+        assertEquals(true, PosixProjectFs.isFolder("$root/link"), "a link to a folder is a folder")
+        assertEquals(null, PosixProjectFs.isFolder("$root/gone"))
+        assertEquals(listOf("$root/link/App.kt"), PosixProjectFs.list("$root/link").map { it.path })
+        // The prompt on the real disk: the link among the folders, and a folder that is not there says so.
+        val picker = PathPicker(PosixProjectFs, PathPicker.Mode.Folder, root, root)
+        picker.open()
+        assertEquals(listOf("link", "Über uns 日本"), picker.matches.map { it.name })
+        picker.type("~/gone/")
+        picker.settle()
+        assertTrue("gone" in picker.problem.orEmpty(), picker.problem)
+        assertEquals(null, picker.confirm())
+    }
+
+    @Test
+    fun filesAreMadeRenamedAndDeleted() = runBlocking {
+        val trash = PosixProjectFs.gio
+        PosixProjectFs.gio = null
+        try {
+            val made = "$root/ui/widgets/Knopf ß.kt"
+            PosixProjectFs.createFile(made)
+            assertEquals("", PosixProjectFs.read(made))
+            val twice = assertFailsWith<IllegalStateException> { PosixProjectFs.createFile(made) }
+            assertTrue(made in twice.message.orEmpty(), twice.message)
+            PosixProjectFs.createFolder("$root/docs")
+            assertFailsWith<IllegalStateException> { PosixProjectFs.createFolder("$root/docs") }
+
+            PosixProjectFs.write(made, "val x = 1")
+            // Neither an empty folder nor a file is taken over, which rename(2) would do.
+            assertFailsWith<IllegalStateException> { PosixProjectFs.rename("$root/ui", "$root/docs") }
+            PosixProjectFs.write("$root/kept.txt", "kept")
+            assertFailsWith<IllegalStateException> { PosixProjectFs.rename(made, "$root/kept.txt") }
+            PosixProjectFs.rename("$root/ui", "$root/view")
+            assertEquals("val x = 1", PosixProjectFs.read("$root/view/widgets/Knopf ß.kt"))
+            assertEquals(null, PosixProjectFs.isFolder("$root/ui"))
+
+            // A link in a deleted folder goes; what it points to stays.
+            system("ln -s '$root/kept.txt' '$root/view/link.txt'; ln -s '$root' '$root/view/up'; ln -s /nowhere '$root/view/broken'")
+            PosixProjectFs.delete("$root/view")
+            assertEquals(listOf("docs", "kept.txt"), PosixProjectFs.list(root).map { it.name })
+            assertEquals("kept", PosixProjectFs.read("$root/kept.txt"))
+            assertFailsWith<IllegalStateException> { PosixProjectFs.delete("$root/view") }
+        } finally {
+            PosixProjectFs.gio = trash
+        }
+        Unit
+    }
+
+    @Test
+    fun deletingGoesToTheTrashWhereThereIsOne() = runBlocking {
+        val trash = PosixProjectFs.gio
+        try {
+            // Stands in for gio: writes down what it was asked, and moves nothing.
+            system("printf '#!/bin/sh\\nprintf \"%%s|\" \"$@\" > \"$root/asked\"\\n[ ! -e \"$root/full\" ]\\n' > '$root/gio'; chmod +x '$root/gio'")
+            PosixProjectFs.gio = "$root/gio"
+            assertTrue(PosixProjectFs.deletesToTrash)
+            val odd = "$root/-a \$(b) 'c'.txt"
+            PosixProjectFs.write(odd, "")
+            PosixProjectFs.delete(odd)
+            assertEquals("trash|--|$odd|", PosixProjectFs.read("$root/asked"))
+            PosixProjectFs.write("$root/full", "")
+            val refused = assertFailsWith<IllegalStateException> { PosixProjectFs.delete(odd) }
+            assertTrue("trash" in refused.message.orEmpty(), refused.message)
+            assertEquals("", PosixProjectFs.read(odd), "not deleted for good instead")
+        } finally {
+            PosixProjectFs.gio = trash
+        }
+        Unit
+    }
+
+    @Test
+    fun asksGitWhatChanged() = runBlocking {
+        checkGit(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+    }
+
+    @Test
     fun watchReportsAddedAndWrittenFiles() = runBlocking {
         val changes = Channel<String>(Channel.UNLIMITED)
         val watch = PosixProjectFs.watch(root) { changes.trySend(it) }!!

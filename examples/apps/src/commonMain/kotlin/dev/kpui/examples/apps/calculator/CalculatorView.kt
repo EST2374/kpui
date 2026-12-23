@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.calculator
 
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
@@ -71,8 +72,12 @@ internal fun groupedDigits(digits: String, size: Int): String {
 /** The scientific keys' button: a root sign over a line, as "f(x)" would be too small. */
 private const val ScientificIcon = "M3 13h3l3 7 5-16h7M14.5 10.5l5 5M19.5 10.5l-5 5"
 
-/** The names of the digit keys in [KeyEvent]. */
+/** The digits as a keyboard types them. */
 private val DIGIT_KEYS = (0..9).map { it.toString() }.toSet()
+
+// The signs a keyboard types, and the calculator's key for each.
+private val SIGN_KEYS = mapOf("+" to "+", "-" to "−", "*" to "×", "/" to "÷", "%" to "%", "." to ".", "," to ".",
+    "(" to "(", ")" to ")", "^" to "^", "!" to "!")
 
 /** The basic keys, row by row, as phone calculators lay them out. */
 private val basicRows = listOf(
@@ -111,14 +116,22 @@ class CalculatorView(
         confirmDialog(asking) { asking = null }
         val size = windowSize()
         val landscape = size.width > size.height
-        // A keyboard types digits, Enter, Backspace and Escape. Not through onTextInput: on
-        // Android that makes the screen a text field and brings up the keyboard over the keys
-        // (FEEDBACK.md 48), and key events name no signs, so + - × ÷ stay on the screen.
+        // A keyboard types digits, signs, Enter, Backspace and Escape. Not through onTextInput:
+        // on Android that makes the screen a text field and brings up the keyboard over the keys
+        // (FEEDBACK.md 48). What a key types is asked first: Shift+8 is no 8, but × on a US
+        // keyboard and a bracket on a German one.
         focusable(); autoFocus()
         onKeyDown { event ->
-            when (event.key) {
-                in DIGIT_KEYS -> pressDigit(event.key)
-                Keys.Enter -> if (model.programmer.open) model.programmer.press("=") else if (!model.converter.open) model.press("=")
+            when (val typed = event.text ?: event.key) {
+                in DIGIT_KEYS -> pressDigit(typed)
+                in SIGN_KEYS -> {
+                    val sign = SIGN_KEYS.getValue(typed)
+                    // The converter and the programmer's mode take numbers only.
+                    if (sign == "." && !model.programmer.open) pressDigit(sign)
+                    else if (!model.converter.open && !model.programmer.open) model.press(sign)
+                    else event.propagate()
+                }
+                Keys.Enter, "=" -> if (model.programmer.open) model.programmer.press("=") else if (!model.converter.open) model.press("=")
                 Keys.Backspace -> backspace()
                 Keys.Escape -> when {
                     model.historyOpen -> model.historyOpen = false
@@ -132,7 +145,11 @@ class CalculatorView(
         when {
             model.converter.open -> converterPanel()
             model.programmer.open -> programmerPanel(landscape)
-            else -> display(landscape)
+            else -> {
+                // On its side the display has no line to spare.
+                if (!landscape) whatsNew { mx(12.px); mt(8.px) }
+                display(landscape)
+            }
         }
         toolRow(landscape)
         div {
@@ -204,6 +221,8 @@ class CalculatorView(
     private fun ParentElement.expressionGlyphs(glyphs: List<Glyph>, fontSize: Float) = div {
         val palette = theme.palette
         id("expression"); row(); wrap(); justifyEnd(); itemsCenter()
+        // A screen reader reads it as one text, not character by character.
+        role(Role.Text); label(glyphs.joinToString("") { it.char.toString() })
         val caret = model.caret
         val lineHeight = (fontSize * 1.25f).px
         for ((k, glyph) in glyphs.withIndex()) {

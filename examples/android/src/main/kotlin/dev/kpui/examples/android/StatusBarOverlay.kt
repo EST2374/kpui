@@ -52,6 +52,8 @@ import dev.kpui.examples.apps.statusbar.BarNotification
 import dev.kpui.examples.apps.statusbar.BarStatus
 import dev.kpui.examples.apps.statusbar.Cutout
 import dev.kpui.examples.apps.statusbar.Glyph
+import dev.kpui.examples.apps.statusbar.MediaCardView
+import dev.kpui.examples.apps.statusbar.MediaKey
 import dev.kpui.examples.apps.statusbar.ShadePanelView
 import dev.kpui.examples.apps.statusbar.StatusBarModel
 import dev.kpui.examples.apps.statusbar.StatusBarPlatform
@@ -103,6 +105,10 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
     private val bar = BarHolder(service)
     private var panel: KpuiView? = null
 
+    // The player's card, in a window of its own from the bar down.
+    private var card: KpuiView? = null
+    private val player = PlayerWatcher(service, worker, ::describePlayer) { if (!closed) model.media = it }
+
     private inner class BarHolder(context: Context) : FrameLayout(context) {
         val content = KpuiView(context).apply { isOverlay = true }
 
@@ -112,6 +118,14 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         }
 
         private var downY = 0f
+        private var onPill = false
+
+        private fun grip() {
+            cover(true)
+            hold(true)
+        }
+
+        private fun pillEnd(): Float = (model.cutout?.left?.times(density) ?: (width / 2f))
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
@@ -123,8 +137,14 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downY = event.y
-                    cover(true)
-                    hold(true)
+                    // A tap on the song's pill opens its card, below which the wallpaper stays:
+                    // there the bar covers it only once the finger pulls.
+                    onPill = home != null && model.pill && event.x < pillEnd()
+                    if (!onPill) grip()
+                }
+                MotionEvent.ACTION_MOVE -> if (onPill && event.y > downY + PULL_STARTS * density) {
+                    onPill = false
+                    grip()
                 }
                 MotionEvent.ACTION_UP -> {
                     hold(false)
@@ -172,7 +192,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             // The home screen hides the system's bar for this one, and an app that comes in front
             // of it takes a moment to bring it back.
             val settled = home == null && SystemClock.uptimeMillis() - homeChanged > HOME_SETTLES_MILLIS
-            if (panel == null && !held && settled && hidden != immersive) {
+            if (panel == null && card == null && !held && settled && hidden != immersive) {
                 immersive = hidden
                 stepAside()
             }
@@ -193,6 +213,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         main.removeCallbacks(clear)
         main.removeCallbacks(watchImmersive)
         BadgeListener.onPosted = null
+        player.stop()
         model.hideNow()
         for (stop in stops) quiet { stop() }
         stops.clear()
@@ -257,6 +278,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         if (closed) return
         measure()
         quiet { windows.updateViewLayout(bar, barParams()) }
+        card?.let { quiet { windows.updateViewLayout(it, cardParams()) } }
         readClock()
     }
 
@@ -385,6 +407,36 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         }
     }
 
+    private fun cardParams(): WindowManager.LayoutParams {
+        val top = Math.round(model.barHeight * density)
+        val height = Math.round(model.screenHeight * density) - top
+        return params(height, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply {
+            title = "kpui player"
+            y = top
+            width = panelWidth
+            x = panelX
+        }
+    }
+
+    override fun showMedia(shown: Boolean) {
+        val old = card
+        card = null
+        if (old != null) quiet { windows.removeView(old) }
+        if (!shown || closed) return
+        val view = KpuiView(service).apply { isOverlay = true }
+        view.setContent(MediaCardView(model))
+        try {
+            // All below the bar, for a tap beside the card; with the focus, for back.
+            windows.addView(view, cardParams())
+            // The bar stays see-through over the home screen, so the system's stays away too.
+            if (home != null) hideSystemBar(view, hidden = true, ownSwipes = true) else keepSwipes(view)
+            view.requestFocus()
+            card = view
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "No player", e)
+        }
+    }
+
     // -----------------------------------------------------------------------------------------
     // What the bar shows
     // -----------------------------------------------------------------------------------------
@@ -418,7 +470,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             watchImmersive()
         }
         // The home button and the recent apps close the system's panels, and so this one.
-        receive(CLOSE_SYSTEM_DIALOGS) { model.close() }
+        receive(CLOSE_SYSTEM_DIALOGS) { model.close(); model.closeMedia() }
 
         val networks = service.getSystemService(ConnectivityManager::class.java)
         val network = object : ConnectivityManager.NetworkCallback() {
@@ -533,6 +585,8 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
     private fun readNotifications() {
         if (closed) return
         model.notificationAccess = BadgeListener.isAllowed(service)
+        // Android lets an app see the players only with the same leave as the notifications.
+        if (model.notificationAccess) player.start() else player.stop()
         val all = BadgeListener.posted()
         // Only the last of several reads is shown.
         val turn = ++reading
@@ -546,6 +600,8 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
                     if (closed || turn != reading) return@post
                     posted = all.associateBy { it.key }
                     if (model.notifications != shown) model.notifications = shown
+                    // Which of them is the player's.
+                    player.read()
                 }
             }
         } catch (e: RejectedExecutionException) {
@@ -570,6 +626,7 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         } else {
             ""
         }
+        val buttons = buttons(sbn.notification)
         return BarNotification(
             key = sbn.key,
             app = appName(sbn),
@@ -577,12 +634,55 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             title = if (title.isEmpty() && text.isEmpty()) appName(sbn) else title,
             text = listOf(text, progress).filter { it.isNotEmpty() }.joinToString(" · "),
             age = age(sbn.postTime),
-            glyph = glyph(sbn),
+            glyph = sbn.notification.smallIcon?.let { glyph(sbn, it) },
             picture = sbn.notification.getLargeIcon()?.let { icon -> picture(sbn, icon) },
-            actions = buttons(sbn.notification).map { it.title.toString() },
+            actions = buttons.map { it.title.toString() },
             clearable = sbn.isClearable,
+            // Only a player's buttons are pictures in Android's own panel too; other apps often
+            // give none, or one that was never meant to be seen.
+            actionGlyphs = if (isPlayer(sbn.notification)) buttons.map { button -> button.getIcon()?.let { glyph(sbn, it) } } else emptyList(),
+            // Also what Android grouped by itself, an app's fourth notification without a group.
+            group = if (sbn.isGroup) sbn.groupKey else "",
+            live = if (sbn.isOngoing) short(sbn.notification) else "",
         )
     }
+
+    /** What [PlayerWatcher] cannot tell by itself: the app's name, its notification, its buttons' looks. */
+    // The few letters an app has for the status bar: a journey's next departure, a timer's rest.
+    private fun short(notification: Notification): String {
+        val own = notification.extras.getCharSequence(JourneyNotes.EXTRA_SHORT_TEXT)?.toString()
+        return (own ?: if (Build.VERSION.SDK_INT >= 36) notification.shortCriticalText else null)?.trim().orEmpty()
+    }
+
+    private fun describePlayer(packageName: String): PlayerWatcher.App {
+        val sbn = posted.values.firstOrNull { it.packageName == packageName && isPlayer(it.notification) }
+        val note = sbn?.let { found -> model.notifications.firstOrNull { it.key == found.key } }
+        return PlayerWatcher.App(
+            name = sbn?.let(::appName) ?: quiet {
+                service.packageManager.getApplicationLabel(service.packageManager.getApplicationInfo(packageName, 0)).toString()
+            } ?: packageName,
+            note = sbn?.key,
+            picture = note?.picture,
+            info = sbn?.let(::appInfo),
+        )
+    }
+
+    override fun mediaPosition(): Long = player.position()
+
+    override fun press(key: MediaKey) = player.press(key)
+
+    override fun pressMedia(index: Int) = player.pressButton(index)
+
+    override fun seekMedia(position: Long) = player.seek(position)
+
+    override fun openMedia() {
+        val intent = player.screen ?: model.media?.note?.let { posted[it]?.notification?.contentIntent } ?: return
+        send(intent)
+    }
+
+    private fun isPlayer(notification: Notification): Boolean =
+        notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
+            notification.extras.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MediaStyle") == true
 
     /** The buttons that only need a press; one that wants an answer typed needs a field first. */
     private fun buttons(notification: Notification): List<Notification.Action> =
@@ -610,18 +710,13 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             ?: appInfo(sbn)?.let { quiet { service.packageManager.getApplicationLabel(it).toString() } }
             ?: sbn.packageName
 
-    private fun glyph(sbn: StatusBarNotification): Glyph? {
-        val icon = sbn.notification.smallIcon ?: return null
+    /** [icon] of [sbn]'s app in the bar's two inks: its small icon, or a button's. */
+    private fun glyph(sbn: StatusBarNotification, icon: Icon): Glyph? {
         val name = if (Build.VERSION.SDK_INT >= 28 && icon.type == Icon.TYPE_RESOURCE) "${sbn.packageName}/${icon.resId}" else null
         if (name != null) glyphs[name]?.let { return it }
         val drawable = load(sbn, icon) ?: return null
         val side = (GLYPH_SIDE * density).toInt()
-        fun inked(color: Int): Image {
-            val copy = drawable.mutate()
-            copy.setColorFilter(color, PorterDuff.Mode.SRC_IN)
-            return copy.toImage(side)
-        }
-        return Glyph(onDark = inked(0xFFFFFFFF.toInt()), onLight = inked(0xFF111111.toInt())).also { if (name != null) glyphs[name] = it }
+        return drawable.toGlyph(side).also { if (name != null) glyphs[name] = it }
     }
 
     private fun picture(sbn: StatusBarNotification, icon: Icon): Image? = load(sbn, icon)?.toImage((PICTURE_SIDE * density).toInt())
@@ -680,7 +775,9 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
     }
 
-    override fun openSettings() = start(Intent(service, SettingsActivity::class.java))
+    override fun openSettings() {
+        startFirst(service, Intent(service, SettingsActivity::class.java), Intent(Settings.ACTION_SETTINGS))
+    }
 
     override fun requestNotificationAccess() {
         val listener = ComponentName(service, BadgeListener::class.java)
@@ -728,6 +825,8 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         private const val IMMERSIVE_CHECK_MILLIS = 700L
         private const val HOME_SETTLES_MILLIS = 1500L
         private const val SYSTEM_BAR_FADES_MILLIS = 550L
+        // In logical pixels: less than a drag takes, for the focus to be here in time.
+        private const val PULL_STARTS = 2f
         private const val GLYPH_SIDE = 18
         private const val PICTURE_SIDE = 40
 
@@ -761,7 +860,17 @@ private object SignalWatcher {
     }
 }
 
-private inline fun <T> quiet(read: () -> T?): T? = try {
+/** The drawable in the bar's two inks: only its shape counts. */
+internal fun Drawable.toGlyph(side: Int): Glyph {
+    fun inked(color: Int): Image {
+        val copy = mutate()
+        copy.setColorFilter(color, PorterDuff.Mode.SRC_IN)
+        return copy.toImage(side)
+    }
+    return Glyph(onDark = inked(0xFFFFFFFF.toInt()), onLight = inked(0xFF111111.toInt()))
+}
+
+internal inline fun <T> quiet(read: () -> T?): T? = try {
     read()
 } catch (e: Exception) {
     null

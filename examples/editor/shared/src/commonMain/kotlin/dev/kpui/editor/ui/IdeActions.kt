@@ -5,6 +5,52 @@ import dev.kpui.*
 /** Writes the file in front to disk. */
 object SaveFile : Action
 
+/**
+ * Asks for a folder and opens it as the project of this window, in place of the one that is open.
+ * IntelliJ's File | Open has no key of its own; Ctrl+Shift+O is free in the editor.
+ */
+object OpenFolder : Action {
+    override val label: String get() = "Open folder…"
+}
+
+/** Asks for a file from anywhere and opens it in a tab. Ctrl+O, which is free in the editor. */
+object OpenFile : Action {
+    override val label: String get() = "Open file…"
+}
+
+/** Closes the project and shows the start screen with the recent projects (IntelliJ's File | Close Project, which has no key). */
+object CloseProject : Action {
+    override val label: String get() = "Close project"
+}
+
+/** Asks for a name and makes a file in the folder selected in the project's tree, or beside the file selected there. */
+object NewFile : Action {
+    override val label: String get() = "New file…"
+}
+
+/** Asks for a name and makes a folder where [NewFile] would make a file. */
+object NewFolder : Action {
+    override val label: String get() = "New folder…"
+}
+
+/** IntelliJ's Rename (Shift+F6) for the file or folder selected in the project's tree. */
+object RenameFile : Action {
+    override val label: String get() = "Rename file or folder…"
+}
+
+/** Deletes the file or folder selected in the project's tree, after asking (Delete in the tree, as in IntelliJ). */
+object DeleteFile : Action {
+    override val label: String get() = "Delete file or folder…"
+}
+
+/** Puts the path of what is selected in the project's tree on the clipboard (Ctrl+Shift+C, IntelliJ's Copy Path). */
+object CopyPath : Action {
+    override val label: String get() = "Copy path"
+}
+
+/** The keys the IDE's keymap has for [action], as the command palette writes them ("Ctrl+Shift+O"); empty without any. */
+internal fun keysOf(action: Action): String = Kpui.keymap.bindings.firstOrNull { it.action == action }?.keys?.label().orEmpty()
+
 /** Closes the tab in front, saving it first when it has changes. */
 object CloseTab : Action
 
@@ -17,6 +63,25 @@ object PreviousTab : Action
 /** Opens the search for a file of the project by name. */
 object GoToFile : Action {
     override val label: String get() = "Go to file"
+}
+
+/** IntelliJ's Go to Class (Ctrl+N): a class, interface, object or enum of the project by its name. */
+object GoToClass : Action {
+    override val label: String get() = "Go to class"
+}
+
+/** IntelliJ's Go to Symbol (Ctrl+Alt+Shift+N): any declaration of the project by its name. */
+object GoToSymbol : Action {
+    override val label: String get() = "Go to symbol"
+}
+
+/**
+ * IntelliJ's Search Everywhere: classes, files, symbols and commands by name in one place. A
+ * double Shift opens it where the program sees the keyboard's raw keys ([dev.kpui.editor.model.DoublePress]);
+ * a keymap cannot bind a modifier alone.
+ */
+object SearchEverywhere : Action {
+    override val label: String get() = "Search everywhere"
 }
 
 /** Lists the declarations of the file in front, to go to one (stage EM3). */
@@ -75,6 +140,21 @@ object ReloadProject : Action {
 /** Shows or hides the problems the language servers found, in the tool window under the editors. */
 object ToggleProblems : Action {
     override val label: String get() = "Problems tool window"
+}
+
+/** Shows the terminal under the editors and goes there, or hides it (IntelliJ's Alt+F12). */
+object ToggleTerminal : Action {
+    override val label: String get() = "Terminal"
+}
+
+/** Starts another shell in a tab of its own (Ctrl+Shift+T in the terminal). */
+object NewTerminal : Action {
+    override val label: String get() = "New terminal tab"
+}
+
+/** Starts a shell in the folder that is selected in the project's tree, or in the file's. */
+object OpenInTerminal : Action {
+    override val label: String get() = "Open in terminal"
 }
 
 /** Lists where the name at the caret is used, in the tool window under the editors. */
@@ -139,6 +219,8 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.ToggleCase -> "Toggle case"
             EditCommand.LineComment -> "Comment with line comment"
             EditCommand.BlockComment -> "Comment with block comment"
+            EditCommand.Generate -> "Generate…"
+            EditCommand.OptimizeImports -> "Optimize Imports"
             EditCommand.ExtendSelection -> "Extend selection"
             EditCommand.ShrinkSelection -> "Shrink selection"
             EditCommand.Fold -> "Collapse"
@@ -153,6 +235,9 @@ data class EditAction(val command: EditCommand) : Action {
             EditCommand.NextProblem -> "Next problem"
             EditCommand.PreviousProblem -> "Previous problem"
             EditCommand.ParameterInfo -> "Parameter info"
+            EditCommand.NextChange -> "Next change"
+            EditCommand.PreviousChange -> "Previous change"
+            EditCommand.RollbackLines -> "Rollback lines"
         }
 }
 
@@ -163,6 +248,15 @@ data class EditAction(val command: EditCommand) : Action {
 object IdeKeys {
     /** The context [IdeView]'s root has. */
     const val CONTEXT = "ide"
+
+    /** The context of the project's tree inside it, where some keys mean the file and not the code. */
+    const val TREE = "projectTree"
+
+    /**
+     * The context of the terminals inside it. A terminal takes every key it knows, so the few
+     * of the IDE's that go before it are bound here once more.
+     */
+    const val TERMINAL = "terminal"
 
     private var installed = false
 
@@ -181,6 +275,11 @@ object IdeKeys {
             bind("ctrl-tab", NextTab)
             bind("ctrl-shift-tab", PreviousTab)
             bind("primary-shift-n", GoToFile)
+            bind("primary-n", GoToClass)
+            bind("primary-alt-shift-n", GoToSymbol)
+            // Not IntelliJ's, which has no keys for File | Open: the keys of most other programs.
+            bind("primary-shift-o", OpenFolder)
+            bind("primary-o", OpenFile)
             bind("primary-shift-a", ToggleCommandPalette)
             bind("alt-1", ToggleProjectTool)
             bind("primary-alt-s", OpenSettings)
@@ -189,6 +288,7 @@ object IdeKeys {
             bind("alt-shift-,", ZoomOut)
             bind("primary-\\", SplitRight)
             bind("alt-6", ToggleProblems)
+            bind("alt-f12", ToggleTerminal)
             bind("alt-f7", FindUsages)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
@@ -210,6 +310,8 @@ object IdeKeys {
             bind("primary-shift-u", EditAction(EditCommand.ToggleCase))
             bind("primary-/", EditAction(EditCommand.LineComment))
             bind("primary-shift-/", EditAction(EditCommand.BlockComment))
+            bind("alt-insert", EditAction(EditCommand.Generate))
+            bind("primary-alt-o", EditAction(EditCommand.OptimizeImports))
             bind("primary-w", EditAction(EditCommand.ExtendSelection))
             bind("primary-shift-w", EditAction(EditCommand.ShrinkSelection))
             bind("primary--", EditAction(EditCommand.Fold))
@@ -226,6 +328,31 @@ object IdeKeys {
             bind("f2", EditAction(EditCommand.NextProblem))
             bind("shift-f2", EditAction(EditCommand.PreviousProblem))
             bind("primary-p", EditAction(EditCommand.ParameterInfo))
+            // IntelliJ goes from change to change with Ctrl+Alt+Shift+Up and Down, which add
+            // carets here; these are VS Code's.
+            bind("alt-f3", EditAction(EditCommand.NextChange))
+            bind("alt-shift-f3", EditAction(EditCommand.PreviousChange))
+            bind("primary-alt-z", EditAction(EditCommand.RollbackLines))
+            bind("primary-shift-c", CopyPath)
+        }
+        Kpui.keymap.context(TREE) {
+            bind("alt-insert", NewFile)
+            bind("shift-f6", RenameFile)
+            bind("delete", DeleteFile)
+        }
+        Kpui.keymap.context(TERMINAL) {
+            bind("alt-f12", ToggleTerminal)
+            bind("ctrl-shift-t", NewTerminal)
+            bind("ctrl-f4", CloseTab)
+            bind("ctrl-tab", NextTab)
+            bind("ctrl-shift-tab", PreviousTab)
+            bind("alt-1", ToggleProjectTool)
+            bind("alt-6", ToggleProblems)
+            bind("primary-shift-a", ToggleCommandPalette)
+            bind("primary-shift-n", GoToFile)
+            bind("primary-shift-f", FindInFilesAction)
+            bind("alt-shift-.", ZoomIn)
+            bind("alt-shift-,", ZoomOut)
         }
     }
 }

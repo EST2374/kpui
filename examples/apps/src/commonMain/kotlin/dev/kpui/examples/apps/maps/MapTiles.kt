@@ -6,6 +6,8 @@ import dev.kpui.ImageRequest
 import dev.kpui.decodeImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -30,6 +32,16 @@ object MapDefaults {
     const val TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
     /**
+     * [OpenFreeMap](https://openfreemap.org)'s vector tiles of all of OpenStreetMap, which the
+     * app draws itself where the platform can ([MapsPlatform.drawTiles]): the address of its
+     * TileJSON, which names the tiles of the week. Free without a key or a limit; its
+     * [terms](https://openfreemap.org/tos/) ask apps for a User-Agent of their own (as
+     * [USER_AGENT] is), for no downloads of whole areas beyond what a user looks at, and its
+     * data's licences for the credit in view ([VectorTiles.credit]). [VectorTiles] keeps to these.
+     */
+    const val VECTOR_TILES = "https://tiles.openfreemap.org/planet"
+
+    /**
      * The OpenStreetMap Foundation's Nominatim. Its
      * [usage policy](https://operations.osmfoundation.org/policies/nominatim/) allows one
      * request a second at most, asks for a User-Agent of the app's own and for answers to be
@@ -49,6 +61,12 @@ object MapDefaults {
 
     /** The credit OpenStreetMap's licence asks for wherever its map shows. */
     const val CREDIT = "© OpenStreetMap contributors"
+
+    /** The page of who serves [VECTOR_TILES], with its way to donate. */
+    const val VECTOR_ABOUT = "https://openfreemap.org"
+
+    /** The credit for [VECTOR_TILES] until its TileJSON has said it in its own words: the same ones. */
+    const val VECTOR_CREDIT = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
 
     /** The deepest level the default server has tiles for. */
     const val MAX_LEVEL = 19
@@ -147,6 +165,23 @@ class TileStore(private val directory: File, private val maxBytes: Long = 96L * 
         }
     }
 
+    /** How large the tile kept under [name] is, in bytes, without reading it; `null` when none is. */
+    fun size(name: String): Long? = file(name).takeIf { it.isFile }?.length()
+
+    /** Until when the server called the tile kept under [name] fresh; 0 when nothing says. */
+    fun freshUntil(name: String): Long = try {
+        File(file(name).path + ABOUT).takeIf { it.isFile }?.useLines { it.firstOrNull() }?.toLongOrNull() ?: 0L
+    } catch (e: IOException) {
+        0L
+    }
+
+    /** Counts what is kept under [name] as written just now, so that [trim] takes others first. */
+    fun touch(name: String) {
+        val now = System.currentTimeMillis()
+        file(name).setLastModified(now)
+        File(file(name).path + ABOUT).setLastModified(now)
+    }
+
     /**
      * Deletes the tiles written longest ago until three quarters of [maxBytes] are left, when
      * there are more than that. Walks the whole directory: call it once, off the UI thread.
@@ -182,8 +217,35 @@ interface MapTiles {
      */
     fun picture(tile: TileId, dark: Boolean, shown: Float): ImageRequest = picture(tile)
 
+    /**
+     * The same for a map that may be turned: with [turned], tiles that are drawn here come
+     * without their streets' names, which would turn with the picture and stand on their
+     * heads; the map writes them over the tiles instead ([streetNames]). Tiles that are
+     * pictures from a server have their names as they are.
+     */
+    fun picture(tile: TileId, dark: Boolean, shown: Float, turned: Boolean): ImageRequest = picture(tile, dark, shown)
+
+    /**
+     * The streets' names of the tiles that cover [width] × [height] pixels of the map along
+     * its own axes where [camera] looks, of those that [picture] has drawn without them.
+     */
+    fun streetNames(camera: MapCamera, width: Float, height: Float): List<MapStreetName> = emptyList()
+
     /** Whether [picture] makes its tiles dark itself in a dark theme. */
     val darkens: Boolean get() = false
+
+    /**
+     * The names that stand over the tiles where [camera] shows a box of [width] × [height]
+     * pixels: tiles that are drawn here ([VectorTiles]) leave out the names a tile's edge would
+     * cut, and the map writes them over the tiles instead. None for tiles that are pictures.
+     */
+    fun names(camera: MapCamera, width: Float, height: Float): List<MapLabel> = emptyList()
+
+    /** The colours the tiles are drawn in, for what lies around and over them; `null` for tiles that are pictures. */
+    fun palette(dark: Boolean): MapPalette? = null
+
+    /** Whom the tiles are owed to, in the server's own words; `null` when it says nothing. */
+    val credit: String? get() = null
 }
 
 /**
@@ -246,6 +308,12 @@ object DarkMap {
  * (`If-None-Match`, `If-Modified-Since`), so that an unchanged tile costs an answer without a
  * picture. Without a connection the kept tile shows, however old. Two requests run at a time,
  * and after a refusal (403, 429, a server error) none for [PAUSE_MILLIS].
+ *
+ * Every request costs a phone's radio, which is most of what a map costs its battery. So a
+ * level's tiles are asked for only once the map has stayed on it for [LEVEL_REST_MILLIS]: two
+ * fingers that zoom out by five levels pass four that nobody looks at. And a request that is
+ * on its way when its tile leaves the screen is read to its end and kept, instead of being
+ * paid for and thrown away.
  */
 class WebTiles(
     private val template: String,
@@ -260,9 +328,18 @@ class WebTiles(
     private val onTrouble: (String?) -> Unit = {},
     /** Turns a tile's bytes into its dark picture (with [DarkMap.matrix]); `null` where the platform cannot. */
     private val darken: ((ByteArray) -> Image?)? = null,
-) : MapTiles {
+    /** What the requests' `Accept` says: pictures, unless the tiles are something else ([VectorTiles]). */
+    private val accept: String = "image/png,image/*;q=0.8",
+    /**
+     * Whether to ask for gzipped answers. The bytes then come as the server packed them and
+     * are kept so; only for tiles whose reader unpacks them, never for pictures.
+     */
+    private val gzip: Boolean = false,
+    /** The longest a tile counts as fresh, whatever the server says. */
+    private val maxFreshMillis: Long = Long.MAX_VALUE,
     // The server's name is part of where a tile is kept: another server's tiles are others.
-    private val folder: String = Integer.toHexString(template.hashCode())
+    private val folder: String = Integer.toHexString(template.hashCode()),
+) : MapTiles {
     private val gate = Semaphore(PARALLEL)
 
     @Volatile
@@ -321,19 +398,70 @@ class WebTiles(
     /** The bytes of [tile]'s picture, from the store or the server; `null` when neither has it. */
     suspend fun bytes(tile: TileId, dense: Boolean = false): ByteArray? {
         val twice = dense && hasDense
-        val name = "$folder/${tile.level}/${tile.x}/${tile.y}" + if (twice) "@2x" else ""
+        val name = name(tile) + if (twice) "@2x" else ""
         val kept = store?.read(name)
         if (kept != null && kept.expires > clock()) return kept.bytes
         if (clock() < pausedUntil) return kept?.bytes
+        stay(tile.level)
+        // Up to here a tile nobody waits for any more is let go; from here on it is kept.
+        return gate.withPermit { withContext(NonCancellable) { ask(tile, twice, name, kept) } }
+    }
+
+    private fun name(tile: TileId) = "$folder/${tile.level}/${tile.x}/${tile.y}"
+
+    /** How large [tile] is in the store, in bytes; `null` when it is not there. */
+    fun keptSize(tile: TileId): Long? = store?.size(name(tile))
+
+    /**
+     * Sees to it that [tile] is in the store and fresh, and returns how large it is there, in
+     * bytes; 0 for a tile the server does not have. Fails with an [IOException] that says why
+     * where that cannot be.
+     */
+    suspend fun keep(tile: TileId): Long {
+        val store = store ?: throw IOException("There is no place to save the map")
+        val name = name(tile)
+        val size = store.size(name)
+        if (size != null && store.freshUntil(name) > clock()) {
+            store.touch(name)
+            return size
+        }
+        gate.withPermit {
+            if (clock() < pausedUntil) throw IOException(trouble ?: "The map server wants to be left alone")
+            val got = withContext(NonCancellable) { ask(tile, twice = false, name, store.read(name)) }
+            // Words of before are gone once a tile came; what is said now is about this one.
+            trouble?.let { throw IOException(it) }
+            if (got == null) return 0L
+        }
+        return store.size(name)?.also { store.touch(name) } ?: throw IOException("There is no room to save the map")
+    }
+
+    // The level asked for last, and since when, in nanoseconds.
+    private var level = -1
+    private var levelSince = 0L
+
+    // Waits until the map has stayed on [level] for a moment.
+    private suspend fun stay(level: Int) {
+        val now = System.nanoTime()
+        val waited = synchronized(gate) {
+            if (level != this.level) {
+                // The first level is where the map opens: nobody passes through it.
+                levelSince = if (this.level < 0) now - LEVEL_REST_MILLIS * 1_000_000 else now
+                this.level = level
+            }
+            (now - levelSince) / 1_000_000
+        }
+        if (waited < LEVEL_REST_MILLIS) delay(LEVEL_REST_MILLIS - waited)
+    }
+
+    private suspend fun ask(tile: TileId, twice: Boolean, name: String, kept: StoredTile?): ByteArray? {
         val headers = HashMap<String, String>()
-        headers["Accept"] = "image/png,image/*;q=0.8"
+        headers["Accept"] = accept
+        if (gzip) headers["Accept-Encoding"] = "gzip"
         if (kept?.etag != null) headers["If-None-Match"] = kept.etag
         if (kept?.lastModified != null) headers["If-Modified-Since"] = kept.lastModified
         val answer = try {
-            gate.withPermit {
-                requests++
-                http.get(url(tile, twice), headers)
-            }
+            requests++
+            http.get(url(tile, twice), headers)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -344,12 +472,12 @@ class WebTiles(
         return when {
             answer.status == 304 && kept != null -> {
                 trouble = null
-                store?.about(name, StoredTile(kept.bytes, freshUntil(answer, now), etag(answer) ?: kept.etag, modified(answer) ?: kept.lastModified))
+                store?.about(name, StoredTile(kept.bytes, fresh(answer, now), etag(answer) ?: kept.etag, modified(answer) ?: kept.lastModified))
                 kept.bytes
             }
             answer.status in 200..299 && answer.body.isNotEmpty() -> {
                 trouble = null
-                store?.write(name, StoredTile(answer.body, freshUntil(answer, now), etag(answer), modified(answer)))
+                store?.write(name, StoredTile(answer.body, fresh(answer, now), etag(answer), modified(answer)))
                 answer.body
             }
             answer.status == 404 -> kept?.bytes
@@ -362,6 +490,11 @@ class WebTiles(
         }
     }
 
+    private fun fresh(answer: HttpAnswer, now: Long): Long {
+        val until = freshUntil(answer, now)
+        return if (maxFreshMillis == Long.MAX_VALUE) until else minOf(until, now + maxFreshMillis)
+    }
+
     private fun etag(answer: HttpAnswer) = answer.headers["etag"]?.takeIf { it.isNotBlank() }
 
     private fun modified(answer: HttpAnswer) = answer.headers["last-modified"]?.takeIf { it.isNotBlank() }
@@ -372,6 +505,9 @@ class WebTiles(
 
         /** How long no tile is asked for after the server refused one. */
         const val PAUSE_MILLIS = 60_000L
+
+        /** How long the map has to stay on a level before its tiles are asked for. */
+        const val LEVEL_REST_MILLIS = 150L
 
         /** How many tiles are fetched at a time. */
         const val PARALLEL = 2
