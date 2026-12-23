@@ -6,6 +6,16 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-native`: a program can be on every monitor. `ApplicationScope.screens` lists them by
+  their connector's name (`DesktopScreen`), `onScreensChange` tells when one comes or goes, and
+  `LayerOptions.screen` puts a layer on one of them. `SdlWindow.onClosed` says that a window is
+  gone, as a layer is whose monitor was unplugged; `application(quitWithLastWindow = false)`
+  goes on without any until `quit()`.
+- `kpui-native`: `ApplicationScope.lockSession`, for a lock screen on Wayland compositors with
+  ext-session-lock: a window on each screen, following those that come and go, and `SessionLock`
+  to open the session again. A lock whose program ends stays locked.
+- `kpui-native`: a program no longer keeps the screen from going dark while it runs, which SDL
+  does for games unless it is told otherwise.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
