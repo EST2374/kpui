@@ -252,6 +252,28 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   development, without roles.
 - A checklist in this item of what was moved and checked on the phone, done once by the
   maintainer before anyone else is asked to switch.
+- **Built** (2026-12-23) for the first four apps: `Moving.kt` in `examples/apps`. The launcher's
+  settings in the test build end with "Move to the new apps", which writes the settings of the
+  launcher, the calculator, the clock and the photos into one text file (`MoveFile`, with a
+  version line and a fixture as in R5) where the user says. A released app that finds the test
+  build on the phone offers to take its part of the file over, in the place of "What's new" and
+  until it is done or closed. What the app had set before is kept once in
+  `<store>-before-move`; then the app starts afresh. The launcher's icons of the test build's
+  calculator, clock and photos become those of the released apps that are installed
+  (`movedLayout`), so install these first. Android ties widgets and pinned shortcuts to one
+  launcher: they leave their places free, and the settings say how many to add again. The clock
+  says that both builds ring until the alarms are turned off in the test build.
+- The file is plain text and holds the kids mode's PIN as the launcher's layout does: delete it
+  afterwards.
+- Checked on an Android 11 emulator (2026-12-23): exported from the test build, taken over in all
+  four apps. The alarm was set with the system, the calculator's history was there, the home
+  screen had its clock, dock and settings; the photos had nothing saved and said so.
+- Left: the notes, chats, messages and phone, whose files join the export when these apps are
+  released; the roles; and the checklist on the maintainer's phone:
+  - [ ] the four released apps installed beside the test build, the file exported and taken over
+  - [ ] home screen: every page, folder and hidden app, kids mode, then the widgets added again
+  - [ ] alarms ring once, from the released clock, with the phone locked
+  - [ ] home role with `dev.kpui.launcher`, the test build without any role, the file deleted
 
 ### R5 · Inside the apps
 

@@ -6,6 +6,8 @@ import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.Moving
+import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -1538,6 +1540,7 @@ class LauncherView(
             id("settings-rows")
             col(); gap(14.px); minH(0.px); shrink(1f); overflowYScroll()
             whatsNew { bg(Color.White.withAlpha(0.12f)); textColor(Color.White) }
+            moving { bg(Color.White.withAlpha(0.12f)); textColor(Color.White) }
             settingRows()
         }
     }
@@ -1629,6 +1632,21 @@ class LauncherView(
         settingRow("Kids mode") {
             choice("kids-setup-open", "Set up…", false) { model.openKidsSetup() }
         }
+        if (Moving.exports) moveOut()
+    }
+
+    /** Only in the test build: its settings, and those of the other apps in it, for the apps of their own (R4). */
+    private fun ParentElement.moveOut() {
+        settingRow("Move to the new apps") {
+            div {
+                id("move-export"); flex1(); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
+                role(Role.Button); active { opacity(0.6f) }
+                onClick { event -> Moving.export(event.window) }
+                text("Export…") { size(13.px); color(Color.White) }
+            }
+        }
+        val said = Moving.problem ?: if (Moving.exported) "Saved. Each new app asks for the file on its first screen, the new launcher here." else return
+        text(said) { size(13.px); color(Color.White.withAlpha(0.7f)) }
     }
 
     /**

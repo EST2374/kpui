@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlinx.coroutines.Job
@@ -107,7 +108,10 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 }
             }
         }
-        if (!model.selecting) whatsNew { mx(12.px); mb(8.px) }
+        if (!model.selecting) {
+            whatsNew { mx(12.px); mb(8.px) }
+            moving { mx(12.px); mb(8.px) }
+        }
         accessGate(
             model.access,
             title = "Your photos and videos",

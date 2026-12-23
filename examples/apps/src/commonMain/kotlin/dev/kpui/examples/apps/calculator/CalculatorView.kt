@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.calculator
 
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.Confirmation
@@ -135,7 +136,10 @@ class CalculatorView(
             model.programmer.open -> programmerPanel(landscape)
             else -> {
                 // On its side the display has no line to spare.
-                if (!landscape) whatsNew { mx(12.px); mt(8.px) }
+                if (!landscape) {
+                    whatsNew { mx(12.px); mt(8.px) }
+                    moving { mx(12.px); mt(8.px) }
+                }
                 display(landscape)
             }
         }
