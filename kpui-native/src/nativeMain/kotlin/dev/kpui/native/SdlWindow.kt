@@ -418,8 +418,14 @@ class SdlWindow internal constructor(
                 accessibility?.windowMoved()
             }
             SDL_EVENT_WINDOW_MOVED -> accessibility?.windowMoved()
-            SDL_EVENT_WINDOW_FOCUS_GAINED -> accessibility?.windowFocused(true)
-            SDL_EVENT_WINDOW_FOCUS_LOST -> accessibility?.windowFocused(false)
+            SDL_EVENT_WINDOW_FOCUS_GAINED -> {
+                window.setWindowActive(true)
+                accessibility?.windowFocused(true)
+            }
+            SDL_EVENT_WINDOW_FOCUS_LOST -> {
+                window.setWindowActive(false)
+                accessibility?.windowFocused(false)
+            }
             SDL_EVENT_WINDOW_EXPOSED -> present()
             SDL_EVENT_WINDOW_MOUSE_LEAVE -> window.mouseExit()
             // SDL makes mouse events of the first finger too; the window has the touch itself.
