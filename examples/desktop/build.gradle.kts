@@ -57,7 +57,7 @@ application {
 
 // The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runClock`, `runCalendar`, `runPhone`, `runMessages`, `runLogs`, `runDatabase` or `runViewer`;
 // `runToolbox` shows them all on one page and opens each from there.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runCalendar" to "calendar", "runPhone" to "phone", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runViewer" to "viewer", "runToolbox" to "toolbox")) {
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runCalendar" to "calendar", "runPhone" to "phone", "runContacts" to "contacts", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runViewer" to "viewer", "runToolbox" to "toolbox")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."
@@ -122,8 +122,8 @@ tasks.register<JavaExec>("logsBench") {
 // program needs Java 22 or later, which `java` on the path need not be. `installViewer` does the
 // same for the animation viewer, which file managers then open models with. Run
 // them again after a change; `uninstallToolbox` and `uninstallViewer` remove what they installed.
-// The calendar and the notes come with the toolbox and get entries of their own, on the user's
-// calendars and notes in ~/.local/share/kpui: those are theirs and stay when the programs go.
+// The calendar, the contacts and the notes come with the toolbox and get entries of their own, on the user's
+// files in ~/.local/share/kpui: those are theirs and stay when the programs go.
 val dataHome = providers.environmentVariable("XDG_DATA_HOME")
     .orElse(providers.systemProperty("user.home").map { "$it/.local/share" })
 
@@ -197,11 +197,15 @@ menuEntry(
     program = "toolbox", icon = "kpui-calendar.svg", folder = "calendar",
 )
 menuEntry(
+    "Contacts", "contacts", "kpui Contacts", "Your contacts, the same on every device with your kpui server", "Office;ContactManagement;",
+    program = "toolbox", icon = "kpui-contacts.svg", folder = "contacts",
+)
+menuEntry(
     "Notes", "notes", "kpui Notes", "Your notes, the same on every device with your kpui server", "Office;",
     program = "toolbox", icon = "kpui-notes.svg", folder = "notes",
 )
-tasks.named("installToolbox") { dependsOn("installCalendar", "installNotes") }
-tasks.named("uninstallToolbox") { dependsOn("uninstallCalendar", "uninstallNotes") }
+tasks.named("installToolbox") { dependsOn("installCalendar", "installContacts", "installNotes") }
+tasks.named("uninstallToolbox") { dependsOn("uninstallCalendar", "uninstallContacts", "uninstallNotes") }
 // Models only: on a desktop without a program chosen for a type, an entry that names it becomes its
 // default, and GIF, WebP and JSON files belong to other programs.
 menuEntry(

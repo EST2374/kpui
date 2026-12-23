@@ -4,6 +4,7 @@
     <string name="chat_name">kpui Chat</string>
     <string name="music_name">kpui Music</string>
     <string name="phone_name">kpui Phone</string>
+    <string name="contacts_account">kpui server</string>
     <string name="messages_name">kpui Messages</string>
     <string name="photos_name">kpui Photos</string>
     <string name="calculator_name">kpui Calculator</string>

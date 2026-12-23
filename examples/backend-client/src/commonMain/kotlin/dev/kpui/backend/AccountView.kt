@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
  * to sign in (the server, a name and a password); signed in, who is signed in, how syncing
  * stands, and the account's devices, each of which can be signed out from here (a lost phone).
  * [onBack] adds the back arrow of the app's other screens; [title] names the screen there.
+ * [more] adds what an app has to say or to ask about its data, below who is signed in.
  */
 class AccountView(
     private val backend: Backend,
@@ -15,6 +16,7 @@ class AccountView(
     private val title: String = "Account",
     private val onBack: (() -> Unit)? = null,
     private val now: () -> Long = System::currentTimeMillis,
+    private val more: ((Div) -> Unit)? = null,
 ) : View() {
     private var server by state(backend.server)
     private var username by state("")
@@ -115,6 +117,7 @@ class AccountView(
             if (sync != null) button("Sync now", ButtonVariant.Default) { id("sync-now"); onClick { launch { sync.syncNow() } } }
             button("Sign out", ButtonVariant.Default) { id("sign-out"); onClick { launch { backend.signOut() } } }
         }
+        more?.invoke(this)
         div {
             col(); gap(8.px)
             text("Devices") { size(16.px); weight(FontWeight.SemiBold) }

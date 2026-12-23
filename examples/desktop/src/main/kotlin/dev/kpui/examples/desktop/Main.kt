@@ -46,6 +46,7 @@ import kotlin.system.exitProcess
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
  * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend),
+ * `--app=contacts` (an address book in `--folder=...`, which syncs with kpui-backend too),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
  * `--app=launcher` one of the example apps, `--app=isle` the showcase launcher in 3D, as are `--app=clock` (alarms ring while it runs),
@@ -355,6 +356,23 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, settings = Kpui.settings("phone"))
             window(title = "Phone", width = 420, height = 820) { dev.kpui.examples.apps.phone.PhoneView(model) }.also { model.resume() }
         }
+        "contacts" -> run {
+            // The user's contacts in a folder (`--folder=`), as the calendar's: vCards that khard and
+            // vdirsyncer read too, in step with kpui-backend (its roadmap B13). Without one they are
+            // kept in the examples' own folder, since a computer has no contacts to show instead.
+            val folder = File(
+                args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
+                    ?: (System.getProperty("user.home") + "/.local/share/kpui-examples/contacts"),
+            )
+            val backend = backend()
+            val stored = dev.kpui.examples.apps.contacts.stored.StoredContacts(
+                folder, starting = true, place = { dev.kpui.examples.apps.contacts.stored.ContactsSync.place(backend, "This computer") },
+            )
+            val sync = dev.kpui.examples.apps.contacts.stored.ContactsSync(stored, backend, dev.kpui.backend.FileSyncStore(File(folder, ".kpui-sync.json")))
+            val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, stored, settings = Kpui.settings("contacts"), contactsOnly = true)
+            window(title = "Contacts", width = 460, height = 760) { dev.kpui.examples.apps.phone.PhoneView(model, account = sync.account()) }.also { model.resume() }
+                .whenClosed { sync.release() }
+        }
         "messages" -> run {
             // Made-up conversations, on a phone whose messages app this is.
             val model = dev.kpui.examples.apps.messages.MessagesModel(MadeUpPhone)
@@ -412,7 +430,7 @@ private fun viewerSamples(): List<dev.kpui.examples.apps.viewer.ViewerFile> =
     }
 
 /** The phone behind the made-up phone app and messages: it allows what they ask for. */
-private object MadeUpPhone : PlatformAsker {
+internal object MadeUpPhone : PlatformAsker {
     @Suppress("UNCHECKED_CAST")
     override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
         is PermissionRequest -> PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
@@ -457,7 +475,7 @@ private fun reportAndExit() {
     exitProcess(0)
 }
 
-/** This computer's account on kpui-backend, one for the notes and the calendar. */
+/** This computer's account on kpui-backend, one for the notes, the calendar and the contacts. */
 private fun backend(): dev.kpui.backend.Backend =
     dev.kpui.backend.Backend.shared { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
 

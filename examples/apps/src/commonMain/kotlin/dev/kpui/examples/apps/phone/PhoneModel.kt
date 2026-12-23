@@ -40,6 +40,11 @@ class PhoneModel(
     dates: Dates = SampleDates(),
     /** What outlives the app (U2): the page it showed last. */
     private val settings: SettingsStore = SettingsStore.inMemory(),
+    /**
+     * Whether this is a computer's contacts app: only the page of the contacts, which are the
+     * app's own and need no permission, without calls and messages.
+     */
+    val contactsOnly: Boolean = false,
 ) : Entity() {
     /** Contacts and calls, which the dial pad's suggestions and the call log read. */
     val access = AccessModel(Need(listOf(PhonePermissions.ReadContacts, PhonePermissions.ReadCallLog)), asker)
@@ -55,6 +60,9 @@ class PhoneModel(
 
     /** The page shown; the app opens on the one shown last, as the phone's own app does. */
     var tab: PhoneTab by saved(TAB, PhoneTab.Keypad, settings, encode = { it.name }, decode = { name -> PhoneTab.entries.find { it.name == name } })
+
+    /** Whether the contacts may be shown. */
+    val showsContacts: Boolean get() = contactsOnly || access.allowed
 
     /** The id of the contact whose page is open over the contacts (T7), or `null`. */
     var contactId: Long? by state(null)
@@ -139,6 +147,7 @@ class PhoneModel(
     }
 
     init {
+        if (contactsOnly) tab = PhoneTab.Contacts
         observe(access) {
             if (it.allowed) {
                 contacts.start()
@@ -148,7 +157,7 @@ class PhoneModel(
     }
 
     /** Looks at what is allowed: when the app starts and each time it comes to the front. */
-    fun resume() = access.check()
+    fun resume() = if (contactsOnly) contacts.start() else access.check()
 
     override fun release() {
         editor?.release()

@@ -1803,3 +1803,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     until the state is there (the notes' test does the same). *Would help:*
     `HeadlessWindow.awaitUntil { model.loaded }`, with a real time limit and what the window
     showed when it ran out.
+233. **A test without a window runs entities on two threads, and nothing says so (contacts).**
+    `Entity.launch` uses `Kpui.uiDispatcher`, which without a window is Swing's event thread: the
+    sync's own round, started by signing in, ran beside the test's calls and changed the same
+    lists, and one run in many failed with "Syncing". `Kpui.uiDispatcher = VirtualClock()` before
+    the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
+    test helpers that sets the clock and puts back what was there, and an entity that says so when
+    its state is written from two threads.

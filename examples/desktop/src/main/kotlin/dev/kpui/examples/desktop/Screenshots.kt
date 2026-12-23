@@ -1115,6 +1115,34 @@ private fun appShots(shot: Shot) {
         window.click("new-calendar")
     }
     ownCalendar("calendar-sync", 390, 800, ThemeMode.Light) { _, model -> model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Account) }
+    // The contacts that a desktop keeps itself.
+    fun ownContacts(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.phone.PhoneModel) -> Unit) {
+        val folder = kotlin.io.path.createTempDirectory("kpui-contacts").toFile()
+        val source = dev.kpui.examples.apps.contacts.stored.StoredContacts(folder)
+        kotlinx.coroutines.runBlocking {
+            fun number(text: String, label: String) = listOf(dev.kpui.examples.apps.contacts.DraftNumber(text, label))
+            fun email(text: String, label: String) = listOf(dev.kpui.examples.apps.contacts.DraftEmail(text, label))
+            source.save(dev.kpui.examples.apps.contacts.ContactDraft(null, "Anna Berg", number("+43 660 1234567", "Mobile"), true, email("anna@example.org", "Home")))
+            source.save(dev.kpui.examples.apps.contacts.ContactDraft(null, "Ben Hoffmann", emails = email("ben@example.org", "Work")))
+            source.save(dev.kpui.examples.apps.contacts.ContactDraft(null, "Clara Winter", number("01 2345678", "Home")))
+        }
+        val backend = dev.kpui.backend.Backend(SettingsStore.inMemory(), dev.kpui.backend.DeviceInfo("Desktop", "linux"), dev.kpui.backend.MemoryVault())
+        val sync = dev.kpui.examples.apps.contacts.stored.ContactsSync(source, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
+        val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, source, contactsOnly = true)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.phone.PhoneView(model, dev.kpui.examples.apps.phone.phoneThemes(it), account = sync.account()) }) { window ->
+            model.resume()
+            // The folder is read on another thread.
+            val end = System.currentTimeMillis() + 5_000
+            while (model.contacts.contacts.size < 3 && System.currentTimeMillis() < end) { Thread.sleep(5); window.advance(0) }
+            step(window, model)
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
+        folder.deleteRecursively()
+    }
+    ownContacts("contacts-own", 460, 760, ThemeMode.Light) { _, _ -> }
+    ownContacts("contacts-own-page-dark", 460, 760, ThemeMode.Dark) { window, _ -> window.click(window.find { it.text == "Anna Berg" }.last()) }
+    ownContacts("contacts-sync", 460, 760, ThemeMode.Light) { window, _ -> window.click("contacts-sync") }
     clock("clock-alarms-calendar", ThemeMode.Light, { m, _ ->
         m.requestAlarm(6, 30, dev.kpui.examples.apps.clock.Alarm.WEEKDAYS, "Work", skipUi = true)
         val today = dev.kpui.CalendarDate(2026, 12, 5).epochDay

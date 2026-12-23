@@ -1,7 +1,9 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.CalendarDate
+import dev.kpui.Kpui
 import dev.kpui.SettingsStore
+import dev.kpui.VirtualClock
 import dev.kpui.backend.Backend
 import dev.kpui.backend.DeviceInfo
 import dev.kpui.backend.MemorySyncStore
@@ -37,6 +39,11 @@ class CalendarSyncIntegrationTest {
     private val url = System.getenv("KPUI_BACKEND_URL")
     private val user = System.getenv("KPUI_BACKEND_USER")
     private val password = System.getenv("KPUI_BACKEND_PASSWORD")
+
+    init {
+        // The sync's own rounds wait for this clock: they would run beside the test's on another thread.
+        Kpui.uiDispatcher = VirtualClock()
+    }
 
     @Test
     fun twoCalendarsAgreeThroughARealServer() {
