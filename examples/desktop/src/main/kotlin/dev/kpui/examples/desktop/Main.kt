@@ -50,7 +50,7 @@ import kotlin.system.exitProcess
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
  * `--app=launcher` one of the example apps, `--app=isle` the showcase launcher in 3D, as are `--app=clock` (alarms ring while it runs),
- * `--app=phone` and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
+ * `--app=steps` (made-up steps), `--app=phone` and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
  * `--app=viewer` the animation viewer, on the files and folders named after it or its samples;
@@ -348,6 +348,14 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             }.whenClosed {
                 model.pause()
                 sync?.release()
+                model.release()
+            }
+        }
+        "steps" -> run {
+            // A computer has no step sensor: a made-up person's steps up to now.
+            val model = dev.kpui.examples.apps.steps.SampleSteps.model(SystemClockTime)
+            window(title = "Steps", width = 420, height = 820) { dev.kpui.examples.apps.steps.StepsView(model) }.also { model.resume() }.whenClosed {
+                model.pause()
                 model.release()
             }
         }

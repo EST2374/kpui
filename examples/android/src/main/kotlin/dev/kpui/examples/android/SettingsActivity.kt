@@ -601,7 +601,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     // What this package asks for at all, and what is a runtime permission on this Android:
-    // notifications from 13, nearby devices from 12, photos and videos by kind from 13.
+    // notifications from 13, nearby devices from 12, photos and videos by kind from 13, physical activity from 10.
     private val requested: Set<String> by lazy {
         quiet { context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.toSet() }.orEmpty()
     }
@@ -610,6 +610,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         name in requested && when (name) {
             Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO -> Build.VERSION.SDK_INT >= 33
             Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN -> Build.VERSION.SDK_INT >= 31
+            Manifest.permission.ACTIVITY_RECOGNITION -> Build.VERSION.SDK_INT >= 29
             else -> true
         }
     }

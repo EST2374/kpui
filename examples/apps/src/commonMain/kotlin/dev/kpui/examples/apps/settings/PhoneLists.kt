@@ -79,6 +79,7 @@ enum class PermissionGroup(val title: String, val detail: String, val permission
     Microphone("Microphone", "Camera's videos", listOf("android.permission.RECORD_AUDIO")),
     Location("Location", "Weather, Maps, the Wi-Fi networks here", listOf("android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION")),
     Nearby("Nearby devices", "Bluetooth here", listOf("android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN")),
+    Activity("Physical activity", "Steps", listOf("android.permission.ACTIVITY_RECOGNITION")),
     Notifications("Notifications", "Every kpui app", listOf(POST_NOTIFICATIONS)),
 }
 

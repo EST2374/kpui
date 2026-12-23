@@ -73,6 +73,7 @@ More apps (added 2026-12-10, after the phone app)
 - [ ] W9 Settings (maybe) · Depends on: U1, U2, U4
 - [ ] W10 Keyboard · Depends on: U2, I4, K4, K15
 - [ ] W12 Calendar · Depends on: U1, U2, U4, K6, W1 (built; daily use to come)
+- [ ] W13 Step counter · Depends on: U1, U2, K6 (built; to be tried on a phone)
 
 Work order: U1 and K8 come first; with them, G1 and G2 make a gallery that can replace
 Samsung's for looking at photos, and G3 to G6 make it the one the phone opens. Messages start
@@ -2592,6 +2593,41 @@ that "remind me on that day to do this" rings.
 - [ ] The sync on a phone: over USB or TLS, an hour's sync while the app is closed, and a
   reminder of an event that was written on the computer.
 - [ ] In daily use on the S24 in place of the phone's calendar.
+
+### W13 · Step counter
+
+Added on 2026-12-23 at the maintainer's wish: a step counter that needs neither Google Play
+services nor Health Connect nor an account. Its numbers stay on the phone.
+
+- [x] **The app** (`steps/` in `examples/apps`): the day's steps in a ring that closes at the
+  goal, the distance and what is left, the steps of each hour, the week with the goal as a line
+  across it, and the average, the row of days with the goal reached and the best day. A tap on a
+  bar or the arrows show another day. In the settings the goal, the length of a step, counting on
+  and off, and deleting everything. `SampleSteps` is a made-up person's for the desktop
+  (`./gradlew :examples:desktop:runSteps`), the tests and the screenshots.
+- [x] **Counting** (`StepLog`). Android's `TYPE_STEP_COUNTER` says how many steps there were since
+  the phone started, so steps are the difference of two readings. A restart begins at zero again;
+  what was walked between the start and the first reading counts, unless it is more than a person
+  can walk in that time. Steps after a gap are spread evenly over it, also over midnight. The days
+  and the reading they reach up to are written as one value, so that a process that ends at any
+  moment loses nothing and counts nothing twice. Days keep their hours for two months and their
+  total for good.
+- [x] **Android** (`StepsAndroid.kt`): the sensor counts only while an app listens. "Count all day"
+  keeps a foreground service of the type `health` for that, with a silent notification that shows
+  the steps; it holds no wake lock, and the sensor keeps the steps for up to five minutes while
+  the phone is awake and as long as it sleeps. Without it the app listens while it runs and looks
+  at the counter once an hour (`StepsJob`). It goes on after a restart and an update. Android 10
+  and later ask for "Physical activity" when the user first wants to count.
+- [x] No cloud backup (`allowBackup` is off for the example apps), which would send the steps to
+  Google.
+- Left out on purpose: calories (they need weight and age and are a guess all the same), the kind
+  of movement (Google's activity recognition), other apps' steps, and a widget (one could follow
+  W5's).
+- [ ] On a phone: whether its sensor gives what is expected here (`adb shell dumpsys sensorservice`),
+  a walk counted by hand and beside the maker's own counter, a night with the screen off, a restart,
+  and a day later the service still there.
+- [ ] What it costs of the battery over a day, with "Count all day" on and off.
+- [ ] In daily use on the S24.
 
 ## Not planned
 

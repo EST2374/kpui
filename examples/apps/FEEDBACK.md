@@ -1810,3 +1810,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
     its state is written from two threads.
+234. **`HeadlessWindow.window.semantics()` is a frame behind (steps).** `shows`, `find` and `click`
+    paint what is due before they look; the tree of a screen reader is asked from the `Window`
+    itself and is the one of the frame before, so a test found "0" after a hundred steps.
+    Workaround: a `shows` first. *Would help:* `HeadlessWindow.semantics()` that paints first, and
+    `says("1,234 steps")` beside `shows`, which also finds a sentence that wraps.
+235. **Bars are drawn by hand each time (steps).** The battery's page, the app usage and now the hours
+    and the week are bars with rounded tops, a line for a goal and a label below, once on a
+    `canvas` without anything to tap or to read out, once as boxes with a role each. *Would help:* a
+    `barChart(values, labels)` with a marked bar, a goal line, taps and the spoken values.
+236. **A slider given a height loses its thumb (steps).** The thumb is placed for the height that
+    `thumbSize` gives: with `style = { h(44.px) }`, a finger's size, the bar moves to the middle and
+    the thumb stays above it, by 8 px here and by 6 on Isle's sliders. Workaround: a larger thumb
+    and a margin. *Would help:* the thumb in the middle of whatever height the slider has.

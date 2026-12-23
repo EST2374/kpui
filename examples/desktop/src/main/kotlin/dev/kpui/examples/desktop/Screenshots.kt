@@ -1081,6 +1081,42 @@ private fun appShots(shot: Shot) {
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
     calendar("calendar-calendars", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars) }
+    // The step counter (W13): a day under way and one that reached its goal, the settings, the
+    // first evening, and what is said before Android is asked.
+    fun steps(name: String, mode: ThemeMode, width: Int = 390, height: Int = 800, model: (dev.kpui.examples.apps.clock.SetClockTime) -> dev.kpui.examples.apps.steps.StepsModel = { dev.kpui.examples.apps.steps.SampleSteps.model(it) }, access: dev.kpui.examples.apps.AccessModel? = null, step: (dev.kpui.examples.apps.steps.StepsModel) -> Unit = {}) {
+        // Wednesday, 2 December 2026, 16:41.
+        val time = dev.kpui.examples.apps.clock.SetClockTime((dev.kpui.CalendarDate(2026, 12, 2).epochDay * 1440 + 16 * 60 + 41) * 60_000L)
+        val steps = model(time)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.steps.StepsView(steps, access, dev.kpui.examples.apps.steps.stepsThemes(it)) }) { window ->
+            steps.resume()
+            access?.check()
+            window.advance(0)
+            step(steps)
+            window.renderFrame()
+            window.advance(1000)
+        }
+    }
+    steps("steps", ThemeMode.Light)
+    steps("steps-dark", ThemeMode.Dark)
+    steps("steps-reached", ThemeMode.Light) { model -> model.show(model.best()!!.day) }
+    steps("steps-wide-dark", ThemeMode.Dark, width = 900, height = 1080)
+    steps("steps-settings", ThemeMode.Light) { it.nav.push(dev.kpui.examples.apps.steps.StepsScreen.Settings) }
+    steps("steps-first-day", ThemeMode.Light, model = { time ->
+        dev.kpui.examples.apps.steps.StepsModel(SettingsStore.inMemory(), time).apply {
+            count(true)
+            read(dev.kpui.examples.apps.steps.StepReading(48_210, time.millis - 3 * 3_600_000L))
+            read(dev.kpui.examples.apps.steps.StepReading(49_830, time.millis - 3_600_000L))
+        }
+    })
+    steps("steps-asking", ThemeMode.Light, model = { dev.kpui.examples.apps.steps.StepsModel(time = it) }, access = dev.kpui.examples.apps.AccessModel(
+        dev.kpui.examples.apps.Need(listOf("steps")),
+        object : PlatformAsker {
+            @Suppress("UNCHECKED_CAST")
+            override suspend fun <A> ask(request: PlatformRequest<A>): A =
+                dev.kpui.PermissionAnswer((request as dev.kpui.PermissionRequest).permissions.associateWith { dev.kpui.PermissionState.Denied }) as A
+            override suspend fun openSettings() {}
+        },
+    ))
     // The calendars that a desktop keeps itself, and where they are kept in step with a server.
     fun ownCalendar(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.calendar.CalendarModel) -> Unit) {
         val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
