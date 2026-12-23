@@ -77,6 +77,19 @@ then renders when a resize crosses a breakpoint, not on every pixel. The update 
 for a frame of its own, as the frame it happens in renders those views already. Outside a
 frame (a test calling `render()`) the answers are those of a window of no size.
 
+### Whether the window is in front
+
+A host tells its window when it gets or loses the system's keyboard focus
+(`Window.setWindowActive`: AWT's window focus, SDL's focus events, Android's
+`onWindowFocusChanged`, the page's `focus` and `blur`). `Window.isWindowActive` is `true` until
+a host says otherwise, so a host that cannot tell, a test's and a window that never has the
+focus (an input method's) behave as before. In a window that is not active, a text field with
+the focus paints no caret and a terminal the hollow cursor, and neither asks for the frames a
+blink needs: a field left focused in a window behind another one cost two frames a second for
+as long as its program ran. The change paints the view of the focused element again and nothing
+else. A view that looks different behind another window reads `windowActive()` in `render`;
+that is a third entity of `WindowInfo`, so only such views render when it changes.
+
 ### Passing data to a child view
 
 A constructor argument or a plain field of a child view is read once: when the parent renders
@@ -619,6 +632,17 @@ element used (no handler consumed it, no binding took it) is back as well, every
 the popover on top or goes to the `onBack` painted last, while a field that has a meaning for
 Escape catches it first.
 
+A desktop's window that the user closes asks its views first: the host calls
+`Window.closeRequested()` and closes only on `true`. Every `onCloseRequest { }` hears of it,
+the element painted last first, until one calls `keepOpen()` on the event, to ask about
+unsaved work for instance; it closes the window itself with `Window.close()` once that is
+settled, which goes to the host (`WindowHost.closeWindow`) and asks nobody. The AWT window
+answers through its frame's close operation, so a program's own window listeners still hear
+of every request; the SDL window closes on SDL's request only after asking, and SDL no longer
+ends the program for the last window's request. Android and the browser never ask: there the
+window is not kpui's to close, and back has `onBack`. In a test `window.closeRequested()` is
+the user's request, and `HeadlessWindow.isClosed` says whether a view closed the window.
+
 Android 14's predictive back shows the gesture before it completes. There `KpuiView` registers
 an `OnBackAnimationCallback` and passes the gesture on as `Window.backStarted`,
 `backProgressed` and `backCancelled`; `back` completes it. The window picks the element that
@@ -976,7 +1000,7 @@ on an element with `onLongPress` fires it when the window draws after the long p
 makes no click, and the window plays `Haptic.LongPress` through the host
 (`Window.performHaptic`, K4; `View.performHapticFeedback` on Android, nothing elsewhere). Two taps close in time and place give the second its `clickCount` of 2 and
 `onDoubleTap`; a second finger over an element with `onPinch` starts a pinch (`PinchEvent`,
-steps of zoom and pan) and ends the first finger's press. A finger that comes down on an
+steps of zoom, pan and turn) and ends the first finger's press. A finger that comes down on an
 element with `onTouch` is that element's alone (K15): it gets the finger's every step as a
 `TouchEvent` at once, several fingers at a time, and the gestures never see it, so a soft
 keyboard's next key can go down before the last is up. Android's `KpuiView` only translates
@@ -1032,7 +1056,11 @@ for views that were only reused or painted around (V1), with nothing cached anew
 are found by walking the elements, which a reused view keeps: a role that is read as one thing
 (button, checkbox, slider and the like) takes the texts inside it as its label, a group (no role,
 scroll view, menu, dialog) gets them as text nodes of their own, in tree order between its other
-children. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
+children. What takes input inside a button is not part of its label: it becomes a node right
+after it and beside it, not in it, because a browser hides whatever is inside a button. One
+without words takes the button's if it shows a state (a row's switch), else it is left out (a
+checkbox's box). A clickable element without a role that has no words, only controls, is a
+group. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
 which is exact because every scroll container is a node itself. Open popovers come last, as
 nodes at the top.
 
@@ -1800,6 +1828,35 @@ What `surface` knows about the look behind the system bars (dark or light, the w
 goes to the window being drawn (`reportContentBehindBars`), not to process-wide state: two
 windows or activities with different themes would otherwise overwrite each other's in every
 frame, each write rendering every view of both again.
+
+### Behind the system's bars
+
+On a phone the window reaches behind the status bar and the navigation bar, and
+`SystemAppearance.safeArea` says how far they cover it. `surface` pads its content by it. What
+is behind the bars then is the business of the paint, not of each app:
+
+- A box whose side ends where a bar begins fills on behind the bar with its background, its
+  shadow and its clip (`Window.intoBars`, called by `Div.paint`): an app's header colours the
+  status bar and its tabs the place of the three buttons. The box that is laid out and pressed
+  stays as it is. A side with a border or a round corner, a line thinner than 8 pixels and
+  what a clip keeps out of the bar do not.
+- What scrolls (`overflowYScroll`, `list`, `uniformList`) and ends at the bar at the foot is
+  drawn on behind it and fades there into the colour under it (with gestures, where the bar has
+  no buttons, it does not fade); it scrolls as if it ended at the bar, so its last item comes
+  clear of the buttons. The clip that is known inside ends a
+  quarter of a pixel above the window's edge, which is how `intoBars` and `replayView` tell
+  scrolled rows: they fill no bar, and their pictures move without a new paint. The keyboard
+  is part of the safe area, and nothing is drawn behind it.
+- A kept picture is no longer right when its view moves along a bar outside of a scroll
+  container, or when the window's size or the bars change; both paint it again
+  (`movedAlongBars`, `barsMoved`).
+- The Android host turns off the system's scrim behind the buttons and gives each bar light or
+  dark signs by the colour the scene has there (`Scene.colorAt`). Where that does not say, over
+  a picture, a 3D scene or the wallpaper, or is of middling brightness, `reportContentBehindBars`
+  decides.
+
+A window that is not the activity's own, as a status bar of kpui's own, has no bars
+(`KpuiView.isOverlay`, `Window.hasSystemBars`).
 
 ## Threading
 

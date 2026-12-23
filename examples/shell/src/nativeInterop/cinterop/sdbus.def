@@ -1,0 +1,46 @@
+# sd-bus, systemd's D-Bus library, as far as Bus.kt uses it. The few functions are declared here
+# rather than read from its headers, which want more of the system's than Kotlin/Native brings along.
+headerFilter = kpui_shell_none
+linkerOpts = -lsystemd --allow-shlib-undefined -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib
+
+---
+
+#include <stdint.h>
+#include <stddef.h>
+
+typedef struct sd_bus sd_bus;
+typedef struct sd_bus_message sd_bus_message;
+typedef struct sd_bus_slot sd_bus_slot;
+typedef struct { const char *name; const char *message; int _need_free; } sd_bus_error;
+typedef int (*sd_bus_message_handler_t)(sd_bus_message *m, void *userdata, sd_bus_error *error);
+
+int sd_bus_open_user(sd_bus **bus);
+int sd_bus_open_system(sd_bus **bus);
+int sd_bus_get_fd(sd_bus *bus);
+int sd_bus_process(sd_bus *bus, sd_bus_message **m);
+int sd_bus_flush(sd_bus *bus);
+int sd_bus_add_filter(sd_bus *bus, sd_bus_slot **slot, sd_bus_message_handler_t callback, void *userdata);
+int sd_bus_request_name(sd_bus *bus, const char *name, uint64_t flags);
+int sd_bus_call(sd_bus *bus, sd_bus_message *m, uint64_t usec, sd_bus_error *error, sd_bus_message **reply);
+int sd_bus_send(sd_bus *bus, sd_bus_message *m, uint64_t *cookie);
+void sd_bus_error_free(sd_bus_error *e);
+sd_bus *sd_bus_flush_close_unref(sd_bus *bus);
+
+int sd_bus_message_new_method_call(sd_bus *bus, sd_bus_message **m, const char *destination, const char *path, const char *interface, const char *member);
+int sd_bus_message_new_method_return(sd_bus_message *call, sd_bus_message **m);
+int sd_bus_message_new_signal(sd_bus *bus, sd_bus_message **m, const char *path, const char *interface, const char *member);
+sd_bus_message *sd_bus_message_unref(sd_bus_message *m);
+int sd_bus_message_get_type(sd_bus_message *m, uint8_t *type);
+const char *sd_bus_message_get_path(sd_bus_message *m);
+const char *sd_bus_message_get_interface(sd_bus_message *m);
+const char *sd_bus_message_get_member(sd_bus_message *m);
+const char *sd_bus_message_get_sender(sd_bus_message *m);
+
+int sd_bus_message_peek_type(sd_bus_message *m, char *type, const char **contents);
+int sd_bus_message_read_basic(sd_bus_message *m, char type, void *p);
+int sd_bus_message_read_array(sd_bus_message *m, char type, const void **ptr, size_t *size);
+int sd_bus_message_enter_container(sd_bus_message *m, char type, const char *contents);
+int sd_bus_message_exit_container(sd_bus_message *m);
+int sd_bus_message_append_basic(sd_bus_message *m, char type, const void *p);
+int sd_bus_message_open_container(sd_bus_message *m, char type, const char *contents);
+int sd_bus_message_close_container(sd_bus_message *m);

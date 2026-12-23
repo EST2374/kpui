@@ -258,12 +258,21 @@ class DesktopWindow internal constructor(
         surface.accessibleContext = AwtAccessibility(window, focusTarget(layer), unitsPerPixel = ::unitsPerPixel).root
 
         frame.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+        // The frame acts on its close operation after every listener heard of the request, so
+        // the answer of the views goes there, and a program's own listeners still hear of it.
+        frame.addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(event: WindowEvent) {
+                val goes = closingUnasked || window.closeRequested()
+                closingUnasked = false
+                frame.defaultCloseOperation = if (goes) WindowConstants.DISPOSE_ON_CLOSE else WindowConstants.DO_NOTHING_ON_CLOSE
+            }
+        })
         frame.isResizable = resizable
         val units = unitsPerPixel()
         frame.contentPane.preferredSize = Dimension((width * units).roundToInt(), (height * units).roundToInt())
         frame.contentPane.layout = java.awt.BorderLayout()
         frame.contentPane.add(layer, java.awt.BorderLayout.CENTER)
-        frame.addWindowListener(object : WindowAdapter() {
+        val listener = object : WindowAdapter() {
             override fun windowClosed(event: WindowEvent) {
                 closed = true
                 timer?.stop()
@@ -272,7 +281,14 @@ class DesktopWindow internal constructor(
                 surface.dispose()
                 onClosed()
             }
-        })
+
+            // The frame has the keyboard or not, whichever of its components has AWT's focus: a
+            // dialog of the program in front of it takes it away like another program's window.
+            override fun windowGainedFocus(event: WindowEvent) = window.setWindowActive(true)
+            override fun windowLostFocus(event: WindowEvent) = window.setWindowActive(false)
+        }
+        frame.addWindowListener(listener)
+        frame.addWindowFocusListener(listener)
         frame.pack()
         frame.setLocationRelativeTo(null)
         frame.isVisible = true
@@ -280,9 +296,16 @@ class DesktopWindow internal constructor(
         surface.requestFrame()
     }
 
+    // Set while [close] closes the window: the views are not asked about that.
+    private var closingUnasked = false
+
+    /** Closes the window without asking its views ([dev.kpui.Div.onCloseRequest]), as [Window.close] does. */
     fun close() {
+        closingUnasked = true
         frame.dispatchEvent(WindowEvent(frame, WindowEvent.WINDOW_CLOSING))
     }
+
+    override fun closeWindow() = close()
 
     // -----------------------------------------------------------------------------------------
     // WindowHost
@@ -426,7 +449,7 @@ class DesktopWindow internal constructor(
         layer.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
                 val key = keyName(e) ?: return
-                window.keyDown(key, modifiers(e))
+                window.keyDown(key, modifiers(e), text = typedBy(e))
             }
 
             override fun keyReleased(e: KeyEvent) {
@@ -435,12 +458,7 @@ class DesktopWindow internal constructor(
             }
 
             override fun keyTyped(e: KeyEvent) {
-                val char = e.keyChar
-                if (char == KeyEvent.CHAR_UNDEFINED || char.isISOControl() || char == '\u007f') return
-                // AltGr produces characters on many layouts and reports as Ctrl+Alt.
-                val altGraph = e.isAltGraphDown || (e.isControlDown && e.isAltDown)
-                if ((e.isControlDown || e.isMetaDown) && !altGraph) return
-                window.textInput(char.toString())
+                window.textInput(typedBy(e) ?: return)
             }
         })
     }
@@ -535,6 +553,15 @@ class DesktopWindow internal constructor(
          */
         const val BACK_BUTTON = 4
     }
+}
+
+/** The character [e] types, or null for a key that types none or is part of a shortcut. */
+internal fun typedBy(e: KeyEvent): String? {
+    val char = e.keyChar
+    if (char == KeyEvent.CHAR_UNDEFINED || char.isISOControl() || char == '\u007f') return null
+    // AltGr produces characters on many layouts and reports as Ctrl+Alt.
+    val altGraph = e.isAltGraphDown || (e.isControlDown && e.isAltDown)
+    return if ((e.isControlDown || e.isMetaDown) && !altGraph) null else char.toString()
 }
 
 /** What a surface's component tells before its window has given it the window's semantics: nothing. */
