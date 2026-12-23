@@ -550,6 +550,19 @@ internal class ViewCache(
                     val y = f[at + 1] + f[at + 3]
                     include(x - reach, y - 1.5f * reach, x + run.advance + reach, y + reach)
                 }
+                Scene.LINE -> {
+                    val reach = f[at + 6] / 2f + 1f
+                    include(
+                        f[at] + min(f[at + 2], f[at + 4]) - reach, f[at + 1] + min(f[at + 3], f[at + 5]) - reach,
+                        f[at] + max(f[at + 2], f[at + 4]) + reach, f[at + 1] + max(f[at + 3], f[at + 5]) + reach,
+                    )
+                }
+                Scene.CIRCLE -> {
+                    val x = f[at] + f[at + 2]
+                    val y = f[at + 1] + f[at + 3]
+                    val reach = f[at + 4] + 1f
+                    include(x - reach, y - reach, x + reach, y + reach)
+                }
                 Scene.TRIANGLES -> include(f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at] + f[at + 4], f[at + 1] + f[at + 5])
                 Scene.PUSH_LAYER -> if (f[at + 4] != 0f) {
                     // What is in a turned layer is drawn elsewhere than its numbers say: it may

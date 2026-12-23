@@ -1677,11 +1677,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     of rain is `line(Point, Point, ...)`: two points, a `Path` with its two arrays, and on
     Android a path object of the platform's, made anew in every frame because the streak has
     moved; a dot of a drop's trail is `quad(Rect, ...)` with a `Rect`, `Corners` and `Edges`.
-    Heavy rain allocated 160 KB a frame against 19 KB without it. *Done in part:* Android's
-    renderer draws a single stroke and an evenly rounded box without path objects.
-    *Would help:* drawing calls that take plain numbers
-    (`line(x0, y0, x1, y1, color, width)`, `circle(x, y, r, color)`), and a way to hand a
-    canvas many coloured triangles or lines at once, as `scene3d` does for its meshes.
+    Heavy rain allocated 160 KB a frame against 19 KB without it. *Done:* Android's
+    renderer draws a single stroke and an evenly rounded box without path objects, and
+    `line(x0, y0, x1, y1, color, width)` and `circle(x, y, r, color)` take plain numbers that stay
+    numbers down to the renderer: 34 KB a frame. What is left are the drops' blurred bodies
+    (`soft(Rect, ...)`, a `BoxShadow` each) and their gradients. *Would help still:* a way to
+    hand a canvas many coloured triangles or lines at once, as `scene3d` does for its meshes.
 217. **A canvas's frame replays the whole page (W5 scene).** The scene lies behind the page's
     type and cards, so each of its 24 frames a second has Android draw everything again:
     with the scene's own drawing switched off, the page at 24 frames a second still cost

@@ -228,6 +228,23 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
         canvas.restore()
     }
 
+    override fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        paint.mode = PaintMode.STROKE
+        paint.strokeWidth = width
+        paint.strokeCap = PaintStrokeCap.ROUND
+        canvas.drawLine(x0, y0, x1, y1, paint)
+    }
+
+    override fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        canvas.drawCircle(centerX, centerY, radius, paint)
+    }
+
     override fun pushClip(
         x: Float, y: Float, width: Float, height: Float,
         topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,

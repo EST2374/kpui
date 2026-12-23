@@ -1574,6 +1574,11 @@ change it there and in the text above together.
   canvas that animates makes new ones in every frame, and they should not push glyphs out. A
   mask larger than a page is cut into tiles. An icon next to a label then takes a draw call of
   its own, as the two are on different pages.
+- **Lines are not** (`PaintScope.line`, `Scene.line`): rain is a few hundred of them, each another
+  in every frame, and so many masks to draw and upload. A level or upright line is a box with
+  round corners. A slanted one is triangles: its body, and around it a rim one device pixel wide
+  in which the colour fades out, so that a pixel gets as much of the colour as the line covers
+  of it. One thinner than a pixel is paler by as much instead.
 - **Images** are numbered by an `ImageStore`, which reads their pixels once, premultiplied;
   one draw command holds the pictures of one image. The pipeline samples bilinearly, by hand
   from four texels, and only inside the part of the image shown, as Skia's strict drawing
