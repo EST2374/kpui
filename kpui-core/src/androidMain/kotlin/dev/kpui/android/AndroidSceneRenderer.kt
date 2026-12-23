@@ -1,11 +1,15 @@
 package dev.kpui.android
 
+import android.annotation.TargetApi
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Region
+import android.graphics.RenderNode
 import android.graphics.Shader
 import android.os.Build
 import android.util.LongSparseArray
@@ -16,7 +20,11 @@ import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathClip
+import dev.kpui.PathGradient
+import dev.kpui.PathPaint
 import dev.kpui.Scene
+import dev.kpui.SceneParts
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
 import kotlin.math.PI
@@ -69,6 +77,86 @@ class AndroidSceneRenderer : SceneVisitor {
         this.canvas = canvas
         try {
             scene.replay(this)
+        } finally {
+            this.canvas = null
+        }
+    }
+
+    // What stands still around something that moves, kept as pictures: the operations before
+    // it and those after it. The pictures are made when there is something to keep (Android 10).
+    private val parts = object : SceneParts() {
+        override fun revisionOf(content: Any): Int =
+            if (content is Image) (content.platformImage as? Bitmap)?.generationId ?: 0 else super.revisionOf(content)
+
+        // A native view drawn in place shows a new picture without telling the scene.
+        override fun restless(kind: Int): Boolean = super.restless(kind) || (kind == Scene.PLATFORM_VIEW && inPlace != null)
+    }
+    private var keptFront: KeptPicture? = null
+    private var keptBack: KeptPicture? = null
+
+    /**
+     * Draws the frame [scene] of a window [width] by [height] device pixels large, painted at
+     * [timeNanos], onto [canvas], which is not scaled yet.
+     *
+     * A frame in which only something in the middle of the scene moved, as a canvas that moves
+     * by itself does 24 or 120 times a second, records that alone. What is painted before it
+     * and after it lies in two render nodes with a layer each, pictures the system keeps on the
+     * GPU and lays over the window as they are: neither this thread goes through the page again
+     * nor the render thread, where its type, cards and shadows cost several times as much.
+     */
+    internal fun renderWindow(canvas: Canvas, scene: Scene, width: Int, height: Int, timeNanos: Long) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !canvas.isHardwareAccelerated || width <= 0 || height <= 0) {
+            canvas.save()
+            canvas.scale(scale, scale)
+            render(canvas, scene)
+            canvas.restore()
+            return
+        }
+        parts.update(scene, timeNanos)
+        if (parts.front > 0) {
+            val picture = keptFront ?: KeptPicture("kpui front").also { keptFront = it }
+            if (!picture.holds(parts.frontEdition, width, height, scale)) {
+                val into = picture.record(parts.frontEdition, width, height, scale)
+                try { drawing(into) { parts.replayFront(scene, this) } } finally { picture.recorded() }
+            }
+            picture.draw(canvas)
+        } else {
+            keptFront?.drop()
+        }
+        canvas.save()
+        canvas.scale(scale, scale)
+        drawing(canvas) { parts.replayMiddle(scene, this) }
+        canvas.restore()
+        if (parts.back > 0) {
+            val picture = keptBack ?: KeptPicture("kpui back").also { keptBack = it }
+            if (!picture.holds(parts.backEdition, width, height, scale)) {
+                val into = picture.record(parts.backEdition, width, height, scale)
+                try { drawing(into) { parts.replayBack(scene, this) } } finally { picture.recorded() }
+            }
+            picture.draw(canvas)
+        } else {
+            keptBack?.drop()
+        }
+    }
+
+    /**
+     * Lets go of the pictures kept for [renderWindow], as the window is not shown any more, and
+     * says whether there were any: what the view recorded last draws them.
+     */
+    internal fun dropPictures(): Boolean {
+        val any = parts.front > 0 || parts.back > 0
+        parts.clear()
+        if (any && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            keptFront?.drop()
+            keptBack?.drop()
+        }
+        return any
+    }
+
+    private inline fun drawing(canvas: Canvas, draw: () -> Unit) {
+        this.canvas = canvas
+        try {
+            draw()
         } finally {
             this.canvas = null
         }
@@ -362,33 +450,16 @@ class AndroidSceneRenderer : SceneVisitor {
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
     ) {
-        val canvas = target()
-        // One straight stroke (PaintScope.line) is drawn as a line: a path object of Android's
-        // for each of a few hundred streaks of rain, made anew in every frame since they
-        // move, cost the UI thread more than everything else such a frame draws.
+        // A path of one straight stroke is drawn as a line, without a path object of Android's.
         if (fill.isTransparent && scaleX == 1f && scaleY == 1f && path.verbCount == 2 &&
             path.verb(0) == Path.Verb.Move && path.verb(1) == Path.Verb.Line
         ) {
-            if (stroke.isTransparent) return
             val p = path.coordinates
-            val dx = p[2] - p[0]
-            val dy = p[3] - p[1]
-            val length = sqrt(dx * dx + dy * dy)
-            val half = strokeWidth / 2f
-            // With its round ends the stroke is a pill along the line. Turned into place, a
-            // pill is drawn from a formula, many of them in one go; a line with round ends
-            // goes the way of any path, worked out one by one on the render thread.
-            resetPaint()
-            paint.color = stroke.argb
-            val x0 = x + p[0]
-            val y0 = y + p[1]
-            canvas.save()
-            canvas.rotate(atan2(dy, dx) * 180f / PI.toFloat(), x0, y0)
-            canvas.drawRoundRect(x0 - half, y0 - half, x0 + length + half, y0 + half, half, half, paint)
-            canvas.restore()
+            line(x + p[0], y + p[1], x + p[2], y + p[3], stroke, strokeWidth)
             return
         }
-        val native = path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
+        val canvas = target()
+        val native = native(path)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(scaleX, scaleY)
@@ -402,6 +473,87 @@ class AndroidSceneRenderer : SceneVisitor {
             canvas.drawPath(native, paint)
         }
         canvas.restore()
+    }
+
+    override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+        val gradient = paint.gradient
+        if (gradient == null && paint.color.isTransparent) return
+        val canvas = target()
+        canvas.save()
+        canvas.translate(x, y)
+        for (clip in paint.clips) {
+            canvas.clipPath(clip.platformClip as? AndroidPath ?: nativeClip(clip).also { clip.platformClip = it })
+        }
+        resetPaint()
+        if (gradient == null || !gradient.hasExtent) {
+            this.paint.color = (if (gradient == null) paint.color else gradient.stops.last().color).argb
+        } else {
+            this.paint.color = 0xFF000000.toInt()
+            this.paint.shader = shader(gradient)
+        }
+        canvas.drawPath(native(path), this.paint)
+        canvas.restore()
+    }
+
+    private fun shader(gradient: PathGradient): Shader {
+        val stops = gradient.stops
+        // Android refuses a gradient of one colour.
+        val count = max(2, stops.size)
+        val colors = IntArray(count) { stops[min(it, stops.size - 1)].color.argb }
+        val positions = FloatArray(count) { stops[min(it, stops.size - 1)].position }
+        val shader = if (gradient.isRadial) {
+            RadialGradient(0f, 0f, 1f, colors, positions, Shader.TileMode.CLAMP)
+        } else {
+            AndroidLinearGradient(0f, 0f, 1f, 0f, colors, positions, Shader.TileMode.CLAMP)
+        }
+        val map = Matrix()
+        map.setValues(floatArrayOf(gradient.a, gradient.c, gradient.tx, gradient.b, gradient.d, gradient.ty, 0f, 0f, 1f))
+        shader.setLocalMatrix(map)
+        return shader
+    }
+
+    /** The shape of what [clip] lets through. What lies outside a hole is a very large box without it. */
+    private fun nativeClip(clip: PathClip): AndroidPath {
+        val inside = AndroidPath()
+        for (shape in clip.shapes) inside.op(native(shape), AndroidPath.Op.UNION)
+        for (hole in clip.holes) {
+            val outside = AndroidPath().apply { addRect(-FAR, -FAR, FAR, FAR, AndroidPath.Direction.CW) }
+            outside.op(native(hole), AndroidPath.Op.DIFFERENCE)
+            inside.op(outside, AndroidPath.Op.UNION)
+        }
+        return inside
+    }
+
+    private fun native(path: Path): AndroidPath =
+        path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
+
+    // A path object for each of a few hundred streaks of rain, made anew in every frame since
+    // they move, cost the UI thread more than everything else such a frame draws.
+    override fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        if (color.isTransparent) return
+        val canvas = target()
+        val dx = x1 - x0
+        val dy = y1 - y0
+        val length = sqrt(dx * dx + dy * dy)
+        val half = width / 2f
+        // With its round ends the stroke is a pill along the line. Turned into place, a
+        // pill is drawn from a formula, many of them in one go; a line with round ends
+        // goes the way of any path, worked out one by one on the render thread.
+        resetPaint()
+        paint.color = color.argb
+        canvas.save()
+        canvas.rotate(atan2(dy, dx) * 180f / PI.toFloat(), x0, y0)
+        canvas.drawRoundRect(x0 - half, y0 - half, x0 + length + half, y0 + half, half, half, paint)
+        canvas.restore()
+    }
+
+    override fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        target().drawRoundRect(
+            centerX - radius, centerY - radius, centerX + radius, centerY + radius, radius, radius, paint,
+        )
     }
 
     private fun strokePaint(stroke: Color, strokeWidth: Float) {
@@ -482,6 +634,9 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     private companion object {
+        /** Farther than anything a window shows, for what has no edge. */
+        const val FAR = 1e5f
+
         // Pixels of a kept blur's picture per sigma: drawn larger with straight lines between
         // its pixels, it is within a third of a hundredth of the blur itself.
         const val MASK_SIGMA = 4f
@@ -513,5 +668,35 @@ class AndroidSceneRenderer : SceneVisitor {
             }
         }
         return result
+    }
+}
+
+/** A picture of a part of a window that the system keeps on the GPU: a render node with a layer. */
+@TargetApi(Build.VERSION_CODES.Q)
+private class KeptPicture(name: String) {
+    private val node = RenderNode(name).apply { setUseCompositingLayer(true, null) }
+    private var edition = 0
+    private var scale = 0f
+
+    /** Whether the picture is there and what it should show. The system may drop it to save memory. */
+    fun holds(edition: Int, width: Int, height: Int, scale: Float): Boolean =
+        node.hasDisplayList() && this.edition == edition && this.scale == scale && node.width == width && node.height == height
+
+    /** The canvas to draw the picture on, in logical pixels, until [recorded]. */
+    fun record(edition: Int, width: Int, height: Int, scale: Float): Canvas {
+        this.edition = edition
+        this.scale = scale
+        node.setPosition(0, 0, width, height)
+        val canvas = node.beginRecording(width, height)
+        canvas.scale(scale, scale)
+        return canvas
+    }
+
+    fun recorded() = node.endRecording()
+
+    fun draw(canvas: Canvas) = canvas.drawRenderNode(node)
+
+    fun drop() {
+        if (node.hasDisplayList()) node.discardDisplayList()
     }
 }

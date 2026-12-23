@@ -493,6 +493,7 @@ class Directions internal constructor(
         collapsed = false
         expanded = emptySet()
         route.box?.let(maps::fitRoute)
+        maps.offline.look(route)
     }
 
     /** Starts travelling the route shown in detail: the map follows the phone along it ([Journey]). */
@@ -526,6 +527,7 @@ class Directions internal constructor(
         note = null
         chosen = 0
         expanded = emptySet()
+        maps.offline.look(saved.route)
     }
 
     /** Lowers the sheet of routes to its header; only while it shows, not while an end is typed. */

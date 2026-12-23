@@ -72,9 +72,14 @@ android {
     }
 }
 
+// The Kotlin and the resources next to this file are compiled by :examples:android-shared, which
+// the released apps use as well; here is only the manifest with every app in it.
+android.sourceSets.getByName("main") {
+    kotlin.directories.clear()
+    java.directories.clear()
+    res.directories.clear()
+}
+
 dependencies {
-    implementation(project(":examples:gallery"))
-    implementation(project(":examples:apps"))
-    implementation(project(":examples:editor:shared"))
-    implementation(libs.zxing.core)
+    implementation(project(":examples:android-shared"))
 }

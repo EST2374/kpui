@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlinx.coroutines.Job
@@ -306,6 +307,7 @@ class LauncherView(
                 model.drag != null || model.widgetDrag != null -> model.cancelDrag()
                 model.drawerOpen -> model.closeDrawer()
                 model.editing -> model.stopEditing()
+                else -> model.guide.back()
             }
         }
         // Every press ends here, after the app or control it started on has said what it is:
@@ -335,6 +337,7 @@ class LauncherView(
         model.openFolder?.let { id -> model.folders[id]?.let { folderSheet(it) } }
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
+        if (model.guide.step != null) firstGuide(drawerShown)
         settingsSheet()
         if (model.widgetPickerOpen) widgetPicker()
         if (model.lockHintShown) lockHint()
@@ -1539,6 +1542,7 @@ class LauncherView(
         div {
             id("settings-rows")
             col(); gap(14.px); minH(0.px); shrink(1f); overflowYScroll()
+            whatsNew { bg(Color.White.withAlpha(0.12f)); textColor(Color.White) }
             settingRows()
         }
     }
@@ -1630,6 +1634,22 @@ class LauncherView(
         settingRow("Kids mode") {
             choice("kids-setup-open", "Set up…", false) { model.openKidsSetup() }
         }
+        settingRow("Guide") {
+            choice("guide-again", "Show again", false) { model.startGuide() }
+        }
+    }
+
+    /**
+     * The first start's guide, where the home screen is at rest: whatever the user opened from
+     * it has the screen to itself, but the drawer, which its step still has a word about.
+     */
+    private fun ParentElement.firstGuide(drawerShown: Boolean) {
+        val resting = model.menu == null && model.openFolder == null && model.drag == null && model.widgetDrag == null &&
+            !model.editing && !model.kids.setupOpen && model.kids.pad == PinPad.Closed
+        val visible = resting && (!drawerShown || model.guide.step == GuideStep.AllApps)
+        // Over the dock, whose apps are there to be held, and "All apps".
+        val bottom = SystemAppearance.safeArea.bottom + if (landscape) 12f else 160f
+        guideCard(model, visible, bottom) { control() }
     }
 
     /**
@@ -1754,7 +1774,7 @@ class LauncherView(
     private fun Div.choice(key: String, label: String, selected: Boolean, pick: () -> Unit) {
         val chip = Div()
         chip.apply {
-            id(key)
+            id(key); selected(selected)
             flex1(); minW(0.px); row(); justifyCenter(); py(8.px); roundedFull(); cursorPointer()
             if (selected) bg(LauncherColors.Accent) else active { opacity(0.6f) }
             onClick { if (!selected) pick() }

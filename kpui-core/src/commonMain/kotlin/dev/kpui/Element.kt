@@ -463,6 +463,8 @@ open class Div : Element(), Styled, ParentElement {
     internal var backHandler: (() -> Unit)? = null
     internal var backProgressHandler: ((BackGestureEvent) -> Unit)? = null
     internal var contextMenuHandler: ((MouseEvent) -> Unit)? = null
+    internal var fileDropHandler: ((FileDropEvent) -> Unit)? = null
+    internal var closeRequestHandler: ((CloseRequestEvent) -> Unit)? = null
     internal var longPressHandler: ((MouseEvent) -> Unit)? = null
     internal var doubleTapHandler: ((MouseEvent) -> Unit)? = null
     internal var pinchHandler: ((PinchEvent) -> Unit)? = null
@@ -584,7 +586,8 @@ open class Div : Element(), Styled, ParentElement {
             "onComposition" to compositionHandler, "caretBounds" to caretBoundsProvider,
             "imeEditable" to imeEditableValue,
             "onFocus" to focusHandler, "onBack" to backHandler, "onBackProgress" to backProgressHandler,
-            "onContextMenu" to contextMenuHandler,
+            "onContextMenu" to contextMenuHandler, "onFileDrop" to fileDropHandler,
+            "onCloseRequest" to closeRequestHandler,
             "onLongPress" to longPressHandler, "onDoubleTap" to doubleTapHandler, "onPinch" to pinchHandler,
             "onTouch" to touchHandler,
         )
@@ -896,6 +899,26 @@ open class Div : Element(), Styled, ParentElement {
      */
     fun onContextMenu(handler: (MouseEvent) -> Unit): Div = apply { contextMenuHandler = handler }
 
+    /**
+     * Hears of files and folders that are dragged out of another program and let go over the
+     * element: [FileDropEvent.paths] are their absolute paths. As with every event, the
+     * innermost element under the pointer that has a handler takes it, so a handler on a
+     * window's root takes whatever no pane inside it wants. While something is dragged over
+     * the window, the host shows that it would be taken only where such an element is
+     * ([Window.acceptsFiles]). The desktop hosts send it; Android and the browser do not.
+     */
+    fun onFileDrop(handler: (FileDropEvent) -> Unit): Div = apply { fileDropHandler = handler }
+
+    /**
+     * Hears that the user asked for the window to close (its close button, Alt+F4), while the
+     * element is shown. The window closes afterwards unless the handler calls
+     * [CloseRequestEvent.keepOpen]: one that has to ask first ("Save changes?") keeps it open
+     * and closes it itself with [Window.close] once that is settled. Where several elements
+     * listen, the one painted last hears first, and the ones before it only if it let the
+     * window go. Only a desktop's window is closed this way; a phone has [onBack].
+     */
+    fun onCloseRequest(handler: (CloseRequestEvent) -> Unit): Div = apply { closeRequestHandler = handler }
+
     // --- Semantics: what a screen reader is told (see Semantics.kt) --------------------------
 
     /**
@@ -1082,7 +1105,7 @@ open class Div : Element(), Styled, ParentElement {
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
-            contextMenuHandler != null || showsPopoverOnHover ||
+            contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
             keepsScreenOn ||
             touchHandler != null || isInputMethodArea ||
