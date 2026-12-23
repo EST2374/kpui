@@ -1604,8 +1604,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     only to rounded rectangles, and a canvas has no transform. Workaround: the player works
     out every point in the box's pixels itself, fills a gradient with its middle colour,
     draws masked and matted layers whole and gives a stroke the average of its scale.
-    *Would help:* gradients on paths (the scene has them for rectangles), a path as a clip,
-    and stroke caps, joins and dashes on `vector`, in every renderer.
+    *Done:* `PaintScope.path(path, PathPaint(...))`, a gradient and other paths as clips in
+    every renderer; the player turns strokes with dashes or ends of their own into outlines
+    itself, so that no renderer needs to know them.
 210. **A program of several windows knows little about them (toolbox).** The toolbox opens
     every app as a window of one program. `ApplicationScope.window` returns a `DesktopWindow`
     that can only `close()`; the rest goes through its AWT `frame`, and three things were
@@ -1651,7 +1652,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     scale; the factor itself, `awtUnitsPerPixel`, is internal. The host's own `pickFiles` and
     the notes' export folder still open the small dialog. *Would help:* the host sizing its
     file dialog itself, a `PickFolderRequest` beside `PickFilesRequest` so that apps need no
-    Swing, and in the end a file dialog drawn by kpui.
+    Swing, and in the end a file dialog drawn by kpui. *Since then:* the host sizes its file
+    dialog, and `sizedForScreen` with `JFileChooser.fitScreen` is in `dev.kpui.desktop` for a
+    dialog of a program's own; the toolbox and the notes' export use it. The request for a
+    folder and the dialog drawn by kpui are still open.
 214. **A canvas that moves slowly needed a clock of its own (W5 scene).** The scene drifts at
     24 frames a second, and `nextFrame()` knows only "the next refresh", 120 a second on the
     S24. So the scene counted its time with a coroutine that ticked 24 times a second and set
@@ -1674,35 +1678,42 @@ to press, and the `VirtualClock` let a test wait out the long press.
     of rain is `line(Point, Point, ...)`: two points, a `Path` with its two arrays, and on
     Android a path object of the platform's, made anew in every frame because the streak has
     moved; a dot of a drop's trail is `quad(Rect, ...)` with a `Rect`, `Corners` and `Edges`.
-    Heavy rain allocated 160 KB a frame against 19 KB without it. *Done in part:* Android's
-    renderer draws a single stroke and an evenly rounded box without path objects.
-    *Would help:* drawing calls that take plain numbers
-    (`line(x0, y0, x1, y1, color, width)`, `circle(x, y, r, color)`), and a way to hand a
-    canvas many coloured triangles or lines at once, as `scene3d` does for its meshes.
+    Heavy rain allocated 160 KB a frame against 19 KB without it. *Done:* Android's
+    renderer draws a single stroke and an evenly rounded box without path objects, and
+    `line(x0, y0, x1, y1, color, width)` and `circle(x, y, r, color)` take plain numbers that stay
+    numbers down to the renderer: 34 KB a frame. What is left are the drops' blurred bodies
+    (`soft(Rect, ...)`, a `BoxShadow` each) and their gradients. *Would help still:* a way to
+    hand a canvas many coloured triangles or lines at once, as `scene3d` does for its meshes.
 217. **A canvas's frame replays the whole page (W5 scene).** The scene lies behind the page's
     type and cards, so each of its 24 frames a second has Android draw everything again:
     with the scene's own drawing switched off, the page at 24 frames a second still cost
     13 CPU seconds a minute, which is most of the 16 the overcast scene costs now. Nothing an
-    app can do about it short of moving less often. *Would help:* on Android a render node
-    per kept view, so that a frame in which one canvas changed records that canvas only and
-    the system redraws what it damaged.
+    app can do about it short of moving less often. *Done:* Android's renderer compares each
+    frame with the one before and keeps what is the same before and after the canvas as two
+    pictures on the GPU: of the overcast scene's 344 drawing operations 200 are no longer
+    drawn again, the blurred shadows of all the type among them.
 218. **One moving figure makes a 3D scene five times as dear, and nothing shows why (W5
     scene, the run).** Asleep, the scene's 12,000 triangles are copied from the frame before
     and its frame takes the UI thread 0.9 ms on the S24. At the desk, where only the arms
     move, it takes 3 ms, and out for a run 5 ms, though the park's trees, benches and lamp
     stand still and only the runner crosses it: 22 CPU seconds a minute against 16 asleep.
-    Not looked into yet; the sort and the writing of every triangle run again as soon as one
-    moved, and so do the soft rims of the shadows that the runner's limbs cast. *Would help:*
-    numbers from `scene3d` beside the frame's (triangles copied and worked out, time for the
-    sort and for the shadows), so that an app sees what a moving mesh costs, and a sort that
-    keeps the order of what stood still.
+    The sort and the writing of every triangle ran again as soon as one moved. *Done:*
+    `scene3d` keeps the order of what stood still and sorts what moves into it: the frame at
+    the desk paints in less than half the time, waking up in a bit more than half. The runner
+    gained little, as a third of the triangles were the runner's, most of them the shadows of the
+    limbs and their soft rims. Shapes with a fraction of the corners cast them now
+    (`castShadow`): a frame of the run paints in half the time. *Would still help:* numbers
+    from `scene3d` beside the frame's (triangles copied and worked out), so that an app sees
+    what a moving mesh costs.
+
 219. **What moves a little kept the window drawing all the time (isle).** The island's sea,
     clouds and fire asked for the next frame in every frame (`nextFrame()`), as there was
     nothing else to ask for: on a screen of 120 Hz that is 120 frames a second for a motion
     that 30 show as well, and in a browser a calm island cost four fifths of a processor
     core. *Done:* `PaintScope.nextFrame(afterMillis)`, made for the weather's scene. The
     island asks for a frame every 33 ms while nothing but that moves, and for every frame
-    while a finger is on it, the camera glides or the Studio measures. Found on the way: a
+    while a finger is on it, the camera glides or the Studio measures; left alone for a
+    quarter of a minute it does with 20 frames a second. Found on the way: a
     later frame that came a moment before its time (a timer counts whole milliseconds) was
     taken as too early, nothing asked for another, and the canvas stood still until a frame
     came for something else; `Window` now takes such a frame as the one that was asked for.
@@ -1715,10 +1726,44 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (keys from a hardware keyboard arrived, so the field itself was fine). Tapped into, the same
     field works. *Would help:* `KpuiView` asking for the keyboard again in
     `onWindowFocusChanged(true)` when a field already has the focus, and a test of
-    `KpuiInputConnection` being live after that order of events.
+    `KpuiInputConnection` being live after that order of events. *Since then:* `KpuiView`
+    remembers a request it made without the window's focus and makes it again when the focus
+    comes; the typing check has the kind `kpui-auto` for that order of events.
 221. **A row of touch targets with gaps has places that are nobody's (W10).** `gap()` between
     keys belongs to no key, so a quarter of the keyboard took no touch; the keys became cells
     with the cap drawn inside, and a handler that wants the cap's place has to take its own
     padding off `event.bounds` again. *Would help:* a touch area larger than the box
     (`touchOutset(3.px)`, as React Native's `hitSlop`), or `onTouch` on the row with the nearest
     child handed in.
+222. **The shadow of a small thing costs more than the thing, and moved with it (isle).** Of a
+    frame of the island, a quarter went into the soft shadows of eleven plants that sway by a
+    degree and another into those of the ring's tiles, with their eighty corners each: shadow
+    and mesh were one call, so what moved by a hair had both worked out again. And the
+    campfire, whose light flickers, had every mesh of the scene lit again in every frame,
+    those it does not reach too. *Done:* `Scene3DScope.castShadow`, by which the plants'
+    shadows sway in steps of a degree and a tile's comes from a plate with fewer corners;
+    lamps count only for the meshes they reach; meshes outside the view are left out whole.
+    Found with a profiler and counters written for it. *Would help:* the numbers from
+    `scene3d` that 218 asks for.
+223. **A flat picture on a thing is hundreds of triangles (isle).** An app's icon on its tile is
+    a mosaic of up to 576 squares, since `scene3d` knows colours at corners and no pictures:
+    two thirds of the island's triangles were icons. Workaround: squares of one colour are
+    joined both ways, and a tile that turns its back leaves its icon out, which takes two
+    thirds of them away. *Would help:* a mesh with a picture on it (all four renderers can
+    draw triangles from a bitmap).
+224. **No way to open a scroll on one of its rows (settings, SE3).** The ringtone list has a
+    hundred sounds on a Pixel and should open on the one set, as Android's does.
+    `Window.scrollIntoView` takes an `ElementId`, which a view does not have for a row it
+    names with `id("...")`. The workaround is `autoFocus()` on that row: focus scrolls it into
+    view, and no ring shows for focus that no key moved. *Would help:* a styling call such as
+    `revealOnShow()` (or `scrollIntoView` taking the string id), so that showing a row is not
+    borrowed from focus.
+225. **A canvas could not draw a picture (viewer).** The animation viewer plays GIFs at a speed
+    of choice and stops them anywhere, zoomed and moved, which `img(animation)` does not do; a
+    canvas has the frames (`frame`, `frameAt`) but had no call to draw one. *Done:*
+    `PaintScope.image`. Files dropped onto the window come with `onFileDrop`. *Would help:* an
+    event while files are held over the window, for a hint of where to let go; on Android files
+    from the app beside it on a split screen, and in the browser those from the desktop.
+226. **A model's camera needs the room its animation takes (viewer).** `Model3D.min` and `max`
+    are the box of the model as the file has it: a figure that jumps leaves a picture fitted
+    to them. *Done:* `ModelPose.bounds`, asked at some moments of the animation once.
