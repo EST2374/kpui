@@ -3164,7 +3164,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     opened through the C library, by Java's FFM in the JVM's program (`LinuxShells`) and
     directly in the native one (`PosixShells`), and one common loop (`PtyShell`) carries the
     bytes, asleep while nothing happens. Pictures in `examples/editor/desktop/build/terminal/`.
-    Not done: links to files and lines in what is printed, a phone's shell on the computer.
+    A file that the output names (`File.kt:12:5`, `Cart.cs(12,5)`, a stack trace, `git status`)
+    is underlined under the pointer once it is known to be there, and a click opens it at its
+    line (`OutputPlaces`, `TerminalGrid.links`). Not done: web addresses in the output (kpui
+    has no call yet that opens a browser), a phone's shell on the computer.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

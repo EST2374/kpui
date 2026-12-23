@@ -1,6 +1,8 @@
 package dev.kpui.editor.ui
 
 import dev.kpui.*
+import dev.kpui.editor.model.OutputPlace
+import dev.kpui.editor.model.OutputPlaces
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
@@ -18,10 +20,13 @@ import kotlin.time.TimeSource
  * (Alt+F12): each runs the user's shell, from [shells], in the project's folder [root] or in
  * the one it was opened for. They go on while the tool window is hidden, and end with the
  * project. All keys are the shell's, except those bound for [IdeKeys.TERMINAL].
+ *
+ * A file that the output names is underlined under the pointer, and a click opens it
+ * ([filesFor], [onOpenPlace]).
  */
 class TerminalTool(private val shells: Shells, private val root: String) : View() {
     /** A tab: its [name] and the [terminal] in it. */
-    class Tab internal constructor(val name: String, val terminal: Terminal) {
+    class Tab internal constructor(val name: String, val folder: String, val terminal: Terminal) {
         internal val focus = FocusHandle()
         internal var shell: Shell? = null
     }
@@ -40,6 +45,41 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
     /** Called when the last tab was closed, or its shell ended. */
     var onEmpty: () -> Unit = {}
 
+    /**
+     * The files a path in the output of a shell started in a folder may mean: usually one, none
+     * where there is no such file, several where only a name was printed that many have.
+     */
+    var filesFor: suspend (path: String, folder: String) -> List<String> = { _, _ -> emptyList() }
+
+    /** Called with a click on a file that the output names: the files it may be, and the place in it. */
+    var onOpenPlace: (files: List<String>, place: OutputPlace) -> Unit = { _, _ -> }
+
+    // What was found for the paths of the line under the pointer; only of that one, so that a
+    // file made later is seen the next time.
+    private var lookedAt = ""
+    private var found: Map<String, List<String>> by state(emptyMap())
+
+    // The files [line] names, as links once it is known that they are there.
+    private fun linksIn(line: String, folder: String): List<TerminalLink> {
+        val places = OutputPlaces.find(line)
+        val key = "$folder\n$line"
+        if (lookedAt != key) {
+            lookedAt = key
+            if (places.isEmpty()) return emptyList()
+            launch {
+                val files = HashMap<String, List<String>>()
+                for (place in places) if (place.path !in files) files[place.path] = filesFor(place.path, folder)
+                // Rendering again has the grid ask again.
+                if (lookedAt == key) found = files
+            }
+            return emptyList()
+        }
+        return places.mapNotNull { place ->
+            val files = found[place.path]
+            if (files.isNullOrEmpty()) null else TerminalLink(place.start, place.end) { onOpenPlace(files, place) }
+        }
+    }
+
     /** Whether the keys go to a terminal. */
     val isFocused: Boolean get() = tabs.any { it.focus.isFocused }
 
@@ -53,7 +93,7 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
     fun open(folder: String = root) {
         val name = if (folder == root) shells.name else PathText.name(folder)
         val same = tabs.count { it.name == name || it.name.startsWith("$name (") }
-        val tab = Tab(if (same == 0) name else "$name (${same + 1})", Terminal())
+        val tab = Tab(if (same == 0) name else "$name (${same + 1})", folder, Terminal())
         tabs = tabs + tab
         active = tabs.lastIndex
         tab.focus.focus()
@@ -129,6 +169,7 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
     override fun render(): Element {
         val tab = tabs.getOrNull(active)
         val size = fontSize
+        found
         val palette = if (theme.isDark) TerminalPalette.Dark else TerminalPalette.Light
         return div {
             col(); flex1(); minW(0.px); minH(0.px); bg(palette.background)
@@ -141,6 +182,7 @@ class TerminalTool(private val shells: Shells, private val root: String) : View(
                 flex1(); minW(0.px); minH(0.px); px(8.px); py(4.px)
                 textSize(size.px)
                 palette(palette)
+                links { line -> linksIn(line, tab.folder) }
                 label("Terminal ${tab.name}")
                 trackFocus(tab.focus)
                 keyContext(IdeKeys.TERMINAL)

@@ -244,4 +244,65 @@ class TerminalToolTest {
         window.key("f12", "alt")
         assertNull(ide.bottomTool)
     }
+
+    // Prints [text] in a terminal of its own and clicks [column] of its first line.
+    private fun printAndClick(ide: IdeView, window: HeadlessWindow, text: String, column: Int) {
+        ide.openTerminal()
+        pass(window, 400)
+        shells.started.last().prints.trySend(text)
+        pass(window)
+        val terminal = ide.terminals!!.let { it.tabs[it.active].terminal }
+        val box = window.find { it.key == terminal }.single().bounds
+        val x = box.x + 8f + (column + 0.5f) * (box.width - 16f) / terminal.columns
+        val y = box.y + 4f + 0.5f * (box.height - 8f) / terminal.rows
+        window.window.mouseMove(x, y)
+        // Whether there is such a file is asked first.
+        pass(window)
+        window.window.mouseDown(x, y)
+        window.window.mouseUp(x, y)
+        pass(window)
+    }
+
+    @Test
+    fun aClickOnAFileInTheOutputOpensItAtThePlace() {
+        val (ide, window) = open()
+        printAndClick(ide, window, "e: file:///work/kpui/src/Util.kt:1:5 Unresolved reference", 12)
+        assertEquals("/work/kpui/src/Util.kt", ide.files.activePath)
+        assertEquals(4, ide.activeEditor!!.code.document.primary.head)
+        assertTrue(ide.activeEditor!!.code.focus.isFocused, "the keys go on in the code")
+        // Back goes to where the jump started.
+        assertTrue(ide.goBack())
+        pass(window)
+        assertEquals("/work/kpui/App.kt", ide.files.activePath)
+        // A path from the project's folder, and a name alone, as in a stack trace.
+        printAndClick(ide, window, "src/Util.kt:1:7: warning", 4)
+        assertEquals("/work/kpui/src/Util.kt", ide.files.activePath)
+        assertEquals(6, ide.activeEditor!!.code.document.primary.head)
+        ide.open("/work/kpui/App.kt")
+        printAndClick(ide, window, "at UtilKt.x(Util.kt:1)", 14)
+        assertEquals("/work/kpui/src/Util.kt", ide.files.activePath)
+    }
+
+    @Test
+    fun whatIsNoFileOpensNothing() {
+        val (ide, window) = open()
+        printAndClick(ide, window, "e: /work/kpui/src/Gone.kt:1:5 Unresolved reference", 12)
+        assertEquals("/work/kpui/App.kt", ide.files.activePath)
+        assertTrue(ide.terminals!!.isFocused)
+        printAndClick(ide, window, "/work/kpui/src is a folder", 12)
+        assertEquals("/work/kpui/App.kt", ide.files.activePath)
+        assertFalse(ide.goToFileOpen)
+    }
+
+    @Test
+    fun aNameThatSeveralFilesHaveAsksWhichOne() {
+        val ide = IdeView(TestDisk("/w/App.kt" to "", "/w/a/Util.kt" to "", "/w/b/Util.kt" to ""), "/w")
+        ide.shells = shells
+        val window = HeadlessWindow(1000, 700, clock = clock) { ide }
+        host = window
+        pass(window)
+        printAndClick(ide, window, "at UtilKt.x(Util.kt:1)", 14)
+        assertTrue(ide.goToFileOpen)
+        assertEquals(listOf("a/Util.kt", "b/Util.kt"), ide.fileMatches().map { it.file.relative }.sorted())
+    }
 }

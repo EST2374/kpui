@@ -6,6 +6,8 @@ import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.CSharpCode
 import dev.kpui.editor.model.CsClass
 import dev.kpui.editor.model.FileIndex
+import dev.kpui.editor.model.OutputPlace
+import dev.kpui.editor.model.OutputPlaces
 import dev.kpui.editor.model.FileNames
 import dev.kpui.editor.model.ImportLanguage
 import dev.kpui.editor.model.ImportSymbol
@@ -2249,8 +2251,41 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         return terminals ?: TerminalTool(start, root).also {
             it.fontSize = settings.fontSize
             it.onEmpty = { hideTerminal() }
+            it.filesFor = { path, folder -> filesNamed(path, folder) }
+            it.onOpenPlace = { files, place -> openPlace(files, place) }
             terminals = it
         }
+    }
+
+    // The files that a program started in [folder] may mean with [path]: the one that is there,
+    // or those of the project that end so.
+    private suspend fun filesNamed(path: String, folder: String): List<String> {
+        for (candidate in OutputPlaces.candidates(path, listOf(folder, root).distinct())) {
+            if (fs.isFolder(candidate) == false) return listOf(candidate)
+        }
+        if (indexStale || index.files.isEmpty()) {
+            indexStale = false
+            index.scan()
+            indexed++
+        }
+        return OutputPlaces.ending(path, index.files).map { it.path }
+    }
+
+    // Opens what a program's output names. Of several files with that name the user picks one.
+    private fun openPlace(files: List<String>, place: OutputPlace) {
+        val path = files.singleOrNull()
+        if (path == null) {
+            openGoToFile()
+            goToQuery = place.path
+            return
+        }
+        currentPlace()?.let { history.jumped(it, Place(path)) }
+        open(path, record = false)
+        if (place.line > 0) {
+            val at = LspPosition(place.line - 1, (place.column - 1).coerceAtLeast(0))
+            editors[path]?.reveal(LspRange(at, at))
+        }
+        focusCode()
     }
 
     /** Shows the terminal under the editors and gives it the focus; the first time it starts a shell. */

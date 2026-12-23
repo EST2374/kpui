@@ -6,6 +6,8 @@ import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.PtyShell
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
+import dev.kpui.editor.model.lsp.LspPosition
+import dev.kpui.editor.model.lsp.positionOf
 import dev.kpui.editor.ui.BottomTool
 import dev.kpui.editor.ui.IdeView
 import java.io.File
@@ -82,6 +84,22 @@ class TerminalWindowTest {
             until(window, "the first tab") { window.shows("App.kt") }
             repeat(20) { clock.advance(16); window.renderFrame() }
             window.screenshot(File("build/terminal", "terminal-$name.png").apply { parentFile.mkdirs() })
+            // A file named in the output is underlined under the pointer, and a click goes there.
+            window.window.textInput("clear; echo 'e: App.kt:2:5 Unresolved reference: printn'")
+            window.window.keyDown(Keys.Enter)
+            until(window, "the message") { screen().startsWith("e: App.kt") }
+            val box = window.find { it.key == terminal }.single().bounds
+            val x = box.x + 8f + 5.5f * (box.width - 16f) / terminal.columns
+            val y = box.y + 4f + 0.5f * (box.height - 8f) / terminal.rows
+            window.window.mouseMove(x, y)
+            // It looks first whether there is such a file.
+            repeat(60) { clock.advance(16); window.renderFrame(); Thread.sleep(3) }
+            window.screenshot(File("build/terminal", "terminal-link-$name.png"))
+            window.window.mouseDown(x, y)
+            window.window.mouseUp(x, y)
+            assertEquals(LspPosition(1, 4), shown.activeEditor!!.code.document.let { it.rope.positionOf(it.primary.head) })
+            assertTrue(shown.activeEditor!!.code.focus.isFocused)
+            shown.showTerminal()
             window.window.textInput("exit")
             window.window.keyDown(Keys.Enter)
             until(window, "the first shell's end") { shown.terminals!!.tabs.size == 1 }
