@@ -15,8 +15,8 @@ import javax.net.ssl.SSLException
 /** A request to the server: [path] starts with `/` and carries its query. */
 class HttpRequest(val method: String, val path: String, val body: String? = null, val token: String? = null)
 
-/** The server's answer. */
-class HttpResponse(val status: Int, val body: String)
+/** The server's answer, and the version of the [contract] it serves, if it names one. */
+class HttpResponse(val status: Int, val body: String, val contract: String? = null)
 
 /**
  * How the client reaches a server: [UrlTransport] over the network, a fake server in the tests.
@@ -41,8 +41,15 @@ interface HttpTransport {
  * With [certificate], the SHA-256 of one that the user took ([Backend.trust]), the server must show
  * that one, and an authority's word counts for nothing. A server in the user's own network whose
  * certificate is not accepted makes the calls throw an [UnknownServerException].
+ *
+ * Every request says which [app] sends it and which contract that was written for ([CONTRACT]).
  */
-class UrlTransport(baseUrl: String, private val certificate: String? = null, private val timeoutMillis: Int = 20_000) : HttpTransport {
+class UrlTransport(
+    baseUrl: String,
+    private val certificate: String? = null,
+    private val timeoutMillis: Int = 20_000,
+    private val app: AppInfo? = null,
+) : HttpTransport {
     private val base = baseUrl.trimEnd('/')
 
     override suspend fun send(request: HttpRequest): HttpResponse = known {
@@ -58,7 +65,7 @@ class UrlTransport(baseUrl: String, private val certificate: String? = null, pri
             }
             val status = connection.responseCode
             val stream = if (status >= 400) connection.errorStream else connection.inputStream
-            HttpResponse(status, stream?.use { it.readBytes().decodeToString() } ?: "")
+            HttpResponse(status, stream?.use { it.readBytes().decodeToString() } ?: "", connection.getHeaderField(CONTRACT_HEADER))
         } finally {
             connection.disconnect()
         }
@@ -118,6 +125,8 @@ class UrlTransport(baseUrl: String, private val certificate: String? = null, pri
     private fun open(path: String, token: String?): HttpURLConnection {
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.setRequestProperty("Accept", "application/json, application/problem+json")
+        connection.setRequestProperty(CONTRACT_HEADER, CONTRACT)
+        connection.setRequestProperty("User-Agent", app?.userAgent ?: "kpui")
         if (certificate != null && connection is HttpsURLConnection) OwnCertificate.require(connection, certificate)
         if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
         return connection
@@ -137,9 +146,14 @@ internal fun problemOf(status: Int, body: String): ProblemException {
  * of the server's as a [ProblemException], no network as an [IOException]. It keeps nothing:
  * [Backend] holds the tokens and renews them.
  */
-class BackendApi(private val transport: HttpTransport) {
+class BackendApi(
+    private val transport: HttpTransport,
+    /** Is told with every answer which contract the server serves; `null` when it does not say. */
+    private val onContract: (String?) -> Unit = {},
+) {
     private suspend fun call(method: String, path: String, body: Any? = null, token: String? = null): HttpResponse {
         val response = transport.send(HttpRequest(method, path, body?.let(Json::write), token))
+        onContract(response.contract)
         if (response.status >= 400) throw problemOf(response.status, response.body)
         return response
     }

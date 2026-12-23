@@ -66,7 +66,9 @@ class Backend(
     private val homeNetwork: HomeNetwork? = null,
     /** Searches the user's own network for servers. */
     private val finder: ServerFinder = ServerSearch,
-    private val transportFor: (server: String) -> HttpTransport = { UrlTransport(it, trustedAt(settings)[it] as? String) },
+    /** Which app this is, for the server and for the way to its update. */
+    val app: AppInfo? = null,
+    private val transportFor: (server: String) -> HttpTransport = { UrlTransport(it, trustedAt(settings)[it] as? String, app = app) },
 ) : Entity() {
     /** The server's address, as last entered. */
     var server: String by state(settings[SERVER] ?: "")
@@ -122,6 +124,14 @@ class Backend(
     var searching: Boolean by state(false)
         private set
 
+    /** The contract the server serves, as its last answer said; `null` for a server older than 0.21.0, and before the first answer. */
+    var serverContract: String? by state(null)
+        private set
+
+    /** Whether the last try to sign in failed because the server no longer takes this version of the app. */
+    var signInOutdated: Boolean by state(false)
+        private set
+
     /** Whether an account is signed in. */
     val signedIn: Boolean get() = account != null
 
@@ -134,7 +144,9 @@ class Backend(
     private var searchedAt: Long? = null
 
     /** The calls, to the server last signed in to. */
-    val api: BackendApi get() = BackendApi(transportFor(server))
+    val api: BackendApi get() = apiAt(server)
+
+    private fun apiAt(address: String) = BackendApi(transportFor(address)) { serverContract = it }
 
     /** Calls [listener] with [signedIn] whenever the account comes or goes, until it is cancelled or [release]. */
     fun onAccountChange(listener: (signedIn: Boolean) -> Unit): Subscription {
@@ -264,12 +276,13 @@ class Backend(
         }
         signingIn = true
         signInError = null
+        signInOutdated = false
         unknownServer = null
         try {
             val session = try {
-                ask(BackendApi(transportFor(address)))
+                ask(apiAt(address))
             } catch (e: UnknownServerException) {
-                if (knownElsewhere(e.server)) ask(BackendApi(transportFor(address))) else throw e
+                if (knownElsewhere(e.server)) ask(apiAt(address)) else throw e
             }
             this.server = address
             settings[SERVER] = address
@@ -282,6 +295,7 @@ class Backend(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ProblemException) {
+            signInOutdated = e.problem.code == CLIENT_OUTDATED
             // Asking for the code is no failure: the password was right, and the form says what is missing.
             if (e.problem.code == "auth.totp_required") needsCode = true else signInError = wordsFor(e.problem)
             return false
@@ -307,6 +321,7 @@ class Backend(
         "auth.invite_invalid" -> "This invite was used already, or is too old. If you just made your account with it, sign in. " +
             "Otherwise ask the server's admin for a new one."
         "auth.username_taken" -> "Another account has this username. Choose a different one."
+        CLIENT_OUTDATED -> "This version of the app is too old for the server. Update the app, then try again."
         "rate_limited" -> "Too many tries. Wait a minute and try again."
         else -> when {
             // No answer of kpui's: what stands at the address has pages of its own, or stands before a server that is down.
@@ -466,9 +481,12 @@ class Backend(
          * The one of this process, made for [deviceInfo] the first time: the apps in it (the notes
          * and the calendar on the phone) are signed in and out together. It is never released.
          */
-        fun shared(homeNetwork: HomeNetwork? = null, deviceInfo: () -> DeviceInfo): Backend = synchronized(this) {
-            made ?: Backend(Kpui.settings("kpui-backend"), deviceInfo(), homeNetwork = homeNetwork).also { made = it }
+        fun shared(homeNetwork: HomeNetwork? = null, app: AppInfo? = null, deviceInfo: () -> DeviceInfo): Backend = synchronized(this) {
+            made ?: Backend(Kpui.settings("kpui-backend"), deviceInfo(), homeNetwork = homeNetwork, app = app).also { made = it }
         }
+
+        // The server's code for an app that is too old for it (426).
+        internal const val CLIENT_OUTDATED = "client.outdated"
 
         private const val SERVER = "server"
         private const val ACCOUNT = "account"

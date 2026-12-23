@@ -477,7 +477,10 @@ private fun reportAndExit() {
 
 /** This computer's account on kpui-backend, one for the notes, the calendar and the contacts. */
 private fun backend(): dev.kpui.backend.Backend =
-    dev.kpui.backend.Backend.shared { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
+    dev.kpui.backend.Backend.shared(app = dev.kpui.backend.AppInfo("examples", System.getProperty("kpui.version") ?: "0", desktopPlatform()) {
+        // The desktop's programs are built from the repository.
+        dev.kpui.examples.apps.Feedback.open("https://github.com/EST2374/kpui")
+    }) { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
 
 /** What this computer is called, for the list of devices on kpui-backend. */
 private fun computerName(): String =

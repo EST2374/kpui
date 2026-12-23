@@ -119,6 +119,7 @@ class PhoneView(
                 }
             }
         }
+        if (title != null && model.tab == PhoneTab.Contacts) account?.note(this)
         div {
             col(); flex1(); minH(0.px)
             when (model.tab) {

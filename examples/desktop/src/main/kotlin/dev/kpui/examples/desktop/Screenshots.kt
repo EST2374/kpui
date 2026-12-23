@@ -1202,6 +1202,31 @@ private fun appShots(shot: Shot) {
             window.advance(0)
         }
     }
+    // No syncing until one of the two is updated: an app too old for its server, and a server too old for the app.
+    fun outdatedNotes(name: String, mode: ThemeMode, account: Boolean = false, age: dev.kpui.backend.FakeServer.() -> Unit) {
+        val server = dev.kpui.backend.FakeServer { 1_796_000_000_000L }
+        server.addUser("anna", "secret-password")
+        val app = dev.kpui.backend.AppInfo("notes", "1.0.0", "Android") {}
+        val backend = dev.kpui.backend.Backend(SettingsStore.inMemory(), dev.kpui.backend.DeviceInfo("Phone", "android"), dev.kpui.backend.MemoryVault(), app = app) { server.transport("Phone") }
+        val model = dev.kpui.examples.apps.notes.NotesModel()
+        val sync = dev.kpui.examples.apps.notes.NotesSync(model, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
+        shot(name, 390, 800, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it), sync) }) { window ->
+            model.start()
+            window.advance(0)
+            kotlinx.coroutines.runBlocking {
+                backend.signIn("kpui.example.org", "anna", "secret-password")
+                server.age()
+                sync.sync.syncNow()
+            }
+            if (account) model.openAccount()
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
+        sync.release()
+    }
+    outdatedNotes("notes-app-outdated", ThemeMode.Light) { contract = "1.2.0"; oldest = "1.0.0" }
+    outdatedNotes("notes-app-outdated-account", ThemeMode.Light, account = true) { contract = "1.2.0"; oldest = "1.0.0" }
+    outdatedNotes("notes-server-outdated-dark", ThemeMode.Dark) { contract = null; unknown += "notes" }
     notes("notes-present-wide", 1280, 720, ThemeMode.Light, open = "talk.md", present = 3)
     // The feedback button of every app (Feedback.kt), here the notes': its form, a bug filled in.
     run {

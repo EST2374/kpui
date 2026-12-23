@@ -7,6 +7,7 @@ import dev.kpui.backend.DeviceInfo
 import dev.kpui.backend.FakeServer
 import dev.kpui.backend.MemorySyncStore
 import dev.kpui.backend.MemoryVault
+import dev.kpui.backend.Outdated
 import dev.kpui.backend.SyncStatus
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.calendar.CalendarInfo
@@ -386,5 +387,40 @@ class CalendarSyncTest {
         )
         assertEquals("Dentist" to at(tuesday, 14), CalendarReminders.between(pc.source, at(tuesday, 13), at(tuesday, 14)).single().let { it.event.title to it.at }, "each once")
         assertEquals(emptyList(), CalendarReminders.between(pc.source, at(tuesday, 12), at(tuesday + 2, 12), hidden = setOf("personal")))
+    }
+
+    // R9 of docs/UPDATES-ROADMAP.md: a server from before it kept calendars.
+    @Test
+    fun aServerWithoutCalendarsIsNamedAndGetsThemOnceItIsUpdated() {
+        val pc = Device("pc")
+        server.unknown += listOf("calendars", "calendar_items")
+        pc.add("Dentist", at(tuesday, 14))
+        val time = SetClockTime(WallTime.millis(at(tuesday, 7), zone), zone)
+        val asker = object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }
+        val model = CalendarModel(pc.source, asker, time, platform = RecordedCalendarPlatform(), hasOwn = { true })
+        val window = HeadlessWindow(390, 800, clock = clock) { CalendarView(model, calendarThemes(ThemeMode.Light), pc.sync) }
+        try {
+            model.resume()
+            window.advance(0)
+            pc.signIn()
+            repeat(3) { pc.syncNow() }
+            window.advance(0)
+            assertEquals(SyncStatus.Outdated(Outdated.Server), pc.sync.sync.status)
+            assertTrue(window.shows("Your server needs an update"))
+            assertEquals(listOf("Tue, 1 Dec 14:00 Dentist in Personal"), pc.shows())
+            server.unknown.clear()
+            pc.syncNow()
+            window.advance(0)
+            assertFalse(window.shows("Your server needs an update"))
+            val phone = Device("phone", desktop = false)
+            phone.signIn()
+            synced(pc, phone)
+            assertEquals(listOf("Tue, 1 Dec 14:00 Dentist in Personal"), phone.shows())
+        } finally {
+            window.dispose()
+        }
     }
 }

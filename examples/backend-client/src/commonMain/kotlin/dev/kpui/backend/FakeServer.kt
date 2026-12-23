@@ -9,7 +9,8 @@ import java.net.URLDecoder
  * and sync routes, with its rules (revisions from the space's sequence, conflicts on an old
  * `base_rev`, idempotent mutation ids, tombstones, a revoked device's tokens refused at once).
  * Each device talks to it through its own [transport]; [online] cuts a device off, and
- * [expireAccessTokens] makes the next call renew its token.
+ * [expireAccessTokens] makes the next call renew its token. [contract], [oldest] and [unknown]
+ * make it a server of another age than the app.
  */
 class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     private class User(val account: Account, val password: String, var code: String? = null)
@@ -28,6 +29,15 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
 
     /** Which devices get no answer: the server does what they asked, and the answer is lost. */
     val loseAnswers = HashSet<String>()
+
+    /** The contract it serves, which every answer names; `null` for a server from before that. */
+    var contract: String? = CONTRACT
+
+    /** The oldest contract it still takes from an app. */
+    var oldest: String = "0.1.0"
+
+    /** The collections it does not know, as one that is older than the app. */
+    val unknown = HashSet<String>()
 
     /** How many pushes and pulls were served, for a test that counts them. */
     var calls = 0
@@ -67,20 +77,35 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     /** The devices signed in to [account] and not revoked, by name. */
     fun devices(account: Account): List<String> = sessions.filter { it.account.id == account.id && !it.revoked }.map { it.device.name }
 
-    /** The way the device named [device] reaches this server. */
-    fun transport(device: String): HttpTransport = object : HttpTransport {
+    /** The way the device named [device] reaches this server, with an app written for [app]'s contract. */
+    fun transport(device: String, app: () -> String = { CONTRACT }): HttpTransport = object : HttpTransport {
         override suspend fun send(request: HttpRequest): HttpResponse {
             if (device in offline) throw IOException("$device is offline")
-            val response = synchronized(this@FakeServer) { serve(request) }
+            val response = synchronized(this@FakeServer) { if (outdated(app(), request)) tooOld() else serve(request) }
             if (device in loseAnswers) throw IOException("The answer to $device was lost")
-            return response
+            return HttpResponse(response.status, response.body, contract)
         }
 
         override suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit) {
             if (device in offline) throw IOException("$device is offline")
+            if (older(app(), oldest)) throw problemOf(426, tooOld().body)
             awaitCancellation()
         }
     }
+
+    // As the server's: whoever cannot update still signs out and removes a device.
+    private fun outdated(app: String, request: HttpRequest): Boolean = older(app, oldest) &&
+        !request.path.startsWith("/api/v1/account") && !request.path.startsWith("/api/v1/devices") &&
+        request.path != "/api/v1/auth/refresh" && request.path != "/api/v1/auth/logout"
+
+    private fun older(one: String, other: String): Boolean {
+        val a = one.split('.').map { it.toInt() }
+        val b = other.split('.').map { it.toInt() }
+        for (i in a.indices) if (a[i] != b[i]) return a[i] < b[i]
+        return false
+    }
+
+    private fun tooOld() = HttpResponse(426, Json.write(Problem(426, "client.outdated", "The app is too old for this server").json() + ("oldest_contract" to oldest)))
 
     private fun id() = Sync.uuid7(now() + counter++)
 
@@ -188,6 +213,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         val reset = token != null && since == null
         val limit = query["limit"]?.toIntOrNull() ?: 500
         val wanted = query["collections"]?.split(',')?.toSet()
+        wanted?.firstOrNull { it in unknown }?.let { return problem(400, "sync.unknown_collection", "Unknown collection $it") }
         val all = entities[space].orEmpty().values.map { it.entity }
             .filter { wanted == null || it.collection in wanted }
             .filter { if (since == null) !it.deleted else it.rev > since }
@@ -214,6 +240,9 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     private fun apply(session: DeviceSession, m: Mutation): MutationResult {
         if (m.spaceId != session.account.personalSpaceId) {
             return MutationResult(m.mutationId, MutationStatus.Rejected, problem = Problem(403, "sync.no_access", "No access to the space"))
+        }
+        if (m.collection in unknown) {
+            return MutationResult(m.mutationId, MutationStatus.Rejected, problem = Problem(400, "sync.unknown_collection", "Unknown collection ${m.collection}"))
         }
         val space = entities.getValue(m.spaceId)
         val current = space[m.collection to m.id]?.entity

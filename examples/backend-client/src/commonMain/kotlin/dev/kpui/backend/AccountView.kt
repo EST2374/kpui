@@ -132,6 +132,7 @@ class AccountView(
             }
         }
         backend.signInError?.let { text(it) { size(13.px); color(palette.danger) } }
+        if (backend.signInOutdated) updateButton(backend)
         homeNetworkNote { submit() }
         unknownServerNote { submit() }
         val label = when {
@@ -289,6 +290,7 @@ class AccountView(
             text("${account.username} on ${backend.server.removePrefix("https://")}") { size(13.px); color(palette.textMuted) }
             sync?.let { text(describe(it.status)) { size(13.px); color(palette.textMuted) } }
         }
+        sync?.let { outdatedNote(it) }
         div {
             row(); gap(10.px); wrap()
             if (sync != null) button("Sync now", ButtonVariant.Default) { id("sync-now"); onClick { launch { sync.syncNow() } } }
@@ -412,6 +414,7 @@ class AccountView(
         SyncStatus.Syncing -> "Syncing…"
         is SyncStatus.Synced -> "Synced ${ago(status.at)}."
         is SyncStatus.Offline -> "Offline: changes go up once the server can be reached."
+        is SyncStatus.Outdated -> "Not syncing until the ${if (status.what == Outdated.App) "app" else "server"} is updated."
         is SyncStatus.Failed -> "Not everything synced: ${status.message}"
     }
 

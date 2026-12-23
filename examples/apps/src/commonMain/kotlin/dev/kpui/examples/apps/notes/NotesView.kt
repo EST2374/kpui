@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.backend.outdatedNote
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
@@ -116,6 +117,7 @@ class NotesView(
                 border(0.px, Color.Transparent)
             }) { model.query = it }
         }
+        sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
         val columns = if (windowSize().width >= 640f) 2 else 1
         val pinned = model.pinnedNotes
         val others = model.otherNotes

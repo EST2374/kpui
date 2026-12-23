@@ -118,14 +118,17 @@ without them.
    checks what is left: the data, the home role, the alarms, the access to the photos, and "What's new".
    Every line must say PASS. A change to what an app stores gets its data added to the script's
    `fill` and `check`. The key is not needed, and it refuses to run on a phone.
-4. Tag the merge commit and push the tag:
+4. An app that syncs and needs something new of kpui-backend waits until that is in a release of
+   the server: people update their servers themselves, and until then the app only says that the
+   server needs an update (roadmap R9 in `docs/UPDATES-ROADMAP.md`).
+5. Tag the merge commit and push the tag:
 
    ```bash
    git tag launcher-v1.2.0
    git push origin launcher-v1.2.0
    ```
 
-5. Allow the job `release` when GitHub asks. The APK is then under the repository's Releases, and
+6. Allow the job `release` when GitHub asks. The APK is then under the repository's Releases, and
    a few minutes later in the F-Droid repository and on the site's page about the apps,
    `https://est2374.github.io/kpui/apps/`. After the very first release, link that page from
    `site/index.html`.

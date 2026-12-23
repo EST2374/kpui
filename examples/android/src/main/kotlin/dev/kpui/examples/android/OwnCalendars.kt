@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 /** This phone's account on kpui-backend, one for the notes, the calendar and the contacts. */
 fun phoneBackend(context: Context): Backend {
     val app = context.applicationContext
-    return Backend.shared(if (Build.VERSION.SDK_INT >= 37) PhoneHomeNetwork(app) else null) {
+    return Backend.shared(if (Build.VERSION.SDK_INT >= 37) PhoneHomeNetwork(app) else null, appInfo(app)) {
         DeviceInfo(Build.MODEL.take(64).ifBlank { "Android" }, "android")
     }
 }

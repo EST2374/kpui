@@ -110,6 +110,9 @@ sealed interface SyncStatus {
 
     /** The server refused something: [message] says what. */
     data class Failed(val message: String) : SyncStatus
+
+    /** Nothing syncs until [what] is updated; the changes wait. */
+    data class Outdated(val what: dev.kpui.backend.Outdated) : SyncStatus
 }
 
 /**
@@ -122,9 +125,13 @@ sealed interface SyncStatus {
  * Conflicts merge as the contract's rules say ([SyncedCollection.merge]); a deletion wins over
  * an edit. Without an account (and after being signed out) it does nothing and the app keeps
  * working with its own data.
+ *
+ * A server that no longer takes this version of the app ends the rounds until the app starts again
+ * or its user asks for one ([syncNow]); one that is older than the app is asked again on the timer,
+ * as it may be updated at any time. [outdated] says so in both cases, and nothing is lost.
  */
 class Sync(
-    private val backend: Backend,
+    internal val backend: Backend,
     private val collections: List<SyncedCollection>,
     private val store: SyncStore,
     private val now: () -> Long = System::currentTimeMillis,
@@ -139,6 +146,10 @@ class Sync(
     var status: SyncStatus by state(if (backend.signedIn) SyncStatus.Offline(0) else SyncStatus.Off)
         private set
 
+    /** What needs an update before anything syncs again, or `null`. */
+    var outdated: Outdated? by state(null)
+        private set
+
     // What the server refused in this round, in its words.
     private var refused: String? = null
 
@@ -150,6 +161,9 @@ class Sync(
     private var soon: Job? = null
     private var paused = false
 
+    // The answer to an app that is too old stays the same however often it asks.
+    private val refusedForAge: Boolean get() = outdated == Outdated.App
+
     init {
         for (items in state.items.values) for (item in items.values) clocks.observe(item.base)
         own(backend.onAccountChange { signedIn ->
@@ -160,19 +174,22 @@ class Sync(
     /** Starts syncing, if an account is signed in: a round now, then on events and on the timer. */
     fun start() {
         paused = false
-        if (!backend.signedIn || loop != null) return
+        if (!backend.signedIn || loop?.isActive == true) return
         loop = launch {
             while (true) {
+                // Once per start, even when it was refused before: the server may have changed.
                 round()
+                if (refusedForAge) break
                 delay(intervalMillis)
             }
         }
+        events?.cancel()
         if (listen) events = launch { listenToEvents() }
     }
 
     /** Something changed here: a round follows in a moment, once the changes stop for [delayMillis]. */
     fun requestSync() {
-        if (!backend.signedIn) return
+        if (!backend.signedIn || refusedForAge) return
         soon?.cancel()
         soon = launch {
             delay(delayMillis)
@@ -181,7 +198,11 @@ class Sync(
     }
 
     /** Runs one round now and waits for it; for the app's "sync now" and the tests. */
-    suspend fun syncNow() = round()
+    suspend fun syncNow() {
+        round()
+        // The rounds on the timer ended when the server refused this version, and it takes it again.
+        if (loop?.isActive == false && !refusedForAge) start()
+    }
 
     /**
      * Stops listening to the server and the rounds on the timer, for an app that left the screen;
@@ -208,12 +229,13 @@ class Sync(
             state = SyncState()
             store.write(state.write())
             status = SyncStatus.Off
+            outdated = null
         }
     }
 
     private suspend fun listenToEvents() {
         var wait = 2_000L
-        while (backend.signedIn) {
+        do {
             try {
                 backend.authorized { api, token ->
                     api.events(token) { requestSync() }
@@ -228,7 +250,7 @@ class Sync(
             }
             delay(wait)
             wait = (wait * 2).coerceAtMost(intervalMillis)
-        }
+        } while (backend.signedIn && !refusedForAge)
     }
 
     private suspend fun round() {
@@ -250,6 +272,7 @@ class Sync(
                 }
                 push(account.personalSpaceId)
                 pull()
+                outdated = null
                 refused?.let { SyncStatus.Failed(it) } ?: SyncStatus.Synced(now())
             } catch (e: CancellationException) {
                 throw e
@@ -258,7 +281,13 @@ class Sync(
             } catch (e: IOException) {
                 SyncStatus.Offline((status as? SyncStatus.Offline)?.since?.takeIf { it > 0 } ?: now())
             } catch (e: ProblemException) {
-                SyncStatus.Failed(e.problem.title.ifBlank { e.problem.code })
+                val old = when (e.problem.code) {
+                    Backend.CLIENT_OUTDATED -> Outdated.App
+                    UNKNOWN_COLLECTION -> Outdated.Server
+                    else -> null
+                }
+                outdated = old
+                if (old != null) SyncStatus.Outdated(old) else SyncStatus.Failed(e.problem.title.ifBlank { e.problem.code })
             } finally {
                 store.write(state.write())
             }
@@ -273,17 +302,22 @@ class Sync(
     // for the same change (and so their ids), and sends them until no conflict is left.
     private suspend fun push(space: String) {
         var rounds = 0
+        var unknown: Problem? = null
         while (state.pending.isNotEmpty() && rounds++ < 5) {
             val batch = state.pending.take(MAX_BATCH)
             val results = backend.authorized { api, token -> api.push(token, batch) }
             var again = false
             for ((mutation, result) in batch.zip(results)) {
                 state.pending.remove(mutation)
-                if (handle(mutation, result, space)) again = true
+                val problem = result.problem
+                // The item stays one that was never sent, and goes up as a new mutation once the
+                // server knows its collection: a server remembers what it answered to this one.
+                if (problem?.code == UNKNOWN_COLLECTION) unknown = problem else if (handle(mutation, result, space)) again = true
             }
             store.write(state.write())
             if (!again && state.pending.isEmpty()) break
         }
+        unknown?.let { throw ProblemException(it) }
     }
 
     private suspend fun queue(collection: SyncedCollection, space: String) {
@@ -489,6 +523,9 @@ class Sync(
 
     companion object {
         private const val MAX_BATCH = 500
+
+        // What a server answers that is older than what the app keeps on it.
+        private const val UNKNOWN_COLLECTION = "sync.unknown_collection"
 
         // Stands for a clock to be ticked when the mutation is made.
         private const val CLOCK_PENDING = "\u0000"
