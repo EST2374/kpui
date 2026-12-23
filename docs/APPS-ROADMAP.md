@@ -1378,6 +1378,10 @@ Then:
     timeout): the account screen of all apps asks for it when the server is there, and says so
     when it is missing (`HomeNetwork`). And `ContactsContract.Data` no longer tells the account of
     a row, which "Copy to the server" asked it for; it is read from `RawContacts` now.
+  - Other programs (DAVx⁵, Thunderbird, a phone without kpui) reach the same contacts and
+    calendars over CardDAV and CalDAV. The account screen of every app that syncs makes the
+    password each of them needs, shows it once with the server and the name to copy, and lists
+    and deletes them (`AppPasswordsView`, the server's API tokens).
   - [ ] On the S24, whose store is Samsung's own.
 
 ## More apps

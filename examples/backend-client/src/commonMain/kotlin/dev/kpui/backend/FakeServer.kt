@@ -21,7 +21,11 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     private val entities = LinkedHashMap<String, MutableMap<Pair<String, String>, Stored>>()
     private val sequences = HashMap<String, Long>()
     private val results = HashMap<Pair<String, String>, MutationResult>()
+    private val appPasswords = ArrayList<Pair<String, AppPassword>>()
     private var counter = 0
+
+    /** Whether this server has passwords for other programs; those before contract 0.5 do not. */
+    var hasAppPasswords = true
 
     /** Which devices (by the name they signed in with) cannot reach the server. */
     val offline = HashSet<String>()
@@ -55,6 +59,9 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
 
     /** The devices signed in to [account] and not revoked, by name. */
     fun devices(account: Account): List<String> = sessions.filter { it.account.id == account.id && !it.revoked }.map { it.device.name }
+
+    /** The passwords of other programs that [account] has. */
+    fun appPasswords(account: Account): List<AppPassword> = appPasswords.filter { it.first == account.id }.map { it.second }
 
     /** The way the device named [device] reaches this server. */
     fun transport(device: String): HttpTransport = object : HttpTransport {
@@ -96,6 +103,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
                             target.revoked = true
                             HttpResponse(204, "")
                         }
+                        hasAppPasswords && path.startsWith("/api/v1/tokens") -> tokens(session, request.method, path, body)
                         path == "/api/v1/sync/changes" -> { calls++; pull(session, query) }
                         path == "/api/v1/sync/push" -> { calls++; push(session, body) }
                         else -> problem(404, "not_found", "No route $path")
@@ -131,6 +139,24 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         val session = DeviceSession(device, user.account, "a-" + id(), "r-" + id())
         sessions += session
         return ok(sessionJson(session))
+    }
+
+    private fun tokens(session: DeviceSession, method: String, path: String, body: Map<String, Any?>): HttpResponse {
+        val account = session.account
+        if (method == "GET") return ok(mapOf("items" to appPasswords(account).map { it.json() }))
+        if (method == "DELETE") {
+            val gone = appPasswords.removeAll { it.first == account.id && it.second.id == path.substringAfterLast('/') }
+            return if (gone) HttpResponse(204, "") else problem(404, "not_found", "No such API token")
+        }
+        if (users.getValue(account.username).password != body.str("password")) return problem(403, "auth.password_mismatch", "The password is wrong")
+        val days = body.long("expires_in_days") ?: 0
+        val made = AppPassword(
+            id(), body.str("name").orEmpty(), body.list("scopes").map { it.toString() }, Iso.format(now()),
+            Iso.format(now() + days * 86_400_000), Iso.format(now()).take(10),
+        )
+        if (made.name.isEmpty() || made.scopes.isEmpty() || days !in 1..365) return problem(400, "validation", "Not a valid token")
+        appPasswords += account.id to made
+        return ok(mapOf("token" to "kpui_pat_" + made.id, "api_token" to made.json()), 201)
     }
 
     private fun refresh(body: Map<String, Any?>): HttpResponse {

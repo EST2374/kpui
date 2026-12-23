@@ -6,7 +6,8 @@ import kotlinx.coroutines.CancellationException
 /**
  * The screen of an app's account on kpui-backend, for any app that syncs: signed out, the form
  * to sign in (the server, a name and a password); signed in, who is signed in, how syncing
- * stands, and the account's devices, each of which can be signed out from here (a lost phone).
+ * stands, the account's devices, each of which can be signed out from here (a lost phone), and
+ * the passwords of other programs ([AppPasswordsView]).
  * [onBack] adds the back arrow of the app's other screens; [title] names the screen there.
  * [more] adds what an app has to say or to ask about its data, below who is signed in.
  */
@@ -32,6 +33,8 @@ class AccountView(
 
     // Where a handler asks the platform: the window that showed this last.
     private var shownBy: Window? = null
+
+    private val appPasswords = AppPasswordsView(backend, now)
 
     init {
         if (backend.signedIn) launch { backend.loadDevices() }
@@ -162,6 +165,7 @@ class AccountView(
                 allowHomeNetwork(backend.server)
                 sync?.syncNow()
                 backend.loadDevices()
+                backend.loadAppPasswords()
             }
         }
         more?.invoke(this)
@@ -174,6 +178,7 @@ class AccountView(
             for (device in backend.devices.sortedWith(compareByDescending<Device> { it.current }.thenBy { it.name })) deviceRow(device)
             revokeError?.let { text(it) { size(13.px); color(palette.danger) } }
         }
+        if (backend.appPasswords != null) child(appPasswords)
     }
 
     private fun Div.deviceRow(device: Device) {

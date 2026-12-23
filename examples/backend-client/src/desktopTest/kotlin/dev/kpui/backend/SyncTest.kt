@@ -258,6 +258,89 @@ class SyncTest {
         assertTrue(Json.parseObject(store.text!!).list("pending").isEmpty())
     }
 
+    @Test
+    fun aPasswordForAnotherProgramIsMadeShownOnceAndDeleted() {
+        val account = server.addUser("anna", "secret-password")
+        val laptop = device("Laptop")
+        signIn(laptop)
+        val shown = HeadlessWindow(390, 1200, clock = clock) { AccountView(laptop.backend, laptop.sync, now = { 0L }) }.also { windows += it }
+        shown.advance(100)
+        assertTrue(shown.shows("Passwords for other programs"))
+        shown.click("app-password-new")
+        shown.advance(0)
+        shown.window.textInput("Evolution")
+        shown.click("app-password-contacts")
+        shown.click("app-password-account"); shown.window.textInput("wrong")
+        shown.click("app-password-create")
+        shown.advance(100)
+        assertTrue(shown.shows("The password of your account is wrong."))
+        assertTrue(laptop.backend.signedIn, "a wrong password here signs nobody out")
+        assertTrue(server.appPasswords(account).isEmpty())
+
+        shown.click("app-password-account"); shown.window.textInput("x")
+        shown.click("app-password-cancel")
+        shown.click("app-password-new")
+        shown.advance(0)
+        shown.window.textInput("Evolution")
+        shown.click("app-password-contacts")
+        shown.click("app-password-account"); shown.window.textInput("secret-password")
+        shown.click("app-password-create")
+        shown.advance(100)
+        val made = server.appPasswords(account).single()
+        assertEquals("Evolution" to listOf("calendar:read", "calendar:write"), made.name to made.scopes)
+        assertTrue(shown.shows("Enter this in Evolution"))
+        shown.click("app-password-copy-secret")
+        assertEquals("kpui_pat_" + made.id, shown.window.clipboardText)
+        assertTrue(shown.find { "no https" in it.text.orEmpty() }.isNotEmpty())
+        shown.click("app-password-done")
+        shown.advance(0)
+        assertFalse(shown.shows("Enter this in Evolution"))
+        assertTrue(shown.shows("Evolution"))
+
+        shown.click("app-password-delete-${made.id}")
+        shown.advance(0)
+        shown.click("app-password-delete-confirm")
+        shown.advance(100)
+        assertTrue(server.appPasswords(account).isEmpty())
+        assertFalse(shown.shows("Evolution"))
+    }
+
+    @Test
+    fun aNewPasswordGoesFromTheScreenWithTheAccount() {
+        server.addUser("anna", "secret-password")
+        val laptop = device("Laptop")
+        signIn(laptop)
+        val shown = HeadlessWindow(390, 1200, clock = clock) { AccountView(laptop.backend, laptop.sync, now = { 0L }) }.also { windows += it }
+        shown.advance(100)
+        shown.click("app-password-new")
+        shown.advance(0)
+        shown.window.textInput("DAVx5")
+        shown.click("app-password-account"); shown.window.textInput("secret-password")
+        shown.click("app-password-create")
+        shown.advance(100)
+        assertTrue(shown.shows("Enter this in DAVx5"))
+        shown.click("sign-out")
+        shown.advance(100)
+        assertTrue(shown.shows("Sign in"))
+        signIn(laptop)
+        shown.advance(100)
+        assertTrue(shown.shows("DAVx5"), "it is listed again")
+        assertFalse(shown.shows("Enter this in DAVx5"))
+    }
+
+    @Test
+    fun aServerWithoutPasswordsForProgramsShowsNone() {
+        server.hasAppPasswords = false
+        server.addUser("anna", "secret-password")
+        val laptop = device("Laptop")
+        signIn(laptop)
+        val shown = window(laptop)
+        shown.advance(100)
+        assertTrue(shown.shows("Laptop (this device)"))
+        assertNull(laptop.backend.appPasswords)
+        assertFalse(shown.shows("Passwords for other programs"))
+    }
+
     // A phone that guards the home network, as Android 17 does: out of reach until it is allowed.
     private inner class Guarded {
         var allowed = false

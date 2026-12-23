@@ -82,6 +82,10 @@ class Backend(
     var devices: List<Device> by state(emptyList())
         private set
 
+    /** The passwords of other programs ([loadAppPasswords]); `null` until listed, and where the server has none. */
+    var appPasswords: List<AppPassword>? by state(null)
+        private set
+
     /** Whether a sign-in is under way. */
     var signingIn: Boolean by state(false)
         private set
@@ -209,6 +213,40 @@ class Backend(
         loadDevices()
     }
 
+    /** Lists the passwords of other programs into [appPasswords]; it stays as it was when that fails. */
+    suspend fun loadAppPasswords() {
+        if (!signedIn) return
+        try {
+            appPasswords = authorized { api, token -> api.appPasswords(token) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline, or a server from before they existed: the screen leaves them out.
+        }
+    }
+
+    /**
+     * Makes a password called [name] for another program, which opens [scopes] and nothing else
+     * ([AppPassword.CONTACTS], [AppPassword.CALENDAR]) for as long as the server allows. The
+     * account's own [password] is asked again by the server. Answers the new one: only now.
+     */
+    suspend fun createAppPassword(name: String, scopes: List<String>, password: String): String {
+        val made = authorized { api, token -> api.createAppPassword(token, name.trim(), scopes, AppPassword.MAX_DAYS, password) }
+        loadAppPasswords()
+        return made
+    }
+
+    /** Deletes [appPassword]: the program that has it is out at once. */
+    suspend fun deleteAppPassword(appPassword: AppPassword) {
+        try {
+            authorized { api, token -> api.deleteAppPassword(token, appPassword.id) }
+        } catch (e: ProblemException) {
+            // Deleted from another device meanwhile: as wanted.
+            if (e.problem.status != 404) throw e
+        }
+        loadAppPasswords()
+    }
+
     /** Takes back what [signedOutBecause] said, once the user saw it. */
     fun dismissSignedOut() {
         signedOutBecause = null
@@ -288,6 +326,7 @@ class Backend(
         account = null
         deviceId = null
         devices = emptyList()
+        appPasswords = null
         if (reason != null && was) signedOutBecause = reason
         if (was) listeners.toList().forEach { it(false) }
     }

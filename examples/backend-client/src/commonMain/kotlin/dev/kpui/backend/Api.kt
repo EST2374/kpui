@@ -55,6 +55,40 @@ data class Device(
     }
 }
 
+/**
+ * A password of its own for another program (the contract's `ApiToken`), without the password
+ * itself, which the server tells once ([Backend.createAppPassword]). [scopes] says what it opens;
+ * [lastUsedOn] is a day only.
+ */
+data class AppPassword(
+    val id: String,
+    val name: String,
+    val scopes: List<String>,
+    val createdAt: String,
+    val expiresAt: String,
+    val lastUsedOn: String,
+) {
+    internal fun json() = mapOf(
+        "id" to id, "name" to name, "scopes" to scopes, "created_at" to createdAt,
+        "expires_at" to expiresAt, "last_used_on" to lastUsedOn,
+    )
+
+    companion object {
+        /** Contacts over CardDAV, read and changed. */
+        val CONTACTS: List<String> = listOf("contacts:read", "contacts:write")
+
+        /** Calendars over CalDAV, read and changed. */
+        val CALENDAR: List<String> = listOf("calendar:read", "calendar:write")
+
+        /** The longest the server lets one last. */
+        const val MAX_DAYS: Int = 365
+
+        internal fun of(m: Map<String, Any?>) = AppPassword(
+            m.need("id"), m.need("name"), m.list("scopes").map { it.toString() }, m.need("created_at"), m.need("expires_at"), m.need("last_used_on"),
+        )
+    }
+}
+
 /** A device session: its two tokens, and whom and what they belong to. */
 data class Session(
     val accessToken: String,

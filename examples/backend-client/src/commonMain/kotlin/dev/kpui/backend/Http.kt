@@ -169,6 +169,21 @@ class BackendApi(private val transport: HttpTransport) {
         call("DELETE", "/api/v1/devices/${enc(id)}", token = token)
     }
 
+    /** `listApiTokens`: the passwords of other programs, also those that ran out lately. */
+    suspend fun appPasswords(token: String): List<AppPassword> {
+        @Suppress("UNCHECKED_CAST")
+        return obj("GET", "/api/v1/tokens", token = token).list("items").map { AppPassword.of(it as Map<String, Any?>) }
+    }
+
+    /** `createApiToken`: a password called [name] that opens [scopes], for the account's [password]; answers it, only this once. */
+    suspend fun createAppPassword(token: String, name: String, scopes: List<String>, days: Int, password: String): String =
+        obj("POST", "/api/v1/tokens", mapOf("name" to name, "scopes" to scopes, "expires_in_days" to days, "password" to password), token).need("token")
+
+    /** `deleteApiToken`: the password [id] stops working at once. */
+    suspend fun deleteAppPassword(token: String, id: String) {
+        call("DELETE", "/api/v1/tokens/${enc(id)}", token = token)
+    }
+
     /** `pullChanges`: the changes since [syncToken] (everything without one) in [collections]. */
     suspend fun pull(token: String, syncToken: String?, collections: Collection<String>, limit: Int = 500): ChangeBatch {
         val query = buildList {
