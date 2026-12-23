@@ -59,3 +59,14 @@ data class PlatformViewBox(
     /** Whether the host shows the native view: something of it is visible and nothing covers it. */
     val shown: Boolean get() = !covered && !visible.isEmpty && opacity > 0f
 }
+
+/**
+ * How many device pixels long a host makes a native view whose box is [box] pixels long now and
+ * which is [now] long: the box's length, but a pixel more while it is that already.
+ *
+ * A box's edges are snapped to pixels one by one, so a box that only moves (a page being swiped)
+ * is now a pixel longer, now shorter. A native view takes each new size for a reason to lay
+ * itself out again, and a widget of another app has the system wake that app: so it grows once
+ * and keeps that.
+ */
+internal fun steadyPixels(now: Int, box: Int): Int = if (now == box + 1) now else box

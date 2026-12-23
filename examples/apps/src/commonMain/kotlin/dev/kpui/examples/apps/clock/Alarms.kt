@@ -20,6 +20,10 @@ import java.util.TimeZone
  * @property snoozedUntil when a snoozed ring comes again, in milliseconds since 1970; 0 if it
  *   is not snoozed.
  * @property rungAt the moment of the last ring it rang, so that a late wake does not ring it twice.
+ * @property date the one day it rings on, as an epoch day, or `null` for the next time the clock
+ *   shows its time. The calendar's alarms have one; [days] do not count for them.
+ * @property link names what in the calendar it rings for ([LinkedAlarm.link]); empty for the
+ *   clock's own.
  */
 data class Alarm(
     val id: Int,
@@ -32,6 +36,8 @@ data class Alarm(
     val on: Boolean = true,
     val snoozedUntil: Long = 0L,
     val rungAt: Long = 0L,
+    val date: Long? = null,
+    val link: String = "",
 ) {
     init {
         require(hour in 0..23 && minute in 0..59) { "No time of day: $hour:$minute" }
@@ -42,7 +48,7 @@ data class Alarm(
     fun ringsOn(day: Int): Boolean = days and (1 shl day) != 0
 
     /** Whether it repeats; one that does not turns off once it rang. */
-    val repeats: Boolean get() = days != 0
+    val repeats: Boolean get() = days != 0 && date == null
 
     /**
      * When it rings next after [now] (milliseconds since 1970) in [zone], or `null` when it is
@@ -54,7 +60,9 @@ data class Alarm(
     fun next(now: Long, zone: TimeZone): Long? {
         if (!on) return null
         var regular: Long? = null
-        for (ahead in 0..7) {
+        if (date != null) {
+            regular = moment(date, hour, minute, zone).takeIf { it > now }
+        } else for (ahead in 0..7) {
             val day = Calendar.getInstance(zone)
             day.timeInMillis = now
             day.add(Calendar.DAY_OF_MONTH, ahead)
@@ -73,11 +81,13 @@ data class Alarm(
         }
     }
 
-    /** The alarm as one line of the settings file: fields between tabs. */
-    fun line(): String = listOf(
-        id, hour, minute, days, if (vibrate) 1 else 0, if (on) 1 else 0, snoozedUntil, rungAt,
-        sound.orEmpty(), label.replace('\t', ' ').replace('\n', ' '),
-    ).joinToString("\t")
+    /** The alarm as one line of the settings file: fields between tabs, the last two only for one with a [date]. */
+    fun line(): String = (
+        listOf(
+            id, hour, minute, days, if (vibrate) 1 else 0, if (on) 1 else 0, snoozedUntil, rungAt,
+            sound.orEmpty(), label.replace('\t', ' ').replace('\n', ' '),
+        ) + if (date != null) listOf(date, link.replace('\t', ' ')) else emptyList()
+        ).joinToString("\t")
 
     companion object {
         /** [days] for Monday; Tuesday is the next bit, and so on to Sunday. */
@@ -104,9 +114,17 @@ data class Alarm(
                     id = parts[0].toInt(), hour = parts[1].toInt(), minute = parts[2].toInt(),
                     days = parts[3].toInt(), vibrate = parts[4] == "1", on = parts[5] == "1",
                     snoozedUntil = parts[6].toLong(), rungAt = parts[7].toLong(), sound = parts[8].ifEmpty { null },
-                    label = parts.subList(9, parts.size).joinToString(" "),
+                    label = parts[9], date = parts.getOrNull(10)?.toLong(), link = parts.getOrNull(11).orEmpty(),
                 )
             }.getOrNull()
+        }
+
+        /** The moment the clock in [zone] shows [hour]:[minute] on the epoch day [date], as [atTime] has it. */
+        internal fun moment(date: Long, hour: Int, minute: Int, zone: TimeZone): Long {
+            val day = Calendar.getInstance(zone)
+            // Noon by the zone's own time is on that date, whatever summer time adds.
+            day.timeInMillis = date * 86_400_000L + 43_200_000L - zone.rawOffset
+            return atTime(day, hour, minute)
         }
 
         /** The weekday of [calendar], 0 for Monday to 6 for Sunday. */
@@ -134,6 +152,13 @@ data class Alarm(
         }
     }
 }
+
+/**
+ * An alarm the calendar asks the clock for (APPS-ROADMAP.md, W12): [label] rings at
+ * [hour]:[minute] on the epoch day [date]. [link] is the calendar's name for it, the event
+ * and which of its times; the clock hands it back when the user wants to see the event.
+ */
+data class LinkedAlarm(val link: String, val date: Long, val hour: Int, val minute: Int, val label: String)
 
 /** The days of [Alarm.days] in words: "Every day", "Weekdays", "Mon, Wed, Fri", or `null` for once. */
 fun daysText(days: Int): String? = when (days) {
