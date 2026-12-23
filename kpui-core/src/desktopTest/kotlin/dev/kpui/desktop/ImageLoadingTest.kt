@@ -253,6 +253,41 @@ class ImageLoadingTest {
     }
 
     @Test
+    fun aPictureLargerThanTheLimitIsKeptRatherThanLoadedOverAndOver() {
+        // Trimmed away as it came, it drew its element again, which asked for it again: a
+        // decode on every frame for as long as it was shown.
+        Kpui.images.maxBytes = 100L * 100 * 4 - 1
+        val window = open(Shown())
+        window.frame()
+        deliver("a", picture(100, 100))
+        window.advance(0)
+        repeat(3) { window.frame() }
+        assertEquals(listOf("a 100x100"), loads)
+        assertEquals(1, window.frame().pictures().size)
+        assertEquals(0, Kpui.images.pendingCount)
+    }
+
+    @Test
+    fun anElementThatNowShowsAKeptPictureStopsTheLoadItWaitedFor() {
+        // A reused row: it waited for "a", then showed "b", which was kept already, so it never
+        // asked again and "a" went on loading for nobody.
+        val shown = Shown().apply { keys = listOf("b") }
+        val window = open(shown)
+        window.frame()
+        deliver("b", picture(100, 100))
+        window.advance(0)
+        window.frame()
+        shown.keys = listOf("a")
+        window.frame()
+        assertEquals(listOf("b 100x100", "a 100x100"), loads)
+        shown.keys = listOf("b")
+        window.frame()
+        window.frame()
+        assertEquals(listOf("a"), cancelled)
+        assertEquals(0, Kpui.images.pendingCount)
+    }
+
+    @Test
     fun aPictureThatCannotBeReadKeepsItsPlaceholder() {
         val window = open(Shown().apply { keys = listOf("a", "b") })
         window.frame()

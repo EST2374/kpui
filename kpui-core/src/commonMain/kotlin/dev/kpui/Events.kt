@@ -168,6 +168,14 @@ class KeyEvent(
     val key: String,
     val modifiers: Modifiers = Modifiers.None,
     val isRepeat: Boolean = false,
+    /**
+     * The character the key types with its [modifiers] in the user's layout, where [key] names
+     * the key alone: Shift+8 is the key `"8"` and types `"*"` on a US keyboard, `"("` on a German
+     * one. `null` for a key that types nothing (an arrow, a shortcut with Ctrl, a dead key) and
+     * where the host does not know. For an element with keys of its own, such as a calculator;
+     * one that takes text hears what is typed, input methods included, in [Div.onTextInput].
+     */
+    val text: String? = null,
 ) : InputEvent()
 
 /**
@@ -248,6 +256,18 @@ data class ImeText(
     /** [text] without what is composed, as input methods that keep the composition to themselves read it (AWT's). */
     val committedText: String
         get() = if (compositionStart < 0) text else text.substring(0, compositionStart) + text.substring(compositionEnd)
+
+    /**
+     * Up to [count] characters of [text] before the selection, as an input method asks for them.
+     * Input methods ask for "all of it" with `Int.MAX_VALUE`, which added to an offset would
+     * wrap around, so the count is cut to what there is first.
+     */
+    internal fun textBefore(count: Int): String =
+        text.substring(selectionStart - count.coerceIn(0, selectionStart), selectionStart)
+
+    /** Up to [count] characters of [text] after the selection; see [textBefore]. */
+    internal fun textAfter(count: Int): String =
+        text.substring(selectionEnd, selectionEnd + count.coerceIn(0, text.length - selectionEnd))
 }
 
 /** Where a back gesture is in its course, see [BackGestureEvent]. */

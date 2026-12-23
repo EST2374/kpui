@@ -1,0 +1,561 @@
+package dev.kpui.shell
+
+import dev.kpui.*
+import dev.kpui.native.HeadlessWindow
+import kotlin.test.*
+
+/** The bar and its panels in a window without a screen, over the wallpaper; pictures in `build/shell/`. */
+class ShellTest {
+    private class FakeSystem : ShellSystem {
+        val calls = ArrayList<String>()
+        override fun focusWorkspace(id: Int) { calls.add("workspace $id") }
+        override fun setVolume(volume: Float) { calls.add("volume $volume") }
+        override fun setMuted(muted: Boolean) { calls.add("muted $muted") }
+        override fun setBrightness(brightness: Float) { calls.add("brightness $brightness") }
+        override fun media(player: String, command: MediaCommand) { calls.add("$player $command") }
+        override fun launch(app: App) { calls.add("launch ${app.command}") }
+        override fun session(action: SessionAction) { calls.add("session $action") }
+        override fun closed(notice: Notice, reason: CloseReason) { calls.add("closed ${notice.id} $reason") }
+        override fun invoke(notice: Notice, action: String) { calls.add("invoke ${notice.id} $action") }
+        override fun copy(clip: Clip) { calls.add("copy ${clip.text}") }
+        override fun connect(wifi: Wifi, password: String?) { calls.add("connect ${wifi.name} $password") }
+        override fun activate(item: TrayItem) { calls.add("activate ${item.id}") }
+        override fun choose(item: TrayItem, entry: TrayEntry) { calls.add("choose ${entry.label}") }
+        override fun applyMonitors(rules: List<MonitorRule>) { calls.add("monitors ${rules.map { it.fields["scale"] }}") }
+
+        /** What it was told about the panels, apart from [calls]. */
+        val panels = ArrayList<String>()
+        override fun opened(panel: Panel, page: Page) { panels.add("opened $panel $page") }
+        override fun closedPanel() { panels.add("closed") }
+    }
+
+    private class Desktop(val bar: BarView, model: ShellModel, look: Themes) : View() {
+        private val wallpaper = WallpaperView(model, look)
+        override fun render() = div {
+            sizeFull(); relative()
+            div { absolute(); inset(0.px); child(wallpaper) }
+            div { absolute(); inset(0.px); child(bar) }
+        }
+    }
+
+    private val system = FakeSystem()
+    private val model = ShellModel(system).apply {
+        clock = ClockTime(2026, 12, 21, 0, 22, 46)
+        workspaces = listOf(Workspace(1, 1), Workspace(2, 1), Workspace(3, 2))
+        activeWorkspace = 2
+        windowTitle = "BarView.kt - kpui"
+        volume = 0.45f
+        microphone = 0.8f
+        audio = Audio(
+            listOf(AudioDevice("speaker", "Speaker"), AudioDevice("hdmi", "HDMI")), listOf(AudioDevice("mic", "Digital Microphone")), "speaker", "mic",
+            listOf(AudioStream(7, "Firefox", 0.7f, false)),
+        )
+        brightness = 0.3f
+        keyLight = 0.5f
+        battery = Battery(62, charging = false, seconds = 6_660, watts = 12.9f, health = 0.94f, cycles = 231, limited = false)
+        profiles = listOf("power-saver", "balanced", "performance")
+        profile = "balanced"
+        network = Network(Network.Kind.Wifi, "Home", "192.168.0.5", "wlan0")
+        wifiOn = true
+        wifis = listOf(Wifi("Home", "a", 82, true, true, "1"), Wifi("Neighbours", "b", 44, true, false, null), Wifi("Café", "c", 21, false, false, null))
+        bluetooth = Bluetooth(true, false, false, listOf(BluetoothDevice("/1", "Headphones", "audio-headset", true, true, 80), BluetoothDevice("/2", "Keyboard", "input-keyboard", false, false, null)))
+        media = Media("org.mpris.MediaPlayer2.test", "Clair de Lune", "Claude Debussy", playing = true, album = "Suite bergamasque", length = 305f, position = 92f)
+        for (i in 0 until ShellModel.HISTORY) {
+            addLoad(0.2f + 0.15f * kotlin.math.sin(i / 3f) + (i % 5) * 0.03f, 0.55f + i * 0.002f)
+            addTraffic(400_000f + 300_000f * kotlin.math.sin(i / 4f), 90_000f + (i % 7) * 20_000f)
+        }
+        temperature = 48
+        facts = Facts("anna", "laptop", "1 h 14 min", listOf("System" to "Linux", "Kernel" to "7.3.9"), listOf("Load" to "1.2 / 1.4 / 1.6", "Memory" to "16.0 / 30.8 GiB"))
+        weather = Weather(
+            "Vienna", 3, false, 6, 4, 8, 310, 0.4f, 216, "07:42", "16:03",
+            (0..6).map { WeatherDay(it, listOf(3, 51, 80, 3, 45, 71, 0)[it], 5 - it % 3, 8 + it % 2) }, (0 until 24).map { WeatherHour("${it.toString().padStart(2, '0')}:00", 3, 6) },
+        )
+        tray = listOf(TrayItem("chat", "Chat", "", "/menu"), TrayItem("sync", "Sync", "", null, attention = true))
+        apps = listOf(
+            App("Alacritty", "A fast terminal", "alacritty", category = "System"), App("Files", "Browse the file system", "files", category = "Tools"),
+            App("Firefox", "Browse the web", "firefox", category = "Internet"), App("Text Editor", "Edit text files", "editor", category = "Tools"),
+        )
+        monitors = listOf(Monitor("eDP-1", "Laptop", 3072, 1920, 120f, 0, 0, 2f, 0, false, listOf("3072x1920@120.00Hz", "3072x1920@60.00Hz", "1920x1200@120.00Hz")))
+        monitorRules = MonitorConfig.parse(MONITORS).rules
+        wallpapers = listOf("rocket_in_the_sky", "forest", "sea", "night").map { Wallpaper("/w/$it.png") }
+        copied(Clip("https://example.org"))
+        copied(Clip("fun main() {\n    println(\"Hello\")\n}"))
+    }
+
+    // The CPU draws these in a debug build, which takes a while: small, and without the wallpaper.
+    private fun window(height: Int = 600): HeadlessWindow =
+        HeadlessWindow(1400, height) { BarView(model, shellThemes(ThemeMode.Dark)) }
+
+    private fun HeadlessWindow.picture(name: String) {
+        platform.posix.mkdir("build", 0x1FFu)
+        platform.posix.mkdir("build/shell", 0x1FFu)
+        assertTrue(screenshot("build/shell/$name.png"))
+    }
+
+    private fun notice(id: Int, millis: Long = 0) = Notice(id, "Chat", "Anna", "Are you coming?", actions = listOf("default" to "Open", "reply" to "Reply"), millis = millis)
+
+    @AfterTest
+    fun systemMode() { SystemAppearance.isDark = false }
+
+    @Test
+    fun picturesOfTheBarAndItsPanels() {
+        for (mode in listOf(ThemeMode.Dark, ThemeMode.Light)) {
+            val look = shellThemes(mode)
+            look.light = look.light.copy(motion = Motion.None)
+            look.dark = look.dark.copy(motion = Motion.None)
+            val window = HeadlessWindow(1536, 560) { Desktop(BarView(model, look), model, look) }
+            val name = mode.name.lowercase()
+            model.close()
+            model.clearNotices()
+            window.picture("bar-$name")
+            for (panel in listOf(Panel.Launcher, Panel.Wallpapers, Panel.Monitors, Panel.Clipboard, Panel.Session)) {
+                model.open(panel)
+                window.picture("${panel.name.lowercase()}-$name")
+            }
+            model.notify(notice(1))
+            model.notify(Notice(2, "System", "Battery low", "15 % left", urgent = true, millis = 0))
+            // The light ones differ in their colours alone.
+            for (page in if (mode == ThemeMode.Dark) Page.entries else listOf(Page.Home, Page.Weather)) {
+                model.toggle(page, if (page == Page.Calendar) "clock" else "status")
+                window.picture("page-${page.name.lowercase()}-$name")
+            }
+            window.dispose()
+            // They hide while a panel is open in their corner.
+            model.close()
+            assertEquals(2, model.shownToasts.size)
+            val toasts = HeadlessWindow(TOAST_WIDTH, 240, scale = 2f) { ToastView(model, look) }
+            toasts.picture("toasts-$name")
+            toasts.dispose()
+        }
+    }
+
+    @Test
+    fun workspacesAreFocusedByClickAndWheel() {
+        val window = window()
+        window.render()
+        window.click("workspace-4")
+        window.click("workspace-2")
+        val at = window.boundsOf("workspaces")
+        window.window.scroll(at.x + 5f, at.y + 5f, 0f, 48f)
+        window.window.scroll(at.x + 5f, at.y + 5f, 0f, -48f)
+        assertEquals(listOf("workspace 4", "workspace 3", "workspace 1"), system.calls)
+        window.dispose()
+    }
+
+    @Test
+    fun aPanelOpensClosesAndGivesWayToAnother() {
+        val window = window()
+        window.render()
+        window.click("clock")
+        window.render()
+        assertTrue(window.shows("December 2026"))
+        window.click("next")
+        assertTrue(window.shows("January 2027"))
+        window.click("volume")
+        window.render()
+        assertEquals(Page.Audio, model.page)
+        assertTrue(window.shows("Applications"))
+        window.click("page-System")
+        assertTrue(window.shows("Processor"))
+        window.click(100f, 550f)
+        assertNull(model.panel)
+        window.dispose()
+    }
+
+    @Test
+    fun aPanelWaitsForTheSurfaceToGrow() {
+        val window = window(BAR_HEIGHT)
+        model.toggle(Page.Calendar, "clock")
+        window.render()
+        assertFalse(window.shows("December 2026"))
+        window.dispose()
+    }
+
+    @Test
+    fun theLauncherFindsAndStartsAnApp() {
+        val window = window()
+        window.render()
+        window.click("launcher")
+        window.render()
+        window.window.textInput("fi")
+        window.render()
+        assertFalse(window.shows("Alacritty"))
+        window.window.keyDown(Keys.Down)
+        window.window.keyDown(Keys.Enter)
+        assertEquals(listOf("launch firefox"), system.calls)
+        assertNull(model.panel)
+        window.dispose()
+    }
+
+    @Test
+    fun theWheelOverTheVolumeChangesIt() {
+        val window = window()
+        window.render()
+        val at = window.boundsOf("volume")
+        window.window.scroll(at.x + 2f, at.y + 2f, 0f, -48f)
+        assertEquals(0.5f, model.volume!!, 0.001f)
+        window.dispose()
+    }
+
+    @Test
+    fun calendarMath() {
+        assertEquals(0, weekdayOf(2026, 12, 21))
+        assertEquals(3, weekdayOf(1970, 1, 1))
+        assertEquals(1, weekdayOf(2000, 2, 29))
+        assertEquals(29, daysIn(2028, 2))
+        assertEquals(28, daysIn(2100, 2))
+        assertEquals(52, isoWeek(2026, 12, 21))
+        assertEquals(53, isoWeek(2027, 1, 1))
+        assertEquals(1, isoWeek(2024, 12, 30))
+    }
+
+    @Test
+    fun readsJson() {
+        val value = parseJson("""{"a": [1, -2.5e1, true, null], "b": {"c": "x\"ä\n"}, "d": {}, "e": []}""")
+        assertEquals(-25.0, value.at("a", 1))
+        assertEquals("x\"ä\n", value.at("b", "c"))
+        assertNull(value.at("b", "none", 3))
+        for (bad in listOf("", "{", "[1,]", "{\"a\" 1}", "tru", "[1] 2", "\"\\u12")) assertNull(parseJson(bad), bad)
+    }
+
+    @Test
+    fun readsDesktopEntries() {
+        val entry = "[Desktop Entry]\nType=Application\nName=Files\nName[de]=Dateien\nExec=files --new %U\n[Desktop Action x]\nName=Other\nExec=other"
+        assertEquals(App("Files", "", "files --new", category = "Other"), parseDesktopEntry(entry))
+        assertEquals("Tools", parseDesktopEntry(entry.replace("Type=Application", "Type=Application\nCategories=GTK;Utility;"))?.category)
+        assertNull(parseDesktopEntry(entry.replace("Type=Application", "Type=Application\nNoDisplay=true")))
+        assertNull(parseDesktopEntry("[Desktop Entry]\nType=Link\nName=A\nExec=a"))
+    }
+
+    @Test
+    fun aNotificationShowsExpiresAndStaysInTheHistory() {
+        model.notify(notice(1))
+        model.notify(notice(2))
+        assertEquals(listOf(2, 1), model.toasts.map { it.id })
+        assertEquals(2, model.unread)
+        // The same one again takes its own place.
+        model.notify(notice(1).copy(title = "Ben"))
+        assertEquals(listOf("Ben", "Anna"), model.history.map { it.title })
+        model.leave(1, CloseReason.Expired)
+        assertEquals(listOf(2), model.toasts.map { it.id })
+        assertEquals(2, model.history.size)
+        model.leave(2, CloseReason.ClosedByApp)
+        assertEquals(1, model.history.size)
+        assertEquals(listOf("closed 1 Expired", "closed 2 ClosedByApp"), system.calls)
+    }
+
+    @Test
+    fun whileQuietOnlyUrgentNotificationsShow() {
+        model.toggleQuiet()
+        model.notify(notice(1))
+        model.notify(notice(2).copy(urgent = true))
+        assertEquals(listOf(2), model.toasts.map { it.id })
+        assertEquals(2, model.history.size)
+    }
+
+    @Test
+    fun notificationsDoNotCoverAPanelInTheirCorner() {
+        model.notify(notice(1))
+        for (panel in listOf(Panel.Clipboard, Panel.Session)) { model.open(panel); assertTrue(model.shownToasts.isEmpty()) }
+        model.toggle(Page.Home, "status")
+        assertTrue(model.shownToasts.isEmpty())
+        model.toggle(Page.Calendar, "clock")
+        assertEquals(1, model.shownToasts.size)
+        model.open(Panel.Launcher)
+        assertEquals(1, model.shownToasts.size)
+        model.open(Panel.Clipboard)
+        model.close()
+        assertEquals(1, model.shownToasts.size)
+    }
+
+    @Test
+    fun aNotificationsButtonsAnswerItsApplication() {
+        model.notify(notice(4))
+        val window = HeadlessWindow(TOAST_WIDTH, 300) { ToastView(model, shellThemes(ThemeMode.Dark)) }
+        window.render()
+        window.click("action-reply")
+        assertEquals(listOf("invoke 4 reply", "closed 4 Dismissed"), system.calls)
+        assertTrue(model.toasts.isEmpty())
+        window.dispose()
+    }
+
+    @Test
+    fun theHistoryIsOnItsPageAndLookingAtItReadsIt() {
+        val window = window()
+        model.notify(notice(1))
+        window.render()
+        window.click("notifications")
+        window.render()
+        assertTrue(window.shows("Are you coming?"))
+        assertEquals(0, model.unread)
+        window.click("clear notifications")
+        assertTrue(window.shows("No notifications"))
+        window.dispose()
+    }
+
+    @Test
+    fun whatEndsTheSessionAsksOnceMore() {
+        val window = window()
+        window.render()
+        window.click("session")
+        window.render()
+        window.click("session-ShutDown")
+        assertTrue(system.calls.isEmpty())
+        assertTrue(window.shows("Really?"))
+        window.click("session-ShutDown")
+        assertEquals(listOf("session ShutDown"), system.calls)
+        window.click("session")
+        window.render()
+        window.window.keyDown("1")
+        assertEquals("session Lock", system.calls.last())
+        window.dispose()
+    }
+
+    @Test
+    fun theClipboardKeepsWhatWasCopiedOnce() {
+        val window = window()
+        model.copied(Clip("https://example.org"))
+        model.copied(Clip("  "))
+        assertEquals(listOf("https://example.org"), model.clips.map { it.text }.filter { "fun" !in it })
+        assertEquals("https://example.org", model.clips.first().text)
+        window.render()
+        window.click("clipboard")
+        window.render()
+        window.click("clip-0")
+        assertEquals(listOf("copy https://example.org"), system.calls)
+        assertNull(model.panel)
+        window.dispose()
+    }
+
+    @Test
+    fun theClipboardsSearchHasTheKeyboard() {
+        val window = window()
+        window.render()
+        window.click("clipboard")
+        window.render()
+        // Typed without a click: the search takes it, not the button that clears the history.
+        window.window.textInput("exam")
+        window.render()
+        assertTrue(window.shows("https://example.org"))
+        assertFalse(window.shows("println"))
+        window.window.keyDown(Keys.Enter)
+        assertEquals(listOf("copy https://example.org"), system.calls)
+        assertEquals(2, model.clips.size, "nothing was cleared")
+        window.dispose()
+    }
+
+    @Test
+    fun aListWithNothingInItSaysSo() {
+        val window = window()
+        window.render()
+        window.click("launcher")
+        window.render()
+        window.window.textInput("zzzz")
+        window.render()
+        // In a panel that is as high as what is in it, the hint keeps its own height and is not cut away.
+        assertTrue(window.shows("Nothing found"))
+        model.clearClips()
+        model.open(Panel.Clipboard)
+        window.render()
+        assertTrue(window.shows("Nothing copied yet"))
+        window.dispose()
+    }
+
+    @Test
+    fun theSystemIsToldWhatShows() {
+        // What only a page shows is read while it shows, so the system has to know.
+        model.toggle(Page.System, "status")
+        model.turnTo(Page.Home)
+        model.open(Panel.Launcher)
+        model.close()
+        model.close()
+        assertEquals(listOf("opened Control System", "opened Control Home", "opened Launcher Home", "closed"), system.panels)
+        // The courses of the load begin anew when their page comes back.
+        assertEquals(ShellModel.HISTORY, model.cpu.size)
+        model.clearLoad()
+        assertTrue(model.cpu.isEmpty() && model.memory.isEmpty() && model.download.isEmpty() && model.upload.isEmpty())
+    }
+
+    @Test
+    fun findsTheUsersFolders() {
+        val dirs = "# made by xdg-user-dirs\nXDG_DESKTOP_DIR=\"\$HOME/Desktop\"\n  XDG_PICTURES_DIR=\"\$HOME/Bilder\"\nXDG_MUSIC_DIR=\"/mnt/music/\"\nXDG_VIDEOS_DIR=\"\$HOME/\"\n"
+        assertEquals("/home/anna/Bilder", userDirectory(dirs, "PICTURES", "/home/anna"))
+        assertEquals("/mnt/music", userDirectory(dirs, "MUSIC", "/home/anna"))
+        assertNull(userDirectory(dirs, "VIDEOS", "/home/anna"), "the home folder itself means there is none")
+        assertNull(userDirectory(dirs, "DOWNLOAD", "/home/anna"))
+        assertNull(userDirectory("", "PICTURES", "/home/anna"))
+    }
+
+    @Test
+    fun aMonitorWithoutADescriptionShowsItsSizeAlone() {
+        model.monitors = model.monitors.map { it.copy(description = "") }
+        val window = window()
+        window.render()
+        window.click("monitors")
+        window.render()
+        assertTrue(window.shows("3072×1920"))
+        assertFalse(window.shows(" · 3072×1920"))
+        window.dispose()
+    }
+
+    @Test
+    fun aNewWifiAsksForItsPassword() {
+        val window = window()
+        window.render()
+        window.click("network")
+        window.render()
+        // The second in the list; the first is connected and the third is open.
+        window.click(window.find { it.key == "connect" }.first())
+        window.render()
+        assertTrue(system.calls.isEmpty())
+        window.window.textInput("secret123")
+        window.render()
+        window.window.keyDown(Keys.Enter)
+        assertEquals(listOf("connect Neighbours secret123"), system.calls)
+        window.dispose()
+    }
+
+    @Test
+    fun theTrayActivatesAndShowsItsMenu() {
+        val window = window()
+        window.render()
+        window.click("tray-sync")
+        assertEquals(listOf("activate sync"), system.calls)
+        val at = window.boundsOf("tray-chat")
+        window.window.mouseDown(at.x + 9f, at.y + 9f, MouseButton.Right)
+        window.window.mouseUp(at.x + 9f, at.y + 9f, MouseButton.Right)
+        assertEquals(Panel.Tray, model.panel)
+        model.trayMenu = listOf(TrayEntry(1, "Open", true, false, false), TrayEntry(2, "", true, false, true), TrayEntry(3, "Quit", true, false, false))
+        window.render()
+        window.clickText("Quit")
+        assertEquals("choose Quit", system.calls.last())
+        window.dispose()
+    }
+
+    @Test
+    fun monitorsAreAppliedTogether() {
+        val window = window()
+        window.render()
+        window.click("monitors")
+        window.render()
+        window.click("Scale")
+        window.render()
+        window.clickText("1.5")
+        window.render()
+        assertTrue(system.calls.isEmpty())
+        window.click("apply")
+        // The other monitor's rule stays as it was.
+        assertEquals(listOf("monitors [2, 1.5]"), system.calls)
+        window.dispose()
+    }
+
+    @Test
+    fun monitorConfigurationKeepsWhatItDoesNotKnow() {
+        val config = MonitorConfig.parse(MONITORS)
+        assertEquals(listOf("HDMI-A-1", "eDP-1"), config.rules.map { it.output })
+        assertEquals("eDP-1", config.rules[0].fields["mirror"])
+        val written = config.write(config.rules.map { if (it.output == "eDP-1") it.with("scale", "1.5") else it })
+        assertTrue(written.startsWith("-- Monitors\n\nhl.monitor({\n    output = \"HDMI-A-1\",\n"))
+        assertTrue("    scale   = 1.5,\n    special = \"x\",\n})\nother()" in written, written)
+        assertEquals(config.rules, MonitorConfig.parse(config.write(config.rules)).rules)
+        assertEquals("-- none\n\nhl.monitor({\n    output = \"A\",\n})\n", MonitorConfig.parse("-- none\n").write(listOf(MonitorRule(mapOf("output" to "A")))))
+    }
+
+    @Test
+    fun findsAndCopiesAnEmoji() {
+        model.emojis = parseEmojis("""[{"emoji":"😀","name":"grinning face","keywords":["smile","happy"]},{"emoji":"🐱","name":"cat face","keywords":["pet"]},{"emoji":"🎉","name":"party popper","keywords":["face"]}]""")
+        assertEquals(listOf("😀", "🐱", "🎉"), model.findEmoji("face").map { it.text })
+        assertEquals(listOf("🐱"), model.findEmoji("pet cat").map { it.text })
+        val window = window()
+        model.open(Panel.Emoji)
+        window.render()
+        window.window.textInput("cat")
+        window.render()
+        window.window.keyDown(Keys.Enter)
+        assertEquals("copy 🐱", system.calls.last())
+        assertNull(model.panel)
+        assertEquals("🐱", model.findEmoji("").first().text)
+        model.open(Panel.Emoji)
+        window.picture("emoji-dark")
+        window.dispose()
+        assertTrue(parseEmojis("{}").isEmpty())
+    }
+
+    @Test
+    fun showsWhatAKeyChanged() {
+        val window = HeadlessWindow(OSD_WIDTH, OSD_HEIGHT, scale = 2f) { OsdView(model, shellThemes(ThemeMode.Dark)) }
+        // The host's, where there is a desktop; nothing here waits for it to hide again.
+        Kpui.uiDispatcher = kotlinx.coroutines.Dispatchers.Unconfined
+        model.show(Osd.Volume)
+        window.picture("osd-dark")
+        assertTrue(window.shows("45%"))
+        model.toggleMuted()
+        window.render()
+        assertTrue(window.shows("Off"))
+        window.dispose()
+    }
+
+    @Test
+    fun aProgramThatComesBackIsHeardSoon() {
+        fun pauses(installed: Boolean) = generateSequence(pause(0, ran = 5, installed)) { pause(it, ran = 5, installed) }.take(12).toList()
+        // The sound server is away: looked for every half a minute, however long that lasts.
+        assertEquals(listOf(1, 2, 4, 8, 16, 30, 30, 30, 30, 30, 30, 30), pauses(installed = true))
+        // There is no such program: that costs next to nothing.
+        assertEquals(600, pauses(installed = false).last())
+        // It ran for a while, so what came before does not count.
+        assertEquals(1, pause(before = 30, ran = 60_000, installed = true))
+    }
+
+    @Test
+    fun calculates() {
+        assertEquals("14", calculate("2 + 3 * 4"))
+        assertEquals("20", calculate("(2+3)*4"))
+        assertEquals("-1.5", calculate("3 / -2"))
+        assertEquals("0.3", calculate("0,1 + 0.2"))
+        assertEquals("1024", calculate("2^10"))
+        for (none in listOf("", "42", "firefox", "7zip", "2 +", "1/0", "c++")) assertNull(calculate(none), none)
+    }
+
+    @Test
+    fun readsTheWeatherAndWhereItIs() {
+        val json = """{"elevation":216.0,"current":{"temperature_2m":5.6,"apparent_temperature":3.6,"is_day":0,"weather_code":3,"wind_speed_10m":8.2,"wind_direction_10m":310},
+            "hourly":{"time":["2026-12-21T21:00","2026-12-21T22:00","2026-12-21T23:00"],"temperature_2m":[6.1,5.7,5.2],"weather_code":[3,3,61]},
+            "daily":{"time":["2026-12-21"],"weather_code":[3],"temperature_2m_max":[8.9],"temperature_2m_min":[5.8],"sunrise":["2026-12-21T07:42"],"sunset":["2026-12-21T16:03"],"uv_index_max":[0.4]}}"""
+        val weather = parseWeather(json, "Vienna", "2026-12-21T22")!!
+        assertEquals(6, weather.temperature)
+        assertFalse(weather.day)
+        assertEquals(WeatherDay(0, 3, 6, 9), weather.days.single())
+        assertEquals(listOf("22:00", "23:00"), weather.hours.map { it.time })
+        assertEquals("NW", compass(weather.windFrom))
+        assertNull(parseWeather("no", "", ""))
+        val (city, latitude, longitude) = placeOfZone("# comment\nAT\t+4813+01620\tEurope/Vienna\n", "Europe/Vienna")!!
+        assertEquals("Vienna", city)
+        assertEquals(48.2167f, latitude, 0.001f)
+        assertEquals(16.3333f, longitude, 0.001f)
+    }
+
+    @Test
+    fun notificationTextLosesItsMarkup() {
+        assertEquals("a & b\nlink <3", plainText("<b>a</b> &amp; b<br/><a href=\"x\">link</a> &lt;3"))
+    }
+
+    private companion object {
+        const val MONITORS = """-- Monitors
+
+hl.monitor({
+    output    = "HDMI-A-1",
+    mode      = "highres",
+    scale     = 2,
+    mirror    = "eDP-1", -- shows the same
+})
+
+hl.monitor({
+    output   = "eDP-1",
+    mode     = "3072x1920@120.00",
+    scale    = 2,
+    special  = "x",
+})
+other()
+"""
+    }
+}

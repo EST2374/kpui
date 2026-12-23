@@ -39,6 +39,24 @@ object ContactLabels {
     // Email.TYPE_* 1 to 4.
     private val emailNames = arrayOf(null, "Home", "Work", "Other", "Mobile")
 
+    // StructuredPostal.TYPE_* 1 to 3 and Website.TYPE_* 1 to 7.
+    private val placeNames = arrayOf(null, "Home", "Work", "Other")
+    private val siteNames = arrayOf(null, "Homepage", "Blog", "Profile", "Home", "Work", "FTP", "Other")
+
+    /** The name of an address's label, as [number]. */
+    fun place(type: Int, custom: String?): String = name(placeNames, type, custom)
+
+    /** The name of a website's label, as [number]. */
+    fun site(type: Int, custom: String?): String = name(siteNames, type, custom)
+
+    /** The type that [number], [email], [place] or [site] calls [label], or [CUSTOM] for a word of the user's own. */
+    fun numberType(label: String): Int = type(phoneNames, label)
+    fun emailType(label: String): Int = type(emailNames, label)
+    fun placeType(label: String): Int = type(placeNames, label)
+    fun siteType(label: String): Int = type(siteNames, label)
+
+    private fun type(names: Array<String?>, label: String): Int = names.indexOf(label).coerceAtLeast(CUSTOM)
+
     /** The name of a number's label: its [type], or [custom] for a label of the user's own. */
     fun number(type: Int, custom: String?): String = name(phoneNames, type, custom)
 
