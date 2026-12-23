@@ -349,7 +349,7 @@ internal open class SceneParts {
         const val LONGEST_PAUSE_NANOS = 150_000_000L
 
         // Roughly what each kind of operation costs to draw, by Scene's numbers for them.
-        val WEIGHTS = IntArray(13).also {
+        val WEIGHTS = IntArray(Scene.FLOATS.size).also {
             it[Scene.QUAD] = 1
             it[Scene.SHADOW] = 4
             it[Scene.TEXT] = 3
@@ -359,6 +359,9 @@ internal open class SceneParts {
             it[Scene.PUSH_LAYER] = 4
             it[Scene.GLYPHS] = 2
             it[Scene.GLYPH_SHADOW] = 4
+            it[Scene.LINE] = 1
+            it[Scene.CIRCLE] = 1
+            it[Scene.PATH] = 4
         }
     }
 }
