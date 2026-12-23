@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.backend.outdatedNote
+import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
@@ -116,6 +118,7 @@ class NotesView(
                 border(0.px, Color.Transparent)
             }) { model.query = it }
         }
+        sync?.let { outdatedNote(it.sync) { mx(16.px); mb(8.px) } }
         val columns = if (windowSize().width >= 640f) 2 else 1
         val pinned = model.pinnedNotes
         val others = model.otherNotes
@@ -634,9 +637,7 @@ private fun TextInput.bareField(palette: Palette, placeholder: String) {
 /** A check box as the list and the editor draw it: a drop-shaped square, filled when ticked. */
 private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     val palette = theme.palette
-    // The drop at a small size: its square corner shrinks with the box below 20 px.
-    val r = (side * 0.3f).px
-    size(side.px); flexNone(); row(); center(); rounded(r, if (side < 20f) 2.px else theme.metrics.dropCorner, r, r)
+    size(side.px); flexNone(); row(); center(); tickCorners(side)
     if (checked) {
         bg(palette.accent)
         icon(AppIcons.Check) { size((side * 0.8f).px); stroke(2.4f); color(palette.onAccent) }

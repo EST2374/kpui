@@ -7,6 +7,9 @@ import dev.kpui.TimePart
 /** Which of the editor's dates and times is open to be picked. */
 enum class Picking { StartDay, StartTime, EndDay, EndTime, Until }
 
+/** What the editor writes: something that takes a while, a moment to remind of, or something to tick off. */
+enum class EventKind(val label: String) { Event("Event"), Reminder("Reminder"), Task("Task") }
+
 /** What the repeat's end is counted by. */
 enum class RepeatEnd(val label: String) { Never("Never"), OnDay("On a day"), After("After some times") }
 
@@ -29,9 +32,18 @@ class EventEditorModel(
     /** How many minutes before the start the clock rings, or `null`. */
     var ring: Int? by state(originalRing)
 
-    /** Whether a reminder is written: it has a moment and no end. */
-    var reminder: Boolean by state(original.isReminder)
+    /** What is written. */
+    var kind: EventKind by state(if (original.task != null) EventKind.Task else if (original.isReminder) EventKind.Reminder else EventKind.Event)
         private set
+
+    /** What a new one can be: tasks only where something keeps them. */
+    val kinds: List<EventKind> get() = if (calendar.keepsTasks) EventKind.entries else EventKind.entries - EventKind.Task
+
+    /** Whether it has a moment, or a day, and no end. */
+    val reminder: Boolean get() = kind != EventKind.Event
+
+    /** Whether it is on a day: everything but a task that is due on none. */
+    val dated: Boolean get() = draft.task?.dated != false
 
     /** The date or time open to be picked. */
     var picking: Picking? by state(null)
@@ -71,11 +83,37 @@ class EventEditorModel(
     /** Puts it into the calendar [id]; only a new event can choose, since no store moves one. */
     fun setCalendar(id: String) { if (isNew) draft = draft.copy(calendar = id) }
 
-    /** Makes it a reminder, or an event an hour long. */
-    fun makeReminder(on: Boolean) {
-        if (on == reminder) return
-        reminder = on
+    /** Makes it a [kind]: an event is an hour long, or as long as it was. */
+    fun make(kind: EventKind) {
+        val before = this.kind
+        if (kind == before) return
+        if (!dated) setDated(true)
+        this.kind = kind
         picking = null
+        // Each is kept where such a thing can be, and stays where it is when it can.
+        val there = if (kind == EventKind.Task) calendar.taskCalendars else calendar.writable
+        draft = draft.copy(
+            task = if (kind == EventKind.Task) TaskState() else null,
+            calendar = draft.calendar.takeIf { id -> there.any { it.id == id } && (kind == EventKind.Task) == (before == EventKind.Task) } ?: calendar.usual(kind),
+        )
+        if ((kind != EventKind.Event) != (before != EventKind.Event)) makeMoment(kind != EventKind.Event)
+    }
+
+    /** Lets a task be due on a day, or on none. */
+    fun setDated(on: Boolean) {
+        val now = draft
+        if (now.task == null || on == dated) return
+        picking = null
+        if (on) {
+            val day = maxOf(calendar.day, calendar.today)
+            draft = now.copy(allDay = true, start = day * WallTime.DAY, end = (day + 1) * WallTime.DAY, notify = listOf(MORNING), task = now.task.copy(dated = true))
+        } else {
+            draft = now.copy(repeat = null, otherRule = null, notify = emptyList(), task = now.task.copy(dated = false))
+            ring = null
+        }
+    }
+
+    private fun makeMoment(on: Boolean) {
         val now = draft
         if (now.allDay) {
             if (on) draft = now.copy(end = now.start + WallTime.DAY)
@@ -247,15 +285,10 @@ class EventEditorModel(
     // -----------------------------------------------------------------------------------------
 
     /** The notification's leads the editor offers, the one set among them. */
-    val leads: List<Int?> get() = choices(draft.notify.firstOrNull())
+    val leads: List<Int?> get() = CalendarWords.choices(draft.notify.firstOrNull(), draft.allDay)
 
     /** The alarm's leads the editor offers. */
-    val ringLeads: List<Int?> get() = choices(ring)
-
-    private fun choices(set: Int?): List<Int?> {
-        val usual = if (draft.allDay) CalendarWords.dayLeads else CalendarWords.leads
-        return listOf<Int?>(null) + if (set == null || set in usual) usual else (usual + set).sorted()
-    }
+    val ringLeads: List<Int?> get() = CalendarWords.choices(ring, draft.allDay)
 
     /** Notifies [minutes] before the start, or not at all; further notifications the event has stay. */
     fun notifyBefore(minutes: Int?) {
@@ -270,7 +303,7 @@ class EventEditorModel(
     /**
      * Which times a save can be for: none to choose from for an event that comes once. A repeat
      * that was changed cannot be for one time alone, and a series this app cannot read is not
-     * split.
+     * split. A task is there only once, at the time it is due next.
      */
     val scopes: List<EditScope> get() = scopesOf(original, repeatChanged())
 
@@ -300,7 +333,7 @@ class EventEditorModel(
 
         /** What a change of [event], opened at one of its times, can be for. */
         fun scopesOf(event: EventDraft, repeatChanged: Boolean = false): List<EditScope> = when {
-            event.id == null || !event.repeats -> emptyList()
+            event.id == null || !event.repeats || event.task != null -> emptyList()
             event.otherRule != null -> if (repeatChanged) emptyList() else listOf(EditScope.One, EditScope.All)
             repeatChanged -> listOf(EditScope.Following, EditScope.All)
             else -> listOf(EditScope.One, EditScope.Following, EditScope.All)

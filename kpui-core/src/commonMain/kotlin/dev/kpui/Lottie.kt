@@ -20,12 +20,17 @@ import kotlin.math.tan
  *
  * It is read and drawn by kpui itself, the same on every platform: shape layers (paths,
  * rectangles, ellipses, stars and polygons, groups, fills, strokes with their dashes, ends and
- * corners, gradients, trim paths, repeaters), solid, null and image layers, parents,
- * precompositions with their time stretched or remapped, masks and track mattes, and every
- * property's keyframes with their easing, held or moving along a curve.
+ * corners, gradients, trim paths, repeaters), text layers with the animators that move their
+ * letters, solid, null and image layers, parents, precompositions with their time stretched or
+ * remapped, masks and track mattes, and every property's keyframes with their easing, held or
+ * moving along a curve.
  *
- * Not drawn: text layers, images that are not in the file itself, effects, blend modes, merged
- * paths and fills by the even-odd rule. Masks and mattes cut along the shapes they are made of:
+ * Text is drawn with the letters' shapes that the file brings ("Glyphs" in Bodymovin's
+ * settings). Letters it has no shape of come from the system's fonts, the one the file names if
+ * it is installed: filled only, never mirrored or skewed, and cut by the box around a mask.
+ *
+ * Not drawn: text along a path, images that are not in the file itself, effects, blend modes,
+ * merged paths and fills by the even-odd rule. Masks and mattes cut along the shapes they are made of:
  * a mask's feather and expansion are left out, and where shapes of different opacity make one
  * mask or matte, it lets everything through as the strongest of them does. An image is cut by
  * the box around a mask.
@@ -58,22 +63,36 @@ class Lottie internal constructor(private val root: LottieComp, val frameRate: F
         return firstFrame + min(into, length - LAST)
     }
 
+    /**
+     * How long after [millis] to draw it again, to show it as often as the file has frames in a
+     * second: until the file's next frame begins. A frame of the window comes with the screen's
+     * refresh nearest the time asked for, so a little before it; a beginning that near counts as
+     * reached, or every frame of the file would be drawn twice.
+     */
+    internal fun millisToNextFrame(millis: Long): Long {
+        val perFrame = 1000f / frameRate
+        val left = perFrame - (millis % durationMillis) % perFrame
+        return (if (left < NEAR_MILLIS) left + perFrame else left).coerceAtLeast(NEAR_MILLIS).toLong()
+    }
+
     /** Whether it has played [loops] times (never when that is 0) [millis] after it started. */
     fun isOver(millis: Long, loops: Int = 0): Boolean = loops > 0 && millis >= durationMillis * loops
 
     /**
      * Draws [frame] into the box at ([x], [y]) of [width] × [height], as large as fits and in
      * its middle, onto [scene]. Shapes are made into paths in the box's pixels, so nothing is
-     * scaled as a picture.
+     * scaled as a picture. Letters that the file has no shapes of are drawn with [text].
      */
-    internal fun paint(scene: Scene, frame: Float, x: Float, y: Float, width: Float, height: Float) {
+    internal fun paint(
+        scene: Scene, frame: Float, x: Float, y: Float, width: Float, height: Float, text: TextLayoutCache? = null,
+    ) {
         if (width <= 0f || height <= 0f) return
         val scale = min(width / this.width, height / this.height)
         val left = x + (width - this.width * scale) / 2f
         val top = y + (height - this.height * scale) / 2f
         // What moves in from outside the stage waits there unseen.
         scene.pushClip(Rect(left, top, this.width * scale, this.height * scale))
-        LottiePainter(scene).comp(root, frame, Matrix2D(scale, 0f, 0f, scale, left, top))
+        LottiePainter(scene, text).comp(root, frame, Matrix2D(scale, 0f, 0f, scale, left, top))
         scene.popClip()
     }
 
@@ -83,6 +102,10 @@ class Lottie internal constructor(private val root: LottieComp, val frameRate: F
         // How far before its end the last frame is shown: a layer that ends with the animation
         // is still there.
         private const val LAST = 0.001f
+
+        // How much sooner than asked for a frame may come: what `PaintScope.nextFrame` rounds
+        // to the nearest refresh, a host's timer that fires early, and whole milliseconds.
+        private const val NEAR_MILLIS = (WAKE_EARLY_NANOS + WAKE_SLACK_NANOS) / 1_000_000f + 1f
 
         /**
          * Reads a Lottie animation from its JSON. A file that is no Lottie, or that is
@@ -162,15 +185,14 @@ class LottiePlayer(val animation: Lottie, private val playing: Boolean = true, p
             if (clock[1] < 0L) clock[1] = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
             millis = clock[1]
         }
-        animation.paint(cx.scene, animation.frameAt(millis, loops), bounds.x, bounds.y, bounds.width, bounds.height)
+        animation.paint(cx.scene, animation.frameAt(millis, loops), bounds.x, bounds.y, bounds.width, bounds.height, cx.text)
         if (playing && !animation.isOver(millis, loops)) {
             if (cx.outOfSight(bounds)) {
                 cx.paintAgainWithTheNextFrame()
             } else {
-                // The file's next whole frame: an animation made at 30 frames a second is shown at 30.
-                val perFrame = 1000f / animation.frameRate
-                val next = ((floor(millis / perFrame) + 1f) * perFrame).toLong()
-                cx.requestFrameAfter(max(1L, next - millis))
+                // An animation made at 30 frames a second is shown at 30. Until then its view is
+                // as any other that did not change, also in frames that come for something else.
+                cx.wakeViewAfter(animation.millisToNextFrame(millis))
             }
         }
     }
@@ -465,6 +487,7 @@ internal class LottieLayer(
     val matte: LottieMatte?,
     val masks: List<LottieMask>,
     val image: LottieImage?,
+    val text: LottieText?,
     val hidden: Boolean,
 )
 
@@ -481,6 +504,10 @@ private class LottieReader(private val json: String) {
     private val assets = HashMap<String, Map<String, Any?>>()
     private val comps = HashMap<String, LottieComp>()
     private val reading = HashSet<String>()
+    private val fonts = HashMap<String, LottieFont>()
+
+    // The letters the file has shapes of, by family and style of the font and the letter.
+    private val glyphs = HashMap<Triple<String, String, String>, LottieGlyph>()
     private var frameRate = 30f
 
     fun read(): Lottie {
@@ -498,6 +525,15 @@ private class LottieReader(private val json: String) {
             val id = map["id"] as? String ?: continue
             @Suppress("UNCHECKED_CAST")
             assets[id] = map as Map<String, Any?>
+        }
+        for (entry in list((root["fonts"] as? Map<*, *>)?.get("list"))) {
+            val map = entry as? Map<*, *> ?: continue
+            fonts[map["fName"] as? String ?: continue] = font(map)
+        }
+        for (entry in list(root["chars"])) {
+            val map = entry as? Map<*, *> ?: continue
+            val key = Triple(map["fFamily"] as? String ?: "", map["style"] as? String ?: "", map["ch"] as? String ?: continue)
+            glyphs[key] = LottieGlyph(number(map["w"]) ?: 0f, items(list((map["data"] as? Map<*, *>)?.get("shapes"))))
         }
         val comp = LottieComp(width.toInt(), height.toInt(), inPoint, outPoint, frameRate)
         fillLayers(comp, list(root["layers"] ?: fail("it has no layers")))
@@ -558,8 +594,108 @@ private class LottieReader(private val json: String) {
             },
             masks = list(map["masksProperties"]).mapNotNull { mask(it as? Map<*, *> ?: return@mapNotNull null) },
             image = if (type == IMAGE && refId != null) image(refId) else null,
+            text = if (type == TEXT) (map["t"] as? Map<*, *>)?.let { text(it) } else null,
             hidden = map["hd"] == true,
         )
+    }
+
+    private fun font(map: Map<*, *>): LottieFont {
+        val style = map["fStyle"] as? String ?: ""
+        val words = style.lowercase()
+        val weight = when {
+            "thin" in words || "hairline" in words -> 100
+            "extralight" in words || "extra light" in words || "ultralight" in words -> 200
+            "light" in words -> 300
+            "medium" in words -> 500
+            "semibold" in words || "semi bold" in words || "demibold" in words || "demi" in words -> 600
+            "extrabold" in words || "extra bold" in words || "heavy" in words -> 800
+            "black" in words -> 900
+            "bold" in words -> 700
+            else -> 400
+        }
+        return LottieFont(
+            map["fFamily"] as? String ?: "", style, FontWeight(weight), "italic" in words || "oblique" in words,
+            number(map["ascent"]) ?: DEFAULT_ASCENT,
+        )
+    }
+
+    private fun text(map: Map<*, *>): LottieText? {
+        val held = (map["d"] as? Map<*, *>)?.get("k")
+        val documents = (held as? List<*> ?: listOf(held)).mapNotNull { textDocument(it as? Map<*, *> ?: return@mapNotNull null) }
+        if (documents.isEmpty()) return null
+        val more = map["m"] as? Map<*, *>
+        return LottieText(
+            documents.sortedBy { it.time },
+            list(map["a"]).mapNotNull { animator(it as? Map<*, *> ?: return@mapNotNull null) },
+            grouping = int(more?.get("g")) ?: 1,
+            alignment = (more?.get("a") as? Map<*, *>)?.let { prop(it) },
+            glyph = { font, letter -> glyphs[Triple(font.family, font.style, letter)] },
+        )
+    }
+
+    private fun textDocument(key: Map<*, *>): LottieTextDocument? {
+        val map = key["s"] as? Map<*, *> ?: return null
+        val said = map["t"] as? String ?: return null
+        val size = number(map["s"]) ?: return null
+        val name = map["f"] as? String ?: ""
+        val area = floats(map["sz"])?.takeIf { it.size >= 2 }
+        val corner = floats(map["ps"])
+        val stroke = floats(map["sc"])?.let { plainColor(it) }
+        val strokeWidth = number(map["sw"]) ?: 0f
+        return LottieTextDocument(
+            time = number(key["t"]) ?: 0f,
+            // Small capitals have no letters of their own here: large ones come nearest.
+            text = if ((int(map["ca"]) ?: 0) != 0) said.uppercase() else said,
+            font = fonts[name] ?: LottieFont(name, "", FontWeight.Normal, false, DEFAULT_ASCENT),
+            size = size,
+            justify = int(map["j"]) ?: 0,
+            tracking = number(map["tr"]) ?: 0f,
+            lineHeight = number(map["lh"]) ?: (size * 1.2f),
+            baselineShift = number(map["ls"]) ?: 0f,
+            fill = floats(map["fc"])?.let { plainColor(it) },
+            stroke = if (strokeWidth > 0f) stroke else null,
+            strokeWidth = strokeWidth,
+            strokeOver = map["of"] == true,
+            corner = corner(int(map["lj"])),
+            box = area?.let { Rect(corner?.getOrNull(0) ?: 0f, corner?.getOrNull(1) ?: 0f, it[0], it[1]) },
+        )
+    }
+
+    private fun animator(map: Map<*, *>): LottieAnimator? {
+        val a = map["a"] as? Map<*, *> ?: return null
+        fun part(name: String): LottieProp? = (a[name] as? Map<*, *>)?.let { prop(it) }
+        return LottieAnimator(
+            selector = (map["s"] as? Map<*, *>)?.let { selector(it) },
+            anchor = part("a"), position = part("p"), scale = part("s"), rotation = part("r"),
+            skew = part("sk"), skewAxis = part("sa"), opacity = part("o"),
+            fill = part("fc"), fillOpacity = part("fo"),
+            stroke = part("sc"), strokeOpacity = part("so"), strokeWidth = part("sw"),
+            tracking = part("t"),
+        )
+    }
+
+    private fun selector(map: Map<*, *>): LottieSelector {
+        fun part(name: String): LottieProp? = (map[name] as? Map<*, *>)?.let { prop(it) }
+        return LottieSelector(
+            start = part("s"), end = part("e"), offset = part("o"), amount = part("a"),
+            byIndex = int(map["r"]) == 2,
+            basedOn = int(map["b"]) ?: 1,
+            shape = int(map["sh"]) ?: 1,
+            easeHigh = part("xe"), easeLow = part("ne"), smoothness = part("sm"),
+            shuffled = map["rn"] == true || int(map["rn"]) == 1,
+        )
+    }
+
+    /** A colour that does not move, as a text has it: three numbers from 0 to 1. */
+    private fun plainColor(values: FloatArray): Color {
+        fun part(i: Int, shift: Int) = (values.getOrElse(i) { 0f }.coerceIn(0f, 1f) * 255f + 0.5f).toInt() shl shift
+        return Color((0xFF shl 24) or part(0, 16) or part(1, 8) or part(2, 0))
+    }
+
+    private fun corner(join: Int?): StrokeCorner = when (join) {
+        2 -> StrokeCorner.Round
+        3 -> StrokeCorner.Bevel
+        else -> StrokeCorner.Miter
     }
 
     private fun mask(map: Map<*, *>): LottieMask? {
@@ -591,11 +727,7 @@ private class LottieReader(private val json: String) {
                 3 -> StrokeEnd.Square
                 else -> StrokeEnd.Butt
             },
-            corner = when (int(map["lj"])) {
-                2 -> StrokeCorner.Round
-                3 -> StrokeCorner.Bevel
-                else -> StrokeCorner.Miter
-            },
+            corner = corner(int(map["lj"])),
             miterLimit = number(map["ml"]) ?: 4f,
             dashes = dashes.filter { it["n"] != "o" }.map { prop(it["v"]) },
             dashOffset = dashes.firstOrNull { it["n"] == "o" }?.let { prop(it["v"]) },
@@ -769,6 +901,10 @@ private class LottieReader(private val json: String) {
         const val SHAPE = 4
         const val PRECOMP = 0
         const val IMAGE = 2
+        const val TEXT = 5
+
+        // Where a font's is not said: about what most have.
+        const val DEFAULT_ASCENT = 75f
     }
 }
 
@@ -869,7 +1005,7 @@ private class Region {
 /** A shape of a matte as it is filled, and how much it lets through: its opacity, or its brightness. */
 private class MatteShape(val path: Path, val value: Float)
 
-private class LottiePainter(private val scene: Scene) {
+private class LottiePainter(private val scene: Scene, private val system: TextLayoutCache?) {
     // What cuts all that is drawn now, from the masks and mattes of the layers it is in.
     private var clips: List<PathClip> = emptyList()
 
@@ -909,6 +1045,7 @@ private class LottiePainter(private val scene: Scene) {
                 if (upright) scene.popClip()
             }
             2 -> layer.image?.let { image(it, matrix) }
+            5 -> layer.text?.let { text(it, frame, matrix) }
             else -> {
                 val paints = paints(layer, frame, matrix)
                 for (p in paints.indices.reversed()) draw(paints[p])
@@ -918,7 +1055,7 @@ private class LottiePainter(private val scene: Scene) {
         clips = outer
     }
 
-    /** What a shape layer or a solid one fills and strokes, top first. */
+    /** What a shape layer, a solid one or a text's own shapes fill and stroke, top first. */
     private fun paints(layer: LottieLayer, frame: Float, matrix: Matrix2D): List<Paint> {
         val paints = ArrayList<Paint>()
         when (layer.type) {
@@ -926,6 +1063,12 @@ private class LottiePainter(private val scene: Scene) {
             SOLID -> if (layer.solidColor.alpha > 0) {
                 val sides = polygon(sides(layer.solidWidth, layer.solidHeight), matrix)
                 paints.add(Paint(listOf(Geometry(listOf(sides))), layer.solidColor, null, null))
+            }
+            5 -> layer.text?.let { text ->
+                val document = text.documentAt(frame) ?: return paints
+                val letters = text.letters(document, frame, ::width)
+                letters(document, letters.filter { it.letter.glyph != null }, matrix, paints)
+                paints.reverse()
             }
         }
         return paints
@@ -965,13 +1108,95 @@ private class LottiePainter(private val scene: Scene) {
         val scaleY = abs(matrix.a * matrix.d - matrix.b * matrix.c) / scaleX
         val width = (if (image.width > 0f) image.width else bitmap.width.toFloat()) * scaleX
         val height = (if (image.height > 0f) image.height else bitmap.height.toFloat()) * scaleY
+        val source = Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
+        turned(matrix) { scene.picture(bitmap, Rect(matrix.tx, matrix.ty, width, height), source, Corners.all(0f)) }
+    }
+
+    // ------------------------------------------------------------------ text
+
+    private fun text(text: LottieText, frame: Float, matrix: Matrix2D) {
+        val document = text.documentAt(frame) ?: return
+        val letters = text.letters(document, frame, ::width)
+        // Letters with shapes and without come in stretches, in the order they are written.
+        var from = 0
+        while (from < letters.size) {
+            var to = from + 1
+            while (to < letters.size && (letters[to].letter.glyph != null) == (letters[from].letter.glyph != null)) to++
+            val stretch = letters.subList(from, to)
+            if (letters[from].letter.glyph != null) {
+                val paints = ArrayList<Paint>()
+                letters(document, stretch, matrix, paints)
+                for (paint in paints) draw(paint)
+            } else {
+                for (letter in stretch) systemText(document, letter, matrix)
+            }
+            from = to
+        }
+    }
+
+    /**
+     * Adds the fills and strokes of [letters] to [into], bottom first. Letters that follow each
+     * other in the same paint, and hide nothing of each other by it, are one.
+     */
+    private fun letters(document: LottieTextDocument, letters: List<LottiePlacedLetter>, matrix: Matrix2D, into: ArrayList<Paint>) {
+        val size = Matrix2D.scale(document.size / 100f, document.size / 100f)
+        val geometries = ArrayList<Geometry>()
+        var from = 0
+        while (from < letters.size) {
+            val first = letters[from]
+            val line = if (first.stroke == null) null else first.strokeWidth * matrix.times(first.matrix).lengthScale
+            var to = from
+            while (to < letters.size) {
+                val letter = letters[to]
+                if (to > from) {
+                    if (letter.fill != first.fill || letter.stroke != first.stroke) break
+                    if ((first.fill?.alpha ?: 255) < 255 || (first.stroke?.alpha ?: 255) < 255) break
+                    if (line != null && abs(letter.strokeWidth * matrix.times(letter.matrix).lengthScale - line) > 0.001f) break
+                }
+                letter.letter.glyph?.let { glyph ->
+                    items(glyph.shapes, glyph.shapes.size, 0f, matrix.times(letter.matrix).times(size), 1f, geometries, ArrayList())
+                }
+                to++
+            }
+            val shapes = ArrayList(geometries)
+            geometries.clear()
+            from = to
+            if (shapes.isEmpty()) continue
+            val fill = first.fill?.takeIf { it.alpha > 0 }?.let { Paint(shapes, it, null, null) }
+            val stroke = if (line == null || line <= 0f || first.stroke!!.alpha == 0) null else {
+                Paint(shapes, first.stroke, null, Stroke(line, StrokeEnd.Butt, document.corner, 4f, null, 0f))
+            }
+            if (stroke != null && !document.strokeOver) into.add(stroke)
+            if (fill != null) into.add(fill)
+            if (stroke != null && document.strokeOver) into.add(stroke)
+        }
+    }
+
+    private fun style(font: LottieFont, size: Float, color: Color = Color.Black) =
+        TextStyle(color, size, font.weight, font.family.ifEmpty { null }, font.italic)
+
+    /** How wide a system font sets [text] at size 100. */
+    private fun width(font: LottieFont, text: String): Float = system?.layoutAtOwnSize(text, style(font, 100f))?.width ?: 0f
+
+    /** A letter, or a whole line, that the file has no shapes of, turned and sized as its place says. */
+    private fun systemText(document: LottieTextDocument, letter: LottiePlacedLetter, base: Matrix2D) {
+        val color = (letter.fill ?: letter.stroke)?.takeIf { it.alpha > 0 } ?: return
+        if (system == null || letter.letter.text.isBlank()) return
+        val matrix = base.times(letter.matrix)
+        val size = document.size * matrix.lengthScale
+        if (size < 0.5f) return
+        val layout = system.layoutAtOwnSize(letter.letter.text, style(document.font, size, color))
+        turned(matrix) { scene.text(layout, matrix.tx, matrix.ty - layout.firstBaseline) }
+    }
+
+    /** Draws upright what [block] does, turned as [matrix] says and cut by the boxes around the clips. */
+    private inline fun turned(matrix: Matrix2D, block: () -> Unit) {
         val around = clips.filter { it.holes.isEmpty() }
         for (clip in around) scene.pushClip(around(clip.shapes))
-        val source = Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat())
         val turn = atan2(matrix.b, matrix.a) * 180f / PI.toFloat()
         val turned = abs(turn) > 0.01f
         if (turned) scene.pushLayer(1f, 1f, matrix.tx, matrix.ty, turn)
-        scene.picture(bitmap, Rect(matrix.tx, matrix.ty, width, height), source, Corners.all(0f))
+        block()
         if (turned) scene.popLayer()
         for (clip in around) scene.popClip()
     }
@@ -1065,10 +1290,28 @@ private class LottiePainter(private val scene: Scene) {
                 }
             }
             2 -> layer.image?.let { into.add(MatteShape(rectangle(it.width, it.height, matrix), opacity)) }
-            else -> for (paint in paints(layer, frame, matrix).reversed()) {
-                val alpha = opacity * paint.color.alpha / 255f
-                into.add(MatteShape(filled(paint), if (byBrightness) alpha * brightness(paint.color) else alpha))
+            else -> {
+                for (paint in paints(layer, frame, matrix).reversed()) {
+                    val alpha = opacity * paint.color.alpha / 255f
+                    into.add(MatteShape(filled(paint), if (byBrightness) alpha * brightness(paint.color) else alpha))
+                }
+                if (layer.text != null) textBoxes(layer.text, frame, matrix, byBrightness, opacity, into)
             }
+        }
+    }
+
+    /** A system font gives no shapes to cut by: its letters let through the boxes they fill. */
+    private fun textBoxes(
+        text: LottieText, frame: Float, matrix: Matrix2D, byBrightness: Boolean, opacity: Float, into: ArrayList<MatteShape>,
+    ) {
+        val document = text.documentAt(frame) ?: return
+        val ascent = document.font.ascent / 100f * document.size
+        for (letter in text.letters(document, frame, ::width)) {
+            if (letter.letter.glyph != null || letter.letter.text.isBlank()) continue
+            val color = letter.fill ?: letter.stroke ?: continue
+            val alpha = opacity * color.alpha / 255f
+            val place = matrix.times(letter.matrix).times(Matrix2D.translate(0f, -ascent))
+            into.add(MatteShape(rectangle(letter.letter.advance, ascent * 1.25f, place), if (byBrightness) alpha * brightness(color) else alpha))
         }
     }
 
