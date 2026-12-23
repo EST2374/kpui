@@ -1,0 +1,5 @@
+A gallery for the photos and videos on your phone.
+
+It shows them by day and by album, zooms, plays videos and opens pictures from other apps. If you allow it only some photos, it shows those.
+
+It has no internet permission, so no picture can leave your phone through it. No cloud, no account, no ads, no tracking.

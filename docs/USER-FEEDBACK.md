@@ -48,12 +48,12 @@ Rules that hold for all three:
 
 Nothing, for mail and GitHub. For the service, its address:
 
-- Android: `./gradlew :examples:android:assembleRelease -Pkpui.feedbackServer=https://.../feedback`
+- Android: `./gradlew :examples:android:assembleRelease -Pkpui.feedbackServer=https://.../api/v1/feedback`
   (it becomes the manifest's `dev.kpui.feedback.server` meta-data, which `ExamplesApplication`
   reads).
-- Desktop: `-Dkpui.feedbackServer=https://.../feedback` or the environment variable
+- Desktop: `-Dkpui.feedbackServer=https://.../api/v1/feedback` or the environment variable
   `KPUI_FEEDBACK_SERVER`.
-- Any other host: `Feedback.server = "https://.../feedback"` at its start, beside
+- Any other host: `Feedback.server = "https://.../api/v1/feedback"` at its start, beside
   `Feedback.open`, `Feedback.openMail`, `Feedback.platform` and `Feedback.version`.
 
 Only `https://` addresses count (and `http://localhost` or `http://127.0.0.1`, to try a service
@@ -62,8 +62,22 @@ APK has no feedback button: it has no `INTERNET` permission, and it stays that w
 
 ## What the feedback service has to do
 
-The service is part of kpui-backend's roadmap and does not exist yet; until it does, no build
-names one and the apps use mail. This is the whole contract between the apps and it.
+The service is a part of kpui-backend (its `docs/DEPLOYMENT.md`, "Feedback from the apps"), off
+until it is given a repository and a token, at `https://<its domain>/api/v1/feedback`. No server of
+the project runs it yet; until one does, no build names one and the apps use mail. This is the
+whole contract between the apps and it; `FeedbackTest` sends a report over HTTP to a stand-in and
+checks each line of it.
+
+To turn it on, once kpui-backend runs under a domain:
+
+1. Create the label `feedback` in the repository, and a fine-grained personal access token for
+   that one repository with "Issues: read and write" and nothing else.
+2. Give the server `KPUI_FEEDBACK_GITHUB_REPOSITORY=EST2374/kpui` and the token
+   (`KPUI_FEEDBACK_GITHUB_TOKEN_FILE`), and behind a proxy
+   `KPUI_HTTP_TRUST_FORWARDED_HEADERS=true`, or all senders share one limit.
+3. Send it a report by hand and see the issue:
+   `curl -i -H 'Content-Type: application/json' -d '{"app":"Test","kind":"other","text":"Hello"}' https://<its domain>/api/v1/feedback`
+4. Build the apps with that address, as above.
 
 **Request.** `POST` to the address the build names, `Content-Type: application/json;
 charset=utf-8`, `User-Agent: kpui-feedback/1 (+https://github.com/EST2374/kpui)`, no cookie, no
@@ -86,23 +100,24 @@ authentication. The body is one JSON object:
 | `kind` | always | `wish`, `bug` or `other` |
 | `text` | always | what the sender wrote, trimmed, at most 8000 characters |
 | `kpui`, `platform` | only with the tick | kpui's version and the platform, as text |
-| `contact` | only when filled in | at most 200 characters, whatever the sender typed |
+| `contact` | only when filled in | at most 200 characters on one line, whatever the sender typed |
 
 **Answer.** Any `2xx` means "taken": the app says thanks. `429` means "too many just now", any
 other status or no answer within ten seconds means "failed"; in both cases the app offers the
 mail instead and sends nothing again by itself. The app reads no body and follows no redirect.
 
-**What the service should do with a report** (its side, not the app's):
+**What the service does with a report** (its side, not the app's):
 
-- Check the fields and their lengths, refuse anything else with `400`.
-- Limit reports per address and hour (`429`), since the endpoint is open to anyone.
-- Create the issue with a token that may only create issues in the one repository: title
+- Checks the fields and their lengths and refuses anything else with `400`.
+- Limits reports per address and hour (`429`), since the endpoint is open to anyone.
+- Creates the issue with a token that may only create issues in the one repository: title
   `[app] Wish|Bug|Feedback: first line` (cut at 60 characters), body the text, then `---` and
   the `App:`, `kpui:` and `Platform:` lines when they came, labels `feedback` and `bug`,
   `enhancement` or `question`.
-- Keep `contact` out of the public issue: store it beside the issue's number, or mail it to the
-  project's mailbox, so that the maintainer can answer without the address being published.
-- Keep no more than that: no address of the sender in a log beyond what the rate limit needs.
+- Keeps `contact` out of the public issue: it is stored beside the issue's number for 90 days
+  (`kpui-backend admin feedback-contacts` lists them), so that the maintainer can answer without
+  the address being published.
+- Keeps no more than that: no address of the sender in a log beyond what the rate limit needs.
 
 ## Trying it
 

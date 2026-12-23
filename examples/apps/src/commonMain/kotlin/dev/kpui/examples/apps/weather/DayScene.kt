@@ -159,9 +159,6 @@ internal val Wood = rgb(0x9C7A62)
 internal val Lamp = rgb(0xFFD58A)
 internal val Deep = rgb(0x10163A)
 
-private fun PaintScope.circle(x: Float, y: Float, r: Float, color: Color) =
-    quad(Rect(x - r, y - r, 2 * r, 2 * r), color, radius = r)
-
 private fun PaintScope.shape(path: Path, color: Color) = path(path, fill = color)
 
 /** A soft glow of radius [r] around ([x], [y]): a wide faint halo and a brighter core. */
@@ -357,8 +354,8 @@ private fun PaintScope.fallingRain(kind: WeatherKind, phase: Float, sky: Sky) {
         val x = ((hash(i, 15) * (w + 120f) + y * wind) % (w + 120f)) - 60f
         val tailX = x - length * wind
         val tailY = y - length
-        line(Point(tailX, tailY), Point(x, y), rain.withAlpha(alpha * 0.45f), width)
-        line(Point(x - length * 0.4f * wind, y - length * 0.4f), Point(x, y), rain.withAlpha(alpha), width)
+        line(tailX, tailY, x, y, rain.withAlpha(alpha * 0.45f), width)
+        line(x - length * 0.4f * wind, y - length * 0.4f, x, y, rain.withAlpha(alpha), width)
     }
 }
 
