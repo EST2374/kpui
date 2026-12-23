@@ -1954,6 +1954,26 @@ class WindowTest {
     }
 
     @Test
+    fun aCompositionThatIsFinishedBeforeEnterIsSubmitted() {
+        // What Android's host does when a keyboard sends Done with the last word still composed.
+        val (window, view, _) = window {
+            textInput(text, { text = it }) { w(150.px); onSubmit { log.add("submit $text") } }
+        }
+        window.click(5f, 5f)
+        window.setComposition("docs")
+        window.redraw()
+        assertEquals("", view.text)
+        window.finishComposition()
+        window.keyDown(Keys.Enter)
+        assertEquals(listOf("submit docs"), view.log)
+        // With nothing composed there is nothing to finish, and nothing goes in twice.
+        window.redraw()
+        window.finishComposition()
+        window.keyDown(Keys.Enter)
+        assertEquals(listOf("submit docs", "submit docs"), view.log)
+    }
+
+    @Test
     fun anInputMethodReadsTheTextSelectionAndComposition() {
         val (window, view, _) = window {
             div { textInput(text, { text = it }) { w(150.px) } }
