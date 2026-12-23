@@ -253,7 +253,7 @@ class PhoneView(
         if (contacts.loaded && shown.isEmpty()) {
             div {
                 col(); flex1(); center()
-                text(if (contacts.query.isBlank()) if (model.contactsOnly) "No contacts yet." else "No contacts with a number yet." else "No contact matches.") {
+                text(if (contacts.query.isBlank()) "No contacts yet." else "No contact matches.") {
                     color(palette.textMuted)
                 }
             }

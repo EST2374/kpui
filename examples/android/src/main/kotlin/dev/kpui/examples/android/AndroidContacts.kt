@@ -38,8 +38,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The phone's contacts from `ContactsContract` (needs `READ_CONTACTS`): every contact with a
- * number, its numbers with their labels, whether it is a favourite, and its thumbnail.
+ * The phone's contacts from `ContactsContract` (needs `READ_CONTACTS`): every contact with its
+ * numbers and e-mail addresses, their labels, whether it is a favourite, and its thumbnail.
  */
 class AndroidContacts(private val starter: Context) : ContactSource {
     private val context = starter.applicationContext
@@ -57,27 +57,48 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     }
 
     override suspend fun contacts(): List<Contact> = withContext(Dispatchers.IO) {
-        val projection = arrayOf(
-            Phone.CONTACT_ID, Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER, Phone.NORMALIZED_NUMBER,
-            Phone.TYPE, Phone.LABEL, Phone.STARRED, Phone.PHOTO_THUMBNAIL_URI,
-        )
-        class Building(val id: Long, val name: String, val starred: Boolean, val photo: String?) {
+        // Three queries for all contacts, not two for each: what a person can be reached by first.
+        class Reached {
             val numbers = ArrayList<PhoneNumber>()
+            val emails = ArrayList<PhoneNumber>()
             val seen = HashSet<String>()
         }
-        val byId = LinkedHashMap<Long, Building>()
-        resolver.query(Phone.CONTENT_URI, projection, null, null, "${Phone.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED ASC")?.use { c ->
+        val byId = HashMap<Long, Reached>()
+        val phones = arrayOf(Phone.CONTACT_ID, Phone.NUMBER, Phone.NORMALIZED_NUMBER, Phone.TYPE, Phone.LABEL)
+        resolver.query(Phone.CONTENT_URI, phones, null, null, Phone._ID)?.use { c ->
             while (c.moveToNext()) {
-                val id = c.getLong(0)
-                val name = c.getString(1) ?: continue
-                val number = c.getString(2) ?: continue
-                val contact = byId.getOrPut(id) { Building(id, name, c.getInt(6) != 0, c.getString(7)) }
+                val number = c.getString(1) ?: continue
+                val reached = byId.getOrPut(c.getLong(0)) { Reached() }
                 // The same number saved twice (from two accounts) shows once.
-                if (!contact.seen.add(c.getString(3) ?: number.filter { it.isDigit() || it == '+' })) continue
-                contact.numbers += PhoneNumber(number, ContactLabels.number(c.getInt(4), c.getString(5)))
+                if (!reached.seen.add(c.getString(2) ?: number.filter { it.isDigit() || it == '+' })) continue
+                reached.numbers += PhoneNumber(number, ContactLabels.number(c.getInt(3), c.getString(4)))
             }
         }
-        byId.values.map { Contact(it.id, it.name, it.numbers, it.starred, it.photo?.let(::photo)) }
+        val addresses = arrayOf(Email.CONTACT_ID, Email.ADDRESS, Email.TYPE, Email.LABEL)
+        resolver.query(Email.CONTENT_URI, addresses, null, null, Email._ID)?.use { c ->
+            while (c.moveToNext()) {
+                val address = c.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                val reached = byId.getOrPut(c.getLong(0)) { Reached() }
+                // As the numbers; an address never looks like one, so both share the set.
+                if (!reached.seen.add(address.lowercase(Locale.ROOT))) continue
+                reached.emails += PhoneNumber(address, ContactLabels.email(c.getInt(2), c.getString(3)))
+            }
+        }
+        val people = arrayOf(
+            ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
+            ContactsContract.Contacts.STARRED, ContactsContract.Contacts.PHOTO_THUMBNAIL_URI,
+        )
+        val out = ArrayList<Contact>()
+        resolver.query(ContactsContract.Contacts.CONTENT_URI, people, null, null, "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED ASC")?.use { c ->
+            while (c.moveToNext()) {
+                // One without a name, a number, an address or a company has nothing to show.
+                val name = c.getString(1) ?: continue
+                val id = c.getLong(0)
+                val reached = byId[id]
+                out += Contact(id, name, reached?.numbers.orEmpty(), c.getInt(2) != 0, c.getString(3)?.let(::photo), reached?.emails.orEmpty())
+            }
+        }
+        out
     }
 
     override suspend fun lookup(number: String): Contact? = withContext(Dispatchers.IO) {

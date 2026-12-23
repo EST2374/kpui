@@ -59,7 +59,7 @@ object ContactPermissions {
  * runs off the UI thread.
  */
 interface ContactSource {
-    /** Every contact that has a phone number, sorted by name. */
+    /** Every contact, also one without a phone number, sorted by name. */
     suspend fun contacts(): List<Contact>
 
     /**
@@ -85,9 +85,6 @@ interface ContactSource {
      * itself (T7). Where it does not, the app opens the platform's editor with [edit].
      */
     val writes: Boolean get() = false
-
-    /** Whether a contact has to have a number to be kept: a phone's lists show people by their numbers. */
-    val needsNumber: Boolean get() = true
 
     /** The labels a number can be given, the usual one first, in English ([ContactLabels]). */
     val numberLabels: List<String> get() = ContactLabels.numberLabels
@@ -238,7 +235,7 @@ class SampleContacts(
     /** The contacts [delete] took away, oldest first. */
     val deleted = ArrayList<Long>()
 
-    // E-mail addresses by contact, since [Contact] carries only what the lists show.
+    // The e-mail addresses that were saved, by contact.
     private val emails = HashMap<Long, List<DraftEmail>>()
 
     /** The e-mail addresses contact [id] has. */
@@ -264,7 +261,7 @@ class SampleContacts(
         val id = draft.id ?: ((current.maxOfOrNull { it.id } ?: 0L) + 1L)
         val before = current.firstOrNull { it.id == id }
         if (draft.id != null && before == null) return null
-        val contact = Contact(id, draft.name.trim().ifEmpty { numbers.firstOrNull()?.number ?: "" }, numbers, draft.starred, before?.photo)
+        val contact = Contact(id, draft.name.trim().ifEmpty { numbers.firstOrNull()?.number ?: draft.emails.firstOrNull()?.address ?: "" }, numbers, draft.starred, before?.photo)
         current = current.filter { it.id != id } + contact
         emails[id] = draft.emails.filter { it.address.isNotBlank() }.map { DraftEmail(it.address.trim(), it.label) }
         for (listener in listeners) listener()
@@ -288,6 +285,7 @@ class SampleContacts(
     }
 
     override suspend fun contacts(): List<Contact> = current.sortedBy { it.name.lowercase() }
+        .map { contact -> emails[contact.id]?.let { all -> contact.copy(emails = all.map { PhoneNumber(it.address, it.label) }) } ?: contact }
 
     override suspend fun lookup(number: String): Contact? =
         current.firstOrNull { contact -> contact.numbers.any { PhoneNumbers.same(it.number, number) } }

@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.PlacedCall
 import dev.kpui.examples.apps.phone.SampleLine
+import dev.kpui.examples.apps.phone.dialSuggestions
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -235,10 +236,10 @@ class ContactsTest {
         val editor = model.editor!!
         assertFalse(editor.canSave)
 
-        // The name has the focus; a name alone is not saved, since people are listed by number.
+        // The name has the focus; a name alone is enough.
         window.window.textInput("Nora Lang")
         assertEquals("Nora Lang", editor.name)
-        assertFalse(editor.canSave)
+        assertTrue(editor.canSave)
         window.click("editor-number-0")
         window.window.textInput("0660 1234567")
         window.click("editor-label-0-Work")
@@ -541,6 +542,40 @@ class ContactsTest {
         window.advance(0)
         assertEquals(EditorProblem.NotDeleted, model.editor?.problem)
         assertEquals(1L, model.openContact?.id)
+    }
+
+    @Test
+    fun aContactWithoutANumberIsSavedListedAndFound() {
+        val source = SampleContacts()
+        val (window, model) = openPhone(source)
+        window.click("contact-new")
+        window.advance(0)
+        val editor = model.editor!!
+        window.click("editor-add-email")
+        window.advance(0)
+        window.window.textInput("aaron@example.org")
+        assertTrue(editor.canSave, "an address is enough")
+        window.click("editor-name")
+        window.window.textInput("Aaron Abel")
+        window.click("editor-save")
+        window.advance(0)
+
+        // Their page has the address, and nothing to call.
+        val saved = model.openContact!!
+        assertEquals("Aaron Abel" to emptyList<PhoneNumber>(), saved.name to saved.numbers)
+        assertTrue(window.shows("aaron@example.org"))
+        assertEquals(emptyList(), window.find { it.key == "contact-call" })
+
+        // In the list, first by name, the address stands where a number would.
+        model.closeContact()
+        window.advance(0)
+        assertTrue(window.shows("Aaron Abel"))
+        assertTrue(window.shows("aaron@example.org"))
+        assertEquals(emptyList(), window.find { it.key == "call-${saved.id}" })
+        model.contacts.query = "aaron@"
+        assertEquals(listOf(saved.id), model.contacts.shown.map { it.id })
+        // The keypad suggests numbers: 22766 spells "Aaron", and there is none to dial.
+        assertEquals(emptyList(), dialSuggestions(model.contacts.contacts, "22766"))
     }
 
     @Test

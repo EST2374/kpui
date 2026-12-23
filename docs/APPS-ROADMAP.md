@@ -1369,8 +1369,10 @@ Then:
   - New contacts go to the server from then on. "Copy to the server" takes the phone's others
     along; the originals stay in their account, Android shows both as one, and the phone app
     changes both (what it adds goes to the server's).
-  - Left out: groups, several address books on the phone (they show as one), ringtones, and
-    contacts without a number in the phone app's list, which the phone's other apps show.
+  - Left out: groups, several address books on the phone (they show as one), and ringtones.
+  - The phone app and the launcher's search show contacts without a number too, for example one
+    that came from the computer with an e-mail address only; its page has the address to copy
+    and no call button. The app's own editor saves such a contact.
   - Android 17 changed two things for it. An app reaches a server in the user's own network only
     with the permission "Nearby devices" (`ACCESS_LOCAL_NETWORK`; without it a call ends in a
     timeout): the account screen of all apps asks for it when the server is there, and says so
