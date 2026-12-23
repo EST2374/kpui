@@ -705,9 +705,14 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   photos and the day's check follows; scrubbing jumps to last summer with the month beside
   the thumb, and the release opens nothing. The pinch was checked in the tests only (adb has
   one finger).
-- Left for later: the grid scrolling by itself while a selecting finger rests at its edge, a
-  thumb that shows while the list is flung (the list tells nobody that it scrolled), and
-  month headers when zoomed out to seven. The columns are kept across starts since U2.
+- The grid scrolls by itself while a selecting finger rests near its upper or lower edge, the
+  faster the nearer, and selects what comes under the finger; a long press that stays where it
+  is scrolls nothing. The drag belongs to the grid and no longer to the photo pressed, which
+  is gone from the list once it is out of sight. A case in `GalleryTest`; the feel of its
+  speed on the S24 is still to be checked.
+- Left for later: a thumb that shows while the list is flung (the list tells nobody that it
+  scrolled), and month headers when zoomed out to seven. The columns are kept across starts
+  since U2.
 
 ### G8 · Search and places
 
