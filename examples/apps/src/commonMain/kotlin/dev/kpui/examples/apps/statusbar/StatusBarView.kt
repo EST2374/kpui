@@ -19,6 +19,9 @@ private const val SWIPE_FLING = 500f
 
 /** The widest the song's pill gets, and how long it takes to come and go. */
 private const val PILL_WIDTH = 104f
+
+/** The widest a pill with a few letters gets: "12 stops" fits. */
+private const val LIVE_WIDTH = 96f
 private const val PILL_MILLIS = 220
 
 /** How many notifications the bar has room for beside the clock; the rest are a dot. */
@@ -94,8 +97,48 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
         }
         barSides(model) {
             text(model.status.time) { size(13.px); weight(FontWeight.Medium); flexNone() }
+            livePill()
             pill()
             glyphs()
+        }
+    }
+
+    // What the pill of something going on says while it goes, once the model has none.
+    private var goingOn: BarNotification? = null
+
+    /**
+     * What goes on right now, in the few letters it has for the bar, on a drop as the song's:
+     * a journey's next departure. A tap opens it. It keeps its width: letters cut short would
+     * say nothing.
+     */
+    private fun ParentElement.livePill() {
+        val live = model.live
+        val note = live?.also { goingOn = it } ?: goingOn ?: return
+        div {
+            id("live-pill")
+            role(Role.Button); label("${note.app}, ${note.title}, ${note.live}")
+            row(); itemsCenter(); h(100.percent); flexNone(); overflowHidden(); cursorPointer()
+            animate(if (live != null) 1f else 0f, PILL_MILLIS, Easing.EaseOut, from = 0f) { t ->
+                maxW((LIVE_WIDTH * t).px); opacity(t)
+            }
+            active { opacity(0.7f) }
+            onClick { if (!pulling) model.live?.let(model::open) }
+            pillBox {
+                note.glyph?.let { img(glyphFor(it)) { size(13.px); flexNone() } }
+                text(note.live) { size(12.px); weight(FontWeight.Medium); flexNone() }
+            }
+        }
+    }
+
+    // What a pill's words stand on. White ones need something dark behind them on any wallpaper.
+    private fun ParentElement.pillBox(content: Div.() -> Unit) {
+        val palette = theme.palette
+        val dark = model.backdrop?.light == false
+        div {
+            row(); itemsCenter(); gap(5.px); h(20.px); minW(0.px); shrink(); pl(3.px); pr(8.px)
+            rounded(8.px, 2.px, 8.px, 8.px)
+            bg(if (dark) Color.Black.withAlpha(0.42f) else palette.text.withAlpha(0.12f))
+            content()
         }
     }
 
@@ -109,7 +152,6 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
     private fun ParentElement.pill() {
         val media = model.media?.also { song = it } ?: song ?: return
         val palette = theme.palette
-        val backdrop = model.backdrop
         div {
             id("media-pill")
             role(Role.Button); label("${media.title}, ${media.artist}")
@@ -120,21 +162,20 @@ class StatusBarView(val model: StatusBarModel, private val themes: Themes = kpui
             }
             active { opacity(0.7f) }
             onClick { if (!pulling && model.pill) model.toggleMedia() }
-            div {
-                row(); itemsCenter(); gap(5.px); h(20.px); minW(0.px); shrink(); pl(3.px); pr(8.px)
-                rounded(8.px, 2.px, 8.px, 8.px)
-                // White words need something dark behind them on any wallpaper.
-                bg(if (backdrop?.light == false) Color.Black.withAlpha(0.42f) else palette.text.withAlpha(0.12f))
+            pillBox {
                 val cover = media.cover
                 if (cover != null) img(cover) { size(14.px); rounded(5.px, 1.px, 5.px, 5.px); fit(ObjectFit.Cover); flexNone() }
                 else icon(NOTE) { size(13.px); stroke(2.2f); color(palette.text); flexNone() }
-                text(media.title) { size(12.px); weight(FontWeight.Medium); minW(0.px); ellipsis() }
+                // Beside something going on, only the cover has room: of the name a letter would be left.
+                if (model.live != null) pr(3.px)
+                else text(media.title) { size(12.px); weight(FontWeight.Medium); minW(0.px); ellipsis() }
             }
         }
     }
 
     private fun ParentElement.glyphs() {
-        val withIcon = (if (model.pill) model.listed else model.notifications).filter { it.glyph != null }.distinctBy { it.app }
+        val live = model.live
+        val withIcon = (if (model.pill) model.listed else model.notifications).filter { it.glyph != null && it !== live }.distinctBy { it.app }
         for (notification in withIcon.take(BAR_GLYPHS)) img(glyphFor(notification.glyph!!)) { size(15.px); flexNone() }
         if (withIcon.size > BAR_GLYPHS) div { id("more-glyphs"); size(4.px); roundedFull(); bg(theme.palette.text); flexNone() }
     }

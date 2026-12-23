@@ -400,6 +400,11 @@ class AndroidNotifications(
          * that a notification of this host opened, and answers whether it was. Call it in the
          * activity's `onCreate` and `onNewIntent`; it takes the response out of the intent, so an
          * activity that is created again does not see the tap twice.
+         *
+         * An intent the system started again from the recent apps is answered as one, but its
+         * tap is not handed on: Android keeps a task's first intent as it came, extras and all,
+         * and an app the user had left with back would open the notification's conversation
+         * again, long after it was read.
          */
         fun handleIntent(intent: Intent?): Boolean {
             val id = intent?.getStringExtra(EXTRA_ID) ?: return false
@@ -408,6 +413,7 @@ class AndroidNotifications(
             intent.removeExtra(EXTRA_ID)
             intent.removeExtra(EXTRA_CHANNEL)
             intent.removeExtra(EXTRA_TARGET)
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return true
             Kpui.notifications.respond(NotificationResponse(id, channel, target = target))
             return true
         }
