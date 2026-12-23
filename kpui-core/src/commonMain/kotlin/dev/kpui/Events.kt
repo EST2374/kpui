@@ -119,6 +119,20 @@ class FileDropEvent(
         set(value) { if (value != null) position = value }
 }
 
+/**
+ * The user asked for the window to close, with its close button or the desktop's key for it:
+ * what [Div.onCloseRequest] hears. The window closes unless a handler calls [keepOpen], to
+ * ask about unsaved work for instance; that handler closes it later with [Window.close].
+ */
+class CloseRequestEvent : InputEvent() {
+    /** Whether a handler asked for the window to stay. */
+    var isKeptOpen: Boolean = false
+        private set
+
+    /** Keeps the window open. Handlers painted before this one do not hear of the request. */
+    fun keepOpen() { isKeptOpen = true }
+}
+
 class ScrollEvent(
     position: Point,
     deltaX: Float,
@@ -234,6 +248,18 @@ data class ImeText(
     /** [text] without what is composed, as input methods that keep the composition to themselves read it (AWT's). */
     val committedText: String
         get() = if (compositionStart < 0) text else text.substring(0, compositionStart) + text.substring(compositionEnd)
+
+    /**
+     * Up to [count] characters of [text] before the selection, as an input method asks for them.
+     * Input methods ask for "all of it" with `Int.MAX_VALUE`, which added to an offset would
+     * wrap around, so the count is cut to what there is first.
+     */
+    internal fun textBefore(count: Int): String =
+        text.substring(selectionStart - count.coerceIn(0, selectionStart), selectionStart)
+
+    /** Up to [count] characters of [text] after the selection; see [textBefore]. */
+    internal fun textAfter(count: Int): String =
+        text.substring(selectionEnd, selectionEnd + count.coerceIn(0, text.length - selectionEnd))
 }
 
 /** Where a back gesture is in its course, see [BackGestureEvent]. */

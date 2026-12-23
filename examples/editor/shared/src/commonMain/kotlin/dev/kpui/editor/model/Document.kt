@@ -109,9 +109,13 @@ class Document(text: Rope = Rope.Empty, private val clock: () -> Long = monotoni
         onTextChange?.invoke(rope, 0)
     }
 
-    /** Tells that the text was written out as it is now: [isModified] is `false` until the next change. */
-    fun markSaved() {
-        finishComposition()
+    /**
+     * Tells that the text was written out as it is now: [isModified] is `false` until the next
+     * change. With [composing] an input method goes on with the word it is in the middle of,
+     * which a save that nobody asked for must not end.
+     */
+    fun markSaved(composing: Boolean = false) {
+        if (!composing) finishComposition()
         saved = rope
         version++
     }
