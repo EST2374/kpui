@@ -272,6 +272,17 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `div { id(...) }` or to find it by what it says.
 - `HeadlessWindow.drag(...)` and `swipe(key, dx, dy)`: a finger's drag in tests, with the clock
   moving along. A fling no longer stops at a frame drawn at the same time as the one before.
+- `kpui-native`: windows that are part of the desktop, such as a bar or a wallpaper, on Wayland
+  compositors with wlr-layer-shell: `ApplicationScope.layer(LayerOptions(...))` with
+  `LayerLevel`, `LayerEdge` and `LayerKeyboard`, `SdlWindow.resizeLayer`,
+  `SdlWindow.setLayerInput` and `SdlWindow.setLayerKeyboard`. Their background may be
+  transparent. Experimental; the example `examples/shell` is a desktop shell made with it.
+- `kpui-native`: `delay` and `withTimeout` on `Kpui.uiDispatcher` are kept by the window's event
+  loop, which sleeps until the next one is due. Before, each waited on a thread of
+  kotlinx.coroutines that wakes ten times a second for as long as it is pending, so a program
+  with a clock never let the processor rest.
+- `kpui-native`: the first page of emoji in a window no longer sorts every installed font for
+  each of them (70 emoji: 157 ms before, 3 ms now, without drawing them).
 - `aspectRatio(width / height)` on `Styled` (`Style.aspectRatio`): a box with one side known
   gets the other from the ratio, as a page, a photo or a video needs.
 - `kpui-web`: a character that no font of the page has (an emoji a person types, a name in

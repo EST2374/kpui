@@ -1,6 +1,7 @@
 package dev.kpui.native
 
 import dev.kpui.Element
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.InternalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.Rect
@@ -16,13 +17,17 @@ import dev.kpui.size
 import kotlinx.cinterop.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import platform.posix.memset
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -242,6 +247,55 @@ class SdlWindowTest {
             withContext(Kpui.uiDispatcher) { ran.add("on the loop") }
         }
         // The dispatch wakes the loop from the other thread; nothing else would.
+        var turns = 0
+        while (ran.isEmpty() && turns++ < 50) loop.step(100)
+        assertEquals(listOf("on the loop"), ran)
+    }
+
+    @OptIn(ExperimentalKpuiApi::class)
+    @Test
+    fun aLayerNeedsADesktopThatHasLayers() {
+        // SDL's offscreen driver is no Wayland compositor: the call says so and leaves no window behind.
+        val failure = assertFailsWith<IllegalStateException> {
+            ApplicationScope(loop).layer(LayerOptions("bar", edges = setOf(LayerEdge.Top), height = 40, reserve = 40)) { Probe() }
+        }
+        assertTrue("wlr-layer-shell" in failure.message.orEmpty(), failure.message)
+        loop.step(0)
+        // What a layer can be asked for does nothing to an ordinary window.
+        host.resizeLayer(0, 400)
+        host.setLayerInput(Rect(0f, 0f, 100f, 40f))
+        host.setLayerKeyboard(LayerKeyboard.Exclusive)
+        click(50f, 50f)
+        assertEquals(listOf("click"), probe.log, "the window still takes its input")
+    }
+
+    @Test
+    fun delaysOnTheUiDispatcherAreKeptByTheLoop() {
+        val ran = ArrayList<String>()
+        val scope = CoroutineScope(Kpui.uiDispatcher)
+        val began = nowMillis()
+        scope.launch { delay(60); ran.add("late") }
+        scope.launch { delay(20); ran.add("soon") }
+        scope.launch { ran.add("timeout ${withTimeoutOrNull(40) { awaitCancellation() }}") }
+        val dropped = scope.launch { delay(30); ran.add("cancelled") }
+        loop.step(0)
+        assertEquals(began + 20, loop.dispatcher.nextDue.coerceAtMost(began + 20), "the loop knows when the first one is due")
+        dropped.cancel()
+        // Nothing wakes the loop but its own count of the time: -1 would wait for ever otherwise.
+        var turns = 0
+        while (ran.size < 3 && turns++ < 50) loop.step(-1)
+        assertEquals(listOf("soon", "timeout null", "late"), ran)
+        assertTrue(nowMillis() - began >= 60, "the last one waited its time")
+        assertTrue(turns <= 6, "the loop slept until each was due instead of looking again and again: $turns turns")
+        assertEquals(Long.MAX_VALUE, loop.dispatcher.nextDue, "nothing is left waiting")
+    }
+
+    @Test
+    fun aDelayAskedForOnAnotherThreadWakesTheLoopWhenItIsDue() {
+        val ran = ArrayList<String>()
+        CoroutineScope(Dispatchers.Default).launch {
+            withContext(Kpui.uiDispatcher) { delay(20); ran.add("on the loop") }
+        }
         var turns = 0
         while (ran.isEmpty() && turns++ < 50) loop.step(100)
         assertEquals(listOf("on the loop"), ran)
