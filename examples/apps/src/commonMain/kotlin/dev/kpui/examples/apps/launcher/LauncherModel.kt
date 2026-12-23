@@ -26,9 +26,9 @@ data class LauncherApp(
 
 /**
  * A shortcut into an app, such as "New message": what Android shows in a launcher's menu on the
- * app. [id] is the app's own name for it.
+ * app. [id] is the app's own name for it, [icon] its picture; without one the app's stands for it.
  */
-data class AppShortcut(val id: String, val label: String)
+data class AppShortcut(val id: String, val label: String, val icon: Image? = null)
 
 /**
  * Where the apps come from and how they start: the platform's half of the launcher. On Android

@@ -338,6 +338,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val user = Process.myUserHandle()
     private val iconSide = (56 * context.resources.displayMetrics.density).toInt()
+
+    // As large as the menu of an app draws them.
+    private val shortcutSide = (24 * context.resources.displayMetrics.density).toInt()
     private val icons = HashMap<String, Image>()
 
     override fun apps(): List<LauncherApp> =
@@ -497,7 +500,12 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         return found
             .filter { it.isEnabled }
             .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank }))
-            .map { AppShortcut(it.id, (it.shortLabel ?: it.longLabel ?: it.id).toString()) }
+            // No more than are shown: every icon is drawn while the menu opens.
+            .take(LauncherModel.MAX_SHORTCUTS)
+            .map { info ->
+                val icon = runCatching { launcherApps.getShortcutIconDrawable(info, context.resources.displayMetrics.densityDpi) }.getOrNull()
+                AppShortcut(info.id, (info.shortLabel ?: info.longLabel ?: info.id).toString(), icon?.toImage(shortcutSide))
+            }
     }
 
     override fun startShortcut(app: LauncherApp, shortcut: AppShortcut) {

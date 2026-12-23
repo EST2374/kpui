@@ -1834,19 +1834,21 @@ class LauncherView(
         val at = model.menu?.takeIf { it.first == app.id }?.second
         contextMenu(at, onClose = { model.closeMenu() }) {
             val shortcuts = model.menuShortcuts
-            for (shortcut in shortcuts) item(shortcut.label) { model.startShortcut(app, shortcut) }
+            for (shortcut in shortcuts) {
+                item(shortcut.label, icon = { appGlyph(app, 24.px, shortcut.icon ?: app.icon) }) { model.startShortcut(app, shortcut) }
+            }
             if (shortcuts.isNotEmpty()) separator()
             when {
-                model.isOnHome(app) -> item("Remove from home") { model.removeFromHome(app) }
-                else -> item("Add to home") { model.addToHome(app) }
+                model.isOnHome(app) -> item("Remove from home", icon = menuIcon(HomeIcon)) { model.removeFromHome(app) }
+                else -> item("Add to home", icon = menuIcon(HomeIcon)) { model.addToHome(app) }
             }
             when {
-                model.isInDock(app) -> item("Remove from dock") { model.toggleDock(app) }
-                model.dockIsFull -> item("Dock is full", enabled = false) {}
-                else -> item("Add to dock") { model.toggleDock(app) }
+                model.isInDock(app) -> item("Remove from dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
+                model.dockIsFull -> item("Dock is full", enabled = false, icon = menuIcon(DockIcon)) {}
+                else -> item("Add to dock", icon = menuIcon(DockIcon)) { model.toggleDock(app) }
             }
-            item("App info") { model.showDetails(app) }
-            if (model.menuCanUninstall) item("Uninstall", danger = true) { model.uninstall(app) }
+            item("App info", icon = menuIcon(InfoIcon)) { model.showDetails(app) }
+            if (model.menuCanUninstall) item("Uninstall", danger = true, icon = menuIcon(TrashIcon)) { model.uninstall(app) }
         }
     }
 
@@ -2011,8 +2013,11 @@ class LauncherView(
         icon(path) { size(14.px); stroke(2.6f); color(Color.White) }
     }
 
-    private fun ParentElement.appGlyph(app: LauncherApp, side: Px) {
-        val image = app.icon
+    /** The picture in front of one of the launcher's own entries of an app's menu, as wide as the shortcuts' icons. */
+    private fun menuIcon(path: String): Div.() -> Unit =
+        { minW(24.px); icon(path) { size(20.px); stroke(2f) } }
+
+    private fun ParentElement.appGlyph(app: LauncherApp, side: Px, image: Image? = app.icon) {
         if (image != null) {
             img(image) { size(side); flexNone() }
         } else {
@@ -2309,6 +2314,8 @@ class LauncherView(
         const val DOCK_LINE = LauncherModel.DOCK_SIZE + 1
         const val BackIcon = "M15 5l-7 7 7 7"
         const val HomeIcon = "M4 11l8-7 8 7M6 9.5V20h12V9.5"
+        const val DockIcon = "M6 3h12v18H6zM9 17h6"
+        const val InfoIcon = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5V8"
         const val PlusIcon = "M12 5v14M5 12h14"
         const val WidgetsIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
         const val PlayIcon = "M8 5l11 7-11 7z"

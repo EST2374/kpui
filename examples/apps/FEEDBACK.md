@@ -193,6 +193,9 @@ default home app (swipe, tap, search + Enter, long press, pinning, back, the hom
    danger colour; to put a picture in front, the launcher would have to move a child inside
    the `Div` that `item` returns. So the shortcuts are text for now. *Would help:*
    `item(label, icon = ...)` with an `Image` or a path, as menus in desktop toolkits have.
+   *Done:* `item`, `action` and `submenu` take `icon = { }`, a block that draws a picture in
+   front of the label; the menu shows the shortcuts' own icons, and one for each of the
+   launcher's entries.
 
 9. **No drag and drop, no drop targets.** Pages, a lifted app and places to drop it (LAUNCHER-ROADMAP.md,
    H5 and H6) are built from the mouse handlers again: the root of the view sees every press

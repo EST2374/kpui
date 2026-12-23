@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: a menu's entries can have a picture in front of their label:
+  `item`, `action` and `submenu` of `MenuScope` take `icon = { }`, a block that draws it. Style
+  rule `menu.icon` for its room.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.
