@@ -119,6 +119,9 @@ val toolboxDataHome = providers.environmentVariable("XDG_DATA_HOME")
     .orElse(providers.systemProperty("user.home").map { "$it/.local/share" })
 val toolboxHome = toolboxDataHome.map { "$it/kpui-toolbox" }
 val toolboxData = toolboxDataHome.map { "$it/kpui" }
+// Where the calendar keeps the timers that remind of events while it is closed (DesktopReminders.kt).
+val toolboxTimers = providers.environmentVariable("XDG_CONFIG_HOME")
+    .orElse(providers.environmentVariable("HOME").map { "$it/.config" }).map { "$it/systemd/user" }
 val toolboxEntries = toolboxDataHome.map { "$it/applications" }
 
 val installToolboxFiles = tasks.register<Sync>("installToolboxFiles") {
@@ -166,6 +169,19 @@ tasks.register("installToolbox") {
 tasks.register<Delete>("uninstallToolbox") {
     group = "application"
     description = "Removes what installToolbox installed; the calendars and notes stay."
+    val timers = toolboxTimers
+    doFirst {
+        val units = File(timers.get()).listFiles { file -> file.name.startsWith("kpui-calendar-") }.orEmpty().sortedBy { it.name }
+        if (units.isEmpty()) return@doFirst
+        fun systemctl(vararg arguments: String) = ProcessBuilder("systemctl", "--user", "--quiet", *arguments).inheritIO().start().waitFor()
+        systemctl("disable", "--now", *units.filter { it.extension == "timer" }.map { it.name }.toTypedArray())
+        for (unit in units) {
+            unit.delete()
+            // The link that "enable" made, should systemd not have answered.
+            File(unit.parentFile, "timers.target.wants/${unit.name}").delete()
+        }
+        systemctl("daemon-reload")
+    }
     delete(toolboxHome)
     for (app in listOf("toolbox", "calendar", "notes")) delete(toolboxEntries.map { "$it/kpui-$app.desktop" })
 }

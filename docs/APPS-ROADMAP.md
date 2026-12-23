@@ -2457,10 +2457,21 @@ that "remind me on that day to do this" rings.
   for the whole calendar when it reminds, such as at 18:00 on the day before the bins are
   emptied (`CalendarLeads`), and one event of it, or of any other calendar that cannot be
   written to, can ring in the clock.
+- [x] **The computer reminds** (`DesktopReminders`, Linux): a notification at the time set in an
+  event, which a click opens. No program of kpui's waits for that. While an event ahead reminds,
+  or there is something to fetch, the installed calendar keeps a timer with the user's systemd
+  (`kpui-calendar-….timer` under `~/.config/systemd/user`), which starts it without a window for
+  under a second: at the minute the next one is due, and once an hour to sync and to fetch the
+  calendars from the web, so that an event written on the phone reminds here too. What was due
+  while the computer was off comes at the next login, up to half a day late. "Remind of events"
+  under "Calendars" switches it off and takes the timer away, as `uninstallToolbox` does. Without
+  systemd, or run from the build, the open calendar reminds itself; Windows and macOS do not
+  remind. There is one calendar window for a folder now: a file, a link or a reminder opens in
+  the one that runs. "Alarm" shows only where the clock app can ring, so not in the installed
+  calendar, whose alarms nothing would have rung.
 - Left out on purpose: invitations and guests, attachments, and time zones of single events in
-  the editor. Of the sync: tasks are kept but not shown, the desktop does not remind, and which
-  events ring in the
-  clock is each phone's own.
+  the editor. Of the sync: tasks are kept but not shown, and which events ring in the clock is
+  each phone's own.
 - [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times
   changed and called off, a series split, moved and deleted with its exceptions, whole days, a
   rule the editor does not know, the notifications at their minute, and the clock ringing over the

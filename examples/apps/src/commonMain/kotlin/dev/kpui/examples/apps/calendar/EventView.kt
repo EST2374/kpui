@@ -362,7 +362,7 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
             }
         }
         val from = naming.calendar?.from
-        if (from != null && view.model.platform.canNotify) {
+        if (from != null && view.model.platform.reminds) {
             val leads = naming.leads
             val words = { lead: Int?, allDay: Boolean -> CalendarWords.lead(lead, allDay, view.model.is24Hour) }
             // Bins are emptied on a day, lessons begin at an hour: only a calendar with both asks for both.
@@ -480,12 +480,17 @@ internal fun Div.calendarsPage(view: CalendarView) {
             if (model.makesCalendars) button("New calendar") { id("new-calendar"); h(44.px); onClick { view.naming = CalendarNaming(null) } }
             if (model.subscribes) button("Add from the web") { id("subscribe"); h(44.px); onClick { model.askSubscribe() } }
         }
-        if (model.platform.canNotify) group {
+        if (model.platform.canNotify || model.platform.reminds) group {
             switchRow("notifies", "Remind of events", model.notifies) { model.notifies = it }
             val other = model.platform.otherReminder
             text(
                 if (other != null) "$other is installed too and reminds of the same events. Switch this on once you turned its notifications off, or every event comes twice."
-                else "Shows a notification at the time set in each event.",
+                else "Shows a notification at the time set in each event" + when {
+                    // On a phone nobody expects anything else.
+                    model.platform.canNotify -> "."
+                    model.platform.remindsClosed -> ", also while the calendar is closed."
+                    else -> ", while the calendar is open."
+                },
             ) { size(13.px); color(palette.textMuted); pb(12.px) }
         }
         val sync = view.sync

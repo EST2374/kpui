@@ -375,4 +375,23 @@ class CalendarSyncTest {
         assertEquals("Dentist" to at(tuesday, 14), CalendarReminders.between(pc.source, at(tuesday, 13), at(tuesday, 14)).single().let { it.event.title to it.at }, "each once")
         assertEquals(emptyList(), CalendarReminders.between(pc.source, at(tuesday, 12), at(tuesday + 2, 12), hidden = setOf("personal")))
     }
+
+    @Test
+    fun aRoundOfRemindersTakesUpWhereTheLastOneStopped() = runBlocking {
+        val pc = Device("pc")
+        suspend fun event(title: String, start: Long, vararg notify: Int) = pc.source.save(EventDraft(null, "personal", title, start, start + 60, false, notify = notify.toList()))!!
+        event("Bus", at(tuesday, 8), 0)
+        event("Dentist", at(tuesday, 14), 60, 0)
+        event("Party", at(tuesday + 6, 20), 0)
+        suspend fun round(last: Long?, now: Long, hidden: Set<String> = emptySet()) =
+            CalendarReminders.round(pc.source, last, now, hidden).let { round -> round.now.map { it.title } to round.next }
+
+        assertEquals(emptyList<String>() to at(tuesday, 13), round(null, at(tuesday, 12)), "the first round is not about what was")
+        assertEquals(listOf("Dentist") to at(tuesday, 14), round(at(tuesday, 12), at(tuesday, 13)))
+        assertEquals(listOf("Dentist") to at(tuesday + 6, 20), round(at(tuesday, 13), at(tuesday, 14)), "each once")
+        assertEquals(listOf("Dentist", "Dentist") to at(tuesday + 6, 20), round(at(tuesday - 3, 9), at(tuesday, 21)), "the computer was off for days: the morning is long over")
+        assertEquals(emptyList<String>() to at(tuesday, 13), round(at(tuesday + 1, 0), at(tuesday, 12)), "the clock was set back")
+        assertEquals(emptyList<String>() to null, round(at(tuesday, 12), at(tuesday, 13), hidden = setOf("personal")))
+        assertEquals(setOf("personal"), CalendarReminders.hidden(SettingsStore.inMemory(mapOf("calendars" to "+work\n-personal"))))
+    }
 }

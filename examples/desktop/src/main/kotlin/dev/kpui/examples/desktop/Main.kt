@@ -43,7 +43,8 @@ import kotlin.system.exitProcess
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
- * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend),
+ * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend and remind
+ * of their events, for which a timer starts it with `--remind`),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
  * `--app=launcher` one of the example apps, `--app=isle` the showcase launcher in 3D, as are `--app=clock` (alarms ring while it runs),
@@ -77,10 +78,19 @@ fun main(args: Array<String>) {
         }.isSuccess
     }
     val app = args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')
-    // One toolbox for the session: started again, it tells the one that runs and ends here.
-    val instance = if (app == "toolbox") ToolboxInstance.claim() ?: exitProcess(0) else null
+    val calendars = if (app == "calendar") args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File) else null
+    if (calendars != null && "--remind" in args) {
+        remindOfEvents(calendars.absoluteFile, backend())
+        exitProcess(0)
+    }
+    // One toolbox for the session, and one calendar for a folder: started again, it tells the one that runs and ends here.
+    val instance = when {
+        app == "toolbox" -> ToolboxInstance.claim() ?: exitProcess(0)
+        calendars != null -> ToolboxInstance.claim(DesktopCalendars.socket(calendars), calendarAsked(args)) ?: exitProcess(0)
+        else -> null
+    }
     application {
-        if (app == "toolbox") openToolbox(args, instance) else openApp(app, args)
+        if (app == "toolbox") openToolbox(args, instance) else openApp(app, args, instance)
     }
 }
 
@@ -89,7 +99,7 @@ fun main(args: Array<String>) {
  * for a name it does not know. The toolbox (`--app=toolbox`, Toolbox.kt) opens every app this
  * way, so each must do with being one window among others: what it sets up, it sets up here.
  */
-internal fun ApplicationScope.openApp(app: String?, args: Array<String>): DesktopWindow {
+internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instance: ToolboxInstance? = null): DesktopWindow {
     return when (app) {
         "chat" -> run {
             val model = dev.kpui.examples.apps.chat.ChatModel()
@@ -320,47 +330,51 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
         }
         "calendar" -> run {
             // The user's calendars in a folder (`--folder=`), one that other calendar programs read as well and that
-            // syncs with their kpui-backend (its roadmap B14), or made-up ones around today. A calendar file named
-            // beside it (`school.ics`, a path or a `file:` address as the desktop hands one over) opens over them, to be
-            // added, and a `webcal:` link asks whether to subscribe to it.
+            // syncs with their kpui-backend (its roadmap B14), or made-up ones around today. The user's remind of their
+            // events (DesktopReminders.kt). What is named beside the folder (calendarAsked) opens over them.
             val time = SystemClockTime
             val today = dev.kpui.examples.apps.calendar.WallTime.day(dev.kpui.examples.apps.calendar.WallTime.of(time.now(), time.zone))
-            val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File)
-            val stored = folder?.let {
-                dev.kpui.examples.apps.calendar.StoredCalendars(
-                    it, starting = dev.kpui.examples.apps.calendar.CalendarSync.first,
-                    account = { dev.kpui.examples.apps.calendar.CalendarSync.place(backend(), "This computer") },
-                )
-            }
-            val sync = stored?.let { dev.kpui.examples.apps.calendar.CalendarSync(it, backend(), dev.kpui.backend.FileSyncStore(File(folder, ".kpui-sync.json"))) }
-            val web = folder?.let { dev.kpui.examples.apps.calendar.SubscribedCalendars(File(it, dev.kpui.examples.apps.calendar.SubscribedCalendars.FOLDER)) }
-            val source = when {
-                stored == null -> dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today)
-                web == null -> stored
-                else -> dev.kpui.examples.apps.calendar.JoinedCalendars.withSubscriptions(stored, web)
-            }
+            val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let { File(it).absoluteFile }
+            val calendars = folder?.let { DesktopCalendars(it, backend()) }
+            val sync = calendars?.sync()
+            val settings = Kpui.settings(if (folder == null) "calendar" else OWN_CALENDAR_SETTINGS)
+            val reminders = if (calendars != null && DesktopNotifications.available) DesktopReminders(calendars, settings) else null
             var opened: DesktopWindow? = null
             val model = dev.kpui.examples.apps.calendar.CalendarModel(
-                source, ThisComputer { opened!! }, time,
-                Kpui.settings(if (folder == null) "calendar" else "calendar-own"), CalendarLink, hasOwn = { stored != null }, subscriptions = web,
+                calendars?.all ?: dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), ThisComputer { opened!! }, time, settings,
+                if (calendars != null) DesktopCalendarPlatform(reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web,
             )
+            fun open(asked: String) {
+                when {
+                    asked == "show" -> {}
+                    asked.startsWith("--event=") -> model.openLink(asked.substringAfter('='))
+                    asked.startsWith("webcal", ignoreCase = true) -> if (calendars != null) model.askSubscribe(asked)
+                    else -> {
+                        val file = File(asked)
+                        model.importFile(file.name) {
+                            withContext(Dispatchers.IO) {
+                                if (file.length() > dev.kpui.examples.apps.calendar.CalendarFile.MOST_BYTES) throw java.io.IOException("too large for a calendar")
+                                file.readBytes()
+                            }
+                        }
+                    }
+                }
+            }
+            var reminding: Subscription? = null
             window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model, sync = sync) }.also {
                 opened = it
                 model.resume()
                 sync?.start()
-                val named = args.firstOrNull { !it.startsWith("--") }
-                if (named != null && named.startsWith("webcal", ignoreCase = true) && "://" in named) {
-                    if (web != null) model.askSubscribe(named)
-                } else if (named != null) {
-                    val file = if (named.startsWith("file:")) File(java.net.URI(named)) else File(named)
-                    model.importFile(file.name) {
-                        withContext(Dispatchers.IO) {
-                            if (file.length() > dev.kpui.examples.apps.calendar.CalendarFile.MOST_BYTES) throw java.io.IOException("too large for a calendar")
-                            file.readBytes()
-                        }
+                reminding = reminders?.start()
+                open(calendarAsked(args))
+                instance?.onStartedAgain = { asked ->
+                    javax.swing.SwingUtilities.invokeLater {
+                        raise(it)
+                        open(asked)
                     }
                 }
             }.whenClosed {
+                reminding?.cancel()
                 model.pause()
                 sync?.release()
                 model.release()
@@ -418,6 +432,21 @@ private object MadeUpPhone : PlatformAsker {
     }
 
     override suspend fun openSettings() {}
+}
+
+/**
+ * What a start of the calendar asks it to open: a calendar file by its path or the `file:` address the
+ * desktop hands one over with, to be added; a `webcal:` link, to subscribe to; an event, `--event=...`, as
+ * its reminder names it; or nothing but the calendar, "show". The one that runs is told so too.
+ */
+private fun calendarAsked(args: Array<String>): String {
+    args.firstOrNull { it.startsWith("--event=") }?.let { return it }
+    val named = args.firstOrNull { !it.startsWith("--") } ?: return "show"
+    return when {
+        named.startsWith("webcal", ignoreCase = true) && "://" in named -> named
+        named.startsWith("file:") -> File(java.net.URI(named)).path
+        else -> File(named).absolutePath
+    }
 }
 
 /** What the calendar asks of a computer: files come from the system's dialog, and one to share is saved, since there is no app to hand it to. */

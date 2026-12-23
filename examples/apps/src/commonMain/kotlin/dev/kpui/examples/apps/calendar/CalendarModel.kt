@@ -57,6 +57,12 @@ interface CalendarPlatform {
      */
     val canNotify: Boolean get() = false
 
+    /** Whether the app reminds of the events in its own calendars and in those from the web ([CalendarReminders]). */
+    val reminds: Boolean get() = canNotify
+
+    /** Whether it does so while it is closed, too. */
+    val remindsClosed: Boolean get() = reminds
+
     /** The name of another calendar app that reminds of the same events, or `null`. */
     val otherReminder: String? get() = null
 
@@ -68,6 +74,8 @@ interface CalendarPlatform {
 class RecordedCalendarPlatform(
     override val canNotify: Boolean = true,
     override val otherReminder: String? = null,
+    override val reminds: Boolean = canNotify,
+    override val remindsClosed: Boolean = reminds,
 ) : CalendarPlatform {
     override val canRing: Boolean get() = true
 
@@ -746,7 +754,7 @@ class CalendarModel(
      * no other calendar app does, since every one of them reminds of the same events.
      */
     var notifies: Boolean
-        get() = platform.canNotify && (notifiesHere ?: (platform.otherReminder == null))
+        get() = (platform.canNotify || platform.reminds) && (notifiesHere ?: (platform.otherReminder == null))
         set(on) {
             notifiesHere = on
             settings[NOTIFIES] = on
@@ -809,9 +817,11 @@ class CalendarModel(
 
     companion object {
         private const val PAGE = "page"
-        private const val SWITCHED = "calendars"
+        /** The setting with the calendars the user switched on and off, `+` or `-` and the id in each line. */
+        const val SWITCHED = "calendars"
         private const val CALENDAR = "calendar"
-        private const val NOTIFIES = "notifies"
+        /** The setting of [CalendarModel.notifies]. */
+        const val NOTIFIES = "notifies"
         private const val NOTICE_HIDDEN = "without-phone"
         private const val YEAR = 366L
         private const val QUARTER = 900_000L

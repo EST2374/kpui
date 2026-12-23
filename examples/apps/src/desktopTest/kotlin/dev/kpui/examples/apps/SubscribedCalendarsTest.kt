@@ -309,6 +309,43 @@ class SubscribedCalendarsTest {
     }
 
     @Test
+    fun onAComputerRemindingIsASwitchOfItsOwn() {
+        web["https://city.example.org/bins.ics"] = timetable(bins("Paper", 2), name = "Bins")
+        val source = open()
+        runBlocking { source.subscribe("https://city.example.org/bins.ics") }
+        val asker = object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }
+        for ((closed, words) in listOf(true to "also while the calendar is closed", false to "while the calendar is open")) {
+            val settings = SettingsStore.inMemory()
+            val model = CalendarModel(
+                JoinedCalendars.withSubscriptions(MemoryCalendars(emptyList()), source), asker, SetClockTime(now, zone), settings,
+                RecordedCalendarPlatform(canNotify = false, reminds = true, remindsClosed = closed), hasOwn = { true }, subscriptions = source,
+            )
+            val window = HeadlessWindow(1000, 760, clock = VirtualClock()) { CalendarView(model, calendarThemes(ThemeMode.Light)) }
+            fun tap(id: String) { window.click(id); window.advance(400) }
+            try {
+                window.advance(0)
+                model.resume()
+                window.advance(0)
+                tap("more"); tap("menu-calendars")
+                assertTrue(window.shows(words))
+                window.screenshot(File("build/calendar-computer-reminds.png"))
+                assertTrue(model.notifies)
+                tap("notifies")
+                assertFalse(model.notifies)
+                assertEquals(false, settings.boolean(CalendarModel.NOTIFIES))
+                tap("name-${model.calendars.single().id}")
+                assertTrue(window.find { it.key == "edit-remind-days" }.isNotEmpty())
+            } finally {
+                window.dispose()
+                model.release()
+            }
+        }
+    }
+
+    @Test
     fun addingOneInTheApp() {
         web["https://school.example.org/4b.ics"] = timetable(lesson("Maths", "08"), lesson("Music", "10"))
         val source = open()

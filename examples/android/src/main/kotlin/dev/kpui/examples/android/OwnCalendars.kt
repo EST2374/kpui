@@ -96,24 +96,18 @@ class OwnCalendars private constructor(private val context: Context) {
         }
     }
 
-    /**
-     * Shows what became due since the last time, and asks to be woken for what is due next. After
-     * a phone was off for long, what was due more than half a day ago is not worth a word.
-     */
+    /** Shows what became due since the last time, and asks to be woken for what is due next ([CalendarReminders.round]). */
     suspend fun remind() {
         if (!showsAny || !any && !web.reminds()) return
         val settings = CalendarAlarms.settings
         val zone = TimeZone.getDefault()
         val now = WallTime.of(System.currentTimeMillis(), zone)
-        val hidden = settings.lines("calendars").filter { it.startsWith("-") }.mapTo(HashSet()) { it.drop(1) }
-        val last = settings[REMINDED]?.toLongOrNull()?.takeIf { it <= now } ?: now
         val own = JoinedCalendars.withSubscriptions(JoinedCalendars(NoCalendars, stored), web)
-        val due = CalendarReminders.between(own, maxOf(last, now - WallTime.DAY / 2), now + DAYS * WallTime.DAY, hidden)
+        val round = CalendarReminders.round(own, settings[REMINDED]?.toLongOrNull(), now, CalendarReminders.hidden(settings))
         settings[REMINDED] = now.toString()
-        notifyOf(context, due.filter { it.at <= now }.map { it.event })
+        notifyOf(context, round.now)
         // Without anything due it looks again in time for what may come after.
-        val next = due.firstOrNull { it.at > now }
-        wake(WallTime.millis(next?.at ?: (now + (DAYS - 1) * WallTime.DAY), zone), exact = next != null)
+        wake(WallTime.millis(round.next ?: (now + CalendarReminders.LOOKS_AHEAD - WallTime.DAY), zone), exact = round.next != null)
     }
 
     private fun wake(at: Long, exact: Boolean) {
@@ -150,7 +144,6 @@ class OwnCalendars private constructor(private val context: Context) {
     companion object {
         private const val TAG = "kpui-calendar"
         private const val REMINDED = "reminded"
-        private const val DAYS = 7L
         private const val HOUR = 3_600_000L
 
         @Volatile
