@@ -174,7 +174,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   away, and cancelling the work for rows that left before their picture came. Decoding stays
   platform code (`dev.kpui.android`); the cache, the placeholder and the cancelling go into
   common code, so the desktop and the tests have them too. JPEG on the native desktop belongs
-  here as well (the messenger's C7 notes it).
+  here as well (the messenger's C7 notes it; done with K17, 2026-12-23).
 - **K9 · Zoom and pan.** A container that scales and moves what is in it, paint and hitboxes
   together, without laying it out again: the viewer's zoom, and the `translate(x, y)` that
   FEEDBACK, launcher 10 asks for. Double tap and pinch from I4 drive it, it rubber-bands at the
@@ -316,8 +316,8 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     every face points into, comes out exactly; a painted skin comes out as finely as the mesh
     is cut. With the sampler's repeating, mirroring and holding at the edge, mixing between
     pixels unless it says nearest, `KHR_texture_transform` and a second set of coordinates.
-    The picture is decoded by the platform (`decodeImage`): PNG everywhere, JPEG and WebP with
-    Skia and on Android; one that is missing or unreadable is left out.
+    The picture is decoded by `decodeImage`: PNG and JPEG everywhere, WebP with Skia and on
+    Android; one that is missing or unreadable is left out.
     *Acceptance:* the rules in `Model3DTest` with pictures of its own making, real PNG and
     JPEG files through Skia (`ModelTextureSkiaTest`), a model coloured from a sheet in
     Blender and Khronos' painted fox looked at as pictures. *Done.*
@@ -334,9 +334,16 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     Android, and since with the GPU renderers (WebGPU on the JVM, natively and in the browser,
     WebGL 2, the CPU reference), held against Skia by `PipelinesTest` and against the CPU
     reference by each backend's tests.
-  - *Not yet.* JPEG on the native desktop and in the browser,
-    whose decoders read PNG only.
-    Cameras and lights of a file and more than four bones per vertex are items of their own.
+  - *JPEG everywhere* (added 2026-12-23). Most models carry their pictures as JPEG, and phones
+    send photos so, but the native desktop and the browser read PNG only: libjpeg would be one
+    more library to link, and a browser's decoders answer later than `decodeImage` must. Common code
+    reads them there (`Jpeg.kt`: baseline and progressive, grey, YCbCr, RGB and print colours, restart
+    marks, EXIF orientation).
+    *Acceptance:* the very pixels of libjpeg-turbo for eleven files of every kind on every
+    platform (`JpegTest`), and Skia's on the JVM (`JpegSkiaTest`); damaged files give a picture
+    or an `IllegalArgumentException`. *Done.* Colour profiles are not looked at.
+  - *Not yet.* Cameras and lights of a file and more than four bones per vertex are items of
+    their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
     as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the
     platforms' decoders give one frame, or frames only on some of them) and `img(animation)`

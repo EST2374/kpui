@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `decodeImage` reads JPEG on the native desktop and in the browser, too, baseline
+  and progressive, turned the way up its EXIF orientation says: photos, and the pictures of
+  most glTF models. The pixels are those Skia gives, and there is no library to link and no
+  decoder to install for it; `NativeImageDecoder` and `WebImageDecoder` are asked for every other format.
 - `kpui-core`: a model from a glTF file shows its pictures (base colour textures) between its
   vertices too, with every renderer: a box with a picture on it, a painted face. They were
   only looked at once per vertex. `Scene.triangles` and

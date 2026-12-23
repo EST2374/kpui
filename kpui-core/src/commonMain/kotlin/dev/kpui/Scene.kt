@@ -12,7 +12,10 @@ import kotlin.math.round
  */
 class Image(val width: Int, val height: Int, val platformImage: Any)
 
-/** Decodes PNG, JPEG, WebP, ... bytes into an [Image]. */
+/**
+ * Decodes the bytes of an image file into an [Image]: PNG and JPEG on every platform, WebP and
+ * what else Skia or Android knows on the JVM and on Android. Throws an exception if it cannot.
+ */
 expect fun decodeImage(bytes: ByteArray): Image
 
 /**
