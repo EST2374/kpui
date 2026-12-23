@@ -1047,6 +1047,24 @@ private fun appShots(shot: Shot) {
         calendar(name, 390, 800, ThemeMode.Light, page)
         calendar("$name-dark", 390, 800, ThemeMode.Dark, page)
     }
+    // Its home-screen widget as it is added, larger, in two cells by two, and with nothing to show.
+    for (dark in listOf(false, true)) {
+        val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
+        val now = today * 1440 + 9 * 60 + 41
+        val source = dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today)
+        val (events, colors) = kotlinx.coroutines.runBlocking { source.events(today, today + 90) to source.calendars().associate { it.id to it.color } }
+        shot("calendar-widgets" + if (dark) "-dark" else "", 390, 850, ThemeMode.Light, {
+            object : View() {
+                override fun render() = div {
+                    col(); sizeFull(); bg(if (dark) rgb(0x2B3A55) else rgb(0xF6C9CF)); p(20.px); gap(20.px)
+                    for ((w, h) in listOf(350 to 170, 350 to 270, 165 to 165, 350 to 110)) {
+                        val plan = dev.kpui.examples.apps.calendar.CalendarWidgetPlan.of(events, now, w.toFloat(), h.toFloat(), true) { colors.getValue(it.calendar) }
+                        div { w(w.px); h(h.px); flexNone(); child(dev.kpui.examples.apps.calendar.CalendarWidget(plan.takeIf { h != 110 }, dark)) }
+                    }
+                }
+            }
+        }) {}
+    }
     calendar("calendar-month-wide", 1100, 720, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month)
     calendar("calendar-week-wide-dark", 1100, 720, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week)
     fun dev.kpui.examples.apps.calendar.CalendarModel.dentist() = open(on(today).first { it.title == "Dentist" })

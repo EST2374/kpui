@@ -46,7 +46,7 @@ object CalendarAlarms {
         val clock = Clocks.of(context)
         // The clock is not bothered by a calendar that never rang.
         if (alarms.isNotEmpty() || clock.alarms.any { it.link.isNotEmpty() }) clock.setLinked(alarms)
-        CalendarChangesJob.wait(context, CalendarRings(settings).any)
+        CalendarChangesJob.wait(context)
     }
 
     /** Plans the alarms anew; [receiver]'s broadcast is held open until that is done. */
@@ -78,13 +78,16 @@ object CalendarAlarms {
     }
 }
 
-/** Waits for a change in the calendars, without keeping the app alive, and plans the alarms again. */
+/** Waits for a change in the calendars, without keeping the app alive, plans the alarms again and draws the widgets. */
 class CalendarChangesJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
+        val drawn = CalendarWidgets.update(this)
         CalendarAlarms.plan(this).invokeOnCompletion {
-            // A job that waits for changes hears of one only, so it is set up anew.
-            wait(this, CalendarRings(CalendarAlarms.settings).any, again = true)
-            jobFinished(params, false)
+            drawn.invokeOnCompletion {
+                // A job that waits for changes hears of one only, so it is set up anew.
+                wait(this, again = true)
+                jobFinished(params, false)
+            }
         }
         return true
     }
@@ -94,10 +97,10 @@ class CalendarChangesJob : JobService() {
     companion object {
         private const val ID = 0x43414C
 
-        /** Waits for changes when [on], and stops waiting otherwise. */
-        fun wait(context: Context, on: Boolean, again: Boolean = false) {
+        /** Waits for changes while something here follows them, an alarm or a widget, and stops waiting otherwise. */
+        fun wait(context: Context, again: Boolean = false) {
             val jobs = context.getSystemService(JobScheduler::class.java)
-            if (!on) {
+            if (!CalendarRings(CalendarAlarms.settings).any && !CalendarWidgets.any(context)) {
                 jobs.cancel(ID)
                 return
             }

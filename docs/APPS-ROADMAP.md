@@ -2424,8 +2424,15 @@ that "remind me on that day to do this" rings.
   through the clock like any other, and sync once in an hour while the app is closed
   (`CalendarSyncJob`). Run against a real server with three devices in two time zones
   (`CalendarSyncIntegrationTest`) and beside another CalDAV program.
+- [x] **On the home screen** (`CalendarWidget`, `CalendarWidgets` on Android): the date, what
+  is on now and what comes next, today and on the days after, as many as the widget has room
+  for; from 4×2 cells down to 2×2, in light and dark. A tap on an event opens it, the plus
+  writes a new one. It is drawn anew when the calendar changes, whichever app or sync changed
+  it, and at the minute an event ends or a day begins, without waking the phone. The picture
+  is kpui's; over it lie invisible rows of the same heights, which take the taps and are read
+  aloud (FEEDBACK 234).
 - Left out on purpose: invitations and guests, attachments, time zones of single events in the
-  editor, opening `.ics` files, and a home-screen widget (W5's agenda could come next). Of the
+  editor, and opening `.ics` files. Of the
   sync: tasks are kept but not shown, the desktop does not remind, and which events ring in the
   clock is each phone's own.
 - [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times

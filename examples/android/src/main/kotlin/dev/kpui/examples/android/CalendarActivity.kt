@@ -63,6 +63,8 @@ class CalendarActivity : Activity() {
     override fun onPause() {
         model.pause()
         own.sync.pause()
+        // The home screen comes next: with what was changed here, the calendars switched on or off too.
+        CalendarWidgets.update(this)
         super.onPause()
     }
 

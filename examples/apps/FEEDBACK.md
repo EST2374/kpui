@@ -1751,3 +1751,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     until the state is there (the notes' test does the same). *Would help:*
     `HeadlessWindow.awaitUntil { model.loaded }`, with a real time limit and what the window
     showed when it ran out.
+234. **A home-screen widget made with kpui is a picture, and its rows are written twice (calendar).**
+    `renderBitmap` draws the widget, but Android wants every tap and every spoken row as a view
+    of its own in a `RemoteViews`. The calendar lays invisible rows over the picture, with the
+    heights and margins of the kpui view repeated in four XML files; when one side changes the
+    other must follow, and only a finger notices. *Would help:* the picture together with the
+    places of its elements (`renderWidget(...)`: the bitmap, and for each element with an `id`, a
+    label and an `onClick` its box), from which a host makes the transparent views itself.

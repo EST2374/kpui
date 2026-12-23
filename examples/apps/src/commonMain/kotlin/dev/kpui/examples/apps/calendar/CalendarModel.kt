@@ -161,11 +161,7 @@ class CalendarModel(
     private var switched: Set<String> by state(settings.lines(SWITCHED).toSet())
 
     /** Whether the events of [calendar] show. */
-    fun shows(calendar: CalendarInfo): Boolean = when {
-        "+${calendar.id}" in switched -> true
-        "-${calendar.id}" in switched -> false
-        else -> calendar.shown
-    }
+    fun shows(calendar: CalendarInfo): Boolean = shows(calendar, switched)
 
     /** Shows the events of [calendar], or hides them in this app. */
     fun show(calendar: CalendarInfo, on: Boolean) {
@@ -589,15 +585,27 @@ class CalendarModel(
         hits = coming + matching.filter { it.lastDay < today && it.id !in ids }.sortedByDescending { it.start }.distinctBy { it.id }
     }
 
-    private companion object {
-        const val PAGE = "page"
-        const val SWITCHED = "calendars"
-        const val CALENDAR = "calendar"
-        const val NOTIFIES = "notifies"
-        const val YEAR = 366L
+    companion object {
+        private const val PAGE = "page"
+        private const val SWITCHED = "calendars"
+        private const val CALENDAR = "calendar"
+        private const val NOTIFIES = "notifies"
+        private const val YEAR = 366L
 
         // Whole days first, then by time; what goes on longer before what ends sooner.
-        val order: Comparator<CalendarEvent> =
+        private val order: Comparator<CalendarEvent> =
             compareBy({ if (it.allDay) 0 else 1 }, { it.start }, { -it.end }, { it.title })
+
+        /** Those of [calendars] whose events show, by what the user switched in the app's [settings]. */
+        fun shown(settings: SettingsStore, calendars: List<CalendarInfo>): List<CalendarInfo> {
+            val switched = settings.lines(SWITCHED).toSet()
+            return calendars.filter { shows(it, switched) }
+        }
+
+        private fun shows(calendar: CalendarInfo, switched: Set<String>): Boolean = when {
+            "+${calendar.id}" in switched -> true
+            "-${calendar.id}" in switched -> false
+            else -> calendar.shown
+        }
     }
 }

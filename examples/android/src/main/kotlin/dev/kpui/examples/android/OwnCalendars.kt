@@ -69,6 +69,7 @@ class OwnCalendars private constructor(private val context: Context) {
             planning = scope.launch {
                 delay(1_000L)
                 if (CalendarRings(CalendarAlarms.settings).any) CalendarAlarms.plan(context)
+                CalendarWidgets.update(context)
                 remind()
             }
         }
