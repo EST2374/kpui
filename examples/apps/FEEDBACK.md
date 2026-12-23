@@ -1501,7 +1501,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     above while its bar below is white by day, so the three buttons were white on white (seen on
     the S24). Workaround: the activity sets `APPEARANCE_LIGHT_NAVIGATION_BARS` itself, after
     kpui's first frame. *Would help:* the two told apart, `reportContentBehindBars(top = ...,
-    bottom = ...)`.
+    bottom = ...)`. *Done since:* the Android host looks at what is drawn behind each bar and
+    picks its signs by that; the activity sets nothing any more.
 196. **A sheet that is not modal has to follow the finger by itself (W8).** The routes' sheet
     and the place's card lie over the map and leave it usable, so `sheet(...)`, a modal popover
     with a scrim, does not fit; they have a handle that did nothing, and EST could not close
@@ -1728,7 +1729,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (keys from a hardware keyboard arrived, so the field itself was fine). Tapped into, the same
     field works. *Would help:* `KpuiView` asking for the keyboard again in
     `onWindowFocusChanged(true)` when a field already has the focus, and a test of
-    `KpuiInputConnection` being live after that order of events.
+    `KpuiInputConnection` being live after that order of events. *Since then:* `KpuiView`
+    remembers a request it made without the window's focus and makes it again when the focus
+    comes; the typing check has the kind `kpui-auto` for that order of events.
 221. **A row of touch targets with gaps has places that are nobody's (W10).** `gap()` between
     keys belongs to no key, so a quarter of the keyboard took no touch; the keys became cells
     with the cap drawn inside, and a handler that wants the cap's place has to take its own
@@ -1751,6 +1754,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     joined both ways, and a tile that turns its back leaves its icon out, which takes two
     thirds of them away. *Would help:* a mesh with a picture on it (all four renderers can
     draw triangles from a bitmap).
+224. **No way to open a scroll on one of its rows (settings, SE3).** The ringtone list has a
+    hundred sounds on a Pixel and should open on the one set, as Android's does.
+    `Window.scrollIntoView` takes an `ElementId`, which a view does not have for a row it
+    names with `id("...")`. The workaround is `autoFocus()` on that row: focus scrolls it into
+    view, and no ring shows for focus that no key moved. *Would help:* a styling call such as
+    `revealOnShow()` (or `scrollIntoView` taking the string id), so that showing a row is not
+    borrowed from focus.
 225. **A canvas could not draw a picture (viewer).** The animation viewer plays GIFs at a speed
     of choice and stops them anywhere, zoomed and moved, which `img(animation)` does not do; a
     canvas has the frames (`frame`, `frameAt`) but had no call to draw one. *Done:*
@@ -1760,6 +1770,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
 226. **A model's camera needs the room its animation takes (viewer).** `Model3D.min` and `max`
     are the box of the model as the file has it: a figure that jumps leaves a picture fitted
     to them. *Done:* `ModelPose.bounds`, asked at some moments of the animation once.
+227. **`themed` changes the theme but not the colour of the type (W5).** The weather's page puts
+    itself in a dark theme over the sky; every text that names no colour kept the window's,
+    since a text inherits its colour from the box around it and not from the theme. In light
+    mode the days and the values were near black on dark blue, on the phone too, and the
+    screenshots only showed the top of the page. The KDoc's sample sets `textColor` beside
+    `bg`, which is easy to read past. *Would help:* `themed` setting the text colour of its box
+    when the theme differs, as `surface` does.
 228. **A month that shows more than numbers is not a date picker (calendar).** `datePicker` has the
     grid, the week's first day, the keyboard's arrows and the spoken dates, but nothing may stand
     in a day: the calendar's month, with dots and titles, wrote all of it once more, and went
