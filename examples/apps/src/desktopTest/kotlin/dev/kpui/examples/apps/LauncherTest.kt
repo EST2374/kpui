@@ -666,7 +666,8 @@ class LauncherTest {
             val home = HeadlessWindow(390, 800) { LauncherView(model, systemWallpaper = true) }
             fun shades() = home.window.scene.ops.filterIsInstance<DrawOp.Quad>().filter { it.fill is LinearGradient && it.bounds.y == 0f }.map { it.bounds }
             home.renderPng()
-            assertEquals(listOf(Rect(0f, 0f, 390f, 51f)), shades())
+            // A quarter more than the bar, on whole pixels.
+            assertEquals(listOf(Rect(0f, 0f, 390f, 43f)), shades())
             model.behindStatusBar = BarGround.Dark
             home.renderPng()
             assertEquals(emptyList(), shades())

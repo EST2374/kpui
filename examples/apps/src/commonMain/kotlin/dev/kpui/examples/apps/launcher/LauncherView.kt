@@ -1299,11 +1299,14 @@ class LauncherView(
         }
     }
 
-    /** A soft shade behind the status bar's white signs, as kpui's own status bar has one. */
+    /**
+     * A light shade behind the status bar's white signs, just enough to read them on a white
+     * sky: a stronger one is seen as a dark band on the wallpaper.
+     */
     private fun ParentElement.statusBarShade() = div {
         id("status-bar-shade")
-        absolute(); left(0.px); right(0.px); top(0.px); h((SystemAppearance.safeArea.top * 1.5f).px)
-        bg(linearGradient(90f, 0f to Color.Black.withAlpha(0.38f), 0.4f to Color.Black.withAlpha(0.3f), 1f to Color.Black.withAlpha(0f)))
+        absolute(); left(0.px); right(0.px); top(0.px); h((SystemAppearance.safeArea.top * 1.25f).px)
+        bg(linearGradient(90f, 0f to Color.Black.withAlpha(0.2f), 0.5f to Color.Black.withAlpha(0.14f), 1f to Color.Black.withAlpha(0f)))
     }
 
     private fun ParentElement.drawer(shown: Boolean) = div {
