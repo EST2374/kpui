@@ -94,7 +94,12 @@ class KpuiView @JvmOverloads constructor(
 ) : ViewGroup(context, attrs), WindowHost {
     override val textSystem: TextSystem = androidTextSystem()
 
-    private val density = resources.displayMetrics.density
+    /**
+     * Physical pixels per logical one. An activity that lists `density` in `configChanges` lives
+     * on when the user picks another display size, so it can change ([updateDensity]).
+     */
+    internal var density = resources.displayMetrics.density
+        private set
     private val renderer = AndroidSceneRenderer()
 
     private var window: Window? = null
@@ -282,12 +287,25 @@ class KpuiView @JvmOverloads constructor(
     }
 
     /**
-     * Activities that list `fontScale` in `android:configChanges` keep their state when the user
-     * changes the font size; the new size arrives here.
+     * Activities that list `fontScale` and `density` in `android:configChanges` keep their state
+     * when the user changes the font size or the display size; the new sizes arrive here.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        updateDensity()
         updateAppearance(newConfig)
+    }
+
+    /** Takes over the display size; the window lays everything out again for another scale. */
+    private fun updateDensity() {
+        val now = resources.displayMetrics.density
+        if (now == density) return
+        density = now
+        // The system's bars and cutouts can stay the same pixels, which are other logical ones now.
+        requestApplyInsets()
+        // Native views keep their logical boxes, and an input method its content's height.
+        requestLayout()
+        invalidate()
     }
 
     /**
@@ -303,6 +321,8 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        // A view hears of no configuration while it is in no window.
+        updateDensity()
         updateMotion()
         updateBackCallback()
         accessibility.onAttachedToWindow()
@@ -965,7 +985,7 @@ class KpuiView @JvmOverloads constructor(
         if (isInputMethod || !current.acceptsTextInput) return null
         // A real connection (roadmap M7, part 2): the keyboard composes in the field and reads
         // the text around the caret, see KpuiInputConnection.
-        val connection = KpuiInputConnection(this, current, density)
+        val connection = KpuiInputConnection(this, current)
         connection.describe(outAttrs)
         inputConnection = connection
         return connection
@@ -987,11 +1007,10 @@ class KpuiView @JvmOverloads constructor(
  */
 private class AndroidFontScale(val factor: Float, resources: android.content.res.Resources) : FontScale {
     private val metrics = resources.displayMetrics
-    private val density = metrics.density
 
     override fun scale(size: Float): Float =
         if (Build.VERSION.SDK_INT >= 34) {
-            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, metrics) / density
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, metrics) / metrics.density
         } else {
             size * factor
         }

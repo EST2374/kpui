@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` (Android): `KpuiView` follows the display size the user picks in Android's settings
+  while the app is open. An activity that lists `density` in `configChanges` kept the scale it
+  was made with until the app was started again.
 - `kpui-core` (Android): a field that takes the focus before its window has the input focus
   (`autoFocus()` in an activity that is just starting) asks for the keyboard again once the
   window has it. Android ignored the first request, and what a keyboard typed there never
