@@ -2031,6 +2031,13 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `maps-departures*` screenshots. Left: the look at it on the S24; a large station whose
   platforms lie further than 150 m from its name on the map shows only a part of its lines;
   the tap on a departure, which could show the line's way and its stops.
+- **Back closes what lies over the map.** The system's back left the app with a route open: a
+  `navHost` asks its `back` only while a screen lies below the one shown, and the map is the
+  first (FEEDBACK 235). The map has its own `onBack` now, while a journey, the directions, the
+  search or a place's card is open. And a point held on the map while a word is being typed
+  ends the typing first, so that the suggestions no longer come back over the route. Found in
+  the test of sprint 5 on the S24; two cases in `RoutesTest` press the window's back and hold a
+  finger, where the tests before called the model.
 
 ### W9 · Settings (maybe)
 

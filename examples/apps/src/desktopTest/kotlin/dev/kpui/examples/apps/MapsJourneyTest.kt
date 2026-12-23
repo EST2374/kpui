@@ -266,7 +266,7 @@ class MapsJourneyTest {
         val tram = journey.route!!.legs[1]
         assertTrue(abs(model.camera.offsetX(tram.from.point)) < 195f && abs(model.camera.offsetX(tram.to.point)) < 195f, "the tram's leg in view")
         // The back key leaves the journey before anything else.
-        assertTrue(model.back())
+        assertTrue(window.window.back())
         window.settle()
         assertFalse(journey.active)
         assertTrue(model.directions.open)

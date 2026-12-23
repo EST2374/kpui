@@ -1728,3 +1728,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     asks `shows(...)` still found its words. The view now starts a coroutine that takes the card out
     once its motion is over. *Would help:* an end of `animate` to act on (`onEnd { }`), or
     elements at an opacity of 0 having no hitboxes.
+235. **A `navHost`'s `back` is not asked on its first screen (W8, W7).** `navHost(nav, back =
+    model::back)` reads as if every back went through the model, which closes its search, its
+    card and its route before it pops. But the host registers its handler only while
+    `nav.canPop`, and rightly so, or Android would never leave the app; so with a route open
+    over the map, back closed Maps. The tests called `model.back()` and were content. *Now:* the
+    map has an `onBack` of its own while something is open, and the KDoc of `navHost` says so.
+    *Would help:* a condition beside the function (`navHost(nav, back = ..., closes = {
+    model.somethingOpen })`), and tests that press `window.back()`.

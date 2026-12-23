@@ -12,6 +12,7 @@ import dev.kpui.examples.apps.maps.MapHttp
 import dev.kpui.examples.apps.maps.MapPlace
 import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
+import dev.kpui.examples.apps.maps.MapsScreen
 import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.maps.PlaceKind
 import dev.kpui.examples.apps.maps.Polyline
@@ -594,6 +595,120 @@ class RoutesTest {
         window.click("suggest-here")
         window.answered()
         assertEquals(PlaceKind.Here, directions.to?.kind)
+    }
+
+    // Holds a finger on the window at [x], [y] until it is a long press, and lifts it.
+    private fun HeadlessWindow.hold(x: Float, y: Float) {
+        window.touchDown(0, x, y, 10_000_000_000L)
+        advance(600)
+        renderFrame()
+        window.touchUp(0, x, y, 10_600_000_000L)
+        settle()
+    }
+
+    @Test
+    fun aPointHeldOnTheMapWhileAWordIsComposedIsTheDestination() {
+        val opened = open(Phone(SampleTown.point(-1200.0, 300.0)))
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        val directions = model.directions
+        window.click("directions-open")
+        window.settle()
+        window.click("route-to")
+        window.settle()
+        // The keyboard still composes the word when the finger goes to the map instead.
+        assertTrue(window.window.setComposition("Mus"))
+        window.settle()
+        window.hold(200f, 700f)
+        assertFalse(window.window.setCompositionRange(0, 3), "the keyboard has no field any more")
+        opened.phone!!.report()
+        window.answered()
+        assertEquals("Point on the map", directions.to?.name)
+        assertEquals("Point on the map", directions.toText)
+        assertNull(directions.editing)
+        assertTrue(window.find { it.key == "route-suggestions" }.isEmpty(), "the suggestions would cover the route")
+        assertEquals(1, server.plansAsked.size)
+
+        // Swapping the ends ends the typing too: the next tap into the field starts it again.
+        window.click("route-to")
+        window.window.setComposition("x")
+        window.settle()
+        assertTrue(window.find { it.key == "route-suggestions" }.isNotEmpty())
+        window.click("route-swap")
+        window.window.finishComposition()
+        window.answered()
+        assertEquals("Your location", directions.toText)
+        assertNull(directions.editing)
+        assertTrue(window.find { it.key == "route-suggestions" }.isEmpty())
+        window.click("route-to")
+        window.settle()
+        assertEquals(RouteEnd.To, directions.editing)
+    }
+
+    @Test
+    fun theSystemsBackClosesWhatLiesOverTheMap() {
+        val (window, model) = open().let { it.window to it.model }
+        val directions = model.directions
+        fun back() {
+            assertTrue(window.window.handlesBack, "Android asks before it calls")
+            assertTrue(window.window.back())
+            window.settle()
+        }
+        // The map alone leaves back to the system: Android goes home.
+        assertFalse(window.window.handlesBack)
+        assertFalse(window.window.back())
+
+        // The search with a word still composed, which must not open its panel again.
+        window.click("search-field")
+        window.window.setComposition("Mus")
+        window.settle()
+        assertTrue(model.searchOpen)
+        back()
+        assertFalse(model.searchOpen)
+        window.window.finishComposition()
+        window.settle()
+        assertFalse(model.searchOpen)
+        assertFalse(window.window.handlesBack)
+        // A tap into the field opens the panel again.
+        window.click("search-field")
+        window.settle()
+        assertTrue(model.searchOpen)
+        back()
+
+        // A place's card.
+        model.choose(harbour)
+        window.settle()
+        back()
+        assertNull(model.place)
+
+        // A route's details, the list of routes, and the map.
+        model.directionsTo(harbour)
+        directions.pick(RouteEnd.From, museum)
+        window.answered()
+        window.click("route-0")
+        window.settle()
+        assertEquals(0, directions.chosen)
+        back()
+        assertNull(directions.chosen)
+        assertTrue(directions.open)
+        window.click("route-to")
+        window.settle()
+        back()
+        assertNull(directions.editing)
+        assertTrue(directions.open)
+        back()
+        assertFalse(directions.open)
+        assertFalse(window.window.handlesBack)
+
+        // The settings lie over the map with its card: back is theirs first.
+        model.choose(harbour)
+        model.nav.push(MapsScreen.Settings)
+        window.settle()
+        back()
+        assertEquals(MapsScreen.Map, model.nav.top)
+        assertEquals("Harbour", model.place?.name)
+        back()
+        assertNull(model.place)
+        assertFalse(window.window.back())
     }
 
     @Test

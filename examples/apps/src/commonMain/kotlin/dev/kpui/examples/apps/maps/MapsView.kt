@@ -414,8 +414,17 @@ internal class MapSurface(val model: MapsModel) : View() {
                 if (!searched) model.tapStop(focusX(event.position, event.bounds), focusY(event.position, event.bounds))
             }
         }
-        onLongPress { event -> model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds)) }
-        onContextMenu { event -> model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds)) }
+        onLongPress(::pin)
+        onContextMenu(::pin)
+    }
+
+    // A point pressed on the map is an answer, so the typing ends first. A tap takes the focus
+    // out of a field by itself, a finger that is held does not: a word the keyboard still has in
+    // hand would arrive after the point, take it out of the field again and leave the suggestions
+    // over the route.
+    private fun pin(event: MouseEvent) {
+        event.window.blur()
+        model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds))
     }
 
     private fun closer(event: MouseEvent) {
@@ -456,6 +465,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Maps")
     private val surface = MapSurface(model)
+    private val searchFocus = FocusHandle()
     private val compass = MapCompass(model)
     private val panels = DirectionsPanels(model)
     private val travel = JourneyPanels(model)
@@ -482,7 +492,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        navHost(model.nav, back = model::back) { screen ->
+        navHost(model.nav, back = ::back) { screen ->
             when (screen) {
                 MapsScreen.Map -> map()
                 MapsScreen.Settings -> settings()
@@ -494,8 +504,18 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // The map and what lies over it
     // -----------------------------------------------------------------------------------------
 
+    // The field gives up the focus before what it belongs to closes: a word its keyboard still
+    // composes would come in afterwards and open the panel again, and a tap into a field that
+    // kept the focus would not.
+    private fun back(): Boolean {
+        searchFocus.blur()
+        panels.leaveFields()
+        return model.back()
+    }
+
     private fun Div.map() = div {
         id("map-area"); relative(); flex1(); col(); minH(0.px); overflowHidden()
+        if (model.closesOnBack) onBack { back() }
         child(surface)
         val journeying = model.journey.active
         val routing = model.directions.open && !journeying
@@ -544,7 +564,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private fun Div.searchBar() = div {
         absolute(); left(12.px); right(12.px); top(12.px); row(); itemsCenter(); gap(8.px)
         textField(model.query, placeholder = "Search places", style = {
-            id("search-field"); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
+            id("search-field"); trackFocus(searchFocus); flex1(); minW(0.px); h(48.px); px(18.px); roundedFull(); shadowMd()
             onSubmit { model.submit() }
             onFocusChange { focused -> if (focused) model.openSearch() }
         }) { model.type(it) }

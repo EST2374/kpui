@@ -177,6 +177,15 @@ internal class DirectionsPanels(val model: MapsModel) {
     private val drag = SheetDrag()
     private val sheet = RoutesSheet()
 
+    private val fromFocus = FocusHandle()
+    private val toFocus = FocusHandle()
+
+    /** Ends the typing in the two ends' fields: what a keyboard still composes there arrives now, before what comes next. */
+    fun leaveFields() {
+        fromFocus.blur()
+        toFocus.blur()
+    }
+
     /** How far the map's buttons move up, out of the sheet's way. */
     fun lift(width: Float, height: Float): Float =
         if (width >= WIDE || directions.editing != null) 0f else shownSheet(height, directions.collapsed)
@@ -255,7 +264,7 @@ internal class DirectionsPanels(val model: MapsModel) {
                 if (start) border(3.px, palette.textMuted) else bg(palette.text)
             }
             textField(text, placeholder = if (start) "Choose start" else "Choose destination", style = {
-                id(if (start) "route-from" else "route-to"); flex1(); minW(0.px); h(42.px); px(12.px)
+                id(if (start) "route-from" else "route-to"); trackFocus(if (start) fromFocus else toFocus); flex1(); minW(0.px); h(42.px); px(12.px)
                 onSubmit { directions.submit(end) }
                 onFocusChange { focused -> if (focused) directions.edit(end) }
             }) { directions.type(end, it) }

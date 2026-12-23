@@ -207,6 +207,8 @@ class Directions internal constructor(
 
     /** The words of [end]'s field changed to [text]; the place chosen there goes when they no longer name it. */
     fun type(end: RouteEnd, text: String) {
+        // A keyboard that lets go of a word reports the text as it was: nobody typed.
+        if (text == (if (end == RouteEnd.From) fromText else toText)) return
         val place = if (end == RouteEnd.From) from else to
         if (end == RouteEnd.From) fromText = text else toText = text
         if (place != null && text != place.name) {

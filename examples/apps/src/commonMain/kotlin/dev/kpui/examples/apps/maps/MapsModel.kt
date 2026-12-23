@@ -1181,6 +1181,14 @@ class MapsModel(
         )
     }
 
+    /**
+     * Whether [back] has something to close on the map itself. A `navHost` takes the system's
+     * back only while a screen lies below the one shown, and below the map there is none: the
+     * map takes back on its own as long as this is true, or Android would leave the app.
+     */
+    val closesOnBack: Boolean
+        get() = nav.top == MapsScreen.Map && (journey.active || directions.open || searchOpen || place != null)
+
     /** One step back: the directions' steps, the search's panel, then the place's card, then the screen; `false` at the map itself. */
     fun back(): Boolean {
         if (nav.top == MapsScreen.Map) {
