@@ -301,7 +301,11 @@ class VirtualList internal constructor(
             alignEnd = true
         }
         mem.anchorKey = keyAt(mem.anchorIndex)
-        build(max(0, mem.anchorIndex - OVERSCAN), min(n, i + OVERSCAN), mem)
+        // Rows show behind the system's buttons too where the list ends at them.
+        var end = i
+        var below = y - viewport
+        while (end < n && below < cx.roomUnderBar) below += heightOf(end++)
+        build(max(0, mem.anchorIndex - OVERSCAN), min(n, max(end, i + OVERSCAN)), mem)
     }
 
     // Puts the anchor where restored says: by its item's key where it has one that was saved,

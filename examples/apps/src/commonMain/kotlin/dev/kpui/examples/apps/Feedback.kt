@@ -54,7 +54,7 @@ object Feedback {
     /** The platform and its version, as the report names them: "Android 17 (SM-S928B)". */
     var platform: String = "unknown"
 
-    /** kpui's version, which the host sets from its build ("0.3.0-SNAPSHOT"); "unknown" until then. */
+    /** kpui's version, which the host sets from its build ("0.3.0-SNAPSHOT", or "0.3.0 (dev.kpui.clock 1.2.0)" in a released app); "unknown" until then. */
     var version: String = "unknown"
 
     /**

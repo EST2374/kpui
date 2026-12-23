@@ -1,0 +1,14 @@
+Ein Startbildschirm, der schnell da ist und nicht im Weg steht.
+
+• Seiten, Dock, Ordner und eine App-Übersicht mit Suche
+• Widgets, angeheftete Verknüpfungen und die Kurzbefehle der Apps bei langem Druck
+• Die Suche findet Apps, Kontakte und Einstellungen
+• Zähler an Apps mit Benachrichtigungen, wenn du es erlaubst
+• Doppeltippen sperrt den Bildschirm, dazu eine eigene Statusleiste, beides nur, wenn du es einschaltest
+• Hell oder dunkel, passend zu deinem Hintergrundbild
+
+Der Launcher hat keine Internet-Berechtigung: Was er über dein Telefon weiß, kann es nicht verlassen. Keine Werbung, kein Konto, kein Tracking.
+
+Eine Berechtigung fragt er erst ab, wenn du etwas benutzt, das sie braucht: Kontakte für die Suche, Benachrichtigungen für die Zähler, die Bedienungshilfe für das Doppeltippen und die Statusleiste.
+
+Die Oberfläche ist zurzeit auf Englisch.

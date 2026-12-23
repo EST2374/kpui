@@ -30,6 +30,16 @@ interface TextTarget {
     /** Up to [length] characters before the caret. */
     fun textBefore(length: Int): String
 
+    /** Up to [length] characters after the caret, or after the selection. */
+    fun textAfter(length: Int): String = ""
+
+    /**
+     * Makes [word], which is in the field already and ends at the caret, the word being typed
+     * again, so that [compose] replaces it. `false`, with nothing changed, where the field does
+     * not say where its caret is, or where that is not the end of [word] ([endsWordAt]).
+     */
+    fun takeUp(word: String): Boolean = false
+
     /** Moves the caret [steps] characters, to the right when positive. */
     fun moveCaret(steps: Int)
 
@@ -48,13 +58,13 @@ interface TextTarget {
      */
     fun perform(action: ActionKey)
 
-    /** The tick of a key, as the phone's settings want it (K4's haptics). */
-    fun keyFeedback() {}
+    /** The tick of a key, as strong as [tick] and as the phone's settings allow (K4's haptics). */
+    fun keyFeedback(tick: KeyTick) {}
 
     /** The lighter tick of the caret going one place under the space bar's finger. */
     fun caretFeedback() {}
 
-    /** Opens the keyboard's settings: its height and the words it learned (a long press on the globe). */
+    /** Opens the keyboard's settings: its height and the words it learned (the key among the last signs). */
     fun openSettings() {}
 
     /** Presses [key] as a hardware keyboard would, with Ctrl held when [control]. */
@@ -102,6 +112,9 @@ data class KeyboardField(
     val corrects: Boolean get() = kind == FieldKind.Text && suggests
 }
 
+/** How strongly a key ticks under the finger. */
+enum class KeyTick { Off, Light, Normal, Strong }
+
 /** The state of the shift key. */
 enum class ShiftState { Off, Once, Locked }
 
@@ -143,6 +156,7 @@ class KeyboardModel(
     private val loadWords: (KeyboardLanguage) -> WordList? = { null },
     private val background: CoroutineDispatcher = Dispatchers.Default,
     private val loadEmoji: () -> EmojiList? = { null },
+    phoneLanguage: KeyboardLanguage = KeyboardLanguage.German,
 ) : Entity() {
     /**
      * Where text goes; set by the host for each field ([start]). The keyboard remembers what it
@@ -152,6 +166,10 @@ class KeyboardModel(
         private set
 
     private var remembered: RememberedField? = null
+
+    /** How many keys went down while there was no field to write to: they are lost, and none should be. */
+    var keysWithoutField: Int = 0
+        private set
 
     // When the last key came down: after a while without one, the field is asked again.
     private var lastDownAt = 0L
@@ -168,11 +186,19 @@ class KeyboardModel(
     var shift: ShiftState by state(ShiftState.Off)
         private set
 
-    private var languageName: String by saved(LANGUAGE, KeyboardLanguage.German.name, settings)
+    private var languageName: String by saved(LANGUAGE, phoneLanguage.name, settings)
 
-    /** The language of the letters. */
-    val language: KeyboardLanguage
+    /**
+     * The language of the letters and the words, chosen in the keyboard's settings; until then
+     * the phone's own, as the host says it.
+     */
+    var language: KeyboardLanguage
         get() = KeyboardLanguage.entries.firstOrNull { it.name == languageName } ?: KeyboardLanguage.German
+        set(value) {
+            if (value == language) return
+            languageName = value.name
+            suggest()
+        }
 
     /** How tall a row of keys is, in logical pixels; changed in the keyboard's settings. */
     var rowHeight: Float by saved(ROW_HEIGHT, 50f, settings)
@@ -183,17 +209,61 @@ class KeyboardModel(
      */
     var autoCorrect: Boolean by saved(AUTO_CORRECT, true, settings)
 
+    /**
+     * Whether the keyboard learns from the user's own slips: the words put right by hand
+     * ([ownSlips]), and where the thumbs land on the keys ([thumbPlaces]).
+     */
+    var learnsSlips: Boolean by saved(LEARN_SLIPS, true, settings)
+
     /** Whether a second space right after a word's makes a point and a space of the two. */
     var pointAfterSpaces: Boolean by saved(POINT_AFTER_SPACES, true, settings)
 
     /** Whether the letters have the digits in a row above them; without it they are a long press on the first row. */
     var numberRow: Boolean by saved(NUMBER_ROW, true, settings)
 
-    /** Whether a key ticks under the finger ([TextTarget.keyFeedback]). */
-    var keyTicks: Boolean by saved(KEY_TICKS, true, settings)
+    // Before there were strengths there was a switch: who turned it off keeps it so.
+    private val ticked: Boolean by saved(KEY_TICKS, true, settings)
+    private var tickName: String by saved(KEY_TICK, "", settings)
+
+    /** How strongly a key ticks under the finger ([TextTarget.keyFeedback]). */
+    var keyTick: KeyTick
+        get() = KeyTick.entries.firstOrNull { it.name == tickName } ?: if (ticked) KeyTick.Normal else KeyTick.Off
+        set(value) {
+            tickName = value.name
+        }
+
+    private val ticks: Boolean get() = keyTick != KeyTick.Off
+
+    // The phone's screen in logical pixels as it is held now; 0 while the host has not said.
+    private var screenWidth: Float by state(0f)
+    private var screenHeight: Float by state(0f)
+
+    /** The host says how large the phone's screen is, as it is held now, in logical pixels. */
+    fun screen(width: Float, height: Float) {
+        if (width == screenWidth && height == screenHeight) return
+        screenWidth = width
+        screenHeight = height
+    }
+
+    /**
+     * Whether the phone is held sideways and its screen is low: the keyboard then goes without
+     * the row of digits (they are a long press on the first row) and has lower keys.
+     */
+    val low: Boolean get() = screenHeight > 0f && screenHeight < LOW && screenWidth > screenHeight
+
+    /**
+     * How tall the keys' caps are now, with [others] logical pixels of the keyboard's height
+     * that are no keys and [gap] between two rows: [rowHeight], or less where the keyboard
+     * would leave the app under it too little of the screen.
+     */
+    fun capHeight(others: Float, gap: Float): Float {
+        if (screenHeight <= 0f) return rowHeight
+        val letters = keyRows(Layer.Letters, language, field, numberRow && !low, low).size
+        return ((screenHeight * MOST_OF_SCREEN - others) / letters - gap).coerceIn(LOWEST_CAP, rowHeight)
+    }
 
     /** The keys of the layer shown. */
-    val rows: Rows get() = keyRows(layer, language, this.field, numberRow)
+    val rows: Rows get() = keyRows(layer, language, this.field, numberRow && !low, low)
 
     /** Whether Ctrl of the code row holds for the next key. */
     var control: Boolean by state(false)
@@ -229,7 +299,19 @@ class KeyboardModel(
 
     /** The word being typed, shown underlined in the field. */
     var composing: String = ""
-        private set
+        private set(value) {
+            field = value
+            if (value.isEmpty()) {
+                taken = false
+                untouched = false
+                fragment = false
+            }
+            while (landings.size > value.length) landings.removeAt(landings.lastIndex)
+            while (landings.size < value.length) landings.add(null)
+        }
+
+    // Where the finger landed for each letter of [composing]; `null` where that is not known.
+    private val landings = ArrayList<Landing?>()
 
     /**
      * The word lists by language: loaded with `loadWords` away from the UI thread the first time
@@ -298,7 +380,38 @@ class KeyboardModel(
 
     private val learned = LearnedWords(settings)
     private val nextWords = NextWords(settings)
-    private var neighbours = KeyNeighbours.of(KeyboardLanguage.German)
+    private val slips = OwnSlips(settings)
+    private val thumbs = ThumbPlaces(settings)
+    private val layouts = HashMap<KeyboardLanguage, KeyNeighbours>()
+
+    /** The layout's keys and where the user's thumbs hit them, where the keyboard learns that. */
+    private val neighbours: KeyNeighbours
+        get() = if (learnsSlips) layouts.getOrPut(language) { KeyNeighbours.of(language, thumbs) } else NEIGHBOURS.getValue(language)
+
+    /** Letters as they were typed, and where the finger landed for each. */
+    private class Typed(val letters: String, val landings: List<Landing?>)
+
+    // What was typed of this word before the backspace took some of it back: what the word turns
+    // out to be was meant by it.
+    private var takenBack: Typed? = null
+
+    // What a space corrected last, and into what: learned from once the user went on without
+    // taking it back.
+    private var corrected: Pair<Typed, String>? = null
+
+    // Whether the letters right before the caret, or before the word being typed, are to be made
+    // one word with it: see [joinWord]. And whether the caret was put there, not typed there.
+    private var joinDue = false
+    private var caretPut = false
+
+    // Whether the word being typed was in the field before, and whether it is still as it was
+    // there: then nobody asked for it to be changed, or typed it now.
+    private var taken = false
+    private var untouched = false
+
+    // Whether the word being typed is the end of one the keyboard could not take up: neither
+    // corrected nor learned, since it is no word by itself.
+    private var fragment = false
 
     // The last correction a space made, which a backspace right after takes back.
     private var lastCorrection: Pair<String, String>? = null
@@ -345,7 +458,8 @@ class KeyboardModel(
         // What the key does as it lifts was done already, because another finger came down.
         var settled = false
 
-        // For a layer key: the layer it left, and whether a key was typed while it was held.
+        // For a layer key: the layer it left. For it and for the shift key: whether a character
+        // was typed while it was held.
         var layerBefore: Layer? = null
         var chorded = false
     }
@@ -363,6 +477,8 @@ class KeyboardModel(
 
     /** The keyboard comes up for [field], writing to [target]. */
     fun start(field: KeyboardField, target: TextTarget) {
+        learnCorrected()
+        takenBack = null
         val kept = RememberedField(target, field.capitals)
         remembered = kept
         this.target = kept
@@ -390,6 +506,9 @@ class KeyboardModel(
     /** The keyboard went away, or the field lost its focus. */
     fun finish() {
         cancelAll()
+        learnCorrected()
+        thumbs.save()
+        takenBack = null
         if (composing.isNotEmpty()) target?.finishComposing()
         composing = ""
         emojiQuery = null
@@ -415,18 +534,36 @@ class KeyboardModel(
         // Elsewhere, nothing before the caret is the keyboard's own any more.
         own = Own.None
         lastSpaceAt = NEVER
+        takenBack = null
         if (composing.isNotEmpty()) {
             target?.finishComposing()
             composing = ""
         }
-        // The words offered follow the caret: the next word after a word and a space, else none.
+        // The words offered follow the caret: those for the word it stands behind, or the next
+        // word after a word and a space, else none.
+        joinDue = collapsed
+        caretPut = true
         suggest()
         updateAutoShift()
     }
 
-    /** A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis]. */
-    fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f) {
-        val target = target ?: return
+    /**
+     * The field told of a change of its own among the keyboard's (the line Enter began, say),
+     * which does not end the word being typed: what is before that word is the field's to say.
+     */
+    internal fun fieldChanged() {
+        remembered?.forget()
+    }
+
+    /**
+     * A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis].
+     * [landing] says where in the key that is, for the corrections.
+     */
+    fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f, landing: Landing? = null) {
+        val target = target ?: run {
+            keysWithoutField++
+            return
+        }
         downs++
         // Within a run of keys the keyboard knows what it wrote; after a pause the app may
         // have changed its text without moving the caret (a message sent, a number formatted).
@@ -448,6 +585,11 @@ class KeyboardModel(
             updateAutoShift()
         }
         if (emojiTones != null) emojiTones = null
+        // A shift held on purpose makes capitals until it lifts; one that is only slow to lift
+        // behind its capital does not make a second one ("Ha", not "HA").
+        val slow = key.kind == KeyKind.Char && shift == ShiftState.Once &&
+            presses.values.any { it.key.kind == KeyKind.Shift && it.chorded && timeMillis - it.downAt < SHIFT_HOLD_MILLIS }
+        if (slow) shift = ShiftState.Off
         // Two thumbs overlap when typing fast: the space bar's is often still down as the next
         // letter's lands. What a held key does as it lifts is done now, so that the text keeps
         // the order the fingers came down in ("a b", not "ab ").
@@ -459,7 +601,7 @@ class KeyboardModel(
         val press = Press(key, x, y, timeMillis)
         presses[pointer] = press
         held = held + (pointer to key)
-        if (keyTicks) target.keyFeedback()
+        if (ticks) target.keyFeedback(keyTick)
         when (key.kind) {
             KeyKind.Char -> if (control && key.text.length == 1 && key.text[0].isLetter()) {
                 // Ctrl and a letter is a shortcut, not the letter.
@@ -467,7 +609,7 @@ class KeyboardModel(
                 target.pressWithControl(key.text[0].lowercaseChar())
             } else {
                 if (control) control = false
-                press.typed = type(key)
+                press.typed = type(key, landing)
                 if (key.alternates.isNotEmpty()) {
                     // As the letter was typed: shift has gone by the time the alternates show.
                     val upper = press.typed != press.typed.lowercase()
@@ -516,19 +658,13 @@ class KeyboardModel(
                 layer = Layer.Letters
                 updateAutoShift()
             }
-            // The globe switches as it lifts; held, it opens the keyboard's settings instead.
-            KeyKind.Language -> press.job = launch {
-                delay(LONG_PRESS_MILLIS)
-                press.typed = "settings"
-                this@KeyboardModel.target?.openSettings()
-            }
             // Held, the space bar is the caret's: it follows the finger from where that is
             // then. Not while an emoji is searched for: the caret is the field's, the letters
             // the search's.
             KeyKind.Space -> if (emojiQuery == null) press.job = launch {
                 delay(LONG_PRESS_MILLIS)
                 beginCaret(press)
-                if (keyTicks) this@KeyboardModel.target?.keyFeedback()
+                if (ticks) this@KeyboardModel.target?.keyFeedback(keyTick)
                 drift(press)
             }
             KeyKind.Edit -> {
@@ -548,7 +684,7 @@ class KeyboardModel(
                 }
             }
             KeyKind.Control -> control = !control
-            KeyKind.Action -> Unit
+            KeyKind.Action, KeyKind.Settings -> Unit
         }
     }
 
@@ -633,7 +769,7 @@ class KeyboardModel(
             press.alongX -= press.alongX.coerceIn(-upright, upright)
             target.moveCaretLines(lines)
         }
-        if ((columns != 0 || lines != 0) && keyTicks) target.caretFeedback()
+        if ((columns != 0 || lines != 0) && ticks) target.caretFeedback()
     }
 
     /** While the finger of [press] rests at an edge of the window, the caret goes on that way. */
@@ -646,7 +782,7 @@ class KeyboardModel(
             val lines = if (beat % LINE_BEATS == 0) press.edgeY else 0
             if (press.edgeX != 0) target.moveCaret(press.edgeX)
             if (lines != 0) target.moveCaretLines(lines)
-            if ((press.edgeX != 0 || lines != 0) && keyTicks) target.caretFeedback()
+            if ((press.edgeX != 0 || lines != 0) && ticks) target.caretFeedback()
         }
     }
 
@@ -666,6 +802,8 @@ class KeyboardModel(
             // The caret is where it was wanted: the keys come back, with the words and the
             // capital of that place.
             caretMode = false
+            joinDue = true
+            caretPut = true
             suggest()
             updateAutoShift()
             return
@@ -674,11 +812,7 @@ class KeyboardModel(
         when (press.key.kind) {
             KeyKind.Space -> if (press.typed.isEmpty()) space(press.downAt)
             KeyKind.Action -> act()
-            KeyKind.Language -> if (press.typed != "settings") {
-                val all = KeyboardLanguage.entries
-                languageName = all[(all.indexOf(language) + 1) % all.size].name
-                suggest()
-            }
+            KeyKind.Settings -> target?.openSettings()
             // Held while a sign was typed with another finger, the symbols' key was a shift for
             // it: the layer it left comes back, as on the phone's own keyboards.
             KeyKind.Layer -> if (press.chorded) {
@@ -686,8 +820,17 @@ class KeyboardModel(
                 symbolTyped = false
                 if (layer == Layer.Letters) updateAutoShift()
             }
+            KeyKind.Shift -> endHeldShift(press)
             else -> Unit
         }
+    }
+
+    /** The shift key of [press] is let go: the capitals typed while it was held were all it was for. */
+    private fun endHeldShift(press: Press) {
+        if (!press.chorded || shift != ShiftState.Once) return
+        shift = ShiftState.Off
+        autoShift = false
+        updateAutoShift()
     }
 
     /**
@@ -742,10 +885,11 @@ class KeyboardModel(
         val corrected = suggestions.firstOrNull { it.corrects }?.word
         val typed = composing
         if (corrected != null && typed.isNotEmpty()) {
-            composing = corrected
-            target.compose(corrected)
+            val hit = typedNow()
+            composeWords(corrected)
             endWord()
             lastCorrection = typed to corrected
+            if (teaches) this.corrected = hit to corrected
         } else {
             endWord()
         }
@@ -789,6 +933,7 @@ class KeyboardModel(
         held = held - pointer
         if (alternates?.pointer == pointer) alternates = null
         if (press.caret) caretMode = false
+        if (press.key.kind == KeyKind.Shift) endHeldShift(press)
     }
 
     /**
@@ -835,8 +980,8 @@ class KeyboardModel(
     /** [text] as shift wants it: `ß` has no capital of its own here. */
     private fun cased(text: String): String = if (shift == ShiftState.Off || text == "ß") text else text.uppercase()
 
-    /** Types [key]'s character and answers what was typed. */
-    private fun type(key: Key): String {
+    /** Types [key]'s character, hit at [landing], and answers what was typed. */
+    private fun type(key: Key, landing: Landing?): String {
         val target = target ?: return ""
         val query = emojiQuery
         if (query != null) {
@@ -853,7 +998,10 @@ class KeyboardModel(
         // and corrected whole.
         val letter = text.all { it.isLetter() } || composing.isNotEmpty() && field.corrects && text.isApostrophe()
         if (field.composes && letter) {
+            if (composing.isEmpty()) joinDue = true
+            untouched = false
             composing += text
+            if (text.length == 1) landings[landings.lastIndex] = landing
             target.compose(composing)
             suggest()
         } else {
@@ -873,7 +1021,8 @@ class KeyboardModel(
         }
         if (layer == Layer.Symbols || layer == Layer.MoreSymbols) symbolTyped = true
         if (shift == ShiftState.Once) {
-            shift = ShiftState.Off
+            // Under a finger still on it the shift goes on: see [endHeldShift].
+            if (presses.values.none { it.key.kind == KeyKind.Shift }) shift = ShiftState.Off
             autoShift = false
         }
         if (!letter) updateAutoShift()
@@ -905,16 +1054,46 @@ class KeyboardModel(
         }
     }
 
+    /**
+     * Puts [text] in place of the word being typed: a word, or two with a space between them,
+     * of which the first is kept and learned as one that was typed.
+     */
+    private fun composeWords(text: String) {
+        val target = target ?: return
+        val words = text.split(' ')
+        words.forEachIndexed { i, word ->
+            composing = word
+            // The fingers landed for other letters than these.
+            landings.fill(null)
+            target.compose(word)
+            if (i < words.lastIndex) {
+                endWord()
+                target.commit(" ")
+            }
+        }
+    }
+
     /** Keeps the word being typed as it is, and learns it where the field allows. */
     private fun endWord() {
+        // The end of a word is learned as that word, however fast it was typed.
+        if (composing.isNotEmpty()) joinWord()
+        joinDue = false
         if (composing.isEmpty()) return
+        learnCorrected()
         target?.finishComposing()
         // A closing quote is not the word's ('so'), an apostrophe inside it is.
         val word = composing.trimEnd('\'', '\u2019')
-        if (word.length == composing.length) {
+        if (word.length == composing.length && !untouched && !fragment) {
             learn(word, 1)
             learnPair(word)
+            if (teaches) {
+                takenBack?.let { learnSlip(it, word) }
+                if (word.length == composing.length && wordLists[language].let { it != null && it.frequency(word) >= 0 }) {
+                    neighbours.learn(word, word, landings)
+                }
+            }
         }
+        takenBack = null
         composing = ""
         lastCorrection = null
         suggest()
@@ -927,6 +1106,40 @@ class KeyboardModel(
         if (!before.endsWith(word)) return
         val previous = wordBeforeSpace(before.dropLast(word.length)) ?: return
         nextWords.record(previous, word)
+    }
+
+    /** Whether slips are learned from here: not where the field asks for privacy. */
+    private val teaches: Boolean get() = learnsSlips && this.field.learns && this.field.corrects
+
+    private fun typedNow() = Typed(composing, landings.toList())
+
+    /** The word a space corrected last was meant so: the user went on with it. */
+    private fun learnCorrected() {
+        val (typed, meant) = corrected ?: return
+        corrected = null
+        if (learnsSlips) neighbours.learn(typed.letters, meant, typed.landings)
+    }
+
+    /**
+     * The user put [typed] right to [meant], by hand or with a word offered. What is only longer
+     * or shorter, has another ending or is another word altogether was thought better of, and is
+     * no slip.
+     */
+    private fun learnSlip(typed: Typed, meant: String) {
+        val a = typed.letters.lowercase()
+        val b = meant.lowercase()
+        if (a.length < 2 || a == b) return
+        neighbours.learn(a, b.take(a.length), typed.landings)
+        if (a.startsWith(b) || b.startsWith(a) || WordList.onlyEnding(a, b)) return
+        // A long word has room for a second slip.
+        val most = if (a.length < 6) WordList.MAX_COST else WordList.MAX_COST * 1.5f
+        // The same letters in another order are always one ("nchit").
+        if (a.toList().sorted() != b.toList().sorted() && neighbours.distance(a, b, most) > most) return
+        val list = wordLists[language] ?: return
+        slips.record(a, if (list.frequency(b) >= 0) list.spelled(b) else meant)
+        // Typed before without being put right, it was taken for a word of the user's.
+        learned.doubt(typed.letters)
+        if (list.frequency(a) < 0 && !learned.knows(typed.letters)) nextWords.forget(a)
     }
 
     private fun learn(word: String, times: Int) {
@@ -945,10 +1158,23 @@ class KeyboardModel(
     /** How many pairs of words the keyboard keeps for the next word. */
     val learnedPairs: Int get() = nextWords.size
 
+    /** The words the user mistyped and put right, the newest first, for the keyboard's settings. */
+    val ownSlips: List<OwnSlip> get() = slips.all()
+
+    /** Where the user's thumbs land on the keys, for the keyboard's settings. */
+    val thumbPlaces: ThumbPlaces get() = thumbs
+
     /** Forgets [word]: no longer offered, and nothing offered after it or before it. */
     fun forget(word: String) {
         learned.forget(word)
         nextWords.forget(word)
+        slips.forgetMeant(word)
+        notify()
+    }
+
+    /** Forgets [slip]: it is typed as any other word from now on. */
+    fun forget(slip: OwnSlip) {
+        slips.forget(slip.typed)
         notify()
     }
 
@@ -956,6 +1182,9 @@ class KeyboardModel(
     fun forgetAll() {
         learned.clear()
         nextWords.clear()
+        slips.clear()
+        thumbs.clear()
+        corrected = null
         forgetEmoji()
         notify()
     }
@@ -963,15 +1192,27 @@ class KeyboardModel(
     /** Puts [suggestion] in place of the word being typed, with a space after it. */
     fun pick(suggestion: Suggestion) {
         val target = target ?: return
-        if (suggestion.typed) learn(suggestion.word, 2)
-        composing = suggestion.word
-        target.compose(suggestion.word)
+        if (suggestion.typed) {
+            learn(suggestion.word, 2)
+            if (teaches) slips.forget(suggestion.word)
+        } else if (teaches && composing.isNotEmpty() && ' ' !in suggestion.word) {
+            // What a space would have put in too needs no learning, but where the thumbs were.
+            if (suggestion.corrects) neighbours.learn(composing, suggestion.word, landings) else learnSlip(typedNow(), suggestion.word)
+        }
+        takenBack = null
+        // A word put right within a text has its space already.
+        val spaced = taken && target.textAfter(1).firstOrNull()?.isWhitespace() == true
+        composeWords(suggestion.word)
         target.finishComposing()
-        learnPair(suggestion.word)
+        learnPair(composing)
         composing = ""
         lastCorrection = null
-        target.commit(" ")
-        own = Own.SpaceAfterPick
+        if (spaced) {
+            own = Own.None
+        } else {
+            target.commit(" ")
+            own = Own.SpaceAfterPick
+        }
         lastSpaceAt = NEVER
         suggest()
         updateAutoShift()
@@ -1012,7 +1253,7 @@ class KeyboardModel(
             chosenTones = if (tone == 0) chosenTones - emoji.text else chosenTones + (emoji.text to tone)
             settings.setLines(EMOJI_TONES, chosenTones.map { "${it.key}\t${it.value}" })
         }
-        if (keyTicks) target.keyFeedback()
+        if (ticks) target.keyFeedback(keyTick)
         own = Own.None
         lastSpaceAt = NEVER
         endWord()
@@ -1031,7 +1272,7 @@ class KeyboardModel(
     /** A long press on [emoji]: its skin tones come up, where it has them. */
     fun offerTones(emoji: Emoji) {
         if (!emoji.tones) return
-        target?.let { if (keyTicks) it.keyFeedback() }
+        target?.let { if (ticks) it.keyFeedback(keyTick) }
         emojiTones = EmojiTones(emoji, List(6) { emoji.toned(it) })
     }
 
@@ -1094,6 +1335,7 @@ class KeyboardModel(
     /** Works out [suggestions] for the word being typed. */
     private fun suggestNow() {
         suggestDue = false
+        joinWord()
         val typed = composing
         val list = wordLists[language]
         if (list == null && field.corrects) load(language)
@@ -1105,11 +1347,11 @@ class KeyboardModel(
             if (next != suggestionsShown) suggestionsShown = next
             return
         }
-        if (!field.corrects || typed.isEmpty() || list == null) {
+        if (!field.corrects || typed.isEmpty() || list == null || fragment) {
             if (suggestionsShown.isNotEmpty()) suggestionsShown = emptyList()
             return
         }
-        if (neighbours !== NEIGHBOURS[language]) neighbours = NEIGHBOURS.getValue(language)
+        val neighbours = neighbours
         val known = list.frequency(typed) >= 0 || learned.knows(typed)
         val offered = ArrayList<Suggestion>(3)
         fun offer(word: String, corrects: Boolean = false, isTyped: Boolean = false) {
@@ -1118,36 +1360,71 @@ class KeyboardModel(
         }
         // A quote's end ('so') or a word not yet finished ("don'"): offered for, never changed.
         val open = typed.last().toString().isApostrophe()
-        if (known && !open && !learned.knows(typed)) {
+        if (!learned.knows(typed)) {
             // Known, but not as it was typed: a noun's or a name's capital ("haus" for "Haus",
             // "i" for "I"), or the far more usual word with an apostrophe ("cant" for "can't").
-            val better = list.capitalFor(typed) ?: list.withApostrophe(typed)
-            if (better != null) {
-                offer(better, corrects = autoCorrect)
-                offer(typed, isTyped = true)
-            }
-        }
-        if (!known && typed.length >= 2) {
-            val corrections = list.corrections(typed, neighbours, 4)
-            // The first is what a space does: the best correction near enough, or the typed word.
-            // A short word has few letters to go wrong in: fewer slips are corrected there, and a
-            // frequent word further away ("with" for "wifu") gives way to a nearer one ("wifi").
-            val most = WordList.mostCorrected(typed.length)
-            // An abbreviation in capitals ("NSU") is offered, never put in by a space.
-            // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
-            // "Heu" for "hsu", is no likelier than the frequent one two slips away).
-            val candidates = if (typed.length <= 3) corrections.take(1) else corrections
-            val best = candidates.firstOrNull {
-                it.cost <= most && it.frequency >= MIN_CORRECTION_FREQUENCY && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
-            }
-            if (best != null && autoCorrect && !open) offer(best.word, corrects = true)
-            offer(typed, isTyped = true)
-            corrections.forEach { offer(it.word) }
+            // What the user put right twice is put right by itself from then on, unless it is a
+            // usual word too: that is only offered the other.
+            val own = if (learnsSlips && !open) slips.meant(typed) else null
+            val slip = own?.takeIf { it.sure && !list.isUsual(typed) }
+            val better = slip?.meant ?: if (known && !open) list.capitalFor(typed) ?: list.withApostrophe(typed) else null
+            val corrections = if (better == null && typed.length >= 2) list.corrections(typed, neighbours, 4, landings) else emptyList()
+            val correction = if (open || better != null) null else list.correction(typed, corrections)
+            // Or two words, the space bar between them missed.
+            val split = if (known || open) null else list.split(typed, neighbours, LoneWords.of(language), landings)
+            // Two words that are likelier than any one: offered, where a space may not make them.
+            val two = split != null && (correction == null || split.score < correction.score)
+            val best = better ?: if (two) split.words.takeIf { split.sure } else correction?.word
+            // A word that stood there before is changed only by who picks another.
+            if (best != null && autoCorrect && !untouched) offer(best, corrects = true)
+            if (best != null || !known || own != null) offer(typed, isTyped = true)
+            if (best != null) offer(best)
+            if (own != null) offer(own.meant)
+            if (split != null && best == null) offer(split.words)
+            if (!known) corrections.forEach { offer(it.word) }
         }
         if (offered.isEmpty()) offer(typed, isTyped = true)
+        if (untouched && typed.length >= 2) {
+            // Whoever goes back to a word may be there because it is the wrong one, though the
+            // keyboard knows it ("sank" for "dank"): the words nearest to it, with room for one
+            // that goes on from it where a backspace led there.
+            for (near in list.corrections(typed, neighbours, if (caretPut) 2 else 1)) offer(near.word)
+        }
         for (word in learned.completions(typed, 2)) offer(word)
         for (word in list.completions(typed, 3)) offer(word)
         suggestionsShown = offered
+    }
+
+    /**
+     * Makes the letters right before the caret one word with what is being typed, once after the
+     * caret came there ([joinDue]): a backspace went back to a word, or a tap put the caret
+     * behind one. "Tisch", a space, a backspace and "lerei" are one word to the suggestions,
+     * and "lerei" is not corrected by itself. Looked for with the suggestions, so that no key
+     * waits for the field's answer.
+     */
+    private fun joinWord() {
+        if (!joinDue) return
+        joinDue = false
+        val target = target ?: return
+        if (!field.corrects || emojiQuery != null || caretMode) return
+        val typed = composing
+        val before = target.textBefore(CONTEXT_LOOKBACK)
+        if (!before.endsWith(typed)) return
+        val word = lettersAtEnd(before)
+        if (word.length <= typed.length) return
+        // As long as all that was looked at, it may go on before that: no word anyone types.
+        if (word.length < before.length || before.length < CONTEXT_LOOKBACK) {
+            if (target.takeUp(word)) {
+                val hit = landings.toList()
+                composing = word
+                // Where the letters typed just now were hit is still known, of the others it is not.
+                for (i in word.indices) landings[i] = hit.getOrNull(i - (word.length - typed.length))
+                taken = true
+                untouched = typed.isEmpty()
+                return
+            }
+        }
+        fragment = typed.isNotEmpty()
     }
 
     /** Nothing is offered, and nothing is being worked out. */
@@ -1196,24 +1473,40 @@ class KeyboardModel(
             return
         }
         if (composing.isNotEmpty()) {
+            takeBack()
+            untouched = false
             composing = composing.dropLastCodePoint()
             target.compose(composing)
             suggest()
         } else if (undone != null && target.textBefore(undone.second.length + 1) == undone.second + " ") {
             // Right after a correction: the typed word comes back, and is kept from then on.
+            corrected = null
+            if (teaches) slips.forget(undone.first)
             target.deleteBefore(undone.second.codePointCount() + 1)
             target.commit(undone.first)
             // Also a word the list knows otherwise ("haus" kept against "Haus").
             if (field.learns && field.corrects) learned.record(undone.first, 2)
         } else {
+            // Further back than the word: what is typed now is not that word again.
+            takenBack = null
             // A character as a reader counts it: an emoji goes whole, however many code points
             // it is made of (a family, a flag, a hand with its skin's colour).
             val before = target.textBefore(CHARACTER_LOOKBACK)
             val from = Graphemes.backspace(before, before.length)
             target.deleteBefore(if (before.isEmpty()) 1 else before.substring(from).codePointCount())
         }
-        if (composing.isEmpty()) suggest()
+        if (composing.isEmpty()) {
+            // Back at the end of a word: typed on, it is that word, and not one of its own.
+            joinDue = true
+            caretPut = false
+            suggest()
+        }
         updateAutoShift()
+    }
+
+    /** The word being typed is about to lose letters: the longest it was is what was meant to be a word. */
+    private fun takeBack() {
+        if (teaches && composing.length >= (takenBack?.letters?.length ?: 0)) takenBack = typedNow()
     }
 
     /** Deletes the word before the caret, with the spaces after it. */
@@ -1226,12 +1519,14 @@ class KeyboardModel(
         own = Own.None
         lastSpaceAt = NEVER
         if (composing.isNotEmpty()) {
+            takeBack()
             composing = ""
             target.compose("")
             suggest()
             updateAutoShift()
             return
         }
+        takenBack = null
         val before = target.textBefore(WORD_LOOKBACK)
         if (before.isEmpty()) return
         var end = before.length
@@ -1266,9 +1561,11 @@ class KeyboardModel(
         const val LANGUAGE = "keyboard.language"
         const val ROW_HEIGHT = "keyboard.rowHeight"
         const val AUTO_CORRECT = "keyboard.autoCorrect"
+        const val LEARN_SLIPS = "keyboard.learnSlips"
         const val POINT_AFTER_SPACES = "keyboard.pointAfterSpaces"
         const val NUMBER_ROW = "keyboard.numberRow"
         const val KEY_TICKS = "keyboard.keyTicks"
+        const val KEY_TICK = "keyboard.keyTick"
         const val EMOJI_RECENT = "keyboard.emoji.recent"
         const val EMOJI_TONES = "keyboard.emoji.tones"
         // Five rows of eight.
@@ -1284,6 +1581,8 @@ class KeyboardModel(
         const val CHARACTER_LOOKBACK = 32
         const val LONG_PRESS_MILLIS = 350L
         const val DOUBLE_TAP_MILLIS = 300L
+        // Held this long when the second letter comes, the shift is held on purpose.
+        const val SHIFT_HOLD_MILLIS = 200L
         const val REPEAT_START_MILLIS = 400L
         const val REPEAT_MILLIS = 60L
         const val WORDS_AFTER = 15
@@ -1304,8 +1603,11 @@ class KeyboardModel(
         const val EDGE = 10f
         const val LINE_BEATS = 3
         const val TAP_POINTER = -100
-        // A correction rarer than this (LatinIME's 0 to 255) is offered, never made by a space.
-        const val MIN_CORRECTION_FREQUENCY = 40
+        // A screen lower than this has no room for a keyboard as tall as an upright phone's.
+        const val LOW = 480f
+        // The most of the screen's height the keyboard takes, and the least a cap is tall.
+        const val MOST_OF_SCREEN = 0.6f
+        const val LOWEST_CAP = 30f
         val NEIGHBOURS = KeyboardLanguage.entries.associateWith { KeyNeighbours.of(it) }
     }
 }
@@ -1318,6 +1620,24 @@ class KeyboardModel(
 private class Apart<T>(initial: T) : Entity() {
     var value: T by state(initial)
 }
+
+/** The letters [text] ends with, and the apostrophes among them ("geht's"); `""` where it ends with none. */
+private fun lettersAtEnd(text: String): String {
+    var start = text.length
+    while (start > 0 && (text[start - 1].isLetter() || text[start - 1].toString().isApostrophe())) start--
+    // An apostrophe that begins or ends it is a quote.
+    while (start < text.length && !text[start].isLetter()) start++
+    return if (start < text.length && text.last().isLetter()) text.substring(start) else ""
+}
+
+/**
+ * Whether [word] ends where the caret is in a field that holds [text] around it, with its
+ * selection from [start] to [end] there: one place, no letter after it. What
+ * [TextTarget.takeUp] asks before it hands the word to the keyboard, which will replace it.
+ */
+fun endsWordAt(text: CharSequence, start: Int, end: Int, word: String): Boolean =
+    start == end && start in word.length..text.length && text.subSequence(start - word.length, start).toString() == word &&
+        (start == text.length || !text[start].isLetter())
 
 /** Whether this is an apostrophe, the keys' straight one or a typeset one. */
 internal fun String.isApostrophe(): Boolean = this == "'" || this == "\u2019"

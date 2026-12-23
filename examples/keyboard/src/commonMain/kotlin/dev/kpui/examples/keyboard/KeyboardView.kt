@@ -29,7 +29,12 @@ class KeyboardView(
     private val themes: Themes = keyboardThemes(),
 ) : View() {
     private val presses = KeyPresses(model)
-    private val strip = SuggestionStrip(model)
+    private val suggestions = SuggestionStrip(model)
+
+    // The keys' measures as this view rendered last, which it does whenever they change.
+    private class Sizes(val cap: Float, val gap: Float, val strip: Float)
+
+    private var sizes = Sizes(model.rowHeight, GAP, STRIP)
 
     // The emoji a long press was on, for its skin tones above it.
     private var tonesAt by state<Rect?>(null)
@@ -42,13 +47,21 @@ class KeyboardView(
     override fun render(): Element = themed(themes) {
         val palette = theme.palette
         window = windowSize()
+        val safe = SystemAppearance.safeArea
+        val gap = if (model.low) LOW_GAP else GAP
+        // The row above the keys: the suggestions, the code keys, the emoji's tabs.
+        val strip = if (model.low) LOW_STRIP else STRIP
+        val above = if (model.field.corrects || model.field.codeKeys || model.emojiQuery != null) strip + gap else 0f
+        // What is no key: the strip, half a gap above and below all, and the system's bar.
+        sizes = Sizes(model.capHeight(above + gap + safe.bottom, gap), gap, strip)
         col(); wFull(); textColor(palette.text)
         div { h(PREVIEW.px) }
         div {
             // The cells bring half a gap on every side, so the caps stand where the padding
             // and the gaps of a row of caps would put them.
-            id("keys"); col(); px((EDGE - GAP / 2f).px); pt((GAP / 2f).px)
-            pb((GAP / 2f + SystemAppearance.safeArea.bottom).px)
+            id("keys"); col(); pt((gap / 2f).px); pb((gap / 2f + safe.bottom).px)
+            // Held sideways, the camera or the system's bar may be at a side.
+            pl((EDGE - gap / 2f + safe.left).px); pr((EDGE - gap / 2f + safe.right).px)
             bg(palette.window)
             inputMethodArea()
             if (model.layer == Layer.Emoji) {
@@ -58,15 +71,15 @@ class KeyboardView(
             if (model.emojiQuery != null) {
                 // The letters search for an emoji: what was typed and what it found, where the
                 // suggestions are otherwise.
-                div { py((GAP / 2f).px); emojiSearch(palette) }
+                div { py((gap / 2f).px); emojiSearch(palette) }
             } else if (model.field.corrects) {
-                div { py((GAP / 2f).px); if (model.caretMode) opacity(FADED); child(strip) }
+                div { h((strip + gap).px); py((gap / 2f).px); if (model.caretMode) opacity(FADED); child(suggestions) }
             } else if (model.field.codeKeys) {
                 // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
                 div {
                     id("code-keys"); row(); px(1.px)
                     if (model.caretMode) opacity(FADED)
-                    for (key in codeRow) key(key, palette, STRIP - 4f, gapX = 4f, gapY = GAP + 4f)
+                    for (key in codeRow) key(key, palette, strip - 4f, gapX = 4f, gapY = gap + 4f)
                 }
             }
             for (row in model.rows) div {
@@ -81,9 +94,9 @@ class KeyboardView(
     /** The emoji: the tabs of their parts, the part shown as a grid that scrolls, and a row of keys. */
     private fun ParentElement.emojiPanel(palette: Palette) {
         div {
-            py((GAP / 2f).px)
+            py((sizes.gap / 2f).px)
             div {
-                id("emoji-tabs"); row(); h(STRIP.px); itemsCenter(); role(Role.TabList)
+                id("emoji-tabs"); row(); h(sizes.strip.px); itemsCenter(); role(Role.TabList)
                 for (group in EmojiGroup.entries) div {
                     id("emoji-tab-${group.name.lowercase()}"); flex1(); hFull(); col(); center()
                     if (group == model.emojiGroup) drop(palette.surface, 10f)
@@ -94,9 +107,11 @@ class KeyboardView(
             }
         }
         // As tall as the letters it stands for, so that the keyboard does not jump.
-        val letters = keyRows(Layer.Letters, model.language, model.field, model.numberRow).size
+        val letters = keyRows(Layer.Letters, model.language, model.field, model.numberRow && !model.low, model.low).size
         val strip = model.field.corrects || model.field.codeKeys
-        val height = maxOf((letters - 1) * (model.rowHeight + GAP) - if (strip) 0f else STRIP + GAP, 3 * CELL)
+        val least = if (model.low) 2.5f else 3f
+        val height = maxOf((letters - 1) * (sizes.cap + sizes.gap) - if (strip) 0f else sizes.strip + sizes.gap, least * CELL)
+        val columns = if (model.low) (window.width / LOW_CELL).toInt().coerceAtLeast(COLUMNS) else COLUMNS
         val shown = model.emojiShown
         // Read here, not as a row is built: rows come into view long after this view rendered.
         val written = shown.map { model.written(it) }
@@ -108,12 +123,12 @@ class KeyboardView(
             }
         } else {
             // An id for each part, so that each starts at its top.
-            uniformList((shown.size + COLUMNS - 1) / COLUMNS, CELL.px, block = {
+            uniformList((shown.size + columns - 1) / columns, CELL.px, block = {
                 id("emoji-${model.emojiGroup.name.lowercase()}"); h(height.px)
             }) { line ->
                 row()
-                for (column in 0 until COLUMNS) {
-                    val index = line * COLUMNS + column
+                for (column in 0 until columns) {
+                    val index = line * columns + column
                     if (index < shown.size) emoji(shown[index], written[index], language, palette) else div { flex1() }
                 }
             }
@@ -142,7 +157,7 @@ class KeyboardView(
      * emoji used last while nothing is typed.
      */
     private fun ParentElement.emojiSearch(palette: Palette) = div {
-        id("emoji-search"); row(); h(STRIP.px); itemsCenter(); gap(4.px)
+        id("emoji-search"); row(); h(sizes.strip.px); itemsCenter(); gap(4.px)
         div {
             id("emoji-search-close"); w(40.px); hFull(); row(); center(); flexNone(); rounded(10.px)
             label("Back to the emoji"); role(Role.Button)
@@ -210,7 +225,7 @@ class KeyboardView(
      * middle. The cell takes the fingers, so no touch falls between two keys.
      */
     private fun ParentElement.key(
-        key: Key, palette: Palette, height: Float = model.rowHeight, gapX: Float = GAP, gapY: Float = GAP,
+        key: Key, palette: Palette, height: Float = sizes.cap, gapX: Float = sizes.gap, gapY: Float = sizes.gap,
     ) = div {
         id(key.id)
         h((height + gapY).px); flex1(); grow(key.width); col()
@@ -252,9 +267,11 @@ class KeyboardView(
                 TouchPhase.Down -> {
                     // As the key shows now: the shift a letter uses up is gone once it is typed.
                     val label = shownLabel(key)
-                    model.down(event.pointerId, key, event.position.x, event.timeMillis, event.position.y)
-                    // The cap's place, for what shows on and above it.
                     val cell = event.bounds
+                    val at = event.position
+                    val landing = Landing(at.x - cell.x - cell.width / 2f, at.y - cell.y - cell.height / 2f, cell.width, cell.height)
+                    model.down(event.pointerId, key, at.x, event.timeMillis, at.y, landing)
+                    // The cap's place, for what shows on and above it.
                     val cap = Rect(cell.x + gapX / 2f, cell.y + gapY / 2f, cell.width - gapX, cell.height - gapY)
                     presses.down(event.pointerId, key, cap, label)
                 }
@@ -280,7 +297,7 @@ class KeyboardView(
     /** The icon of [key], with whether it is drawn as a line, or `null` for a key with a label. */
     private fun glyphOf(key: Key): Pair<String, Boolean>? = when (key.kind) {
         KeyKind.Backspace -> BACKSPACE to true
-        KeyKind.Language -> GLOBE to true
+        KeyKind.Settings -> SLIDERS to true
         KeyKind.EmojiSearch -> SEARCH to true
         KeyKind.Layer -> if (key.layer == Layer.Emoji) SMILEY to true else null
         // The four ways the caret goes while the bar moves it.
@@ -306,7 +323,7 @@ class KeyboardView(
         // Among the search's letters the action key ends the search.
         KeyKind.Action -> if (model.emojiQuery != null) ActionKey.Done.label else model.field.action.label
         KeyKind.Layer -> key.label
-        KeyKind.Language -> key.label
+        KeyKind.Settings -> "Settings"
         KeyKind.Edit, KeyKind.Control -> key.label
         KeyKind.EmojiSearch -> "Search"
     }
@@ -324,7 +341,7 @@ class KeyboardView(
             else -> "Symbols"
         }
         KeyKind.EmojiSearch -> "Search emoji"
-        KeyKind.Language -> "Next language"
+        KeyKind.Settings -> "Keyboard settings"
         KeyKind.Edit -> when (key.edit) {
             EditKey.Tab -> "Tab"
             EditKey.Escape -> "Escape"
@@ -343,6 +360,10 @@ class KeyboardView(
         // From the window's edge to the first cap.
         const val EDGE = 4f
         const val STRIP = 40f
+        // The same on a low screen, and about how wide an emoji's cell is there.
+        const val LOW_GAP = 4f
+        const val LOW_STRIP = 32f
+        const val LOW_CELL = 48f
         // How much of a key shows while the space bar moves the caret.
         const val FADED = 0.3f
         // How long a key shows as pressed after its finger lifted: a quick tap is seen too.
@@ -361,19 +382,20 @@ class KeyboardView(
         const val CARET = "M4 12H20 M12 4V20 M7 9L4 12L7 15 M17 9L20 12L17 15 M9 7L12 4L15 7 M9 17L12 20L15 17"
         const val SMILEY = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M8 14C9 16 10.5 17 12 17S15 16 16 14 M9 9V10.5 M15 9V10.5"
         const val SEARCH = "M10.5 4.5C7.2 4.5 4.5 7.2 4.5 10.5S7.2 16.5 10.5 16.5S16.5 13.8 16.5 10.5S13.8 4.5 10.5 4.5Z M15 15L20 20"
-        const val GLOBE = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M3 12H21 M12 3C9 6 9 18 12 21 M12 3C15 6 15 18 12 21"
+        const val SLIDERS = "M3 7H12.5 M17.5 7H21 M12.5 7a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M3 17H6.5 M11.5 17H21 M6.5 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0"
     }
 }
 
 /**
  * The words offered for the one being typed, the best in the middle, as phone keyboards place
  * it. Always there in a text field, so that the keys do not jump as it fills. A view of its
- * own: the words change with every letter, the keys below do not.
+ * own: the words change with every letter, the keys below do not. Its height is given it: read
+ * from the model here, it would make the strip draw again with every change of the keys'.
  */
 private class SuggestionStrip(private val model: KeyboardModel) : View() {
     override fun render(): Element = div {
         val palette = theme.palette
-        id("suggestions"); row(); h(KeyboardView.STRIP.px); itemsCenter()
+        id("suggestions"); row(); hFull(); itemsCenter()
         val shown = model.suggestionsShown
         val corrected = shown.any { it.corrects }
         for (slot in KeyboardView.SLOTS) {

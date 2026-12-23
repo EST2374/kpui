@@ -23,6 +23,12 @@ private const val COUNTER_FROM = 20
 /** How long a code's chip says "Copied" after a tap. */
 private const val COPIED_MILLIS = 1600L
 
+/** How wide a link's preview is, on a screen with room for it. */
+private const val PREVIEW_WIDTH = 270f
+
+/** A page with a picture and lines on it: the preview of a link. */
+private const val PREVIEW_ICON = "M5 4h14a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 5 4zM3.5 12h17M7.5 16h9M7 8h.01"
+
 /** Messages of one sender this close together form a run: one time under the last of them. */
 private const val RUN_MILLIS = 2 * 60_000L
 
@@ -97,7 +103,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             model.access,
             title = "Your messages",
             why = "The app shows your SMS and MMS conversations, with the names from your contacts. " +
-                "Nothing leaves the phone.",
+                "Nothing leaves the phone but what you send and the links you open.",
             icon = AppIcons.Chat,
         ) {
             val forwarding = model.forwarding
@@ -1013,6 +1019,8 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val palette = theme.palette
         col(); px(12.px); pt(if (firstOfRun) 8.px else 2.px)
         if (message.outgoing) itemsEnd() else itemsStart()
+        // Nobody opens a link by mistake in what was reported as spam.
+        val links = model.links.available && !model.isSpam(conversation)
         // The message a search led to stands out until the conversation is left.
         if (message.id == model.marked) {
             bg(palette.accent.withAlpha(0.14f)); pb(4.px)
@@ -1039,6 +1047,12 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     is MessagePart.Text -> if (part.text.isNotBlank()) text(part.text) {
                         size(15.px)
                         if (message.outgoing) color(palette.onAccent)
+                        if (links) for (link in linksIn(part.text)) span(link.start, link.end) {
+                            id("link-${message.id}-${link.start}")
+                            underline()
+                            if (!message.outgoing) textColor(palette.accent)
+                            onClick { model.links.open(link.address) }
+                        }
                     }
                     is MessagePart.Picture -> picture(part)
                     is MessagePart.Video -> video(part, message.outgoing)
@@ -1052,6 +1066,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 }
             }
         }
+        if (links) linksIn(message.text).firstOrNull()?.let { linkPreview(message, it) }
         if (lastOfRun || message.delivery == Delivery.Failed || message.delivery == Delivery.Sending) {
             // On a phone with two SIMs, which one it came in on or went with (S6).
             val time = model.dates.time(message.at) + (model.simLabelOf(message)?.let { " · $it" } ?: "")
@@ -1074,6 +1089,63 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         }
         // A one-time code someone sent: one tap copies it, as Google's Messages offers (S1).
         if (!message.outgoing) oneTimeCode(message.text)?.let { code -> codeChip(message, code) }
+    }
+
+    /**
+     * Under a message with a link: the way to its preview, and the preview once it is there.
+     * Loading it takes a tap ([LinkPreviews] says why).
+     */
+    private fun ParentElement.linkPreview(message: Message, link: TextLink) {
+        val palette = theme.palette
+        when (val state = model.links.of(link.address)) {
+            is LinkState.Loaded -> previewCard(message, state.preview)
+            LinkState.None -> text("No preview for ${siteOf(link.address)}") { size(12.px); color(palette.textMuted); pt(6.px); px(6.px) }
+            else -> {
+                val loading = state == LinkState.Loading
+                div {
+                    id("preview-${message.id}")
+                    role(Role.Button)
+                    row(); itemsCenter(); gap(6.px); h(32.px); pl(10.px); pr(14.px); mt(6.px); roundedFull(); flexNone()
+                    border(1.px, palette.border)
+                    if (!loading) {
+                        cursorPointer()
+                        active { bg(palette.surfacePressed) }
+                        onClick { model.links.load(link.address) }
+                    }
+                    icon(PREVIEW_ICON) { size(16.px); stroke(2f); color(palette.accent) }
+                    // Whom the tap asks, since the link may say another name than its site has.
+                    val says = when (state) {
+                        LinkState.Loading -> "Loading…"
+                        LinkState.Failed -> "Couldn't load · Try again"
+                        else -> "Preview of ${siteOf(link.address)}"
+                    }
+                    text(says) { size(13.px); weight(FontWeight.Medium); color(palette.accent); ellipsis() }
+                }
+            }
+        }
+    }
+
+    /** What a page says about itself; a tap opens the page. */
+    private fun ParentElement.previewCard(message: Message, preview: LinkPreview) {
+        val palette = theme.palette
+        div {
+            id("preview-card-${message.id}")
+            role(Role.Button); label("Open ${preview.title}, ${preview.site}")
+            col(); w(PREVIEW_WIDTH.px); maxW(Fraction(0.78f)); mt(4.px); rounded(18.px); overflowHidden(); cursorPointer(); flexNone()
+            bg(palette.surface)
+            active { bg(palette.surfacePressed) }
+            onClick { model.links.open(preview.address) }
+            preview.picture?.let { picture ->
+                val height = (PREVIEW_WIDTH * picture.height / picture.width.coerceAtLeast(1)).coerceIn(90f, 200f)
+                img(picture) { w(Fraction(1f)); h(height.px); fit(ObjectFit.Cover); flexNone() }
+            }
+            div {
+                col(); gap(2.px); py(10.px); px(14.px)
+                text(preview.title) { size(14.px); weight(FontWeight.Medium); maxLines(2) }
+                if (preview.text.isNotEmpty()) text(preview.text) { size(13.px); color(palette.textMuted); maxLines(2) }
+                text(preview.site) { size(12.px); color(palette.textMuted); ellipsis() }
+            }
+        }
     }
 
     /** The chip under a message with a one-time code; it says "Copied" for a moment after a tap. */
@@ -1199,7 +1271,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             id("picture-${part.key}")
             w(width.px); h(height.px); rounded(14.px); flexNone(); cursorPointer()
             onClick { model.showPicture(part.key) }
-            if (image != null) {
+            val moving = model.moving(part)
+            if (image != null && moving != null) {
+                img(moving) { w(width.px); h(height.px); rounded(14.px); bg(theme.palette.surfacePressed); play() }
+            } else if (image != null) {
                 img(image) { w(width.px); h(height.px); rounded(14.px); fit(ObjectFit.Cover) }
             } else {
                 bg(theme.palette.surfacePressed)
