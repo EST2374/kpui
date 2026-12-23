@@ -197,6 +197,8 @@ class WeatherView(
             minute
             val at = model.clockNow()
             val sky = forecast.skyAt(at, model.sceneEffect.kind ?: forecast.now.kind)
+            // The sky is behind the phone's bars too: white signs, as the type on it.
+            reportContentBehindBars(dark = true, color = sky.base)
             themed(sceneTheme(sky)) {
                 // The type's colour comes from the window's theme until it is set: dark in light mode.
                 col(); flex1(); minH(0.px); bg(sky.base); textColor(theme.palette.text)

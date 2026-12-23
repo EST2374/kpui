@@ -84,6 +84,36 @@ class RemoteProjectTest {
     }
 
     @Test
+    fun aPhoneSeesWhatChangedOnTheDesktopSinceTheLastCommit() {
+        fun run(command: String) {
+            val process = ProcessBuilder("sh", "-c", "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
+                .directory(folder).redirectErrorStream(true).start()
+            val said = process.inputStream.bufferedReader().readText()
+            assertEquals(0, process.waitFor(), "$command: $said")
+        }
+        val port = serve()
+        run("git init -q -b main && git config user.name T && git config user.email t@example.org && git add . && git commit -q -m first")
+        val app = File(folder, "src/App.kt")
+        app.writeText("fun main() {\n    println(\"Hello, phone\")\n    println()\n}\n")
+        val project = connect(port)
+        val ide = IdeView(project.fs, project.root, project.servers)
+        val out = File("build/editor").apply { mkdirs() }
+        val shown = HeadlessWindow(412, 892, scale = 2f, clock = clock) { Themed(Theme.light(), ide) }.also { window = it }
+        ide.open(app.path)
+        shown.until("the mark") { shown.find { it.key == "change-1" }.isNotEmpty() }
+        shown.click("change-1")
+        shown.until("the old line") { shown.shows("    println(\"Hello\")") }
+        val card = shown.boundsOf("change")
+        assertTrue(card.x >= 0f && card.right <= 412f, "$card")
+        repeat(20) { clock.advance(16); shown.renderFrame() }
+        shown.screenshot(File(out, "git-phone.png"))
+        // A commit on the desktop reaches the phone by itself.
+        run("git commit -q -a -m second && git switch -q -c feat/phone")
+        shown.until("the commit") { ide.gitStatus?.branch == "feat/phone" && ide.editorOf(app.path)!!.code.lineChanges().isEmpty() }
+        project.close()
+    }
+
+    @Test
     fun aWrongTokenSaysSo() {
         val port = serve()
         val refused = assertFailsWith<RemoteException> { connect(port, "wrong") }
