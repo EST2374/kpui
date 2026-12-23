@@ -8,9 +8,11 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
+import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.allocArrayOf
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.cstr
+import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.pointed
 import kotlinx.cinterop.ptr
@@ -32,10 +34,17 @@ import platform.linux.inotify_add_watch
 import platform.linux.inotify_init1
 import platform.linux.inotify_rm_watch
 import platform.linux.posix_spawn
+import platform.linux.posix_spawn_file_actions_adddup2
+import platform.linux.posix_spawn_file_actions_addopen
+import platform.linux.posix_spawn_file_actions_destroy
+import platform.linux.posix_spawn_file_actions_init
+import platform.linux.posix_spawn_file_actions_t
 import platform.posix.DT_DIR
 import platform.posix.DT_REG
 import platform.posix.EEXIST
 import platform.posix.EINTR
+import platform.posix.FD_CLOEXEC
+import platform.posix.F_SETFD
 import platform.posix.O_CLOEXEC
 import platform.posix.O_CREAT
 import platform.posix.O_EXCL
@@ -48,9 +57,11 @@ import platform.posix.__environ
 import platform.posix.close
 import platform.posix.closedir
 import platform.posix.errno
+import platform.posix.fcntl
 import platform.posix.lstat
 import platform.posix.mkdir
 import platform.posix.opendir
+import platform.posix.pipe
 import platform.posix.readdir
 import platform.posix.rmdir
 import platform.posix.stat
@@ -261,6 +272,50 @@ object PosixProjectFs : ProjectFs {
             }
             if (last) inotify_rm_watch(fd, wd)
         }
+    }
+
+    /** Through the `git` on the `PATH`. */
+    override val git: Git = GitProgram { arguments ->
+        withContext(Dispatchers.IO) { PosixLspTransport.find("git")?.let { printedBy(listOf(it) + arguments) } }
+    }
+
+    // What the program prints, or null when it fails. It reads nothing, and what it complains
+    // about goes nowhere.
+    private fun printedBy(command: List<String>): String? = memScoped {
+        val fds = allocArray<IntVar>(2)
+        if (pipe(fds) != 0) return null
+        val from = fds[0]
+        val to = fds[1]
+        // Only the child's copy as its output stays open in it.
+        fcntl(from, F_SETFD, FD_CLOEXEC)
+        fcntl(to, F_SETFD, FD_CLOEXEC)
+        val actions = alloc<posix_spawn_file_actions_t>()
+        posix_spawn_file_actions_init(actions.ptr)
+        posix_spawn_file_actions_addopen(actions.ptr, 0, "/dev/null", O_RDONLY, 0u)
+        posix_spawn_file_actions_adddup2(actions.ptr, to, 1)
+        posix_spawn_file_actions_addopen(actions.ptr, 2, "/dev/null", O_WRONLY, 0u)
+        val argv = allocArrayOf(command.map { it.cstr.getPointer(this) } + listOf<CPointer<ByteVar>?>(null))
+        val child = alloc<IntVar>()
+        val started = posix_spawn(child.ptr, command.first(), actions.ptr, null, argv, __environ)
+        posix_spawn_file_actions_destroy(actions.ptr)
+        close(to)
+        if (started != 0) {
+            close(from)
+            return null
+        }
+        var bytes = ByteArray(64 * 1024)
+        var size = 0
+        while (true) {
+            if (size == bytes.size) bytes = bytes.copyOf(size * 2)
+            val count = bytes.usePinned { platform.posix.read(from, it.addressOf(size), (bytes.size - size).convert()) }
+            if (count < 0L && errno == EINTR) continue
+            if (count <= 0L) break
+            size += count.toInt()
+        }
+        close(from)
+        val status = alloc<IntVar>()
+        while (waitpid(child.value, status.ptr, 0) < 0) if (errno != EINTR) return null
+        if (status.value == 0) bytes.decodeToString(0, size) else null
     }
 
     private inline fun update(change: (Map<Int, Watch>) -> Map<Int, Watch>) {

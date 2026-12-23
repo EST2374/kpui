@@ -130,6 +130,11 @@ class PosixProjectFsTest {
     }
 
     @Test
+    fun asksGitWhatChanged() = runBlocking {
+        checkGit(PosixProjectFs, root) { command -> assertEquals(0, system("cd '$root'; $command"), command) }
+    }
+
+    @Test
     fun watchReportsAddedAndWrittenFiles() = runBlocking {
         val changes = Channel<String>(Channel.UNLIMITED)
         val watch = PosixProjectFs.watch(root) { changes.trySend(it) }!!
