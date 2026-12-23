@@ -342,6 +342,8 @@ class MapsModel(
         motion?.cancel()
         motion = null
         fitted = null
+        twisted = 0f
+        twisting = false
     }
 
     /** The map is dragged by [dx] and [dy] pixels. */
@@ -360,10 +362,49 @@ class MapsModel(
         zoom(camera.zoomed(camera.zoom + levels, focusX, focusY))
     }
 
-    /** Two fingers moved the map by [dx] and [dy] pixels and zoomed it by [levels] about the point between them. */
-    fun pinchBy(dx: Float, dy: Float, levels: Float, focusX: Float, focusY: Float) {
+    // How far the two fingers on the map have turned, in degrees, and whether the map turns with them.
+    private var twisted = 0f
+    private var twisting = false
+
+    /**
+     * Two fingers moved the map by [dx] and [dy] pixels, zoomed it by [levels] and turned by
+     * [degrees], clockwise, about the point between them. The map turns with them once they
+     * turned by [TWIST_SLOP] in all: two fingers that only zoom never keep quite level.
+     */
+    fun pinchBy(dx: Float, dy: Float, levels: Float, focusX: Float, focusY: Float, degrees: Float = 0f) {
         letGo()
-        zoom(camera.moved(dx, dy).zoomed(camera.zoom + levels, focusX, focusY))
+        var next = camera.moved(dx, dy).zoomed(camera.zoom + levels, focusX, focusY)
+        twisted += degrees
+        if (twisting) {
+            next = next.turned(next.bearing - degrees, focusX, focusY)
+        } else if (abs(twisted) >= TWIST_SLOP) {
+            // From here on, without a jump by what was turned so far.
+            twisting = true
+            turn?.cancel()
+            turn = null
+        }
+        zoom(next)
+    }
+
+    /** The two fingers lifted: a map turned to almost north goes all the way. */
+    fun pinchEnded() {
+        if (twisting) turnEnded() else settle()
+        twisting = false
+    }
+
+    /** The mouse turned the map by [degrees], clockwise, around its middle. */
+    fun turnBy(degrees: Float) {
+        if (degrees == 0f) return
+        letGo()
+        turn?.cancel()
+        turn = null
+        camera = camera.turned(camera.bearing - degrees)
+    }
+
+    /** The mouse let go of the map it turned: one turned to almost north goes all the way. */
+    fun turnEnded() {
+        if (abs(Compass.turn(camera.bearing, 0f)) < NORTH_SNAP) turnTo(0f)
+        settle()
     }
 
     // The map is moved away from the phone's place, and no longer goes or turns with it.
@@ -1117,6 +1158,12 @@ class MapsModel(
 
         /** How long the tiles of before lie under a turned map's, or under the ones of a map that is north up again. */
         const val SWAP_MILLIS = 700L
+
+        /** How far two fingers turn, in degrees, before the map turns with them. */
+        const val TWIST_SLOP = 12f
+
+        /** How close to north, in degrees, a map that fingers turned goes there by itself. */
+        const val NORTH_SNAP = 8f
 
         /** The least change of the phone's direction, in degrees, that the map turns for. */
         const val MIN_TURN = 4f

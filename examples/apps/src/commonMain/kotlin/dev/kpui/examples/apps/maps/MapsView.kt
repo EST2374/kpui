@@ -127,6 +127,9 @@ internal class MapSurface(val model: MapsModel) : View() {
     private var pressed = false
     private var dragged = false
 
+    // Whether the drag turns the map instead of moving it.
+    private var turns = false
+
     private val wedge = HereWedge(model)
 
     override fun render(): Element = div {
@@ -345,17 +348,26 @@ internal class MapSurface(val model: MapsModel) : View() {
             lastY = event.position.y
             pressed = true
             dragged = false
+            // A mouse has no second finger to turn the map with: Ctrl makes its drag a turn, as
+            // on the maps of a browser.
+            turns = event.modifiers.control && event.pointer == PointerKind.Mouse
         }
         onMouseMove { event ->
             if (pressed && event.isDragging) {
-                model.panBy(event.position.x - lastX, event.position.y - lastY)
+                if (turns) {
+                    model.turnBy((event.position.x - lastX) * TURN_PER_PIXEL)
+                } else {
+                    model.panBy(event.position.x - lastX, event.position.y - lastY)
+                }
                 lastX = event.position.x
                 lastY = event.position.y
                 dragged = true
             }
         }
         onMouseUp { event ->
-            if (pressed && dragged) model.fling(event.velocityX, event.velocityY)
+            if (pressed && dragged) {
+                if (turns) model.turnEnded() else model.fling(event.velocityX, event.velocityY)
+            }
             pressed = false
         }
         onPressCancel {
@@ -368,9 +380,9 @@ internal class MapSurface(val model: MapsModel) : View() {
                 GesturePhase.Start -> model.press()
                 GesturePhase.Move -> {
                     val levels = if (event.scale > 0f) log2(event.scale) else 0f
-                    model.pinchBy(event.panX, event.panY, levels, focusX(event.position, event.bounds), focusY(event.position, event.bounds))
+                    model.pinchBy(event.panX, event.panY, levels, focusX(event.position, event.bounds), focusY(event.position, event.bounds), event.turn)
                 }
-                GesturePhase.End -> model.settle()
+                GesturePhase.End -> model.pinchEnded()
             }
         }
         // Only for wheels: as a scroll handler for fingers too, it made every swipe of one finger a
@@ -421,6 +433,9 @@ internal class MapSurface(val model: MapsModel) : View() {
 
         // How much wheel makes one zoom level.
         const val WHEEL_LEVEL = 200f
+
+        // How far a mouse that turns the map turns it, in degrees: a quarter for 225 pixels.
+        const val TURN_PER_PIXEL = 0.4f
 
         // How far beside the box a name's point may lie for its letters to reach into it.
         const val NAME_REACH = 160f

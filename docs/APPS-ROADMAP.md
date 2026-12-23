@@ -1960,8 +1960,8 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   With north up nothing changes: the names stay in the pictures and cost nothing in a frame.
   Cases in `MapsJourneyTest` (`onAJourneyTheWayThePhoneGoesIsUp`,
   `aTurnedCameraKeepsTheBoxAndTheMapTogether`) and `VectorMapTest`; the `maps-journey*`
-  screenshots show a map that looks west and one that looks south-south-west. Left: turning
-  the map by hand with two fingers (a pinch reports no angle); a street's name can meet a
+  screenshots show a map that looks west and one that looks south-south-west. Left: a
+  street's name can meet a
   place's on a turned map, since their room was shared out with north up; on the GPU
   renderers a turned layer is a picture of the window's size and a pass of its own, so the
   corners of a turned map stay empty there and its streets' names are costly (Android and
@@ -2008,6 +2008,14 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   cases in `VectorMapTest`, a `maps-route-saved` screenshot. Left: on Android the cache is the
   app's cache folder, which the system may empty when the phone runs out of room; saving an
   area without a route.
+- **Two fingers turn the map**: a pinch says how far the fingers turned as well
+  (`PinchEvent.turn`), and the map turns with them about the point between them. Fingers that
+  zoom never keep quite level, so it waits until they turned by 12 degrees in all and goes on
+  from there without a jump; a map let go within 8 degrees of north goes there by itself. The
+  compass's button turns it back as after a journey, and a journey's map turned by hand no
+  longer follows the phone until the crosshair is pressed. A mouse turns it with Ctrl held
+  while it drags to the side, around the map's middle. Two cases in `MapsTest`, one in
+  `TouchTest`. Left: the feel of it on the S24.
 
 ### W9 · Settings (maybe)
 
