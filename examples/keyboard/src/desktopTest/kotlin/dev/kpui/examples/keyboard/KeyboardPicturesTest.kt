@@ -92,6 +92,22 @@ class KeyboardPicturesTest {
     }
 
     @Test
+    fun theLooks() {
+        val model = KeyboardModel()
+        model.wordLists = words()
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        for (c in "haus") model.tap(model.rows.flatten().first { it.id == "key-$c" }, 0)
+        for ((shape, color) in listOf(KeyShape.Leaf to "Red", KeyShape.Pill to "Blue", KeyShape.Square to "Yellow", KeyShape.Material to "Purple")) {
+            model.look.choose(shape)
+            model.look.choose(KeyColor.named.first { it.first == color }.second)
+            for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+                picture("look-${shape.name.lowercase()}-${mode.name.lowercase()}", 388, mode) { KeyboardView(model, keyboardThemes(mode, model.look)) }
+            }
+        }
+        picture("settings-look", 1100, ThemeMode.Light) { KeyboardSettingsView(model, keyboardThemes(ThemeMode.Light, model.look)) }
+    }
+
+    @Test
     fun theSlipsInTheSettings() {
         val model = KeyboardModel()
         model.wordLists = words()

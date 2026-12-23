@@ -200,6 +200,9 @@ class KeyboardModel(
             suggest()
         }
 
+    /** The shape and the colour of the keys. */
+    val look: KeyboardLook = KeyboardLook(settings)
+
     /** How tall a row of keys is, in logical pixels; changed in the keyboard's settings. */
     var rowHeight: Float by saved(ROW_HEIGHT, 50f, settings)
 

@@ -22,6 +22,7 @@ class ExamplesApplication : Application() {
         super.onCreate()
         // The shape and the colour the user picked for all apps, before the first one shows.
         AppLook.keepIn(Kpui.settings(AppLook.STORE))
+        LookProvider.announceChanges(this)
         Feedback.platform = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.MODEL})"
         val named = runCatching { packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData }.getOrNull()
         // The development APK's versionName is kpui's version (examples/android/build.gradle.kts).

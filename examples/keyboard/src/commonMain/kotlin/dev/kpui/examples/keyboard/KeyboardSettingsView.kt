@@ -5,8 +5,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The keyboard's settings (W10): its language, how tall its keys are, with the keys shown as they
- * will be, what it does by itself while typing (corrections, the point two spaces make, the row
+ * The keyboard's settings (W10): its language, the shape, the colour and the height of its keys,
+ * with the keys shown as they will be, what it does by itself while typing (corrections, the point two spaces make, the row
  * of digits, the keys' tick), and the words it learned on this phone, each to forget or all at
  * once. Opened by the key among the keyboard's last signs, from kpui Settings and from Android's
  * list of keyboards; [onTick] plays the strength of the keys' tick just chosen, [onClose] is the
@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
  */
 class KeyboardSettingsView(
     private val model: KeyboardModel,
-    private val themes: Themes = keyboardThemes(),
+    private val themes: Themes = keyboardThemes(look = model.look),
     private val onTick: (KeyTick) -> Unit = {},
     private val onClose: () -> Unit = {},
 ) : View() {
@@ -57,6 +57,8 @@ class KeyboardSettingsView(
                 }
                 preview(palette)
             }
+            heading("Shape and colour")
+            look(palette)
             heading("Typing")
             div {
                 col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
@@ -140,6 +142,61 @@ class KeyboardSettingsView(
                     text(shown) { size(if (shown.length == 1) 18.px else 13.px); color(ink) }
                 }
             }
+        }
+    }
+
+    /** The shape and the colour of the keys: those of kpui's apps, or some of their own. */
+    private fun ParentElement.look(palette: Palette) {
+        val look = model.look
+        div {
+            col(); gap(1.px); mx(16.px); flexNone(); overflowHidden(); drop(20f)
+            toggle("look-apps", "As in kpui's apps", "What is picked in kpui Settings under \"Shape and colour\".", look.asInTheApps) {
+                look.follow(it)
+            }
+        }
+        // To pick from only where a tap changes something the user asked for.
+        if (look.asInTheApps) return
+        div {
+            gridCols(3); gap(8.px); mx(16.px); mt(8.px); flexNone()
+            for (shape in KeyShape.entries) shapeTile(shape, palette)
+        }
+        div {
+            gridCols(5); gapY(12.px); justifyItemsCenter(); mx(16.px); mt(8.px); p(16.px); flexNone(); drop(20f); bg(palette.surface)
+            for ((name, color) in KeyColor.named) swatch(name, color, palette)
+        }
+    }
+
+    /** One shape to pick: a key cut with it over its name. */
+    private fun ParentElement.shapeTile(shape: KeyShape, palette: Palette) = div {
+        val on = model.look.shape == shape
+        id("shape-${shape.name}"); col(); itemsCenter(); gap(8.px); px(8.px); pt(14.px); pb(10.px)
+        corners(16.px, shape.corners); bg(palette.surface); border(2.px, if (on) palette.accent else Color.Transparent)
+        role(Role.RadioButton); label(shape.title); checked(on); focusable()
+        cursorPointer(); active { bg(palette.surfacePressed) }
+        focusVisible { shadow(palette.focusRing, blur = 0.px, spread = 2.px) }
+        onClick { model.look.choose(shape) }
+        div {
+            w(36.px); h(44.px); row(); center(); corners(12.px, shape.corners)
+            // Material's usual button is a tint, which sets it apart from the plain pill.
+            val material = shape == KeyShape.Material
+            bg(if (material) palette.accent.withAlpha(0.24f) else palette.accent)
+            text("a") { size(18.px); color(if (material) palette.text else palette.onAccent) }
+        }
+        text(shape.title) { size(13.px); if (on) weight(FontWeight.Medium) else color(palette.textMuted) }
+    }
+
+    private fun ParentElement.swatch(name: String, color: KeyColor, palette: Palette) = div {
+        val on = model.look.color == color
+        val shown = if (theme.isDark) color.dark else color.light
+        id("color-$name"); size(44.px); roundedFull(); row(); center(); cursorPointer()
+        border(2.px, if (on) shown else Color.Transparent)
+        role(Role.RadioButton); label(name); checked(on); focusable()
+        focusVisible { shadow(palette.focusRing, blur = 0.px, spread = 2.px) }
+        active { opacity(0.7f) }
+        onClick { model.look.choose(color) }
+        div {
+            size(34.px); roundedFull(); row(); center(); bg(shown)
+            if (on) icon(SettingsIcons.Check) { size(18.px); stroke(2.4f); color(if (theme.isDark) color.onDark else Color.White) }
         }
     }
 

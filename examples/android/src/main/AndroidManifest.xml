@@ -511,6 +511,14 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- The shape and the colour picked in kpui Settings, for kpui's keyboard to follow: to
+             read only, and nothing else is in it. -->
+        <provider
+            android:name=".LookProvider"
+            android:authorities="${applicationId}.look"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
         <!-- The weather's home-screen widgets (W5). -->
         <receiver
             android:name=".WeatherForecastWidget"

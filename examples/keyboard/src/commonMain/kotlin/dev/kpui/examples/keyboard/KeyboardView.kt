@@ -26,7 +26,7 @@ import kotlinx.coroutines.delay
  */
 class KeyboardView(
     private val model: KeyboardModel,
-    private val themes: Themes = keyboardThemes(),
+    private val themes: Themes = keyboardThemes(look = model.look),
 ) : View() {
     private val presses = KeyPresses(model)
     private val suggestions = SuggestionStrip(model)

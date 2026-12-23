@@ -852,7 +852,7 @@ class KeyboardTest {
         typeInto("kpui rocks. kpui rocks. kpui ")
         assertEquals(listOf("rocks"), keyboard.suggestions.map { it.word })
         var closed = false
-        val host = HeadlessWindow(390, 1200, clock = clock) { KeyboardSettingsView(keyboard) { closed = true } }
+        val host = HeadlessWindow(390, 1500, clock = clock) { KeyboardSettingsView(keyboard) { closed = true } }
         host.renderFrame()
         val before = host.boundsOf("keyboard-preview").height
         keyboard.rowHeight = 60f
