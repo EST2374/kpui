@@ -1,0 +1,9 @@
+kpui-move 1
+store launcher
+s layout kpui-launcher%202%0Adock%20sample.phone%0A
+store calculator
+b degrees true
+s history 7×8	56
+store clock
+l at 1797980400000
+x later something

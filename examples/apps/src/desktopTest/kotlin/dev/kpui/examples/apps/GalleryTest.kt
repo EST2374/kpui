@@ -1251,6 +1251,35 @@ class GalleryTest {
         return Triple(window, model, source)
     }
 
+    /** The picture fills its stage but for the room its crop handles need, bars or not. */
+    @Test
+    fun theEditorsPictureLeavesItsHandlesRoom() {
+        for (bars in listOf(Edges.Zero, Edges(48f, 0f, 34f, 0f))) {
+            SystemAppearance.safeArea = bars
+            try {
+                val (window, _, _) = openEditor()
+                for (turned in listOf(false, true)) {
+                    if (turned) {
+                        window.click("edit-turn")
+                        window.advance(0)
+                        window.renderFrame()
+                    }
+                    // Between the bar of 64 and the panel of 190.
+                    val stage = Rect(0f, bars.top + 64f, 390f, 800f - bars.vertical - 64f - 190f)
+                    val first = window.boundsOf("crop-TopLeft")
+                    val last = window.boundsOf("crop-BottomRight")
+                    assertTrue(first.left >= stage.left && first.top >= stage.top, "$first in $stage")
+                    assertTrue(last.right <= stage.right && last.bottom <= stage.bottom, "$last in $stage")
+                    val across = stage.width - (last.right - first.left)
+                    val along = stage.height - (last.bottom - first.top)
+                    assertEquals(8f, minOf(across, along), 0.6f, "as large as fits in $stage")
+                }
+            } finally {
+                SystemAppearance.safeArea = Edges.Zero
+            }
+        }
+    }
+
     @Test
     fun theEditorTurnsCropsAndUndoes() {
         val (window, model, _) = openEditor()

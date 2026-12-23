@@ -13,7 +13,7 @@ import java.util.Base64
 
 /**
  * A person as a vCard 3.0 (RFC 2426), the format in which kpui-backend and every CardDAV server
- * keep contacts, and what this app reads of it. The rest, an address or a birthday, stays in
+ * keep contacts, and what this app reads of it. The rest, an address or a picture, stays in
  * [text] through every change made here.
  */
 internal class VCard(val text: String) {
@@ -76,6 +76,7 @@ internal class VCard(val text: String) {
     fun with(draft: ContactDraft, now: Long): String {
         val numbers = all("TEL").filter { it.main.value.isNotBlank() }
         val emails = all("EMAIL").filter { it.main.value.isNotBlank() }
+        val shown = properties.firstOrNull { it.name == "BDAY" }
         val out = ArrayList<Property>()
         // The rows are the places in the lists above; one that is not in the draft was taken out.
         for (property in properties) {
@@ -94,6 +95,9 @@ internal class VCard(val text: String) {
                 }
                 "FN", "N", UNNAMED -> if (draft.name == name) out += property
                 STARRED -> if (draft.starred) out += property
+                // The one that was shown is replaced or goes; what else there is stays.
+                "BDAY" -> if (draft.birthday == person.birthday || property !== shown) out += property
+                else if (draft.birthday.isNotEmpty()) out += Property(listOf(birthday(draft.birthday)))
                 "REV" -> {}
                 else -> out += property
             }
@@ -103,6 +107,7 @@ internal class VCard(val text: String) {
         out += draft.numbers.filter { it.row == null }.map { phone(it.number, it.label) }
         out += draft.emails.filter { it.row == null }.map { email(it.address, it.label) }
         if (draft.starred && !starred) out += line(STARRED, "1")
+        if (shown == null && draft.birthday.isNotEmpty()) out += Property(listOf(birthday(draft.birthday)))
         out += line("REV", stamp(now))
         return write(out)
     }
@@ -195,7 +200,8 @@ internal class VCard(val text: String) {
         fun create(draft: ContactDraft, uid: String, now: Long): String = write(
             listOf(line("VERSION", "3.0"), line("PRODID", "-//kpui//Contacts//EN"), line("UID", uid)) + named(draft) +
                 draft.numbers.map { phone(it.number, it.label) } + draft.emails.map { email(it.address, it.label) } +
-                (if (draft.starred) listOf(line(STARRED, "1")) else emptyList()) + line("REV", stamp(now)),
+                (if (draft.starred) listOf(line(STARRED, "1")) else emptyList()) +
+                (if (draft.birthday.isNotEmpty()) listOf(Property(listOf(birthday(draft.birthday)))) else emptyList()) + line("REV", stamp(now)),
         )
 
         private fun stamp(now: Long) = IcalTime.moment(now.floorDiv(1000L)) + "Z"
