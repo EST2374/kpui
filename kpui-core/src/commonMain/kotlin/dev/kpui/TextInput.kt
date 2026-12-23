@@ -20,6 +20,9 @@ private class EditState {
     var rested = false
     var initialised = false
 
+    /** The text at the last layout: what the caret's place refers to when the owner changes it. */
+    var known = ""
+
     /** The caret moved by an edit or a selection and should be scrolled into view when painted. */
     var reveal = false
 
@@ -597,6 +600,7 @@ class TextInput internal constructor(
     override fun prepare(cx: Window) {
         window = cx
         edit = cx.state(elementId).slot("kpui.edit") { EditState() }
+        val before = edit.pending ?: edit.known
         edit.pending = null
         edit.sent = null
         val live = edit.liveShown
@@ -614,7 +618,13 @@ class TextInput internal constructor(
             edit.initialised = true
             edit.cursor = value.length
             edit.anchor = value.length
+        } else if (value != before && !composing && edit.cursor == before.length && edit.anchor == edit.cursor) {
+            // Other text than was typed here: the owner formatted it, or it was typed in another
+            // field for the same value. A caret at the end stays there, where the next letter goes.
+            edit.cursor = value.length
+            edit.anchor = value.length
         }
+        edit.known = value
         if (edit.selectAll) {
             // What focus selected is all of the text shown now, once; the owner may have put
             // other text into the field in the handler that focused it.

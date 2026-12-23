@@ -159,7 +159,7 @@ object ToolboxIcons {
         AppIconLayer("M34,59 h6 M46,59 h30", stroke = 4f, color = rgb(0x5CC28A)),
     )
 
-    /** The animation viewer's, a cube; it has no Android icon to follow. */
+    /** `ic_viewer`. */
     val Viewer = AppIcon(
         rgb(0x7C6BF0), rgb(0x3E2FA8),
         AppIconLayer("M54,30 L76,42 L54,54 L32,42 z", color = Color.White),

@@ -487,6 +487,20 @@ class BrowserWindowTest {
         assertEquals(null, keyName("ShiftLeft", "Shift"))
         assertEquals(null, keyName("AudioVolumeUp", "AudioVolumeUp"))
     }
+
+    @Test
+    fun aKeyTypesWhatItsEventSays() {
+        assertEquals("!", typedBy("!", Modifiers(shift = true)))
+        assertEquals("A", typedBy("A", Modifiers(shift = true)))
+        assertEquals(" ", typedBy(" ", Modifiers.None))
+        assertEquals("\uD83D\uDE00", typedBy("\uD83D\uDE00", Modifiers.None))
+        assertEquals(null, typedBy("Enter", Modifiers.None))
+        assertEquals(null, typedBy("Dead", Modifiers.None))
+        assertEquals(null, typedBy("c", Modifiers(control = true)))
+        assertEquals(null, typedBy("c", Modifiers(meta = true)))
+        // AltGr+Q on a German Windows.
+        assertEquals("@", typedBy("@", Modifiers(control = true, alt = true)))
+    }
 }
 
 private fun makeCanvas(id: String, width: Int, height: Int) {

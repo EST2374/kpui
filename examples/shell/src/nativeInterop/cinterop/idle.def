@@ -1,0 +1,125 @@
+# ext-idle-notify-v1: tells when nobody touched the keyboard or the pointer for a while. As in
+# nightlight.def the protocol is written out and libwayland-client loaded at run time, on a
+# connection of its own, which belongs to the thread that waits on it.
+headerFilter = kpui_shell_none
+linkerOpts = -ldl
+
+---
+
+#include <dlfcn.h>
+#include <poll.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+struct idle_interface;
+struct idle_message { const char *name; const char *signature; const struct idle_interface **types; };
+struct idle_interface {
+    const char *name; int version;
+    int method_count; const struct idle_message *methods;
+    int event_count; const struct idle_message *events;
+};
+struct idle_proxy;
+
+static const struct idle_interface *idle_none[3];
+static const struct idle_message idle_notification_requests[] = { { "destroy", "", idle_none } };
+static const struct idle_message idle_notification_events[] = { { "idled", "", idle_none }, { "resumed", "", idle_none } };
+static const struct idle_interface idle_notification_interface = {
+    "ext_idle_notification_v1", 1, 1, idle_notification_requests, 2, idle_notification_events,
+};
+static const struct idle_interface *idle_get_types[] = { &idle_notification_interface, NULL, NULL };
+static const struct idle_message idle_requests[] = { { "destroy", "", idle_none }, { "get_idle_notification", "nuo", idle_get_types } };
+static const struct idle_interface idle_notifier_interface = { "ext_idle_notifier_v1", 1, 2, idle_requests, 0, NULL };
+
+struct idle_watch {
+    int wake[2];
+    int millis[2];
+    void (*told)(int which, int idle);
+    struct idle_proxy *notifier, *seat;
+    struct idle_wait { struct idle_watch *watch; int which; } waits[2];
+};
+
+static struct {
+    void *library;
+    void *(*connect)(const char *);
+    void (*disconnect)(void *);
+    int (*roundtrip)(void *);
+    int (*dispatch)(void *);
+    int (*fd)(void *);
+    struct idle_proxy *(*marshal)(struct idle_proxy *, uint32_t, const struct idle_interface *, uint32_t, uint32_t, ...);
+    int (*listen)(struct idle_proxy *, void (**)(void), void *);
+    const struct idle_interface *registry, *seat;
+} idle;
+
+static int idle_load(void) {
+    if (idle.library) return 1;
+    void *library = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!library) return 0;
+    *(void **) &idle.connect = dlsym(library, "wl_display_connect");
+    *(void **) &idle.disconnect = dlsym(library, "wl_display_disconnect");
+    *(void **) &idle.roundtrip = dlsym(library, "wl_display_roundtrip");
+    *(void **) &idle.dispatch = dlsym(library, "wl_display_dispatch");
+    *(void **) &idle.fd = dlsym(library, "wl_display_get_fd");
+    *(void **) &idle.marshal = dlsym(library, "wl_proxy_marshal_flags");
+    *(void **) &idle.listen = dlsym(library, "wl_proxy_add_listener");
+    idle.registry = dlsym(library, "wl_registry_interface");
+    idle.seat = dlsym(library, "wl_seat_interface");
+    if (!idle.connect || !idle.marshal || !idle.seat) return 0;
+    idle.library = library;
+    return 1;
+}
+
+static void idle_global(void *data, struct idle_proxy *registry, uint32_t name, const char *interface, uint32_t version) {
+    struct idle_watch *watch = data;
+    if (!strcmp(interface, idle_notifier_interface.name)) watch->notifier = idle.marshal(registry, 0, &idle_notifier_interface, 1, 0, name, interface, 1, NULL);
+    else if (!strcmp(interface, "wl_seat") && !watch->seat) watch->seat = idle.marshal(registry, 0, idle.seat, 1, 0, name, interface, 1, NULL);
+}
+static void idle_global_remove(void *data, struct idle_proxy *registry, uint32_t name) {}
+static void (*idle_registry_listener[])(void) = { (void (*)(void)) idle_global, (void (*)(void)) idle_global_remove };
+
+/* A version 1 seat tells of its capabilities; there is nothing to do with them. */
+static void idle_seat_capabilities(void *data, struct idle_proxy *seat, uint32_t capabilities) {}
+static void (*idle_seat_listener[])(void) = { (void (*)(void)) idle_seat_capabilities, NULL };
+
+static void idle_idled(void *data, struct idle_proxy *notification) { struct idle_wait *wait = data; wait->watch->told(wait->which, 1); }
+static void idle_resumed(void *data, struct idle_proxy *notification) { struct idle_wait *wait = data; wait->watch->told(wait->which, 0); }
+static void (*idle_listener[])(void) = { (void (*)(void)) idle_idled, (void (*)(void)) idle_resumed };
+
+/** Waits to be told that nobody is there for the first and the second number of milliseconds; 0 is not waited for. */
+static struct idle_watch *idle_open(int first, int second, void (*told)(int, int)) {
+    struct idle_watch *watch = calloc(1, sizeof(struct idle_watch));
+    if (!watch || pipe(watch->wake)) { free(watch); return NULL; }
+    watch->millis[0] = first;
+    watch->millis[1] = second;
+    watch->told = told;
+    return watch;
+}
+
+/** Keeps its thread and calls back on it until idle_stop, or until the compositor is gone. Frees watch. */
+static void idle_run(struct idle_watch *watch) {
+    void *display = idle_load() ? idle.connect(NULL) : NULL;
+    if (display) {
+        struct idle_proxy *registry = idle.marshal(display, 1, idle.registry, 1, 0, NULL);
+        idle.listen(registry, idle_registry_listener, watch);
+        idle.roundtrip(display);
+        if (watch->notifier && watch->seat) {
+            idle.listen(watch->seat, idle_seat_listener, NULL);
+            for (int i = 0; i < 2; i++) if (watch->millis[i] > 0) {
+                watch->waits[i].watch = watch;
+                watch->waits[i].which = i;
+                struct idle_proxy *notification = idle.marshal(watch->notifier, 1, &idle_notification_interface, 1, 0, NULL, watch->millis[i], watch->seat);
+                idle.listen(notification, idle_listener, &watch->waits[i]);
+            }
+            idle.roundtrip(display);
+            struct pollfd fds[2] = { { idle.fd(display), POLLIN, 0 }, { watch->wake[0], POLLIN, 0 } };
+            while (poll(fds, 2, -1) >= 0 && !fds[1].revents) if (fds[0].revents && idle.dispatch(display) < 0) break;
+        }
+        idle.disconnect(display);
+    }
+    close(watch->wake[0]);
+    free(watch);
+}
+
+/** Ends idle_run, from any thread; watch must not be used after it. */
+static void idle_stop(struct idle_watch *watch) { close(watch->wake[1]); }

@@ -14,6 +14,7 @@ private object SaveNote : Action
 private class Menus : View() {
     var openMenu by state<String?>(null)
     var moreOpen by state(false)
+    var picturesOpen by state(false)
     var confirming by state(false)
     var paletteOpen by state(false)
     var query by state("")
@@ -54,6 +55,16 @@ private class Menus : View() {
                 submenu("Share", enabled = false) { item("By mail") { log.add("mail") } }
                 item("Delete", danger = true) { log.add("delete") }
             }
+        }
+        button("Pictures") {
+            menu(picturesOpen, onClose = { picturesOpen = false }) {
+                item("Copy", shortcut = "Ctrl+C", icon = { div { id("copy-icon"); hover { }; icon(Icons.Check) { size(16.px) } } }) { log.add("copy") }
+                item("Wide", icon = { div { id("wide-icon"); hover { }; size(20.px) } }) { log.add("wide") }
+                action(SaveNote, icon = { icon(Icons.Check) { size(16.px) } })
+                submenu("More of it", icon = { icon(Icons.Check) { size(16.px) } }) { item("Inside") {} }
+                item("Plain") { log.add("plain") }
+            }
+            onClick { picturesOpen = !picturesOpen }
         }
         dialog(confirming, onClose = { confirming = false }, title = "Sure?") {
             button("Yes") { onClick { confirming = false } }
@@ -107,6 +118,30 @@ class MenusTest {
             val inside = window.find { it.text == "Inbox" }.single().bounds
             assertTrue(inside.x > entry.right, "to the right of its entry: $inside beside $entry")
             assertTrue(kotlin.math.abs(inside.y - entry.y) < 12f, "and level with it")
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Icons
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun anEntrysIconStandsInFrontOfItsLabel() {
+        menus { view, window ->
+            window.clickText("Pictures")
+            window.renderPng()
+            fun label(text: String) = window.find { it.text == text }.single().bounds
+            val icon = window.window.boundsOf("copy-icon")
+            assertTrue(icon.right <= label("Copy").x - 12f, "$icon before ${label("Copy")}")
+            assertTrue(kotlin.math.abs(icon.center.y - label("Copy").center.y) < 1.5f, "on its line")
+            // A narrow icon has the room of a wide one, so the labels stand under each other.
+            for (other in listOf("Wide", "Save note", "More of it")) assertEquals(label("Copy").x, label(other).x, other)
+            assertEquals(window.window.boundsOf("wide-icon").x, label("Plain").x, "without one, the label is where the icons are")
+            // A click on the picture is one on the entry.
+            window.window.mouseDown(icon.center.x, icon.center.y, MouseButton.Left)
+            window.window.mouseUp(icon.center.x, icon.center.y, MouseButton.Left)
+            assertEquals(listOf("copy"), view.log)
+            assertFalse(view.picturesOpen)
         }
     }
 

@@ -68,7 +68,7 @@ private fun <T> buildSegmentedButton(
         // Columns of one width: the widest label's, or equal shares of a width the bar is given.
         gridCols(options.size); flexNone()
         h(metrics.controlHeight)
-        roundedFull()
+        pillCorners(metrics)
         border(metrics.borderWidth, palette.border)
         bg(palette.surface)
         // The segments' fills are clipped to the bar's round ends.
