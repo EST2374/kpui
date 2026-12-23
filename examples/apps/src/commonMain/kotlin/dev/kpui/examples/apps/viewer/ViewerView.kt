@@ -85,7 +85,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         div {
             col(); gap(2.px); minW(0.px)
             text("Animation viewer") { size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
-            if (!narrow) caption("glTF, Lottie, GIF and WebP")
+            if (!narrow) caption("glTF, Lottie, GIF, WebP, APNG")
         }
         button("Open files", ButtonVariant.Primary) {
             id("open")

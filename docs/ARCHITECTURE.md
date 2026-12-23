@@ -1448,8 +1448,15 @@ replaces it, and whether its rectangle is cleared after it. A frame's pixels are
 their own, VP8 (lossy, with an `ALPH` chunk for alpha) or VP8L (lossless); writing those two
 codecs again would be thousands of lines, so each frame is wrapped as a still file and decoded
 by `decodeStillPixels`, Skia's or Android's. The frames are composed premultiplied, since soft
-edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. Both
+edges blend: an `imageOfPixels` that wants straight colours (Android's) works them back. All
 readers sit behind `AnimationFrames`, which is all `AnimatedImage` needs.
+
+An animated PNG (`AnimatedImage.png`, `AnimatedPng.kt`) is read the same way: a frame (`fcTL`
+and the `IDAT` or `fdAT` chunks after it) is a PNG without its header, so it gets the file's
+header with its own size, the palette and the colour space, and goes to `decodeStillPixels`.
+Every platform decodes PNG, so this one plays in the browser and on the native desktop too.
+What the two formats share, laying one decoded rectangle over the last and clearing it or taking
+it back afterwards, is in `LaidFrames`.
 
 A Lottie file (`Lottie.kt`) is vectors, not frames, so it is drawn anew in every frame it
 moves. `Lottie.parse` reads the JSON (the small reader glTF uses) into layers, shape items and

@@ -8,10 +8,13 @@ import dev.kpui.examples.apps.viewer.ViewerFile
 import dev.kpui.examples.apps.viewer.ViewerModel
 import dev.kpui.examples.apps.viewer.ViewerView
 import dev.kpui.examples.apps.viewer.viewerFiles
+import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.imageio.ImageIO
+import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -192,6 +195,29 @@ class ViewerTest {
         window.renderFrame()
         assertNull(model.failure)
         assertIs<ViewerContent.Frames>(model.content)
+    }
+
+    @Test
+    fun aPngPlaysIfItIsAnimated() {
+        // Two pictures of a single pixel, red and blue, for a tenth of a second each.
+        val animated = Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAA" +
+                "AAAAAAAAAAEACgAAWn8w0AAAAAxJREFUeJxj+M/AAAADAQEAyf6S7wAAABpmY1RMAAAAAQAAAAEAAAABAAAAAAAAAAAAAQAKAADB" +
+                "DNoEAAAAEGZkQVQAAAACeJxjYGD4DwABAwEAaL/t9AAAAABJRU5ErkJggg==",
+        )
+        val still = ByteArrayOutputStream().also {
+            ImageIO.write(BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), "png", it)
+        }.toByteArray()
+        val model = model("heart.json")
+        val window = window(model)
+        model.open(listOf(file("dots.png", animated)))
+        window.renderFrame()
+        val frames = assertIs<ViewerContent.Frames>(model.content).animation
+        assertEquals(2, frames.frameCount)
+        assertEquals(0.2f, model.duration, 0.001f)
+        model.open(listOf(file("still.png", still)))
+        window.renderFrame()
+        assertIs<ViewerContent.Still>(model.content)
     }
 
     /** In how many of the frames of a second, on a screen of some 143 Hz, the stage or the timeline draws anew. */

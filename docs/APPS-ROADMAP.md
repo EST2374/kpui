@@ -344,7 +344,15 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     (`AnimatedWebpTest`, `AnimatedWebpSkiaTest`, `AnimatedImgSkiaTest`). *Done* on the JVM and
     Android. *Not yet:* the native desktop (libwebp beside libpng) and the browser (its
     `ImageDecoder`, which is asynchronous) have no decoder for a frame and refuse the file.
-    *Not yet:* APNG; a GIF or WebP asked for by address (`img(url)`) still shows its first
+    *Animated PNG* (added 2026-12-23): `AnimatedImage.png(bytes)`, the chunks read in common
+    code, each frame's pixels decoded by the platform, which reads PNG everywhere (the browser
+    8 bits a channel, not interlaced). *Acceptance:* files from Pillow's encoder (frames cut
+    down to what changed, soft ones blended, cleared and taken back, a palette, a picture for
+    viewers without animation) come out pixel by pixel as the format's rules have them, which
+    is what Firefox shows; the same rules, a
+    cut-off and a damaged file tested with a stand-in decoder on every platform
+    (`AnimatedPngTest`, `AnimatedPngSkiaTest`). *Done.*
+    *Not yet:* an animated picture asked for by address (`img(url)`) still shows its first
     frame.
   - *Lottie* (added 2026-12-22). What a motion designer makes in After Effects and exports
     with Bodymovin, or takes from LottieFiles: `Lottie.parse(json)`, `lottie(animation)`, and

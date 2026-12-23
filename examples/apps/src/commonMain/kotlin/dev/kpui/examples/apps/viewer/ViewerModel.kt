@@ -32,6 +32,7 @@ class ViewerItem internal constructor(internal val file: ViewerFile, val sample:
             "json", "lottie" -> "Lottie"
             "gif" -> "GIF"
             "webp" -> "WebP"
+            "apng" -> "APNG"
             "zip" -> "ZIP"
             in PICTURES -> "Picture"
             else -> "File"
@@ -39,8 +40,8 @@ class ViewerItem internal constructor(internal val file: ViewerFile, val sample:
 }
 
 /**
- * The animation viewer: 3D models as Blender exports them (glTF), Lottie animations, GIFs and
- * animated WebPs, opened with the system's picker, dropped onto the window or taken from the
+ * The animation viewer: 3D models as Blender exports them (glTF), Lottie animations, GIFs,
+ * animated WebPs and PNGs, opened with the system's picker, dropped onto the window or taken from the
  * [samples] its host brings; the roadmap's K17 to try with files of one's own. It plays what
  * moves at a [speed] of choice, stops it and looks at any moment of it ([seek]), and turns and
  * zooms what it shows.
@@ -242,7 +243,7 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
     /** Adds [files] to the list and shows the first of them. */
     fun open(files: List<ViewerFile>) {
         if (files.isEmpty()) {
-            failure = "There is nothing here that the viewer shows: glTF, Lottie, GIF or WebP"
+            failure = "There is nothing here that the viewer shows: glTF, Lottie, GIF, WebP or APNG"
             return
         }
         val items = files.map { ViewerItem(it, sample = false) }

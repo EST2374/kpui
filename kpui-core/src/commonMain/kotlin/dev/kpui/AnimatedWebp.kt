@@ -1,46 +1,16 @@
 package dev.kpui
 
 /**
- * The pixels of a still image as a platform's decoder gives them: [width] × [height], row after
- * row, ARGB premultiplied by alpha.
- */
-internal class StillPixels(val width: Int, val height: Int, val argb: IntArray)
-
-/**
- * Decodes a still image file (here: a WebP of one frame, lossy or lossless, with or without
- * alpha) with the platform's own decoder; throws [IllegalArgumentException] if it cannot.
- */
-internal expect fun decodeStillPixels(bytes: ByteArray): StillPixels
-
-/**
  * The frames of a WebP file (roadmap K17). The container is read here: the canvas, the loop
  * count and per frame its rectangle, its time and how it is laid over the picture before. A
  * frame's pixels are a WebP image of their own (VP8 with an ALPH chunk, or VP8L); each is
  * wrapped as a still file and handed to [decode] when the frame is first composed, so the
  * codecs stay the platform's.
  */
-internal class WebpFrames(private val bytes: ByteArray, private val decode: (ByteArray) -> StillPixels) : AnimationFrames {
-    override val width: Int
-    override val height: Int
-    override var loops = 0
-        private set
-    override var count = 0
-        private set
-    override var delays = IntArray(8)
-        private set
-    override val canvas: IntArray
-
-    // Per frame: its rectangle, whether it is blended over what is there (or replaces it),
-    // whether its rectangle is cleared once it was shown, and where its image chunks lie.
-    private var lefts = IntArray(8)
-    private var tops = IntArray(8)
-    private var widths = IntArray(8)
-    private var heights = IntArray(8)
-    private var blends = BooleanArray(8)
-    private var clears = BooleanArray(8)
+internal class WebpFrames(private val bytes: ByteArray, private val decode: (ByteArray) -> StillPixels) : LaidFrames() {
+    // Per frame: where its image chunks lie.
     private var dataStarts = IntArray(8)
     private var dataEnds = IntArray(8)
-    private var composed = -1
 
     // A still file's pixels, decoded once to learn its size and kept for its one frame.
     private var stillPixels: StillPixels? = null
@@ -100,83 +70,23 @@ internal class WebpFrames(private val bytes: ByteArray, private val decode: (Byt
             stillPixels = pixels
             loops = 1
         }
-        if (canvasW <= 0 || canvasH <= 0) fail("it has no size")
-        if (canvasW > MAX_SIDE || canvasH > MAX_SIDE) fail("it is $canvasW × $canvasH pixels, more than $MAX_SIDE a side")
+        makeCanvas(canvasW, canvasH)
         if (count == 0) fail("it has no frame")
-        width = canvasW
-        height = canvasH
-        canvas = IntArray(width * height)
     }
 
     private fun addFrame(left: Int, top: Int, w: Int, h: Int, duration: Int, flags: Int, from: Int, to: Int) {
-        if (count == MAX_FRAMES) fail("it has more than $MAX_FRAMES frames")
-        if (count == lefts.size) {
-            val n = count * 2
-            lefts = lefts.copyOf(n); tops = tops.copyOf(n); widths = widths.copyOf(n); heights = heights.copyOf(n)
-            blends = blends.copyOf(n); clears = clears.copyOf(n); dataStarts = dataStarts.copyOf(n); dataEnds = dataEnds.copyOf(n)
-            delays = delays.copyOf(n)
+        val index = count
+        addFrame(left, top, w, h, duration, blend = flags and 0x02 == 0, after = if (flags and 0x01 != 0) CLEAR else KEEP)
+        if (index == dataStarts.size) {
+            dataStarts = dataStarts.copyOf(index * 2)
+            dataEnds = dataEnds.copyOf(index * 2)
         }
-        lefts[count] = left
-        tops[count] = top
-        widths[count] = w
-        heights[count] = h
-        // Browsers show a frame that asks for ten milliseconds or less for a tenth, as for GIF.
-        delays[count] = if (duration <= 10) 100 else duration
-        blends[count] = flags and 0x02 == 0
-        clears[count] = flags and 0x01 != 0
-        dataStarts[count] = from
-        dataEnds[count] = to
-        count++
+        dataStarts[index] = from
+        dataEnds[index] = to
     }
 
-    override fun composeUpTo(index: Int) {
-        if (index < composed) {
-            canvas.fill(0)
-            composed = -1
-        }
-        while (composed < index) {
-            val next = composed + 1
-            if (composed >= 0 && clears[composed]) fill(composed, 0)
-            draw(next)
-            composed = next
-        }
-    }
-
-    private fun fill(frame: Int, argb: Int) {
-        val right = minOf(width, lefts[frame] + widths[frame])
-        val bottom = minOf(height, tops[frame] + heights[frame])
-        for (y in tops[frame] until bottom) canvas.fill(argb, y * width + lefts[frame], y * width + right)
-    }
-
-    private fun draw(frame: Int) {
-        val pixels = stillPixels?.also { stillPixels = null } ?: try {
-            decode(still(dataStarts[frame], dataEnds[frame], widths[frame], heights[frame]))
-        } catch (damaged: IllegalArgumentException) {
-            // The first frame is decoded while the file is read and refuses it; a later one
-            // that cannot be decoded leaves the picture as it was, as a damaged GIF does.
-            if (frame == 0) throw damaged
-            return
-        }
-        val left = lefts[frame]
-        val top = tops[frame]
-        val w = minOf(pixels.width, widths[frame], width - left)
-        val h = minOf(pixels.height, heights[frame], height - top)
-        val blend = blends[frame]
-        for (y in 0 until h) {
-            var from = y * pixels.width
-            var to = (top + y) * width + left
-            for (x in 0 until w) {
-                val src = pixels.argb[from++]
-                val a = src ushr 24
-                canvas[to] = when {
-                    !blend || a == 255 -> src
-                    a == 0 -> canvas[to]
-                    else -> over(src, canvas[to], 255 - a)
-                }
-                to++
-            }
-        }
-    }
+    override fun pixelsOf(index: Int): StillPixels = stillPixels?.also { stillPixels = null }
+        ?: decode(still(dataStarts[index], dataEnds[index], frameWidth(index), frameHeight(index)))
 
     /**
      * The image chunks between [from] and [to] as a still WebP file of their own: an ALPH chunk
@@ -228,7 +138,7 @@ internal class WebpFrames(private val bytes: ByteArray, private val decode: (Byt
         return minOf(8 + size + (size and 1), bytes.size - at)
     }
 
-    private fun fail(why: String): Nothing = throw IllegalArgumentException("This WebP cannot be read: $why")
+    override fun fail(why: String): Nothing = throw IllegalArgumentException("This WebP cannot be read: $why")
 
     private fun u8(at: Int): Int = if (at < bytes.size) bytes[at].toInt() and 0xFF else fail("it ends too early")
 
@@ -241,22 +151,9 @@ internal class WebpFrames(private val bytes: ByteArray, private val decode: (Byt
     private fun fourCc(at: Int): String = buildString(4) { for (i in 0 until 4) append(u8(at + i).toChar()) }
 
     companion object {
-        const val MAX_SIDE = 4096
-        const val MAX_FRAMES = 10_000
-
         /** Whether [bytes] begin as a WebP file does: `RIFF`, a size, `WEBP`. */
         fun isWebp(bytes: ByteArray): Boolean =
             bytes.size >= 12 && bytes.decodeToString(0, 4) == "RIFF" && bytes.decodeToString(8, 12) == "WEBP"
-
-        /** [src] laid over [dst], both premultiplied, where [keep] is 255 minus [src]'s alpha. */
-        fun over(src: Int, dst: Int, keep: Int): Int {
-            fun channel(shift: Int): Int {
-                val s = (src ushr shift) and 0xFF
-                val d = (dst ushr shift) and 0xFF
-                return minOf(255, s + (d * keep + 127) / 255)
-            }
-            return (channel(24) shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
-        }
 
         private fun String.encodeInto(out: ByteArray, at: Int) {
             for (i in indices) out[at + i] = this[i].code.toByte()

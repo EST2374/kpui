@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
+  `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
+  loss, on every platform. A still PNG gives a single frame.
+- Example animation viewer: it plays animated PNGs (`.png`, `.apng`).
 - `kpui-core`: a playing Lottie draws each frame of its file once. The time of the next one was
   rounded down, so that a frame could come just before it and another right after.
 - Example animation viewer: a Lottie is drawn as often as its file has frames in a second, at
