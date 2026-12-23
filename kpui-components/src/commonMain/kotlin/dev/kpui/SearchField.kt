@@ -61,7 +61,7 @@ private fun buildSearchField(
         }
         textField(value, placeholder, enabled, style = {
             flex1(); minW(0.px)
-            roundedFull()
+            pillCorners(metrics)
             // Room for the glass before the text and the clear button after it.
             pl((height * 0.5f + 20f).px)
             pr(if (clearable) height.px else (height * 0.5f).px)

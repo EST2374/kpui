@@ -187,10 +187,13 @@ object PhoneNumbers {
         val all = stored.removePrefix("+").removePrefix(if (stored.startsWith("00")) "00" else "")
         return when {
             typed in all -> true
-            // "0151" typed, "+49 151 …" saved: "151" after the country code.
-            !international && typed.startsWith("0") -> typed.length > 2 && typed.substring(1) in all
-            // "+49170" typed, "0170 …" saved: the country code is one to three digits.
-            international && storedNational -> (1..3).any { typed.length - it >= 2 && typed.substring(it) in all.substring(1) }
+            // "0151" typed, "+49 151 …" saved: "151" right after the country code, which is one
+            // to three digits. Typed with its 0 the number is typed from its start, so 151
+            // further on, in "+49 30 2151234", is no match.
+            !international && typed.startsWith("0") -> typed.length > 2 && !storedNational &&
+                (1..3).any { all.startsWith(typed.substring(1), it) }
+            // "+49170" typed, "0170 …" saved: the same, the other way round.
+            international && storedNational -> (1..3).any { typed.length - it >= 2 && all.startsWith(typed.substring(it), 1) }
             else -> false
         }
     }
@@ -200,6 +203,14 @@ object PhoneNumbers {
      * network. Android asks the SIM and the network instead (`TelephonyManager`).
      */
     val emergency: Set<String> = setOf("112", "911", "999", "000", "110", "118", "119", "08")
+
+    /**
+     * The country numbers are written for, as two upper-case letters: the first of [candidates]
+     * that names one (on Android the network's, the SIM's, then the language's). Empty when none
+     * does, a phone without a SIM in a language without a region: numbers then stay as typed.
+     */
+    fun country(vararg candidates: String?): String =
+        candidates.firstOrNull { it != null && it.length == 2 && it.all(Char::isLetter) }?.uppercase() ?: ""
 }
 
 /**

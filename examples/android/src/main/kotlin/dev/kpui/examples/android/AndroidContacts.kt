@@ -32,6 +32,7 @@ import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.DraftEmail
 import dev.kpui.examples.apps.contacts.DraftNumber
 import dev.kpui.examples.apps.contacts.PhoneNumber
+import dev.kpui.examples.apps.contacts.PhoneNumbers
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -52,8 +53,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     /** The phone's country for formatting: the network's, the SIM's, or the language's. */
     private val country: String by lazy {
         val telephony = this.context.getSystemService(TelephonyManager::class.java)
-        listOf(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
-            .firstOrNull { !it.isNullOrEmpty() }!!.uppercase()
+        PhoneNumbers.country(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
     }
 
     override suspend fun contacts(): List<Contact> = withContext(Dispatchers.IO) {
