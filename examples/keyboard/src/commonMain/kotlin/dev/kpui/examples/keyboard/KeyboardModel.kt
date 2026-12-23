@@ -30,6 +30,16 @@ interface TextTarget {
     /** Up to [length] characters before the caret. */
     fun textBefore(length: Int): String
 
+    /** Up to [length] characters after the caret, or after the selection. */
+    fun textAfter(length: Int): String = ""
+
+    /**
+     * Makes [word], which is in the field already and ends at the caret, the word being typed
+     * again, so that [compose] replaces it. `false`, with nothing changed, where the field does
+     * not say where its caret is, or where that is not the end of [word] ([endsWordAt]).
+     */
+    fun takeUp(word: String): Boolean = false
+
     /** Moves the caret [steps] characters, to the right when positive. */
     fun moveCaret(steps: Int)
 
@@ -272,6 +282,11 @@ class KeyboardModel(
     var composing: String = ""
         private set(value) {
             field = value
+            if (value.isEmpty()) {
+                taken = false
+                untouched = false
+                fragment = false
+            }
             while (landings.size > value.length) landings.removeAt(landings.lastIndex)
             while (landings.size < value.length) landings.add(null)
         }
@@ -347,6 +362,20 @@ class KeyboardModel(
     private val learned = LearnedWords(settings)
     private val nextWords = NextWords(settings)
     private var neighbours = KeyNeighbours.of(KeyboardLanguage.German)
+
+    // Whether the letters right before the caret, or before the word being typed, are to be made
+    // one word with it: see [joinWord]. And whether the caret was put there, not typed there.
+    private var joinDue = false
+    private var caretPut = false
+
+    // Whether the word being typed was in the field before, and whether it is still as it was
+    // there: then nobody asked for it to be changed, or typed it now.
+    private var taken = false
+    private var untouched = false
+
+    // Whether the word being typed is the end of one the keyboard could not take up: neither
+    // corrected nor learned, since it is no word by itself.
+    private var fragment = false
 
     // The last correction a space made, which a backspace right after takes back.
     private var lastCorrection: Pair<String, String>? = null
@@ -468,7 +497,10 @@ class KeyboardModel(
             target?.finishComposing()
             composing = ""
         }
-        // The words offered follow the caret: the next word after a word and a space, else none.
+        // The words offered follow the caret: those for the word it stands behind, or the next
+        // word after a word and a space, else none.
+        joinDue = collapsed
+        caretPut = true
         suggest()
         updateAutoShift()
     }
@@ -731,6 +763,8 @@ class KeyboardModel(
             // The caret is where it was wanted: the keys come back, with the words and the
             // capital of that place.
             caretMode = false
+            joinDue = true
+            caretPut = true
             suggest()
             updateAutoShift()
             return
@@ -927,6 +961,8 @@ class KeyboardModel(
         // and corrected whole.
         val letter = text.all { it.isLetter() } || composing.isNotEmpty() && field.corrects && text.isApostrophe()
         if (field.composes && letter) {
+            if (composing.isEmpty()) joinDue = true
+            untouched = false
             composing += text
             if (text.length == 1) landings[landings.lastIndex] = landing
             target.compose(composing)
@@ -1000,11 +1036,14 @@ class KeyboardModel(
 
     /** Keeps the word being typed as it is, and learns it where the field allows. */
     private fun endWord() {
+        // The end of a word is learned as that word, however fast it was typed.
+        if (composing.isNotEmpty()) joinWord()
+        joinDue = false
         if (composing.isEmpty()) return
         target?.finishComposing()
         // A closing quote is not the word's ('so'), an apostrophe inside it is.
         val word = composing.trimEnd('\'', '\u2019')
-        if (word.length == composing.length) {
+        if (word.length == composing.length && !untouched && !fragment) {
             learn(word, 1)
             learnPair(word)
         }
@@ -1057,13 +1096,19 @@ class KeyboardModel(
     fun pick(suggestion: Suggestion) {
         val target = target ?: return
         if (suggestion.typed) learn(suggestion.word, 2)
+        // A word put right within a text has its space already.
+        val spaced = taken && target.textAfter(1).firstOrNull()?.isWhitespace() == true
         composeWords(suggestion.word)
         target.finishComposing()
         learnPair(composing)
         composing = ""
         lastCorrection = null
-        target.commit(" ")
-        own = Own.SpaceAfterPick
+        if (spaced) {
+            own = Own.None
+        } else {
+            target.commit(" ")
+            own = Own.SpaceAfterPick
+        }
         lastSpaceAt = NEVER
         suggest()
         updateAutoShift()
@@ -1186,6 +1231,7 @@ class KeyboardModel(
     /** Works out [suggestions] for the word being typed. */
     private fun suggestNow() {
         suggestDue = false
+        joinWord()
         val typed = composing
         val list = wordLists[language]
         if (list == null && field.corrects) load(language)
@@ -1197,7 +1243,7 @@ class KeyboardModel(
             if (next != suggestionsShown) suggestionsShown = next
             return
         }
-        if (!field.corrects || typed.isEmpty() || list == null) {
+        if (!field.corrects || typed.isEmpty() || list == null || fragment) {
             if (suggestionsShown.isNotEmpty()) suggestionsShown = emptyList()
             return
         }
@@ -1221,16 +1267,55 @@ class KeyboardModel(
             // Two words that are likelier than any one: offered, where a space may not make them.
             val two = split != null && (correction == null || split.score < correction.score)
             val best = better ?: if (two) split.words.takeIf { split.sure } else correction?.word
-            if (best != null && autoCorrect) offer(best, corrects = true)
+            // A word that stood there before is changed only by who picks another.
+            if (best != null && autoCorrect && !untouched) offer(best, corrects = true)
             if (best != null || !known) offer(typed, isTyped = true)
             if (best != null) offer(best)
             if (split != null && best == null) offer(split.words)
             if (!known) corrections.forEach { offer(it.word) }
         }
         if (offered.isEmpty()) offer(typed, isTyped = true)
+        if (untouched && typed.length >= 2) {
+            // Whoever goes back to a word may be there because it is the wrong one, though the
+            // keyboard knows it ("sank" for "dank"): the words nearest to it, with room for one
+            // that goes on from it where a backspace led there.
+            for (near in list.corrections(typed, neighbours, if (caretPut) 2 else 1)) offer(near.word)
+        }
         for (word in learned.completions(typed, 2)) offer(word)
         for (word in list.completions(typed, 3)) offer(word)
         suggestionsShown = offered
+    }
+
+    /**
+     * Makes the letters right before the caret one word with what is being typed, once after the
+     * caret came there ([joinDue]): a backspace went back to a word, or a tap put the caret
+     * behind one. "Tisch", a space, a backspace and "lerei" are one word to the suggestions,
+     * and "lerei" is not corrected by itself. Looked for with the suggestions, so that no key
+     * waits for the field's answer.
+     */
+    private fun joinWord() {
+        if (!joinDue) return
+        joinDue = false
+        val target = target ?: return
+        if (!field.corrects || emojiQuery != null || caretMode) return
+        val typed = composing
+        val before = target.textBefore(CONTEXT_LOOKBACK)
+        if (!before.endsWith(typed)) return
+        val word = lettersAtEnd(before)
+        if (word.length <= typed.length) return
+        // As long as all that was looked at, it may go on before that: no word anyone types.
+        if (word.length < before.length || before.length < CONTEXT_LOOKBACK) {
+            if (target.takeUp(word)) {
+                val hit = landings.toList()
+                composing = word
+                // Where the letters typed just now were hit is still known, of the others it is not.
+                for (i in word.indices) landings[i] = hit.getOrNull(i - (word.length - typed.length))
+                taken = true
+                untouched = typed.isEmpty()
+                return
+            }
+        }
+        fragment = typed.isNotEmpty()
     }
 
     /** Nothing is offered, and nothing is being worked out. */
@@ -1279,6 +1364,7 @@ class KeyboardModel(
             return
         }
         if (composing.isNotEmpty()) {
+            untouched = false
             composing = composing.dropLastCodePoint()
             target.compose(composing)
             suggest()
@@ -1295,7 +1381,12 @@ class KeyboardModel(
             val from = Graphemes.backspace(before, before.length)
             target.deleteBefore(if (before.isEmpty()) 1 else before.substring(from).codePointCount())
         }
-        if (composing.isEmpty()) suggest()
+        if (composing.isEmpty()) {
+            // Back at the end of a word: typed on, it is that word, and not one of its own.
+            joinDue = true
+            caretPut = false
+            suggest()
+        }
         updateAutoShift()
     }
 
@@ -1407,6 +1498,24 @@ class KeyboardModel(
 private class Apart<T>(initial: T) : Entity() {
     var value: T by state(initial)
 }
+
+/** The letters [text] ends with, and the apostrophes among them ("geht's"); `""` where it ends with none. */
+private fun lettersAtEnd(text: String): String {
+    var start = text.length
+    while (start > 0 && (text[start - 1].isLetter() || text[start - 1].toString().isApostrophe())) start--
+    // An apostrophe that begins or ends it is a quote.
+    while (start < text.length && !text[start].isLetter()) start++
+    return if (start < text.length && text.last().isLetter()) text.substring(start) else ""
+}
+
+/**
+ * Whether [word] ends where the caret is in a field that holds [text] around it, with its
+ * selection from [start] to [end] there: one place, no letter after it. What
+ * [TextTarget.takeUp] asks before it hands the word to the keyboard, which will replace it.
+ */
+fun endsWordAt(text: CharSequence, start: Int, end: Int, word: String): Boolean =
+    start == end && start in word.length..text.length && text.subSequence(start - word.length, start).toString() == word &&
+        (start == text.length || !text[start].isLetter())
 
 /** Whether this is an apostrophe, the keys' straight one or a typeset one. */
 internal fun String.isApostrophe(): Boolean = this == "'" || this == "\u2019"

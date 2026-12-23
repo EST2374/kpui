@@ -15,6 +15,7 @@ import android.view.KeyEvent
 import android.view.View as AndroidView
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.keyboard.ActionKey
@@ -31,6 +32,7 @@ import dev.kpui.examples.keyboard.KeyboardModel
 import dev.kpui.examples.keyboard.KeyboardView
 import dev.kpui.examples.keyboard.OwnEdits
 import dev.kpui.examples.keyboard.TextTarget
+import dev.kpui.examples.keyboard.endsWordAt
 import dev.kpui.examples.keyboard.fieldReported
 
 /**
@@ -229,6 +231,28 @@ class KeyboardService : InputMethodService() {
         }
 
         override fun textBefore(length: Int): String = currentInputConnection?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
+
+        override fun textAfter(length: Int): String = currentInputConnection?.getTextAfterCursor(length, 0)?.toString().orEmpty()
+
+        override fun takeUp(word: String): Boolean {
+            val connection = currentInputConnection ?: return false
+            // The region is told in places of the whole text, and one that is off would have the
+            // next letter written over other words. So the field says where it is, after every
+            // edit so far, and what is there; without that the word stays as it is.
+            val end = if (Build.VERSION.SDK_INT >= 31) {
+                val around = connection.getSurroundingText(word.length, 1, 0) ?: return false
+                if (around.offset < 0 || !endsWordAt(around.text, around.selectionStart, around.selectionEnd, word)) return false
+                around.offset + around.selectionStart
+            } else {
+                val all = connection.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+                if (!endsWordAt(all.text ?: return false, all.selectionStart, all.selectionEnd, word)) return false
+                all.startOffset + all.selectionStart
+            }
+            carets.stop()
+            if (!connection.setComposingRegion(end - word.length, end)) return false
+            edits.takenUp(word.length, end, SystemClock.uptimeMillis())
+            return true
+        }
 
         override fun moveCaret(steps: Int) = carets.columns(steps, SystemClock.uptimeMillis())
 

@@ -63,6 +63,18 @@ class FakeField(initial: String = "") : TextTarget {
         return text.substring((caret - length).coerceAtLeast(0), caret)
     }
 
+    /** Whether the field tells the keyboard where its caret is, as most do ([takeUp]). */
+    var says = true
+
+    override fun textAfter(length: Int): String = text.substring(caret, (caret + length).coerceAtMost(text.length))
+
+    override fun takeUp(word: String): Boolean {
+        if (!says || !endsWordAt(text, caret, caret, word)) return false
+        composingStart = caret - word.length
+        composingEnd = caret
+        return true
+    }
+
     override fun moveCaret(steps: Int) { caret = (caret + steps).coerceIn(0, text.length) }
 
     // As a field does it: the same place in the line above or below, the text's start or end
@@ -968,12 +980,14 @@ class KeyboardTest {
         assertEquals(2, field.reads)
 
         // And after a pause the app may have changed its text without a word to the keyboard.
+        type(" ")
         field.text.setLength(0)
-        field.caret = 0
+        field.text.append("Ein Satz ist ")
+        assertEquals(field.text.length, field.caret, "the caret is where it was")
         pointerTime += 5000
         type("so ")
         clock.advance(100)
-        assertEquals("so ", field.value)
+        assertEquals("Ein Satz ist so ", field.value)
         assertEquals(3, field.reads, "so the field is asked again, once")
         assertEquals(ShiftState.Off, model.shift, "and no capital follows a word that ended no sentence")
     }

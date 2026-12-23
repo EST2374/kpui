@@ -2236,6 +2236,17 @@ among what replaces Samsung's apps; this builds it.
   navigation Android draws two buttons below the keyboard (hide it, the next one), which were
   white on its light ground. The service tells the system whether it is light or dark there.
   Not checked on a phone.
+- **A word the caret comes back to** (2026-12-23, sprint 6, on the above). "Tisch", a space, a
+  backspace and "lerei" were two words to the keyboard, and the second was corrected by itself
+  ("leere") and could be learned. Now the letters before the caret are taken up again as the
+  word being typed (Android's `setComposingRegion`), after a backspace as well as after a tap
+  behind a word, and the strip offers others for it, also for one the list knows ("dank" for
+  "sank"). A space leaves a word that was only visited as it is, and one picked there gets no
+  second space. The field is asked where its caret is and what stands there before anything is
+  marked, and not within a key: with the suggestions, 30 ms later. Where a field does not say,
+  or the caret is in the middle of a word, the letters typed there are written and neither
+  corrected nor learned. `WordAgainTest`, `OwnEditsTest`. Tried on an Android 12 emulator in a
+  plain text field; not on the S24, nor in a web page's or Compose's field.
 
 ### W11 · Log viewer and database client
 
