@@ -128,10 +128,27 @@ class AnimatedImage internal constructor(
          * [webp]); anything else throws an [IllegalArgumentException].
          */
         fun read(bytes: ByteArray): AnimatedImage = when {
-            bytes.size >= 3 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() -> gif(bytes)
+            isGif(bytes) -> gif(bytes)
             WebpFrames.isWebp(bytes) -> webp(bytes)
             else -> throw IllegalArgumentException("This is neither a GIF nor a WebP")
         }
+
+        private fun isGif(bytes: ByteArray): Boolean =
+            bytes.size >= 3 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte()
+
+        /** How many bytes of a file's start [mayMove] looks at. */
+        internal const val HEAD_BYTES = 21
+
+        /** The largest file a platform's request reads whole to play it; a larger one stays still. */
+        internal const val MAX_FILE_BYTES = 32 * 1024 * 1024
+
+        /**
+         * Whether a file that starts with [head] can hold more than one frame: any GIF, and a
+         * WebP that says so in its header. Most pictures are photos of several megabytes, and
+         * a request need not read those a second time to find that they stand still.
+         */
+        internal fun mayMove(head: ByteArray): Boolean = isGif(head) ||
+            WebpFrames.isWebp(head) && head.size >= HEAD_BYTES && head.decodeToString(12, 16) == "VP8X" && head[20].toInt() and 0x02 != 0
 
         internal fun of(frames: AnimationFrames, maxBytes: Int): AnimatedImage {
             val count = frames.count
@@ -541,35 +558,52 @@ class AnimatedImg(val animation: AnimatedImage, private val playing: Boolean = t
 
     override fun paintOverlay(bounds: Rect, cx: Window) {
         if (bounds.isEmpty) return
-        // When it began, and where it stood when it was stopped: both outlive the element.
-        val state = cx.state(elementId)
-        val clock = state.slots[CLOCK] as LongArray? ?: longArrayOf(cx.frameTimeNanos, -1L).also { state.slots[CLOCK] = it }
-        val millis: Long
-        if (playing) {
-            if (clock[1] >= 0L) {
-                // Going on from where it stood.
-                clock[0] = cx.frameTimeNanos - clock[1] * 1_000_000L
-                clock[1] = -1L
-            }
-            millis = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
-        } else {
-            if (clock[1] < 0L) clock[1] = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
-            millis = clock[1]
-        }
-        paintImage(animation.frame(animation.frameAt(millis)), bounds, fit, null, cx)
-        if (playing && animation.frameCount > 1 && !animation.isOver(millis)) {
-            // Scrolled away it goes on counting its time but asks for no frame: the scroll that
-            // brings it back brings frames, and in the first of them it is asked again.
-            if (cx.outOfSight(bounds)) {
-                cx.paintAgainWithTheNextFrame()
-            } else {
-                cx.requestFrameAfter(max(1L, animation.millisLeft(millis)))
-            }
-        }
+        paintAnimation(animation, playing, bounds, fit, cx.state(elementId), cx)
     }
+}
 
-    private companion object {
-        val CLOCK = Any()
+private val ANIMATION_CLOCK = Any()
+
+/** Has the element whose state is [state] play from the start again: it shows another animation. */
+internal fun restartAnimation(state: ElementState) {
+    state.slots.remove(ANIMATION_CLOCK)
+}
+
+/**
+ * Paints the frame of [animation] that the moment asks for into [bounds] and asks for the
+ * window's next frame when that one's time is up: what [AnimatedImg] and a playing [LoadedImg] do.
+ */
+internal fun Element.paintAnimation(
+    animation: AnimatedImage,
+    playing: Boolean,
+    bounds: Rect,
+    fit: ObjectFit,
+    state: ElementState,
+    cx: Window,
+) {
+    // When it began, and where it stood when it was stopped: both outlive the element.
+    val clock = state.slots[ANIMATION_CLOCK] as LongArray? ?: longArrayOf(cx.frameTimeNanos, -1L).also { state.slots[ANIMATION_CLOCK] = it }
+    val millis: Long
+    if (playing) {
+        if (clock[1] >= 0L) {
+            // Going on from where it stood.
+            clock[0] = cx.frameTimeNanos - clock[1] * 1_000_000L
+            clock[1] = -1L
+        }
+        millis = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
+    } else {
+        if (clock[1] < 0L) clock[1] = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
+        millis = clock[1]
+    }
+    paintImage(animation.frame(animation.frameAt(millis)), bounds, fit, null, cx)
+    if (playing && animation.frameCount > 1 && !animation.isOver(millis)) {
+        // Scrolled away it goes on counting its time but asks for no frame: the scroll that
+        // brings it back brings frames, and in the first of them it is asked again.
+        if (cx.outOfSight(bounds)) {
+            cx.paintAgainWithTheNextFrame()
+        } else {
+            cx.requestFrameAfter(max(1L, animation.millisLeft(millis)))
+        }
     }
 }
 

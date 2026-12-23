@@ -802,6 +802,7 @@ abstract class dev.kpui/ImageRequest { // dev.kpui/ImageRequest|null[0]
 
     abstract suspend fun load(kotlin/Int, kotlin/Int): dev.kpui/Image? // dev.kpui/ImageRequest.load|load(kotlin.Int;kotlin.Int){}[0]
     open fun toString(): kotlin/String // dev.kpui/ImageRequest.toString|toString(){}[0]
+    open suspend fun loadAnimation(): dev.kpui/AnimatedImage? // dev.kpui/ImageRequest.loadAnimation|loadAnimation(){}[0]
 }
 
 abstract class dev.kpui/InputEvent { // dev.kpui/InputEvent|null[0]
@@ -1572,6 +1573,8 @@ final class dev.kpui/LoadedImg : dev.kpui/Div { // dev.kpui/LoadedImg|null[0]
         final fun <get-request>(): dev.kpui/ImageRequest // dev.kpui/LoadedImg.request.<get-request>|<get-request>(){}[0]
 
     final fun fit(dev.kpui/ObjectFit): dev.kpui/LoadedImg // dev.kpui/LoadedImg.fit|fit(dev.kpui.ObjectFit){}[0]
+    final fun placeholder(dev.kpui/ImageRequest?): dev.kpui/LoadedImg // dev.kpui/LoadedImg.placeholder|placeholder(dev.kpui.ImageRequest?){}[0]
+    final fun play(kotlin/Boolean = ...): dev.kpui/LoadedImg // dev.kpui/LoadedImg.play|play(kotlin.Boolean){}[0]
 }
 
 final class dev.kpui/Lottie { // dev.kpui/Lottie|null[0]
