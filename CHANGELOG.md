@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`, `kpui-native`, `kpui-web`: tests that wait by themselves. `HeadlessWindow.settle()`
+  draws frames until nothing moves any more and, on the JVM and the native desktop, waits for
+  what coroutines left to other dispatchers (`VirtualClock.awaitBackground()`). `kpuiTest { }`
+  has a `VirtualClock` in place before the test makes its first model and puts back what was
+  there; windows made inside use it (`VirtualClock.current`). `VirtualClock.runOne()` runs one
+  turn of one coroutine.
+- `kpui-core`: `Entity.launch` runs on `Kpui.uiDispatcher` as it is at that moment, not as it was
+  at the entity's first launch. An app that sets it once sees no difference; a test's clock now
+  also reaches a model made before it.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

@@ -1,7 +1,9 @@
 package dev.kpui
 
 import dev.kpui.desktop.HeadlessWindow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
@@ -85,6 +87,21 @@ class Stopwatch : View() {
     }
 
     override fun render() = text("$seconds s")
+}
+
+class Notes(private val read: () -> List<String>) : Entity() {
+    var titles by state(emptyList<String>())
+
+    init {
+        launch { titles = withContext(Dispatchers.Default) { read() } }
+    }
+}
+
+class NoteList(private val notes: Notes) : View() {
+    override fun render() = div {
+        col()
+        for (title in notes.titles) text(title)
+    }
 }
 
 class Adaptive : View() {
@@ -874,6 +891,15 @@ class GuideSamplesTest {
         val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
         window.advance(3000)
         assertTrue(window.shows("3 s"))
+        window.dispose()
+    }
+
+    @Test
+    fun theNotesAreRead() = kpuiTest {
+        val notes = Notes { listOf("Groceries", "Garden") }
+        val window = HeadlessWindow(360, 240) { NoteList(notes) }
+        window.settle()
+        assertTrue(window.shows("Groceries"))
         window.dispose()
     }
 

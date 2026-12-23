@@ -605,7 +605,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     stayed empty. Workaround: `start()`, called by the host once the window is up, as
     `ContactsModel` does. *Would help:* an entity's scope that takes the dispatcher when a
     coroutine is launched, or a warning when a launch goes to a dispatcher that no window
-    drives.
+    drives. *Done:* an entity launches on the dispatcher of the moment, and a test inside
+    `kpuiTest { }` has its clock before the model is made, `init` included.
 53. **Styling a screen of `navHost` can undo its layer.** `relative()` on the notes list (for
     its floating button) replaced the layer's `absolute()`: the screen shrank to its header,
     the list got no height, and the button sat at the top. Nothing failed but the picture.
@@ -639,7 +640,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     search screen is still outside the window, and `shows`/`click` find none of it; each
     test advances its clock by 600 ms first. Each gallery test file has its own private
     `settle()` for this. *Would help:* a shared `HeadlessWindow.settle()` that advances until
-    no animation runs.
+    no animation runs. *Done:* `window.settle()`, in thirteen test classes. A spinner or a
+    playing song's bars never settle, which it says; the status bar's tests keep `advance` for
+    that.
 59. **What made G8 easy:** a place is an `Album` with a key of its own, so the album screen,
     the viewer stepping through it, selection and back came for free; the photo grid's rows
     took a list instead of the media to show the search's results by day; the apps' common
@@ -787,7 +790,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     a test would have to sleep. Workaround: `DiskFiles` takes its dispatcher, and the tests
     pass `Dispatchers.Unconfined`. *Would help:* a `HeadlessWindow.settle()` that waits until
     no coroutine of the window is suspended in another dispatcher, or advice in the testing
-    guide to inject the dispatcher.
+    guide to inject the dispatcher. *Done:* `settle()` waits for it, and
+    `VirtualClock.awaitBackground()` in a test without a window. The files' tests read the disk
+    on `Dispatchers.IO` as the app does.
 89. **What made W4 easy:** `navHost` and `Nav.reset` gave the path bar's jumps up and the
     folders below on the stack in a few lines; `onLongPress` beside `onClick` was the whole
     selection; a `DiskFiles` on a temporary folder let the tests copy, move and delete real files.
@@ -820,6 +825,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the self-timer pressed the shutter before `HeadlessWindow` was made: the count, a `launch`
     with a `delay`, never showed. Pressed inside the shot's block it did. *Would help:* a word
     in the testing guide on which clock an entity's `launch` runs on before a window shows it.
+    *Done:* the guide says it ("Time"), and `kpuiTest { }` puts the clock first.
 96. **What made W6 easy:** K12's `inPlace` was one argument for a preview with controls over
     it; `onPinch`'s `scale` per step was the zoom; a `CameraHardware` interface with a
     `SampleCamera` let the tests and the pictures run without a camera.
@@ -1100,7 +1106,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     whole chain of `yield()`s before the next frame, so the frame budget between two slices is
     not observable, and `logsBench` brought a dispatcher of its own that runs one turn at a
     time. *Would help:* `awaitFrame()` on a window (suspend until the next frame was drawn),
-    which is what such a model means, and a `VirtualClock.runOne()` for tests.
+    which is what such a model means, and a `VirtualClock.runOne()` for tests. *Done in part:*
+    `runOne()` runs one turn; `awaitFrame()` is still open.
 136. **`find` and `clickText` cannot be told where to look (W11).** The grid shows "3" as a
     row number, as an id and as a table's row count; the test had to pick the right one by
     comparing bounds with those of the rows' container. *Would help:*
@@ -1460,7 +1467,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `HeadlessWindow`, its first `launch` ties it to the real clock, and every later `delay` of
     it ignores `advance`: five tests failed on a panel that never closed, with nothing to say
     why. Workaround: the host calls `refresh()`. *Would help:* the scope looking up the clock
-    at each launch, or a warning from `advance` that an entity runs on another clock.
+    at each launch, or a warning from `advance` that an entity runs on another clock. *Done:*
+    it looks it up at each launch.
 191. **`windowSize()` is not the room the app has (W8).** On the S24 the zoom buttons lay under
     the directions' card and the routes' sheet ended with an empty strip. The window is drawn
     edge to edge, so `windowSize()` holds the status bar and the keys' bar, while `surface()`
@@ -1558,7 +1566,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the model and hands the same clock to the window. *Would help:* `HeadlessWindow(clock) {
     view }` building the view (and so the model) after the clock is in place, which the
     lambda already allows when the model is made inside it, said in its KDoc; or an error
-    from `VirtualClock` when something waits on a clock whose window is gone.
+    from `VirtualClock` when something waits on a clock whose window is gone. *Done:*
+    `kpuiTest { }` has the clock in place before the model is made (52).
 204. **Something upright on turned ground is the app's own trigonometry (W8).** `rotate(-bearing)`
     on the map's anchor turned twenty tiles, the route and the phone's dot with one call, and
     nothing else in the view had to know. But a map also has what must not turn: names, a pin
@@ -1809,4 +1818,5 @@ to press, and the `VirtualClock` let a test wait out the long press.
     lists, and one run in many failed with "Syncing". `Kpui.uiDispatcher = VirtualClock()` before
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
-    its state is written from two threads.
+    its state is written from two threads. *Done in part:* `kpuiTest { clock -> }`; nothing says
+    yet that two threads write.

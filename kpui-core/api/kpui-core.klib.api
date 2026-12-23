@@ -3375,10 +3375,17 @@ final class dev.kpui/VirtualClock : kotlinx.coroutines/CoroutineDispatcher, kotl
         final fun <get-nowMillis>(): kotlin/Long // dev.kpui/VirtualClock.nowMillis.<get-nowMillis>|<get-nowMillis>(){}[0]
 
     final fun advance(kotlin/Long) // dev.kpui/VirtualClock.advance|advance(kotlin.Long){}[0]
+    final fun awaitBackground(kotlin/Long = ...) // dev.kpui/VirtualClock.awaitBackground|awaitBackground(kotlin.Long){}[0]
     final fun dispatch(kotlin.coroutines/CoroutineContext, kotlinx.coroutines/Runnable) // dev.kpui/VirtualClock.dispatch|dispatch(kotlin.coroutines.CoroutineContext;kotlinx.coroutines.Runnable){}[0]
     final fun invokeOnTimeout(kotlin/Long, kotlinx.coroutines/Runnable, kotlin.coroutines/CoroutineContext): kotlinx.coroutines/DisposableHandle // dev.kpui/VirtualClock.invokeOnTimeout|invokeOnTimeout(kotlin.Long;kotlinx.coroutines.Runnable;kotlin.coroutines.CoroutineContext){}[0]
     final fun runCurrent() // dev.kpui/VirtualClock.runCurrent|runCurrent(){}[0]
+    final fun runOne(): kotlin/Boolean // dev.kpui/VirtualClock.runOne|runOne(){}[0]
     final fun scheduleResumeAfterDelay(kotlin/Long, kotlinx.coroutines/CancellableContinuation<kotlin/Unit>) // dev.kpui/VirtualClock.scheduleResumeAfterDelay|scheduleResumeAfterDelay(kotlin.Long;kotlinx.coroutines.CancellableContinuation<kotlin.Unit>){}[0]
+
+    final object Companion { // dev.kpui/VirtualClock.Companion|null[0]
+        final var current // dev.kpui/VirtualClock.Companion.current|{}current[0]
+            final fun <get-current>(): dev.kpui/VirtualClock? // dev.kpui/VirtualClock.Companion.current.<get-current>|<get-current>(){}[0]
+    }
 }
 
 final class dev.kpui/VirtualList : dev.kpui/Div { // dev.kpui/VirtualList|null[0]
@@ -4139,6 +4146,7 @@ final fun dev.kpui/img(dev.kpui/AnimatedImage, kotlin/Boolean = ..., kotlin/Func
 final fun dev.kpui/img(dev.kpui/Image, kotlin/Function1<dev.kpui/Img, kotlin/Unit> = ...): dev.kpui/Img // dev.kpui/img|img(dev.kpui.Image;kotlin.Function1<dev.kpui.Img,kotlin.Unit>){}[0]
 final fun dev.kpui/img(dev.kpui/ImageRequest, kotlin/Function1<dev.kpui/LoadedImg, kotlin/Unit> = ...): dev.kpui/LoadedImg // dev.kpui/img|img(dev.kpui.ImageRequest;kotlin.Function1<dev.kpui.LoadedImg,kotlin.Unit>){}[0]
 final fun dev.kpui/knownExtensionsOf(kotlin/String): kotlin.collections/List<kotlin/String> // dev.kpui/knownExtensionsOf|knownExtensionsOf(kotlin.String){}[0]
+final fun dev.kpui/kpuiTest(dev.kpui/VirtualClock = ..., kotlin/Function1<dev.kpui/VirtualClock, kotlin/Unit>) // dev.kpui/kpuiTest|kpuiTest(dev.kpui.VirtualClock;kotlin.Function1<dev.kpui.VirtualClock,kotlin.Unit>){}[0]
 final fun dev.kpui/linearGradient(kotlin/Float, dev.kpui/Color, dev.kpui/Color): dev.kpui/LinearGradient // dev.kpui/linearGradient|linearGradient(kotlin.Float;dev.kpui.Color;dev.kpui.Color){}[0]
 final fun dev.kpui/linearGradient(kotlin/Float, kotlin/Array<out kotlin/Pair<kotlin/Float, dev.kpui/Color>>...): dev.kpui/LinearGradient // dev.kpui/linearGradient|linearGradient(kotlin.Float;kotlin.Array<out|kotlin.Pair<kotlin.Float,dev.kpui.Color>>...){}[0]
 final fun dev.kpui/list(kotlin/Int, kotlin/Function1<kotlin/Int, kotlin/Any>? = ..., dev.kpui/Px = ..., dev.kpui/ListHandle? = ..., kotlin/Function1<dev.kpui/VirtualList, kotlin/Unit> = ..., kotlin/Function2<dev.kpui/Div, kotlin/Int, kotlin/Unit>): dev.kpui/VirtualList // dev.kpui/list|list(kotlin.Int;kotlin.Function1<kotlin.Int,kotlin.Any>?;dev.kpui.Px;dev.kpui.ListHandle?;kotlin.Function1<dev.kpui.VirtualList,kotlin.Unit>;kotlin.Function2<dev.kpui.Div,kotlin.Int,kotlin.Unit>){}[0]
@@ -4152,6 +4160,7 @@ final fun dev.kpui/reportContentBehindBars(kotlin/Boolean, dev.kpui/Color) // de
 final fun dev.kpui/rgb(kotlin/Int): dev.kpui/Color // dev.kpui/rgb|rgb(kotlin.Int){}[0]
 final fun dev.kpui/rgba(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Float = ...): dev.kpui/Color // dev.kpui/rgba|rgba(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Float){}[0]
 final fun dev.kpui/rgba(kotlin/Long): dev.kpui/Color // dev.kpui/rgba|rgba(kotlin.Long){}[0]
+final fun dev.kpui/settleFrames(dev.kpui/VirtualClock?, kotlin/Long, kotlin/Boolean, kotlin/Function0<kotlin/Boolean>, kotlin/Function0<kotlin/Unit>, kotlin/Function1<kotlin/Long, kotlin/Unit>) // dev.kpui/settleFrames|settleFrames(dev.kpui.VirtualClock?;kotlin.Long;kotlin.Boolean;kotlin.Function0<kotlin.Boolean>;kotlin.Function0<kotlin.Unit>;kotlin.Function1<kotlin.Long,kotlin.Unit>){}[0]
 final fun dev.kpui/spacer(): dev.kpui/Div // dev.kpui/spacer|spacer(){}[0]
 final fun dev.kpui/terminalGrid(dev.kpui/Terminal, kotlin/Function1<dev.kpui/TerminalGrid, kotlin/Unit> = ...): dev.kpui/TerminalGrid // dev.kpui/terminalGrid|terminalGrid(dev.kpui.Terminal;kotlin.Function1<dev.kpui.TerminalGrid,kotlin.Unit>){}[0]
 final fun dev.kpui/text(kotlin/Function1<dev.kpui/Text, kotlin/Unit>): dev.kpui/Text // dev.kpui/text|text(kotlin.Function1<dev.kpui.Text,kotlin.Unit>){}[0]

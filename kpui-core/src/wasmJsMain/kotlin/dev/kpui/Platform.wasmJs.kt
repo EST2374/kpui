@@ -19,3 +19,6 @@ internal actual class ThreadLock actual constructor() {
     actual fun lock() {}
     actual fun unlock() {}
 }
+
+// The page has one thread: while it rests, nobody works.
+internal actual fun restThread(millis: Long): Boolean = false

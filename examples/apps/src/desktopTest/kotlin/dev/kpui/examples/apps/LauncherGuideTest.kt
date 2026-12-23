@@ -38,10 +38,7 @@ class LauncherGuideTest {
     @AfterTest
     fun close() = host.dispose()
 
-    private fun settle() {
-        host.advance(600)
-        host.renderPng()
-    }
+    private fun settle() = host.settle()
 
     /** A finger that goes from one place to another and lifts, on the simulated clock. */
     private fun swipe(x: Float, from: Float, to: Float) {
@@ -57,6 +54,7 @@ class LauncherGuideTest {
 
     private fun hold(x: Float, y: Float) {
         window.touchDown(0, x, y, host.timeNanos / 1_000_000L)
+        host.advance(600)
         settle()
         window.touchUp(0, x, y, host.timeNanos / 1_000_000L)
         settle()

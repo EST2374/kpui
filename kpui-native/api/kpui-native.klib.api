@@ -115,6 +115,7 @@ final class dev.kpui.native/HeadlessWindow : dev.kpui/WindowHost { // dev.kpui.n
     final fun screenshot(kotlin/String): kotlin/Boolean // dev.kpui.native/HeadlessWindow.screenshot|screenshot(kotlin.String){}[0]
     final fun setCursor(dev.kpui/Cursor) // dev.kpui.native/HeadlessWindow.setCursor|setCursor(dev.kpui.Cursor){}[0]
     final fun setTextInputActive(kotlin/Boolean) // dev.kpui.native/HeadlessWindow.setTextInputActive|setTextInputActive(kotlin.Boolean){}[0]
+    final fun settle(kotlin/Long = ..., kotlin/Boolean = ...) // dev.kpui.native/HeadlessWindow.settle|settle(kotlin.Long;kotlin.Boolean){}[0]
     final fun shows(kotlin/String): kotlin/Boolean // dev.kpui.native/HeadlessWindow.shows|shows(kotlin.String){}[0]
 }
 

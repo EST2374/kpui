@@ -17,3 +17,8 @@ internal actual class ThreadLock actual constructor() {
     actual fun lock() = lock.lock()
     actual fun unlock() = lock.unlock()
 }
+
+internal actual fun restThread(millis: Long): Boolean {
+    Thread.sleep(millis)
+    return true
+}

@@ -19,6 +19,8 @@ import dev.kpui.dropFiles
 import dev.kpui.clickText
 import dev.kpui.find
 import dev.kpui.hoverText
+import dev.kpui.kpuiTest
+import dev.kpui.settleFrames
 import dev.kpui.shows
 import java.io.File
 import org.jetbrains.skia.EncodedImageFormat
@@ -53,9 +55,10 @@ class HeadlessWindow(
     private val background: Color = Color.White,
     /**
      * Time for the coroutines of the views and models: installed as [Kpui.uiDispatcher], run
-     * before every frame and moved by [advance]. `null` leaves the dispatcher alone.
+     * before every frame and moved by [advance]. The clock of the [kpuiTest] around it, if there
+     * is one; `null` leaves the dispatcher alone.
      */
-    val clock: VirtualClock? = null,
+    val clock: VirtualClock? = VirtualClock.current,
     root: () -> View,
 ) : WindowHost {
     init {
@@ -204,6 +207,27 @@ class HeadlessWindow(
     }
 
     /**
+     * Draws frames until nothing moves any more: animations have come to their end, and what
+     * the coroutines had to do is done, also what they left to other dispatchers
+     * ([VirtualClock.awaitBackground]). The clock goes on by 16 ms a frame; a coroutine in a
+     * `delay` longer than the motion stays in it, [advance] is for that.
+     *
+     * A window that still moves after [maxMillis] of its time is an error: a spinner
+     * never settles. [background] `false` does not wait for other dispatchers, for a model
+     * that has one at work for as long as it lives.
+     */
+    fun settle(maxMillis: Long = 10_000, background: Boolean = true) =
+        settleFrames(clock, maxMillis, background, { frameRequested }, { drawFrame() }, { advance(it) })
+
+    // A frame's scene without its pixels.
+    private fun drawFrame(): Scene {
+        // What was launched or resumed since the last frame runs first, as on a UI thread.
+        clock?.runCurrent()
+        frameRequested = false
+        return window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
+    }
+
+    /**
      * Draws exactly one frame into the window's off-screen surface, whether or not one was
      * requested, and returns its scene. Unlike [renderPng] it neither advances the clock nor
      * encodes an image, which makes it the building block for frame loops and benchmarks.
@@ -213,13 +237,10 @@ class HeadlessWindow(
             ?: Surface.makeRasterN32Premul((width * scale).toInt(), (height * scale).toInt()).also { surface = it }
         val canvas = target.canvas
         val sceneRenderer = renderer ?: SkiaSceneRenderer(canvas).also { renderer = it }
-        // What was launched or resumed since the last frame runs first, as on a UI thread.
-        clock?.runCurrent()
-        frameRequested = false
+        val scene = drawFrame()
         canvas.clear(background.argb)
         canvas.save()
         canvas.scale(scale, scale)
-        val scene = window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
         sceneRenderer.render(scene)
         canvas.restore()
         return scene

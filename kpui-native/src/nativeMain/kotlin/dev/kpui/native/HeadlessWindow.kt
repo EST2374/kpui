@@ -20,6 +20,8 @@ import dev.kpui.gpu.GpuFrame
 import dev.kpui.gpu.ImageStore
 import dev.kpui.gpu.SceneBatcher
 import dev.kpui.hoverText
+import dev.kpui.kpuiTest
+import dev.kpui.settleFrames
 import dev.kpui.shows
 
 /**
@@ -40,9 +42,10 @@ class HeadlessWindow(
     private val background: Color = Color.White,
     /**
      * Time for the coroutines of the views and models: installed as [Kpui.uiDispatcher], run
-     * before every frame and moved by [advance]. `null` leaves the dispatcher alone.
+     * before every frame and moved by [advance]. The clock of the [kpuiTest] around it, if there
+     * is one; `null` leaves the dispatcher alone.
      */
-    val clock: VirtualClock? = null,
+    val clock: VirtualClock? = VirtualClock.current,
     root: () -> View,
 ) : WindowHost {
     override val textSystem = NativeTextSystem()
@@ -97,12 +100,32 @@ class HeadlessWindow(
         frameRequested = true
     }
 
-    /** Draws exactly one frame into [pixels], whether or not one was requested, and returns its scene. */
-    fun renderFrame(): Scene {
+    /**
+     * Draws frames until nothing moves any more: animations have come to their end, and what
+     * the coroutines had to do is done, also what they left to other dispatchers
+     * ([VirtualClock.awaitBackground]). The clock goes on by 16 ms a frame; a coroutine in a
+     * `delay` longer than the motion stays in it, [advance] is for that.
+     *
+     * A window that still moves after [maxMillis] of its time is an error: a spinner
+     * never settles. [background] `false` does not wait for other dispatchers, for a model
+     * that has one at work for as long as it lives.
+     */
+    fun settle(maxMillis: Long = 10_000, background: Boolean = true) {
+        settleFrames(clock, maxMillis, background, { frameRequested }, { drawFrame() }, { advance(it) })
+        // Only what it settled on is drawn as pixels.
+        renderFrame()
+    }
+
+    private fun drawFrame(): Scene {
         // What was launched or resumed since the last frame runs first, as on a UI thread.
         clock?.runCurrent()
         frameRequested = false
-        val scene = window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
+        return window.draw(width.toFloat(), height.toFloat(), scale, timeNanos)
+    }
+
+    /** Draws exactly one frame into [pixels], whether or not one was requested, and returns its scene. */
+    fun renderFrame(): Scene {
+        val scene = drawFrame()
         batcher.batch(scene, scale, pixelWidth, pixelHeight, frame)
         pixels.argb.fill(background.argb)
         renderer.render(frame, pixels.argb)

@@ -64,11 +64,6 @@ class PdfTest {
         return Opened(window, model, view)
     }
 
-    private fun HeadlessWindow.settle() {
-        advance(0)
-        renderFrame()
-    }
-
     private fun HeadlessWindow.slide() {
         advance(Nav.SLIDE_MILLIS.toLong())
         renderFrame()

@@ -315,16 +315,6 @@ class RoutesTest {
         return Opened(window, model, server, phone)
     }
 
-    // Past the coroutines and the panels' motion.
-    private fun HeadlessWindow.settle() {
-        repeat(3) {
-            advance(0)
-            renderFrame()
-        }
-        advance(MOTION)
-        renderFrame()
-    }
-
     // Scrolls the list [key] down by a sheet's height.
     private fun HeadlessWindow.scrollDown(key: String) {
         val box = boundsOf(key)
@@ -776,10 +766,6 @@ class RoutesTest {
         val box = model.directions.options[0].box!!
         val west = model.camera.offsetX(GeoPoint(box.south, box.west))
         assertTrue(west > -550f + 404f, "west $west")
-    }
-
-    private companion object {
-        const val MOTION = 260L
     }
 
     private fun Double.fmt() = String.format(java.util.Locale.US, "%.6f", this)

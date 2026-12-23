@@ -92,7 +92,8 @@ class StatusBarTest {
         host?.dispose()
     }
 
-    private fun HeadlessWindow.settle() {
+    // For what never settles: the bars of a song that plays move for as long as it does.
+    private fun HeadlessWindow.later() {
         renderFrame(); advance(400); renderPng()
     }
 
@@ -140,19 +141,19 @@ class StatusBarTest {
         val (model, window) = open()
         assertFalse(window.shows("MIRROR"))
         model.media = song
-        window.settle()
+        window.later()
         window.screenshot(File("build/statusbar/media-pill.png"))
         window.clickText("MIRROR")
         assertTrue(model.mediaOpen)
         assertFalse(model.showing, "a tap on the pill does not pull the panel")
-        window.settle()
+        window.later()
         window.screenshot(File("build/statusbar/media-card.png"))
         assertTrue(window.shows("JBL Tune Flex") && window.shows("Ado") && window.shows("0:45") && window.shows("3:00"))
         window.click("media-play"); window.click("media-next"); window.click("media-extra-1")
         assertEquals(listOf("show media", "press PlayPause", "press Next", "extra 1"), done)
         // A tap beside the card closes it, once it has gone back up.
         window.window.touchDown(1, 200f, 700f, 5000); window.window.touchUp(1, 200f, 700f, 5050)
-        window.settle()
+        window.later()
         assertFalse(model.mediaShowing)
         assertEquals("hide media", done.last())
     }
@@ -162,7 +163,7 @@ class StatusBarTest {
         val (model, window) = open(ThemeMode.Light)
         model.media = song
         model.toggleMedia()
-        window.settle()
+        window.later()
         window.screenshot(File("build/statusbar/media-card-light.png"))
         assertTrue(window.shows("MIRROR") && window.shows("Ado"))
     }
@@ -172,7 +173,7 @@ class StatusBarTest {
         val (model, window) = open()
         model.media = song
         model.toggleMedia()
-        window.settle()
+        window.later()
         position = 60_000
         window.advance(600)
         assertTrue(window.shows("1:00"))
@@ -212,7 +213,7 @@ class StatusBarTest {
         model.media = song
         model.toggleMedia()
         model.openPanel()
-        window.settle()
+        window.later()
         window.screenshot(File("build/statusbar/media-panel.png"))
         assertFalse(model.mediaShowing, "the panel has the card in it")
         assertTrue(window.shows("JBL Tune Flex"))

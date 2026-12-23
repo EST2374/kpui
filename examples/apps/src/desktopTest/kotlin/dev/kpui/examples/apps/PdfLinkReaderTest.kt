@@ -115,11 +115,6 @@ class PdfLinkReaderTest {
 
     // ---------------------------------------------------------------------------------------
 
-    private fun HeadlessWindow.settle() {
-        advance(0)
-        renderFrame()
-    }
-
     private fun reader(bytes: ByteArray) = PdfLinkReader(PdfBytes.of(bytes), ::inflate)
 
     private fun inflate(data: ByteArray): ByteArray? {

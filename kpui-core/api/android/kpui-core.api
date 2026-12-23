@@ -1118,6 +1118,12 @@ public final class dev/kpui/Kpui {
 public abstract interface annotation class dev/kpui/KpuiDsl : java/lang/annotation/Annotation {
 }
 
+public final class dev/kpui/KpuiTestKt {
+	public static final fun kpuiTest (Ldev/kpui/VirtualClock;Lkotlin/jvm/functions/Function1;)V
+	public static synthetic fun kpuiTest$default (Ldev/kpui/VirtualClock;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static final fun settleFrames (Ldev/kpui/VirtualClock;JZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
+}
+
 public final class dev/kpui/Layout {
 	public static final field INSTANCE Ldev/kpui/Layout;
 	public final fun compute (Ldev/kpui/LayoutNode;FF)V
@@ -3268,15 +3274,23 @@ public final class dev/kpui/ViewElement : dev/kpui/Element {
 }
 
 public final class dev/kpui/VirtualClock : kotlinx/coroutines/CoroutineDispatcher, kotlinx/coroutines/Delay {
+	public static final field Companion Ldev/kpui/VirtualClock$Companion;
 	public fun <init> ()V
 	public final fun advance (J)V
+	public final fun awaitBackground (J)V
+	public static synthetic fun awaitBackground$default (Ldev/kpui/VirtualClock;JILjava/lang/Object;)V
 	public fun delay (JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun dispatch (Lkotlin/coroutines/CoroutineContext;Ljava/lang/Runnable;)V
 	public final fun getNowMillis ()J
 	public fun invokeOnTimeout (JLjava/lang/Runnable;Lkotlin/coroutines/CoroutineContext;)Lkotlinx/coroutines/DisposableHandle;
 	public final fun isIdle ()Z
 	public final fun runCurrent ()V
+	public final fun runOne ()Z
 	public fun scheduleResumeAfterDelay (JLkotlinx/coroutines/CancellableContinuation;)V
+}
+
+public final class dev/kpui/VirtualClock$Companion {
+	public final fun getCurrent ()Ldev/kpui/VirtualClock;
 }
 
 public final class dev/kpui/VirtualList : dev/kpui/Div {

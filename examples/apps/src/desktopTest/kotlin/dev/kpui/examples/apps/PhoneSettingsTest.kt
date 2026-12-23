@@ -121,11 +121,6 @@ class PhoneSettingsTest {
         return window to model
     }
 
-    private fun HeadlessWindow.settle() {
-        advance(0)
-        renderFrame()
-    }
-
     // Whether a line starting with [start] shows: for texts that wrap.
     private fun HeadlessWindow.showsStart(start: String): Boolean = find { it.text?.startsWith(start) == true }.isNotEmpty()
 

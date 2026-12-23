@@ -98,6 +98,10 @@ items marked "maybe" aside), new app features pause for a checkpoint:
 - [ ] C2 The feedback worked into kpui: each group becomes a framework item (in this roadmap's
   K list or in ROADMAP.md) with an issue, and the apps lose their workarounds as the items land;
   points that are fixed are marked *Done* in FEEDBACK.md · Depends on: C1
+  [#574](https://github.com/EST2374/kpui/issues/574) (2026-12-23): `kpuiTest { }`, `settle()` and
+  `VirtualClock.awaitBackground()` ([ARCHITECTURE.md](ARCHITECTURE.md), "Testing through a window");
+  the example apps' tests with a `settle()` of their own use it now, and the files' tests read the disk as
+  the app does. The other apps' tests drop their `Dispatchers.Unconfined` as they are touched.
 
 Until then, friction is still written into FEEDBACK.md as it comes up, but fixed in the
 framework only where an app cannot go on without it.

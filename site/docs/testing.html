@@ -92,6 +92,39 @@ calls <code>delay</code> is tested without waiting:</p>
 val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
 window.advance(3000)
 assertTrue(window.shows(&quot;3 s&quot;))</code></pre>
+<p><code>settle()</code> spares you the counting: it draws frames until nothing moves any more
+and waits for what coroutines do on other dispatchers, so a screen has slid in and a file is
+read when it returns. Put <code>kpuiTest { }</code> around a test whose model launches something
+as soon as it is made. The clock is in place before the model then, and windows made inside use
+it:</p>
+<pre class="code"><code class="language-kotlin">class Notes(private val read: () -&gt; List&lt;String&gt;) : Entity() {
+    var titles by state(emptyList&lt;String&gt;())
+
+    init {
+        launch { titles = withContext(Dispatchers.Default) { read() } }
+    }
+}
+
+class NoteList(private val notes: Notes) : View() {
+    override fun render() = div {
+        col()
+        for (title in notes.titles) text(title)
+    }
+}
+
+@Test
+fun theNotesAreRead() = kpuiTest {
+    val notes = Notes { listOf(&quot;Groceries&quot;, &quot;Garden&quot;) }
+    val window = HeadlessWindow(360, 240) { NoteList(notes) }
+    window.settle()
+    assertTrue(window.shows(&quot;Groceries&quot;))
+    window.dispose()
+}</code></pre>
+<p>A <code>delay</code> is not skipped: a reply that comes after two seconds needs
+<code>advance(2000)</code>. A spinner never settles, and <code>settle()</code> fails with a
+message that says so; use <code>advance</code> there. Without a window,
+<code>kpuiTest { clock -&gt; }</code> gives you the clock, and
+<code>clock.awaitBackground()</code> waits for other dispatchers.</p>
 <p>Popups come in and go out with motion, and a test does not wait for it: a menu can be
 clicked in the frame it opens in, and one that closed is no longer found, though it is still
 painted for a moment. A test that looks at pixels lets the motion finish
