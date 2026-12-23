@@ -345,6 +345,43 @@ class GalleryTest {
     }
 
     @Test
+    fun aPhotoIsChosenAsTheCoverOfItsAlbum() {
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(editable(), settings = settings)
+        fun more(text: String) {
+            window.click("viewer-more")
+            window.advance(400)
+            window.clickText(text)
+            window.advance(400)
+        }
+        // Among all photos there is no album to choose for.
+        model.open(model.media[3])
+        window.advance(400)
+        window.click("viewer-more")
+        window.advance(400)
+        assertFalse(window.shows("Use as album cover"))
+        while (model.back()) window.advance(400)
+
+        val camera = model.albums.first { it.name == "Camera" }
+        assertEquals(camera.items.first(), model.coverOf(camera))
+        model.openAlbum(camera)
+        model.open(camera.items[2])
+        window.advance(400)
+        more("Use as album cover")
+        assertEquals(camera.items[2], model.coverOf(camera))
+        val recent = model.albums.first()
+        assertEquals(recent.cover, model.coverOf(recent), "only the album it was chosen in")
+
+        // The next start still has it; without the photo the newest is the cover again.
+        val (_, next) = open(editable(), settings = settings)
+        assertEquals(camera.items[2].id, next.coverOf(next.albums.first { it.name == "Camera" })?.id)
+        assertEquals(camera.items[0], model.coverOf(camera.copy(items = camera.items.take(2))))
+        more("Newest as album cover")
+        assertEquals(camera.items.first(), model.coverOf(camera))
+        assertFalse(model.isChosenCover)
+    }
+
+    @Test
     fun anAlbumOpensFromItsCardAndTheViewerStaysInsideIt() {
         val (window, model) = open(editable())
         window.click("tab-albums")
