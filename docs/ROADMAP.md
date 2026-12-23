@@ -3112,6 +3112,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     project opens in the window after the question about unsaved files. An editor without a
     file lists what opens one, each line with its keys and a click away. Pictures
     `project-menu-*`, `main-menu-*`, `empty-editor-*`.
+  - [x] Dragging in from the file manager: a folder let go anywhere over the window becomes
+    its project, after the question about unsaved files; files open in tabs, of the project
+    that is open or, on the start screen, of one project of their own. It rests on kpui's
+    `onFileDrop` (FEEDBACK.md 64), which the JVM's window and the native program both send;
+    while a dialog is open the window takes nothing. Checked with GNOME's Files.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

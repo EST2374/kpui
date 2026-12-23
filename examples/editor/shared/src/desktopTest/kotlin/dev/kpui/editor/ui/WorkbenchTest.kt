@@ -417,6 +417,76 @@ class WorkbenchTest {
     }
 
     @Test
+    fun aFolderDroppedOnTheStartScreenOpensAsTheProject() {
+        val fs = disk()
+        val store = MemoryStore()
+        val bench = bench(fs, store)
+        val window = open(bench)
+        assertTrue(window.window.acceptsFiles(500f, 600f), "anywhere on the start screen")
+        window.dropFiles("startScreen", "/home/me/Work/Über uns/日本 語")
+        settle(window)
+        assertEquals("/home/me/Work/Über uns/日本 語", bench.ide?.root)
+        assertEquals(listOf("/home/me/Work/Über uns/日本 語"), bench.recent.paths, "a project like one opened by its name")
+    }
+
+    @Test
+    fun filesDroppedOnTheStartScreenOpenInOneProjectOfTheirOwn() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench)
+        window.dropFiles("startScreen", "$kpui/src/Util.kt", "$kpui/src/App.kt", "/home/me/gone.txt")
+        settle(window)
+        val ide = assertNotNull(bench.ide)
+        assertEquals(kpui, ide.root, "the folder with the build file above the first one")
+        assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), ide.files.paths, "what is not there is left out")
+    }
+
+    @Test
+    fun filesDroppedOnTheIdeOpenInTabsAndAFolderBecomesTheProject() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, kpui)
+        // Over the code, the tree or a tool: the IDE takes them wherever they land.
+        for ((x, y) in listOf(700f to 300f, 100f to 300f, 500f to 12f)) assertTrue(window.window.acceptsFiles(x, y), "at $x, $y")
+        window.window.dropFiles(700f, 300f, listOf("/home/me/notes.txt", "$kpui/src/Util.kt"))
+        settle(window)
+        val ide = assertNotNull(bench.ide)
+        assertEquals(kpui, ide.root)
+        assertEquals(listOf("/home/me/notes.txt", "$kpui/src/Util.kt"), ide.files.paths)
+        assertEquals("$kpui/src/Util.kt", ide.files.activePath, "the last one is in front")
+        // A folder among them is the new project; the files beside it are not its business.
+        window.window.dropFiles(100f, 300f, listOf("/home/me/notes.txt", site))
+        settle(window)
+        assertEquals(site, bench.ide?.root)
+        assertEquals(emptyList(), bench.ide!!.files.paths)
+        window.window.dropFiles(700f, 300f, listOf("/home/me/gone.txt"))
+        settle(window)
+        assertTrue(window.shows("~/gone.txt is not there any more"))
+    }
+
+    @Test
+    fun aDroppedFolderAsksAboutUnsavedFilesAndADialogTakesNoDrops() {
+        val fs = disk()
+        val bench = bench(fs)
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        window.window.dropFiles(700f, 300f, listOf(site))
+        settle(window)
+        assertEquals(listOf(path), bench.unsaved)
+        assertTrue(window.shows("Save changes?"))
+        assertFalse(window.window.acceptsFiles(700f, 300f), "the IDE is behind the question")
+        assertFalse(window.window.dropFiles(700f, 300f, listOf("/home/me/Work/notes")))
+        window.press("unsavedSave")
+        settle(window)
+        assertEquals(site, bench.ide?.root)
+        assertTrue("re" in fs.contents.getValue(path))
+        // The prompt for a folder is such a dialog too.
+        window.key("o", ctrlShift)
+        assertNotNull(bench.picker)
+        assertFalse(window.window.acceptsFiles(700f, 300f))
+    }
+
+    @Test
     fun anEmptyEditorSaysHowToOpenAFile() {
         val bench = bench(disk())
         val window = open(bench, kpui)
