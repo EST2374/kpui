@@ -15,6 +15,7 @@ import dev.kpui.examples.apps.messages.messagesThemes
 import dev.kpui.examples.apps.chat.ChatModel
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.chatThemes
+import dev.kpui.examples.apps.launcher.AppJob
 import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.DrawerOrder
@@ -43,8 +44,19 @@ import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.phoneThemes
+import dev.kpui.examples.apps.toolbox.AppIcon
+import dev.kpui.examples.apps.toolbox.AppIconLayer
+import dev.kpui.examples.apps.toolbox.ToolboxIcons
+import dev.kpui.examples.apps.toolbox.appIcon
 import dev.kpui.examples.gallery.GalleryView
+import java.awt.Rectangle
+import java.awt.RenderingHints
+import java.awt.TexturePaint
+import java.awt.geom.RoundRectangle2D
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
+import javax.imageio.ImageIO
 
 /**
  * Renders the gallery and the example apps off-screen. Run it with `./gradlew :examples:desktop:screenshots` to see
@@ -246,6 +258,38 @@ private fun launcherShots(shot: Shot) {
     val asking = SampleCatalog().apply { homeApp = false; notificationAccess = false }
     launcher("launcher-guide-allow", catalog = asking, guide = true) { window, model ->
         while (model.guide.step != GuideStep.Finish) model.guide.next()
+        window.advance(900)
+    }
+    // Which app does what: kpui's beside the phone's own, from the guide and from the settings.
+    val both = suiteIcons()
+    fun suite() = SampleCatalog(suite = true).apply { icons = both }
+    fun LauncherModel.someByKpui() {
+        choices.look()
+        for (job in listOf(AppJob.Clock, AppJob.Calendar, AppJob.Maps, AppJob.Notes)) choices.kpui(job)?.let { choices.choose(job, it) }
+    }
+    val atHome = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser sample.camera sample.music\n" +
+        "page - - - - - - - - sample.mail sample.calendar sample.maps sample.notes sample.weather sample.gallery sample.clock sample.settings\n" +
+        AppJob.entries.filter { it.role == null && it != AppJob.Keyboard }
+            .joinToString("") { "app ${it.name} sample.${if (it == AppJob.Photos) "gallery" else it.name.lowercase()}\n" }
+    launcher("launcher-guide-apps", catalog = suite(), guide = true) { window, model ->
+        while (model.guide.step != GuideStep.Apps) model.guide.next()
+        window.advance(900)
+    }
+    launcher("launcher-choices-home-before", catalog = suite(), layout = atHome)
+    launcher("launcher-choices-home-after", catalog = suite(), layout = atHome) { _, model -> model.someByKpui() }
+    launcher("launcher-choices", catalog = suite(), layout = atHome) { window, model ->
+        model.someByKpui()
+        model.showChoices()
+        window.advance(600)
+    }
+    launcher("launcher-choices-landscape", width = 844, height = 390, catalog = suite(), layout = atHome) { window, model ->
+        model.showChoices()
+        window.advance(600)
+    }
+    launcher("launcher-choices-list", catalog = suite(), layout = atHome) { window, model ->
+        model.showChoices()
+        window.advance(600)
+        window.click("job-${AppJob.Messages.name}")
         window.advance(900)
     }
     launcher("launcher-settings") { window, model ->
@@ -2589,4 +2633,45 @@ private fun fileSwatch(seed: Int, width: Int, height: Int): Image {
     val sun = org.jetbrains.skia.Paint().apply { color = 0xFFFFF1B8.toInt() }
     canvas.drawCircle(width * 0.72f, height * 0.28f, height * 0.12f, sun)
     return Image(width, height, surface.makeImageSnapshot())
+}
+
+/**
+ * Pictures for [SampleCatalog]'s apps where kpui's stand beside the phone's own: kpui's as the
+ * phone shows them, the made-up others with the same drawing on another colour, and round.
+ */
+private fun suiteIcons(): Map<String, Image> {
+    fun picture(icon: AppIcon, radius: Float): Image {
+        val side = 112
+        val window = HeadlessWindow(side / 2, side / 2, scale = 2f) {
+            object : View() {
+                override fun render(): Element = div { sizeFull(); appIcon(icon, (side / 2).px, 0.px) }
+            }
+        }
+        val drawn = ImageIO.read(window.renderPng().inputStream())
+        window.dispose()
+        // The window has no transparent corners to give, so they are cut here.
+        val cut = BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB)
+        cut.createGraphics().apply {
+            setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            paint = TexturePaint(drawn, Rectangle(0, 0, side, side))
+            fill(RoundRectangle2D.Float(0f, 0f, side.toFloat(), side.toFloat(), radius, radius))
+            dispose()
+        }
+        return decodeImage(ByteArrayOutputStream().also { ImageIO.write(cut, "png", it) }.toByteArray())
+    }
+    val drawings = with(ToolboxIcons) {
+        mapOf(
+            "home" to Launcher, "phone" to Phone, "messages" to Messages, "clock" to Clock, "calendar" to Calendar, "camera" to Camera,
+            "photos" to Photos, "maps" to Maps, "weather" to Weather, "notes" to Notes, "files" to Files, "calculator" to Calculator,
+        )
+    }
+    val names = mapOf("home" to "old.home.screen", "photos" to "gallery")
+    val icons = HashMap<String, Image>()
+    drawings.entries.forEachIndexed { i, (name, icon) ->
+        icons["kpui.$name"] = picture(icon, radius = 62f)
+        val hue = (200f + i * 67f) % 360f
+        val layers = icon.layers.map { AppIconLayer(it.path, it.stroke) }.toTypedArray()
+        icons["sample.${names[name] ?: name}"] = picture(AppIcon(hsla(hue, 0.45f, 0.6f), hsla(hue, 0.5f, 0.42f), *layers), radius = 112f)
+    }
+    return icons
 }

@@ -265,7 +265,7 @@ class LauncherView(
     val themes: Themes = launcherThemes(),
     val systemWallpaper: Boolean = false,
 ) : View() {
-    private val settings = LauncherSettingsView(model)
+    private val settings = LauncherSettingsView(model) { app, side -> appGlyph(app, side) }
 
     private var press: Press? = null
     // Set by the element a press starts on, read by the root's handler that the press reaches
@@ -1684,7 +1684,7 @@ class LauncherView(
      */
     private fun ParentElement.firstGuide(drawerShown: Boolean) {
         val resting = model.menu == null && model.openFolder == null && model.drag == null && model.widgetDrag == null &&
-            !model.editing && !model.kids.setupOpen && model.kids.pad == PinPad.Closed
+            !model.editing && !model.settingsOpen && !model.kids.setupOpen && model.kids.pad == PinPad.Closed
         val visible = resting && (!drawerShown || model.guide.step == GuideStep.AllApps)
         // Over the dock, whose apps are there to be held, and "All apps".
         val bottom = SystemAppearance.safeArea.bottom + if (landscape) 12f else 160f

@@ -30,6 +30,7 @@ workaround in the example that hides the gap.
 - [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
 - [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
 - [x] H16 A kids mode (a comfort lock, not a device policy)
+- [ ] H18 Which app does what: kpui's or the phone's own · Depends on: H11, H14 (built; tried on an Android 11 emulator, not yet on a phone)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
@@ -697,6 +698,29 @@ A prototype, off by default: "kpui status bar" in the settings turns it on.
   a player's buttons on a real phone (built and tested without one).
 - Tests: `StatusBarTest` (the wallpaper behind the bar, the player, pull, flick, back, tiles,
   notifications, groups, a player's buttons, the switch).
+
+### H18 · Which app does what
+
+Whoever installs kpui has a phone that already does everything. The launcher lets them swap it
+piece by piece (ROADMAP.md, X2) and never swaps anything by itself.
+
+- **Where.** A step of the guide (H14), only on phones where kpui has an app to offer, and
+  "Your apps" at the top of the launcher's settings, the same page.
+- **The page.** A row per job, thirteen of them, with the user's own app and kpui's side by side,
+  the one in use lit; a tap on the other switches, and back again. A tap on the row lists every
+  app that can do it and says what comes along and what does not. "Use kpui for all" and "Back to
+  mine" do it in one go. No app is uninstalled.
+- **Who decides.** Home screen, phone, messages and keyboard are Android's: it asks in its own
+  dialog, or on its own page where an app cannot ask (the keyboard, an app in another package,
+  after a refusal). The icons follow once Android has changed it. The other nine are the
+  launcher's: the tap on the clock and the date opens the chosen app, and the icons change places
+  on the home screen, in the dock and in folders.
+- **What is kept.** Someone new starts with the phone's apps, also where kpui's are installed.
+  A launcher from before this page goes on opening kpui's clock and calendar, unless only the
+  other one is on the home screen.
+- **Not there yet.** "Get" for an app that is not installed waits for the first releases (X1);
+  jumps between kpui's apps (a place in the calendar opens kpui's Maps) do not ask this page.
+- Tests: `AppChoicesTest`.
 
 ## How each item is checked
 
