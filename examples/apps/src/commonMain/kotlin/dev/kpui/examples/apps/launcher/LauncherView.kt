@@ -411,6 +411,7 @@ class LauncherView(
         animate(1f, 200, Easing.EaseOut, from = 0f) { t -> opacity(t) }
         control()
         onClick {}
+        role(Role.Dialog)
         text("Kids mode") { size(22.px); weight(FontWeight.Medium); flexNone() }
         text("Choose the apps a child may open. The home screen then shows only these, until your PIN ends it.") {
             size(14.px); color(Color.White.withAlpha(0.7f)); flexNone()
@@ -460,6 +461,7 @@ class LauncherView(
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             control()
             onClick {}
+            role(Role.Dialog)
             val title = when (kids.pad) {
                 PinPad.Choose -> "Choose a PIN"
                 PinPad.Confirm -> "Enter the PIN again"
@@ -520,6 +522,7 @@ class LauncherView(
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             control()
             onClick {}
+            role(Role.Dialog)
             val question = when (removal) {
                 is Removal.App -> "Remove ${removal.label} from the home screen?"
                 is Removal.Widget -> "Remove ${removal.label} from the home screen?"
@@ -1012,7 +1015,7 @@ class LauncherView(
             text(model.date) { size((if (large) 19 else 17).px); color(ink.withAlpha(0.82f)) }
         }
         if (model.editing) {
-            removeBadge("remove-clock") { model.askRemoval(Removal.Widget(LauncherModel.CLOCK, "Clock")) }.absolute().top(6.px).left(6.px)
+            removeBadge("remove-clock", "Clock") { model.askRemoval(Removal.Widget(LauncherModel.CLOCK, "Clock")) }.absolute().top(6.px).left(6.px)
         }
     }
 
@@ -1108,10 +1111,10 @@ class LauncherView(
         }
         if (model.editing) {
             val offset = (inset - 24f)
-            removeBadge("remove-$id") { model.askRemoval(Removal.Widget(id, info?.label ?: "Widget")) }
+            removeBadge("remove-$id", info?.label ?: "Widget") { model.askRemoval(Removal.Widget(id, info?.label ?: "Widget")) }
                 .absolute().top(offset.px).left(offset.px)
             if (info?.configurable == true) {
-                cornerBadge("configure-$id", SlidersIcon) { model.configureWidget(id) }
+                cornerBadge("configure-$id", SlidersIcon, "Set up ${info.label}") { model.configureWidget(id) }
                     .absolute().top(offset.px).right(offset.px)
             }
         }
@@ -1811,7 +1814,7 @@ class LauncherView(
             text(app.label) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
         }
         if (model.editing && source != DragSource.Drawer) {
-            removeBadge("remove") { model.askRemoval(Removal.App(app.id, app.label, fromDock = source == DragSource.Dock)) }.absolute().top((-6).px).left((-2).px)
+            removeBadge("remove", app.label) { model.askRemoval(Removal.App(app.id, app.label, fromDock = source == DragSource.Dock)) }.absolute().top((-6).px).left((-2).px)
         }
         val at = model.menu?.takeIf { it.first == app.id }?.second
         contextMenu(at, onClose = { model.closeMenu() }) {
@@ -1876,7 +1879,7 @@ class LauncherView(
         }
         if (model.settings.homeLabels) text(name) { size(12.px); ellipsis(); textCenter(); maxW(Fraction(1f)) }
         if (model.editing) {
-            removeBadge("remove") { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
+            removeBadge("remove", name) { model.askRemoval(Removal.App(folder.id, folder.name)) }.absolute().top((-6).px).left((-2).px)
         }
     }
 
@@ -1923,6 +1926,7 @@ class LauncherView(
             animate(1f, 180, Easing.EaseOut, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
             onClick {}
+            role(Role.Dialog); label(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME })
             textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
                 id("folder-name"); h(44.px); flexNone(); px(16.px); rounded(14.px)
                 bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)
@@ -1980,11 +1984,11 @@ class LauncherView(
     }
 
     /** In the edit mode: the button at a corner that takes an app or the clock off the home screen. */
-    private fun ParentElement.removeBadge(key: String, remove: () -> Unit) = cornerBadge(key, MinusIcon, remove)
+    private fun ParentElement.removeBadge(key: String, name: String, remove: () -> Unit) = cornerBadge(key, MinusIcon, "Remove $name", remove)
 
     /** In the edit mode: a round button at a corner of an item, such as remove or settings. */
-    private fun ParentElement.cornerBadge(key: String, path: String, action: () -> Unit) = div {
-        id(key)
+    private fun ParentElement.cornerBadge(key: String, path: String, name: String, action: () -> Unit) = div {
+        id(key); label(name)
         size(24.px); roundedFull(); cursorPointer()
         col(); itemsCenter(); justifyCenter()
         bg(LauncherColors.Badge); border(1.5.px, Color.White.withAlpha(0.85f))

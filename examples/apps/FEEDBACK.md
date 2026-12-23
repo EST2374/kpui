@@ -1794,3 +1794,14 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
     its state is written from two threads.
+235. **A click handler on a box takes everything in it away from a screen reader (launcher).** The
+    apps of an open folder were missing in the tree: the page around the folder closes it on a
+    tap and the panel swallows taps with `onClick {}`, and each was read as one button, with the
+    texts inside as its label and the controls inside gone. The home screen had been bitten by
+    the same and got `role(Role.None)`. Looking for it in the tests of all apps found some
+    twenty more places: the close button of every editor tab, the switches of the settings and
+    of the alarms, the call button beside a contact, the zoom and exposure of the camera, the
+    launcher's own dialogs. *Done:* the window reads such controls after the button they are in,
+    and the apps gave names to the icon buttons that had none. *Would help:* a check in tests
+    that names every button without words. And what lies behind an open folder or a dialog is
+    still read: nothing says that a page is covered for now.

@@ -955,6 +955,46 @@ class LauncherTest {
     }
 
     @Test
+    fun aScreenReaderReachesTheAppsOfAnOpenFolder() {
+        lift("sample.maps")
+        liftFinger(moveTo("cell-0-13"))
+        if (model.editing) model.stopEditing()
+        val folder = model.folders.values.single()
+        model.openFolder(folder.id)
+        settle()
+        // The dimmed page around the folder and its panel take taps too, and used to be read as
+        // one button without a name.
+        val tree = window.semantics()
+        val panel = tree.nodes.single { it.role == Role.Dialog }
+        fun inPanel(node: SemanticsNode): Boolean = node.parent == panel.id || tree.node(node.parent)?.let(::inPanel) == true
+        val inside = tree.nodes.filter(::inPanel)
+        assertEquals("Folder", panel.label)
+        assertTrue(inside.any { it.role == Role.TextField }, tree.dump())
+        for (name in listOf("Gallery", "Maps")) {
+            val app = inside.single { it.label == name }
+            assertTrue(app.role == Role.Button && AccessibilityAction.Default in app.actions, tree.dump())
+        }
+        assertTrue(window.performAccessibilityAction(inside.single { it.label == "Maps" }.id, AccessibilityAction.Default))
+        assertEquals(listOf("sample.maps"), catalog.launched)
+    }
+
+    @Test
+    fun aScreenReaderTakesAnAppOffTheHomeScreen() {
+        model.startEditing()
+        settle()
+        val remove = window.semantics().find("Remove Mail")!!
+        assertTrue(window.performAccessibilityAction(remove.id, AccessibilityAction.Default))
+        settle()
+        val tree = window.semantics()
+        for (text in listOf("Remove Mail from the home screen?", "The app stays installed and in All apps.")) {
+            assertTrue(tree.find(text)?.role == Role.Text, "'$text' in\n${tree.dump()}")
+        }
+        assertTrue(window.performAccessibilityAction(tree.find("Remove")!!.id, AccessibilityAction.Default))
+        settle()
+        assertTrue(window.semantics().find("Mail") == null)
+    }
+
+    @Test
     fun aFingerThatCrossesACellsEdgeToItsIconAndRestsThereMakesAFolder() {
         lift("sample.maps")
         val b = window.boundsOf("cell-0-13")
