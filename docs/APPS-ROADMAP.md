@@ -2420,6 +2420,18 @@ among what replaces Samsung's apps; this builds it.
   the lists were made without any of them: "kommen" typed right came out as "Kommun", "reif" as
   "rief". The usual ones are in now as other words are, and the rest (47 German, 1,367 English) with
   the frequency 0: known, so that they are left as they are typed, and never offered.
+- **Learning from one's own slips** (2026-12-23, sprint 6, on the above; from the maintainer's
+  notes, to try out). Two things are learned, on the phone only and never in a field that asks
+  for privacy. A word taken back and typed again, or replaced by one of the strip, is kept with
+  what it was meant as (`OwnSlips`): after the first time the right word is offered, after the
+  second a space puts it in, unless what was typed is a usual word itself ("sank"). A backspace
+  right after forgets it again, and another ending, a longer word or another word altogether is a
+  change of mind and no slip. And `ThumbPlaces` keeps where the thumbs land beside the middle of
+  the keys, by which the corrections judge a slip. Simulated with thumbs that land 6 px right and
+  8 low of the keys and scatter by 8, 28 of 2,000 words come out wrong instead of 59, from some
+  25 words on; with thumbs that scatter by 10, 180 instead of 289; with thumbs that hit the
+  middle, as many as before. The keyboard's settings show the slips, each to forget, and where the
+  thumbs land, with a switch for all of it. `OwnSlipsTest`. Not tried by a person yet.
 
 ### W11 · Log viewer and database client
 

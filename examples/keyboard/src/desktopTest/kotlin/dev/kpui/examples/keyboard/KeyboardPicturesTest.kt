@@ -92,6 +92,24 @@ class KeyboardPicturesTest {
     }
 
     @Test
+    fun theSlipsInTheSettings() {
+        val model = KeyboardModel()
+        model.wordLists = words()
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        val middle = Landing(4f, 6f, 35f, 56f)
+        // Typed, taken back and typed right, the first of them twice.
+        for (word in listOf("gbt<<ut ", "gbt<<ut ", "vlt<<ielleicht ", "nchit<<<<icht ", "morgen ", "zusammen ", "haus ", "kommen ")) for (c in word) {
+            val id = if (c == ' ') "key-space" else if (c == '<') "key-backspace" else "key-$c"
+            model.down(0, model.rows.flatten().first { it.id == id }, 0f, 0, landing = middle)
+            model.up(0)
+            clock.advance(100)
+        }
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            picture("settings-slips-${mode.name.lowercase()}", 900, mode, before = { it.drag("keyboard-settings", 0f, -2000f) }) { KeyboardSettingsView(model, it) }
+        }
+    }
+
+    @Test
     fun theEmoji() {
         val file = File("../keyboard-android/src/main/assets/keyboard/emoji.txt")
         if (!file.exists()) return

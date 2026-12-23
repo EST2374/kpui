@@ -63,6 +63,12 @@ class WordList private constructor(words: Packed) {
         return if (index < 0) -1 else frequencyAt(index)
     }
 
+    /** Whether [word] is one of the most usual, which are never taken for a slip. */
+    fun isUsual(word: String): Boolean {
+        val index = find(word.lowercase())
+        return index >= 0 && frequencyAt(index) >= USUAL && !(isAbbreviation(index) && word == word.lowercase())
+    }
+
     /** The word as the list writes it (a noun with its capital), or [word] when it has none. */
     fun spelled(word: String): String {
         val index = find(word.lowercase())
@@ -589,8 +595,9 @@ class Landing(val x: Float, val y: Float, val width: Float, val height: Float)
  * How near the letters of a layout are to each other, for corrections. [rows] are the rows with
  * the letters as they are shown, and the one with the space bar: every row is as wide as the
  * first, so a row of fewer keys has wider ones, and the letters' last begins behind the shift key.
+ * [thumbs] says where the user's thumbs land on the keys they aim at, where that was learned.
  */
-class KeyNeighbours(rows: Rows) {
+class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
     // A key's middle, counted in keys of the first row and in rows, and its width.
     private class Place(val column: Float, val row: Float, val width: Float)
 
@@ -639,11 +646,49 @@ class KeyNeighbours(rows: Rows) {
         val next = span(pa, pb) < NEXT
         if (!next || landing == null || landing.width <= 0f) return if (next) NEIGHBOUR else OTHER
         // How much likelier a finger that aimed at [a] lands there than one that aimed at [b],
-        // both scattering alike around what they aim at (the logarithm of it).
-        val dx = (pb.column - pa.column) * landing.width / pa.width - landing.x
-        val dy = (pb.row - pa.row) * landing.height - landing.y
-        val likelier = (dx * dx + dy * dy - landing.x * landing.x - landing.y * landing.y) / (2f * SCATTER * SCATTER)
+        // both scattering alike around where this user's hit them (the logarithm of it).
+        val column = landing.width / pa.width
+        val dx = (pb.column - pa.column + right(b) * pb.width) * column - landing.x
+        val dy = (pb.row - pa.row + below(b)) * landing.height - landing.y
+        val ownX = landing.x - right(a) * landing.width
+        val ownY = landing.y - below(a) * landing.height
+        val likelier = (dx * dx + dy * dy - ownX * ownX - ownY * ownY) / (2f * SCATTER * SCATTER)
         return (AT_EDGE + likelier * PER_LIKELIER).coerceIn(AT_EDGE, FROM_MIDDLE)
+    }
+
+    private fun right(char: Char): Float = thumbs?.rightOn(char) ?: 0f
+
+    private fun below(char: Char): Float = thumbs?.belowOn(char) ?: 0f
+
+    /**
+     * [typed] was meant as [meant] (or was right, and is the same), and its letters were hit at
+     * [landings]: tells [thumbs] where they landed beside the letters they aimed at. Only where
+     * each letter that is another is a neighbour of the one meant, and most are right: what was
+     * swapped, left out or thought better of says nothing about where a thumb lands.
+     */
+    fun learn(typed: String, meant: String, landings: List<Landing?>) {
+        val thumbs = thumbs ?: return
+        if (typed.length != meant.length || landings.size != typed.length) return
+        val a = typed.lowercase()
+        val b = meant.lowercase()
+        if (a.length != typed.length || b.length != a.length) return
+        var others = 0
+        for (i in a.indices) {
+            if (a[i] == b[i] || UMLAUTS[b[i]] == a[i]) continue
+            if (!next(a[i], b[i]) || i > 0 && a[i] == b[i - 1] && a[i - 1] == b[i]) return
+            others++
+        }
+        if (others > (a.length + 1) / 3) return
+        for (i in a.indices) {
+            val landing = landings[i] ?: continue
+            val hit = places[a[i]] ?: continue
+            if (landing.width <= 0f || landing.height <= 0f) continue
+            // Without its dots the letter that was typed was the one aimed at.
+            val aimed = if (UMLAUTS[b[i]] == a[i]) a[i] else b[i]
+            val aim = places[aimed] ?: continue
+            val right = (hit.column + landing.x * hit.width / landing.width - aim.column) / aim.width
+            thumbs.record(aimed, right, hit.row + landing.y / landing.height - aim.row)
+        }
     }
 
     /**
@@ -657,8 +702,10 @@ class KeyNeighbours(rows: Rows) {
         if (at.row != bar.row - 1f || landing.width <= 0f) return null
         if (abs(at.column + landing.x * at.width / landing.width - bar.column) > bar.width / 2f) return null
         // The bar is wide: a thumb that aims at it lands somewhere along it.
-        val dy = landing.height - landing.y
-        val likelier = (dy * dy - landing.x * landing.x - landing.y * landing.y) / (2f * SCATTER * SCATTER)
+        val dy = landing.height * (1f + (thumbs?.below ?: 0f)) - landing.y
+        val ownX = landing.x - right(char) * landing.width
+        val ownY = landing.y - below(char) * landing.height
+        val likelier = (dy * dy - ownX * ownX - ownY * ownY) / (2f * SCATTER * SCATTER)
         return (AT_EDGE + likelier * PER_LIKELIER).coerceIn(AT_EDGE, FROM_MIDDLE)
     }
 
@@ -719,9 +766,9 @@ class KeyNeighbours(rows: Rows) {
         private const val SCATTER = 10f
         private const val PER_LIKELIER = 0.044f
 
-        /** The letters of [language]'s layout, where the keys show them. */
-        fun of(language: KeyboardLanguage): KeyNeighbours =
-            KeyNeighbours(keyRows(Layer.Letters, language, KeyboardField(), numberRow = false))
+        /** The letters of [language]'s layout, where the keys show them and [thumbs] hit them. */
+        fun of(language: KeyboardLanguage, thumbs: ThumbPlaces? = null): KeyNeighbours =
+            KeyNeighbours(keyRows(Layer.Letters, language, KeyboardField(), numberRow = false), thumbs)
     }
 }
 
@@ -822,6 +869,13 @@ class LearnedWords(private val settings: SettingsStore) {
             val least = counts.minByOrNull { it.value }?.key
             if (least != null) counts.remove(least)
         }
+        settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+    }
+
+    /** [word] was a slip: what typing or keeping it once told is taken back. */
+    fun doubt(word: String) {
+        val count = counts[word] ?: return
+        if (count > OFFERED) counts[word] = count - OFFERED else counts.remove(word)
         settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
     }
 
