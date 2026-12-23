@@ -28,6 +28,10 @@ import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.calendar.calendarThemes
 import dev.kpui.examples.apps.clock.SetClockTime
+import dev.kpui.examples.apps.sync.FolderStore
+import dev.kpui.examples.apps.sync.ItemsCollection
+import dev.kpui.examples.apps.sync.ShelvesCollection
+import dev.kpui.examples.apps.sync.SyncedText
 import java.io.File
 import java.nio.file.Files
 import java.util.TimeZone
@@ -45,6 +49,8 @@ import kotlinx.coroutines.runBlocking
 /** B14 of kpui-backend's roadmap: the calendars in step between a phone and a desktop. */
 class CalendarSyncTest {
     private var now = 1_796_000_000_000L
+    // The sync's own rounds wait for this clock: they would run beside the test's on another thread.
+    private val clock = VirtualClock().also { Kpui.uiDispatcher = it }
     private val server = FakeServer { now }
     private val folder: File = Files.createTempDirectory("kpui-calendars").toFile()
     private val zone = TimeZone.getTimeZone("Europe/Vienna")
@@ -246,9 +252,15 @@ class CalendarSyncTest {
     fun aServersIdsNeverBecomePaths() {
         val pc = Device("pc")
         pc.signIn(); pc.syncNow()
-        val collection = dev.kpui.examples.apps.calendar.CalendarItemsCollection(pc.source, dev.kpui.examples.apps.calendar.CalendarsCollection(pc.source, pc.backend)) { null }
+        val text = object : SyncedText {
+            override fun uid(text: String) = null
+            override fun changedAt(text: String) = ""
+            override fun merge(base: String, local: String, remote: String) = null
+        }
+        val store = pc.source.store
+        val collection = ItemsCollection("calendar_items", "calendar_id", "icalendar", text, store, ShelvesCollection("calendars", store, pc.backend, "Calendar")) { null }
         val key = collection.put(null, "../../evil", mapOf("calendar_id" to "../../elsewhere", "icalendar" to "x"), now, emptySet())
-        assertTrue(StoredCalendars.isId(key))
+        assertTrue(FolderStore.isId(key))
         assertTrue(File(pc.files, "personal/$key.ics").isFile)
         assertEquals(listOf("pc"), folder.list()!!.toList())
     }
@@ -306,7 +318,7 @@ class CalendarSyncTest {
         val model = CalendarModel(
             JoinedCalendars(MemoryCalendars(emptyList()), phone.source) { phone.backend.signedIn }, asker, time, settings, platform, hasOwn = { phone.backend.signedIn },
         )
-        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { CalendarView(model, calendarThemes(ThemeMode.Light), phone.sync) }
+        val window = HeadlessWindow(390, 800, clock = clock) { CalendarView(model, calendarThemes(ThemeMode.Light), phone.sync) }
         fun tap(id: String) { window.click(id); window.advance(400) }
         fun type(id: String, text: String) { tap(id); window.window.textInput(text); window.advance(100) }
         try {

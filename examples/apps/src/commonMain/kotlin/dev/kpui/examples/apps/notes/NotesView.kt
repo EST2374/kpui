@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
@@ -634,9 +635,7 @@ private fun TextInput.bareField(palette: Palette, placeholder: String) {
 /** A check box as the list and the editor draw it: a drop-shaped square, filled when ticked. */
 private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     val palette = theme.palette
-    // The drop at a small size: its square corner shrinks with the box below 20 px.
-    val r = (side * 0.3f).px
-    size(side.px); flexNone(); row(); center(); rounded(r, if (side < 20f) 2.px else theme.metrics.dropCorner, r, r)
+    size(side.px); flexNone(); row(); center(); tickCorners(side)
     if (checked) {
         bg(palette.accent)
         icon(AppIcons.Check) { size((side * 0.8f).px); stroke(2.4f); color(palette.onAccent) }

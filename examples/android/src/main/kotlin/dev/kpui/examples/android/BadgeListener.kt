@@ -1,6 +1,7 @@
 package dev.kpui.examples.android
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.Person
 import android.content.ComponentName
 import android.content.Context
@@ -34,6 +35,9 @@ class BadgeListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) = publish()
 
+    /** The user muted a channel or turned its badges off, which posts nothing by itself. */
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap) = publish()
+
     private fun publish() {
         val active = try {
             activeNotifications.orEmpty()
@@ -46,16 +50,19 @@ class BadgeListener : NotificationListenerService() {
         val posted = active.map { sbn ->
             val notification = sbn.notification
             val extras = notification.extras
+            val ranked = rankings?.getRanking(sbn.key, ranking) == true
             PostedNotification(
                 packageName = sbn.packageName,
-                ongoing = sbn.isOngoing,
+                ongoing = sbn.isOngoing || notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0,
                 groupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
                 // A paused player is no longer ongoing but keeps its controls in the shade.
                 media = extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
                     extras.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MediaStyle") == true,
                 category = notification.category,
-                canShowBadge = Build.VERSION.SDK_INT < 26 || rankings?.getRanking(sbn.key, ranking) != true ||
-                    ranking.canShowBadge(),
+                silent = ranked && ranking.importance <= NotificationManager.IMPORTANCE_LOW,
+                empty = extras.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank() &&
+                    extras.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank(),
+                canShowBadge = Build.VERSION.SDK_INT < 26 || !ranked || ranking.canShowBadge(),
                 number = notification.number,
                 messages = messagesFromOthers(extras),
             )

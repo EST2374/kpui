@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.text.format.DateFormat
 import android.util.Log
@@ -17,6 +18,7 @@ import dev.kpui.android.AndroidNotifications
 import dev.kpui.backend.Backend
 import dev.kpui.backend.DeviceInfo
 import dev.kpui.backend.FileSyncStore
+import dev.kpui.backend.HomeNetwork
 import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.calendar.CalendarEvent
 import dev.kpui.examples.apps.calendar.CalendarNotes
@@ -37,8 +39,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** This phone's account on kpui-backend, one for the notes and the calendar. */
-fun phoneBackend(): Backend = Backend.shared { DeviceInfo(Build.MODEL.take(64).ifBlank { "Android" }, "android") }
+/** This phone's account on kpui-backend, one for the notes, the calendar and the contacts. */
+fun phoneBackend(context: Context): Backend {
+    val app = context.applicationContext
+    return Backend.shared(if (Build.VERSION.SDK_INT >= 37) PhoneHomeNetwork(app) else null) {
+        DeviceInfo(Build.MODEL.take(64).ifBlank { "Android" }, "android")
+    }
+}
+
+/** Android 17's permission for the devices in the user's own network. */
+private class PhoneHomeNetwork(private val context: Context) : HomeNetwork {
+    override val permission = "android.permission.ACCESS_LOCAL_NETWORK"
+    override val allowed: Boolean get() = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+}
 
 /**
  * The calendars this app keeps itself, in step with the user's kpui-backend ([CalendarSync]), and
@@ -51,10 +64,10 @@ fun phoneBackend(): Backend = Backend.shared { DeviceInfo(Build.MODEL.take(64).i
 class OwnCalendars private constructor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val folder = File(context.filesDir, "calendars")
-    private val stored = StoredCalendars(folder, account = { CalendarSync.place(phoneBackend(), "kpui, on this phone") })
+    private val stored = StoredCalendars(folder, account = { CalendarSync.place(phoneBackend(context), "kpui, on this phone") })
 
     /** The sync, for the calendar's account screen. */
-    val sync = CalendarSync(stored, phoneBackend(), FileSyncStore(File(folder, ".kpui-sync.json")))
+    val sync = CalendarSync(stored, phoneBackend(context), FileSyncStore(File(folder, ".kpui-sync.json")))
 
     /** The calendars that others publish on the web. They only show, and remind where the user asked for it. */
     val web = SubscribedCalendars(File(folder, SubscribedCalendars.FOLDER))
@@ -77,7 +90,7 @@ class OwnCalendars private constructor(private val context: Context) {
         stored.observe(::changed)
         // Only the calendar's screen listens to the server all the time.
         sync.pause()
-        phoneBackend().onAccountChange { CalendarSyncJob.plan(context, it || web.any) }
+        phoneBackend(context).onAccountChange { CalendarSyncJob.plan(context, it || web.any) }
         web.observe {
             changed()
             CalendarSyncJob.plan(context, fetches)
