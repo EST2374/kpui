@@ -81,7 +81,7 @@ class AccountView(
         div {
             col(); gap(10.px)
             field("Server", server, "https://kpui.example.org", "account-server") { server = it }
-            field("Name", username, "Your name on the server", "account-name") { username = it }
+            field("Username", username, "The one of your account, such as anna", "account-name") { username = it }
             text("Password") { size(13.px); color(palette.textMuted) }
             textField(password, placeholder = "Password", enabled = !backend.signingIn, style = {
                 id("account-password"); password(); minW(0.px)

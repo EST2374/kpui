@@ -130,8 +130,8 @@ class Backend(
     }
 
     /**
-     * Signs this device in to [server] as [username]. On success the account and this device are
-     * kept, and the listeners hear of it; on failure [signInError] says why.
+     * Signs this device in to [server] as [username], in capital or small letters. On success the
+     * account and this device are kept, and the listeners hear of it; on failure [signInError] says why.
      */
     suspend fun signIn(server: String, username: String, password: String): Boolean {
         val address = normalize(server)
@@ -142,7 +142,7 @@ class Backend(
         signingIn = true
         signInError = null
         try {
-            val session = BackendApi(transportFor(address)).login(username.trim(), password, deviceInfo)
+            val session = BackendApi(transportFor(address)).login(username.trim().lowercase(), password, deviceInfo)
             this.server = address
             settings[SERVER] = address
             keep(session)
@@ -153,19 +153,26 @@ class Backend(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ProblemException) {
-            signInError = when (e.problem.code) {
-                "auth.invalid_credentials" -> "The name or the password is wrong."
+            val code = e.problem.code
+            signInError = when {
+                // No answer of kpui's: what stands at the address has pages of its own, or stands before a server that is down.
+                code.startsWith("http.5") -> "The server has a problem at the moment. Try again later."
+                code.startsWith("http.") -> NO_SERVER
+                else -> null
+            } ?: when (code) {
+                "auth.invalid_credentials" -> "The username or the password is wrong."
                 "rate_limited" -> "Too many tries. Wait a minute and try again."
-                else -> e.problem.title.ifBlank { "The server refused: ${e.problem.code}" }
+                "auth.totp_required" -> "This account also needs a code from an authenticator app. kpui's apps cannot ask for it yet."
+                else -> e.problem.detail ?: e.problem.title.ifBlank { "The server refused: $code" }
             }
             return false
         } catch (e: IOException) {
             barredBy = permissionFor(address)
             signInError = if (barredBy != null) "The server is in your own network, which this app may not reach."
-            else "The server cannot be reached: ${e.message ?: e::class.simpleName}"
+            else "$address cannot be reached. Check the address, and that the server is running. (${e.message ?: e::class.simpleName})"
             return false
         } catch (e: IllegalArgumentException) {
-            signInError = "That does not look like a kpui server."
+            signInError = NO_SERVER
             return false
         } finally {
             signingIn = false
@@ -298,6 +305,7 @@ class Backend(
     }
 
     companion object {
+        private const val NO_SERVER = "There is no kpui server at this address. Check it for a typing mistake."
         private var made: Backend? = null
 
         /**

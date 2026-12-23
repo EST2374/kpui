@@ -2,6 +2,7 @@ package dev.kpui.backend
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -234,8 +235,40 @@ class SyncTest {
         server.addUser("anna", "secret-password")
         val phone = device("Phone")
         runBlocking { assertFalse(phone.backend.signIn("localhost:8080", "anna", "nope")) }
-        assertEquals("The name or the password is wrong.", phone.backend.signInError)
+        assertEquals("The username or the password is wrong.", phone.backend.signInError)
         assertFalse(phone.backend.signedIn)
+    }
+
+    @Test
+    fun capitalLettersInAUsernameDoNotMatter() {
+        server.addUser("anna_92", "secret-password")
+        val phone = device("Phone")
+        runBlocking { assertTrue(phone.backend.signIn("localhost:8080", " Anna_92 ", "secret-password"), phone.backend.signInError) }
+        assertEquals("anna_92", phone.backend.account?.username)
+    }
+
+    @Test
+    fun aFailedSignInSaysWhatToDo() {
+        fun answered(answer: () -> HttpResponse): String? {
+            val transport = object : HttpTransport {
+                override suspend fun send(request: HttpRequest) = answer()
+                override suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit) = Unit
+            }
+            val backend = Backend(SettingsStore.inMemory(), DeviceInfo("Phone", "android"), MemoryVault()) { transport }
+            runBlocking { assertFalse(backend.signIn("kpui.example.org", "anna", "secret-password")) }
+            return backend.signInError
+        }
+
+        val otherPage = "There is no kpui server at this address. Check it for a typing mistake."
+        assertEquals(otherPage, answered { HttpResponse(404, "<html>Not found</html>") })
+        assertEquals(otherPage, answered { HttpResponse(200, "<html>Welcome</html>") })
+        assertEquals("The server has a problem at the moment. Try again later.", answered { HttpResponse(502, "<html>Bad gateway</html>") })
+        assertEquals(
+            "https://kpui.example.org cannot be reached. Check the address, and that the server is running. (Connection refused)",
+            answered { throw IOException("Connection refused") },
+        )
+        val problem = Problem(401, "auth.something_new", "Unauthorized", "The account is locked.")
+        assertEquals("The account is locked.", answered { HttpResponse(401, Json.write(problem.json())) })
     }
 
     @Test
