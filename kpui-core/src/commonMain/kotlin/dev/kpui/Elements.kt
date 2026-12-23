@@ -797,7 +797,8 @@ class PaintScope internal constructor(
     fun nextFrame(afterMillis: Long) {
         when {
             !inSight -> cx.wakeView(WAKE_WHEN_DRAWN)
-            afterMillis <= 0L -> cx.requestAnimationFrame()
+            // The refresh nearest a time this close is the next one.
+            afterMillis * 1_000_000L <= WAKE_EARLY_NANOS -> cx.requestAnimationFrame()
             else -> cx.wakeViewAfter(afterMillis)
         }
     }
