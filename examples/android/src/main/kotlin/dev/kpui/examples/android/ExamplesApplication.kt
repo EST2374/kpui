@@ -9,6 +9,7 @@ import android.os.Build
 import android.widget.Toast
 import dev.kpui.Kpui
 import dev.kpui.examples.apps.Feedback
+import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.WhatsNew
 
 /**
@@ -31,6 +32,9 @@ class ExamplesApplication : Application() {
         Feedback.server = named?.getString("dev.kpui.feedback.server")?.takeIf { it.isNotBlank() }
         // A released app carries its version's changelog (examples/released-apps/build.gradle.kts).
         if (kpui != null) startWhatsNew()
+        // The test build hands its settings over, a released app takes its own (R4).
+        if (kpui == null) Moving.start(AndroidMoving(this), null)
+        else AndroidMoving.storeOf(packageName)?.let { Moving.start(AndroidMoving(this), it) }
         Feedback.open = { address ->
             val view = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {

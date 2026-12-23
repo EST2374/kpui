@@ -1,0 +1,247 @@
+package dev.kpui.examples.apps
+
+import dev.kpui.*
+import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.calculator.CalculatorModel
+import dev.kpui.examples.apps.calculator.CalculatorView
+import dev.kpui.examples.apps.calculator.NumberSymbols
+import dev.kpui.examples.apps.launcher.KidsState
+import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.apps.launcher.LauncherFolder
+import dev.kpui.examples.apps.launcher.LauncherLayout
+import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.MovedLayout
+import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.WidgetSpot
+import dev.kpui.examples.apps.launcher.movedLayout
+import java.io.File
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** R4 of UPDATES-ROADMAP.md: from the test build, with every app inside, to the apps of their own. */
+class MovingTest {
+    /** One installed APK: its stores, and what else is on the phone. */
+    private class Phone(val stores: MutableMap<String, Map<String, Any>>, var apps: Set<String> = setOf(Moving.TEST_BUILD)) : Moving.Host {
+        var file: String? = null
+        var cancelled = false
+        var restarts = 0
+
+        override fun read(name: String) = stores[name].orEmpty()
+        override fun replace(name: String, values: Map<String, Any>) {
+            stores[name] = values
+        }
+        override fun installed(id: String) = id in apps
+        override suspend fun save(window: Window, name: String, text: String): Boolean {
+            if (!cancelled) file = text
+            return !cancelled
+        }
+        override fun restart() {
+            restarts++
+        }
+    }
+
+    private var host: HeadlessWindow? = null
+
+    @AfterTest
+    fun reset() {
+        host?.dispose()
+        Moving.reset()
+    }
+
+    private fun fixture(name: String): String =
+        checkNotNull(javaClass.getResource("/formats/$name")) { "no fixture $name" }.readText()
+
+    private fun window(view: () -> View): HeadlessWindow =
+        HeadlessWindow(390, 800, clock = VirtualClock(), root = view).also { host = it; it.advance(0); it.renderPng() }
+
+    private fun calculator() = window { CalculatorView(CalculatorModel(), symbols = NumberSymbols.English) }
+
+    /** The picker answers with [text], or as if the user went back. */
+    private fun HeadlessWindow.pick(text: String?) {
+        answerRequests = { r ->
+            if (r is PickFilesRequest) PickFilesAnswer(listOfNotNull(text?.let { t -> PickedFile("kpui-test-build.txt", t.length.toLong()) { t.encodeToByteArray() } }))
+            else r.fallback
+        }
+        click("move-choose")
+        advance(0)
+        renderPng()
+    }
+
+    @Test
+    fun theFileKeepsEveryValueAndItsType() {
+        val stores = mapOf(
+            "launcher" to mapOf<String, Any>("layout" to "kpui-launcher 2\ndock a%20b c\n", "empty" to ""),
+            "clock" to mapOf<String, Any>("a key" to true, "count" to 3, "at" to 1_797_980_400_000L, "level" to 0.5f),
+        )
+        assertEquals(stores, MoveFile.parse(MoveFile.write(stores)))
+    }
+
+    @Test
+    fun aFileOfVersion1StillLoads() {
+        val stores = MoveFile.parse(fixture("move-v1.txt"))!!
+        assertEquals(setOf("launcher", "calculator", "clock"), stores.keys)
+        assertEquals("kpui-launcher 2\ndock sample.phone\n", stores["launcher"]!!["layout"])
+        assertEquals(mapOf("history" to "7×8\t56", "degrees" to true), stores["calculator"])
+        assertEquals(mapOf<String, Any>("at" to 1797980400000L), stores["clock"], "a line it does not know is left out")
+    }
+
+    @Test
+    fun whatIsNoExportIsRefused() {
+        assertNull(MoveFile.parse(""))
+        assertNull(MoveFile.parse("Shopping list\nMilk"))
+        assertNull(MoveFile.parse("kpui-move 2\nstore clock"), "a later version may mean something else")
+    }
+
+    @Test
+    fun theOfferIsThereOnlyBesideTheTestBuild() {
+        Moving.start(Phone(HashMap(), apps = emptySet()), "calculator")
+        assertFalse(Moving.offered)
+        assertFalse(calculator().shows("Take over from the kpui test build?"))
+    }
+
+    @Test
+    fun anAppTakesItsPartAndStartsAfresh() {
+        val phone = Phone(hashMapOf("calculator" to mapOf("history" to "1+1")))
+        Moving.start(phone, "calculator")
+        val window = calculator()
+        window.screenshot(File("build/moving/offer.png").apply { parentFile.mkdirs() })
+        assertTrue(window.shows("Take over from the kpui test build?"))
+
+        window.pick(null)
+        assertEquals(0, phone.restarts, "the user went back")
+        window.pick("Shopping list")
+        assertTrue(window.shows("kpui-test-build.txt is not an"), Moving.problem)
+        assertEquals("1+1", phone.read("calculator")["history"])
+        window.screenshot(File("build/moving/refused.png"))
+
+        window.pick(fixture("move-v1.txt"))
+        assertEquals(1, phone.restarts)
+        assertEquals("7×8\t56", phone.read("calculator")["history"])
+        assertEquals("1+1", phone.read("calculator-before-move")["history"], "what was there is kept")
+        assertTrue(phone.read("launcher").isEmpty(), "the other apps' parts are not this app's")
+
+        // What the new process does.
+        Moving.start(phone, "calculator")
+        assertFalse(Moving.offered)
+        assertNull(Moving.note)
+    }
+
+    @Test
+    fun aFileWithoutThisAppChangesNothing() {
+        val phone = Phone(HashMap())
+        Moving.start(phone, "calculator")
+        val window = calculator()
+        window.pick("kpui-move 1\nstore clock\n")
+        assertEquals("The test build had nothing saved for this app.", Moving.problem)
+        assertEquals(0, phone.restarts)
+        assertTrue(Moving.offered)
+    }
+
+    @Test
+    fun aClosedOfferStaysClosed() {
+        val phone = Phone(HashMap())
+        Moving.start(phone, "calculator")
+        val window = calculator()
+        window.click("move-close")
+        window.renderPng()
+        assertFalse(window.shows("Take over from the kpui test build?"))
+        Moving.start(phone, "calculator")
+        assertFalse(Moving.offered)
+    }
+
+    @Test
+    fun theClockSaysThatAlarmsRingTwice() {
+        val phone = Phone(HashMap())
+        Moving.start(phone, "clock")
+        // Any window will do: the offer is the same in each app.
+        calculator().pick(fixture("move-v1.txt"))
+        Moving.start(phone, "clock")
+        assertTrue("rings twice" in Moving.note!!)
+        Moving.close()
+        Moving.start(phone, "clock")
+        assertNull(Moving.note)
+    }
+
+    @Test
+    fun theLauncherTakesItsLayoutOver() {
+        val build = Moving.TEST_BUILD
+        val clock = "$build/dev.kpui.examples.android.ClockActivity"
+        val photos = "$build/dev.kpui.examples.android.GalleryActivity"
+        val notes = "$build/dev.kpui.examples.android.NotesActivity"
+        val newClock = "dev.kpui.clock/dev.kpui.examples.android.ClockActivity"
+        val old = LauncherLayout(
+            dock = listOf("a/b", clock),
+            pages = listOf(listOf(null, notes, "pin:0/site"), listOf("folder:1", photos)),
+            widgets = linkedMapOf("clock" to WidgetSpot(0, 1), "app-12" to WidgetSpot(1, 2), "app-13" to WidgetSpot(0, 3)),
+            settings = mapOf("labels" to "off"),
+            folders = listOf(LauncherFolder("folder:1", "Time", listOf(clock, "a/b"))),
+            launches = mapOf(clock to 4, "a/b" to 1),
+            drawer = listOf(notes, clock),
+            kids = KidsState(false, "1234", listOf(clock)),
+        )
+        val moved: MovedLayout = movedLayout(old.write()) { it == newClock }!!
+        assertEquals(
+            old.copy(
+                dock = listOf("a/b", newClock),
+                // The photos are not installed on their own yet; the test build's stay.
+                pages = listOf(listOf(null, notes), listOf("folder:1", photos)),
+                widgets = mapOf("clock" to WidgetSpot(0, 1)),
+                folders = listOf(LauncherFolder("folder:1", "Time", listOf(newClock, "a/b"))),
+                launches = mapOf(newClock to 4, "a/b" to 1),
+                drawer = listOf(notes, newClock),
+                kids = KidsState(false, "1234", listOf(newClock)),
+            ),
+            LauncherLayout.parse(moved.text),
+        )
+        assertTrue("2 widgets and 1 pinned shortcut have to be added again" in moved.left!!, moved.left)
+        val one = movedLayout(LauncherLayout(listOf("a/b", "pin:0/site")).write()) { true }!!
+        assertTrue("1 pinned shortcut has to be added again; its place is free." in one.left!!, one.left)
+        assertNull(movedLayout(null) { true })
+        assertNull(movedLayout(LauncherLayout(listOf("a/b")).write()) { true }!!.left)
+    }
+
+    @Test
+    fun theTestBuildExportsFromTheLaunchersSettings() {
+        val phone = Phone(hashMapOf("launcher" to mapOf("layout" to "kpui-launcher 2\ndock\n"), "weather" to mapOf("place" to "Linz")))
+        Moving.start(phone, null)
+        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" })
+        val window = window { LauncherView(model) }
+        model.startEditing()
+        model.openSettings()
+        window.advance(400)
+        window.renderPng()
+        phone.cancelled = true
+        window.click("move-export")
+        window.advance(0)
+        window.renderPng()
+        assertFalse(Moving.exported)
+
+        phone.cancelled = false
+        window.click("move-export")
+        window.advance(0)
+        window.renderPng()
+        window.screenshot(File("build/moving/export.png").apply { parentFile.mkdirs() })
+        assertTrue(window.shows("Saved. Each new app"))
+        assertEquals(mapOf("launcher" to phone.read("launcher")), MoveFile.parse(phone.file!!), "only the apps that are released")
+    }
+
+    @Test
+    fun theReleasedLauncherOffersItInItsSettings() {
+        Moving.start(Phone(HashMap()), "launcher")
+        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" })
+        val window = window { LauncherView(model) }
+        assertFalse(window.shows("Take over from the kpui test build?"), "never over the home screen")
+        model.startEditing()
+        model.openSettings()
+        window.advance(400)
+        window.renderPng()
+        window.screenshot(File("build/moving/launcher.png").apply { parentFile.mkdirs() })
+        assertTrue(window.shows("Take over from the kpui test build?"))
+        assertTrue(window.find { it.key == "move-export" }.isEmpty())
+    }
+}

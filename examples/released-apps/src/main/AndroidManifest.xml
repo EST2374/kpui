@@ -2,6 +2,11 @@
 <!-- What every released app shares; its activities and permissions are in src/<app>. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Whether the test build is installed, whose settings the app then offers to take over
+         (Moving.kt). -->
+    <queries>
+        <package android:name="dev.kpui.examples.gallery" />
+    </queries>
     <application
         android:name="dev.kpui.examples.android.ExamplesApplication"
         android:allowBackup="false"
