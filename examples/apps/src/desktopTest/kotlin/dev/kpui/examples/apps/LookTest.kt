@@ -9,6 +9,12 @@ import dev.kpui.examples.apps.camera.cameraThemes
 import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.gallery.galleryThemes
 import dev.kpui.examples.apps.isle.IsleAccent
+import dev.kpui.examples.apps.launcher.LauncherClock
+import dev.kpui.examples.apps.launcher.LauncherModel
+import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.launcher.MemoryStore
+import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.WallpaperTone
 import dev.kpui.examples.apps.launcher.launcherThemes
 import dev.kpui.examples.apps.maps.mapsThemes
 import dev.kpui.examples.apps.messages.messagesThemes
@@ -197,5 +203,52 @@ class LookTest {
         assertFalse(AppLook.isChanged)
         open.click("back"); settle()
         assertTrue(open.find { it.text == "Drop · Each app its own colour" }.isNotEmpty())
+    }
+
+    @Test
+    fun theLaunchersSettingsLeadToTheSamePage() {
+        val store = SettingsStore.inMemory()
+        AppLook.keepIn(store)
+        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore())
+        val open = HeadlessWindow(390, 1100, clock = VirtualClock()) { LauncherView(model) }
+        window = open
+        fun settle() { open.advance(1000); open.renderFrame() }
+        fun shown(id: String) = open.find { it.id?.toString()?.contains(id) == true }.isNotEmpty()
+        model.wallpaperTone = WallpaperTone.Light
+        assertTrue(model.darkSigns)
+        model.openSettings(); settle()
+        open.click("look-open"); settle()
+        assertTrue(model.lookOpen)
+        assertFalse(model.darkSigns, "the phone's clock can be read on the dark page")
+        assertFalse(model.settingsOpen, "the page takes the sheet's place")
+        open.click("shape-Leaf"); settle()
+        open.click("color-Red"); settle()
+        assertEquals(AppShape.Leaf, AppLook.shape)
+        assertEquals("Leaf", store["shape"])
+        assertEquals(red.dark, launcherThemes().current.palette.accent, "the launcher wears it too")
+
+        open.window.back(); settle()
+        assertFalse(model.lookOpen)
+        assertTrue(model.settingsOpen, "back to where it was opened from")
+        open.click("look-open"); settle()
+        open.click("back"); settle()
+        assertTrue(model.settingsOpen)
+
+        // The home button leaves all of it.
+        open.click("look-open"); settle()
+        model.goHome(); settle()
+        assertFalse(model.lookOpen || model.settingsOpen || model.editing)
+        assertFalse(shown("launcher-look"))
+    }
+
+    @Test
+    fun aScreenReaderReadsTheLaunchersPagePieceByPiece() {
+        val model = LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore())
+        val open = HeadlessWindow(390, 1100, clock = VirtualClock()) { LauncherView(model) }
+        window = open
+        model.openLook()
+        open.advance(1000); open.renderFrame()
+        val read = open.window.semantics().nodes.mapNotNull { it.label }
+        for (name in listOf("Leaf", "Material 3", "Teal", "Hue")) assertTrue(name in read, "$name in $read")
     }
 }

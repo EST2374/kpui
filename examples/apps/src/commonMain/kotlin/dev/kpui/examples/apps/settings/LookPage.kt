@@ -10,11 +10,12 @@ import dev.kpui.examples.apps.drop
 /**
  * The page where the shape and the colour of all kpui apps are picked ([AppLook]). It wears the
  * look itself, so a tap shows at once what it does; the shapes are drawn each as they are.
+ * [reaches] says for which apps the choice counts.
  */
-internal fun Div.lookPage() {
+internal fun Div.lookPage(reaches: String = "For all kpui apps and the launcher. Open apps change right away.") {
     val palette = theme.palette
     id("look-page"); col(); flex1(); minH(0.px); overflowYScroll(); pt(4.px); pb(24.px)
-    text("For all kpui apps and the launcher. Open apps change right away.") {
+    text(reaches) {
         px(24.px); size(13.px); color(palette.textMuted); lineHeight(1.35f)
     }
     title("Shape")

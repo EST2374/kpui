@@ -59,9 +59,9 @@ What people are used to, not a brand colour:
 ### The user's own shape and colour
 
 That is the look as designed, and what everybody gets who changes nothing. Whoever wants another
-picks it once for all apps, in the settings app under "Shape and colour": the shape (drop, round,
-pill, square, leaf, or Material 3, which brings its own surfaces along) and one colour (nine by
-name, or any hue). `AppLook` in the apps' `Look.kt` holds both; open apps change right away.
+picks it once for all apps, in the settings app or the launcher's settings under "Shape and
+colour": the shape (drop, round, pill, square, leaf, or Material 3, which brings its own surfaces
+along) and one colour (nine by name, or any hue). `AppLook` in the apps' `Look.kt` holds both; open apps change right away.
 
 For an app that means:
 

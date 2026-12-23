@@ -144,7 +144,7 @@ class LauncherActivity : Activity() {
             barHidden = hidden
             hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
         }
-        val light = if (model.drawerOpen) false else lightTop ?: model.darkSigns
+        val light = if (model.drawerOpen || model.lookOpen) false else lightTop ?: model.darkSigns
         // Before Android 11 hideSystemBar leaves the system's where it is.
         bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(light) else null)
     }

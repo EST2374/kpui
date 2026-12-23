@@ -258,6 +258,11 @@ private fun launcherShots(shot: Shot) {
         model.openSettings()
         window.advance(600)
     }
+    // The page for the shape and the colour of all apps, opened from those settings.
+    launcher("launcher-look") { window, model ->
+        model.openLook()
+        window.advance(600)
+    }
     // A finger resting on a free place of the home screen starts the edit mode.
     launcher("launcher-edit") { window, _ ->
         window.window.touchDown(0, 300f, 440f, window.timeNanos / 1_000_000)
