@@ -42,7 +42,6 @@ import dev.kpui.Window
 internal class KpuiInputConnection(
     private val view: KpuiView,
     private val window: Window,
-    private val density: Float,
 ) : BaseInputConnection(view, false) {
     /** Until Android asks for the next connection or closes this one; [live] can bring it back. */
     var active = true
@@ -71,6 +70,7 @@ internal class KpuiInputConnection(
     /** Whether the input method asked to hear where the caret is after every change. */
     private var monitorsCursor = false
     private var reportedCursor: Rect? = null
+    private var reportedDensity = 0f
 
     private val manager: InputMethodManager
         get() = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -319,8 +319,10 @@ internal class KpuiInputConnection(
     /** Sends the caret's place, from [Window.imeCursorRect], when it moved or [force] says so. */
     private fun sendCursor(current: ImeText, force: Boolean) {
         val caret = window.imeCursorRect
-        if (!force && caret == reportedCursor) return
+        val density = view.density
+        if (!force && caret == reportedCursor && density == reportedDensity) return
         reportedCursor = caret
+        reportedDensity = density
         val info = CursorAnchorInfo.Builder()
         info.setSelectionRange(current.offset + current.selectionStart, current.offset + current.selectionEnd)
         if (current.compositionStart >= 0) {
