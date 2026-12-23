@@ -342,6 +342,10 @@ class KpuiView @JvmOverloads constructor(
         // Dispatched, not read, so that a listener of the app's that changes them is asked here too.
         if (hasWindowFocus && !isOverlay) rootWindowInsets?.let { dispatchApplyWindowInsets(it) }
         if (hasWindowFocus) updateMotion()
+        // Behind a dialog, the notification shade or another window, a field keeps the focus
+        // and shows no caret, as an EditText does. A window that never has the focus (an input
+        // method's, an overlay's) hears nothing here and stays as it is.
+        window?.setWindowActive(hasWindowFocus)
     }
 
     private fun claimSafeArea(area: Edges, keyboard: Float) {

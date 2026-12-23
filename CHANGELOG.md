@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a window knows whether it is the one the user works in: `Window.isWindowActive`,
+  set by the hosts with `Window.setWindowActive` (AWT, SDL, Android, the browser), and
+  `windowActive()` / `WindowInfo.isActive` as state for views. In a window behind another one a
+  focused `textInput` or `textArea` shows no caret and a terminal the hollow cursor, and neither
+  asks for two frames a second to blink in any more.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and

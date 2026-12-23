@@ -415,6 +415,19 @@ class Window(private val host: WindowHost, private val root: View) {
     var focused: ElementId? = null
         private set
 
+    /**
+     * Whether this is the window the user works in: the one that has the system's keyboard
+     * focus. In a window that is not, nothing is typed, so a text field shows no caret, a
+     * terminal's cursor is the hollow box of one without the focus, and neither wakes the
+     * window twice a second to blink. Which element has the focus stays as it is, and so does
+     * a selection.
+     *
+     * `true` until the host says otherwise with [setWindowActive]; views read it with
+     * [windowActive].
+     */
+    var isWindowActive = true
+        private set
+
     // Whether the focus should be shown, as a browser's `:focus-visible`: it came by keyboard or
     // by `focus(id)`, or a key was pressed since, not by a click or a tap.
     private var focusVisible = false
@@ -2409,6 +2422,18 @@ class Window(private val host: WindowHost, private val root: View) {
         target?.focusHandler?.invoke(true)
         host.setTextInputActive(target?.textInputHandler != null)
         requestFrame()
+    }
+
+    /**
+     * For hosts: the window got ([active]) or lost the system's keyboard focus, see
+     * [isWindowActive]. A host that cannot tell never calls it, and its window counts as active.
+     */
+    fun setWindowActive(active: Boolean) {
+        if (active == isWindowActive) return
+        isWindowActive = active
+        info.update(active)
+        // The caret is part of what the view of the focused element painted.
+        focused?.let { invalidate(it) }
     }
 
     /** Moves focus to the next focusable element, as Tab does; inside an open popover, to the next one in it. */
