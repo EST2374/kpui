@@ -3,11 +3,12 @@ package dev.kpui.examples.keyboard
 import dev.kpui.*
 
 /**
- * The keyboard's settings (W10): how tall its keys are, with the keys shown at that height,
- * what it does by itself while typing (corrections, the point two spaces make, the row of
- * digits, the keys' tick), and the words it learned on this phone, each to forget or all at once. Opened by a long press on
- * the keyboard's globe, from kpui Settings and from Android's list of keyboards; [onTick] plays
- * the strength of the keys' tick just chosen, [onClose] is the header's way back.
+ * The keyboard's settings (W10): its language, how tall its keys are, with the keys shown as they
+ * will be, what it does by itself while typing (corrections, the point two spaces make, the row
+ * of digits, the keys' tick), and the words it learned on this phone, each to forget or all at
+ * once. Opened by the key among the keyboard's last signs, from kpui Settings and from Android's
+ * list of keyboards; [onTick] plays the strength of the keys' tick just chosen, [onClose] is the
+ * header's way back.
  */
 class KeyboardSettingsView(
     private val model: KeyboardModel,
@@ -33,6 +34,14 @@ class KeyboardSettingsView(
         }
         div {
             id("keyboard-settings"); col(); flex1(); minH(0.px); overflowYScroll(); pb(24.px)
+            heading("Language")
+            div {
+                col(); gap(10.px); mx(16.px); px(16.px); py(14.px); flexNone(); drop(20f); bg(palette.surface)
+                text("The letters, and the words offered and corrected.") { size(13.px); color(palette.textMuted) }
+                segmentedButton(KeyboardLanguage.entries, model.language, label = { it.label }, style = { id("keyboard-language"); wFull() }) {
+                    model.language = it
+                }
+            }
             heading("Height of the keys")
             div {
                 col(); gap(12.px); mx(16.px); px(16.px); py(14.px); flexNone(); drop(20f); bg(palette.surface)
@@ -104,11 +113,10 @@ class KeyboardSettingsView(
                 h(model.rowHeight.px); flex1(); grow(key.width); col(); center()
                 drop(if (key.kind == KeyKind.Action) palette.accent else if (key.kind == KeyKind.Char || key.kind == KeyKind.Space) palette.surface else palette.surfaceHover, 8f)
                 val ink = if (key.kind == KeyKind.Action) palette.onAccent else palette.text
-                // The same drawn icons as the keyboard: not every font has ⌫, and 🌐 comes in colour.
+                // The same drawn icons as the keyboard: not every font has ⌫.
                 val glyph = when (key.kind) {
                     KeyKind.Shift -> KeyboardView.SHIFT
                     KeyKind.Backspace -> KeyboardView.BACKSPACE
-                    KeyKind.Language -> KeyboardView.GLOBE
                     KeyKind.Layer -> if (key.layer == Layer.Emoji) KeyboardView.SMILEY else null
                     else -> null
                 }

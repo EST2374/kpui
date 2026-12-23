@@ -59,6 +59,8 @@ class KeyboardPicturesTest {
         model.numberRow = true
         model.tap(model.rows.flatten().first { it.id == "key-layer-symbols" }, 0)
         picture("keys-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
+        model.tap(model.rows.flatten().first { it.id == "key-layer-moresymbols" }, 0)
+        picture("keys-more-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
         model.tap(model.rows.flatten().first { it.id == "key-layer-letters" }, 0)
         // Two thumbs down: a letter with its preview, and the action key, which darkens too.
         for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {

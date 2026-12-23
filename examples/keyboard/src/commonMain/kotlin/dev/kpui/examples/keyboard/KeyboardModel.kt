@@ -64,7 +64,7 @@ interface TextTarget {
     /** The lighter tick of the caret going one place under the space bar's finger. */
     fun caretFeedback() {}
 
-    /** Opens the keyboard's settings: its height and the words it learned (a long press on the globe). */
+    /** Opens the keyboard's settings: its height and the words it learned (the key among the last signs). */
     fun openSettings() {}
 
     /** Presses [key] as a hardware keyboard would, with Ctrl held when [control]. */
@@ -156,6 +156,7 @@ class KeyboardModel(
     private val loadWords: (KeyboardLanguage) -> WordList? = { null },
     private val background: CoroutineDispatcher = Dispatchers.Default,
     private val loadEmoji: () -> EmojiList? = { null },
+    phoneLanguage: KeyboardLanguage = KeyboardLanguage.German,
 ) : Entity() {
     /**
      * Where text goes; set by the host for each field ([start]). The keyboard remembers what it
@@ -185,11 +186,19 @@ class KeyboardModel(
     var shift: ShiftState by state(ShiftState.Off)
         private set
 
-    private var languageName: String by saved(LANGUAGE, KeyboardLanguage.German.name, settings)
+    private var languageName: String by saved(LANGUAGE, phoneLanguage.name, settings)
 
-    /** The language of the letters. */
-    val language: KeyboardLanguage
+    /**
+     * The language of the letters and the words, chosen in the keyboard's settings; until then
+     * the phone's own, as the host says it.
+     */
+    var language: KeyboardLanguage
         get() = KeyboardLanguage.entries.firstOrNull { it.name == languageName } ?: KeyboardLanguage.German
+        set(value) {
+            if (value == language) return
+            languageName = value.name
+            suggest()
+        }
 
     /** How tall a row of keys is, in logical pixels; changed in the keyboard's settings. */
     var rowHeight: Float by saved(ROW_HEIGHT, 50f, settings)
@@ -620,12 +629,6 @@ class KeyboardModel(
                 layer = Layer.Letters
                 updateAutoShift()
             }
-            // The globe switches as it lifts; held, it opens the keyboard's settings instead.
-            KeyKind.Language -> press.job = launch {
-                delay(LONG_PRESS_MILLIS)
-                press.typed = "settings"
-                this@KeyboardModel.target?.openSettings()
-            }
             // Held, the space bar is the caret's: it follows the finger from where that is
             // then. Not while an emoji is searched for: the caret is the field's, the letters
             // the search's.
@@ -652,7 +655,7 @@ class KeyboardModel(
                 }
             }
             KeyKind.Control -> control = !control
-            KeyKind.Action -> Unit
+            KeyKind.Action, KeyKind.Settings -> Unit
         }
     }
 
@@ -780,11 +783,7 @@ class KeyboardModel(
         when (press.key.kind) {
             KeyKind.Space -> if (press.typed.isEmpty()) space(press.downAt)
             KeyKind.Action -> act()
-            KeyKind.Language -> if (press.typed != "settings") {
-                val all = KeyboardLanguage.entries
-                languageName = all[(all.indexOf(language) + 1) % all.size].name
-                suggest()
-            }
+            KeyKind.Settings -> target?.openSettings()
             // Held while a sign was typed with another finger, the symbols' key was a shift for
             // it: the layer it left comes back, as on the phone's own keyboards.
             KeyKind.Layer -> if (press.chorded) {

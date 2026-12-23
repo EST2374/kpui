@@ -366,7 +366,17 @@ class KeyboardService : InputMethodService() {
                 val list = assets.open("keyboard/emoji.txt").use { EmojiList.parse(it.readBytes().decodeToString()) }.only(paint::hasGlyph)
                 if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "${list.all.size} emoji loaded in ${SystemClock.uptimeMillis() - started} ms")
                 list
-            }).also { shared = it }
+            }, phoneLanguage = phoneLanguage(context)).also { shared = it }
+        }
+
+        /** The first of the phone's languages that the keyboard has letters for; else English. */
+        private fun phoneLanguage(context: Context): KeyboardLanguage {
+            val locales = context.resources.configuration.locales
+            for (i in 0 until locales.size()) when (locales[i].language) {
+                "de" -> return KeyboardLanguage.German
+                "en" -> return KeyboardLanguage.English
+            }
+            return KeyboardLanguage.English
         }
 
         // EditorInfo's constant from API 26 on; the flag is only read, so older systems never set it.

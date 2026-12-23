@@ -534,8 +534,7 @@ class KeyboardTest {
         tap("key-layer-letters")
         assertEquals(Layer.Letters, model.layer)
         assertEquals("?", field.value)
-        tap("key-language")
-        assertEquals(KeyboardLanguage.English, model.language)
+        model.language = KeyboardLanguage.English
         assertTrue(model.rows.flatten().none { it.id == "key-ü" })
         assertTrue(model.rows[3].any { it.id == "key-z" } && model.rows[1].any { it.id == "key-y" }, "QWERTY")
     }
@@ -798,17 +797,43 @@ class KeyboardTest {
     }
 
     @Test
-    fun theGlobeHeldOpensTheSettingsAndTappedSwitchesTheLanguage() {
+    fun noKeyBesideTheSpaceBarChangesTheLanguage() {
         val field = FakeField()
         model.start(KeyboardField(capitals = Capitals.None), field)
-        model.down(0, key("key-language"), 0f, 0)
-        clock.advance(400)
+        for (kind in FieldKind.entries) for (layer in listOf(Layer.Letters, Layer.Symbols)) {
+            val rows = keyRows(layer, KeyboardLanguage.German, KeyboardField(kind))
+            assertTrue(rows.flatten().none { it.kind == KeyKind.Settings }, "$kind, $layer")
+        }
+        assertEquals(
+            listOf("key-layer-symbols", "key-layer-emoji", "key-,", "key-space", "key-.", "key-action"),
+            model.rows.last().map { it.id },
+        )
+        tap("key-layer-symbols")
+        tap("key-layer-moresymbols")
+        val settings = key("key-settings")
+        model.down(0, settings, 0f, 0)
+        assertEquals(0, field.settingsOpened, "not before the finger lifts")
         model.up(0)
         assertEquals(1, field.settingsOpened)
-        assertEquals(KeyboardLanguage.German, model.language, "held, it does not switch")
-        tap("key-language")
-        assertEquals(KeyboardLanguage.English, model.language)
+        model.down(0, settings, 0f, 0)
+        model.cancel(0)
         assertEquals(1, field.settingsOpened)
+    }
+
+    @Test
+    fun theLanguageIsChosenInTheSettingsAndIsThePhonesUntilThen() {
+        val settings = SettingsStore.inMemory()
+        val keyboard = KeyboardModel(settings, phoneLanguage = KeyboardLanguage.English)
+        assertEquals(KeyboardLanguage.English, keyboard.language)
+        val host = HeadlessWindow(390, 1000, clock = clock) { KeyboardSettingsView(keyboard) }
+        host.renderFrame()
+        assertTrue(host.find { it.text == "ü" }.isEmpty())
+        host.clickText("Deutsch")
+        host.renderFrame()
+        assertEquals(KeyboardLanguage.German, keyboard.language)
+        assertTrue(host.find { it.text == "ü" }.isNotEmpty(), "the preview has its letters")
+        assertEquals(KeyboardLanguage.German, KeyboardModel(settings, phoneLanguage = KeyboardLanguage.English).language, "kept")
+        host.dispose()
     }
 
     @Test

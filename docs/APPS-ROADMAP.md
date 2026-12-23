@@ -2410,6 +2410,11 @@ among what replaces Samsung's apps; this builds it.
   number on the way. `WordList.parse` reads it by the character now: the German list takes
   28 ms instead of 190 the first time on the desktop, with the same words. Not measured on the
   S24.
+- **No key for the language** (2026-12-23, sprint 6, from the maintainer's notes). The globe
+  stood beside the space bar, and a thumb that hit it by accident went on in English. The
+  language is chosen in the keyboard's settings now, and is the phone's own until then; the
+  space bar is wider by the key that went. The settings, which a long press on the globe opened,
+  have a key on the second page of signs, and open from kpui Settings and the launcher as before.
 
 ### W11 · Log viewer and database client
 
