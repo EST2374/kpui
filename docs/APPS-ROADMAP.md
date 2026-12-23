@@ -1650,7 +1650,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   m/s, mph or knots, rain and snow in mm or inches, kept in the settings and used by the
   widgets too (`WeatherUnits`); the forecasts stay kept in metric, so a change shows at once,
   also offline. A case in `WeatherTest`, screenshots `weather-fahrenheit` and `weather-units`.
-  Left: rain radar, and a forecast for the next hour by the minute.
+  **Rain soon** (2026-12-22): while rain or snow falls in the next two hours, a card under the
+  hours says when it starts or stops ("Rain stops around 14:45, more from 15:15") over a bar for
+  each quarter of an hour; a dry forecast has no card. Open-Meteo's quarters come from the
+  models that have them in Central Europe and North America and are drawn between the hours
+  elsewhere, so a quarter is as fine as it gets, and nothing is asked for more often than
+  before (`Forecast.rainSoon`, `rainLine`). Two cases in `WeatherTest`, screenshot
+  `weather-rain`. Left: rain radar, and one look at the real service's quarters.
   **Warnings** (2026-12-20): Open-Meteo has none, so they come from
   [GeoSphere Austria](https://www.geosphere.at)'s open warning API (`GeoSphereWarnings`): no
   account or key, CC BY 4.0 (credited under them), the municipality's warnings for a place by

@@ -272,6 +272,50 @@ class WeatherTest {
     }
 
     @Test
+    fun rainInTheNextTwoHoursIsSaidByTheQuarter() {
+        fun forecast(vararg rain: Double) =
+            OpenMeteo.read(SampleWeather.forecastText(vienna, now, List(16) { rain.getOrElse(it) { 0.0 } }), fetched = now)
+        fun line(vararg rain: Double, at: Long = now): String? =
+            forecast(*rain).let { f -> f.rainSoon(at).takeIf { it.isNotEmpty() }?.let(f::rainLine) }
+
+        // Noon UTC is one o'clock in Vienna; the service's times are the ends of the quarters.
+        assertEquals(now, forecast(0.2).quarters.first().time)
+        assertNull(line(), "dry: nothing to say")
+        assertNull(line(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5), "rain after the two hours is the hours' to tell")
+        assertEquals("Rain stops around 13:30", line(0.4, 0.2))
+        assertEquals("Rain from around 13:45", line(0.0, 0.0, 0.0, 0.3, 0.3))
+        assertEquals("Rain stops around 13:15, more from 14:00", line(0.4, 0.0, 0.0, 0.0, 0.6))
+        assertEquals("Rain until at least 15:00", line(*DoubleArray(16) { 0.3 }))
+        // The quarters go by while the forecast is kept, and one too old says nothing.
+        assertEquals("Rain from around 13:45", line(0.4, 0.0, 0.0, 0.3, at = now + 20 * 60_000L))
+        assertNull(line(*DoubleArray(16) { 0.3 }, at = now + 200 * 60_000L))
+        // Forecasts kept before the app asked for the quarters read as before.
+        val old = SampleWeather.forecastText(vienna, now).replace("minutely_15", "left_out")
+        assertTrue(OpenMeteo.read(old, fetched = now).quarters.isEmpty())
+        assertTrue("minutely_15=precipitation,snowfall" in OpenMeteo.forecastUrl(vienna))
+    }
+
+    @Test
+    fun theRainOfTheNextTwoHoursHasACardWhileThereIsSome() {
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertFalse(window.shows("Next two hours"), "Vienna stays dry")
+        // A shower in Lisbon, snow in Graz.
+        for ((name, says) in listOf("Lisbon" to "Rain stops around", "Graz" to "Snow stops around")) {
+            model.add(SampleWeather.PLACES.first { it.name == name })
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            assertTrue(window.scrollUntil("Next two hours"), "$name has the card")
+            window.window.scroll(195f, 400f, 0f, 200f)
+            window.renderFrame()
+            assertTrue(window.find { it.text?.startsWith(says) == true }.isNotEmpty(), "$name: $says")
+            java.io.File("build/weather").mkdirs()
+            window.screenshot(java.io.File("build/weather/rain-${name.lowercase()}.png"))
+            window.toTop()
+        }
+    }
+
+    @Test
     fun weatherCodesAndDegrees() {
         assertEquals(WeatherKind.Clear, WeatherKind.of(0))
         assertEquals(WeatherKind.Fog, WeatherKind.of(48))
