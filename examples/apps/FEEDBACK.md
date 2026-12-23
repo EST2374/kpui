@@ -1767,3 +1767,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
 226. **A model's camera needs the room its animation takes (viewer).** `Model3D.min` and `max`
     are the box of the model as the file has it: a figure that jumps leaves a picture fitted
     to them. *Done:* `ModelPose.bounds`, asked at some moments of the animation once.
+227. **`themed` changes the theme but not the colour of the type (W5).** The weather's page puts
+    itself in a dark theme over the sky; every text that names no colour kept the window's,
+    since a text inherits its colour from the box around it and not from the theme. In light
+    mode the days and the values were near black on dark blue, on the phone too, and the
+    screenshots only showed the top of the page. The KDoc's sample sets `textColor` beside
+    `bg`, which is easy to read past. *Would help:* `themed` setting the text colour of its box
+    when the theme differs, as `surface` does.
