@@ -1340,12 +1340,23 @@ So a fire that flickers has the few things about it lit again and not the whole 
 shadow a mesh casts is kept as a call of its own (`castShadow`): no lamp changes it, and a
 scene can cast it with a simpler mesh, or in coarser steps, than the mesh it belongs to. The
 same ball (`Mesh.measure`, found once per shape) tells whether any of a mesh can be on the
-canvas at all; one that cannot is skipped before its vertices are moved. A call is kept only once it came twice the same, so a mesh that moves every
-frame costs no copying. Projecting, sorting and writing the scene stay per frame: they depend
-on every triangle. In the weather's scene this halved the 3D part of a frame while the person
+canvas at all; one that cannot is skipped before its vertices are moved. A call is kept only
+once it came twice the same, so a mesh that moves every
+frame costs no copying. In the weather's scene this halved the 3D part of a frame while the person
 moves (about 175 µs to 87 µs on the laptop); leaving the sort out where the renderer has a
 depth buffer would have saved a tenth, and on the GPU only. On Android's runtime, `coerceIn` and the private functions of a companion object
 are calls, so the per-vertex loops clamp by hand and use functions at the top of the file.
+
+Projecting, sorting and writing depend on every triangle, but what stood still comes out of
+them as it did before. So from the third frame on that copies the same calls, the scene has
+the sorted triangles of all of those as they were written, with their sort keys. It projects
+and sorts the triangles of the other calls alone, finds the place of each among the kept ones
+and copies the stretches between them (`merge`). That gives, bit for bit, what sorting all of
+them gives, which holds only while the frame spans the same distances, as the keys and the
+depths are relative to those: a figure that comes nearer than everything else is sorted with
+the rest as before. A frame of the weather's person at the desk, 320 of 13,300 triangles in
+motion, paints in less than half the time (0.72 ms to 0.29 ms on the JVM).
+
 The triangles operation keeps those arrays rather than copies, which is safe because only a
 new paint of the same canvas changes them.
 

@@ -45,6 +45,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (`WindowHost.closeWindow`). Hosts call `Window.closeRequested()`; the AWT and the SDL window
   do. `DesktopWindow.close()` closes without asking, as before; `HeadlessWindow.isClosed`
   says in a test whether a view closed the window.
+- `kpui-core`: a `scene3d` in which one figure moves and the rest stands still sorts only the
+  figure's triangles and puts them between the others, which it keeps sorted: the picture is
+  the same, the weather's frame at the desk takes less than half the time to paint.
+- `kpui-core` on Android: a frame in which only a canvas moves (the weather's scene, an island in
+  3D, a spinner) no longer has the system draw the whole window again. What is painted before
+  the canvas and after it is kept as two pictures on the GPU from the third such frame on, and
+  only what moves is recorded and drawn. Nothing to do for an app; Android 10 and later.
 - `kpui-core`: a `scene3d` whose lamps flicker or whose things move costs less. A lamp that
   changes has only the meshes it reaches lit again, a mesh wholly outside the view is left out
   before its vertices are moved, and the shadow a mesh casts is kept apart from the mesh.
@@ -59,10 +66,6 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   dialog, a page with `onBack`), instead of leaving the page. `BrowserStorage.install(app)`
   keeps `Kpui.settings` in the browser's `localStorage` (`LocalStorageSettingsHost`), so a
   page's settings are there again on the next visit.
-- `kpui-core` on Android: a frame in which only a canvas moves (the weather's scene, an island in
-  3D, a spinner) no longer has the system draw the whole window again. What is painted before
-  the canvas and after it is kept as two pictures on the GPU from the third such frame on, and
-  only what moves is recorded and drawn. Nothing to do for an app; Android 10 and later.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and

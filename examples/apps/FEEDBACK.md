@@ -1695,11 +1695,15 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and its frame takes the UI thread 0.9 ms on the S24. At the desk, where only the arms
     move, it takes 3 ms, and out for a run 5 ms, though the park's trees, benches and lamp
     stand still and only the runner crosses it: 22 CPU seconds a minute against 16 asleep.
-    Not looked into yet; the sort and the writing of every triangle run again as soon as one
-    moved, and so do the soft rims of the shadows that the runner's limbs cast. *Would help:*
-    numbers from `scene3d` beside the frame's (triangles copied and worked out, time for the
-    sort and for the shadows), so that an app sees what a moving mesh costs, and a sort that
-    keeps the order of what stood still.
+    The sort and the writing of every triangle ran again as soon as one moved. *Done:*
+    `scene3d` keeps the order of what stood still and sorts what moves into it: the frame at
+    the desk paints in less than half the time, waking up in a bit more than half. The runner
+    gained little, as a third of the triangles were the runner's, most of them the shadows of the
+    limbs and their soft rims. Shapes with a fraction of the corners cast them now
+    (`castShadow`): a frame of the run paints in half the time. *Would still help:* numbers
+    from `scene3d` beside the frame's (triangles copied and worked out), so that an app sees
+    what a moving mesh costs.
+
 219. **What moves a little kept the window drawing all the time (isle).** The island's sea,
     clouds and fire asked for the next frame in every frame (`nextFrame()`), as there was
     nothing else to ask for: on a screen of 120 Hz that is 120 frames a second for a motion
