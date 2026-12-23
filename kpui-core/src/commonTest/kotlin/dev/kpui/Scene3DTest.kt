@@ -635,6 +635,23 @@ class Scene3DTest {
     }
 
     @Test
+    fun theShadowsLayerIsClippedToWhereTheyLie() {
+        val lighting = Lighting(direction = Point3D(1f, 1f, 0f), shadows = CastShadows())
+        val box = Mesh.box(1f, 1f, 1f, Color.White)
+        val ops = ops(above, lighting) { mesh(box, castsShadow = true) }
+        val at = ops.indexOfFirst { it is DrawOp.PushLayer }
+        // The shadow is from 42.5 to 52.5 and from 47.5 to 52.5: whole pixels, and one more.
+        assertEquals(Rect(41f, 46f, 13f, 8f), (ops[at - 1] as DrawOp.PushClip).bounds)
+        assertEquals(listOf(DrawOp.PopLayer, DrawOp.PopClip), ops.subList(at + 2, at + 4))
+        assertEquals(ops.count { it is DrawOp.PushClip }, ops.count { it == DrawOp.PopClip })
+        // One that reaches out of the canvas is clipped to what shows of it.
+        val beside = ops(above, lighting) { mesh(box, Transform3D().translate(-9f, 0f, 0f), castsShadow = true) }
+        val clip = beside[beside.indexOfFirst { it is DrawOp.PushLayer } - 1] as DrawOp.PushClip
+        assertEquals(0f, clip.bounds.x)
+        assertTrue(clip.bounds.right in 7f..10f, "was ${clip.bounds}")
+    }
+
+    @Test
     fun withoutShadowsCastTheSceneStaysOneOperation() {
         val box = Mesh.box(1f, 1f, 1f, Color.White)
         // Not asked for, and asked for with the sun below the horizon.
