@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.messages
 
 import dev.kpui.Entity
 import dev.kpui.Image
+import dev.kpui.ImageRequest
 import dev.kpui.Kpui
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
@@ -115,6 +116,8 @@ class MessagesModel(
     private val blocker: BlockedNumbers? = null,
     /** The access to the notifications of the phone's own messages app (S8), or `null` where there is none. */
     private val chats: ChatAccess? = null,
+    /** What opens and reads the links in messages (S1), or `null` where they are only text. */
+    links: LinkReader? = null,
     /** Where backups are written and read; the tests pass `Dispatchers.Unconfined`, which works at once. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : Entity() {
@@ -123,6 +126,9 @@ class MessagesModel(
 
     /** The voice message that plays in the open conversation (S4). */
     val voice = VoiceModel(audio)
+
+    /** The previews of the links in messages, each loaded when the user asks for it (S1). */
+    val links = LinkPreviews(links)
 
     /** Whether voice messages can be recorded here: the platform has a recorder (S4). */
     val canRecord: Boolean get() = recorder != null
@@ -1259,6 +1265,9 @@ class MessagesModel(
         }
         return null
     }
+
+    /** [part] as a request that plays it, or `null` for a picture that stands still. */
+    fun moving(part: MessagePart.Picture): ImageRequest? = if (part.mayMove) store.movingPicture(part.key) else null
 
     /** What the list calls the time of [millis]: the time today, the weekday this week, else the date. */
     fun timeOf(millis: Long): String {
