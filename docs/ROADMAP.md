@@ -3082,6 +3082,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     projects (`Workbench`, `RecentProjects` in `~/.config/kpui-editor/`), a project comes back
     with its tabs, and several paths open a folder and files (`StartPlan`). Pictures
     `start-*`, `open-folder-*`, `open-file-light`, `unsaved-dark`.
+  - [x] Opening from anywhere in the window, as IntelliJ offers it: Open Folder and Open File
+    had keys and a place in the command palette, which nobody finds who does not know them.
+    On the desktop a menu bar runs along the top (File, Edit, View, Navigate, Code; F10, Alt
+    with a letter) with every command of the IDE and its keys, File | Open recent among them.
+    The project's name over the tree opens a menu like the project widget's: Open folder,
+    Open file, the projects opened lately (those that are still there, each with its path)
+    and Close project; with the tree hidden the tool stripe has a button for it. A recent
+    project opens in the window after the question about unsaved files. An editor without a
+    file lists what opens one, each line with its keys and a click away. Pictures
+    `project-menu-*`, `main-menu-*`, `empty-editor-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

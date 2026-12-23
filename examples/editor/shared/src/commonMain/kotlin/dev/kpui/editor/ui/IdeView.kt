@@ -53,6 +53,12 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
+ * A project opened lately, as a menu lists it: its folder's [path], the folder's [name], and
+ * [place], the path as it is shown (with `~` for the home folder).
+ */
+class RecentProject(val path: String, val name: String, val place: String)
+
+/**
  * The IDE shell of stage E2: a stripe of tool windows on the left, the project's files in a
  * tree, the open files in tabs, each in an [EditorView] of its own (its text, carets and undo
  * history stay while its tab is open), one or two editor groups side by side, and a status
@@ -260,6 +266,29 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Asks for a project on a computer (EM4), as the Android editor's form does; `null` hides the drawer's button. */
     var onConnect: (() -> Unit)? by state(null)
+
+    /**
+     * The projects opened lately without this one, the latest first: what the project's menu
+     * and File | Open recent offer. The [Workbench] keeps it; elsewhere it stays empty.
+     */
+    var recentProjects: List<RecentProject> by state(emptyList())
+
+    /** Opens one of [recentProjects] in place of this project; `null` leaves them out of the menus. */
+    var onOpenRecent: ((String) -> Unit)? by state(null)
+
+    /**
+     * Whether a menu bar runs along the top, as a desktop program has: File, Edit, View,
+     * Navigate and Code with every command of the IDE and its keys. The [Workbench] turns it
+     * on; a tablet's editor goes without.
+     */
+    var mainMenu: Boolean by state(false)
+
+    // The menu of the bar that is open, by its title.
+    private var openMenu: String? by state(null)
+
+    // Which of the project's two buttons its menu hangs from: the name over the tree, or the
+    // stripe's button while the tree is hidden.
+    private var projectMenu: String? by state(null)
 
     init {
         IdeKeys.install()
@@ -942,6 +971,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             keyContext(IdeKeys.CONTEXT)
             handleActions(this, phone = false)
             val bottom = bottomTool
+            if (mainMenu) menus(this)
             div {
                 row(); flex1(); minH(0.px)
                 toolStripe(this, toolOpen)
@@ -1237,6 +1267,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             col(); itemsCenter(); gap(4.px); w(36.px); py(6.px); shrink0()
             bg(palette.window); borderR(1.px); borderColor(palette.border)
             stripeButton(this, "P", "Project (Alt+1)", projectOpen) { projectToolOpen = !projectToolOpen }
+            // The project's name is over the tree; without the tree its menu hangs here.
+            if (!projectOpen && opensProjects()) {
+                val button = stripeButton(this, "O", "Open (${keysOf(OpenFolder)})", projectMenu == STRIPE_MENU) { projectMenu = STRIPE_MENU }
+                projectMenu(button, STRIPE_MENU, Placement.RightStart)
+            }
             spacer()
             stripeButton(this, "!", "Problems (Alt+6)", bottomTool == BottomTool.Problems) {
                 bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems
@@ -1250,9 +1285,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    private fun stripeButton(box: Div, glyph: String, name: String, on: Boolean, press: () -> Unit) {
+    private fun stripeButton(box: Div, glyph: String, name: String, on: Boolean, press: () -> Unit): Div {
         val palette = theme.palette
-        box.div {
+        return box.div {
             id(name)
             w(28.px); h(28.px); center(); rounded(6.px); cursorPointer(); keepFocus()
             role(Role.Button); label(name)
@@ -1265,28 +1300,160 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
+    // Whether the host can open anything else: a folder, a file or a project opened lately.
+    private fun opensProjects(): Boolean =
+        onOpenFolder != null || onOpenFile != null || (onOpenRecent != null && recentProjects.isNotEmpty())
+
+    /**
+     * The project's menu under [anchor]: Open folder and Open file with their keys, the
+     * projects opened lately, and Close project. Its commands are the IDE's actions, so they
+     * are greyed out where the host gave no way to carry them out.
+     */
+    private fun projectMenu(anchor: Div, key: String, placement: Placement) {
+        val recents = recentProjects
+        val openRecent = onOpenRecent
+        val canClose = onCloseProject != null
+        anchor.menu(projectMenu == key, onClose = { if (projectMenu == key) projectMenu = null }, placement = placement, style = {
+            id("projectMenu"); minW(260.px); maxW(460.px)
+        }) {
+            action(OpenFolder, mnemonic = 'o')
+            action(OpenFile, mnemonic = 'f')
+            if (openRecent != null && recents.isNotEmpty()) {
+                separator()
+                section("Recent projects")
+                for (project in recents.take(RECENT_IN_MENU)) recentItem(this, project, openRecent)
+            }
+            if (canClose) {
+                separator()
+                action(CloseProject, mnemonic = 'c')
+            }
+        }
+    }
+
+    // A project opened lately: its name, and where it is at the right, as a key would be.
+    private fun recentItem(menu: MenuScope, project: RecentProject, open: (String) -> Unit) {
+        menu.item(project.name, shortcut = project.place) { open(project.path) }.apply { id("recent:${project.path}") }
+    }
+
+    /** The menu bar of a desktop: every command of the IDE under File, Edit, View, Navigate and Code, with its keys. */
+    private fun menus(box: Div) {
+        val palette = theme.palette
+        val recents = recentProjects
+        val openRecent = onOpenRecent
+        val canOpen = opensProjects()
+        val canClose = onCloseProject != null
+        box.menuBar(openMenu, onOpen = { openMenu = it }, style = {
+            id("mainMenu")
+            bg(palette.window); borderB(1.px); borderColor(palette.border)
+        }) {
+            menu("File", mnemonic = 'f') {
+                if (canOpen) {
+                    action(OpenFolder, mnemonic = 'o')
+                    action(OpenFile, mnemonic = 'f')
+                    submenu("Open recent", enabled = openRecent != null && recents.isNotEmpty(), mnemonic = 'r') {
+                        if (openRecent != null) for (project in recents.take(RECENT_IN_MENU)) recentItem(this, project, openRecent)
+                    }
+                    if (canClose) action(CloseProject, mnemonic = 'c')
+                    separator()
+                }
+                action(SaveFile, label = "Save", mnemonic = 's')
+                action(CloseTab, label = "Close tab", mnemonic = 'l')
+                action(ReloadProject, mnemonic = 'd')
+                separator()
+                action(OpenSettings, label = "Settings…", mnemonic = 't')
+            }
+            menu("Edit", mnemonic = 'e') {
+                action(FindInFile, label = "Find…", mnemonic = 'f')
+                action(ReplaceInFile, label = "Replace…", mnemonic = 'r')
+                action(FindInFilesAction, label = "Find in files…", mnemonic = 'i')
+                action(ReplaceInFilesAction, label = "Replace in files…")
+                separator()
+                action(EditAction(EditCommand.Duplicate), mnemonic = 'd')
+                action(EditAction(EditCommand.DeleteLines))
+                action(EditAction(EditCommand.MoveLinesUp))
+                action(EditAction(EditCommand.MoveLinesDown))
+                action(EditAction(EditCommand.JoinLines), mnemonic = 'j')
+                action(EditAction(EditCommand.ToggleCase))
+                separator()
+                action(EditAction(EditCommand.ExtendSelection), mnemonic = 'x')
+                action(EditAction(EditCommand.ShrinkSelection))
+            }
+            menu("View", mnemonic = 'v') {
+                action(ToggleProjectTool, mnemonic = 'p')
+                action(ToggleProblems, mnemonic = 'b')
+                separator()
+                action(SplitRight, mnemonic = 's')
+                action(Unsplit, label = "Unsplit", mnemonic = 'u')
+                separator()
+                action(ZoomIn, mnemonic = 'i')
+                action(ZoomOut, mnemonic = 'd')
+                separator()
+                action(ToggleCommandPalette, label = "Find action…", mnemonic = 'a')
+            }
+            menu("Navigate", mnemonic = 'n') {
+                action(GoToClass, label = "Class…", mnemonic = 'c')
+                action(GoToFile, label = "File…", mnemonic = 'f')
+                action(GoToSymbol, label = "Symbol…", mnemonic = 's')
+                action(GoToLine, label = "Line:column…", mnemonic = 'l')
+                separator()
+                action(FileStructure, mnemonic = 't')
+                action(RecentFilesAction, mnemonic = 'e')
+                action(FindUsages, mnemonic = 'u')
+                separator()
+                action(NavigateBack, mnemonic = 'b')
+                action(NavigateForward, mnemonic = 'w')
+                action(LastEditLocation)
+                separator()
+                action(GoToBracket)
+                action(EditAction(EditCommand.NextProblem), mnemonic = 'n')
+                action(EditAction(EditCommand.PreviousProblem), mnemonic = 'p')
+            }
+            menu("Code", mnemonic = 'c') {
+                action(EditAction(EditCommand.Generate), mnemonic = 'g')
+                action(EditAction(EditCommand.ShowActions), mnemonic = 'a')
+                action(EditAction(EditCommand.ParameterInfo), mnemonic = 'p')
+                separator()
+                action(RenameSymbol, label = "Rename…", mnemonic = 'r')
+                action(EditAction(EditCommand.Reformat), mnemonic = 'f')
+                action(EditAction(EditCommand.OptimizeImports), mnemonic = 'o')
+                separator()
+                action(EditAction(EditCommand.LineComment), mnemonic = 'l')
+                action(EditAction(EditCommand.BlockComment), mnemonic = 'b')
+                separator()
+                action(EditAction(EditCommand.Fold), mnemonic = 'c')
+                action(EditAction(EditCommand.Unfold), mnemonic = 'e')
+                action(EditAction(EditCommand.FoldAll))
+                action(EditAction(EditCommand.UnfoldAll))
+            }
+        }
+    }
+
     private fun projectTool(box: Div, shown: List<ProjectTree.Row>, chosen: String?, listingProblem: String?) {
         val palette = theme.palette
         box.apply {
             bg(palette.window)
-            val openFolder = onOpenFolder
+            val opens = opensProjects()
+            val menuShown = projectMenu == NAME_MENU
             div {
                 row(); itemsCenter(); h(32.px); px(6.px); shrink0()
-                div {
+                val name = div {
                     id("projectName")
                     row(); itemsCenter(); gap(4.px); h(26.px); px(6.px); minW(0.px); rounded(6.px)
                     text(rootName) { medium(); maxLines(1); ellipsis(); minW(0.px) }
-                    // The project's name opens another one, as the project widget of IntelliJ's new UI does.
-                    if (openFolder != null) {
+                    // The project's name lists what else can be opened, as the project widget of
+                    // IntelliJ's new UI does: a folder, a file, the projects opened lately.
+                    if (opens) {
                         cursorPointer(); keepFocus()
-                        role(Role.Button); label("Open folder")
-                        hover { bg(palette.surfaceHover) }
+                        role(Role.Button); label("Open a project or a file")
+                        if (menuShown) bg(palette.surfacePressed)
+                        hover { bg(if (menuShown) palette.surfacePressed else palette.surfaceHover) }
                         active { bg(palette.surfacePressed) }
                         icon(Icons.ChevronDown) { size(14.px); stroke(2f); color(palette.textMuted) }
-                        tooltip("Open another folder (${keysOf(OpenFolder)})", placement = Placement.BelowStart)
-                        onClick { openFolder() }
+                        if (!menuShown) tooltip("Open a folder, a file or a recent project", placement = Placement.BelowStart)
+                        onClick { projectMenu = if (menuShown) null else NAME_MENU }
                     }
                 }
+                if (opens) projectMenu(name, NAME_MENU, Placement.BelowStart)
             }
             if (listingProblem != null) {
                 div { p(12.px); text(listingProblem) { color(palette.danger) } }
@@ -1596,14 +1763,49 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (editor != null) {
                 child(editor)
             } else {
-                div {
-                    col(); flex1(); center(); gap(6.px)
-                    text("No file open") { color(palette.textMuted) }
-                    text("Ctrl+Shift+N finds a file, a double click in the project opens one") { color(palette.textMuted); textSize(12.px) }
-                }
+                emptyGroup(this)
             }
         }
     }
+
+    // An editor group without a file says how to get one, as IntelliJ's empty editor does:
+    // each line is a command with its keys, and a click runs it.
+    private fun emptyGroup(box: Div) {
+        val palette = theme.palette
+        val hints = ArrayList<Hint>()
+        hints += Hint("Go to file", GoToFile) { openGoToFile() }
+        hints += Hint("Go to class", GoToClass) { openGoToSymbol(classes = true) }
+        hints += Hint("Recent files", RecentFilesAction) { openRecent() }
+        hints += Hint("Find action", ToggleCommandPalette) {
+            paletteQuery = ""
+            paletteOpen = true
+        }
+        onOpenFile?.let { ask -> hints += Hint("Open file", OpenFile, ask) }
+        onOpenFolder?.let { ask -> hints += Hint("Open folder", OpenFolder, ask) }
+        box.div {
+            col(); flex1(); center(); gap(10.px); minH(0.px)
+            text("No file open") { color(palette.textMuted) }
+            div {
+                col(); gap(2.px)
+                for (hint in hints) {
+                    div {
+                        id("hint:${hint.action.name}")
+                        row(); itemsCenter(); gap(16.px); h(24.px); px(8.px); rounded(6.px)
+                        cursorPointer(); keepFocus()
+                        role(Role.Button); label(hint.label)
+                        hover { bg(palette.surfaceHover) }
+                        active { bg(palette.surfacePressed) }
+                        text(hint.label) { color(palette.textMuted); textSize(12.px); grow() }
+                        text(keysOf(hint.action)) { color(palette.accent); textSize(12.px) }
+                        onClick { hint.run() }
+                    }
+                }
+            }
+            text("A double click in the project opens a file too") { color(palette.textMuted); textSize(12.px) }
+        }
+    }
+
+    private class Hint(val label: String, val action: Action, val run: () -> Unit)
 
     /** The search for a file by name, at the top like the command palette. */
     private fun goToFile(box: Div) {
@@ -2121,6 +2323,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 }
 
 // The phone bar's icons, 24×24 outlines like the components' [Icons].
+// The two places the project's menu hangs from.
+private const val NAME_MENU = "name"
+private const val STRIPE_MENU = "stripe"
+
+// As many projects as a menu lists; the start screen has all of them.
+private const val RECENT_IN_MENU = 12
+
 private const val MENU_ICON = "M4 6h16M4 12h16M4 18h16"
 private const val SEARCH_ICON = "M11 4a7 7 0 1 1 0 14a7 7 0 1 1 0-14M20 20l-4.2-4.2"
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
