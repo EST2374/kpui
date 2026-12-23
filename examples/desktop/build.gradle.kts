@@ -112,49 +112,60 @@ tasks.register<JavaExec>("logsBench") {
 // ~/.local/share/kpui-toolbox (or under XDG_DATA_HOME), where it outlives `clean` and a change
 // of branch, and writes the entry that starts it with the JDK this build compiles with: the
 // program needs Java 22 or later, which `java` on the path need not be. Run it again after a
-// change; `uninstallToolbox` removes both.
+// change; `uninstallToolbox` removes them. The calendar and the notes get entries of their own, on
+// the user's calendars and notes in ~/.local/share/kpui: those are theirs and stay when the
+// programs go.
 val toolboxDataHome = providers.environmentVariable("XDG_DATA_HOME")
     .orElse(providers.systemProperty("user.home").map { "$it/.local/share" })
 val toolboxHome = toolboxDataHome.map { "$it/kpui-toolbox" }
-val toolboxEntry = toolboxDataHome.map { "$it/applications/kpui-toolbox.desktop" }
+val toolboxData = toolboxDataHome.map { "$it/kpui" }
+val toolboxEntries = toolboxDataHome.map { "$it/applications" }
 
 val installToolboxFiles = tasks.register<Sync>("installToolboxFiles") {
     from(tasks.named("installDist"))
-    from("src/main/desktop") { include("kpui-toolbox.png") }
+    from("src/main/desktop") { include("kpui-toolbox.png", "kpui-calendar.svg", "kpui-notes.svg") }
     into(toolboxHome)
 }
 
 tasks.register("installToolbox") {
     group = "application"
-    description = "Installs the toolbox of the example apps and adds it to the desktop's application menu (Linux)."
+    description = "Installs the toolbox of the example apps and adds it, the calendar and the notes to the desktop's application menu (Linux)."
     dependsOn(installToolboxFiles)
     val home = toolboxHome
-    val entry = toolboxEntry
+    val data = toolboxData
+    val entries = toolboxEntries
     val javaHome = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile.absolutePath }
     doLast {
         // A value of the entry in quotes, as the Desktop Entry Specification wants one with spaces written.
         fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`") + "\""
-        val file = File(entry.get())
-        file.parentFile.mkdirs()
-        file.writeText(
-            """
-            [Desktop Entry]
-            Type=Application
-            Name=kpui Toolbox
-            Comment=Every kpui example app and tool on one page
-            Exec=env ${quoted("JAVA_HOME=" + javaHome.get())} ${quoted(home.get() + "/bin/desktop")} --app=toolbox
-            Icon=${home.get()}/kpui-toolbox.png
-            Terminal=false
-            Categories=Utility;
-            StartupWMClass=dev-kpui-examples-desktop-MainKt
-            """.trimIndent() + "\n",
-        )
-        println("The toolbox is in the application menu: ${file.path}")
+        fun entry(app: String, name: String, comment: String, icon: String, categories: String, folder: String?) {
+            val file = File(entries.get(), "kpui-$app.desktop")
+            file.parentFile.mkdirs()
+            val arguments = "--app=$app" + if (folder == null) "" else " " + quoted("--folder=" + data.get() + "/" + folder)
+            file.writeText(
+                """
+                [Desktop Entry]
+                Type=Application
+                Name=$name
+                Comment=$comment
+                Exec=env ${quoted("JAVA_HOME=" + javaHome.get())} ${quoted(home.get() + "/bin/desktop")} $arguments
+                Icon=${home.get()}/$icon
+                Terminal=false
+                Categories=$categories
+                StartupWMClass=dev-kpui-examples-desktop-MainKt
+                """.trimIndent() + "\n",
+            )
+            println("$name is in the application menu: ${file.path}")
+        }
+        entry("toolbox", "kpui Toolbox", "Every kpui example app and tool on one page", "kpui-toolbox.png", "Utility;", null)
+        entry("calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "kpui-calendar.svg", "Office;Calendar;", "calendar")
+        entry("notes", "kpui Notes", "Your notes, the same on every device with your kpui server", "kpui-notes.svg", "Office;", "notes")
     }
 }
 
 tasks.register<Delete>("uninstallToolbox") {
     group = "application"
-    description = "Removes what installToolbox installed."
-    delete(toolboxHome, toolboxEntry)
+    description = "Removes what installToolbox installed; the calendars and notes stay."
+    delete(toolboxHome)
+    for (app in listOf("toolbox", "calendar", "notes")) delete(toolboxEntries.map { "$it/kpui-$app.desktop" })
 }

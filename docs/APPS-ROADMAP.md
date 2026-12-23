@@ -2410,8 +2410,24 @@ that "remind me on that day to do this" rings.
   a moment, and the launcher's tap on the date. Notifications come from the store's
   `EVENT_REMINDER`; since every calendar app hears it, kpui's stays quiet while another one is
   installed, until it is switched on under "Calendars".
+- [x] **The same calendars on the phone and the computer** (`CalendarSync`): the app signs in to
+  kpui-backend under "Sync", as the notes do and with the same account, and keeps the
+  collections `calendars` and `calendar_items` in step. What it keeps is a folder of `.ics`
+  files (`StoredCalendars`, one folder a calendar, the layout vdirsyncer and khal use), so the
+  desktop has a calendar of its own at last, with or without an account
+  (`installToolbox` puts it into the application menu). An event is written back with
+  everything another program put into it, attendees and tasks included; two devices that
+  changed different things of one event keep both (`IcalMerge`), and of the same thing the
+  later change stays. Series follow the whole of iCalendar's rules (`RecurrenceRule`), in the
+  zone the event names. On Android these calendars stand beside the phone's
+  (`JoinedCalendars`), need no permission, remind by themselves (`OwnReminderReceiver`), ring
+  through the clock like any other, and sync once in an hour while the app is closed
+  (`CalendarSyncJob`). Run against a real server with three devices in two time zones
+  (`CalendarSyncIntegrationTest`) and beside another CalDAV program.
 - Left out on purpose: invitations and guests, attachments, time zones of single events in the
-  editor, `.ics` files, and a home-screen widget (W5's agenda could come next).
+  editor, opening `.ics` files, and a home-screen widget (W5's agenda could come next). Of the
+  sync: tasks are kept but not shown, the desktop does not remind, and which events ring in the
+  clock is each phone's own.
 - [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times
   changed and called off, a series split, moved and deleted with its exceptions, whole days, a
   rule the editor does not know, the notifications at their minute, and the clock ringing over the
@@ -2419,6 +2435,8 @@ that "remind me on that day to do this" rings.
   the id a server gave it (`_sync_id`); in a calendar of the phone's own there is none, and the
   first exception made the other times disappear, so the app gives such a series one itself.
 - [ ] Tried with a calendar that DAVx⁵ syncs.
+- [ ] The sync on a phone: over USB or TLS, an hour's sync while the app is closed, and a
+  reminder of an event that was written on the computer.
 - [ ] In daily use on the S24 in place of the phone's calendar.
 
 ## Not planned

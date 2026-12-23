@@ -1738,3 +1738,16 @@ to press, and the `VirtualClock` let a test wait out the long press.
     chosen segment ends above the bar's lower edge and its label sits too high (Isle's seasons
     have it by 2 px). Workaround: a theme rule for `segmented.segment` with the bar's height less
     its border. *Would help:* segments that stretch to the bar.
+231. **An app that syncs has a life without a window, and nothing in kpui covers it (calendar).**
+    One account and one store for the screen, an hourly job, a reminder's receiver and a second
+    app in the same process: `Backend.shared`, `OwnCalendars.of(context)`, `Sync.pause()` for
+    "nobody looks", a `JobService`, an exact alarm with its fallback, and `goAsync()` around each
+    were all written by hand, for Android only. *Would help:* work that a host runs without a
+    view (`Kpui.background.every(1.hours, needsNetwork = true) { }`, `Kpui.background.at(time) { }`),
+    which Android gives to its scheduler and a desktop runs while the program is open.
+232. **`advance` cannot wait for work that is really done elsewhere (calendar).** Files are read on
+    `Dispatchers.IO`; a virtual clock has nothing to move there, so a test or a screenshot either
+    passes `Dispatchers.Unconfined` into the model or polls with `Thread.sleep` and `advance(0)`
+    until the state is there (the notes' test does the same). *Would help:*
+    `HeadlessWindow.awaitUntil { model.loaded }`, with a real time limit and what the window
+    showed when it ran out.

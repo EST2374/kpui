@@ -1056,6 +1056,40 @@ private fun appShots(shot: Shot) {
         model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
     }
     calendar("calendar-calendars", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars) }
+    // The calendars that a desktop keeps itself, and where they are kept in step with a server.
+    fun ownCalendar(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.calendar.CalendarModel) -> Unit) {
+        val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
+        val time = dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L)
+        val folder = kotlin.io.path.createTempDirectory("kpui-calendars").toFile()
+        val source = dev.kpui.examples.apps.calendar.StoredCalendars(folder, { java.util.TimeZone.getTimeZone("UTC") }, starting = dev.kpui.examples.apps.calendar.CalendarSync.first)
+        kotlinx.coroutines.runBlocking {
+            source.saveCalendar(null, "School", 0x3367D6)
+            source.saveCalendar(null, "Family", 0xB2475E)
+        }
+        val backend = dev.kpui.backend.Backend(SettingsStore.inMemory(), dev.kpui.backend.DeviceInfo("Desktop", "linux"), dev.kpui.backend.MemoryVault())
+        val sync = dev.kpui.examples.apps.calendar.CalendarSync(source, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
+        val model = dev.kpui.examples.apps.calendar.CalendarModel(source, object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }, time, platform = dev.kpui.examples.apps.calendar.RecordedCalendarPlatform(canNotify = false), hasOwn = { true })
+        shot(name, width, height, mode, { dev.kpui.examples.apps.calendar.CalendarView(model, dev.kpui.examples.apps.calendar.calendarThemes(it), sync) }) { window ->
+            model.resume()
+            // The folder is read on another thread.
+            val end = System.currentTimeMillis() + 5_000
+            while (model.calendars.size < 3 && System.currentTimeMillis() < end) { Thread.sleep(5); window.advance(0) }
+            step(window, model)
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
+        folder.deleteRecursively()
+    }
+    ownCalendar("calendar-own", 390, 800, ThemeMode.Light) { _, model -> model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars) }
+    ownCalendar("calendar-own-name-dark", 390, 800, ThemeMode.Dark) { window, model ->
+        model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars)
+        window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        window.click("new-calendar")
+    }
+    ownCalendar("calendar-sync", 390, 800, ThemeMode.Light) { _, model -> model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Account) }
     clock("clock-alarms-calendar", ThemeMode.Light, { m, _ ->
         m.requestAlarm(6, 30, dev.kpui.examples.apps.clock.Alarm.WEEKDAYS, "Work", skipUi = true)
         val today = dev.kpui.CalendarDate(2026, 12, 5).epochDay

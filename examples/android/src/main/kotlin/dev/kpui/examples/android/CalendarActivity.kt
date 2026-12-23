@@ -21,24 +21,27 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * The calendar of APPS-ROADMAP.md (W12), on the phone's own calendar store ([AndroidCalendars]).
+ * The calendar of APPS-ROADMAP.md (W12), on the phone's own calendar store ([AndroidCalendars])
+ * and the calendars it keeps in step with kpui-backend itself ([OwnCalendars]).
  * It answers what other apps ask of a calendar (`ACTION_INSERT` with `Events.CONTENT_URI`,
  * `ACTION_VIEW` of an event or of a moment), the launcher's tap on its date, the taps on its
  * notifications, and the clock's on an alarm that belongs to an event.
  */
 class CalendarActivity : Activity() {
     private lateinit var view: KpuiView
+    private val own by lazy { OwnCalendars.of(this) }
     private val model by lazy {
         CalendarModel(
-            AndroidCalendars(this), AndroidAsker(this) { view }, AndroidClockTime(this), CalendarAlarms.settings, AndroidCalendarPlatform(this),
+            own.all, AndroidAsker(this) { view }, AndroidClockTime(this), CalendarAlarms.settings, AndroidCalendarPlatform(this),
             // Calendar counts Sunday as 1; the app's days start with Monday.
             firstDayOfWeek = (Calendar.getInstance(Locale.getDefault()).firstDayOfWeek + 5) % 7 + 1,
+            hasOwn = { own.any },
         )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        view = setKpuiContent { CalendarView(model) }
+        view = setKpuiContent { CalendarView(model, sync = own.sync) }
         // The screens come back after Android dropped the activity in the background.
         view.keepState("screens", model.stateSaver())
         if (savedInstanceState == null) follow(intent)
@@ -53,10 +56,13 @@ class CalendarActivity : Activity() {
     override fun onResume() {
         super.onResume()
         model.resume()
+        own.sync.start()
+        CalendarSyncJob.plan(this, own.sync.signedIn)
     }
 
     override fun onPause() {
         model.pause()
+        own.sync.pause()
         super.onPause()
     }
 

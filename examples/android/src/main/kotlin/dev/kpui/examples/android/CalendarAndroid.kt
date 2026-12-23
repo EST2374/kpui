@@ -51,7 +51,16 @@ object CalendarAlarms {
 
     /** Plans the alarms anew; [receiver]'s broadcast is held open until that is done. */
     fun plan(context: Context, receiver: BroadcastReceiver) {
-        if (!CalendarRings(settings).any) return
+        // The app's own calendars remind by themselves: after a restart nothing would wake them.
+        val own = OwnCalendars.of(context)
+        val rings = CalendarRings(settings).any
+        if (!rings && !own.any) return
+        if (own.any && !rings) {
+            val pending = receiver.goAsync()
+            own.remind { pending.finish() }
+            return
+        }
+        own.remind {}
         val pending = receiver.goAsync()
         plan(context).invokeOnCompletion { pending.finish() }
     }
@@ -59,10 +68,10 @@ object CalendarAlarms {
     /** Plans the alarms anew. */
     fun plan(context: Context): Job = scope.launch {
         // Without the permission nothing is known, which is no reason to take alarms away.
-        if (!AndroidCalendars.allowed(context)) return@launch
+        if (!AndroidCalendars.allowed(context) && !OwnCalendars.of(context).any) return@launch
         try {
             val now = WallTime.of(System.currentTimeMillis(), TimeZone.getDefault())
-            ring(context, CalendarRings(settings).plan(AndroidCalendars(context), now))
+            ring(context, CalendarRings(settings).plan(OwnCalendars.of(context).all, now))
         } catch (e: RuntimeException) {
             Log.w("kpui-calendar", "Could not plan the alarms", e)
         }
@@ -149,7 +158,6 @@ class CalendarReminderReceiver : BroadcastReceiver() {
         if (!(settings.boolean("notifies") ?: (AndroidCalendarPlatform.otherCalendar(context) == null))) return
         val hidden = settings.lines("calendars").filter { it.startsWith("-") }.mapTo(HashSet()) { it.drop(1) }
         val zone = TimeZone.getDefault()
-        val today = WallTime.day(WallTime.of(System.currentTimeMillis(), zone))
         val columns = arrayOf(
             CalendarAlerts.EVENT_ID, CalendarAlerts.CALENDAR_ID, CalendarAlerts.TITLE, CalendarAlerts.BEGIN, CalendarAlerts.END,
             CalendarAlerts.ALL_DAY, CalendarAlerts.EVENT_LOCATION,
@@ -171,9 +179,6 @@ class CalendarReminderReceiver : BroadcastReceiver() {
             Log.w("kpui-calendar", "Could not read what is due", e)
             return
         }
-        val host = AndroidNotifications(context, smallIcon = R.mipmap.ic_calendar, open = { notification ->
-            CalendarActivity.event(context, notification.target.orEmpty().removePrefix(CalendarNotes.TARGET))
-        })
-        for (event in due.values) host.post(CalendarNotes.of(event, today, android.text.format.DateFormat.is24HourFormat(context)))
+        OwnCalendars.notifyOf(context, due.values)
     }
 }

@@ -43,6 +43,7 @@ import kotlin.system.exitProcess
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
+ * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
  * `--app=launcher` one of the example apps, `--app=isle` the showcase launcher in 3D, as are `--app=clock` (alarms ring while it runs),
@@ -161,8 +162,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             // A folder of the user's can sync with their kpui-backend (its roadmap B4); the
             // made-up notes never leave this program.
             val sync = folder?.let {
-                val backend = dev.kpui.backend.Backend(Kpui.settings("kpui-backend"), dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()))
-                dev.kpui.examples.apps.notes.NotesSync(model, backend, dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
+                dev.kpui.examples.apps.notes.NotesSync(model, backend(), dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
             window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }.whenClosed {
                 // The note being written is saved by it.
@@ -319,14 +319,28 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             }
         }
         "calendar" -> run {
-            // Made-up calendars around today: the desktop has no store of its own that apps share.
+            // The user's calendars in a folder (`--folder=`), one that other calendar programs read as well and that
+            // syncs with their kpui-backend (its roadmap B14), or made-up ones around today.
             val time = SystemClockTime
             val today = dev.kpui.examples.apps.calendar.WallTime.day(dev.kpui.examples.apps.calendar.WallTime.of(time.now(), time.zone))
+            val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File)
+            val stored = folder?.let {
+                dev.kpui.examples.apps.calendar.StoredCalendars(
+                    it, starting = dev.kpui.examples.apps.calendar.CalendarSync.first,
+                    account = { dev.kpui.examples.apps.calendar.CalendarSync.place(backend(), "This computer") },
+                )
+            }
+            val sync = stored?.let { dev.kpui.examples.apps.calendar.CalendarSync(it, backend(), dev.kpui.backend.FileSyncStore(File(folder, ".kpui-sync.json"))) }
             val model = dev.kpui.examples.apps.calendar.CalendarModel(
-                dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), MadeUpPhone, time, Kpui.settings("calendar"), CalendarLink,
+                stored ?: dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), MadeUpPhone, time,
+                Kpui.settings(if (folder == null) "calendar" else "calendar-own"), CalendarLink, hasOwn = { stored != null },
             )
-            window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model) }.also { model.resume() }.whenClosed {
+            window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model, sync = sync) }.also {
+                model.resume()
+                sync?.start()
+            }.whenClosed {
                 model.pause()
+                sync?.release()
                 model.release()
             }
         }
@@ -417,6 +431,10 @@ private fun reportAndExit() {
     println("first frame: $memory")
     exitProcess(0)
 }
+
+/** This computer's account on kpui-backend, one for the notes and the calendar. */
+private fun backend(): dev.kpui.backend.Backend =
+    dev.kpui.backend.Backend.shared { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
 
 /** What this computer is called, for the list of devices on kpui-backend. */
 private fun computerName(): String =
