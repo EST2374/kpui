@@ -53,6 +53,16 @@ internal fun PaintScope.stopMark(mode: LegMode, x: Float, y: Float, size: Float,
             box(4.4f, 11.4f, 2f, 2.2f, 0.7f, ink)
             box(9.6f, 11.4f, 2f, 2.2f, 0.7f, ink)
         }
+        LegMode.Ferry -> {
+            // A funnel, the deck with its windows, the hull and the water under it.
+            box(8.6f, 2f, 1.8f, 2.6f, 0.4f, ink)
+            box(4.8f, 4f, 6.8f, 4.4f, 1f, ink)
+            box(5.8f, 5.2f, 1.9f, 1.6f, 0.4f, color)
+            box(8.6f, 5.2f, 1.9f, 1.6f, 0.4f, color)
+            box(2.4f, 7.9f, 11.2f, 1.6f, 0.5f, ink)
+            box(3.4f, 7.9f, 9.2f, 3.7f, 1.8f, ink)
+            box(3.2f, 12.7f, 9.6f, 1f, 0.5f, ink)
+        }
         else -> {
             box(4f, 2.8f, 8f, 8.8f, 2f, ink)
             box(5.2f, 4.4f, 5.6f, 3.2f, 0.6f, color)

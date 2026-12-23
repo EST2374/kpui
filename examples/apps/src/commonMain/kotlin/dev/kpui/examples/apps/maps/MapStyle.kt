@@ -126,7 +126,8 @@ enum class LabelKind { Country, City, Town, Village, Suburb, Water, Station, Sto
 /**
  * A name that stands over the map's tiles: [text] at the point [x], [y] of [Mercator]'s
  * square. Among names that would touch, the one with the smaller [order] stays. It shows from
- * the level [from] up to [to]. A station's or a stop's says with [transit] what stops there.
+ * the level [from] up to [to]. A station's or a stop's says with [transit] what stops there,
+ * and is not [named] where only its mark finds room.
  */
 class MapLabel(
     val text: String,
@@ -137,7 +138,11 @@ class MapLabel(
     val from: Int,
     val to: Int,
     val transit: LegMode? = null,
+    val named: Boolean = true,
 ) {
+    /** This station or stop by its mark alone; [text] still says which it is to who taps it. */
+    internal fun unnamed(): MapLabel = MapLabel(text, x, y, kind, order, from, to, transit, named = false)
+
     /** The size its text is written in, in points. */
     val size: Float
         get() = when (kind) {
@@ -172,7 +177,11 @@ class MapLabel(
                 LegMode.Bus -> "Bus station"
                 else -> "Station"
             }
-            LabelKind.Stop -> if (transit == LegMode.Tram) "Tram stop" else "Bus stop"
+            LabelKind.Stop -> when (transit) {
+                LegMode.Tram -> "Tram stop"
+                LegMode.Ferry -> "Ferry pier"
+                else -> "Bus stop"
+            }
             else -> ""
         }
 }
@@ -879,6 +888,8 @@ object MapStyle {
                         else -> continue
                     }
                     "bus" -> if (under == "bus_station") Triple(LabelKind.Station, 280 + r, 15) else Triple(LabelKind.Stop, 700 + r, 17)
+                    // Harbours have a class of their own: what the tiles name there are marinas and docks.
+                    "ferry_terminal" -> Triple(LabelKind.Stop, 600 + r, 15)
                     // The parks a town knows by name; the tiles also name every playground and dog run.
                     "park" -> if (r <= 8) Triple(LabelKind.Park, 550 + r, 15) else continue
                     else -> continue
@@ -888,6 +899,7 @@ object MapStyle {
                     under == "subway" -> LegMode.Subway
                     under == "tram_stop" -> LegMode.Tram
                     feature.value(kind) == "bus" -> LegMode.Bus
+                    feature.value(kind) == "ferry_terminal" -> LegMode.Ferry
                     else -> LegMode.RegionalRail
                 }
                 val name = names.of(feature) ?: continue
@@ -907,6 +919,9 @@ object MapStyle {
      * name does not come and go while the map is dragged. Widths are taken from the letters'
      * count; a name needs room, not a measure. On a map with [bearing] at its top the names
      * still stand upright, so their points are turned before their room is looked at.
+     *
+     * A station or a stop whose name finds no room shows its mark where that does, after all
+     * names have theirs: a mark never takes a name's place.
      */
     fun arrange(labels: Collection<MapLabel>, level: Int, most: Int = 48, bearing: Float = 0f): List<MapLabel> {
         val world = Mercator.TILE * (1 shl level).toDouble()
@@ -918,8 +933,8 @@ object MapStyle {
         // Where each name already stands: neighbouring tiles both hold a name near their edge,
         // and a station of two lines is two points of one name.
         val places = HashMap<String, ArrayList<DoubleArray>>()
-        for (label in labels.sortedWith(compareBy<MapLabel> { it.order }.thenBy { it.text }.thenBy { it.x }.thenBy { it.y })) {
-            if (level < label.from || level > label.to) continue
+        // Whether [label] stands now, or the same name does close by.
+        fun place(label: MapLabel): Boolean {
             // The map shows a level from 0.71 to 1.41 of its size; names keep clear at the smallest.
             val halfWidth = halfWidth(label) * SPREAD
             val halfHeight = max(label.size * 0.8f, label.mark / 2f + 1f) * SPREAD
@@ -928,12 +943,22 @@ object MapStyle {
             val x = label.x * world * cosine + label.y * world * sine + middle(label) * SPREAD
             val y = -label.x * world * sine + label.y * world * cosine
             val same = places.getOrPut(label.text) { ArrayList() }
-            if (same.any { abs(it[0] - x) < SAME_PLACE && abs(it[1] - y) < SAME_PLACE }) continue
-            if (boxes.any { abs(it[0] - x) < it[2] + halfWidth && abs(it[1] - y) < it[3] + halfHeight }) continue
+            if (same.any { abs(it[0] - x) < SAME_PLACE && abs(it[1] - y) < SAME_PLACE }) return true
+            if (boxes.any { abs(it[0] - x) < it[2] + halfWidth && abs(it[1] - y) < it[3] + halfHeight }) return false
             val box = doubleArrayOf(x, y, halfWidth, halfHeight)
             same.add(box)
             boxes.add(box)
             shown.add(label)
+            return true
+        }
+        val nameless = ArrayList<MapLabel>()
+        for (label in labels.sortedWith(compareBy<MapLabel> { it.order }.thenBy { it.text }.thenBy { it.x }.thenBy { it.y })) {
+            if (level < label.from || level > label.to) continue
+            if (!place(label) && label.transit != null) nameless.add(label.unnamed())
+            if (shown.size == most) return shown
+        }
+        for (mark in nameless) {
+            place(mark)
             if (shown.size == most) break
         }
         return shown
@@ -941,12 +966,13 @@ object MapStyle {
 
     // Half the width of [label] with its mark, in points.
     private fun halfWidth(label: MapLabel): Float {
+        if (!label.named) return label.mark / 2f + 1f
         val letters = label.text.length * label.size * LETTER + label.size
         return if (label.mark > 0f) (label.mark / 2f + label.beside + letters) / 2f else letters / 2f
     }
 
     // How far to the right of its point the middle of [label] with its mark lies, in points.
-    private fun middle(label: MapLabel): Float = if (label.mark > 0f) halfWidth(label) - label.mark / 2f else 0f
+    private fun middle(label: MapLabel): Float = if (label.mark > 0f && label.named) halfWidth(label) - label.mark / 2f else 0f
 
     // ---------------------------------------------------------------------------------------------
     // Numbers

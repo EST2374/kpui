@@ -2112,8 +2112,10 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   upright on a turned map. Among the last places a tapped one says "Underground station" or "Tram
   stop", and the lines' badges in routes, journeys and departures have an icon per kind too, where
   all were a train. Looked at with the real tiles of Vienna, Berlin and London; cases in
-  `VectorMapTest` and `DeparturesTest`, `maps-stations*` screenshots. Left: a stop whose name finds
-  no room shows no mark either; piers.
+  `VectorMapTest` and `DeparturesTest`, `maps-stations*` screenshots. A stop whose
+  name finds no room shows its mark alone, once every name has its place, and says its name when
+  tapped. Ferries' piers have a mark too, a ship; looked at in Venice, Istanbul, Hamburg, Sydney
+  and on Vienna's canal. Left: a station of trains and underground under one name shows one mark.
 
 ### W9 · Settings (maybe)
 

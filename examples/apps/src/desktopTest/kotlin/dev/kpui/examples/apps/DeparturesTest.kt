@@ -341,6 +341,21 @@ class DeparturesTest {
     }
 
     @Test
+    fun aStopThatShowsOnlyItsMarkSaysItsNameWhenTapped() {
+        val opened = open(SettingsStore.inMemory(mapOf("camera" to "${0.5 + 200.0 / (256 shl 17)}\t0.5\t17.0")))
+        opened.tapAt(255.0, -18.0)
+        assertEquals("Element Avenue East", opened.model.place?.name)
+        assertEquals("Bus stop", opened.model.place?.detail)
+        opened.window.click("place-close")
+        opened.window.settle()
+        // Beside the mark a tap means the map, or the stop whose name stands there.
+        opened.tapAt(255.0, -18.0, dx = -30f)
+        assertNull(opened.model.place)
+        opened.tapAt(255.0, -18.0, dx = 60f)
+        assertEquals("Element Avenue 1", opened.model.place?.name)
+    }
+
+    @Test
     fun theMinutesCountDownWithoutARequest() {
         val opened = open()
         opened.tapAt(300.0, 0.0)
