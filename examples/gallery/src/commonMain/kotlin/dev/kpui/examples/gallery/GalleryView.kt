@@ -407,7 +407,6 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             rounded(theme.metrics.radius)
             bg(theme.palette.window)
             border(1.px, theme.palette.border)
-            textColor(theme.palette.text)
             text("themed(…)") { flex1() }
             button("Button") {}
             switch(true) {}

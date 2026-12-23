@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: text inside `themed(theme) { }` and `themed(themes) { }` has the theme's text
+  colour. So far it kept the colour of the box around, near black in a dark part of a light
+  window, unless the block set `textColor(theme.palette.text)` itself; that line can go. A part
+  that relied on the colour from outside sets it in its block now.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

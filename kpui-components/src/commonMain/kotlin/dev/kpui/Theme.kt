@@ -324,21 +324,23 @@ fun themes(): Themes = CurrentTheme.current.themes
  *
  * ```
  * themed(Theme.dark()) {
- *     bg(theme.palette.window); textColor(theme.palette.text); p(4)
+ *     bg(theme.palette.window); p(4)
  *     button("Run") { }                // a dark button
  *     child(console)                   // and every view inside
  * }
  * ```
  *
- * Views inside it render again when the theme given here changes. Menus, dialogs and tooltips
- * opened inside it take it too.
+ * Text inside has the theme's text colour, whatever colour text has around the div; another one
+ * is set in the block (`textColor`) or on the text. The div has no background until it is given
+ * one. Views inside it render again when the theme given here changes. Menus, dialogs and
+ * tooltips opened inside it take it too.
  */
 fun ParentElement.themed(theme: Theme, block: Div.() -> Unit = {}): Div =
-    provide(CurrentTheme, ThemeChoice(CurrentTheme.current.themes, theme), block)
+    provide(CurrentTheme, ThemeChoice(CurrentTheme.current.themes, theme)) { inItsTheme(block) }
 
 /** Creates a [Div] inside which [theme] applies; see the [themed] that adds it. */
 fun themed(theme: Theme, block: Div.() -> Unit = {}): Div =
-    provide(CurrentTheme, ThemeChoice(CurrentTheme.current.themes, theme), block)
+    provide(CurrentTheme, ThemeChoice(CurrentTheme.current.themes, theme)) { inItsTheme(block) }
 
 /**
  * Adds a [Div] inside which [themes] apply, with their own light/dark [Themes.mode]: a part of
@@ -346,11 +348,22 @@ fun themed(theme: Theme, block: Div.() -> Unit = {}): Div =
  * window of another one.
  */
 fun ParentElement.themed(themes: Themes, block: Div.() -> Unit = {}): Div =
-    provide(CurrentTheme, ThemeChoice(themes, null), block)
+    provide(CurrentTheme, ThemeChoice(themes, null)) { inItsTheme(block) }
 
 /** Creates a [Div] inside which [themes] apply; see the [themed] that adds it. */
 fun themed(themes: Themes, block: Div.() -> Unit = {}): Div =
-    provide(CurrentTheme, ThemeChoice(themes, null), block)
+    provide(CurrentTheme, ThemeChoice(themes, null)) { inItsTheme(block) }
+
+/**
+ * What [themed] does with its div, inside which [theme] is the new one already. The colour of
+ * text is inherited from the box around it and not from the theme, so without this a text that
+ * names no colour would keep that of the theme outside: near black in a dark part of a light
+ * window, and right again as soon as the window is dark as well.
+ */
+private fun Div.inItsTheme(block: Div.() -> Unit) {
+    textColor(theme.palette.text)
+    block()
+}
 
 /**
  * The themes of this window: [ThemeManager] until assigned. Two windows of one process (two

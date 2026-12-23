@@ -198,8 +198,7 @@ class WeatherView(
             val at = model.clockNow()
             val sky = forecast.skyAt(at, model.sceneEffect.kind ?: forecast.now.kind)
             themed(sceneTheme(sky)) {
-                // The type's colour comes from the window's theme until it is set: dark in light mode.
-                col(); flex1(); minH(0.px); bg(sky.base); textColor(theme.palette.text)
+                col(); flex1(); minH(0.px); bg(sky.base)
                 div {
                     row(); itemsCenter(); h(56.px); px(8.px); flexNone(); bg(sky.top.mix(Color.Black, 0.16f))
                     button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
