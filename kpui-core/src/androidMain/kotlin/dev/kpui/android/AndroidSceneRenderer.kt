@@ -2,9 +2,12 @@ package dev.kpui.android
 
 import android.annotation.TargetApi
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.RenderNode
@@ -14,14 +17,23 @@ import android.util.LongSparseArray
 import dev.kpui.BoxShadow
 import dev.kpui.Color
 import dev.kpui.Fill
+import dev.kpui.Finish
+import dev.kpui.FinishShader
 import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathClip
+import dev.kpui.PathGradient
+import dev.kpui.PathPaint
+import dev.kpui.PictureRepeat
 import dev.kpui.Scene
 import dev.kpui.SceneParts
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
+import dev.kpui.TrianglePicture
+import dev.kpui.TrianglePictures
+import java.util.WeakHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -445,33 +457,16 @@ class AndroidSceneRenderer : SceneVisitor {
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
     ) {
-        val canvas = target()
-        // One straight stroke (PaintScope.line) is drawn as a line: a path object of Android's
-        // for each of a few hundred streaks of rain, made anew in every frame since they
-        // move, cost the UI thread more than everything else such a frame draws.
+        // A path of one straight stroke is drawn as a line, without a path object of Android's.
         if (fill.isTransparent && scaleX == 1f && scaleY == 1f && path.verbCount == 2 &&
             path.verb(0) == Path.Verb.Move && path.verb(1) == Path.Verb.Line
         ) {
-            if (stroke.isTransparent) return
             val p = path.coordinates
-            val dx = p[2] - p[0]
-            val dy = p[3] - p[1]
-            val length = sqrt(dx * dx + dy * dy)
-            val half = strokeWidth / 2f
-            // With its round ends the stroke is a pill along the line. Turned into place, a
-            // pill is drawn from a formula, many of them in one go; a line with round ends
-            // goes the way of any path, worked out one by one on the render thread.
-            resetPaint()
-            paint.color = stroke.argb
-            val x0 = x + p[0]
-            val y0 = y + p[1]
-            canvas.save()
-            canvas.rotate(atan2(dy, dx) * 180f / PI.toFloat(), x0, y0)
-            canvas.drawRoundRect(x0 - half, y0 - half, x0 + length + half, y0 + half, half, half, paint)
-            canvas.restore()
+            line(x + p[0], y + p[1], x + p[2], y + p[3], stroke, strokeWidth)
             return
         }
-        val native = path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
+        val canvas = target()
+        val native = native(path)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(scaleX, scaleY)
@@ -485,6 +480,87 @@ class AndroidSceneRenderer : SceneVisitor {
             canvas.drawPath(native, paint)
         }
         canvas.restore()
+    }
+
+    override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+        val gradient = paint.gradient
+        if (gradient == null && paint.color.isTransparent) return
+        val canvas = target()
+        canvas.save()
+        canvas.translate(x, y)
+        for (clip in paint.clips) {
+            canvas.clipPath(clip.platformClip as? AndroidPath ?: nativeClip(clip).also { clip.platformClip = it })
+        }
+        resetPaint()
+        if (gradient == null || !gradient.hasExtent) {
+            this.paint.color = (if (gradient == null) paint.color else gradient.stops.last().color).argb
+        } else {
+            this.paint.color = 0xFF000000.toInt()
+            this.paint.shader = shader(gradient)
+        }
+        canvas.drawPath(native(path), this.paint)
+        canvas.restore()
+    }
+
+    private fun shader(gradient: PathGradient): Shader {
+        val stops = gradient.stops
+        // Android refuses a gradient of one colour.
+        val count = max(2, stops.size)
+        val colors = IntArray(count) { stops[min(it, stops.size - 1)].color.argb }
+        val positions = FloatArray(count) { stops[min(it, stops.size - 1)].position }
+        val shader = if (gradient.isRadial) {
+            RadialGradient(0f, 0f, 1f, colors, positions, Shader.TileMode.CLAMP)
+        } else {
+            AndroidLinearGradient(0f, 0f, 1f, 0f, colors, positions, Shader.TileMode.CLAMP)
+        }
+        val map = Matrix()
+        map.setValues(floatArrayOf(gradient.a, gradient.c, gradient.tx, gradient.b, gradient.d, gradient.ty, 0f, 0f, 1f))
+        shader.setLocalMatrix(map)
+        return shader
+    }
+
+    /** The shape of what [clip] lets through. What lies outside a hole is a very large box without it. */
+    private fun nativeClip(clip: PathClip): AndroidPath {
+        val inside = AndroidPath()
+        for (shape in clip.shapes) inside.op(native(shape), AndroidPath.Op.UNION)
+        for (hole in clip.holes) {
+            val outside = AndroidPath().apply { addRect(-FAR, -FAR, FAR, FAR, AndroidPath.Direction.CW) }
+            outside.op(native(hole), AndroidPath.Op.DIFFERENCE)
+            inside.op(outside, AndroidPath.Op.UNION)
+        }
+        return inside
+    }
+
+    private fun native(path: Path): AndroidPath =
+        path.platformPath as? AndroidPath ?: buildPath(path).also { path.platformPath = it }
+
+    // A path object for each of a few hundred streaks of rain, made anew in every frame since
+    // they move, cost the UI thread more than everything else such a frame draws.
+    override fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        if (color.isTransparent) return
+        val canvas = target()
+        val dx = x1 - x0
+        val dy = y1 - y0
+        val length = sqrt(dx * dx + dy * dy)
+        val half = width / 2f
+        // With its round ends the stroke is a pill along the line. Turned into place, a
+        // pill is drawn from a formula, many of them in one go; a line with round ends
+        // goes the way of any path, worked out one by one on the render thread.
+        resetPaint()
+        paint.color = color.argb
+        canvas.save()
+        canvas.rotate(atan2(dy, dx) * 180f / PI.toFloat(), x0, y0)
+        canvas.drawRoundRect(x0 - half, y0 - half, x0 + length + half, y0 + half, half, half, paint)
+        canvas.restore()
+    }
+
+    override fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        target().drawRoundRect(
+            centerX - radius, centerY - radius, centerX + radius, centerY + radius, radius, radius, paint,
+        )
     }
 
     private fun strokePaint(stroke: Color, strokeWidth: Float) {
@@ -536,6 +612,67 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     private val vertexPaint = Paint().apply { color = Color.White.argb }
+    private val picturePaint = Paint().apply { color = Color.White.argb; isFilterBitmap = true }
+    private val pictureShaders = WeakHashMap<TrianglePicture, BitmapShader>()
+
+    private fun same(a: Finish?, b: Finish?): Boolean = if (a == null || b == null) a === b else FinishShader.together(a, b)
+
+    // The [FinishDrawing]s of what is drawn with a finish, by the arrays it comes in: one 3D
+    // scene has one or two. Android before 13 does not know the class.
+    private val finishes = WeakHashMap<TrianglePictures, Any>()
+
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) {
+        // Before Android 10 a hardware canvas draws no vertices, and each triangle takes one colour.
+        if (pictures == null || (Build.VERSION.SDK_INT < 29 && target().isHardwareAccelerated)) return triangles(xy, colors, count, x, y)
+        val canvas = target()
+        canvas.save()
+        canvas.translate(x, y)
+        // Drawn in order, those that follow each other with the same picture and finish at once.
+        val light = if (Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated) pictures.finishLight else null
+        var from = 0
+        while (from < count) {
+            val picture = pictures.pictures[from]
+            var to = from + 1
+            val finish = if (light != null) pictures.finishes[from] else null
+            while (to < count && pictures.pictures[to] === picture && (light == null || same(finish, pictures.finishes[to]))) to++
+            val numbers = (to - from) * 6
+            if (finish != null && Build.VERSION.SDK_INT >= 33) {
+                val drawn = finishes.getOrPut(pictures) { FinishDrawing { pictureShaders.getOrPut(it) { shaderOf(it) } } } as FinishDrawing
+                picturePaint.shader = drawn.shader(finish, picture, pictures, count)
+                canvas.drawVertices(
+                    Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, drawn.places, from * 6, drawn.white, 0, null, 0, 0, picturePaint,
+                )
+            } else if (picture == null) {
+                canvas.drawVertices(Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, null, 0, colors, from * 3, null, 0, 0, vertexPaint)
+            } else {
+                picturePaint.shader = pictureShaders.getOrPut(picture) { shaderOf(picture) }
+                picturePaint.isFilterBitmap = picture.smooth
+                canvas.drawVertices(
+                    Canvas.VertexMode.TRIANGLES, numbers, xy, from * 6, pictures.places, from * 6, pictures.light, from * 3, null, 0, 0, picturePaint,
+                )
+            }
+            from = to
+        }
+        picturePaint.shader = null
+        canvas.restore()
+    }
+
+    /** [picture] one unit wide and high, as its places count, and smaller copies of it for when it is far away. */
+    private fun shaderOf(picture: TrianglePicture): BitmapShader {
+        val bitmap = picture.image.platformImage as Bitmap
+        if (picture.smooth) bitmap.setHasMipMap(true)
+        return BitmapShader(bitmap, tileOf(picture.repeatX), tileOf(picture.repeatY)).apply {
+            setLocalMatrix(Matrix().apply { setScale(1f / bitmap.width, 1f / bitmap.height) })
+            // Read by a finish's program there is no paint that says it.
+            if (Build.VERSION.SDK_INT >= 33) filterMode = if (picture.smooth) BitmapShader.FILTER_MODE_LINEAR else BitmapShader.FILTER_MODE_NEAREST
+        }
+    }
+
+    private fun tileOf(repeat: PictureRepeat): Shader.TileMode = when (repeat) {
+        PictureRepeat.Clamp -> Shader.TileMode.CLAMP
+        PictureRepeat.Repeat -> Shader.TileMode.REPEAT
+        PictureRepeat.Mirror -> Shader.TileMode.MIRROR
+    }
 
     override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
         if (count == 0) return
@@ -565,6 +702,9 @@ class AndroidSceneRenderer : SceneVisitor {
     }
 
     private companion object {
+        /** Farther than anything a window shows, for what has no edge. */
+        const val FAR = 1e5f
+
         // Pixels of a kept blur's picture per sigma: drawn larger with straight lines between
         // its pixels, it is within a third of a hundredth of the blur itself.
         const val MASK_SIGMA = 4f

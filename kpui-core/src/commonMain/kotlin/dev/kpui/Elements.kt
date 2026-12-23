@@ -797,11 +797,9 @@ class PaintScope internal constructor(
     fun nextFrame(afterMillis: Long) {
         when {
             !inSight -> cx.wakeView(WAKE_WHEN_DRAWN)
-            afterMillis <= 0L -> cx.requestAnimationFrame()
-            else -> {
-                val every = afterMillis * 1_000_000L
-                cx.wakeView(max(WAKE_WHEN_DRAWN + 1, cx.frameTimeNanos + every - WAKE_EARLY_NANOS), every)
-            }
+            // The refresh nearest a time this close is the next one.
+            afterMillis * 1_000_000L <= WAKE_EARLY_NANOS -> cx.requestAnimationFrame()
+            else -> cx.wakeViewAfter(afterMillis)
         }
     }
 
@@ -837,12 +835,45 @@ class PaintScope internal constructor(
         cx.scene.vector(path, origin.x, origin.y, 1f, 1f, fill, stroke, strokeWidth)
     }
 
-    internal fun paintLottie(animation: Lottie, frame: Float, x: Float, y: Float, width: Float, height: Float) {
-        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height)
+    /** The inside of [path] filled as [paint] says: with a gradient across it, or cut by other paths. */
+    @ExperimentalKpuiApi
+    fun path(path: Path, paint: PathPaint) {
+        cx.scene.path(path, origin.x, origin.y, paint)
     }
 
-    fun line(from: Point, to: Point, color: Color, width: Float = 1f) {
-        path(Path().moveTo(from.x, from.y).lineTo(to.x, to.y), stroke = color, strokeWidth = width)
+    internal fun paintLottie(animation: Lottie, frame: Float, x: Float, y: Float, width: Float, height: Float) {
+        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height, cx.text)
+    }
+
+    /** A straight stroke of [width] with round ends. */
+    fun line(from: Point, to: Point, color: Color, width: Float = 1f) = line(from.x, from.y, to.x, to.y, color, width)
+
+    /**
+     * [line] from ([x0], [y0]) to ([x1], [y1]) in plain numbers. It makes no object, neither here
+     * nor where it is drawn, so a canvas can draw hundreds in every frame (rain, a chart's bars).
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float = 1f) {
+        cx.scene.line(origin.x, origin.y, x0, y0, x1, y1, color, width)
+    }
+
+    /**
+     * A circle around ([centerX], [centerY]) filled with [color]: what [quad] draws for a square
+     * box rounded by half its side, without an object, as [line] is.
+     */
+    fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (radius > 0f) cx.scene.circle(origin.x, origin.y, centerX, centerY, radius, color)
+    }
+
+    /**
+     * Draws [image] into [bounds], all of it and stretched to their shape: a frame of an
+     * [AnimatedImage] at a moment of the canvas's own choosing, a picture that is zoomed and
+     * moved. What lies outside the canvas is drawn too; clip the element around it
+     * (`overflowHidden()`) where that shows.
+     */
+    fun image(image: Image, bounds: Rect) {
+        if (image.width == 0 || image.height == 0 || bounds.isEmpty) return
+        val source = Rect(0f, 0f, image.width.toFloat(), image.height.toFloat())
+        cx.scene.picture(image, bounds.offset(origin.x, origin.y), source, Corners.all(0f))
     }
 
     fun text(content: String, x: Float, y: Float, style: TextStyle = textStyle) {
@@ -885,9 +916,18 @@ class PaintScope internal constructor(
     fun scene3d(camera: Camera, lighting: Lighting = Lighting.Default, draw: Scene3DScope.() -> Unit) {
         if (width <= 0f || height <= 0f) return
         val scope = scene3dScope(scenes3d++)
-        scope.begin(camera, lighting, width, height)
+        val stats = cx.frameStats
+        val started = if (stats != null) cx.statsNanos() else 0L
+        scope.begin(camera, lighting, width, height, cx.scale)
         scope.draw()
-        scope.finish(cx.scene, origin.x, origin.y)
+        scope.finish(cx.scene, origin.x, origin.y, cx.hasDepthBuffer)
+        if (stats != null) {
+            stats.scenes3d++
+            stats.scene3dNanos += cx.statsNanos() - started
+            stats.trianglesCopied += scope.keptTriangles - scope.workedOutTriangles
+            stats.trianglesWorkedOut += scope.workedOutTriangles
+            stats.trianglesSorted += scope.sortedTriangles
+        }
     }
 
     private fun scene3dScope(index: Int): Scene3DScope {
@@ -986,7 +1026,7 @@ class UniformList(
             floor(state.scrollY / itemHeight).toInt()
         }
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
-        val to = (firstVisible + ceil(viewport / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
+        val to = (firstVisible + ceil((viewport + cx.roomUnderBar) / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from == builtFrom && to == builtTo && children.isNotEmpty()) return
 
         val rows = spare

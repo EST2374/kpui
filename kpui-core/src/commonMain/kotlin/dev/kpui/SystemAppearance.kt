@@ -10,7 +10,9 @@ object SystemAppearance {
     /**
      * Space at the window's edges that system UI covers: status and navigation bars, display
      * cutouts and the on-screen keyboard on Android. Zero on desktop. The root element should
-     * keep its content out of it, which the components' `surface { }` does for you.
+     * keep its content out of it, which the components' `surface { }` does for you. The
+     * background of a box that ends where a bar begins goes on behind the bar, and what
+     * scrolls down to the bar at the foot shows behind it too, so the bars look like the app.
      */
     var safeArea: Edges by globalState(Edges.Zero)
 
@@ -23,17 +25,24 @@ object SystemAppearance {
     var keyboardHeight: Float by globalState(0f)
 
     /**
+     * Whether the system's bar at the foot has buttons to press (back, home), which content
+     * scrolled behind it must leave legible; not so where one swipes instead. It comes with
+     * another [safeArea], so windows need not be told.
+     */
+    internal var barHasButtons = true
+
+    /**
      * Whether the UI behind the system bars is dark, so their icons should be light, for every
      * window that did not say so itself with [reportContentBehindBars] (the components'
-     * `surface { }` does). The Android host applies it; `null` leaves the bars alone.
+     * `surface { }` does). The Android host goes by it where the colours drawn behind a bar do
+     * not tell; `null` leaves the bars alone there.
      */
     var contentIsDark: Boolean? by globalState(null)
 
     /**
      * The colour of the UI behind the system bars, for every window that did not say so itself
-     * with [reportContentBehindBars]. The Android host makes it the window's background, from
-     * which Android 15 and later pick the colour and the icons of a three-button navigation bar;
-     * `null` leaves the window's background alone.
+     * with [reportContentBehindBars]. The Android host makes it the window's background, which
+     * shows until a frame reaches the window's edges; `null` leaves that alone.
      */
     var windowColor: Color? by globalState(null)
 
@@ -67,16 +76,17 @@ enum class MotionPreference {
 
 /**
  * Says how the content of the window being drawn looks behind its system bars: whether it is
- * [dark], so that the bars get light icons, and its [color], which Android 15 and later put
- * behind a three-button navigation bar. Call it in the `render` of a window's root; the
+ * [dark], so that the bars get light icons, and its [color], which becomes the background of
+ * the window. The Android host looks at what is drawn behind each bar first and goes by [dark]
+ * where that does not tell: over a picture, a 3D scene or the wallpaper, and on a colour of
+ * middling brightness, such as a blue sky. Call it in the `render` of a window's root; the
  * components' `surface { }` does, from the theme. Each window keeps what it was told, so two
  * activities or windows with different themes leave each other's bars alone, and telling it
  * renders nothing again. Outside a window's frame it does nothing.
  *
  * A [color] that is not opaque, such as [Color.Transparent] for a home screen over the
- * wallpaper (with a wallpaper theme), makes the Android host drop the contrast scrim that a
- * three-button navigation bar otherwise gets, so what is behind the window shows there too and
- * [dark] alone picks the buttons' colour. Call it after `surface { }`, which reports first.
+ * wallpaper (with a wallpaper theme), lets what is behind the window show behind the bars too.
+ * Call it after `surface { }`, which reports first.
  */
 fun reportContentBehindBars(dark: Boolean, color: Color) {
     val window = Kpui.windowDrawingHere() ?: return

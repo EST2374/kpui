@@ -50,11 +50,16 @@ class NavigationHistory(private val limit: Int = 100) {
         return places[index]
     }
 
-    /** Forgets the places of the file at [path], as when it was deleted. */
+    /** Keeps the places of the file at [from], or of the files in that folder, under the name [to]. */
+    fun moved(from: String, to: String) {
+        for (i in places.indices) PathText.moved(places[i].path, from, to)?.let { places[i] = places[i].copy(path = it) }
+    }
+
+    /** Forgets the places of the file at [path], or of the files in that folder, as when it was deleted. */
     fun forget(path: String) {
         var i = 0
         while (i < places.size) {
-            if (places[i].path == path) {
+            if (places[i].path == path || PathText.isInside(places[i].path, path)) {
                 places.removeAt(i)
                 if (index >= i) index--
             } else {
@@ -79,9 +84,14 @@ class RecentFiles(private val limit: Int = 50) {
         if (list.size > limit) list.removeAt(list.size - 1)
     }
 
-    /** Forgets the file at [path]. */
+    /** Keeps the file at [from], or the files in that folder, under the name [to]. */
+    fun moved(from: String, to: String) {
+        for (i in list.indices) PathText.moved(list[i], from, to)?.let { list[i] = it }
+    }
+
+    /** Forgets the file at [path], or the files in that folder. */
     fun remove(path: String) {
-        list.remove(path)
+        list.removeAll { it == path || PathText.isInside(it, path) }
     }
 }
 

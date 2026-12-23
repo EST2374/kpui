@@ -1199,7 +1199,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             id("picture-${part.key}")
             w(width.px); h(height.px); rounded(14.px); flexNone(); cursorPointer()
             onClick { model.showPicture(part.key) }
-            if (image != null) {
+            val moving = model.moving(part)
+            if (image != null && moving != null) {
+                img(moving) { w(width.px); h(height.px); rounded(14.px); bg(theme.palette.surfacePressed); play() }
+            } else if (image != null) {
                 img(image) { w(width.px); h(height.px); rounded(14.px); fit(ObjectFit.Cover) }
             } else {
                 bg(theme.palette.surfacePressed)
