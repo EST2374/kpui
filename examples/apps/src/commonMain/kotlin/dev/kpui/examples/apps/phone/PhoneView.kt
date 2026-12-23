@@ -26,6 +26,10 @@ import dev.kpui.examples.apps.contacts.PhoneNumber
  */
 private val callGreen = KpuiGreen.Light
 
+// Buttons that call are green whatever colour the user gave the apps: a red one hangs up.
+private val callFill: Color get() = if (theme.isDark) KpuiGreen.Dark else KpuiGreen.Light
+private val onCallFill: Color get() = if (theme.isDark) KpuiGreen.OnDark else Color.White
+
 /** An e-mail address, one row of a contact's page. */
 private class Email(val address: PhoneNumber)
 
@@ -190,10 +194,10 @@ class PhoneView(
             div { flex1() }
             div {
                 id("dial-call"); w(128.px); h(56.px); row(); center(); gap(8.px); cursorPointer()
-                drop(palette.accent, 20f); active { opacity(0.8f) }
+                drop(callFill, 20f); active { opacity(0.8f) }
                 onClick { dial.call() }
-                icon(AppIcons.Call) { size(20.px); color(palette.onAccent) }
-                text("Call") { size(14.px); weight(FontWeight.Medium); color(palette.onAccent) }
+                icon(AppIcons.Call) { size(20.px); color(onCallFill) }
+                text("Call") { size(14.px); weight(FontWeight.Medium); color(onCallFill) }
             }
             div {
                 flex1(); row(); center()
@@ -708,9 +712,9 @@ class PhoneView(
     private fun ParentElement.pageAction(key: String, path: String, label: String, accent: Boolean = false, onTap: () -> Unit) = div {
         val palette = theme.palette
         id(key); row(); itemsCenter(); gap(8.px); h(48.px); px(20.px); cursorPointer()
-        drop(if (accent) palette.accent else palette.surface, 16f); active { opacity(0.8f) }
+        drop(if (accent) callFill else palette.surface, 16f); active { opacity(0.8f) }
         onClick { onTap() }
-        val color = if (accent) palette.onAccent else palette.text
+        val color = if (accent) onCallFill else palette.text
         icon(path) { size(20.px); color(color); if (path != AppIcons.Call) stroke(2f) }
         text(label) { size(14.px); weight(FontWeight.Medium); color(color) }
     }
@@ -828,10 +832,10 @@ class PhoneView(
                             row(); wrap(); gap(8.px); pl(32.px); pt(6.px)
                             div {
                                 id("call-back"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()
-                                drop(palette.accent, 14f); active { opacity(0.8f) }
+                                drop(callFill, 14f); active { opacity(0.8f) }
                                 onClick { model.dial.call(call.number) }
-                                icon(AppIcons.Call) { size(18.px); color(palette.onAccent) }
-                                text("Call") { size(14.px); weight(FontWeight.Medium); color(palette.onAccent) }
+                                icon(AppIcons.Call) { size(18.px); color(onCallFill) }
+                                text("Call") { size(14.px); weight(FontWeight.Medium); color(onCallFill) }
                             }
                             div {
                                 id("call-message"); row(); itemsCenter(); gap(6.px); h(40.px); px(14.px); cursorPointer()

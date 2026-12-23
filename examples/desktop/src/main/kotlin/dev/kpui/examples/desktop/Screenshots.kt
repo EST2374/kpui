@@ -1508,6 +1508,16 @@ private fun appShots(shot: Shot) {
     settings("settings-dark", ThemeMode.Dark, dark = true)
     settings("settings-apps", ThemeMode.Light, end = true)
     settings("settings-search-dark", ThemeMode.Dark, query = "de", dark = true)
+    // The look of all apps: as designed, and then a look of the user's own, taken back after it.
+    val look = dev.kpui.examples.apps.AppLook
+    settings("settings-look", ThemeMode.Light, height = 960, screen = dev.kpui.examples.apps.settings.SettingsScreen.Look)
+    look.choose(dev.kpui.examples.apps.AppShape.Leaf)
+    look.choose(dev.kpui.examples.apps.AppColor.named.first { it.first == "Red" }.second)
+    settings("settings-look-red-dark", ThemeMode.Dark, height = 1000, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Look)
+    look.choose(dev.kpui.examples.apps.AppShape.Material)
+    look.choose(dev.kpui.examples.apps.AppColor.named.first { it.first == "Blue" }.second)
+    settings("settings-look-material", ThemeMode.Light, height = 1000, screen = dev.kpui.examples.apps.settings.SettingsScreen.Look)
+    look.reset()
     settings("settings-volume", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Volume))
     settings("settings-brightness-locked", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Brightness))
     settings(

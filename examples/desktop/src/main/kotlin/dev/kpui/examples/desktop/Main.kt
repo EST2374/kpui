@@ -65,6 +65,7 @@ fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     // Each app keeps its settings in its own file there: photos.properties, calculator.properties, ...
     DesktopStorage.install("kpui-examples")
+    dev.kpui.examples.apps.AppLook.keepIn(Kpui.settings(dev.kpui.examples.apps.AppLook.STORE))
     // The apps' feedback buttons: a report goes to the feedback service where one is named
     // (-Dkpui.feedbackServer=... or KPUI_FEEDBACK_SERVER), else into a mail, or an issue in the browser.
     dev.kpui.examples.apps.Feedback.platform = System.getProperty("os.name") + " " + System.getProperty("os.version") + ", Java " + System.getProperty("java.version")

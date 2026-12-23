@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
@@ -39,9 +41,9 @@ private const val HOUR_W = 60
 
 /**
  * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
- * whatever the window's light or dark theme.
+ * whatever the window's light or dark theme, with the user's colour and shape ([AppLook]).
  */
-internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
+internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
     it.copy(
         palette = it.palette.copy(
             window = sky.base,
@@ -55,7 +57,7 @@ internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(KpuiGreen.Dar
             track = Color.White.withAlpha(0.18f),
         ),
     )
-}
+}, Follows.ShapeAndColour)
 
 /**
  * A card of the page over the sky: the apps' drop shape as a pane of glass. kpui has no backdrop
