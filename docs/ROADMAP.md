@@ -3129,8 +3129,8 @@ renderer. It is where the input track and M7's Android part get their acceptance
     GNOME's trash where there is one (`gio trash`), else it says that it is for good.
     Ctrl+Shift+C copies the path. In the JVM's and the native program, and from a phone in a
     project on a computer (there with a long press in the drawer's tree; the host says whether
-    it can, one from before offers nothing). `ProjectFs.managesFiles` is still off for a
-    folder on the phone itself, whose paths are addresses that Android makes up. Pictures
+    it can, one from before offers nothing), and in a folder on the phone itself: Android
+    gives its files ids that change with their names, `DocumentProjectFs` gives them paths. Pictures
     `tree-menu-*`, `new-file-*`, `delete-file-light`, `ide-phone-tree-menu`.
   - [x] Files save themselves: a second after the last change, when their project is left and
     when the window closes (which used to drop what was not saved). Ctrl+S still works, and

@@ -459,19 +459,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         session.front?.let { open(it) }
     }
 
-    /**
-     * Where [path] is in the project, as "src/main/App.kt": from the root's path, or from the
-     * project's index where paths are URIs that do not nest (Android's folders).
-     */
-    private fun relativeOf(path: String): String? {
-        val base = root.trimEnd('/', '\\')
-        // A document URI of Android's starts with its tree's URI too, but what follows is no path.
-        if ("://" !in path && path.startsWith(base) && path.length > base.length && path[base.length] in "/\\") {
-            return path.substring(base.length + 1)
-        }
-        indexed
-        return index.files.firstOrNull { it.path == path }?.relative
-    }
+    // Where path is in the project, as "src/main/App.kt", or null for a file from elsewhere.
+    private fun relativeOf(path: String): String? =
+        if (PathText.isInside(path, root)) path.substring(root.trimEnd('/', '\\').length + 1) else null
 
     private fun listing(folder: String, work: suspend () -> Unit) {
         launch {
@@ -1513,7 +1503,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 listing(this@IdeView.root) { tree.reload() }
             }
             onAction<RenameSymbol> { activeEditor?.code?.startRename() }
-            // Where files are only shown and written (a phone's own folder) these commands are not there, so no menu offers them.
+            // Where files are only shown and written (a host from before, over the network) these commands are not there, so no menu offers them.
             if (fs.managesFiles) {
                 onAction<NewFile> { openNewFile() }
                 onAction<NewFolder> { openNewFolder() }
@@ -1523,8 +1513,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 }
             }
             val path = selected
-            // A phone's file has an address of the system's in place of a path.
-            if (path != null && "://" !in path) onAction<CopyPath> { window.clipboardText = path }
+            if (path != null) onAction<CopyPath> { window.clipboardText = path }
             // Only where the host can ask for a path: the palette lists a command that has a handler.
             onOpenFolder?.let { ask -> onAction<OpenFolder> { ask() } }
             onOpenFile?.let { ask -> onAction<OpenFile> { ask() } }
