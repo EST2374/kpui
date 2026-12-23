@@ -1722,3 +1722,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     padding off `event.bounds` again. *Would help:* a touch area larger than the box
     (`touchOutset(3.px)`, as React Native's `hitSlop`), or `onTouch` on the row with the nearest
     child handed in.
+234. **What fades away still takes the finger (W8).** The card of a place stays in the tree while
+    it fades, and afterwards at an opacity of 0; as soon as the card held a list that scrolls,
+    the invisible list would have taken the drags meant for the map under it, and a test that
+    asks `shows(...)` still found its words. The view now starts a coroutine that takes the card out
+    once its motion is over. *Would help:* an end of `animate` to act on (`onEnd { }`), or
+    elements at an opacity of 0 having no hitboxes.

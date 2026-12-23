@@ -154,6 +154,9 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
     /** The route addresses among [asked]. */
     val plansAsked: List<String> get() = synchronized(this) { asked.filter { "/plan?" in it } }
 
+    /** The departure addresses among [asked]. */
+    val departuresAsked: List<String> get() = synchronized(this) { asked.filter { "/stoptimes?" in it } }
+
     /** An answer every route request gets instead of the island's routes (a recorded one, in the tests). */
     @Volatile
     var planAnswer: String? = null
@@ -173,6 +176,9 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
         if ("/plan?" in url) {
             val answer = planAnswer ?: SampleRoutes.plan(url, tramDelay)
             return HttpAnswer(200, answer.toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
+        }
+        if ("/stoptimes?" in url) {
+            return HttpAnswer(200, SampleRoutes.departures(url, tramDelay).toByteArray(Charsets.UTF_8), mapOf("content-type" to "application/json"))
         }
         if (described(url)) {
             val about = HashMap<String, String>()
@@ -277,6 +283,55 @@ internal object SampleRoutes {
         val later = if (transit) "LATER|${(first + 1_200_000L) / 1000}" else ""
         return "{\"requestParameters\":{},\"debugOutput\":{},\"from\":${place("START", from)},\"to\":${place("END", to)}," +
             "\"direct\":[${directs.joinToString(",")}],\"itineraries\":[${itineraries.joinToString(",")}],\"previousPageCursor\":\"$earlier\",\"nextPageCursor\":\"$later\"}"
+    }
+
+    /**
+     * What leaves the stops within the radius asked for (MOTIS's `stoptimes`): the tram and the
+     * bus of [plan] both ways, and train S1 at the Central Station every half hour. Every fifth
+     * bus is cancelled.
+     */
+    fun departures(url: String, delay: Int): String {
+        val query = url.substringAfter('?').split('&').associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
+        val center = point(query["center"])?.let(::metres) ?: return "{\"error\":\"center missing\"}"
+        val radius = query["radius"]?.toDoubleOrNull() ?: 0.0
+        val count = query["n"]?.toIntOrNull() ?: 10
+        val from = query["pageCursor"]?.substringAfter('|')?.toLongOrNull()?.times(1000)
+            ?: query["time"]?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: System.currentTimeMillis()
+        val found = ArrayList<Pair<Long, String>>()
+
+        fun line(east: Double, north: Double, every: Long, offset: Int, mode: String, name: String, color: String, headsign: String, track: String, late: Int = 0) {
+            if (hypot(east - center.first, north - center.second) > radius) return
+            var turn = from / every - 1
+            repeat(count + 2) {
+                val planned = turn * every + offset * 60_000L % every
+                val time = planned + late * 60_000L
+                if (time >= from) {
+                    val stop = place(stopName(east, north), SampleTown.point(east, north), departure = time, scheduledDeparture = planned, track = track)
+                    val off = mode == "BUS" && turn % 5 == 3L
+                    found.add(
+                        time to "{\"place\":$stop,\"mode\":\"$mode\",\"realTime\":${late > 0},\"headsign\":\"$headsign\",\"displayName\":\"$name\"," +
+                            "\"routeShortName\":\"$name\",\"routeColor\":\"$color\",\"routeTextColor\":\"ffffff\",\"cancelled\":$off,\"tripCancelled\":$off}",
+                    )
+                }
+                turn++
+            }
+        }
+        for (step in -9..10) {
+            line(step * STOP_EVERY, 0.0, 600_000L, step + 12, "TRAM", "1", "c0392b", "Lighthouse", "1", late = delay)
+            line(step * STOP_EVERY, 0.0, 600_000L, 16 - step, "TRAM", "1", "c0392b", "West Beach", "2")
+        }
+        for (step in -7..7) {
+            line(0.0, step * STOP_EVERY, 600_000L, 15 - step, "BUS", "7", "6a3d9a", "Harbour", "4")
+            line(0.0, step * STOP_EVERY, 600_000L, step + 11, "BUS", "7", "6a3d9a", "Hitbox Stadium", "3")
+        }
+        line(-900.0, 300.0, 1_800_000L, 8, "SUBURBAN", "S1", "2c6fb0", "North Shore", "1")
+        line(-900.0, 300.0, 1_800_000L, 23, "SUBURBAN", "S1", "2c6fb0", "West Beach", "2")
+        found.sortBy { it.first }
+        // A page ends with a minute, so that the next one starts without a gap or a double.
+        val end = found.getOrNull(count - 1)?.first ?: found.lastOrNull()?.first ?: from
+        val page = found.filter { it.first <= end }
+        val later = if (page.isEmpty()) "" else "LATER|${end / 1000 + 1}"
+        return "{\"stopTimes\":[${page.joinToString(",") { it.second }}],\"previousPageCursor\":\"\",\"nextPageCursor\":\"$later\"}"
     }
 
     // Walk to the tram, tram to the Town Hall, bus to the end's row, walk to the end.

@@ -2016,6 +2016,21 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   longer follows the phone until the crosshair is pressed. A mouse turns it with Ctrl held
   while it drags to the side, around the map's middle. Two cases in `MapsTest`, one in
   `TouchTest`. Left: the feel of it on the S24.
+- **What leaves a stop, tapped on the map.** A tap on a station or a stop (its dot or its
+  name) opens its card with the next departures: the line's badge, where it goes, the platform,
+  the minutes until it leaves (the time itself from an hour on), a delay in red with the
+  timetable's time struck through, a cancelled line struck through. A station or stop found by
+  the search has the same card. The departures come from Transitous too (MOTIS's `stoptimes`,
+  `Departures.kt`), asked by the place, since the map's tiles know no ids of the timetables:
+  every stop within 150 m, so that a square's trams and its underground are on one list, with
+  the stop's own name where it differs. One request when the card opens, one for "Refresh" and
+  one for "Later"; in between the minutes count down by the phone's clock and what has left
+  drops off the list. Not while the directions or a journey are open, and not on a server's
+  pictures, whose names nobody knows. Nine cases in `DeparturesTest`, one of them reading an
+  answer recorded once from the real server (Wien Hauptbahnhof, 23 December),
+  `maps-departures*` screenshots. Left: the look at it on the S24; a large station whose
+  platforms lie further than 150 m from its name on the map shows only a part of its lines;
+  the tap on a departure, which could show the line's way and its stops.
 
 ### W9 · Settings (maybe)
 

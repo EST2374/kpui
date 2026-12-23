@@ -262,6 +262,12 @@ interface RouteSource {
 
     /** The routes [request] asks for; throws [IOException] when no answer comes or the server refuses. */
     suspend fun plan(request: RouteRequest): RoutePlan
+
+    /**
+     * What leaves the stop at [stop] from [time] (milliseconds) on, soonest first; with a
+     * [cursor] from an earlier answer, the page after it. Throws as [plan] does.
+     */
+    suspend fun departures(stop: GeoPoint, time: Long, cursor: String? = null): DepartureBoard
 }
 
 /**
@@ -274,9 +280,9 @@ interface RouteSource {
  * - **The app names itself** with a contact, through [http]'s User-Agent ([MapDefaults.USER_AGENT]).
  * - **Light on their resources.** The policy asks apps above 720 routes a day, or with many
  *   users and automated requests, to talk to the team first. Routes are asked for only when
- *   the user asked (both ends chosen, the time or the way changed), never per key and never
- *   ahead; the same question is answered from memory for [KEEP_MILLIS], and requests wait
- *   [GAP_MILLIS] after the one before.
+ *   the user asked (both ends chosen, the time or the way changed, a stop tapped), never per
+ *   key and never ahead; the same question is answered from memory for [KEEP_MILLIS], and
+ *   requests wait [GAP_MILLIS] after the one before.
  * - **The sources are credited**: the list of routes links to [sources] and the settings to
  *   the page for donations, as the policy asks; OpenStreetMap's credit is on the map anyway.
  *
@@ -298,7 +304,8 @@ class Transitous(
     private var last = Long.MIN_VALUE
 
     // The last answers by their address, with when they came.
-    private val kept = LinkedHashMap<String, Pair<Long, RoutePlan>>(8, 0.75f, true)
+    private val plans = Answers(::read)
+    private val boards = Answers(::readDepartures)
 
     /** How many requests went to the server, for the tests. */
     var requests = 0
@@ -324,10 +331,30 @@ class Transitous(
         return query.toString()
     }
 
-    override suspend fun plan(request: RouteRequest): RoutePlan {
-        val url = address(request)
-        return line.withLock {
-            kept[url]?.let { (at, plan) -> if (clock() - at in 0 until KEEP_MILLIS) return@withLock plan }
+    /** The address the departures from [stop] are asked with. */
+    fun address(stop: GeoPoint, time: Long, cursor: String? = null): String {
+        val query = StringBuilder(base.trimEnd('/')).append("/api/v5/stoptimes")
+        // By the place instead of a stop's id: the map's tiles know no ids of the timetables.
+        query.append("?center=").append(stop.plain())
+        query.append("&radius=").append(Departures.RADIUS_METRES)
+        query.append("&n=").append(Departures.PAGE)
+        query.append("&time=").append(URLEncoder.encode(Instant.ofEpochMilli(time / 60_000L * 60_000L).toString(), "UTF-8"))
+        query.append("&language=").append(URLEncoder.encode(language, "UTF-8"))
+        cursor?.let { query.append("&pageCursor=").append(URLEncoder.encode(it, "UTF-8")) }
+        return query.toString()
+    }
+
+    override suspend fun plan(request: RouteRequest): RoutePlan = plans.of(address(request))
+
+    override suspend fun departures(stop: GeoPoint, time: Long, cursor: String?): DepartureBoard =
+        boards.of(address(stop, time, cursor))
+
+    // The last answers of one kind, each as [read] understood it, and the way to a new one.
+    private inner class Answers<T>(private val read: (String) -> T) {
+        private val kept = LinkedHashMap<String, Pair<Long, T>>(8, 0.75f, true)
+
+        suspend fun of(url: String): T = line.withLock {
+            kept[url]?.let { (at, answer) -> if (clock() - at in 0 until KEEP_MILLIS) return@withLock answer }
             if (last != Long.MIN_VALUE) {
                 val since = clock() - last
                 if (since in 0 until GAP_MILLIS) wait(GAP_MILLIS - since)
@@ -346,10 +373,10 @@ class Transitous(
                     },
                 )
             }
-            val plan = read(text)
-            kept[url] = clock() to plan
+            val understood = read(text)
+            kept[url] = clock() to understood
             if (kept.size > KEPT) kept.remove(kept.keys.first())
-            plan
+            understood
         }
     }
 
@@ -436,6 +463,36 @@ class Transitous(
             "scheduledDeparture" to stop.scheduledDeparture?.let(::iso),
             "cancelled" to stop.cancelled,
         )
+
+        /** Reads a MOTIS `stoptimes` answer; throws [IOException] for text that is not one. */
+        fun readDepartures(text: String): DepartureBoard {
+            val answer = try {
+                Json.parse(text) as? Map<*, *>
+            } catch (e: IllegalArgumentException) {
+                null
+            }
+            val entries = answer?.get("stopTimes") as? List<*> ?: throw IOException("Not a timetable's answer")
+            val departures = entries.mapNotNull { value ->
+                val entry = value as? Map<*, *> ?: return@mapNotNull null
+                val at = stop(entry["place"]) ?: return@mapNotNull null
+                // A line that ends here only arrives.
+                val time = at.departure ?: return@mapNotNull null
+                Departure(
+                    mode = LegMode.of(entry["mode"] as? String),
+                    line = text(entry["displayName"]) ?: text(entry["routeShortName"]),
+                    headsign = text(entry["headsign"]) ?: text((entry["tripTo"] as? Map<*, *>)?.get("name")) ?: "",
+                    stop = at.name,
+                    time = time,
+                    scheduled = at.scheduledDeparture ?: time,
+                    track = at.track,
+                    realTime = entry["realTime"] == true,
+                    cancelled = at.cancelled || entry["cancelled"] == true || entry["tripCancelled"] == true,
+                    lineColor = color(entry["routeColor"]),
+                    lineText = color(entry["routeTextColor"]),
+                )
+            }
+            return DepartureBoard(departures.sortedBy { it.time }, text(answer["nextPageCursor"]))
+        }
 
         // What a route does not say is left out, as MOTIS leaves it out.
         private fun entries(vararg pairs: Pair<String, Any?>): Map<String, Any?> =

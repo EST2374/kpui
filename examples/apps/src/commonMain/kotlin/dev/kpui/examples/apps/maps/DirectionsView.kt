@@ -17,6 +17,7 @@ internal object RouteIcons {
     const val Start = "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"
     const val Save = "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"
     const val Saved = "M4.5 12.5l5 5L19.5 7"
+    const val Refresh = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 3.5v4.2h-4.2"
     const val Go = "M12 3.5 19 20l-7-3.8L5 20z"
 }
 
@@ -37,15 +38,18 @@ internal fun LegMode.icon(): String = when (this) {
 }
 
 /** A line's badge: its kind's icon and its short name, in its own colours; [large] for a journey's card. */
-internal fun Div.lineBadge(leg: RouteLeg, large: Boolean = false) = div {
-    row(); itemsCenter(); flexNone(); gap(if (large) 5.px else 3.px); rounded(if (large) 8.px else 5.px); bg(leg.color)
+internal fun Div.lineBadge(leg: RouteLeg, large: Boolean = false) = lineBadge(leg.mode, leg.line, leg.color, leg.textColor, large)
+
+/** The badge of [line], of the kind [mode], in [color] with type in [ink]. */
+internal fun Div.lineBadge(mode: LegMode, line: String?, color: Color, ink: Color, large: Boolean = false) = div {
+    row(); itemsCenter(); flexNone(); gap(if (large) 5.px else 3.px); rounded(if (large) 8.px else 5.px); bg(color)
     if (large) {
         px(9.px); py(5.px)
     } else {
         px(6.px); py(2.px)
     }
-    icon(leg.mode.icon()) { size((if (large) 18 else 13).px); stroke(2f); color(leg.textColor) }
-    text(leg.line ?: leg.mode.label) { size((if (large) 16 else 12).px); weight(FontWeight.Medium); color(leg.textColor) }
+    icon(mode.icon()) { size((if (large) 18 else 13).px); stroke(2f); color(ink) }
+    text(line ?: mode.label) { size((if (large) 16 else 12).px); weight(FontWeight.Medium); color(ink) }
 }
 
 // -------------------------------------------------------------------------------------------------

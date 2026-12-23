@@ -1616,6 +1616,29 @@ private fun appShots(shot: Shot) {
         wait(dev.kpui.examples.apps.maps.OfflineState.Kept)
     }
     saved.deleteRecursively()
+    // What leaves a tram stop, and the station with its trains, tapped on the map.
+    fun departures(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow, east: Double, north: Double) {
+        // The stops' names come with the map's tiles.
+        for (attempt in 0 until 400) {
+            window.advance(0)
+            window.renderFrame()
+            if (Kpui.images.pendingCount == 0) break
+            Thread.sleep(10)
+        }
+        val stop = dev.kpui.examples.apps.maps.SampleTown.point(east, north)
+        check(model.tapStop(model.camera.screenX(stop), model.camera.screenY(stop))) { "no stop there" }
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+        window.advance(400)
+        window.renderFrame()
+    }
+    maps("maps-departures", ThemeMode.Light, width = 384, height = 832, zoom = 16f, safe = s24) { model, window -> departures(model, window, 300.0, 0.0) }
+    maps("maps-departures-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24) { model, window ->
+        model.panBy(150f, 60f)
+        departures(model, window, -900.0, 300.0)
+    }
     fun journey(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow) {
         route(model, window)
         model.directions.choose(0)

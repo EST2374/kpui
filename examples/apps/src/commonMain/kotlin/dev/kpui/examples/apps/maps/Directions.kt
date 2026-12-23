@@ -255,7 +255,7 @@ class Directions internal constructor(
     /** Takes [place] as [end] and looks for routes once both ends are there. */
     fun pick(end: RouteEnd, place: MapPlace) {
         setEnd(end, place)
-        if (place.kind == PlaceKind.Found) maps.remember(place)
+        if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) maps.remember(place)
         editing = null
         results = null
         searchNote = null

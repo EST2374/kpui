@@ -293,6 +293,9 @@ class MapsModel(
     /** A route being travelled; started from a route's details with [Journey.start]. */
     val journey = Journey(this, clock, settings)
 
+    /** What leaves the stop on the card. */
+    val departures = Departures(this, clock, zone)
+
     /** The map along the route shown in detail, saved for where there is no connection. */
     val offline = OfflineMap(this)
 
@@ -534,6 +537,68 @@ class MapsModel(
             else -> MapCamera(shown.point, max(camera.zoom, MapCamera.PLACE_ZOOM))
         }
         settle()
+    }
+
+    /**
+     * The station or stop drawn on the map within a fingertip of [dx] and [dy], pixels from the
+     * box's middle, or whose name lies there; `null` for none, and on tiles that are pictures,
+     * whose names nobody knows.
+     */
+    fun stopAt(dx: Float, dy: Float): MapPlace? {
+        val tiles = tiles ?: return null
+        val world = Mercator.worldSize(camera.zoom)
+        var best: MapLabel? = null
+        var nearest = Float.MAX_VALUE
+        for (label in tiles.names(camera, camera.coveredWidth(width, height), camera.coveredHeight(width, height))) {
+            if (!label.dotted) continue
+            val east = ((label.x - camera.x) * world).toFloat()
+            val south = ((label.y - camera.y) * world).toFloat()
+            val x = dx - camera.screenX(east, south)
+            val y = dy - camera.screenY(east, south)
+            // To the right of the dot stands the name; how wide it is only the view knows, and half
+            // its size a letter is near enough for a finger.
+            val name = label.text.length * label.size * 0.5f
+            val beside = if (x > 0f) (x - name).coerceAtLeast(0f) else x
+            val away = hypot(beside, y)
+            if (away <= TAP_REACH && away < nearest) {
+                nearest = away
+                best = label
+            }
+        }
+        return best?.let { MapPlace(it.text, if (it.kind == LabelKind.Station) "Station" else "Stop", Mercator.point(it.x, it.y), kind = PlaceKind.Stop) }
+    }
+
+    /**
+     * A tap on the map at [dx] and [dy], pixels from the box's middle: on a stop, its card opens
+     * with what leaves it, and the map glides up when the card would cover the stop. Whether
+     * there was one.
+     */
+    fun tapStop(dx: Float, dy: Float): Boolean {
+        if (directions.open || journey.active || routes == null) return false
+        val stop = stopAt(dx, dy) ?: return false
+        place = stop
+        departures.open(stop)
+        val under = camera.screenY(stop.point) - (height / 2f - stopCard(height) - STOP_ROOM)
+        if (under > 0f) glide(-under)
+        return true
+    }
+
+    // Moves the map by [dy] pixels, fast at first and slowing into place.
+    private fun glide(dy: Float) {
+        press()
+        letGo()
+        val from = camera
+        motion = launch {
+            var elapsed = 0L
+            while (elapsed < ZOOM_MILLIS) {
+                delay(FRAME_MILLIS)
+                elapsed += FRAME_MILLIS
+                val t = (elapsed.toFloat() / ZOOM_MILLIS).coerceAtMost(1f)
+                camera = from.moved(0f, dy * (1f - (1f - t) * (1f - t)))
+            }
+            motion = null
+            settle()
+        }
     }
 
     /**
@@ -830,6 +895,11 @@ class MapsModel(
         if (remember) remember(chosen)
         searchOpen = false
         show(chosen)
+        if (chosen.kind == PlaceKind.Stop && routes != null) {
+            departures.open(chosen)
+            // Into the middle of what the card leaves free.
+            camera = camera.moved(0f, -stopCard(height) / 2f)
+        }
     }
 
     /** Forgets the last places. */
@@ -961,6 +1031,7 @@ class MapsModel(
     fun resume() {
         retry(force = true)
         journey.resume()
+        departures.resume()
         val asker = asker ?: return
         if (!wanted || platform == null) return
         launch {
@@ -974,6 +1045,7 @@ class MapsModel(
         updates?.close()
         updates = null
         journey.pause()
+        departures.pause()
         hushCompass()
         ride?.cancel()
         ride = null
@@ -1132,6 +1204,7 @@ class MapsModel(
     override fun release() {
         journey.release()
         directions.release()
+        departures.release()
         updates?.close()
         updates = null
         hushCompass()
@@ -1179,6 +1252,15 @@ class MapsModel(
 
         /** How long failed tiles wait for their next try while the map is moved. */
         const val RETRY_MILLIS = 5_000L
+
+        /** How high the card of a stop is on a map [mapHeight] pixels high: room for a few departures, and for the map above. */
+        internal fun stopCard(mapHeight: Float): Float = (mapHeight * 0.55f).coerceIn(200f, 380f)
+
+        // How far beside a stop's dot or its name a finger still means it.
+        private const val TAP_REACH = 22f
+
+        // The room a tapped stop keeps above its card.
+        private const val STOP_ROOM = 56f
 
         private const val REST_MILLIS = 300L
         private const val MIN_FLING = 120f

@@ -4,6 +4,8 @@ import dev.kpui.*
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log2
@@ -405,8 +407,11 @@ internal class MapSurface(val model: MapsModel) : View() {
                 // A tap on the map ends the search for now: its panel and the keyboard go. The
                 // routes' sheet goes down to its header, so that the map shows past it.
                 event.window.blur()
+                val searched = model.searchOpen
                 model.closeSearch()
                 model.directions.collapse()
+                // On a stop it asks what leaves there, unless it was to put the search away.
+                if (!searched) model.tapStop(focusX(event.position, event.bounds), focusY(event.position, event.bounds))
             }
         }
         onLongPress { event -> model.dropPin(focusX(event.position, event.bounds), focusY(event.position, event.bounds)) }
@@ -457,9 +462,13 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     // The place the card last showed: it stays on the card while the card fades away.
     private var carded: MapPlace? = null
+    private var leaving: Job? = null
 
     // A finger on the place's card: dragged down far enough, it takes the card away.
     private val cardDrag = SheetDrag()
+
+    // What the card of a stop shows.
+    private val board = DeparturesPanel(model, cardDrag)
 
     // And what the search's panel last showed, for the same reason.
     private class Paneled(val searching: Boolean, val note: String?, val results: List<MapPlace>?, val recents: List<MapPlace>, val credit: String?)
@@ -498,7 +507,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         val lift = when {
             journeying -> travel.lift(size.width)
             routing -> panels.lift(size.width, size.height)
-            open -> CARD_HEIGHT
+            open -> cardHeight(model.place, size.height)
             else -> 0f
         }
         // And they stay clear of what hangs from the top: on a short phone the zoom, which two
@@ -526,7 +535,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             with(panels) { panels(size.width, size.height) }
         } else {
             model.cover(0f, 0f, 0f)
-            placeCard(open)
+            placeCard(open, size.height)
             searchPanel()
             searchBar()
         }
@@ -702,20 +711,37 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     // The card of the place shown, along the bottom edge. It slides up and fades in, and out
     // again; on its way out it shows what it showed and takes no presses.
-    private fun Div.placeCard(open: Boolean) {
+    private fun Div.placeCard(open: Boolean, mapHeight: Float) {
         val place = model.place ?: carded
         if (model.place != null) carded = model.place
         if (place == null) return
+        if (!open && leaving == null) {
+            // Once it has faded it goes altogether: a stop's list would still take the finger
+            // from the map under it.
+            leaving = launch {
+                delay(CARD_OUT.toLong())
+                leaving = null
+                if (model.place == null) {
+                    carded = null
+                    notify()
+                }
+            }
+        }
+        val high = cardHeight(place, mapHeight)
         // The card slides on a box of its own: an animated translation moves an element's
         // children but not its own background (FEEDBACK.md, 186).
         div {
-            absolute(); left(0.px); right(0.px); bottom(0.px); h(CARD_HEIGHT.px); col()
+            absolute(); left(0.px); right(0.px); bottom(0.px); h(high.px); col()
             animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
             // Under the finger at once, and back down where it rests when let go short.
             animate(cardDrag.pull.coerceAtLeast(0f), if (cardDrag.dragging) 0 else CARD_IN) { y -> bottom((-y).px) }
-            placeCardBody(place, open)
+            if (showsDepartures(place)) with(board) { card(place, open) } else placeCardBody(place, open)
         }
     }
+
+    private fun showsDepartures(place: MapPlace?) = place?.kind == PlaceKind.Stop && model.routes != null
+
+    private fun cardHeight(place: MapPlace?, mapHeight: Float) = if (showsDepartures(place)) MapsModel.stopCard(mapHeight) else CARD_HEIGHT
 
     private fun Div.placeCardBody(place: MapPlace, open: Boolean) {
         val palette = theme.palette
@@ -732,35 +758,13 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             div {
                 row(); itemsCenter(); gap(8.px)
                 text(place.name) { flex1(); size(18.px); weight(FontWeight.Medium); ellipsis() }
-                if (open) {
-                    div {
-                        id("place-close"); size(36.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
-                        role(Role.Button); label("Close")
-                        active { bg(palette.surfacePressed) }
-                        onClick { if (!cardDrag.wasDrag) model.closePlace() }
-                        icon(AppIcons.Close) { size(18.px); stroke(1.9f); color(palette.textMuted) }
-                    }
-                }
+                if (open) placeClose(model, cardDrag)
             }
             if (place.detail.isNotEmpty()) text(place.detail) { size(13.px); color(palette.textMuted); ellipsis() }
             // A place with a name also says where it is; a pin's detail already does.
-            if (place.kind == PlaceKind.Found) text(place.point.label()) { size(12.px); color(palette.textMuted) }
+            if (place.kind == PlaceKind.Found || place.kind == PlaceKind.Stop) text(place.point.label()) { size(12.px); color(palette.textMuted) }
             div { flex1() }
-            if (open) {
-                div {
-                    row(); justifyEnd(); gap(8.px)
-                    if (model.canOpenElsewhere) {
-                        button("Open in another app") {
-                            id("place-elsewhere"); onClick { if (!cardDrag.wasDrag) model.openElsewhere() }
-                        }
-                    }
-                    if (model.routes != null) {
-                        button("Directions", ButtonVariant.Primary) {
-                            id("place-directions"); onClick { if (!cardDrag.wasDrag) model.directionsTo(place) }
-                        }
-                    }
-                }
-            }
+            if (open) placeButtons(model, place, cardDrag)
         }
     }
 
@@ -877,5 +881,30 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         const val CARD_OUT = 150
         const val PANEL_IN = 150
         const val PANEL_OUT = 100
+    }
+}
+
+/** The button that closes a place's card, dragged by [drag]. */
+internal fun Div.placeClose(model: MapsModel, drag: SheetDrag) = div {
+    val palette = theme.palette
+    id("place-close"); size(36.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
+    role(Role.Button); label("Close")
+    active { bg(palette.surfacePressed) }
+    onClick { if (!drag.wasDrag) model.closePlace() }
+    icon(AppIcons.Close) { size(18.px); stroke(1.9f); color(palette.textMuted) }
+}
+
+/** What can be done with [place], along the bottom of its card. */
+internal fun Div.placeButtons(model: MapsModel, place: MapPlace, drag: SheetDrag) = div {
+    row(); justifyEnd(); gap(8.px); flexNone()
+    if (model.canOpenElsewhere) {
+        button("Open in another app") {
+            id("place-elsewhere"); onClick { if (!drag.wasDrag) model.openElsewhere() }
+        }
+    }
+    if (model.routes != null) {
+        button("Directions", ButtonVariant.Primary) {
+            id("place-directions"); onClick { if (!drag.wasDrag) model.directionsTo(place) }
+        }
     }
 }
