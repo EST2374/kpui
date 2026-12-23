@@ -1,7 +1,7 @@
 # Updates roadmap
 
 How people who use the launcher and the apps get new versions, and what an update must keep.
-Planned 2026-12-19; nothing of it is built yet.
+Planned 2026-12-19; what is built is marked in each item.
 
 ## Where things stand
 
@@ -154,6 +154,29 @@ These cannot be changed once a build is out, so they are made before the first o
   whole package, and the keyboard must have none. It still builds with the development key; the
   versionCode rule and that key are shared with the gallery APK in
   `gradle/android-dev-app.gradle.kts`, where the release config of this item can join them.
+- **Built** (2026-12-22) for the first four apps: `examples/released-apps`, one module with a
+  product flavor per app, gives `dev.kpui.launcher`, `dev.kpui.calculator`, `dev.kpui.clock` and
+  `dev.kpui.photos`.
+  - The code and the resources are the development APK's: `examples/android-shared` builds
+    `examples/android/src/main` as a library that both use. The files stay where they are, since
+    moving them would conflict with every branch that changes them.
+  - `src/<app>/AndroidManifest.xml` has only that app's activities and permissions. None of the
+    four asks for `INTERNET`; the calculator asks for nothing. `check<App>ReleasePermissions`,
+    part of every build, fails when a library brings a permission in or when an activity differs
+    from the one in the development APK's manifest.
+  - R8 takes out what an app cannot reach (names are kept, so crash reports stay readable): the
+    APKs have 260 to 390 KB, and the calculator holds no SMS code.
+  - `src/<app>/version.properties` has the app's `versionName` and `versionCode`; the build
+    checks the rule above. Feedback reports name kpui's version and the app's.
+  - A release build is unsigned, unlike planned above: the key never gets near Gradle, which runs
+    the code of every plugin and dependency. `apksigner` signs the finished APK (R2). A debug
+    build has the id `dev.kpui.<app>.dev`, so that it never takes the place of a release.
+  - What an app leaves out works without it: the launcher's clock opens the kpui clock where it
+    is installed and the phone's otherwise, and the status bar's gear opens Android's settings.
+    Without the right to manage all files the launcher knows the wallpaper's tone only as a
+    whole, not behind the status bar.
+- Left: the keyboard moves in here with a version of its own (it has no permissions to
+  lose), and the other apps when their turn comes.
 
 ### R2 · Release builds from CI
 
