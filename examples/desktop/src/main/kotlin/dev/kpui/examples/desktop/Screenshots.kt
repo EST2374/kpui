@@ -1798,6 +1798,56 @@ private fun appShots(shot: Shot) {
         folders.dropLast(1).drop(1).forEach { model.hideAlbum(it, true) }
         model.toggleHidden()
     }
+    // The user's own albums: among the others, one open, choosing photos for one, the list to
+    // choose from for photos, and a new one still empty.
+    fun trip(model: GalleryModel, window: HeadlessWindow): dev.kpui.examples.apps.gallery.Album {
+        model.createAlbum("Family", model.media.drop(40).take(9))
+        val made = model.createAlbum("Lisbon 2026", model.media.filter { !it.video }.drop(5).take(17))!!
+        // Past the line that says so.
+        window.advance(5_000)
+        return made
+    }
+    photo("photos-own-albums") { model, window ->
+        trip(model, window)
+        model.back()
+        model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
+        window.advance(400)
+    }
+    photo("photos-own-album-taken-out") { model, window ->
+        model.back()
+        model.openAlbum(trip(model, window))
+        window.advance(400)
+        model.album!!.items.take(2).forEach(model::select)
+        model.removeFromAlbum(model.selection)
+        model.album!!.items.drop(3).take(2).forEach(model::select)
+        window.advance(400)
+    }
+    photo("photos-own-album-choose") { model, window ->
+        trip(model, window)
+        model.back()
+        window.advance(400)
+        model.media.take(3).forEach(model::select)
+        window.advance(400)
+        window.click("selection-album")
+        window.advance(400)
+    }
+    photo("photos-own-album-pick") { model, window ->
+        model.back()
+        val album = trip(model, window)
+        model.openAlbum(album)
+        model.pickFor(album)
+        window.advance(400)
+        model.media.drop(1).take(3).forEach(model::select)
+    }
+    photo("photos-own-album-empty") { model, window ->
+        model.back()
+        model.openAlbum(model.createAlbum("Lisbon 2026")!!)
+        window.advance(400)
+        window.click("album-more")
+        window.advance(400)
+        window.clickText("Rename")
+        window.advance(400)
+    }
     photos("photos-album", 390, ThemeMode.Light) { model ->
         model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
         model.openAlbum(model.albums.first { it.name == "Camera" })

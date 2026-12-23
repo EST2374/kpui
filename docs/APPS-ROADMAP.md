@@ -616,7 +616,20 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Checked on the S24 against Samsung Gallery with the maintainer's library: the same counts
   for all media (3391), Favourites (1), Camera (1325 photos, 53 videos), Screenshots (197) and
   Download (50).
-- Left for later: albums of one's own (Samsung's "+") and dragging albums into an order.
+- Left for later: dragging albums into an order.
+- Albums of one's own (2026-12-23): "+" over the albums asks for a name and opens the new
+  album, whose "Add photos" shows all photos that are not in it yet, by day, to choose from.
+  The selection's bar and a photo's menu have "Add to an album" too, with the albums to choose
+  from and a new one. In an own album the selection can be taken out again, and a line at the
+  bottom says what happened, with Undo. Such an album is a list and no folder
+  (`OwnAlbum`): no file is moved, Android asks nothing, a photo can be in several, and
+  deleting the album leaves its photos. Renaming, deleting (after a question), pinning, hiding
+  and a chosen cover work as for the others, and the search finds the photos by the album's
+  name. Kept in the app's settings with each photo's number, time and file name, so that a
+  library the system numbers anew still finds them, and one in the trash is back in its albums
+  when it is restored. The price: other gallery apps do not see these albums, and clearing the
+  app's data loses them. Nine cases in `GalleryOwnAlbumsTest`, screenshots `photos-own-album*`.
+  Left: the look at it on the S24.
 - Pinned and hidden albums (2026-12-22): a long press or a right click on a folder's album
   offers to pin it to the top, in the order they were pinned and with a pin beside the name,
   and to hide it. Hidden ones are behind a line under the albums, which opens them, so none is
