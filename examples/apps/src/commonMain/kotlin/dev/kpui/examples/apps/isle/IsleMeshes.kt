@@ -308,19 +308,29 @@ internal object IsleMeshes {
      * colours, or its sign standing out in white. The parts go on layers one above the other:
      * they lie too close to sort by distance.
      */
-    fun tile(app: LauncherApp, pixels: AppPixels): List<Mesh> {
+    fun tile(app: LauncherApp, pixels: AppPixels): TileModel {
         val icon = pixels.of(app, CELLS)
         val base = if (icon != null) plateOf(icon) ?: tintOf(app) else tintOf(app)
+        val plate = Mesh.extrude(drop(), TILE_DEPTH, base, tolerance = 0.006f)
+        return if (icon != null) TileModel(listOf(plate, mosaic(icon)), flat = true)
+        else TileModel(listOf(plate) + sign(glyphOf(app), base), flat = false)
+    }
+
+    /** What a tile is made of, the plate first; [flat] when all the rest is seen from the front only. */
+    class TileModel(val parts: List<Mesh>, val flat: Boolean)
+
+    /** What casts every tile's shadow: its plate with fewer corners, which a soft rim hides. */
+    val plateShadow: Mesh by lazy { Mesh.extrude(drop(), TILE_DEPTH, Color.Black, tolerance = 0.12f) }
+
+    /** A tile's outline: round but for the top-right corner, which stays nearly square. */
+    private fun drop(): Path {
         val r = 0.27f
         val small = 0.06f
         val h = 0.5f
-        // Round but for the top-right corner, which stays nearly square.
-        val drop = Path().moveTo(-h + r, -h).lineTo(h - small, -h).quadTo(h, -h, h, -h + small)
+        return Path().moveTo(-h + r, -h).lineTo(h - small, -h).quadTo(h, -h, h, -h + small)
             .lineTo(h, h - r).arcTo(r, r, 0f, false, true, h - r, h)
             .lineTo(-h + r, h).arcTo(r, r, 0f, false, true, -h, h - r)
             .lineTo(-h, -h + r).arcTo(r, r, 0f, false, true, -h + r, -h).close()
-        val plate = Mesh.extrude(drop, TILE_DEPTH, base, tolerance = 0.006f)
-        return if (icon != null) listOf(plate, mosaic(icon)) else listOf(plate) + sign(glyphOf(app), base)
     }
 
     /** The colour of the plate behind an icon: the icon's average, darker, so that it stands out. */
@@ -336,29 +346,35 @@ internal object IsleMeshes {
         return average.mix(rgb(0x5B6472), 0.25f).darken(0.18f)
     }
 
-    /** One flat square per pixel, those side by side in one colour joined into one. */
+    /**
+     * One flat square per pixel, those of one colour side by side and below each other joined
+     * into one: a ring full of icons is most of the triangles the island has.
+     */
     private fun mosaic(icon: IntArray): Mesh {
         val mesh = Mesh()
         val z = TILE_DEPTH / 2f + 0.012f
         val cell = ICON / CELLS
-        for (row in 0 until CELLS) {
-            var column = 0
-            while (column < CELLS) {
-                val argb = icon[row * CELLS + column]
-                if (argb ushr 24 < 128) { column++; continue }
-                var end = column + 1
-                while (end < CELLS && near(icon[row * CELLS + end], argb)) end++
-                val left = -ICON / 2f + column * cell
-                val right = -ICON / 2f + end * cell
-                val top = ICON / 2f - row * cell
-                val color = Color(argb).withAlpha(1f)
-                val a = mesh.vertex(left, top - cell, z, 0f, 0f, 1f, color)
-                val b = mesh.vertex(right, top - cell, z, 0f, 0f, 1f, color)
-                val c = mesh.vertex(right, top, z, 0f, 0f, 1f, color)
-                val d = mesh.vertex(left, top, z, 0f, 0f, 1f, color)
-                mesh.triangle(a, b, c).triangle(a, c, d)
-                column = end
-            }
+        val done = BooleanArray(CELLS * CELLS)
+        for (row in 0 until CELLS) for (column in 0 until CELLS) {
+            val at = row * CELLS + column
+            val argb = icon[at]
+            if (done[at] || argb ushr 24 < 128) continue
+            fun joins(r: Int, c: Int) = !done[r * CELLS + c] && near(icon[r * CELLS + c], argb)
+            var end = column + 1
+            while (end < CELLS && joins(row, end)) end++
+            var below = row + 1
+            while (below < CELLS && (column until end).all { joins(below, it) }) below++
+            for (r in row until below) done.fill(true, r * CELLS + column, r * CELLS + end)
+            val left = -ICON / 2f + column * cell
+            val right = -ICON / 2f + end * cell
+            val top = ICON / 2f - row * cell
+            val bottom = ICON / 2f - below * cell
+            val color = Color(argb).withAlpha(1f)
+            val a = mesh.vertex(left, bottom, z, 0f, 0f, 1f, color)
+            val b = mesh.vertex(right, bottom, z, 0f, 0f, 1f, color)
+            val c = mesh.vertex(right, top, z, 0f, 0f, 1f, color)
+            val d = mesh.vertex(left, top, z, 0f, 0f, 1f, color)
+            mesh.triangle(a, b, c).triangle(a, c, d)
         }
         return mesh
     }

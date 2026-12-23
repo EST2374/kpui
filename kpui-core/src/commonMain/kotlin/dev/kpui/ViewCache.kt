@@ -148,6 +148,9 @@ internal class ViewCache(
      */
     var wakeNanos = 0L
 
+    /** How long after one frame the canvas that set [wakeNanos] wants the next; 0 if it did not say. */
+    var wakeEveryNanos = 0L
+
     /** Whether the window has this cache in its list of those with a [wakeNanos]. */
     var waking = false
 
@@ -549,6 +552,30 @@ internal class ViewCache(
                     val x = f[at] + f[at + 2]
                     val y = f[at + 1] + f[at + 3]
                     include(x - reach, y - 1.5f * reach, x + run.advance + reach, y + reach)
+                }
+                Scene.LINE -> {
+                    val reach = f[at + 6] / 2f + 1f
+                    include(
+                        f[at] + min(f[at + 2], f[at + 4]) - reach, f[at + 1] + min(f[at + 3], f[at + 5]) - reach,
+                        f[at] + max(f[at + 2], f[at + 4]) + reach, f[at + 1] + max(f[at + 3], f[at + 5]) + reach,
+                    )
+                }
+                Scene.PATH -> {
+                    val path = scene.objects[obj] as Path
+                    val points = path.coordinates
+                    var j = 0
+                    while (j + 1 < path.coordinateCount) {
+                        val x = f[at] + points[j]
+                        val y = f[at + 1] + points[j + 1]
+                        include(x - 1f, y - 1f, x + 1f, y + 1f)
+                        j += 2
+                    }
+                }
+                Scene.CIRCLE -> {
+                    val x = f[at] + f[at + 2]
+                    val y = f[at + 1] + f[at + 3]
+                    val reach = f[at + 4] + 1f
+                    include(x - reach, y - reach, x + reach, y + reach)
                 }
                 Scene.TRIANGLES -> include(f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at] + f[at + 4], f[at + 1] + f[at + 5])
                 Scene.PUSH_LAYER -> if (f[at + 4] != 0f) {
