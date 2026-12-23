@@ -1117,6 +1117,22 @@ private fun appShots(shot: Shot) {
             override suspend fun openSettings() {}
         },
     ))
+    // Its home-screen widget as it is added, in two cells by two, in one row, and before it counts.
+    for (dark in listOf(false, true)) {
+        val time = dev.kpui.examples.apps.clock.SetClockTime((dev.kpui.CalendarDate(2026, 12, 2).epochDay * 1440 + 16 * 60 + 41) * 60_000L)
+        val says = dev.kpui.examples.apps.steps.StepsWidgetContent.of(dev.kpui.examples.apps.steps.SampleSteps.model(time))
+        val none = dev.kpui.examples.apps.steps.StepsWidgetContent.of(dev.kpui.examples.apps.steps.StepsModel(time = time))
+        shot("steps-widgets" + if (dark) "-dark" else "", 390, 850, ThemeMode.Light, {
+            object : View() {
+                override fun render() = div {
+                    col(); sizeFull(); bg(if (dark) rgb(0x2B3A55) else rgb(0xF6C9CF)); p(20.px); gap(20.px)
+                    for ((w, h) in listOf(350 to 170, 165 to 165, 350 to 110, 165 to 72, 350 to 72, 350 to 71)) {
+                        div { w(w.px); h(h.px); flexNone(); child(dev.kpui.examples.apps.steps.StepsWidget(if (h == 71) none else says, w.toFloat(), h.toFloat(), dark)) }
+                    }
+                }
+            }
+        }) {}
+    }
     // The calendars that a desktop keeps itself, and where they are kept in step with a server.
     fun ownCalendar(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.calendar.CalendarModel) -> Unit) {
         val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay

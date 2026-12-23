@@ -37,6 +37,12 @@ interface StepsPlatform {
 
     /** Shows [notification] in place of the one before, while [count] runs all day. */
     fun show(notification: Notification) {}
+
+    /**
+     * The day, its steps or a setting may have changed, and no screen of the app shows it: what
+     * the platform shows outside of the app, a widget, is out of date.
+     */
+    fun changed() {}
 }
 
 /** A [StepsPlatform] that does nothing but remember: the tests and the desktop. */
@@ -52,6 +58,10 @@ class RecordedStepsPlatform(override val hasSensor: Boolean = true) : StepsPlatf
     var shown: Notification? = null
         private set
 
+    /** How often [changed] was called. */
+    var changes = 0
+        private set
+
     override fun count(on: Boolean, allDay: Boolean, live: Boolean) {
         this.on = on
         this.allDay = allDay
@@ -59,6 +69,8 @@ class RecordedStepsPlatform(override val hasSensor: Boolean = true) : StepsPlatf
     }
 
     override fun show(notification: Notification) { shown = notification }
+
+    override fun changed() { changes++ }
 }
 
 /**
@@ -197,7 +209,12 @@ class StepsModel(
         saving?.cancel()
         saving = null
         log.save()
+        changed()
+    }
+
+    private fun changed() {
         if (counting && allDay) platform.show(notification())
+        if (!visible) platform.changed()
     }
 
     /** Looks at the clock: a new day may have begun. */
@@ -206,7 +223,7 @@ class StepsModel(
         if (now == today) return
         today = now
         if ((picked ?: now) >= now) picked = null
-        if (counting && allDay) platform.show(notification())
+        changed()
     }
 
     /** What the phone shows while it counts all day: today's steps, without a sound. */

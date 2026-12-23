@@ -14,6 +14,7 @@
     <string name="maps_name">kpui Maps</string>
     <string name="clock_name">kpui Clock</string>
     <string name="steps_name">kpui Steps</string>
+    <string name="steps_widget_description">Today\'s steps, your goal and the last seven days</string>
     <string name="calendar_name">kpui Calendar</string>
     <string name="files_name">kpui Files</string>
     <string name="settings_name">kpui Settings</string>

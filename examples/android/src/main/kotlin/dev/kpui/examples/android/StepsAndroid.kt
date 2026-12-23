@@ -128,6 +128,8 @@ private class AndroidStepsPlatform(private val context: Context, private val rea
         if (StepsService.running) Steps.notifications(context).post(notification)
     }
 
+    override fun changed() = StepsWidgets.update(context)
+
     fun flush() {
         if (listening == false) sensors?.flush(listener)
     }

@@ -2618,11 +2618,15 @@ services nor Health Connect nor an account. Its numbers stay on the phone.
   the phone is awake and as long as it sleeps. Without it the app listens while it runs and looks
   at the counter once an hour (`StepsJob`). It goes on after a restart and an update. Android 10
   and later ask for "Physical activity" when the user first wants to count.
+- [x] **On the home screen** (`StepsWidget`, `StepsWidgets` on Android): the ring with today's
+  steps, the distance, what is left and the last seven days; in 2×2 cells the ring alone and in
+  one row the number beside a small one, in light and dark. A tap opens the app. It is drawn when
+  steps were written down, which is every few minutes at most, and when a day begins, never when
+  it would say the same, and nothing wakes the phone for it.
 - [x] No cloud backup (`allowBackup` is off for the example apps), which would send the steps to
   Google.
 - Left out on purpose: calories (they need weight and age and are a guess all the same), the kind
-  of movement (Google's activity recognition), other apps' steps, and a widget (one could follow
-  W5's).
+  of movement (Google's activity recognition), and other apps' steps.
 - [ ] On a phone: whether its sensor gives what is expected here (`adb shell dumpsys sensorservice`),
   a walk counted by hand and beside the maker's own counter, a night with the screen off, a restart,
   and a day later the service still there.

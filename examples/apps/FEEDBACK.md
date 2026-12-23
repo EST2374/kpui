@@ -1823,3 +1823,4 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `thumbSize` gives: with `style = { h(44.px) }`, a finger's size, the bar moves to the middle and
     the thumb stays above it, by 8 px here and by 6 on Isle's sliders. Workaround: a larger thumb
     and a margin. *Would help:* the thumb in the middle of whatever height the slider has.
+    *Done:* the thumb is placed from the middle.
