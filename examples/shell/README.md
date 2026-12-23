@@ -84,13 +84,16 @@ window moves.
 `ShellModel` holds what is shown and `ShellSystem` is what it asks of the machine; both are common
 code, and the tests drive them without a desktop. `linuxMain` is the system: `Bus` speaks D-Bus
 through sd-bus, `Notifier` is the notification server and the tray, `Devices` Bluetooth and
-power, `Connections` the network, `Pictures` icons and covers.
+power, `Connections` the network (over D-Bus too; `nmcli` only for what its page does), `Sound` what
+`pactl` says, `Pictures` icons and covers.
 
 A bar runs all day, so it does nothing while nothing happens: what it shows follows what the
 system tells (D-Bus signals, `pactl subscribe`, Hyprland's events, the kernel for the backlight),
 and what only a page of the control center shows (the processor's load, a song's position) is
-read while that page is open. Waiting is done on the UI thread, whose loop sleeps until the next
-timer is due, and what blocks runs on threads of the shell's own (`Threads`):
+read while that page is open. A tool such as `pactl` is started for the one thing that changed,
+never just to look: starting one costs more than the bar itself does in seconds. Waiting is done
+on the UI thread, whose loop sleeps until the next timer is due, and what blocks runs on threads
+of the shell's own (`Threads`):
 kotlinx.coroutines' pools wake each of their threads ten times a second on Kotlin/Native. Idle,
 it takes 0.02 to 0.07 s of processor time a minute and wakes about three times a second
 (measured in a Hyprland session on a laptop; 1.7 s and 275 times before it worked this way).
