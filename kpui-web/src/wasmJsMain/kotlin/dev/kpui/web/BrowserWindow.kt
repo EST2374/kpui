@@ -66,6 +66,7 @@ class BrowserWindow private constructor(
     root: View,
 ) : WindowHost {
     override val textSystem = WebTextSystem(fonts)
+    override val hasDepthBuffer: Boolean get() = true
 
     /** The platform-independent window; it receives this window's input. */
     val window: Window
@@ -191,6 +192,7 @@ class BrowserWindow private constructor(
             onResize = ::requestFrame,
             onTheme = { dark -> SystemAppearance.isDark = dark },
             onReducedMotion = { reduced -> SystemAppearance.motion = motionPreference(reduced) },
+            onActive = window::setWindowActive,
         )
         // A browser takes a WebGL context away when a page has too many, the GPU's driver
         // restarts or a phone needs the memory, and with it every texture and program. The
@@ -461,7 +463,7 @@ class BrowserWindow private constructor(
             pendingPaste = modifiers
             return false
         }
-        val handled = window.keyDown(name, modifiers, repeat)
+        val handled = window.keyDown(name, modifiers, repeat, typedBy(key, modifiers))
         // What the key did to the field (Backspace, an arrow) is in the textarea before the
         // keyboard's next step, which builds on it.
         mirrorField()
@@ -618,9 +620,16 @@ internal fun keyName(code: String, key: String): String? = when (key) {
     }
 }
 
+/** What a key types whose event says [key]; null for a named key and for a shortcut. AltGr, which types, counts as Ctrl+Alt on Windows. */
+internal fun typedBy(key: String, modifiers: Modifiers): String? {
+    val oneCharacter = key.length == 1 || (key.length == 2 && key[0].isHighSurrogate())
+    val shortcut = (modifiers.control || modifiers.meta) && !(modifiers.control && modifiers.alt)
+    return if (oneCharacter && !shortcut) key else null
+}
+
 /** [decodePng] as `decodeImage` wants it: RGBA bytes, premultiplied. */
 private fun decodeImage(bytes: ByteArray): Image {
-    val pixels = decodePng(bytes) ?: throw IllegalArgumentException("Not a PNG image (only PNG is decoded in the browser so far)")
+    val pixels = decodePng(bytes) ?: throw IllegalArgumentException("Not a PNG image (only PNG and JPEG are decoded in the browser so far)")
     val out = ByteArray(pixels.argb.size * 4)
     for (i in pixels.argb.indices) {
         val p = pixels.argb[i]
@@ -813,6 +822,7 @@ private fun jsAttach(
     onResize: () -> Unit,
     onTheme: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
+    onActive: (Boolean) -> Unit,
 ) {
     js(
         """{
@@ -881,6 +891,11 @@ private fun jsAttach(
         listen(dark, 'change', e => onTheme(e.matches));
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
         listen(reduced, 'change', e => onReducedMotion(e.matches));
+        // The page has the keyboard or not, whichever of its elements has the focus. Only the
+        // events count: a page that was never in front (a test's, a tab opened behind) hears
+        // none and stays as it is.
+        listen(window, 'focus', () => onActive(true));
+        listen(window, 'blur', () => onActive(false));
         // A new devicePixelRatio (zoom, another screen) changes the canvas's pixels, not its size.
         let ratio = null;
         const watchRatio = () => {

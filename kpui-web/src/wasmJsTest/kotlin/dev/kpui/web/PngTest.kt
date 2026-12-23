@@ -1,5 +1,7 @@
 package dev.kpui.web
 
+import dev.kpui.decodeImage
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -39,6 +41,21 @@ class PngTest {
         "00000000ff011d334a0000000374524e5300ff8084eaba8c00000008494441547801010600f9ff005aa74f3e00000009" +
         "494441541b0000e4c0031501c06142e1340000000049454e44ae426082",
     )
+
+    // Nothing to install for it: kpui-core reads JPEG itself.
+    @Test
+    fun decodeImageReadsJpeg() {
+        val red = Base64.decode(
+            "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQ" +
+                "ERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU" +
+                "FBQUFBQUFBQUFBQUFBT/wAARCAADAAkDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAA" +
+                "AAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABwj/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCJACpbD//Z",
+        )
+        val image = decodeImage(red)
+        assertEquals(9 to 3, image.width to image.height)
+        val last = (image.platformImage as ByteArray).takeLast(4).map { it.toInt() and 0xFF }
+        assertEquals(listOf(201, 40, 30, 255), last)
+    }
 
     @Test
     fun rgbWithDynamicCodes() {
