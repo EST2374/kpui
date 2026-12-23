@@ -15,6 +15,7 @@ import android.telephony.SubscriptionManager
 import android.util.Log
 import dev.kpui.Kpui
 import dev.kpui.android.AndroidNotifications
+import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.messages.ChatArrival
 import dev.kpui.examples.apps.messages.ChatCapture
 import dev.kpui.examples.apps.messages.ChatMessages

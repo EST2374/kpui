@@ -11,6 +11,8 @@ import dev.kpui.desktop.DesktopStorage
 import dev.kpui.desktop.DesktopWindow
 import dev.kpui.desktop.FileImage
 import dev.kpui.desktop.application
+import dev.kpui.desktop.fitScreen
+import dev.kpui.desktop.sizedForScreen
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.asker
 import dev.kpui.examples.apps.chat.ChatView
@@ -43,12 +45,15 @@ import kotlin.system.exitProcess
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
+ * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend),
+ * `--app=contacts` (an address book in `--folder=...`, which syncs with kpui-backend too),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
  * `--app=launcher` one of the example apps, `--app=isle` the showcase launcher in 3D, as are `--app=clock` (alarms ring while it runs),
  * `--app=phone` and `--app=messages` (a made-up phone's); `--app=logs` and `--app=database` the tools, on
  * the file of `--file=...` (a log followed as it grows, an SQLite database) or made-up ones,
  * and each opens another file with its Open button (a log read once, a database as a copy);
+ * `--app=viewer` the animation viewer, on the files and folders named after it or its samples;
  * `--app=editor` the code editor of examples/editor on the folder of `--folder=...`;
  * `--app=toolbox` shows them all on one page and opens each in a window of its own (Toolbox.kt);
  * Ctrl+Shift+I shows the inspector in any of them. With
@@ -60,6 +65,8 @@ fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     // Each app keeps its settings in its own file there: photos.properties, calculator.properties, ...
     DesktopStorage.install("kpui-examples")
+    dev.kpui.examples.apps.AppLook.keepIn(Kpui.settings(dev.kpui.examples.apps.AppLook.STORE))
+    ShellLook.start()
     // The apps' feedback buttons: a report goes to the feedback service where one is named
     // (-Dkpui.feedbackServer=... or KPUI_FEEDBACK_SERVER), else into a mail, or an issue in the browser.
     dev.kpui.examples.apps.Feedback.platform = System.getProperty("os.name") + " " + System.getProperty("os.version") + ", Java " + System.getProperty("java.version")
@@ -145,12 +152,15 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 // On the UI thread, which is AWT's here: the modal chooser runs the events while
                 // it waits, as any dialog does.
                 override suspend fun pickExportFolder(): dev.kpui.examples.apps.notes.NotesFolder? {
-                    val chooser = javax.swing.JFileChooser().apply {
-                        fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
-                        dialogTitle = "Export the notes to a folder"
-                    }
-                    if (chooser.showOpenDialog(null) != javax.swing.JFileChooser.APPROVE_OPTION) return null
-                    val dir = chooser.selectedFile
+                    // As large as the window beside it, where Swing's own size is half of that.
+                    val dir = sizedForScreen(null) { units ->
+                        val chooser = javax.swing.JFileChooser().apply {
+                            fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+                            dialogTitle = "Export the notes to a folder"
+                            fitScreen(units)
+                        }
+                        if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+                    } ?: return null
                     return object : dev.kpui.examples.apps.notes.NotesFolder {
                         override fun write(name: String, text: String) = File(dir, name).writeText(text)
                     }
@@ -161,8 +171,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             // A folder of the user's can sync with their kpui-backend (its roadmap B4); the
             // made-up notes never leave this program.
             val sync = folder?.let {
-                val backend = dev.kpui.backend.Backend(Kpui.settings("kpui-backend"), dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()))
-                dev.kpui.examples.apps.notes.NotesSync(model, backend, dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
+                dev.kpui.examples.apps.notes.NotesSync(model, backend(), dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
             window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }.whenClosed {
                 // The note being written is saved by it.
@@ -240,7 +249,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 },
                 { name -> Kpui.settings(name) },
             )
-            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model) }.also {
+            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model, shell = ShellLook.look) }.also {
                 asker = it.window.asker()
                 model.resume()
             }.whenClosed {
@@ -288,7 +297,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
         }
         "launcher" -> run {
             // Made-up apps: the desktop has none a phone launcher could show.
-            val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore)
+            val model = LauncherModel(SampleCatalog(), systemClock, store = PreferencesStore, guideNewUsers = true)
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model) }.also { model.startClock() }.whenClosed { model.release() }
         }
         "isle" -> run {
@@ -306,12 +315,41 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             val platform = DesktopClockPlatform()
             val model = dev.kpui.examples.apps.clock.ClockModel(Kpui.settings("clock"), SystemClockTime, platform)
             platform.model = model
+            // What rings for the calendar's events, while both are open.
+            val linked = CalendarLink.observe { model.setLinked(it) }
             window(title = "Clock", width = 420, height = 820) { dev.kpui.examples.apps.clock.ClockView(model) }.also { opened ->
                 model.refresh()
                 model.resume()
             }.whenClosed {
+                linked.cancel()
                 model.pause()
                 platform.close()
+                model.release()
+            }
+        }
+        "calendar" -> run {
+            // The user's calendars in a folder (`--folder=`), one that other calendar programs read as well and that
+            // syncs with their kpui-backend (its roadmap B14), or made-up ones around today.
+            val time = SystemClockTime
+            val today = dev.kpui.examples.apps.calendar.WallTime.day(dev.kpui.examples.apps.calendar.WallTime.of(time.now(), time.zone))
+            val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File)
+            val stored = folder?.let {
+                dev.kpui.examples.apps.calendar.StoredCalendars(
+                    it, starting = dev.kpui.examples.apps.calendar.CalendarSync.first,
+                    account = { dev.kpui.examples.apps.calendar.CalendarSync.place(backend(), "This computer") },
+                )
+            }
+            val sync = stored?.let { dev.kpui.examples.apps.calendar.CalendarSync(it, backend(), dev.kpui.backend.FileSyncStore(File(folder, ".kpui-sync.json"))) }
+            val model = dev.kpui.examples.apps.calendar.CalendarModel(
+                stored ?: dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), MadeUpPhone, time,
+                Kpui.settings(if (folder == null) "calendar" else "calendar-own"), CalendarLink, hasOwn = { stored != null },
+            )
+            window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model, sync = sync) }.also {
+                model.resume()
+                sync?.start()
+            }.whenClosed {
+                model.pause()
+                sync?.release()
                 model.release()
             }
         }
@@ -320,13 +358,46 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
             val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, settings = Kpui.settings("phone"))
             window(title = "Phone", width = 420, height = 820) { dev.kpui.examples.apps.phone.PhoneView(model) }.also { model.resume() }
         }
+        "contacts" -> run {
+            // The user's contacts in a folder (`--folder=`), as the calendar's: vCards that khard and
+            // vdirsyncer read too, in step with kpui-backend (its roadmap B13). Without one they are
+            // kept in the examples' own folder, since a computer has no contacts to show instead.
+            val folder = File(
+                args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')
+                    ?: (System.getProperty("user.home") + "/.local/share/kpui-examples/contacts"),
+            )
+            val backend = backend()
+            val stored = dev.kpui.examples.apps.contacts.stored.StoredContacts(
+                folder, starting = true, place = { dev.kpui.examples.apps.contacts.stored.ContactsSync.place(backend, "This computer") },
+            )
+            val sync = dev.kpui.examples.apps.contacts.stored.ContactsSync(stored, backend, dev.kpui.backend.FileSyncStore(File(folder, ".kpui-sync.json")))
+            val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, stored, settings = Kpui.settings("contacts"), contactsOnly = true)
+            window(title = "Contacts", width = 460, height = 760) { dev.kpui.examples.apps.phone.PhoneView(model, account = sync.account()) }.also { model.resume() }
+                .whenClosed { sync.release() }
+        }
         "messages" -> run {
             // Made-up conversations, on a phone whose messages app this is.
-            val model = dev.kpui.examples.apps.messages.MessagesModel(MadeUpPhone)
+            val model = dev.kpui.examples.apps.messages.MessagesModel(
+                MadeUpPhone,
+                links = dev.kpui.examples.apps.links.WebLinks(
+                    // A picture of a sensible size only: Skia reads the size before the pixels.
+                    decode = { bytes -> dev.kpui.decodeImage(bytes).takeIf { it.width.toLong() * it.height <= 40_000_000L } },
+                    opener = { address -> runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) } },
+                ),
+            )
             window(title = "Messages", width = 420, height = 820) { dev.kpui.examples.apps.messages.MessagesView(model) }.also { model.resume() }.whenClosed {
                 model.pause()
                 model.release()
             }
+        }
+        "viewer" -> run {
+            // The files and folders named on the command line, as a file manager's "Open with"
+            // does, or the samples; more are opened with its button or dropped onto the window.
+            val files = args.filter { !it.startsWith("--") }.map { File(it).absoluteFile }
+            val model = dev.kpui.examples.apps.viewer.ViewerModel(viewerSamples())
+            window(title = "Animation viewer", width = 1180, height = 800) { dev.kpui.examples.apps.viewer.ViewerView(model) }.also {
+                if (files.isEmpty()) model.start() else model.open(dev.kpui.examples.apps.viewer.viewerFiles(files))
+            }.whenClosed { model.release() }
         }
         "editor" -> run {
             // The code editor of examples/editor on the folder of `--folder=...`, or the one the
@@ -357,8 +428,18 @@ internal fun DesktopWindow.whenClosed(block: () -> Unit): DesktopWindow {
     return this
 }
 
+/** What the animation viewer shows without a file: the pictures of `viewer-samples`, in this program's resources. */
+private fun viewerSamples(): List<dev.kpui.examples.apps.viewer.ViewerFile> =
+    dev.kpui.examples.apps.viewer.VIEWER_SAMPLES.map { name ->
+        dev.kpui.examples.apps.viewer.ViewerFile(name) {
+            withContext(Dispatchers.IO) {
+                ToolboxInstance::class.java.getResourceAsStream("/viewer-samples/$name")!!.use { it.readBytes() }
+            }
+        }
+    }
+
 /** The phone behind the made-up phone app and messages: it allows what they ask for. */
-private object MadeUpPhone : PlatformAsker {
+internal object MadeUpPhone : PlatformAsker {
     @Suppress("UNCHECKED_CAST")
     override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
         is PermissionRequest -> PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
@@ -402,6 +483,10 @@ private fun reportAndExit() {
     println("first frame: $memory")
     exitProcess(0)
 }
+
+/** This computer's account on kpui-backend, one for the notes, the calendar and the contacts. */
+private fun backend(): dev.kpui.backend.Backend =
+    dev.kpui.backend.Backend.shared { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
 
 /** What this computer is called, for the list of devices on kpui-backend. */
 private fun computerName(): String =
