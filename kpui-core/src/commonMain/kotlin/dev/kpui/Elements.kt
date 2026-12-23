@@ -915,9 +915,18 @@ class PaintScope internal constructor(
     fun scene3d(camera: Camera, lighting: Lighting = Lighting.Default, draw: Scene3DScope.() -> Unit) {
         if (width <= 0f || height <= 0f) return
         val scope = scene3dScope(scenes3d++)
+        val stats = cx.frameStats
+        val started = if (stats != null) cx.statsNanos() else 0L
         scope.begin(camera, lighting, width, height)
         scope.draw()
         scope.finish(cx.scene, origin.x, origin.y)
+        if (stats != null) {
+            stats.scenes3d++
+            stats.scene3dNanos += cx.statsNanos() - started
+            stats.trianglesCopied += scope.keptTriangles - scope.workedOutTriangles
+            stats.trianglesWorkedOut += scope.workedOutTriangles
+            stats.trianglesSorted += scope.sortedTriangles
+        }
     }
 
     private fun scene3dScope(index: Int): Scene3DScope {

@@ -1704,9 +1704,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the desk paints in less than half the time, waking up in a bit more than half. The runner
     gained little, as a third of the triangles were the runner's, most of them the shadows of the
     limbs and their soft rims. Shapes with a fraction of the corners cast them now
-    (`castShadow`): a frame of the run paints in half the time. *Would still help:* numbers
-    from `scene3d` beside the frame's (triangles copied and worked out), so that an app sees
-    what a moving mesh costs.
+    (`castShadow`): a frame of the run paints in half the time. The numbers that
+    were missing are there now: the inspector (Ctrl+Shift+I in the examples) says how long the
+    3D scenes of a frame took and how many triangles were worked out and sorted again.
 
 219. **What moves a little kept the window drawing all the time (isle).** The island's sea,
     clouds and fire asked for the next frame in every frame (`nextFrame()`), as there was

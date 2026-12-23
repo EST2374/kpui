@@ -572,7 +572,9 @@ class Window(private val host: WindowHost, private val root: View) {
     /**
      * Whether this window shows its inspector: an outline and the size of the box under the
      * pointer, which views rendered or were laid out in the last frame that did anything and
-     * why, and a timeline of the frames' render, layout and paint times. Meant for debugging;
+     * why, a timeline of the frames' render, layout and paint times, and what 3D scenes cost
+     * ([PaintScope.scene3d]: their time, and how many triangles were worked out and sorted
+     * again). Meant for debugging;
      * toggle it with [ToggleInspector] bound to a key, or here.
      *
      * While it is off it costs nothing beyond a check in a few places. While it is on, every view

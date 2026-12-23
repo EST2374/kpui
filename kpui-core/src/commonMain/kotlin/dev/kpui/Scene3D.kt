@@ -1286,6 +1286,8 @@ class Scene3DScope internal constructor() {
         // The frame's triangles are so far those of the calls that were not copied. What the
         // others add is known without looking at theirs.
         var total = triangles
+        workedOutTriangles = triangles
+        sortedTriangles = 0
         var sameCalls = call == lastCalls
         lastCalls = call
         for (i in 0 until call) {
@@ -1325,6 +1327,7 @@ class Scene3DScope internal constructor() {
         writtenFocalY = focalY
         if (stillReady && sameCanvas && merge()) {
             mergedFrames++
+            sortedTriangles = triangles
             emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
             return
         }
@@ -1338,6 +1341,7 @@ class Scene3DScope internal constructor() {
         lastNear = wNear
         lastFar = wFar
         sort()
+        sortedTriangles = triangles
         // The levels in use, lowest first, each a band of depths of its own.
         banded.fill(false)
         var band = -1
@@ -1585,8 +1589,16 @@ class Scene3DScope internal constructor() {
     internal var copiedCalls = 0
         private set
 
-    /** How many triangles the last frame kept after culling and clipping; for tests. */
+    /** How many triangles the last frame kept after culling and clipping, copied or not. */
     internal var keptTriangles = 0
+        private set
+
+    /** How many of [keptTriangles] come from calls that were not copied. */
+    internal var workedOutTriangles = 0
+        private set
+
+    /** How many triangles the last frame sorted. */
+    internal var sortedTriangles = 0
         private set
 
     private fun ensureVertices(count: Int) {

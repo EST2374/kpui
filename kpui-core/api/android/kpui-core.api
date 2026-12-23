@@ -819,7 +819,12 @@ public final class dev/kpui/FrameStats {
 	public final fun getLayoutNanos ()J
 	public final fun getPaintNanos ()J
 	public final fun getRenderNanos ()J
+	public final fun getScene3dNanos ()J
+	public final fun getScenes3d ()I
 	public final fun getTotalNanos ()J
+	public final fun getTrianglesCopied ()I
+	public final fun getTrianglesSorted ()I
+	public final fun getTrianglesWorkedOut ()I
 	public final fun getViewsRendered ()I
 }
 

@@ -16,6 +16,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (`autoFocus()` in an activity that is just starting) asks for the keyboard again once the
   window has it. Android ignored the first request, and what a keyboard typed there never
   reached the field until it was tapped.
+- `kpui-core`: the inspector says what 3D costs: how long the `scene3d` scenes of a frame took,
+  how many triangles they had, and how many of those were worked out and sorted again because
+  something moved. The benchmark harness gets the same numbers in `FrameStats` (`scenes3d`,
+  `scene3dNanos`, `trianglesCopied`, `trianglesWorkedOut`, `trianglesSorted`).
 - `kpui-core` (Android): a field hears its keyboard where Android asks for an input connection
   while the window gets the focus and then goes on with the one before (Android 17 does).
   kpui took the latest one for the live one, and everything typed was dropped.

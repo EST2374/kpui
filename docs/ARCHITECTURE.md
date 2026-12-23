@@ -206,7 +206,8 @@ any inherited value compare `null` with `null`.
 The host then hands the `Scene` to its `SceneRenderer`.
 
 `Window.onFrameStats` reports how long steps 1, 2–3 and 4 took, how many views rendered and how
-many draw operations the scene has. It is opt-in (`@InternalKpuiApi`) and exists for the
+many draw operations the scene has, and of the 3D scenes drawn how long they took and how many
+triangles were copied, worked out and sorted. It is opt-in (`@InternalKpuiApi`) and exists for the
 harness in `benchmarks/`; while it is unset the window reads no clocks. `HeadlessWindow`
 offers `frameRequested` and `renderFrame()` to run such a frame loop by hand.
 
@@ -1875,6 +1876,9 @@ does), draws a debug overlay on top of the frame, after the popovers (`Inspector
   decided on: new, its own state, an entity it read (named), an inherited value, a refresh;
   for a view laid out again, hover/focus/scrolling/time in it, a view inside it, or the text
   style around it;
+- under the times, when a canvas draws in 3D, what its scenes cost in the last frame that drew
+  any: their time, their triangles, and how many of those were worked out and sorted again. A
+  mesh that moves, or is made anew in every frame, shows there as triangles worked out;
 - the box under the pointer once more, with its `ElementId` and the view it belongs to.
 
 The overlay is elements like any other, laid out and painted by the window into the scene, but
