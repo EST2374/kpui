@@ -478,13 +478,17 @@ class SdlWindow internal constructor(
                 window.setComposition(text, if (start < 0) text.length else utf16Offset(text, start))
             }
             // SDL tells of what is let go over the window one file at a time, between a begin
-            // and a complete; the window hears of all of them at once, where the pointer was.
+            // and a complete; the window hears of all of them at once, where the pointer was. A
+            // drag that leaves ends with a complete too, without a file. What is dragged SDL
+            // does not say before the drop: a text looks like files until then.
             SDL_EVENT_DROP_BEGIN -> droppedFiles.clear()
+            SDL_EVENT_DROP_POSITION -> window.dragFiles(event.drop.x * toLogical, event.drop.y * toLogical)
             SDL_EVENT_DROP_FILE -> event.drop.data?.toKString()?.let { droppedFiles.add(it) }
             SDL_EVENT_DROP_COMPLETE -> {
                 val paths = droppedFiles.toList()
                 droppedFiles.clear()
-                if (paths.isNotEmpty()) window.dropFiles(event.drop.x * toLogical, event.drop.y * toLogical, paths, modifiers())
+                if (paths.isEmpty()) window.dragFilesExit()
+                else window.dropFiles(event.drop.x * toLogical, event.drop.y * toLogical, paths, modifiers())
             }
         }
     }

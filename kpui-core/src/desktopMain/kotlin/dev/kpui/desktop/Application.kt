@@ -27,6 +27,7 @@ import java.awt.dnd.DropTarget
 import java.awt.dnd.DropTargetAdapter
 import java.awt.dnd.DropTargetDragEvent
 import java.awt.dnd.DropTargetDropEvent
+import java.awt.dnd.DropTargetEvent
 import java.awt.event.InputEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
@@ -87,10 +88,22 @@ class ApplicationScope internal constructor() {
         openWindows++
         return DesktopWindow(title, width, height, resizable, background, root()) {
             openWindows--
-            if (openWindows == 0) exitProcess(0)
+            if (openWindows == 0) exitSoon()
         }
     }
+
+    // Once a window takes drops, AWT's X11 thread looks at the windows around a window that is
+    // going: the window manager's frame, which is gone by then. A process that ends in that
+    // moment stops the thread while it holds the X display's lock, and waits for the lock
+    // itself in Mesa's exit handler: it hangs for good. So the end waits until the window
+    // manager has let go of the window, which nobody sees any more.
+    private fun exitSoon() {
+        Timer(EXIT_DELAY_MILLIS) { if (openWindows == 0) exitProcess(0) }.apply { isRepeats = false }.start()
+    }
 }
+
+/** How long after the last window the program ends, see `ApplicationScope.exitSoon`. */
+private const val EXIT_DELAY_MILLIS = 250
 
 /**
  * Where a [DesktopWindow] draws its frames: an AWT component that shows them and takes the
@@ -434,7 +447,8 @@ class DesktopWindow internal constructor(
 
     /**
      * Files dragged out of another program: the pointer says that they would be taken only
-     * over an element that asked for them, and what is let go there goes to the window.
+     * over an element that asked for them, which can show it too, and what is let go there goes
+     * to the window.
      */
     private fun installFileDrops() {
         val drops = object : DropTargetAdapter() {
@@ -444,9 +458,11 @@ class DesktopWindow internal constructor(
             private fun answer(e: DropTargetDragEvent) {
                 val at = SwingUtilities.convertPoint(e.dropTargetContext.component, e.location, layer)
                 val taken = e.isDataFlavorSupported(DataFlavor.javaFileListFlavor) &&
-                    window.acceptsFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel())
+                    window.dragFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel())
                 if (taken) e.acceptDrag(DnDConstants.ACTION_COPY) else e.rejectDrag()
             }
+
+            override fun dragExit(e: DropTargetEvent) = window.dragFilesExit()
 
             override fun drop(e: DropTargetDropEvent) {
                 if (!e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return e.rejectDrop()

@@ -391,6 +391,10 @@ class Window(private val host: WindowHost, private val root: View) {
     private var mouse: Point? = null
     private var hovered: Set<ElementId> = emptySet()
 
+    // Where files of another program are dragged over the window, and who would take them there.
+    private var filesAt: Point? = null
+    private var filesOver: ElementId? = null
+
     /** The innermost element under the pointer, or `null`: what tells a pointer that moved on from one that rests. */
     internal var pointerOn: ElementId? = null
         private set
@@ -1167,6 +1171,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
         updatePopovers(open)
         updateHover()
+        updateFilesOver()
         keepFocusOnWhatIsShown()
         dropUnusedStates()
         text.endFrame()
@@ -1220,6 +1225,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
     fun isHovered(id: ElementId): Boolean = id in hovered
     fun isActive(id: ElementId): Boolean = id in active
+
+    /** Whether files are dragged over [id] that it would take, see [Div.filesOver]. */
+    fun isFilesOver(id: ElementId): Boolean = id == filesOver
     fun isFocused(id: ElementId): Boolean = id == focused
 
     /**
@@ -4058,14 +4066,53 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Whether files let go at this point would find an element with [Div.onFileDrop]: what a
-     * host asks while something is dragged over the window, to show the pointer that says so.
+     * host that cannot tell the window of the drag ([dragFiles]) asks, to show the pointer that
+     * says so.
      */
-    fun acceptsFiles(x: Float, y: Float): Boolean {
-        for (hitbox in chainAt(Point(x, y))) {
-            if (!hitbox.element.enabled) return false
-            if (hitbox.element.fileDropHandler != null) return true
+    fun acceptsFiles(x: Float, y: Float): Boolean = fileTakerAt(Point(x, y)) != null
+
+    private fun fileTakerAt(point: Point): Hitbox? {
+        for (hitbox in chainAt(point)) {
+            if (!hitbox.element.enabled) return null
+            if (hitbox.element.fileDropHandler != null) return hitbox
         }
-        return false
+        return null
+    }
+
+    /**
+     * Files and folders of another program are dragged over the window and are at this point
+     * now: the element that would take them shows it ([Div.filesOver], [Div.onFilesOver]).
+     * Returns whether one would, for the pointer the host shows. [dropFiles] or
+     * [dragFilesExit] ends it.
+     */
+    fun dragFiles(x: Float, y: Float): Boolean {
+        filesAt = Point(x, y)
+        updateFilesOver()
+        return filesOver != null
+    }
+
+    /** The files that were dragged over the window ([dragFiles]) left it, or the drag was given up. */
+    fun dragFilesExit() {
+        filesAt = null
+        updateFilesOver()
+    }
+
+    // After every frame as well: what is under the files can change while they rest.
+    private fun updateFilesOver() {
+        val at = filesAt
+        if (at == null && filesOver == null) return
+        val taker = at?.let { fileTakerAt(it) }
+        val before = filesOver
+        if (taker?.id == before) return
+        filesOver = taker?.id
+        if (before != null) elementOf(before)?.let { element ->
+            if (element.filesOverStyle != null) invalidate(before)
+            element.filesOverHandler?.invoke(false)
+        }
+        if (taker != null) {
+            if (taker.element.filesOverStyle != null) invalidate(taker.id)
+            taker.element.filesOverHandler?.invoke(true)
+        }
     }
 
     /**
@@ -4074,6 +4121,7 @@ class Window(private val host: WindowHost, private val root: View) {
      * took them, and for an empty list. [paths] are absolute paths of the machine's files.
      */
     fun dropFiles(x: Float, y: Float, paths: List<String>, modifiers: Modifiers = Modifiers.None): Boolean {
+        dragFilesExit()
         if (paths.isEmpty()) return false
         val point = Point(x, y)
         // The pointer was the other program's while it dragged; from here on it is ours again.

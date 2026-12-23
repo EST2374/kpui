@@ -47,6 +47,8 @@ class SdlWindowTest {
                 onKeyDown { log.add("key ${it.key}" + if (it.modifiers.control) " ctrl" else "") }
                 onScrollWheel { log.add("scroll ${it.deltaX} ${it.deltaY}") }
                 onBack { log.add("back") }
+                onFileDrop { log.add("drop ${it.paths} ${it.localPosition.x} ${it.localPosition.y}") }
+                onFilesOver { log.add("files $it") }
             }
         }
     }
@@ -135,6 +137,37 @@ class SdlWindowTest {
         click(50f, 50f, SDL_BUTTON_X1)
         click(50f, 50f, SDL_BUTTON_X2)
         assertEquals(listOf("back"), probe.log)
+    }
+
+    @Test
+    fun filesLetGoOverTheWindowArriveTogether() {
+        memScoped {
+            fun drop(vararg paths: String, x: Float) {
+                send(SDL_EVENT_DROP_BEGIN) { }
+                for (path in paths) {
+                    val sent = path.cstr.ptr
+                    send(SDL_EVENT_DROP_FILE) { drop.x = x; drop.y = 50f; drop.data = sent }
+                }
+                send(SDL_EVENT_DROP_COMPLETE) { drop.x = x; drop.y = 50f }
+            }
+            drop("/tmp/a file.txt", "/tmp/ordner", x = 40f)
+            // Beside the box nobody takes them, and the next drop does not bring them along.
+            drop("/tmp/lost.txt", x = 150f)
+            drop("/tmp/ä.kt", x = 60f)
+        }
+        assertEquals(listOf("drop [/tmp/a file.txt, /tmp/ordner] 40.0 50.0", "drop [/tmp/ä.kt] 60.0 50.0"), probe.log)
+    }
+
+    @Test
+    fun filesDraggedOverTheWindowAreShownUntilTheyLeave() {
+        send(SDL_EVENT_DROP_BEGIN) { }
+        send(SDL_EVENT_DROP_POSITION) { drop.x = 40f; drop.y = 50f }
+        send(SDL_EVENT_DROP_POSITION) { drop.x = 45f; drop.y = 50f }
+        send(SDL_EVENT_DROP_POSITION) { drop.x = 150f; drop.y = 50f }
+        send(SDL_EVENT_DROP_POSITION) { drop.x = 40f; drop.y = 50f }
+        // Out of the window again, nothing was let go.
+        send(SDL_EVENT_DROP_COMPLETE) { drop.x = 40f; drop.y = 50f }
+        assertEquals(listOf("files true", "files false", "files true", "files false"), probe.log)
     }
 
     @Test

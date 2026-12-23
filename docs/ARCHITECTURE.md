@@ -631,12 +631,17 @@ Files and folders dragged out of another program, a file manager as a rule, arri
 pointer event: `onFileDrop { it.paths }` on the innermost element under the pointer that asks
 for them, bubbling like a click, so a handler on a window's root takes what no pane inside it
 wants and a modal popover keeps drops from what is behind it. A host calls
-`Window.dropFiles(x, y, paths)` when they are let go, and `Window.acceptsFiles(x, y)` while
-they hover, to show the pointer that says whether they would be taken. The AWT window does
-both through a `DropTarget` and the SDL window sends SDL's drop events (it cannot say no while
-hovering); Android and the browser have no paths to give and send nothing. The other program
-has the pointer while it drags, so the window hears of no move until the drop, which moves
-the pointer there first. A test drops with `window.dropFiles("id", "/a/path")`.
+`Window.dropFiles(x, y, paths)` when they are let go. While they hover it calls
+`Window.dragFiles(x, y)`, which says whether they would be taken, for the pointer to show, and
+`Window.dragFilesExit()` when they leave; the element that would take them has its
+`filesOver { }` style meanwhile and hears of it through `onFilesOver { }`. Only that one, not
+the elements around it: it answers where the files would go. The AWT window does all of it
+through a `DropTarget` and the SDL window sends SDL's drop events (it cannot say no while
+hovering, and SDL does not say before the drop whether files or a text are dragged); Android
+and the browser have no paths to give and send nothing. The other program has the pointer
+while it drags, so `hover { }` follows nothing until the drop, which moves the pointer there
+first. A test drags with `window.dragFiles("id")` and drops with
+`window.dropFiles("id", "/a/path")`.
 
 ### Turned elements
 

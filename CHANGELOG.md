@@ -39,6 +39,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Window.dropFiles` (AWT's drop target, SDL's drop events); `Window.acceptsFiles` tells a host
   whether a point would take them, and `Window.dropFiles("id", path)` drops in a test
   (`HeadlessWindow.dropFiles` too).
+- `kpui-core`: the element that would take dragged files shows it while they are over it:
+  `Div.filesOver { bg(...) }` for its look, `Div.onFilesOver { }` for anything else. Hosts tell
+  of the drag with `Window.dragFiles` and `Window.dragFilesExit`; a test with
+  `Window.dragFiles("id")`.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
