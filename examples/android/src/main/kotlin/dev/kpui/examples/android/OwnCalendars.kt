@@ -26,6 +26,7 @@ import dev.kpui.examples.apps.calendar.CalendarSource
 import dev.kpui.examples.apps.calendar.CalendarSync
 import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.StoredCalendars
+import dev.kpui.examples.apps.calendar.SubscribedCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import java.io.File
 import java.util.TimeZone
@@ -41,9 +42,10 @@ fun phoneBackend(): Backend = Backend.shared { DeviceInfo(Build.MODEL.take(64).i
 
 /**
  * The calendars this app keeps itself, in step with the user's kpui-backend ([CalendarSync]), and
- * beside them the phone's ([AndroidCalendars]). There is one of it in the process, for the
- * calendar's screen and for what runs without one: the sync once in an hour ([CalendarSyncJob])
- * and the reminders ([OwnReminderReceiver]). Android's store reminds only of what is in it.
+ * beside them the phone's ([AndroidCalendars]) and those the user subscribed to on the web
+ * ([web]). There is one of it in the process, for the calendar's screen and for what runs without
+ * one: the sync once in an hour ([CalendarSyncJob]) and the reminders ([OwnReminderReceiver]).
+ * Android's store reminds only of what is in it.
  * Everything here runs on the main thread, as receivers and activities do.
  */
 class OwnCalendars private constructor(private val context: Context) {
@@ -54,11 +56,20 @@ class OwnCalendars private constructor(private val context: Context) {
     /** The sync, for the calendar's account screen. */
     val sync = CalendarSync(stored, phoneBackend(), FileSyncStore(File(folder, ".kpui-sync.json")))
 
+    /** The calendars that others publish on the web. They only show, and remind of nothing. */
+    val web = SubscribedCalendars(File(folder, SubscribedCalendars.FOLDER))
+
     /** Whether there are calendars of the app's own: with an account, or left from one. */
     val any: Boolean get() = sync.signedIn || folder.list()?.any { !it.startsWith(".") } == true
 
-    /** The phone's calendars and the app's own. */
-    val all: CalendarSource = JoinedCalendars(AndroidCalendars(context), stored) { any }
+    /** Whether there is anything to show without the phone's calendars. */
+    val showsAny: Boolean get() = any || web.any
+
+    /** Whether something is to be fetched once in an hour ([CalendarSyncJob]). */
+    val fetches: Boolean get() = sync.signedIn || web.any
+
+    /** The phone's calendars, the app's own and those from the web. */
+    val all: CalendarSource = JoinedCalendars.withSubscriptions(JoinedCalendars(AndroidCalendars(context), stored) { any }, web)
 
     private var planning: Job? = null
 
@@ -75,7 +86,11 @@ class OwnCalendars private constructor(private val context: Context) {
         }
         // Only the calendar's screen listens to the server all the time.
         sync.pause()
-        phoneBackend().onAccountChange { CalendarSyncJob.plan(context, it) }
+        phoneBackend().onAccountChange { CalendarSyncJob.plan(context, it || web.any) }
+        web.observe {
+            CalendarWidgets.update(context)
+            CalendarSyncJob.plan(context, fetches)
+        }
     }
 
     /**
@@ -122,13 +137,18 @@ class OwnCalendars private constructor(private val context: Context) {
         }.invokeOnCompletion { then() }
     }
 
-    /** Syncs once, and runs [then] when that is done. */
-    fun syncOnce(then: () -> Unit): Job = scope.launch { sync.sync.syncNow() }.also { job -> job.invokeOnCompletion { then() } }
+    /** Syncs once and fetches the calendars from the web, and runs [then] when that is done. */
+    fun syncOnce(then: () -> Unit): Job = scope.launch {
+        if (sync.signedIn) launch { sync.sync.syncNow() }
+        // Less than the hour between two rounds, which Android does not keep to the minute.
+        launch { web.refresh(HOUR / 2) }
+    }.also { job -> job.invokeOnCompletion { then() } }
 
     companion object {
         private const val TAG = "kpui-calendar"
         private const val REMINDED = "reminded"
         private const val DAYS = 7L
+        private const val HOUR = 3_600_000L
 
         @Volatile
         private var made: OwnCalendars? = null
@@ -169,15 +189,16 @@ class OwnReminderReceiver : BroadcastReceiver() {
 
 /**
  * Brings the calendars in step about once in an hour while the app is closed, so that an event
- * written on the computer reminds on the phone. It runs only while an account is signed in, and
- * when the phone is online; Android puts it together with other work.
+ * written on the computer reminds on the phone, and fetches the calendars from the web. It runs
+ * only while an account is signed in or there is a calendar from the web, and when the phone is
+ * online; Android puts it together with other work.
  */
 class CalendarSyncJob : JobService() {
     private var round: Job? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
         val own = OwnCalendars.of(this)
-        if (!own.sync.signedIn) {
+        if (!own.fetches) {
             plan(this, false)
             return false
         }

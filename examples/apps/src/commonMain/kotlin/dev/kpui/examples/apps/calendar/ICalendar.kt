@@ -76,8 +76,12 @@ data class IcalComponent(val name: String, val lines: List<IcalLine>, val childr
 
 /** Reading and writing iCalendar text, the format in which kpui-backend and every CalDAV server keep events. */
 object ICalendar {
-    /** The one `VCALENDAR` in [text], or `null` when it is not that. */
-    fun parse(text: String): IcalComponent? {
+    /**
+     * The one `VCALENDAR` in [text], or `null` when it is not that. A [lenient] reading passes over
+     * lines that are none and what follows the end, as files on the web have them: for text that is
+     * only read, since what is passed over is gone when it is written back.
+     */
+    fun parse(text: String, lenient: Boolean = false): IcalComponent? {
         class Open(val name: String) {
             val lines = ArrayList<IcalLine>()
             val children = ArrayList<IcalComponent>()
@@ -86,8 +90,8 @@ object ICalendar {
         var root: IcalComponent? = null
         for (written in unfold(text)) {
             if (written.isBlank()) continue
-            if (root != null) return null
-            val line = IcalLine.of(written) ?: return null
+            if (root != null) if (lenient) break else return null
+            val line = IcalLine.of(written) ?: if (lenient) continue else return null
             when (line.name) {
                 "BEGIN" -> if (open.size == MAX_DEPTH) return null else open += Open(line.value.trim().uppercase())
                 "END" -> {

@@ -321,7 +321,8 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
         "calendar" -> run {
             // The user's calendars in a folder (`--folder=`), one that other calendar programs read as well and that
             // syncs with their kpui-backend (its roadmap B14), or made-up ones around today. A calendar file named
-            // beside it (`school.ics`) opens over them, to be added.
+            // beside it (`school.ics`, a path or a `file:` address as the desktop hands one over) opens over them, to be
+            // added, and a `webcal:` link asks whether to subscribe to it.
             val time = SystemClockTime
             val today = dev.kpui.examples.apps.calendar.WallTime.day(dev.kpui.examples.apps.calendar.WallTime.of(time.now(), time.zone))
             val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File)
@@ -332,14 +333,24 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 )
             }
             val sync = stored?.let { dev.kpui.examples.apps.calendar.CalendarSync(it, backend(), dev.kpui.backend.FileSyncStore(File(folder, ".kpui-sync.json"))) }
+            val web = folder?.let { dev.kpui.examples.apps.calendar.SubscribedCalendars(File(it, dev.kpui.examples.apps.calendar.SubscribedCalendars.FOLDER)) }
+            val source = when {
+                stored == null -> dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today)
+                web == null -> stored
+                else -> dev.kpui.examples.apps.calendar.JoinedCalendars.withSubscriptions(stored, web)
+            }
             val model = dev.kpui.examples.apps.calendar.CalendarModel(
-                stored ?: dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), MadeUpPhone, time,
-                Kpui.settings(if (folder == null) "calendar" else "calendar-own"), CalendarLink, hasOwn = { stored != null },
+                source, MadeUpPhone, time,
+                Kpui.settings(if (folder == null) "calendar" else "calendar-own"), CalendarLink, hasOwn = { stored != null }, subscriptions = web,
             )
             window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model, sync = sync) }.also {
                 model.resume()
                 sync?.start()
-                args.firstOrNull { !it.startsWith("--") }?.let(::File)?.let { file ->
+                val named = args.firstOrNull { !it.startsWith("--") }
+                if (named != null && named.startsWith("webcal", ignoreCase = true) && "://" in named) {
+                    if (web != null) model.askSubscribe(named)
+                } else if (named != null) {
+                    val file = if (named.startsWith("file:")) File(java.net.URI(named)) else File(named)
                     model.importFile(file.name) {
                         withContext(Dispatchers.IO) {
                             if (file.length() > dev.kpui.examples.apps.calendar.CalendarFile.MOST_BYTES) throw java.io.IOException("too large for a calendar")

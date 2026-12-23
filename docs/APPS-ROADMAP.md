@@ -2438,6 +2438,17 @@ that "remind me on that day to do this" rings.
   the times that were moved, called off or added, and keep the hours of their own time zone.
   What is in the calendar already is left out, and in the app's own calendars a newer file
   replaces what an older one brought, by the events' `UID`.
+- [x] **Calendars from the web** (`SubscribedCalendars`): a school's timetable, public holidays,
+  the days the bins are emptied. "Add from the web" takes the link a publisher gives, and a
+  `webcal:` link in the browser or a mail opens the app with it filled in; the user still says
+  yes. The calendar only shows, with a name and a colour the user can change, and says where it
+  is from and as of when. It is fetched anew while the app is open (every 15 minutes) and by the
+  hourly job (`CalendarSyncJob`) while it is closed; the server's `ETag` saves the download when
+  nothing changed. The last state stays on the device: without a connection, or when the server
+  answers with something that is no calendar, the events stay and the list says since when
+  it was not updated. Such an address can be the key to a private calendar, so messages name only
+  its server. No permission is needed, here as with the app's own calendars. The publisher's
+  reminders are left out, and a subscription belongs to the device it was made on.
 - Left out on purpose: invitations and guests, attachments, time zones of single events in the
   editor, and writing `.ics` files. Of the
   sync: tasks are kept but not shown, the desktop does not remind, and which events ring in the

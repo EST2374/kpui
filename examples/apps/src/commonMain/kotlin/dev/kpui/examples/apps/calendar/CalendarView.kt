@@ -85,6 +85,7 @@ class CalendarView(
         confirmDialog(asking) { asking = null }
         scopeDialog(askingScope) { askingScope = null }
         namingDialog(this@CalendarView)
+        subscribeDialog(model)
         navHost(model.nav, back = ::back) { screen ->
             when (screen) {
                 CalendarScreen.Pages -> pages()
@@ -122,9 +123,10 @@ class CalendarView(
             model.access, "Your calendar",
             "The calendar shows and changes the events that are kept on this phone. They stay on it, and with the accounts you added.",
             CalendarIcons.Month,
-            // The calendars on the user's server are the app's own and need no permission.
-            instead = if (sync == null) null else {
-                { button("Use only my kpui server", ButtonVariant.Ghost) { id("access-sync"); onClick { model.nav.push(CalendarScreen.Account) } } }
+            // The calendars on the user's server are the app's own, and like those from the web they need no permission.
+            instead = {
+                if (sync != null) button("Use only my kpui server", ButtonVariant.Ghost) { id("access-sync"); onClick { model.nav.push(CalendarScreen.Account) } }
+                if (model.subscribes) button("Add a calendar from the web", ButtonVariant.Ghost) { id("access-web"); onClick { model.askSubscribe() } }
             },
         ) { page() }
         navigationBar {
@@ -176,6 +178,7 @@ class CalendarView(
                 item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
                 item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
                 item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
+                if (model.subscribes) item("Add from the web") { menuOpen = false; model.askSubscribe() }.id("menu-web")
                 if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
             }
         }

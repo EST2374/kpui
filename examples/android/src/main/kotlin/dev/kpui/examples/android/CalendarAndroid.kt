@@ -68,7 +68,7 @@ object CalendarAlarms {
     /** Plans the alarms anew. */
     fun plan(context: Context): Job = scope.launch {
         // Without the permission nothing is known, which is no reason to take alarms away.
-        if (!AndroidCalendars.allowed(context) && !OwnCalendars.of(context).any) return@launch
+        if (!AndroidCalendars.allowed(context) && !OwnCalendars.of(context).showsAny) return@launch
         try {
             val now = WallTime.of(System.currentTimeMillis(), TimeZone.getDefault())
             ring(context, CalendarRings(settings).plan(OwnCalendars.of(context).all, now))

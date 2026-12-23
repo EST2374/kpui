@@ -141,7 +141,7 @@ tasks.register("installToolbox") {
         fun entry(app: String, name: String, comment: String, icon: String, categories: String, folder: String?, opens: String? = null) {
             val file = File(entries.get(), "kpui-$app.desktop")
             file.parentFile.mkdirs()
-            val arguments = "--app=$app" + (if (folder == null) "" else " " + quoted("--folder=" + data.get() + "/" + folder)) + (if (opens == null) "" else " %f")
+            val arguments = "--app=$app" + (if (folder == null) "" else " " + quoted("--folder=" + data.get() + "/" + folder)) + (if (opens == null) "" else " %u")
             file.writeText(
                 """
                 [Desktop Entry]
@@ -158,7 +158,7 @@ tasks.register("installToolbox") {
             println("$name is in the application menu: ${file.path}")
         }
         entry("toolbox", "kpui Toolbox", "Every kpui example app and tool on one page", "kpui-toolbox.png", "Utility;", null)
-        entry("calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "kpui-calendar.svg", "Office;Calendar;", "calendar", "text/calendar")
+        entry("calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "kpui-calendar.svg", "Office;Calendar;", "calendar", "text/calendar;x-scheme-handler/webcal")
         entry("notes", "kpui Notes", "Your notes, the same on every device with your kpui server", "kpui-notes.svg", "Office;", "notes")
     }
 }

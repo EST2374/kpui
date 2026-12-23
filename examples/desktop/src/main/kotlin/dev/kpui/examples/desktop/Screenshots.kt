@@ -1093,22 +1093,31 @@ private fun appShots(shot: Shot) {
         val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
         val time = dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L)
         val folder = kotlin.io.path.createTempDirectory("kpui-calendars").toFile()
-        val source = dev.kpui.examples.apps.calendar.StoredCalendars(folder, { java.util.TimeZone.getTimeZone("UTC") }, starting = dev.kpui.examples.apps.calendar.CalendarSync.first)
+        val stored = dev.kpui.examples.apps.calendar.StoredCalendars(folder, { java.util.TimeZone.getTimeZone("UTC") }, starting = dev.kpui.examples.apps.calendar.CalendarSync.first)
+        // A calendar that a city publishes, beside them.
+        val bins = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Waste collection\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:Paper\r\n" +
+            "DTSTART;VALUE=DATE:20261203\r\nRRULE:FREQ=WEEKLY;INTERVAL=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        val web = dev.kpui.examples.apps.calendar.SubscribedCalendars(
+            java.io.File(folder, dev.kpui.examples.apps.calendar.SubscribedCalendars.FOLDER),
+            { _, _ -> dev.kpui.examples.apps.calendar.FetchedCalendar(bins.encodeToByteArray()) }, { java.util.TimeZone.getTimeZone("UTC") }, time::now,
+        )
         kotlinx.coroutines.runBlocking {
-            source.saveCalendar(null, "School", 0x3367D6)
-            source.saveCalendar(null, "Family", 0xB2475E)
+            stored.saveCalendar(null, "School", 0x3367D6)
+            stored.saveCalendar(null, "Family", 0xB2475E)
+            web.subscribe("webcal://city.example.org/waste.ics")
         }
+        val source = dev.kpui.examples.apps.calendar.JoinedCalendars.withSubscriptions(stored, web)
         val backend = dev.kpui.backend.Backend(SettingsStore.inMemory(), dev.kpui.backend.DeviceInfo("Desktop", "linux"), dev.kpui.backend.MemoryVault())
-        val sync = dev.kpui.examples.apps.calendar.CalendarSync(source, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
+        val sync = dev.kpui.examples.apps.calendar.CalendarSync(stored, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
         val model = dev.kpui.examples.apps.calendar.CalendarModel(source, object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
             override suspend fun openSettings() {}
-        }, time, platform = dev.kpui.examples.apps.calendar.RecordedCalendarPlatform(canNotify = false), hasOwn = { true })
+        }, time, platform = dev.kpui.examples.apps.calendar.RecordedCalendarPlatform(canNotify = false), hasOwn = { true }, subscriptions = web)
         shot(name, width, height, mode, { dev.kpui.examples.apps.calendar.CalendarView(model, dev.kpui.examples.apps.calendar.calendarThemes(it), sync) }) { window ->
             model.resume()
             // The folder is read on another thread.
             val end = System.currentTimeMillis() + 5_000
-            while (model.calendars.size < 3 && System.currentTimeMillis() < end) { Thread.sleep(5); window.advance(0) }
+            while (model.calendars.size < 4 && System.currentTimeMillis() < end) { Thread.sleep(5); window.advance(0) }
             step(window, model)
             window.renderFrame()
             window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
@@ -1121,6 +1130,7 @@ private fun appShots(shot: Shot) {
         window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
         window.click("new-calendar")
     }
+    ownCalendar("calendar-web-dark", 390, 800, ThemeMode.Dark) { _, model -> model.askSubscribe("webcal://school.example.org/4b.ics") }
     ownCalendar("calendar-sync", 390, 800, ThemeMode.Light) { _, model -> model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Account) }
     clock("clock-alarms-calendar", ThemeMode.Light, { m, _ ->
         m.requestAlarm(6, 30, dev.kpui.examples.apps.clock.Alarm.WEEKDAYS, "Work", skipUi = true)

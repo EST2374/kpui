@@ -10,7 +10,8 @@ import java.util.TimeZone
  * [account] says where it is kept, as the user knows it ("This phone", an address). Events of a
  * calendar that is not [writable] (holidays, a calendar shared for reading) only show.
  * [shown] is whether the user has it switched on where the platform keeps such a choice, and
- * [own] whether this app may rename or delete it ([CalendarSource.saveCalendar]).
+ * [own] whether this app may rename or delete it ([CalendarSource.saveCalendar]). [from] is where
+ * one comes from that the user subscribed to ([SubscribedCalendars]).
  */
 data class CalendarInfo(
     val id: String,
@@ -20,7 +21,11 @@ data class CalendarInfo(
     val writable: Boolean = true,
     val shown: Boolean = true,
     val own: Boolean = false,
+    val from: CalendarOrigin? = null,
 )
+
+/** The [server] a calendar is published on, the minute it was [fetched] last, and whether the last try [failed]. */
+data class CalendarOrigin(val server: String, val fetched: Long, val failed: Boolean = false)
 
 /**
  * One time an event takes place: an event that repeats comes as one of these for each time.

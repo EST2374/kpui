@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
  * The calendar of APPS-ROADMAP.md (W12), on the phone's own calendar store ([AndroidCalendars])
  * and the calendars it keeps in step with kpui-backend itself ([OwnCalendars]).
  * It answers what other apps ask of a calendar (`ACTION_INSERT` with `Events.CONTENT_URI`,
- * `ACTION_VIEW` of an event, of a moment or of a calendar file), the launcher's tap on its date, the taps on its
+ * `ACTION_VIEW` of an event, of a moment, of a calendar file or of a `webcal:` link), the launcher's tap on its date, the taps on its
  * notifications, and the clock's on an alarm that belongs to an event.
  */
 class CalendarActivity : Activity() {
@@ -42,7 +42,7 @@ class CalendarActivity : Activity() {
             own.all, AndroidAsker(this) { view }, AndroidClockTime(this), CalendarAlarms.settings, AndroidCalendarPlatform(this),
             // Calendar counts Sunday as 1; the app's days start with Monday.
             firstDayOfWeek = (Calendar.getInstance(Locale.getDefault()).firstDayOfWeek + 5) % 7 + 1,
-            hasOwn = { own.any },
+            hasOwn = { own.any }, subscriptions = own.web,
         )
     }
 
@@ -64,7 +64,7 @@ class CalendarActivity : Activity() {
         super.onResume()
         model.resume()
         own.sync.start()
-        CalendarSyncJob.plan(this, own.sync.signedIn)
+        CalendarSyncJob.plan(this, own.fetches)
     }
 
     override fun onPause() {
@@ -89,6 +89,11 @@ class CalendarActivity : Activity() {
         }
         file(intent)?.let { uri ->
             model.importFile(name(uri)) { withContext(Dispatchers.IO) { read(uri) } }
+            return
+        }
+        // A link to a calendar, in the browser or a mail: the user still says yes to it.
+        intent.data?.takeIf { intent.action == Intent.ACTION_VIEW && it.scheme?.lowercase() in listOf("webcal", "webcals") }?.let { uri ->
+            model.askSubscribe(uri.toString())
             return
         }
         val path = intent.data?.pathSegments.orEmpty()

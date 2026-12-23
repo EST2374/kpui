@@ -44,13 +44,27 @@ object CalendarFile {
      * or `null` when it is no calendar file. Tasks are left out, and events that were called off.
      */
     fun read(text: String, device: TimeZone): List<FileEvent>? {
-        // Some programs write a calendar for each event, one after the other.
-        val starts = START.findAll(text).map { it.range.last + 1 - BEGIN.length }.toList()
-        val roots = starts.mapIndexed { i, start -> ICalendar.parse(text.substring(start, starts.getOrElse(i + 1) { text.length })) ?: return null }
-        if (roots.isEmpty()) return null
-        return roots.flatMap { root -> split(root).mapNotNull { IcalItem(ICalendar.write(it), device).inFile() } }
-            .distinctBy { it.uid }.sortedBy { it.event.start }
+        return items(text, device)?.mapNotNull { it.inFile() }?.sortedBy { it.event.start }
     }
+
+    /** The events in the file's [text], each with what was changed in it, or `null` when it is no calendar file. */
+    internal fun items(text: String, device: TimeZone): List<IcalItem>? =
+        roots(text)?.flatMap(::split)?.map { IcalItem(ICalendar.write(it), device) }?.distinctBy { it.uid }
+
+    // Some programs write a calendar for each event, one after the other.
+    private fun roots(text: String): List<IcalComponent>? {
+        val starts = START.findAll(text).map { it.range.last + 1 - BEGIN.length }.toList()
+        return starts.mapIndexed { i, start -> ICalendar.parse(text.substring(start, starts.getOrElse(i + 1) { text.length }), lenient = true) ?: return null }.ifEmpty { null }
+    }
+
+    /** What the calendar calls itself, where the program that wrote it says so. */
+    fun name(text: String): String? = head(text, "NAME", "X-WR-CALNAME")
+
+    /** The colour the calendar gives itself, `0xRRGGBB`, or `null`. */
+    fun color(text: String): Int? = StoredCalendars.color(head(text, "X-APPLE-CALENDAR-COLOR"))
+
+    private fun head(text: String, vararg names: String): String? =
+        roots(text)?.first()?.let { root -> names.firstNotNullOfOrNull { root.text(it).trim().ifEmpty { null } } }
 
     // An object for each event, with the times of it that were changed and the zones it names.
     private fun split(root: IcalComponent): List<IcalComponent> {

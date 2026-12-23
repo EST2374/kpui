@@ -97,12 +97,14 @@ class CalendarModel(
     val firstDayOfWeek: Int = 1,
     /** Whether the source has calendars that need no permission: the ones the app keeps itself. */
     private val hasOwn: () -> Boolean = { false },
+    /** The calendars from the web, which are part of [source] too ([JoinedCalendars.withSubscriptions]); `null` where there are none. */
+    private val subscriptions: SubscribedCalendars? = null,
 ) : Entity() {
     /** Reading and writing the calendars, which Android asks for as one. */
     val access = AccessModel(Need(listOf(CalendarPermissions.Read, CalendarPermissions.Write)), asker)
 
     /** Whether there is anything to show: the calendars may be read, or some are the app's own. */
-    val reads: Boolean get() = access.allowed || hasOwn()
+    val reads: Boolean get() = access.allowed || hasOwn() || subscriptions?.any == true
 
     /** The minute the clock shows, moved on while the app is on screen. */
     var now: Long by state(WallTime.of(time.now(), time.zone))
@@ -180,6 +182,48 @@ class CalendarModel(
     /** Whether calendars can be made here ([saveCalendar]). */
     val makesCalendars: Boolean get() = source.makesCalendars && hasOwn()
 
+    /** Whether calendars from the web can be added ([subscribe]). */
+    val subscribes: Boolean get() = subscriptions != null
+
+    /** What the dialog holds that asks for the address of a calendar on the web, while it is open. */
+    var subscribing: CalendarSubscribing? by state(null)
+        private set
+
+    /** Asks for the address of a calendar to subscribe to, with [address] filled in: a link that another app opened. */
+    fun askSubscribe(address: String = "") {
+        closeSubscribe()
+        subscribing = CalendarSubscribing(address)
+    }
+
+    /** Closes the dialog; a calendar that is still being fetched is not added. */
+    fun closeSubscribe() {
+        adding?.cancel()
+        subscribing = null
+    }
+
+    private var adding: Job? = null
+
+    /** Subscribes to the calendar at the address in the dialog, and closes it when that is one. */
+    fun subscribe() {
+        val asked = subscribing ?: return
+        val web = subscriptions ?: return
+        if (asked.busy || asked.address.isBlank()) return
+        asked.busy = true
+        asked.problem = null
+        adding = launch {
+            try {
+                val id = web.subscribe(asked.address)
+                if (subscribing == asked) subscribing = null
+                source.calendars().firstOrNull { it.id == JoinedCalendars.subscribed(id) }?.let { say("“${it.name}” was added.") }
+                load()
+            } catch (e: IOException) {
+                asked.problem = e.message
+            } finally {
+                asked.busy = false
+            }
+        }
+    }
+
     /** Names and colours the calendar [id], or makes a new one without it. */
     fun saveCalendar(id: String?, name: String, color: Int) {
         launch {
@@ -244,15 +288,26 @@ class CalendarModel(
             }
         }
         if (reads) load()
+        val web = subscriptions ?: return
+        fetching?.cancel()
+        fetching = launch {
+            while (true) {
+                web.refresh(QUARTER)
+                delay(QUARTER)
+            }
+        }
     }
 
     /** The app left the screen. */
     fun pause() {
         ticking?.cancel()
         ticking = null
+        fetching?.cancel()
+        fetching = null
     }
 
     private var ticking: Job? = null
+    private var fetching: Job? = null
 
     private fun tick() {
         val before = today
@@ -563,12 +618,7 @@ class CalendarModel(
             settings[CALENDAR] = file.calendar
             val of = if (new.size == 1) "The event was" else if (added < new.size) "$added of ${new.size} events were" else "$added events were"
             val done = "$of added to ${calendar(file.calendar)?.name}."
-            problem = done
-            if (added == new.size) launch {
-                // Good news goes by itself.
-                delay(5_000L)
-                if (problem == done) problem = null
-            }
+            if (added == new.size) say(done) else problem = done
             // A timetable began long ago: what comes next is what one looks for.
             val first = new.map { WallTime.day(it.event.start) }.let { days -> days.filter { it >= today }.minOrNull() ?: days.max() }
             // The model stays: its screen still slides out.
@@ -600,6 +650,15 @@ class CalendarModel(
 
     /** What went wrong, or what came of adding a file, in words, until it was read. */
     var problem: String? by state(null)
+
+    // Good news goes by itself.
+    private fun say(done: String) {
+        problem = done
+        launch {
+            delay(5_000L)
+            if (problem == done) problem = null
+        }
+    }
 
     /** Hands the clock what is to ring next. */
     private fun planRings() {
@@ -685,6 +744,7 @@ class CalendarModel(
         private const val CALENDAR = "calendar"
         private const val NOTIFIES = "notifies"
         private const val YEAR = 366L
+        private const val QUARTER = 900_000L
 
         // Whole days first, then by time; what goes on longer before what ends sooner.
         private val order: Comparator<CalendarEvent> =

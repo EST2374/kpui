@@ -347,10 +347,14 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
         div {
             row(); itemsCenter(); gap(8.px)
             val old = naming.calendar
-            if (old != null) button("Delete", ButtonVariant.Ghost) {
+            if (old != null) button(if (old.from != null) "Remove" else "Delete", ButtonVariant.Ghost) {
                 id("calendar-delete")
                 onClick {
                     close()
+                    if (old.from != null) {
+                        view.asking = Confirmation("Remove “${old.name}”?", "Its events do not show here any more. You can add it again with its link.", "Remove") { view.model.deleteCalendar(old.id) }
+                        return@onClick
+                    }
                     val where = if (view.sync?.signedIn == true) ", on all your devices." else "."
                     view.asking = Confirmation("Delete “${old.name}”?", "Every event in it is deleted too$where") { view.model.deleteCalendar(old.id) }
                 }
@@ -360,6 +364,37 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
             button("Save", ButtonVariant.Primary, enabled = naming.name.isNotBlank()) { id("calendar-save"); onClick { save() } }
         }
     }
+}
+
+/** Asks for the address of a calendar on the web. */
+internal fun ParentElement.subscribeDialog(model: CalendarModel) {
+    val asked = model.subscribing
+    dialog(asked != null, onClose = model::closeSubscribe, title = "Calendar from the web") {
+        if (asked == null) return@dialog
+        val palette = theme.palette
+        text("Paste the link that a school, a club or a city gives for its calendar. It often ends in .ics. What changes there shows up here by itself.") { size(14.px); color(palette.textMuted) }
+        textField(asked.address, placeholder = "https://…", style = {
+            includeComposition(); id("subscribe-address"); h(44.px); label("Address"); autoFocus(); onSubmit { model.subscribe() }
+        }) { asked.address = it; asked.problem = null }
+        asked.problem?.let { text(it) { size(14.px); color(palette.danger) } }
+        div {
+            row(); justifyEnd(); gap(8.px)
+            button("Cancel") { id("subscribe-cancel"); onClick { model.closeSubscribe() } }
+            button(if (asked.busy) "Looking…" else "Add", ButtonVariant.Primary, enabled = !asked.busy && asked.address.isNotBlank()) { id("subscribe-add"); onClick { model.subscribe() } }
+        }
+    }
+}
+
+// "school.example.org · today at 9:41", or that it could not be fetched since then.
+private fun CalendarOrigin.words(model: CalendarModel): String {
+    val day = WallTime.day(fetched)
+    val at = CalendarWords.time(WallTime.ofDay(fetched), model.is24Hour)
+    val time = when (day) {
+        model.today -> "today at $at"
+        model.today - 1 -> "yesterday at $at"
+        else -> CalendarText.medium(day, model.thisYear)
+    }
+    return "$server · " + if (failed) "not updated since $time" else time
 }
 
 internal fun Div.calendarsPage(view: CalendarView) {
@@ -385,13 +420,19 @@ internal fun Div.calendarsPage(view: CalendarView) {
                             onClick { view.naming = CalendarNaming(info) }
                         }
                         text(info.name) { size(16.px); ellipsis() }
-                        if (!info.writable) text("Only to read") { size(13.px); color(palette.textMuted) }
+                        val from = info.from
+                        if (from != null) text(from.words(model)) { size(13.px); color(if (from.failed) palette.danger else palette.textMuted) }
+                        else if (!info.writable) text("Only to read") { size(13.px); color(palette.textMuted) }
                     }
                     switch(model.shows(info), style = { id("show-${info.id}"); label(info.name) }) { model.show(info, it) }
                 }
             }
         }
-        if (model.makesCalendars) button("New calendar") { id("new-calendar"); h(44.px); selfStart(); onClick { view.naming = CalendarNaming(null) } }
+        div {
+            row(); wrap(); gap(8.px)
+            if (model.makesCalendars) button("New calendar") { id("new-calendar"); h(44.px); onClick { view.naming = CalendarNaming(null) } }
+            if (model.subscribes) button("Add from the web") { id("subscribe"); h(44.px); onClick { model.askSubscribe() } }
+        }
         if (model.platform.canNotify) group {
             switchRow("notifies", "Remind of events", model.notifies) { model.notifies = it }
             val other = model.platform.otherReminder

@@ -91,7 +91,7 @@ object CalendarWidgets {
                 val today = WallTime.day(now)
                 var events: List<CalendarEvent>? = null
                 var colors = emptyMap<String, Int>()
-                if (own.any || AndroidCalendars.allowed(app)) {
+                if (own.showsAny || AndroidCalendars.allowed(app)) {
                     colors = CalendarModel.shown(CalendarAlarms.settings, own.all.calendars()).associate { it.id to it.color }
                     events = own.all.events(today, today + CalendarWidgetPlan.DAYS).filter { it.calendar in colors }
                 }
