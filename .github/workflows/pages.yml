@@ -6,6 +6,10 @@ name: Pages
 # publishes the site again. The gallery under /gallery/ is examples/web, built for the browser
 # with the fonts of the site's set (roadmap M10, part 4). The same program draws the live demos
 # of the site's pages (SiteDemos, in every <canvas data-kpui-demo>), loaded from /gallery/.
+#
+# The project's F-Droid repository, /fdroid/repo, and the page about the apps, /apps/, are made
+# from the apps' GitHub Releases (docs/UPDATES-ROADMAP.md, R3). A release starts this workflow
+# again. Until there is one, the site has neither.
 on:
   push:
     branches: [main]
@@ -20,6 +24,9 @@ on:
       - "kpui-web/**"
       - "examples/gallery/**"
       - "examples/web/**"
+      - "examples/released-apps/fdroid/**"
+      - "examples/released-apps/scripts/**"
+      - "examples/released-apps/src/*/fastlane/**"
       - "gradle/libs.versions.toml"
       - "build.gradle.kts"
       - ".github/workflows/pages.yml"
@@ -33,7 +40,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Apart from the build, whose plugins and dependencies must not see the repository's key.
+  fdroid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The released APKs
+        run: python3 examples/released-apps/scripts/fdroid_repo.py download "$RUNNER_TEMP/apks"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: fdroidserver
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fdroid"
+          "$RUNNER_TEMP/fdroid/bin/pip" install --quiet --require-hashes -r examples/released-apps/fdroid/requirements.txt
+          echo "$RUNNER_TEMP/fdroid/bin" >> "$GITHUB_PATH"
+
+      - name: The repository, its index signed, and the page about the apps
+        run: mkdir -p _apps && python3 examples/released-apps/scripts/fdroid_repo.py build "$RUNNER_TEMP/apks" _apps
+        env:
+          FDROID_REPO_KEYSTORE: ${{ secrets.FDROID_REPO_KEYSTORE }}
+          FDROID_REPO_KEYSTORE_PASSWORD: ${{ secrets.FDROID_REPO_KEYSTORE_PASSWORD }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps
+          path: _apps
+          # Nothing is released yet.
+          if-no-files-found: ignore
+
   build:
+    needs: fdroid
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +108,14 @@ jobs:
           # Without its source map, which only a debugger reads.
           cp -r examples/web/build/dist/wasmJs/productionExecutable _site/gallery
           rm -f _site/gallery/*.map
+
+      # A pattern, since a missing name would fail; there is no artifact before the first release.
+      - name: The apps and their F-Droid repository
+        uses: actions/download-artifact@v4
+        with:
+          pattern: apps
+          merge-multiple: true
+          path: _site
 
       - uses: actions/upload-pages-artifact@v3
         with:
