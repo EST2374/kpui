@@ -173,6 +173,7 @@ tasks.register("verify") {
         // The same scenarios on Kotlin/Native; the real run is :benchmarks:runNative.
         ":benchmarks:linuxX64Test",
         ":examples:backend-client:desktopTest",
+        ":examples:gallery:desktopTest",
         ":examples:apps:desktopTest",
         // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
         ":examples:editor:shared:desktopTest",
@@ -207,6 +208,8 @@ tasks.register("verify") {
     for (module in listOf(":kpui-core", ":kpui-components", ":kpui-gpu", ":kpui-native", ":kpui-wgpu")) {
         if (!allNativeTargets || module == ":kpui-native" || module == ":kpui-wgpu") dependsOn("$module:checkKotlinAbi")
     }
+    // The desktop shell's model and views, which use kpui-native's layers; it links libsystemd.
+    dependsOn(":examples:shell:linuxX64Test")
     // The gallery and the editor (roadmap E4) as native programs with an SDL3 window.
     dependsOn(":examples:native:linkDebugExecutableLinuxX64", ":examples:editor:native:linkDebugExecutableLinuxX64")
     // The browser (roadmap M10): the common tests in a headless Chrome, the gallery drawn with
