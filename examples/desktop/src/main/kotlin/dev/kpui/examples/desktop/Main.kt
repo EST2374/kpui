@@ -333,7 +333,17 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 links = dev.kpui.examples.apps.links.WebLinks(
                     // A picture of a sensible size only: Skia reads the size before the pixels.
                     decode = { bytes -> dev.kpui.decodeImage(bytes).takeIf { it.width.toLong() * it.height <= 40_000_000L } },
-                    opener = { address -> runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(address)) } },
+                    opener = { target ->
+                        val desktop = java.awt.Desktop.getDesktop()
+                        runCatching {
+                            when (target) {
+                                is dev.kpui.examples.apps.messages.TextTarget.Web -> desktop.browse(java.net.URI(target.address))
+                                is dev.kpui.examples.apps.messages.TextTarget.Email -> desktop.mail(java.net.URI("mailto", target.address, null))
+                                // No dial pad, map or calendar that every computer has takes the rest.
+                                else -> {}
+                            }
+                        }
+                    },
                 ),
             )
             window(title = "Messages", width = 420, height = 820) { dev.kpui.examples.apps.messages.MessagesView(model) }.also { model.resume() }.whenClosed {

@@ -9,9 +9,9 @@ data class TextLink(val start: Int, val end: Int, val address: String)
 // What starts a link: a scheme, "www.", or a name with a dot and a path ("dhl.de/track/123").
 // A bare "example.com" stays text: too much that is no link looks like one ("morgen.Bis dann").
 // The characters that turn the direction of writing end a link, since they can make one read
-// as another.
+// as another. The dots are counted, since a message of thousands of them would overflow the stack.
 private val linkPattern = Regex(
-    "(?:(?<![\\p{L}\\p{N}])https?://|(?<![\\p{L}\\p{N}@./-])www\\.|(?<![\\p{L}\\p{N}@./_-])(?:[\\p{L}\\p{N}-]+\\.)+\\p{L}{2,24}/)" +
+    "(?:(?<![\\p{L}\\p{N}])https?://|(?<![\\p{L}\\p{N}@./-])www\\.|(?<![\\p{L}\\p{N}@./_-])(?:[\\p{L}\\p{N}-]+\\.){1,10}\\p{L}{2,24}/)" +
         "[^\\s<>\"„“”«»\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]+",
     RegexOption.IGNORE_CASE,
 )
@@ -71,10 +71,10 @@ class LinkPreview(val address: String, val title: String, val text: String = "",
     val site: String get() = siteOf(address)
 }
 
-/** What the platform does with links: opens them, and reads what a page says about itself. */
+/** What the platform does with what is found in a message: opens it, and reads what a page says about itself. */
 interface LinkReader {
-    /** Opens [address] in the browser. */
-    fun open(address: String)
+    /** Opens [target] in the app for it: the browser, the dial pad, the mail, the map, the calendar. */
+    fun open(target: TextTarget)
 
     /** The preview of [address], or `null` when the page has none; throws when no answer comes. */
     suspend fun read(address: String): LinkPreview?
@@ -109,8 +109,8 @@ class LinkPreviews(private val reader: LinkReader?) : Entity() {
     /** How far the preview of [address] is; `null` before anyone asked for it. */
     fun of(address: String): LinkState? = states[address]
 
-    fun open(address: String) {
-        reader?.open(address)
+    fun open(target: TextTarget) {
+        reader?.open(target)
     }
 
     fun load(address: String) {

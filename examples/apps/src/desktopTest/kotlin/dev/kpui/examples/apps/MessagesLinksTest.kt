@@ -17,6 +17,7 @@ import dev.kpui.examples.apps.messages.MessagePart
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.SampleMessages
+import dev.kpui.examples.apps.messages.TextTarget
 import dev.kpui.examples.apps.messages.hostOf
 import dev.kpui.examples.apps.messages.linksIn
 import dev.kpui.examples.apps.messages.siteOf
@@ -181,10 +182,12 @@ class MessagesLinksTest {
 
     private class Links : LinkReader {
         val opened = ArrayList<String>()
+        val targets = ArrayList<TextTarget>()
         val read = ArrayList<String>()
         var answer: () -> LinkPreview? = { LinkPreview("https://lake.example/weather", "Weather at the lake", "Sunny, 24 degrees") }
-        override fun open(address: String) {
-            opened.add(address)
+        override fun open(target: TextTarget) {
+            targets.add(target)
+            if (target is TextTarget.Web) opened.add(target.address)
         }
         override suspend fun read(address: String): LinkPreview? {
             read.add(address)
@@ -192,10 +195,10 @@ class MessagesLinksTest {
         }
     }
 
-    private fun open(links: LinkReader?, spam: Boolean = false): Pair<HeadlessWindow, MessagesModel> {
+    private fun open(links: LinkReader?, spam: Boolean = false, text: String = "See https://sho.rt/lake for Sunday"): Pair<HeadlessWindow, MessagesModel> {
         lateinit var window: HeadlessWindow
         val store = SampleMessages()
-        store.receive(4, Message("l1", listOf(MessagePart.Text("See https://sho.rt/lake for Sunday")), SampleDates.DEC_6_2026_NOON - 1000, outgoing = false))
+        store.receive(4, Message("l1", listOf(MessagePart.Text(text)), SampleDates.DEC_6_2026_NOON - 1000, outgoing = false))
         if (spam) store.spamThreads += 4L
         val model = MessagesModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
@@ -288,5 +291,28 @@ class MessagesLinksTest {
         val (window, _) = open(null)
         assertTrue(window.window.shows("See https://sho.rt/lake for Sunday"))
         assertFalse(window.window.shows("Preview of sho.rt"))
+    }
+
+    @Test
+    fun whatElseIsTappableGoesToItsAppAndHasNoPreview() {
+        val links = Links()
+        val text = "Tomorrow at 7 pm, Herrengasse 16. Call 0664 1234567 or write to anna@example.com"
+        val (window, _) = open(links, text = text)
+        for (at in listOf(0, 18, 39, 64)) window.window.click("link-l1-$at")
+        val day = SampleDates.DEC_6_2026_NOON / SampleDates.DAY + 1
+        assertEquals(
+            listOf(
+                TextTarget.Event(day, 19 * 60, null, null, text, text, "Herrengasse 16"),
+                TextTarget.Place("Herrengasse 16"), TextTarget.Phone("06641234567"), TextTarget.Email("anna@example.com"),
+            ),
+            links.targets,
+        )
+        assertTrue(window.window.find { it.key == "preview-l1" }.isEmpty())
+    }
+
+    @Test
+    fun spamHasNothingToTap() {
+        val (window, _) = open(Links(), spam = true, text = "You won! Call 0664 1234567")
+        assertTrue(window.window.find { it.key == "link-l1-14" }.isEmpty())
     }
 }

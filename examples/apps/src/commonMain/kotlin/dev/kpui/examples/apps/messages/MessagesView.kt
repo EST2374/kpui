@@ -1047,11 +1047,11 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     is MessagePart.Text -> if (part.text.isNotBlank()) text(part.text) {
                         size(15.px)
                         if (message.outgoing) color(palette.onAccent)
-                        if (links) for (link in linksIn(part.text)) span(link.start, link.end) {
-                            id("link-${message.id}-${link.start}")
+                        if (links) for (find in findsIn(part.text, model.dates.day(message.at))) span(find.start, find.end) {
+                            id("link-${message.id}-${find.start}")
                             underline()
                             if (!message.outgoing) textColor(palette.accent)
-                            onClick { model.links.open(link.address) }
+                            onClick { model.links.open(find.target) }
                         }
                     }
                     is MessagePart.Picture -> picture(part)
@@ -1134,7 +1134,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             col(); w(PREVIEW_WIDTH.px); maxW(Fraction(0.78f)); mt(4.px); rounded(18.px); overflowHidden(); cursorPointer(); flexNone()
             bg(palette.surface)
             active { bg(palette.surfacePressed) }
-            onClick { model.links.open(preview.address) }
+            onClick { model.links.open(TextTarget.Web(preview.address)) }
             preview.picture?.let { picture ->
                 val height = (PREVIEW_WIDTH * picture.height / picture.width.coerceAtLeast(1)).coerceIn(90f, 200f)
                 img(picture) { w(Fraction(1f)); h(height.px); fit(ObjectFit.Cover); flexNone() }

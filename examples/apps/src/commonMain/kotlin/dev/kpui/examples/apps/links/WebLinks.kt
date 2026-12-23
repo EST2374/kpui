@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.links
 import dev.kpui.Image
 import dev.kpui.examples.apps.messages.LinkPreview
 import dev.kpui.examples.apps.messages.LinkReader
+import dev.kpui.examples.apps.messages.TextTarget
 import dev.kpui.examples.apps.messages.hostOf
 import dev.kpui.examples.apps.messages.siteOf
 import kotlinx.coroutines.Dispatchers
@@ -31,9 +32,9 @@ fun interface LinkHttp {
 class WebLinks(
     private val http: LinkHttp = UrlLinkHttp(),
     private val decode: (ByteArray) -> Image?,
-    private val opener: (String) -> Unit,
+    private val opener: (TextTarget) -> Unit,
 ) : LinkReader {
-    override fun open(address: String) = opener(address)
+    override fun open(target: TextTarget) = opener(target)
 
     override suspend fun read(address: String): LinkPreview? {
         var at = secure(address) ?: return null

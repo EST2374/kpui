@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.provider.CalendarContract
 import android.widget.Toast
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Image
@@ -16,6 +17,8 @@ import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.links.WebLinks
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
+import dev.kpui.examples.apps.messages.TextTarget
+import java.util.Calendar
 
 /**
  * The messages app of APPS-ROADMAP.md: reads the phone's SMS and MMS (S1) and, as the default
@@ -44,12 +47,37 @@ class MessagesActivity : Activity() {
         )
     }
 
-    private fun openLink(address: String) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
-        } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, "No browser to open the link in", Toast.LENGTH_SHORT).show()
+    /** The app for what was tapped in a message. Each of them only shows it: nobody is called, written to or noted down yet. */
+    private fun openLink(target: TextTarget) {
+        val intent = when (target) {
+            is TextTarget.Web -> Intent(Intent.ACTION_VIEW, Uri.parse(target.address))
+            is TextTarget.Phone -> Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", target.number, null))
+            is TextTarget.Email -> Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", target.address, null))
+            is TextTarget.Place -> Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(target.words)))
+            is TextTarget.Event -> Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+                .putExtra(CalendarContract.Events.TITLE, target.title)
+                .putExtra(CalendarContract.Events.DESCRIPTION, target.note)
+                .apply {
+                    target.location?.let { putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
+                    // Calendars read the day of a whole-day event in UTC or in the phone's zone: noon is the same day in both.
+                    putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, millisOf(target.day, target.minute ?: (12 * 60)))
+                    if (target.minute == null) putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
+                    val end = target.endMinute
+                    if (end != null) putExtra(CalendarContract.EXTRA_EVENT_END_TIME, millisOf(target.endDay ?: target.day, end))
+                }
         }
+        try {
+            startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, if (target is TextTarget.Web) "No browser to open the link in" else "No app opens this", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // The moment the phone's clock shows [minute] on [day], counted from 1 January 1970.
+    private fun millisOf(day: Long, minute: Int): Long = Calendar.getInstance().run {
+        clear()
+        set(1970, Calendar.JANUARY, 1 + day.toInt(), minute / 60, minute % 60)
+        timeInMillis
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
