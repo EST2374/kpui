@@ -121,6 +121,18 @@ class HeadlessWindow(
         haptics.add(kind)
     }
 
+    /**
+     * Whether a view closed the window ([Window.close]), for a test to check: after
+     * `window.closeRequested()` was kept open and the view's question was answered, for
+     * instance. The window itself goes on working.
+     */
+    var isClosed = false
+        private set
+
+    override fun closeWindow() {
+        isClosed = true
+    }
+
     /** What the window last asked of the screen ([Window.keepsScreenOn]), for a test to check. */
     var screenKeptOn = false
         private set
