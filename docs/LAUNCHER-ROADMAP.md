@@ -27,7 +27,7 @@ workaround in the example that hides the gap.
 - [ ] H11 Settings and icon packs · Depends on: H1, H5
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
-- [ ] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
+- [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
 - [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
 - [x] H16 A kids mode (a comfort lock, not a device policy)
 
@@ -573,6 +573,12 @@ have rendered the apps again (FEEDBACK.md, launcher 15).
   skipped, and skipping saves the same as finishing.
 - On the phone: clear the launcher's data on a test device (never on the daily phone), start
   it, and walk through the guide.
+- **Done** (`LauncherGuide.kt`): a card over the real home screen, which stays usable. A step
+  about a gesture (the drawer, an app's menu, the edit mode) moves on by itself once the user has
+  made the gesture and come back, and the card leaves the screen to whatever was opened. A small
+  phone in the card shows the gesture a few times and then rests. The layout holds a `guide due`
+  line only while the guide is not through; a launcher with any saved layout never shows it by
+  itself. Not walked through on a phone yet.
 
 ### H15 · A game mode
 
