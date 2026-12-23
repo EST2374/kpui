@@ -2208,6 +2208,7 @@ public final class dev/kpui/Scene3DScope {
 	public final fun getHeight ()F
 	public final fun getLighting ()Ldev/kpui/Lighting;
 	public final fun getMendOverlaps ()Z
+	public final fun getSmoothEdges ()Z
 	public final fun getWidth ()F
 	public final fun ground (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;Z)V
 	public static synthetic fun ground$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZILjava/lang/Object;)V
@@ -2215,6 +2216,7 @@ public final class dev/kpui/Scene3DScope {
 	public static synthetic fun mesh$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ZIZILjava/lang/Object;)V
 	public final fun project (Ldev/kpui/Point3D;)Ldev/kpui/Point;
 	public final fun setMendOverlaps (Z)V
+	public final fun setSmoothEdges (Z)V
 	public final fun softShadow-fHICWn0 (FFFFFI)V
 	public static synthetic fun softShadow-fHICWn0$default (Ldev/kpui/Scene3DScope;FFFFFIILjava/lang/Object;)V
 }

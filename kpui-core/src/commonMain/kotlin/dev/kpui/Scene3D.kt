@@ -165,6 +165,29 @@ class Scene3DScope internal constructor() {
      */
     var mendOverlaps = false
 
+    /**
+     * Whether the outlines of the meshes and grounds drawn from here on are smooth. Triangles
+     * are drawn without anti-aliasing, so an edge that is not upright or level shows its steps;
+     * with this, each mesh's outline as the camera sees it gets a band one pixel of the screen
+     * wide that fades outwards, which makes it look half a pixel larger all round. It is off at
+     * the start of each frame, so set it in the block:
+     *
+     *     scene3d(camera) { smoothEdges = true; model(pose) }
+     *
+     * Edges inside the outline, where two faces meet or meshes cut through each other, stay as
+     * they are, and so do those of a triangle that reaches behind the camera. A mesh that moves
+     * costs about half as much again for it, one with many small parts up to twice as much, and
+     * one that stands still next to nothing. A mesh's edges are found when it is first drawn so
+     * and whenever its shape was changed, which is dear for one built anew in every frame.
+     */
+    var smoothEdges = false
+
+    // A pixel of the screen at a distance of 1 from the camera.
+    private var pixel = 0f
+
+    // Per triangle of the mesh being added, whether it is hidden, shown or cut at the near plane.
+    private var shown = ByteArray(0)
+
     // The camera's view: a rotation (rows of 3) and a move; view space looks along -z.
     private val view = FloatArray(12)
     private var focalX = 1f
@@ -332,7 +355,7 @@ class Scene3DScope internal constructor() {
         val model = transform?.m
         val level = levelOf(layer)
         if (!reuse(mesh, model, lit, level, WHITE)) {
-            if (inView(ballX, ballY, ballZ, ballRadius)) add(mesh, model, lit, level, WHITE, shadow = false)
+            if (inView(ballX, ballY, ballZ, ballRadius)) add(mesh, model, lit, level, WHITE, shadow = false, smooth = smoothEdges)
             kept()
         }
         if (castsShadow) castShadow(mesh, transform)
@@ -362,7 +385,7 @@ class Scene3DScope internal constructor() {
         val model = transform?.m
         val level = levelOf(GROUND_LAYER)
         if (reuse(mesh, model, lit, level, WHITE)) return
-        if (inView(ballX, ballY, ballZ, ballRadius)) add(mesh, model, lit, level, WHITE, shadow = false)
+        if (inView(ballX, ballY, ballZ, ballRadius)) add(mesh, model, lit, level, WHITE, shadow = false, smooth = smoothEdges)
         kept()
     }
 
@@ -401,12 +424,13 @@ class Scene3DScope internal constructor() {
         return Point(width / 2f * (1f + focalX * x / -z), height / 2f * (1f - focalY * y / -z))
     }
 
-    internal fun begin(camera: Camera, lighting: Lighting, width: Float, height: Float) {
+    internal fun begin(camera: Camera, lighting: Lighting, width: Float, height: Float, scale: Float = 1f) {
         this.camera = camera
         this.lighting = lighting
         this.width = width
         this.height = height
         mendOverlaps = false
+        smoothEdges = false
         vertices = 0
         triangles = 0
         castTriangles = 0
@@ -415,6 +439,7 @@ class Scene3DScope internal constructor() {
         val f = 1f / tan(camera.fieldOfView * PI.toFloat() / 360f)
         focalY = f
         focalX = f * height / width
+        pixel = 2f / (f * height * scale)
         sideX = 1f / sqrt(focalX * focalX + 1f)
         sideY = 1f / sqrt(focalY * focalY + 1f)
 
@@ -609,7 +634,8 @@ class Scene3DScope internal constructor() {
         if (kept.size == index) kept.add(Kept())
         val entry = kept[index]
         place(mesh, model, lit)
-        val same = entry.matches(mesh, model, lit, level, tint) && (entry.finish != null) == (lit && lighting.finishes && mesh.finish != null)
+        val same = entry.matches(mesh, model, lit, level, tint) && (entry.finish != null) == (lit && lighting.finishes && mesh.finish != null) &&
+            entry.band == (if (smoothEdges) pixel else 0f)
         if (same && entry.turn == turn && entry.filled) {
             // What it added is put among the frame's triangles by [finish], if that needs it.
             entry.copied = true
@@ -624,6 +650,7 @@ class Scene3DScope internal constructor() {
         entry.picture = picture
         finish = if (lit && lighting.finishes) mesh.finish else null
         entry.finish = finish
+        entry.band = if (smoothEdges) pixel else 0f
         // Filled when the call comes again as it was, so that one that changes every frame
         // (a moving arm) costs no copying.
         val repeated = same && entry.turn == turn
@@ -757,6 +784,8 @@ class Scene3DScope internal constructor() {
         var mesh: Mesh? = null
         var picture: TrianglePicture? = null
         var finish: Finish? = null
+        // How wide the band along its outline is, 0 without one.
+        var band = 0f
         var edition = -1
         val model = FloatArray(16)
         var hasModel = false
@@ -875,7 +904,7 @@ class Scene3DScope internal constructor() {
      * [level]. As a [shadow] it is laid flat on the ground first, away from the sun, and takes
      * the shadows' colour.
      */
-    private fun add(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, shadow: Boolean, rim: Boolean = false) {
+    private fun add(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, shadow: Boolean, rim: Boolean = false, smooth: Boolean = false) {
         val nv = mesh.vertexCount
         if (nv == 0 || mesh.triangleCount == 0) return
         val v = view
@@ -959,6 +988,11 @@ class Scene3DScope internal constructor() {
         val limit = -near
         val beyond = -far
         crossing = 0
+        if (smooth) {
+            if (shown.size < mesh.triangleCount) shown = ByteArray(max(mesh.triangleCount, shown.size * 2))
+            shown.fill(HIDDEN, 0, mesh.triangleCount)
+        }
+        val shown = shown
         for (t in 0 until mesh.triangleCount) {
             val a = base + indices[t * 3]
             val b = base + indices[t * 3 + 1]
@@ -978,6 +1012,7 @@ class Scene3DScope internal constructor() {
             // A rim lies flat on the ground and is seen from above; its corners go either way.
             if (!rim && (if (mirrored) facing <= 0f else facing >= 0f)) continue
             used[a] = true; used[b] = true; used[c] = true
+            if (smooth) shown[t] = if (aIn && bIn && cIn) SHOWN else CUT
             if (aIn && bIn && cIn) {
                 keep(a, b, c, level)
             } else {
@@ -988,11 +1023,73 @@ class Scene3DScope internal constructor() {
         }
 
         if (shadow || rim) shadeShadow(nv, base, if (rim) mesh.colors else null) else shade(mesh, base, lit, tint)
+        if (smooth) addBand(mesh, base, level)
 
         for (j in 0 until crossing) {
             val a = crossings[j * 3]; val b = crossings[j * 3 + 1]; val c = crossings[j * 3 + 2]
             clipNear(a, b, c, this.vz[a] <= limit, this.vz[b] <= limit, this.vz[c] <= limit, level)
         }
+    }
+
+    /**
+     * Adds the band along the outline of [mesh], whose vertices begin at [base]: from each edge
+     * between a triangle that shows and one that does not, a pixel outwards, where it is gone.
+     */
+    private fun addBand(mesh: Mesh, base: Int, level: Int) {
+        val edges = mesh.edges()
+        val indices = mesh.indices
+        val shown = shown
+        for (e in 0 until mesh.edgeCount) {
+            val first = edges[e * 4 + 2]
+            val other = edges[e * 4 + 3]
+            val one = shown[first]
+            val two = if (other >= 0) shown[other] else HIDDEN
+            if (one == two || one == CUT || two == CUT) continue
+            val t = if (one == SHOWN) first else other
+            val corner = mesh.edgeCorner(e, one != SHOWN)
+            val a = base + indices[t * 3 + corner]
+            val b = base + indices[t * 3 + (if (corner == 2) 0 else corner + 1)]
+            val inner = base + indices[t * 3 + (if (corner == 0) 2 else corner - 1)]
+            // On the screen, up to its size.
+            val aw = -1f / vz[a]; val bw = -1f / vz[b]; val iw = -1f / vz[inner]
+            val ax = vx[a] * aw; val ay = vy[a] * aw
+            var nx = vy[b] * bw - ay
+            var ny = ax - vx[b] * bw
+            val length = sqrt(nx * nx + ny * ny)
+            if (!(length > 1e-9f)) continue
+            // Away from the triangle's third corner.
+            val away = if (nx * (vx[inner] * iw - ax) + ny * (vy[inner] * iw - ay) > 0f) -pixel / length else pixel / length
+            nx *= away
+            ny *= away
+            val a2 = faded(a, nx, ny)
+            val b2 = faded(b, nx, ny)
+            // Sorted with its triangle: what hides that hides the band, and it comes right after.
+            val distance = -(vz[a] + vz[b] + vz[inner]) / 3f
+            keep(a, b, b2, level, distance)
+            keep(a, b2, a2, level, distance)
+        }
+    }
+
+    /** A vertex like [from], ([dx], [dy]) further on the screen and without colour. */
+    private fun faded(from: Int, dx: Float, dy: Float): Int {
+        ensureVertices(vertices + 1)
+        val k = vertices++
+        val distance = -vz[from]
+        vx[k] = vx[from] + dx * distance
+        vy[k] = vy[from] + dy * distance
+        vz[k] = vz[from]
+        vc[k] = vc[from] and 0xFFFFFF
+        if (picture != null || finish != null) {
+            vl[k] = vl[from] and 0xFFFFFF
+            vu[k] = vu[from]
+            vv[k] = vv[from]
+        }
+        if (finish != null) {
+            for (i in 0 until 3) vn[k * 3 + i] = vn[from * 3 + i]
+            vo[k] = vo[from] and 0xFFFFFF
+        }
+        used[k] = true
+        return k
     }
 
     /**
@@ -1346,11 +1443,12 @@ class Scene3DScope internal constructor() {
         callOf = IntArray(size)
     }
 
-    private fun keep(a: Int, b: Int, c: Int, level: Int) {
+    private fun keep(a: Int, b: Int, c: Int, level: Int) = keep(a, b, c, level, -(vz[a] + vz[b] + vz[c]) / 3f)
+
+    private fun keep(a: Int, b: Int, c: Int, level: Int, distance: Float) {
         ensureTriangles(triangles + 1)
         val at = triangles * 3
         corners[at] = a; corners[at + 1] = b; corners[at + 2] = c
-        val distance = -(vz[a] + vz[b] + vz[c]) / 3f
         if (triangles == 0) {
             nearest = distance; furthest = distance
         } else if (distance < nearest) {
@@ -1561,7 +1659,7 @@ class Scene3DScope internal constructor() {
             val level = levels[order[start]]
             var end = start + 1
             while (end < triangles && levels[order[end]] == level) end++
-            if (level > CAST_LEVEL) overlaps.mend(order, start, end, corners, px, py, pw, width, height)
+            if (level > CAST_LEVEL) overlaps.mend(order, start, end, corners, px, py, pw, vc, width, height)
             start = end
         }
     }
@@ -1890,6 +1988,11 @@ class Scene3DScope internal constructor() {
 
         // How many triangles must stand still for it to be worth keeping them sorted.
         private const val STILL_LEAST = 256
+
+        // What of a mesh's triangle shows, in [shown].
+        private const val HIDDEN: Byte = 0
+        private const val SHOWN: Byte = 1
+        private const val CUT: Byte = 2
 
         private val EMPTY_FLOATS = FloatArray(0)
         private val EMPTY_INTS = IntArray(0)

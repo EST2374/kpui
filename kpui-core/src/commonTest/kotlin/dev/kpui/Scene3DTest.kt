@@ -412,6 +412,7 @@ class Scene3DTest {
             var scope: Scene3DScope? = null
             val draw: Scene3DScope.() -> Unit = {
                 scope = this
+                smoothEdges = seed % 5 == 0
                 ground(floor)
                 for (i in 0..8) {
                     if (i == figureAt) {

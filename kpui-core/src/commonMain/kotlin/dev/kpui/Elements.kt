@@ -915,7 +915,7 @@ class PaintScope internal constructor(
     fun scene3d(camera: Camera, lighting: Lighting = Lighting.Default, draw: Scene3DScope.() -> Unit) {
         if (width <= 0f || height <= 0f) return
         val scope = scene3dScope(scenes3d++)
-        scope.begin(camera, lighting, width, height)
+        scope.begin(camera, lighting, width, height, cx.scale)
         scope.draw()
         scope.finish(cx.scene, origin.x, origin.y, cx.hasDepthBuffer)
     }

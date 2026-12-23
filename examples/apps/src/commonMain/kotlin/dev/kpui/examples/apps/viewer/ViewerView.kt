@@ -329,6 +329,7 @@ private class ViewerStage(private val model: ViewerModel) : View() {
         scene3d(camera(yaw * RADIANS, pitch * RADIANS, distance, -panX * pixel, panY * pixel), lighting) {
             // Files bring parts that lie close together, a bottle in its holder.
             mendOverlaps = mend
+            smoothEdges = true
             if (ground) ground(if (dark) DarkGround else LightGround, Lift.reset().translate(0f, floor, 0f), lit = false)
             model(pose, placed, castsShadow = shadows)
         }

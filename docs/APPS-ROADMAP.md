@@ -267,6 +267,11 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     and Android keep the sort, which `mendOverlaps` puts right where parts lie close together
     (on a grid of points, for models from files). The scene still sorts, for them; leaving the sort out where the
     renderer has depths would be the next saving for very large meshes.
+  - *Smooth outlines.* Triangles have no anti-aliasing in any renderer, and on the S24 the
+    steps showed. *Done:* `smoothEdges = true` in the `scene3d` block lays a band a pixel wide
+    along each mesh's outline that fades outwards; the weather, the viewer and the gallery use
+    it. Edges inside an outline (two faces of a box, one mesh cutting through another) keep
+    their steps. Not yet measured on a phone.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube

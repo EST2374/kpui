@@ -57,10 +57,11 @@ internal class OverlapOrder {
     /**
      * Mends [order] from place [from] to [to], triangles whose three [corners] are at ([px], [py])
      * on a canvas of [width] × [height] and at one over the distance [pw]. All are of one layer.
+     * One whose third corner is clear in [colors] stays where it is.
      * Says how many it moved.
      */
     fun mend(
-        order: IntArray, from: Int, to: Int, corners: IntArray, px: FloatArray, py: FloatArray, pw: FloatArray,
+        order: IntArray, from: Int, to: Int, corners: IntArray, px: FloatArray, py: FloatArray, pw: FloatArray, colors: IntArray,
         width: Float, height: Float,
     ): Int {
         val n = to - from
@@ -71,7 +72,11 @@ internal class OverlapOrder {
         wrongCount = 0
         if (pairs > 0) pairPoints.fill(0)
         pairs = 0
-        for (i in 0 until n) fill(i, order[from + i], corners, px, py, pw, true)
+        for (i in 0 until n) {
+            val t = order[from + i]
+            // The bands of smooth edges end without colour, and hide nothing.
+            if (colors[corners[t * 3 + 2]] ushr 24 != 0) fill(i, t, corners, px, py, pw, true)
+        }
         if (boxTop <= boxBottom) {
             val left = max(0f, boxLeft - 1f).toInt()
             val right = min(columns - 1f, boxRight + 1f).toInt()

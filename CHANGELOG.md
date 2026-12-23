@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `smoothEdges = true` in a `scene3d` block smooths the outlines of the meshes and
+  grounds drawn after it, with every renderer: a band one pixel wide along each that fades
+  outwards. It is off unless asked for, since a mesh that moves costs up to about twice as much
+  with it.
 - `kpui-core`: `mendOverlaps = true` in a `scene3d` block puts triangles right that the sort by
   their middles gets wrong, for renderers without a depth buffer (Skia, Android): a bottle no
   longer shows through its holder. It is off unless asked for, since it takes a desktop a

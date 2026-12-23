@@ -622,6 +622,7 @@ class PipelinesTest {
                     shadows = dev.kpui.CastShadows(softness = if (cast) 0.3f else 0f),
                 )
                 scene3d(camera, lighting) {
+                    smoothEdges = cast
                     ground(dev.kpui.Mesh.plane(12f, 12f, rgb(0x8DBF6A)))
                     if (!cast) softShadow(-0.6f, 0f, 0.9f)
                     mesh(CUBE, dev.kpui.Transform3D().translate(-0.6f, 0f, 0f).rotateY(30f), castsShadow = cast)

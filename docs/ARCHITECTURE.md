@@ -1357,6 +1357,19 @@ Triangles are drawn without anti-aliasing, so that the triangles of a mesh meet
 without seams: Skia and Android with `drawVertices`, the GPU renderer with a pipeline of its
 own (below). For the GPU renderer the triangles also carry their depths (below).
 
+That leaves steps along every slanted outline, which `smoothEdges` hides. After a mesh's
+triangles, `addBand` goes over its edges (`Mesh.edges()`, the ones the soft shadows' rims use)
+and takes those between a triangle that shows and one that does not, or with nothing on the
+other side: the outline as the camera sees it. Along each it adds two triangles, a pixel of the
+screen wide (so `begin` knows the window's scale), whose outer corners have the inner ones'
+colour, picture and finish and no opacity. They are ordinary triangles of the scene from there
+on, so kept calls, the sort and every renderer take them as they are. They sort at the distance
+of the triangle they lie along and not at their own, which would bring the rim of a bottle's
+neck out in front of its cap, and `mendOverlaps` leaves them where they are. An edge of a
+triangle cut at the near plane gets none. The band lies outside the mesh and not half on it,
+which makes the mesh half a pixel larger all round: pulling the outline in by as much would open
+a light seam wherever two meshes touch.
+
 The depth of a corner is one over its distance, which is what changes evenly across a
 triangle on the screen, scaled between the nearest and the furthest vertex of the frame, and
 each level of the sort has a band of depths of its own, the highest level nearest, with a gap
