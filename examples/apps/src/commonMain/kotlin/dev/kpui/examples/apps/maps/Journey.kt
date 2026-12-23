@@ -1,11 +1,13 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.Entity
+import dev.kpui.SettingsStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import java.io.IOException
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.max
@@ -19,17 +21,26 @@ import kotlin.math.sqrt
  * towards its end and get off at a stop, how many stops are left, when the next line leaves
  * and how late it is. The journey moves on to the next leg by itself once the phone is at the
  * end of the one it is on ([moved]), or with [next] by hand; [end] leaves it. The screen
- * stays on meanwhile ([MapsPlatform.keepScreenOn]).
+ * stays on while its panels show ([keepScreenOn]).
  *
- * While a line ahead has live data, the route is asked for again once a minute
- * ([REFRESH_MILLIS]) with the question it came from, so that its delays stay current. That is
- * one request a minute while someone travels, through [Transitous]'s memory and its second
- * between requests, as its usage policy asks; a route without live data is never asked for
- * again.
+ * While a line ahead has live data, the route is asked for again with the question it came
+ * from, so that its delays stay current: once a minute ([REFRESH_MILLIS]) when a departure or
+ * the stop to get off at is near, down to every five minutes ([REFRESH_REST]) while there is
+ * nothing to catch for long, since each request wakes the phone's radio for many seconds. They
+ * go through [Transitous]'s memory and its second between requests, as its usage policy asks;
+ * a route without live data is never asked for again, nor is any while the app is not on
+ * screen ([pause]).
+ *
+ * A journey outlasts the app: the route and how far the traveller is along it are written to
+ * the settings as they change ([SavedJourney]), and a new [MapsModel] takes the journey up
+ * again ([restore]) until [end] is pressed, the journey has arrived, or the route's arrival is
+ * [KEEP_MILLIS] past. Android ends an app nobody looks at whenever it needs the memory, which
+ * on a journey is the moment the ticket app or a message was opened.
  */
 class Journey internal constructor(
     private val maps: MapsModel,
     private val clock: () -> Long,
+    private val settings: SettingsStore = SettingsStore.inMemory(),
 ) : Entity() {
     /** The route travelled; `null` while there is no journey. */
     var route: Itinerary? by state(null)
@@ -79,8 +90,43 @@ class Journey internal constructor(
         leg = 0
         atStop = 0
         arrived = false
-        minute = clock() / 60_000L
         lastRefresh = clock()
+        keepRoute()
+        keepProgress()
+        watch()
+        maps.journeyStarted()
+        // The phone may already be past the first leg's end: at the stop, say.
+        maps.fix?.let(::moved)
+    }
+
+    /**
+     * Takes up the journey the settings keep, if any: the one that was on when the app was
+     * closed or ended by the system. One that has arrived, or whose arrival is more than
+     * [KEEP_MILLIS] ago, is over and is let go instead.
+     */
+    internal fun restore() {
+        val saved = settings[ROUTE]?.let(SavedJourney::read)
+        val progress = settings[PROGRESS]?.split('\t').orEmpty()
+        if (saved == null || progress.getOrNull(2) == "1" || clock() > saved.route.end + KEEP_MILLIS) {
+            forget()
+            return
+        }
+        route = saved.route
+        destination = saved.destination
+        question = saved.question
+        leg = (progress.getOrNull(0)?.toIntOrNull() ?: 0).coerceIn(0, saved.route.legs.size - 1)
+        atStop = (progress.getOrNull(1)?.toIntOrNull() ?: 0).coerceAtLeast(0)
+        arrived = false
+        // What was kept is as old as the app was closed: a route with live data is asked for
+        // again at the first tick.
+        lastRefresh = clock() - REFRESH_MILLIS
+        maps.directions.restore(saved)
+        watch()
+        maps.journeyRestored()
+    }
+
+    private fun watch() {
+        minute = clock() / 60_000L
         ticker?.cancel()
         ticker = launch {
             while (true) {
@@ -88,9 +134,33 @@ class Journey internal constructor(
                 tick()
             }
         }
-        maps.journeyStarted()
-        // The phone may already be past the first leg's end: at the stop, say.
-        maps.fix?.let(::moved)
+    }
+
+    /** The app left the screen: nobody reads the card, and nothing is asked for it. */
+    internal fun pause() {
+        ticker?.cancel()
+        ticker = null
+    }
+
+    /** The app is on screen again: the card's times are brought up to date at once. */
+    internal fun resume() {
+        if (route == null || ticker != null) return
+        watch()
+        launch { tick() }
+    }
+
+    private fun keepRoute() {
+        val route = route ?: return
+        settings[ROUTE] = SavedJourney(route, destination, question, maps.directions.from, maps.directions.to).write()
+    }
+
+    private fun keepProgress() {
+        settings[PROGRESS] = "$leg\t$atStop\t${if (arrived) 1 else 0}"
+    }
+
+    private fun forget() {
+        settings.remove(ROUTE)
+        settings.remove(PROGRESS)
     }
 
     /** Leaves the journey; the route's details show again. */
@@ -101,6 +171,7 @@ class Journey internal constructor(
         route = null
         arrived = false
         question = null
+        forget()
         maps.journeyEnded()
     }
 
@@ -138,6 +209,7 @@ class Journey internal constructor(
             leg++
             atStop = 0
         }
+        keepProgress()
     }
 
     // How close to a leg's end counts as there: a stop is a platform's length, and the phone's
@@ -149,16 +221,29 @@ class Journey internal constructor(
         for ((index, stop) in ride.stops.withIndex()) {
             if (index + 1 > atStop && fix.point.metresTo(stop.point) <= RIDE_REACH + min(fix.accuracy.toDouble(), MAX_DOUBT)) {
                 atStop = index + 1
+                keepProgress()
             }
         }
     }
 
     private suspend fun tick() {
         minute = clock() / 60_000L
-        if (clock() - lastRefresh >= REFRESH_MILLIS) {
+        if (clock() - lastRefresh >= refreshEvery()) {
             lastRefresh = clock()
             refresh()
         }
+    }
+
+    // How long the live data of before is good enough: a fifth of the time to the nearest
+    // moment that matters, a line that leaves or the stop where one gets off. One just past
+    // counts like one to come: whoever still waits for a line then needs its delay most.
+    private fun refreshEvery(): Long {
+        val now = clock()
+        var near = Long.MAX_VALUE
+        for ((index, ride) in route?.legs.orEmpty().withIndex()) {
+            if (index >= leg && ride.mode.transit) near = minOf(near, abs(ride.start - now), abs(ride.end - now))
+        }
+        return (near / 5).coerceIn(REFRESH_MILLIS, REFRESH_REST)
     }
 
     // The same question again, for the live data of the lines still ahead; the route found
@@ -176,7 +261,10 @@ class Journey internal constructor(
             return
         }
         val same = plan.transit.firstOrNull { sameConnection(it, travelled) } ?: return
-        if (route === travelled) route = same
+        if (route === travelled) {
+            route = same
+            keepRoute()
+        }
     }
 
     // The same lines, and the first of them leaving at the same time by the timetable: the
@@ -307,8 +395,17 @@ class Journey internal constructor(
         /** How often the card's times move on. */
         const val TICK_MILLIS = 15_000L
 
-        /** How often a route with live data is asked for again. */
+        /** How often a route with live data is asked for again when something is near. */
         const val REFRESH_MILLIS = 60_000L
+
+        /** How often it is asked for again while nothing is. */
+        const val REFRESH_REST = 5 * 60_000L
+
+        /** How long after its route's arrival a journey is still taken up again: a train may be that late. */
+        const val KEEP_MILLIS = 60 * 60_000L
+
+        private const val ROUTE = "journey"
+        private const val PROGRESS = "journey-at"
     }
 }
 

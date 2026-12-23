@@ -140,8 +140,22 @@ internal class ViewCache(
 
     var painted = false
 
+    /**
+     * When a canvas of this view wants to be painted again (`PaintScope.nextFrame`), on the
+     * clock of `Window.frameTimeNanos`: the first frame at or after it finds the view stale.
+     * [WAKE_WHEN_DRAWN] for a canvas out of sight, which the next frame that is drawn
+     * for another reason looks at again, and 0 for none. Taken anew each time the view paints.
+     */
+    var wakeNanos = 0L
+
+    /** Whether the window has this cache in its list of those with a [wakeNanos]. */
+    var waking = false
+
     /** [Window.paintTransformDepth] as this view began to paint, see ViewElement.paint. */
     var paintTransformDepth = 0
+
+    /** How many turns the window's hitboxes had as this view began to paint: those after it are the view's own. */
+    var turnStart = 0
 
     /** [LayoutNode.layoutPass] of [node] when it was painted: unchanged means same geometry. */
     var paintedPass = 0
@@ -400,6 +414,7 @@ internal class ViewCache(
 
     /** Ends this cache's claim on its entities; they stop asking [window] for frames. */
     fun release() {
+        wakeNanos = 0L
         if (view.cache === this) view.cache = null
         view.releasedBy(window)
         view.hidden()
@@ -535,7 +550,38 @@ internal class ViewCache(
                     val y = f[at + 1] + f[at + 3]
                     include(x - reach, y - 1.5f * reach, x + run.advance + reach, y + reach)
                 }
+                Scene.LINE -> {
+                    val reach = f[at + 6] / 2f + 1f
+                    include(
+                        f[at] + min(f[at + 2], f[at + 4]) - reach, f[at + 1] + min(f[at + 3], f[at + 5]) - reach,
+                        f[at] + max(f[at + 2], f[at + 4]) + reach, f[at + 1] + max(f[at + 3], f[at + 5]) + reach,
+                    )
+                }
+                Scene.PATH -> {
+                    val path = scene.objects[obj] as Path
+                    val points = path.coordinates
+                    var j = 0
+                    while (j + 1 < path.coordinateCount) {
+                        val x = f[at] + points[j]
+                        val y = f[at + 1] + points[j + 1]
+                        include(x - 1f, y - 1f, x + 1f, y + 1f)
+                        j += 2
+                    }
+                }
+                Scene.CIRCLE -> {
+                    val x = f[at] + f[at + 2]
+                    val y = f[at + 1] + f[at + 3]
+                    val reach = f[at + 4] + 1f
+                    include(x - reach, y - reach, x + reach, y + reach)
+                }
                 Scene.TRIANGLES -> include(f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at] + f[at + 4], f[at + 1] + f[at + 5])
+                Scene.PUSH_LAYER -> if (f[at + 4] != 0f) {
+                    // What is in a turned layer is drawn elsewhere than its numbers say: it may
+                    // reach anywhere.
+                    inkTop = Float.NEGATIVE_INFINITY
+                    inkBottom = Float.POSITIVE_INFINITY
+                    inkUnboundedX = true
+                }
                 Scene.VECTOR -> {
                     val path = scene.objects[obj] as Path
                     val points = path.coordinates

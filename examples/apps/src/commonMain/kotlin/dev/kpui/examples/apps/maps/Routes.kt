@@ -70,6 +70,26 @@ enum class LegMode(val label: String, val transit: Boolean = true) {
             Lift, Other -> rgb(0x4E5A62)
         }
 
+    /** What MOTIS calls this mode, where it has several names the plainest: [of] reads it back. */
+    internal val motis: String
+        get() = when (this) {
+            Walk -> "WALK"
+            Bike -> "BIKE"
+            Car -> "CAR"
+            HighSpeedRail -> "HIGHSPEED_RAIL"
+            LongDistance -> "LONG_DISTANCE"
+            NightRail -> "NIGHT_RAIL"
+            RegionalRail -> "REGIONAL_RAIL"
+            Suburban -> "SUBURBAN"
+            Subway -> "SUBWAY"
+            Tram -> "TRAM"
+            Bus -> "BUS"
+            Coach -> "COACH"
+            Ferry -> "FERRY"
+            Lift -> "AERIAL_LIFT"
+            Other -> "OTHER"
+        }
+
     companion object {
         /** The mode MOTIS names [name]; [Other] for one this app does not know. */
         fun of(name: String?): LegMode = when (name) {
@@ -371,7 +391,62 @@ class Transitous(
             )
         }
 
-        private fun itinerary(value: Any?): Itinerary? {
+        /**
+         * [route] as MOTIS would send it, an itinerary of its `plan` answer, so that the one
+         * reader ([itinerary]) takes it back: how a journey is kept while the app is closed
+         * ([SavedJourney]). Everything this app shows of a route is in it.
+         */
+        internal fun write(route: Itinerary): Map<String, Any?> = mapOf(
+            "startTime" to iso(route.start),
+            "endTime" to iso(route.end),
+            "transfers" to route.transfers,
+            "legs" to route.legs.map(::write),
+        )
+
+        private fun write(leg: RouteLeg): Map<String, Any?> = entries(
+            "mode" to leg.mode.motis,
+            "from" to write(leg.from),
+            "to" to write(leg.to),
+            "startTime" to iso(leg.start),
+            "endTime" to iso(leg.end),
+            "scheduledStartTime" to iso(leg.scheduledStart),
+            "scheduledEndTime" to iso(leg.scheduledEnd),
+            "realTime" to leg.realTime,
+            "routeShortName" to leg.line,
+            "routeLongName" to leg.lineName,
+            "routeColor" to leg.lineColor?.let(::hex),
+            "routeTextColor" to leg.lineText?.let(::hex),
+            "headsign" to leg.headsign,
+            "agencyName" to leg.agency,
+            "distance" to leg.distance,
+            "intermediateStops" to leg.stops.map(::write),
+            "legGeometry" to mapOf("points" to Polyline.encode(leg.path), "precision" to 6),
+            "cancelled" to leg.cancelled,
+        )
+
+        private fun write(stop: RouteStop): Map<String, Any?> = entries(
+            "name" to stop.name,
+            "lat" to stop.point.latitude,
+            "lon" to stop.point.longitude,
+            "track" to stop.track,
+            "scheduledTrack" to stop.scheduledTrack,
+            "arrival" to stop.arrival?.let(::iso),
+            "scheduledArrival" to stop.scheduledArrival?.let(::iso),
+            "departure" to stop.departure?.let(::iso),
+            "scheduledDeparture" to stop.scheduledDeparture?.let(::iso),
+            "cancelled" to stop.cancelled,
+        )
+
+        // What a route does not say is left out, as MOTIS leaves it out.
+        private fun entries(vararg pairs: Pair<String, Any?>): Map<String, Any?> =
+            pairs.filter { it.second != null }.toMap(LinkedHashMap())
+
+        private fun iso(millis: Long): String = Instant.ofEpochMilli(millis).toString()
+
+        private fun hex(color: Color): String = String.format(Locale.US, "%06x", color.argb and 0xFFFFFF)
+
+        /** One itinerary of a MOTIS `plan` answer, as [Json] read it; `null` for anything else. */
+        internal fun itinerary(value: Any?): Itinerary? {
             val it = value as? Map<*, *> ?: return null
             val legs = (it["legs"] as? List<*>).orEmpty().mapNotNull(::leg)
             if (legs.isEmpty()) return null

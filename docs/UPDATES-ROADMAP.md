@@ -191,11 +191,26 @@ These cannot be changed once a build is out, so they are made before the first o
   in a worktree or a source tarball). The release build leaves it out (`vcsInfo.include =
   false`) and the dependency block for Google Play is off (`dependenciesInfo`); since then the
   two APKs are the same byte for byte. `examples/android/scripts/reproducible_check.py` does
-  that comparison and CI's `android-reproducible` job runs it on every pull request. Left: the
-  same between two different machines (CI against a local build), and the release workflow.
+  that comparison and CI's `android-reproducible` job runs it on every pull request.
 - A GitHub Release per tag with the APK, its SHA-256 and the changelog of that version.
 - Changelogs and store texts in the fastlane layout F-Droid reads:
   `fastlane/metadata/android/<locale>/changelogs/<versionCode>.txt`, in English and German.
+- **Built** (2026-12-22): `.github/workflows/apps-release.yml` runs on `launcher-v*`,
+  `calculator-v*`, `clock-v*` and `photos-v*`; started by hand it rehearses a release without a
+  tag and without the key.
+  - The first job checks the tag against `version.properties`, that the `versionCode` is above
+    every released one, and the texts of both languages with their lengths; it refuses a commit
+    that is not on `main`, runs the tests, and builds the APK twice without any cache. The two
+    must be the same file, byte for byte.
+  - The second job alone has the key, as secrets of the environment `apps-release`, and runs no
+    part of the build. `scripts/release.py sign` signs with schemes v2 and v3 and checks id,
+    version and certificate against `release-certificate.sha256`; then it makes the GitHub Release
+    with the APK, its SHA-256 and the changelog in both languages.
+  - `reproducible_check.py` compares the released apps too, so CI does on every pull request.
+  - The texts are in `examples/released-apps/src/<app>/fastlane/metadata/android/<locale>`.
+  - Checked with a key made for it: signing works, and the wrong certificate is refused.
+- Left: the maintainer puts the key into the environment `apps-release` (docs/RELEASING.md) and
+  pushes the first tag; the same APK from two different machines (CI against a local build).
 
 ### R3 · The project's own repository
 
@@ -209,6 +224,17 @@ These cannot be changed once a build is out, so they are made before the first o
   with no code of their own.
 - Android 14 and later remember which installer owns an app's updates; installing from another
   source asks the user once. The page says so.
+- **Built** (2026-12-22): `examples/released-apps/scripts/fdroid_repo.py` makes `/fdroid/repo` and
+  the page `/apps/` (link, QR code, F-Droid, Droid-ify, Neo Store, Obtainium), and `pages.yml`
+  runs it each time the site is published; a release starts that. It keeps nothing between runs:
+  the last five versions of each app come from the GitHub Releases, the texts and icons from
+  `src/<app>/fastlane`, the dates from the releases. An APK with another certificate than the
+  release key's stops it, and so does one that `fdroid` left out of the index.
+  - Checked with a key made for it: the index has the four apps with their texts in both
+    languages, changelogs and icons, and the page works at phone and desktop width. Without a
+    release the site stays as it is, with neither page nor repository.
+- Left: the repository's key (docs/RELEASING.md), the first release, then adding the repository in
+  F-Droid's client on a phone and the link from the site's front page.
 
 ### R4 · From the test APK to the released apps
 
@@ -269,6 +295,9 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
 - A second repository, `/fdroid/beta`, with the versions `-beta.N` (last digit of the
   `versionCode`). Testers add both; F-Droid offers the newer one. The stable repository never
   lists a beta.
+- To weigh first (seen 2026-12-22 while building R3): `fdroid` marks every version above an app's
+  `CurrentVersionCode` as belonging to the channel "Beta", which the client offers only to
+  someone who turned beta versions on for that app. That would do it with one repository.
 
 ### R8 · An update check in the launcher (maybe)
 

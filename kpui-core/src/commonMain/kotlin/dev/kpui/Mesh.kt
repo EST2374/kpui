@@ -117,6 +117,18 @@ class Transform3D {
         result.copyInto(m)
     }
 
+    /** [multiply] by the matrix whose sixteen numbers start at [at] of [other], in columns. */
+    internal fun multiply(other: FloatArray, at: Int): Transform3D = apply {
+        val result = scratch ?: FloatArray(16).also { scratch = it }
+        for (c in 0 until 4) {
+            for (r in 0 until 4) {
+                result[c * 4 + r] = m[r] * other[at + c * 4] + m[4 + r] * other[at + c * 4 + 1] +
+                    m[8 + r] * other[at + c * 4 + 2] + m[12 + r] * other[at + c * 4 + 3]
+            }
+        }
+        result.copyInto(m)
+    }
+
     /** Where [point] ends up. Makes a new point; [PaintScope.scene3d] does this without objects. */
     fun apply(point: Point3D): Point3D = Point3D(
         m[0] * point.x + m[4] * point.y + m[8] * point.z + m[12],
@@ -164,14 +176,26 @@ class Mesh {
     var triangleCount = 0
         private set
 
-    // Changes whenever the shape does, so that what is worked out from it (its edges) is kept
-    // until then.
-    private var edition = 0
+    // Changes whenever the shape or the colours do, so that what is worked out from it (its
+    // edges, what a scene kept of it) is kept until then.
+    internal var edition = 0
+        private set
     private var edgesEdition = -1
     private var edgeList = IntArray(0)
     private var edgeTotal = 0
     private var weldVertices = IntArray(0)
     private var weldTotal = 0
+    private var ballEdition = -1
+
+    /** The middle of a ball around every vertex, and its radius, as [measure] last found them. */
+    internal var ballX = 0f
+        private set
+    internal var ballY = 0f
+        private set
+    internal var ballZ = 0f
+        private set
+    internal var ballRadius = 0f
+        private set
 
     /**
      * Adds a vertex at ([x], [y], [z]) whose surface faces ([nx], [ny], [nz]), in [color], and
@@ -263,14 +287,57 @@ class Mesh {
         edition++
     }
 
+    /**
+     * Says that the positions or normals were written in place (a pose that bends the mesh),
+     * so that what was worked out from them is worked out again.
+     */
+    internal fun moved() {
+        // Its triangles still meet along the same edges, which are costly to find.
+        val edgesKept = edgesEdition == edition
+        edition++
+        if (edgesKept) edgesEdition = edition
+    }
+
     /** Gives every vertex [color]; returns the mesh. */
-    fun recolor(color: Color): Mesh = apply { colors.fill(color.argb, 0, vertexCount) }
+    fun recolor(color: Color): Mesh = apply {
+        colors.fill(color.argb, 0, vertexCount)
+        edition++
+    }
 
     /** Removes all vertices and triangles and keeps the memory. */
     fun clear(): Mesh = apply {
         vertexCount = 0
         triangleCount = 0
         edition++
+    }
+
+    /**
+     * Finds a ball that holds every vertex ([ballX] and its siblings), if the shape has changed
+     * since the last time: about the middle of the mesh's bounds, so not the smallest there is.
+     */
+    internal fun measure() {
+        if (ballEdition == edition) return
+        ballEdition = edition
+        val p = positions
+        val end = vertexCount * 3
+        if (end == 0) { ballX = 0f; ballY = 0f; ballZ = 0f; ballRadius = 0f; return }
+        var x0 = p[0]; var y0 = p[1]; var z0 = p[2]
+        var x1 = x0; var y1 = y0; var z1 = z0
+        for (at in 3 until end step 3) {
+            val x = p[at]; val y = p[at + 1]; val z = p[at + 2]
+            if (x < x0) x0 = x else if (x > x1) x1 = x
+            if (y < y0) y0 = y else if (y > y1) y1 = y
+            if (z < z0) z0 = z else if (z > z1) z1 = z
+        }
+        val mx = (x0 + x1) / 2f; val my = (y0 + y1) / 2f; val mz = (z0 + z1) / 2f
+        var most = 0f
+        for (at in 0 until end step 3) {
+            val dx = p[at] - mx; val dy = p[at + 1] - my; val dz = p[at + 2] - mz
+            val squared = dx * dx + dy * dy + dz * dz
+            if (squared > most) most = squared
+        }
+        ballX = mx; ballY = my; ballZ = mz
+        ballRadius = sqrt(most)
     }
 
     /**

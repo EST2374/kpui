@@ -187,6 +187,66 @@ class WeatherTest {
     }
 
     @Test
+    fun theSceneMovesWhileItIsSeenAndDrawsNothingOutOfSight() {
+        val model = WeatherModel(service, SettingsStore.inMemory(), clock = { now })
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { WeatherView(model) }
+        host = window
+        model.resume()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        model.sceneEffect = SceneEffect.Cloudy
+        // Where the clouds are: the soft shapes of the scene.
+        fun clouds(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Shadow>().filter { it.shadow.blur == 30f }.map { it.bounds.x }
+        fun ground(scene: Scene) = scene.ops.filterIsInstance<DrawOp.Triangles>().sumOf { it.count }
+        val first = clouds(window.renderFrame())
+        assertEquals(8, first.size, "a lid of clouds")
+        // The scene's time is that of the frames it is painted in: clouds drift on with them.
+        repeat(24) { window.advance(1000L / 24); window.renderFrame() }
+        val later = window.renderFrame()
+        val drifted = clouds(later).zip(first).map { (now, before) -> now - before }
+        assertTrue(drifted.all { it > 2.5f && it < 7.5f }, "3 to 7 px in a second: $drifted")
+        assertTrue(ground(later) > 300)
+        // Scrolled away, it is left out of the frame: no sky, no ground, nothing to draw.
+        window.window.scroll(195f, 400f, 0f, 3000f)
+        window.advance(100)
+        val away = window.renderFrame()
+        assertEquals(0, ground(away))
+        assertEquals(emptyList(), clouds(away))
+        // And back in sight it goes on from where it was, not from where the time has gone.
+        window.advance(60_000)
+        window.window.scroll(195f, 400f, 0f, -3000f)
+        val back = window.renderFrame()
+        assertTrue(ground(back) > 300)
+        val since = clouds(back).zip(clouds(later)).map { (now, before) -> now - before }
+        assertTrue(since.all { it >= 0f && it < 2f }, "a pause is not caught up: $since")
+    }
+
+    @Test
+    fun theSceneIsPicturedAtTheHoursOfTheDayInEveryWeather() {
+        // Pictures to look at and to compare before and after a change to how the scene is
+        // drawn (build/weather/scenes): asleep at three, on the train, at work, out for a run
+        // and reading, each in every weather the scene can be set to.
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        val folder = java.io.File("build/weather/scenes")
+        folder.mkdirs()
+        for (hour in listOf(-10, -5, 0, 5, 8)) {
+            now = SampleDates.DEC_6_2026_NOON + hour * 3_600_000L
+            model.refresh()
+            window.advance(60_000)
+            for (effect in SceneEffect.entries) {
+                model.sceneEffect = effect
+                window.renderFrame()
+                val file = java.io.File(folder, "at${13 + hour}-${effect.name.lowercase()}.png")
+                window.screenshot(file)
+                assertTrue(file.length() > 10_000, "$file is a picture")
+            }
+        }
+        model.sceneEffect = SceneEffect.Auto
+    }
+
+    @Test
     fun readsOpenMeteosForecastAndPlaces() {
         val forecast = OpenMeteo.read(SampleWeather.forecastText(vienna, now), fetched = now)
         assertEquals(3600, forecast.offset)
@@ -276,14 +336,79 @@ class WeatherTest {
     }
 
     @Test
+    fun theCardsOfThePageAreOneSet() {
+        // Tall enough for the whole page: the hours over the scene, the days and the details
+        // under it.
+        val model = WeatherModel(SampleWeather { now }, clock = { now })
+        val window = HeadlessWindow(390, 1900, clock = VirtualClock()) { WeatherView(model, animate = false) }
+        try {
+            model.add(vienna)
+            window.advance(Nav.SLIDE_MILLIS.toLong())
+            val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(window.renderPng()))
+            fun light(x: Int, y: Int): Int {
+                val argb = picture.getRGB(x, y)
+                return ((argb shr 16) and 0xFF) + ((argb shr 8) and 0xFF) + (argb and 0xFF)
+            }
+            // Every card is the same pane of glass, so each has the same fine bright edge, 12 px
+            // from the page's: down the page, the stretches where that column is brighter than
+            // the page beside it are the cards' straight left edges, between their round corners.
+            val edges = ArrayList<IntRange>()
+            var from = -1
+            for (y in 0 until picture.height) {
+                val edge = light(12, y) - light(9, y) > 12
+                if (edge && from < 0) from = y
+                if (!edge && from >= 0) {
+                    if (y - from >= 16) edges.add(from until y)
+                    from = -1
+                }
+            }
+            assertEquals(5, edges.size, "the hours, the days and three rows of details: $edges")
+            // Corners of the same size and the same space between the cards.
+            val between = edges.zipWithNext { above, below -> below.first - above.last - 1 }
+            assertTrue(between.all { it == between[0] }, "the same space between all of them: $between of $edges")
+            // 12 px and, on each side of it, the part of a corner of 20 that leaves the column.
+            assertTrue(between[0] in 12 + 20..12 + 40, "12 px and two corners: $between")
+            java.io.File("build/weather").mkdirs()
+            window.screenshot(java.io.File("build/weather/cards.png"))
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun thePagesTypeIsWhiteInLightAndDarkMode() {
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            val model = WeatherModel(SampleWeather { now }, clock = { now })
+            val window = HeadlessWindow(390, 1900, clock = VirtualClock()) {
+                WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(mode), animate = false)
+            }
+            try {
+                model.add(vienna)
+                window.advance(Nav.SLIDE_MILLIS.toLong())
+                val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(window.renderPng()))
+                // The days and the values under them name no colour of their own.
+                for (text in listOf("Today", "Mon", "82%")) {
+                    val box = window.find { it.text == text }.first().bounds
+                    val darkest = (box.left.toInt() until box.right.toInt()).minOf { x ->
+                        (box.top.toInt() until box.bottom.toInt()).minOf { y -> java.awt.Color(picture.getRGB(x, y)).green }
+                    }
+                    assertTrue(darkest > 60, "$text in $mode has type darker than the card: $darkest")
+                }
+            } finally {
+                window.dispose()
+            }
+        }
+    }
+
+    @Test
     fun theHoursLieOnGlassOverTheSceneWhoseWeatherCanBePicked() {
         val (window, model) = open()
         model.add(vienna)
         window.advance(Nav.SLIDE_MILLIS.toLong())
         java.io.File("build/weather").mkdirs()
         window.screenshot(java.io.File("build/weather/scene-auto.png"))
-        // Above the card a line of what is coming, on it each hour with its chance of rain.
-        assertTrue(window.find { it.text?.contains(". Low ") == true }.isNotEmpty(), "the summary over the hours")
+        // On the card a line of what is coming as its title, then each hour with its chance of rain.
+        assertTrue(window.find { it.text?.contains(". Low ") == true }.isNotEmpty(), "the summary of the hours")
         assertTrue(window.shows("Now"))
         assertTrue(window.find { it.text?.endsWith("%") == true }.isNotEmpty(), "the chance of rain per hour")
         java.io.File("build/weather").mkdirs()

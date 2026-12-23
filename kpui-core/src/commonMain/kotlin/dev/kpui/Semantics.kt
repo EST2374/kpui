@@ -63,6 +63,19 @@ enum class AccessibilityAction {
     Dismiss,
 }
 
+/**
+ * How a screen reader tells of a change inside an element marked with [Div.liveRegion], which
+ * the user is not looking at: a card that moves on by itself, a status that a background task
+ * updates, a count of results.
+ */
+enum class LiveRegion {
+    /** Said once the reader has finished what it is saying: most changes. */
+    Polite,
+
+    /** Said at once, cutting off what the reader was saying: only what cannot wait, as an error. */
+    Assertive,
+}
+
 /** Where a slider or progress bar stands, as a number between [min] and [max] (see [Div.rangeValue]). */
 data class RangeValue(val value: Float, val min: Float, val max: Float)
 
@@ -76,6 +89,7 @@ internal class SemanticsProps {
     var selected: Boolean? = null
     var expanded: Boolean? = null
     var level: Int = 0
+    var live: LiveRegion? = null
     var text: (AccessibilityTextScope.() -> AccessibilityText?)? = null
     var selectText: ((anchor: Int, focus: Int) -> Unit)? = null
     var setText: ((String) -> Unit)? = null
@@ -120,6 +134,8 @@ class SemanticsNode internal constructor(
     val expanded: Boolean? = null,
     /** For a tree item: how deep it is, 1 for the top; 0 where that means nothing. */
     val level: Int = 0,
+    /** Whether a change of what is inside is told to the user ([Div.liveRegion]); `null` when not. */
+    val liveRegion: LiveRegion? = null,
 ) {
     /**
      * Whether the node has the keyboard focus. In a focused list, tree or tab list whose rows are
@@ -139,7 +155,8 @@ class SemanticsNode internal constructor(
         role == other.role && label == other.label && value == other.value && checked == other.checked && range == other.range &&
             enabled == other.enabled && focused == other.focused && actions == other.actions &&
             editable == other.editable && focusable == other.focusable && text == other.text &&
-            selected == other.selected && expanded == other.expanded && level == other.level
+            selected == other.selected && expanded == other.expanded && level == other.level &&
+            liveRegion == other.liveRegion
 
     override fun toString(): String = buildString {
         append(role.name)
@@ -149,6 +166,7 @@ class SemanticsNode internal constructor(
         if (selected == true) append(" selected")
         if (expanded != null) append(if (expanded) " expanded" else " collapsed")
         if (level > 0) append(" level=").append(level)
+        if (liveRegion != null) append(" live=").append(liveRegion.name.lowercase())
         if (!enabled) append(" disabled")
         if (focused) append(" focused")
     }
@@ -277,6 +295,26 @@ class SemanticsTree internal constructor(private val byId: Map<Int, SemanticsNod
 
     fun node(id: Int): SemanticsNode? = byId[id]
 
+    /**
+     * What a screen reader says for the node [id] as a whole: its label and value, then those
+     * of the nodes inside it, in reading order. What a live region says when it changes.
+     */
+    fun spokenText(id: Int): String = buildString {
+        fun add(text: String?) {
+            val trimmed = text?.trim()
+            if (trimmed.isNullOrEmpty()) return
+            if (isNotEmpty()) append(' ')
+            append(trimmed)
+        }
+        fun visit(nodeId: Int) {
+            val node = byId[nodeId] ?: return
+            add(node.label)
+            add(node.value)
+            for (child in node.childIds) visit(child)
+        }
+        visit(id)
+    }
+
     /** The first node, in reading order, whose label is [label]. */
     fun find(label: String): SemanticsNode? = byId.values.firstOrNull { it.label == label }
 
@@ -300,8 +338,15 @@ class SemanticsTree internal constructor(private val byId: Map<Int, SemanticsNod
 /**
  * What changed for a screen reader between two frames: nodes whose content changed or that
  * are new ([changed]), and whether nodes came, went or moved between parents ([structure]).
+ * [live] are the live regions ([Div.liveRegion]) whose spoken text ([SemanticsTree.spokenText])
+ * changed or that appeared with something to say: a host has them said, at once for
+ * [LiveRegion.Assertive], where the platform does not do it by itself.
  */
-class SemanticsUpdate internal constructor(val changed: List<Int>, val structure: Boolean)
+class SemanticsUpdate internal constructor(
+    val changed: List<Int>,
+    val structure: Boolean,
+    val live: List<Int> = emptyList(),
+)
 
 /** The key of a loose text among the children of the element it is in. */
 private data class TextKey(val index: Int)
@@ -441,14 +486,16 @@ internal class SemanticsBuilder(private val window: Window) {
             enabled = element.enabled,
             focusable = element.focusable,
             focused = window.isFocused(elementId),
-            bounds = box,
-            visibleBounds = visible,
+            // Where it is drawn: the upright box around an element that is painted turned.
+            bounds = window.inWindow(elementId, box),
+            visibleBounds = window.inWindow(elementId, visible),
             actions = actions,
             editable = (input != null && !input.isReadOnly) || (drawn != null && props?.setText != null),
             text = input?.semanticsText(box) ?: drawn?.placedIn(box),
             selected = props?.selected,
             expanded = props?.expanded,
             level = props?.level ?: 0,
+            liveRegion = props?.live,
         )
         attach(node, parent)
         if (!merges) {

@@ -1,6 +1,7 @@
 package dev.kpui.native
 
 import dev.kpui.AccessibilityAction
+import dev.kpui.LiveRegion
 import dev.kpui.Role
 import dev.kpui.SemanticsNode
 import dev.kpui.SemanticsText
@@ -70,7 +71,9 @@ internal class NativeAccessibility private constructor(
         if (!active) return
         // Nodes that came or went change their parents' lists of children: the whole tree goes,
         // and AccessKit works out what differs.
-        sendTree(changed = if (update.structure) null else update.changed)
+        // A live region goes along when only a text inside it changed, so that AccessKit sees
+        // the live node updated and has it announced.
+        sendTree(changed = if (update.structure) null else if (update.live.isEmpty()) update.changed else (update.changed + update.live).distinct())
     }
 
     private fun sendTree(changed: List<Int>?) {
@@ -272,6 +275,7 @@ private fun accessKitNode(node: SemanticsNode): COpaquePointer {
     node.selected?.let { kpui_ak_node_set_selected(made, if (it) 1 else 0) }
     node.expanded?.let { kpui_ak_node_set_expanded(made, if (it) 1 else 0) }
     if (node.level > 0) kpui_ak_node_set_level(made, node.level)
+    node.liveRegion?.let { kpui_ak_node_set_live(made, if (it == LiveRegion.Assertive) 2 else 1) }
     if (!node.enabled) kpui_ak_node_set_disabled(made)
     if (node.role == Role.TextField && !node.editable) kpui_ak_node_set_read_only(made)
     if (node.role == Role.ScrollView) kpui_ak_node_set_clips_children(made)
