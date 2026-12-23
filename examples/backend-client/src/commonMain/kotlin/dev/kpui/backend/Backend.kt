@@ -64,6 +64,8 @@ class Backend(
     private val vault: TokenVault = SecretsVault,
     /** Set where the platform guards the user's own network ([HomeNetwork]). */
     private val homeNetwork: HomeNetwork? = null,
+    /** Searches the user's own network for servers. */
+    private val finder: ServerFinder = ServerSearch,
     private val transportFor: (server: String) -> HttpTransport = { UrlTransport(it, trustedAt(settings)[it] as? String) },
 ) : Entity() {
     /** The server's address, as last entered. */
@@ -105,12 +107,24 @@ class Backend(
     var unknownServer: UnknownServer? by state(null)
         private set
 
+    /** What the last [findServers] found; `null` before the first one and while one runs. */
+    var foundServers: List<FoundServer>? by state(null)
+        private set
+
+    /** Whether [findServers] runs. */
+    var searching: Boolean by state(false)
+        private set
+
     /** Whether an account is signed in. */
     val signedIn: Boolean get() = account != null
 
     private val listeners = ArrayList<(Boolean) -> Unit>()
     private val refreshing = Mutex()
     private var access: String? = null
+
+    // When this device last searched the network for a server that had moved, in nanoseconds.
+    private val moving = Mutex()
+    private var searchedAt: Long? = null
 
     /** The calls, to the server last signed in to. */
     val api: BackendApi get() = BackendApi(transportFor(server))
@@ -129,6 +143,53 @@ class Backend(
         val guard = homeNetwork?.takeUnless { it.allowed } ?: return null
         val address = normalize(server) ?: return null
         return guard.permission.takeIf { HomeNetwork.has(address) }
+    }
+
+    /** The permission without which [findServers] finds nothing, by its platform's name, or `null`. */
+    val permissionToSearch: String? get() = homeNetwork?.takeUnless { it.allowed }?.permission
+
+    /** Searches the user's own network for kpui servers, for two seconds, into [foundServers]. */
+    suspend fun findServers() {
+        if (searching) return
+        searching = true
+        foundServers = null
+        try {
+            foundServers = finder.find { false }
+        } finally {
+            searching = false
+        }
+    }
+
+    /**
+     * Whether the server is somewhere else than at [last] by now. The router may give a computer
+     * at home another address: the server with the certificate that the user took is searched for,
+     * and [server] changes once it answered from there with that certificate. At most once a
+     * minute, as a phone that left home cannot reach its server for hours.
+     */
+    private suspend fun moved(last: String): Boolean = moving.withLock {
+        if (server != last) return true
+        val certificate = trustedAt(settings)[last] as? String ?: return false
+        if (permissionToSearch != null) return false
+        val time = System.nanoTime()
+        searchedAt?.let { if (time - it < SEARCH_AGAIN_NANOS) return false }
+        searchedAt = time
+        val code = UnknownServer(last, certificate, changed = false).code
+        val candidates = finder.find { it.code == code && it.address != last }.filter { it.code == code && it.address != last }
+        for (candidate in candidates) {
+            val before = settings[TRUSTED]
+            // From here on only this certificate is accepted there, so an answer is the server's own.
+            trust(UnknownServer(candidate.address, certificate, changed = false))
+            try {
+                transportFor(candidate.address).send(HttpRequest("GET", "/healthz"))
+            } catch (e: IOException) {
+                if (before != null) settings[TRUSTED] = before
+                continue
+            }
+            server = candidate.address
+            settings[SERVER] = candidate.address
+            return true
+        }
+        false
     }
 
     /** Looks again whether [barredBy] still holds: the user may have answered, or been to the settings. */
@@ -263,7 +324,8 @@ class Backend(
      * signs this device out (throwing [SignedOutException]) when the session is gone.
      */
     suspend fun <T> authorized(call: suspend (api: BackendApi, token: String) -> T): T {
-        val api = api
+        var address = server
+        var api = api
         var token = access ?: tokens.read(ACCESS) ?: renew(null)
         access = token
         var tries = 0
@@ -273,11 +335,13 @@ class Backend(
                     if (barredBy != null) barredBy = null
                     if (unknownServer != null) unknownServer = null
                 }
-            } catch (e: UnknownServerException) {
-                unknownServer = e.server
-                throw e
             } catch (e: IOException) {
-                barredBy = permissionFor()
+                if (e !is SignedOutException && moved(address)) {
+                    address = server
+                    api = this.api
+                    continue
+                }
+                if (e is UnknownServerException) unknownServer = e.server else barredBy = permissionFor()
                 throw e
             } catch (e: ProblemException) {
                 // What another app of this device's renewed may be out of date as well: then once more.
@@ -348,6 +412,7 @@ class Backend(
     }
 
     companion object {
+        private const val SEARCH_AGAIN_NANOS = 60 * 1_000_000_000L
         private const val NO_SERVER = "There is no kpui server at this address. Check it for a typing mistake."
         private var made: Backend? = null
 

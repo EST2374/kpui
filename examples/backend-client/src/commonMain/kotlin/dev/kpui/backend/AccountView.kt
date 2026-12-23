@@ -81,6 +81,7 @@ class AccountView(
         div {
             col(); gap(10.px)
             field("Server", server, "https://kpui.example.org", "account-server") { server = it }
+            serverSearch()
             field("Username", username, "The one of your account, such as anna", "account-name") { username = it }
             text("Password") { size(13.px); color(palette.textMuted) }
             textField(password, placeholder = "Password", enabled = !backend.signingIn, style = {
@@ -102,6 +103,34 @@ class AccountView(
         textField(value, placeholder = hint, enabled = !backend.signingIn, style = { id(key); minW(0.px) }, onChange = onChange)
     }
 
+    /** Searches the network for the user's own server, which has no name to remember. */
+    private fun Div.serverSearch() {
+        val palette = theme.palette
+        button(if (backend.searching) "Searching…" else "Find it in my network", ButtonVariant.Default, enabled = !backend.searching && !backend.signingIn) {
+            id("server-search"); selfStart(); onClick { search() }
+        }
+        val found = backend.foundServers ?: return
+        if (found.isEmpty()) {
+            text("No kpui server answered. Allow phones over Wi-Fi in kpui Server, and use the same network here as there.") {
+                size(13.px); color(palette.textMuted)
+            }
+        } else if (found.size > 1) {
+            text("These servers answered. The code tells which one is yours:") { size(13.px); color(palette.textMuted) }
+            for (one in found) button("${one.address.removePrefix("https://")}  ·  ${one.code}", ButtonVariant.Default) {
+                id("found-${one.address}"); selfStart(); onClick { server = one.address }
+            }
+        }
+    }
+
+    private fun search() {
+        if (asking) return
+        launch {
+            backend.permissionToSearch?.let { ask(it) }
+            backend.findServers()
+            backend.foundServers?.singleOrNull()?.let { server = it.address }
+        }
+    }
+
     private fun canSignIn() = server.isNotBlank() && username.isNotBlank() && password.isNotEmpty()
 
     private fun signIn() {
@@ -118,8 +147,17 @@ class AccountView(
     /** Asks for the user's own network if [server] is there; whatever the answer, the call then tells. */
     private suspend fun allowHomeNetwork(server: String) {
         asking = true
+        val permission = try {
+            backend.permissionFor(server)
+        } finally {
+            asking = false
+        }
+        ask(permission ?: return)
+    }
+
+    private suspend fun ask(permission: String) {
+        asking = true
         try {
-            val permission = backend.permissionFor(server) ?: return
             val answer = shownBy?.ask(PermissionRequest(listOf(permission))) ?: return
             refusedForGood = answer.anyDeniedForGood
             backend.checkBarred()
