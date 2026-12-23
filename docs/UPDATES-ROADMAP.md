@@ -252,6 +252,28 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   development, without roles.
 - A checklist in this item of what was moved and checked on the phone, done once by the
   maintainer before anyone else is asked to switch.
+- **Built** (2026-12-23) for the first four apps: `Moving.kt` in `examples/apps`. The launcher's
+  settings in the test build end with "Move to the new apps", which writes the settings of the
+  launcher, the calculator, the clock and the photos into one text file (`MoveFile`, with a
+  version line and a fixture as in R5) where the user says. A released app that finds the test
+  build on the phone offers to take its part of the file over, in the place of "What's new" and
+  until it is done or closed. What the app had set before is kept once in
+  `<store>-before-move`; then the app starts afresh. The launcher's icons of the test build's
+  calculator, clock and photos become those of the released apps that are installed
+  (`movedLayout`), so install these first. Android ties widgets and pinned shortcuts to one
+  launcher: they leave their places free, and the settings say how many to add again. The clock
+  says that both builds ring until the alarms are turned off in the test build.
+- The file is plain text and holds the kids mode's PIN as the launcher's layout does: delete it
+  afterwards.
+- Checked on an Android 11 emulator (2026-12-23): exported from the test build, taken over in all
+  four apps. The alarm was set with the system, the calculator's history was there, the home
+  screen had its clock, dock and settings; the photos had nothing saved and said so.
+- Left: the notes, chats, messages and phone, whose files join the export when these apps are
+  released; the roles; and the checklist on the maintainer's phone:
+  - [ ] the four released apps installed beside the test build, the file exported and taken over
+  - [ ] home screen: every page, folder and hidden app, kids mode, then the widgets added again
+  - [ ] alarms ring once, from the released clock, with the phone locked
+  - [ ] home role with `dev.kpui.launcher`, the test build without any role, the file deleted
 
 ### R5 · Inside the apps
 
@@ -331,6 +353,26 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
   working offline with its local data, pauses sync and shows "Update to keep syncing" with a
   link to its repository. It never deletes local data because of it.
 - The server is updated before the apps that need its new version are released.
+- **Built** (2026-12-23) for the notes, the calendar and the contacts, and in the server
+  (kpui-backend, contract 0.21.0):
+  - Every request names the contract its app was written for (`Kpui-Contract`, `CONTRACT` in
+    `examples/backend-client`, which a test compares with the copy of the contract beside it) and
+    the app (`User-Agent: kpui-notes/1.0.0 (Android)`; the platform's own line named the phone's
+    model). Every answer names the server's contract.
+  - **The app is too old:** the server answers 426 `client.outdated`, and the rounds stop until the
+    app starts again or its user taps "Sync now". Signing out, removing a device, exporting and
+    erasing stay open. The server refuses nothing yet: `ContractVersion.OLDEST` is 0.1.0, and
+    is raised there no sooner than six months after the apps moved on.
+  - **The server is too old**, which is the likelier case where people run their own: it says
+    `sync.unknown_collection`. The change stays in the queue, where it used to count as sent and
+    never went up, and the app tries again on its timer until the server is updated.
+  - Both show a note on the app's first screen as well as in its account, with the two versions
+    and, for the app, a button to where its update is: the apps' page for Android, the
+    repository for the desktop. Local data is never touched.
+  - Checked with real servers one after the other on the same data: the server's `main` of
+    2026-12-23 (without calendars), the new one, one that refuses this app, and the new one again.
+    Everything written meanwhile reached a second device.
+- **Left:** a look at it on a phone. The button's page is there from the first release of an app on.
 
 ### R10 · F-Droid's main repository
 

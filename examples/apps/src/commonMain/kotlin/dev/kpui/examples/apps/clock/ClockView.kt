@@ -9,6 +9,7 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
 import java.util.TimeZone
@@ -115,6 +116,7 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
         val palette = theme.palette
         header("Alarms", "alarm-new" to { model.newAlarm() })
         whatsNew { mx(12.px); mb(12.px) }
+        moving { mx(12.px); mb(12.px) }
         val next = model.nextAlarm
         text(next?.let { untilText(model.now, it.second) } ?: "No alarm is on") {
             px(20.px); pb(12.px); size(14.px); color(palette.textMuted)
@@ -546,7 +548,14 @@ private fun Div.ringingScreen(model: ClockModel, ringing: Ringing) {
         when (ringing) {
             is Ringing.AlarmRings -> {
                 icon(ClockIcons.Alarm) { size(40.px); stroke(1.6f); color(palette.accent) }
-                text(model.timeText(model.hourOf(model.now), model.minuteOf(model.now))) { size(88.px); weight(FontWeight.Thin) }
+                // "12:23 AM" in one size is wider than a phone; the hour is what a sleepy eye looks for.
+                val whole = model.timeText(model.hourOf(model.now), model.minuteOf(model.now))
+                val time = whole.split(' ')
+                div {
+                    id("ring-time"); label(whole); row(); itemsBaseline(); gap(8.px)
+                    text(time[0]) { size(84.px); weight(FontWeight.Thin); singleLine() }
+                    if (time.size > 1) text(time[1]) { size(28.px); weight(FontWeight.Light); singleLine() }
+                }
                 text(ringing.alarm.label.ifEmpty { "Alarm" }) { size(22.px); color(palette.textMuted) }
             }
             is Ringing.TimerEnds -> {

@@ -60,6 +60,9 @@ object Mercator {
 
     fun latitude(y: Double): Double = atan(sinh(PI * (1.0 - 2.0 * y))) * 180.0 / PI
 
+    /** The point whose place in the square is [x], [y]. */
+    fun point(x: Double, y: Double): GeoPoint = GeoPoint(latitude(y), longitude(x))
+
     /** The world's width in pixels at [zoom]. */
     fun worldSize(zoom: Float): Double = TILE * 2.0.pow(zoom.toDouble())
 
@@ -276,6 +279,9 @@ enum class PlaceKind {
     /** A point another app sent, or one the user pressed on. */
     Pin,
 
+    /** A station or a stop, tapped on the map or found by name: its card shows what leaves it. */
+    Stop,
+
     /** Wherever the phone is: the start of a route, the point resolved when the route is asked for. */
     Here,
 }
@@ -294,17 +300,22 @@ data class MapPlace(
 ) {
     /** One line for the settings; the box is not kept, a place opened again shows at [MapCamera.PLACE_ZOOM]. */
     internal fun line(): String =
-        listOf(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString()).joinToString("\t")
+        (listOf(name.clean(), detail.clean(), point.latitude.toString(), point.longitude.toString()) + listOfNotNull(STOP.takeIf { kind == PlaceKind.Stop }))
+            .joinToString("\t")
 
     private fun String.clean() = replace('\t', ' ').replace('\n', ' ')
 
     companion object {
+        // What a stop's line ends in; the lines of before had four parts, and so have the other places'.
+        private const val STOP = "stop"
+
         internal fun ofLine(line: String): MapPlace? {
             val parts = line.split('\t')
             if (parts.size < 4) return null
             val latitude = parts[2].toDoubleOrNull() ?: return null
             val longitude = parts[3].toDoubleOrNull() ?: return null
-            return MapPlace(parts[0], parts[1], GeoPoint(latitude, longitude))
+            val kind = if (parts.getOrNull(4) == STOP) PlaceKind.Stop else PlaceKind.Found
+            return MapPlace(parts[0], parts[1], GeoPoint(latitude, longitude), kind = kind)
         }
     }
 }

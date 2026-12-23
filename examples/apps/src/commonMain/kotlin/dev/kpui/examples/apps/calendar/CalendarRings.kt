@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.Notification
+import dev.kpui.NotificationAction
 import dev.kpui.NotificationChannel
 import dev.kpui.NotificationImportance
 import dev.kpui.SettingsStore
@@ -116,6 +117,12 @@ object CalendarWords {
     /** The leads the editor offers for an event with a time, and for one that takes whole days. */
     val leads: List<Int> = listOf(0, 5, 10, 15, 30, 60, 120, 1440, 10080)
     val dayLeads: List<Int> = listOf(-540, 360, 900, 9540)
+
+    /** What there is to choose from for an event, "not at all" first and [set], what it has now, among them. */
+    fun choices(set: Int?, allDay: Boolean): List<Int?> {
+        val usual = if (allDay) dayLeads else leads
+        return listOf<Int?>(null) + if (set == null || set in usual) usual else (usual + set).sorted()
+    }
 }
 
 /** The notifications that remind of events. */
@@ -127,7 +134,7 @@ object CalendarNotes {
 
     fun id(event: CalendarEvent): String = "calendar-${event.id}-${event.start}"
 
-    /** The notification for [event]; a tap on it leads to `event/<link>`. */
+    /** The notification for [event]; a tap on it leads to `event/<link>`, and one of a task has a button that ticks it off ([DONE]). */
     fun of(event: CalendarEvent, today: Long, is24Hour: Boolean): Notification {
         val day = when (event.firstDay - today) {
             0L -> if (event.allDay) "Today" else ""
@@ -139,8 +146,22 @@ object CalendarNotes {
             id = id(event), channel = channel, title = event.title.ifBlank { "Untitled" },
             text = listOf(listOf(day, time).filter { it.isNotEmpty() }.joinToString(", "), event.location).filter { it.isNotBlank() }.joinToString(" · "),
             target = TARGET + CalendarRings.link(event.id, event.start),
+            actions = if (event.task != null) listOf(NotificationAction(DONE, "Done")) else emptyList(),
         )
     }
+
+    /**
+     * Ticks off the task that a notification with the [link] reminded of, and answers whether it
+     * did: not one that is done meanwhile, or is due at another time, since the notification may be days old.
+     */
+    suspend fun done(source: CalendarSource, link: String): Boolean {
+        val (id, start) = CalendarRings.event(link) ?: return false
+        val task = source.tasks().firstOrNull { it.id == id } ?: return false
+        return !task.isDone && task.start == start && source.tick(id, true) != null
+    }
+
+    /** The button of a task's notification. */
+    const val DONE = "done"
 
     const val TARGET = "event/"
 }
