@@ -107,38 +107,143 @@ class Scene3DTest {
 
         frame(0)
         frame(0)
-        frame(5)
+        frame(6)
         // With every call copied the frame is the last one's: it is not sorted and written
         // again, and what the scene gets is still what drawing afresh gives.
         assertEquals(1, unchanged)
-        frame(5)
+        frame(6)
         assertEquals(2, unchanged)
         // The box turns: it is worked out again, every frame, and the rest copied.
         frame(4) { angle = 50f }
         assertEquals(0, unchanged)
         frame(4) { angle = 80f }
         frame(4)
-        frame(5)
+        frame(6)
         // Recoloured or grown, a mesh is worked out again.
-        frame(4) { ball.recolor(rgb(0xF2C94C)) }
-        frame(4)
+        frame(5) { ball.recolor(rgb(0xF2C94C)) }
         frame(5)
+        frame(6)
         // Without the ball, the calls after it are in other places.
-        frame(2) { withBall = false }
-        frame(2)
-        frame(4)
+        frame(3) { withBall = false }
+        frame(3)
+        frame(5)
         // A new camera or sun: nothing is kept.
         frame(0) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f) }
         frame(0)
-        frame(4)
+        frame(5)
         frame(0) { sun = Point3D(0.5f, 1f, 0.2f) }
         frame(0)
-        frame(4)
+        frame(5)
         // The same camera and light made anew: still the same.
-        frame(4) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f) }
+        frame(5) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f) }
         // A wider lens from the same place: what stood still is seen anew.
         frame(null) { camera = Camera(Point3D(1f, 3f, 6f), target = Point3D(0f, 0.5f, 0f), near = 1f, fieldOfView = 70f) }
         repeat(3) { frame(null) }
+    }
+
+    /** A lamp that flickers costs only the meshes it reaches their light; the others are copied. */
+    @Test
+    fun aLampChangesOnlyWhatItReaches() {
+        val box = Mesh.box(1f, 1f, 1f, Color.White)
+        var strength = 1f
+        var at = Point3D(-3f, 2f, 0f)
+        var scope: Scene3DScope? = null
+        val draw: Scene3DScope.() -> Unit = {
+            scope = this
+            // Its shadow is a call of its own, and no lamp's business.
+            mesh(box, Transform3D().translate(-3f, 0f, 0f), castsShadow = true)
+            mesh(box, Transform3D().translate(3f, 0f, 0f))
+            mesh(box, Transform3D().translate(0f, 0f, 0f), lit = false)
+        }
+        val camera = Camera(Point3D(0f, 2f, 6f), fieldOfView = 90f)
+        val lighting = { Lighting(points = listOf(PointLight(at, Color.Black.mix(Color.White, strength), range = 3f))) }
+        val view = SceneView(draw, { camera }, lighting)
+        val window = Window(FakeHost(), view)
+        fun frame(copied: Int, change: () -> Unit = {}) {
+            change()
+            view.frame++
+            window.draw(100f, 100f)
+            assertEquals(copied, scope!!.copiedCalls)
+            val drawn = window.scene.ops.filterIsInstance<DrawOp.Triangles>().last()
+            val fresh = triangles(camera, lighting(), draw).last()
+            assertContentEquals(fresh.colors.copyOf(fresh.count * 3), drawn.colors.copyOf(drawn.count * 3))
+        }
+        frame(0)
+        frame(0)
+        frame(4)
+        frame(3) { strength = 0.7f }
+        frame(3) { strength = 0.9f }
+        frame(3)
+        frame(4)
+        // Carried over to the other box, it lights that one and leaves the first, dark now, at rest.
+        frame(2) { at = Point3D(3f, 2f, 0f) }
+        frame(2)
+        frame(4)
+    }
+
+    /** A shadow cast on its own is the one the mesh would cast, without the mesh. */
+    @Test
+    fun aShadowCanBeCastByAnotherMesh() {
+        val box = Mesh.box(2f, 3f, 2f, Color.White)
+        val lighting = Lighting(direction = Point3D(1f, 1f, 0f), shadows = CastShadows(softness = 0.2f))
+        val both = ops(above, lighting) { mesh(box, castsShadow = true) }
+        val alone = ops(above, lighting) { castShadow(box) }
+        val a = castShadows(both)
+        val b = castShadows(alone)
+        assertContentEquals(a.xy.copyOf(a.count * 6), b.xy.copyOf(b.count * 6))
+        assertContentEquals(a.colors.copyOf(a.count * 3), b.colors.copyOf(b.count * 3))
+        assertEquals(1, alone.filterIsInstance<DrawOp.Triangles>().size, "only the shadow")
+        // The sun below the horizon: none.
+        assertEquals(0, ops(above, Lighting(direction = Point3D(0f, -1f, 0f))) { castShadow(box) }.filterIsInstance<DrawOp.Triangles>().size)
+    }
+
+    /**
+     * What is left out because its whole mesh is outside the view, or because no lamp reaches
+     * it, is nothing one would have seen: the same scene with meshes that seem to reach
+     * everywhere, for a vertex no triangle uses lies far off, comes out the same.
+     */
+    @Test
+    fun leavingOutWholeMeshesChangesNothingOneSees() {
+        val random = kotlin.random.Random(7)
+        fun number(from: Float, to: Float) = from + (to - from) * random.nextFloat()
+        val shapes = listOf(
+            Mesh.box(1f, 1.5f, 0.6f, rgb(0xD9603B)), Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 7, rings = 4),
+            Mesh.cone(0.4f, 2f, rgb(0x9CC484), segments = 5),
+        )
+        val everywhere = shapes.map { shape ->
+            Mesh().add(shape).also {
+                it.vertex(-900f, -900f, -900f, 0f, 1f, 0f, Color.White)
+                it.vertex(900f, 900f, 900f, 0f, 1f, 0f, Color.White)
+            }
+        }
+        var drawn = 0
+        repeat(60) {
+            val places = List(30) {
+                val t = Transform3D().translate(number(-14f, 14f), number(-2f, 4f), number(-14f, 14f)).rotateY(number(0f, 360f)).rotateX(number(0f, 90f))
+                // Some slanted, some mirrored.
+                if (it % 3 == 0) t.scale(number(0.2f, 3f), number(0.2f, 3f), if (it % 2 == 0) 1f else -1f).rotateZ(number(0f, 180f)) else t
+            }
+            val eye = Point3D(number(-6f, 6f), number(1f, 5f), number(-6f, 6f))
+            val camera = Camera(eye, Point3D(number(-6f, 6f), 0f, number(-6f, 6f)), fieldOfView = number(30f, 80f), near = 1f, far = 16f)
+            val lighting = Lighting(
+                direction = Point3D(number(-2f, 2f), 1f, number(-2f, 2f)),
+                points = List(3) { PointLight(Point3D(number(-8f, 8f), number(0f, 3f), number(-8f, 8f)), rgb(0xFFC080), range = number(1f, 6f)) },
+                shadows = CastShadows(softness = 0.4f),
+            )
+            fun picture(meshes: List<Mesh>): List<List<String>> = ops(camera, lighting) {
+                places.forEachIndexed { i, place -> mesh(meshes[i % 3], place, castsShadow = i % 2 == 0) }
+            }.filterIsInstance<DrawOp.Triangles>().map { op ->
+                (0 until op.count).map { t ->
+                    // Only the depths, and with them the order of what is equally far, may differ.
+                    (0 until 6).joinToString { op.xy[t * 6 + it].toString() } + (0 until 3).joinToString { op.colors[t * 3 + it].toString() }
+                }.sorted()
+            }
+            val a = picture(shapes)
+            val b = picture(everywhere)
+            assertEquals(b, a)
+            drawn += a.sumOf { it.size }
+        }
+        assertTrue(drawn > 1000, "there was something to see")
     }
 
     /**
