@@ -73,6 +73,15 @@ class SyncTest {
     private fun window(device: TestDevice): HeadlessWindow =
         HeadlessWindow(390, 800, clock = clock) { AccountView(device.backend, device.sync, now = { 0L }) }.also { windows += it }
 
+    // Types into the fields by their ids, over what they had.
+    private fun HeadlessWindow.fill(vararg fields: Pair<String, String>) {
+        advance(0)
+        for ((id, text) in fields) {
+            click(id); window.keyDown("a", Modifiers(control = true)); window.textInput(text)
+        }
+        advance(0)
+    }
+
     @Test
     fun aChangeMadeOfflineArrivesOnceTheDeviceIsBack() {
         val account = server.addUser("anna", "secret-password")
@@ -245,6 +254,117 @@ class SyncTest {
         val phone = device("Phone")
         runBlocking { assertTrue(phone.backend.signIn("localhost:8080", " Anna_92 ", "secret-password"), phone.backend.signInError) }
         assertEquals("anna_92", phone.backend.account?.username)
+    }
+
+    @Test
+    fun anAccountWithAnAuthenticatorAppIsAskedForItsCode() {
+        server.addUser("anna", "secret-password")
+        server.askForCode("anna", "123456")
+        val phone = device("Phone")
+        val shown = window(phone)
+        shown.fill("account-server" to "localhost:8080", "account-name" to "anna", "account-password" to "secret-password")
+        assertFalse(shown.shows("Code from your authenticator app"))
+        shown.click("sign-in")
+        shown.advance(100)
+        assertTrue(shown.shows("Code from your authenticator app"))
+        assertNull(phone.backend.signInError, "asking is no failure")
+        // The field has focus by itself, and Enter signs in.
+        shown.window.textInput("000 000")
+        shown.window.keyDown(Keys.Enter)
+        shown.advance(100)
+        assertEquals("This code is wrong, or was used already. Take the one that the app shows now.", phone.backend.signInError)
+        assertFalse(shown.shows("000 000"), "the field is empty for the next one")
+        shown.window.textInput("123 456")
+        shown.window.keyDown(Keys.Enter)
+        shown.advance(100)
+        assertTrue(phone.backend.signedIn, phone.backend.signInError)
+        assertFalse(phone.backend.needsCode)
+    }
+
+    @Test
+    fun aCodeIsNotLostToABadConnectionAndGoesWithItsAccount() {
+        server.addUser("anna", "secret-password")
+        server.askForCode("anna", "123456")
+        server.addUser("ben", "another-password")
+        val phone = device("Phone")
+        val shown = window(phone)
+        shown.fill("account-server" to "localhost:8080", "account-name" to "anna", "account-password" to "secret-password")
+        shown.click("sign-in")
+        shown.advance(100)
+        shown.window.textInput("123456")
+        server.offline += "Phone"
+        shown.window.keyDown(Keys.Enter)
+        shown.advance(100)
+        assertTrue("cannot be reached" in phone.backend.signInError.orEmpty())
+        assertTrue(shown.shows("123456"), "the code was not used up")
+        server.offline -= "Phone"
+        // Another account is asked for its own.
+        shown.click("account-name"); shown.window.keyDown("a", Modifiers(control = true)); shown.window.textInput("ben")
+        shown.advance(0)
+        assertFalse(shown.shows("Code from your authenticator app"))
+        assertNull(phone.backend.signInError)
+    }
+
+    @Test
+    fun anInviteMakesAnAccount() {
+        server.addUser("anna", "secret-password")
+        val phone = device("Phone")
+        val shown = window(phone)
+        shown.advance(0)
+        shown.click("account-other-form")
+        shown.fill(
+            "account-server" to "localhost:8080", "account-invite" to " ${server.invite()} ", "account-display-name" to "Ben Hoffmann",
+            "account-name" to "Anna", "account-password" to "too-short",
+        )
+        shown.click("sign-in")
+        shown.advance(100)
+        assertEquals("This password is too short. Add at least 1 more character.", phone.backend.signInError)
+        assertFalse(shown.shows("too-short"))
+        shown.click("account-show-password")
+        shown.advance(0)
+        assertTrue(shown.shows("too-short"))
+        shown.fill("account-password" to "long-enough-now")
+        shown.click("sign-in")
+        shown.advance(100)
+        assertEquals("Another account has this username. Choose a different one.", phone.backend.signInError)
+        shown.fill("account-name" to "Ben.H")
+        shown.click("sign-in")
+        shown.advance(100)
+        assertTrue(phone.backend.signedIn, phone.backend.signInError)
+        assertEquals("ben.h", phone.backend.account?.username)
+        assertTrue(shown.shows("Ben Hoffmann"))
+        // Signed out, the form asks to sign in to the account there is now.
+        runBlocking { phone.backend.signOut() }
+        shown.advance(100)
+        assertFalse(shown.shows("Your name"))
+        assertFalse(shown.shows("long-enough-now"))
+    }
+
+    @Test
+    fun anInviteWorksOnce() {
+        val invite = server.invite()
+        fun register(device: TestDevice, name: String) =
+            runBlocking { device.backend.register("localhost:8080", invite, name, name, "long-enough-now") }
+        assertTrue(register(device("Phone"), "anna"))
+        val other = device("Laptop")
+        assertFalse(register(other, "ben"))
+        assertTrue("invite was used already" in other.backend.signInError.orEmpty(), other.backend.signInError)
+    }
+
+    @Test
+    fun whatANewAccountCannotHaveIsSaidBeforeAnythingIsSent() {
+        fun problem(username: String = "anna", name: String = "Anna", password: String = "long-enough-now", invite: String = "abc") =
+            Backend.problemOf(invite, username, name, password)
+        assertNull(problem())
+        assertNull(problem(username = " EST_2374 "))
+        assertEquals("Enter the invite that you got from the server's admin.", problem(invite = " "))
+        assertEquals("Enter your name, as people read it.", problem(name = " "))
+        assertEquals("A username cannot have spaces. Use letters from a to z, digits, dots, _ or - instead.", problem(username = "anna b"))
+        assertEquals("A username cannot have the character ä. Use letters from a to z, digits, dots, _ or - instead.", problem(username = "jäger"))
+        assertEquals("This username is too short. Use at least 2 characters.", problem(username = "a"))
+        assertEquals("This username is too long. Use at most 32 characters.", problem(username = "a".repeat(33)))
+        assertEquals("Start the username with a letter or a digit.", problem(username = "_anna"))
+        assertEquals("This password is too short. Add at least 7 more characters.", problem(password = "abc"))
     }
 
     @Test

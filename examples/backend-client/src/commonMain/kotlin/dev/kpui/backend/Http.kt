@@ -147,9 +147,20 @@ class BackendApi(private val transport: HttpTransport) {
     private suspend fun obj(method: String, path: String, body: Any? = null, token: String? = null): Map<String, Any?> =
         Json.parseObject(call(method, path, body, token).body)
 
-    /** `login`: signs this device in. */
-    suspend fun login(username: String, password: String, device: DeviceInfo): Session =
-        Session.of(obj("POST", "/api/v1/auth/login", mapOf("username" to username, "password" to password, "device" to device.json())))
+    /**
+     * `login`: signs this device in. [code] is one of the account's authenticator app or a
+     * recovery code, for an account that has them turned on (`auth.totp_required` without).
+     */
+    suspend fun login(username: String, password: String, device: DeviceInfo, code: String? = null): Session =
+        Session.of(
+            obj(
+                "POST", "/api/v1/auth/login",
+                buildMap {
+                    put("username", username); put("password", password); put("device", device.json())
+                    if (code != null) put("totp_code", code)
+                },
+            ),
+        )
 
     /** `register`: makes an account with an invite token and signs this device in. */
     suspend fun register(inviteToken: String, username: String, displayName: String, password: String, device: DeviceInfo): Session =

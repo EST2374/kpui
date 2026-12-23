@@ -92,6 +92,13 @@ class Backend(
     var signInError: String? by state(null)
         private set
 
+    /**
+     * Whether the account that the last sign-in named wants a code of its authenticator app as
+     * well; the password was right. The next [signIn] with a code answers it, [forgetCode] takes it back.
+     */
+    var needsCode: Boolean by state(false)
+        private set
+
     /** Why this device was signed out without the user asking, while that should be shown. */
     var signedOutBecause: String? by state(null)
         private set
@@ -220,9 +227,36 @@ class Backend(
 
     /**
      * Signs this device in to [server] as [username], in capital or small letters. On success the
-     * account and this device are kept, and the listeners hear of it; on failure [signInError] says why.
+     * account and this device are kept, and the listeners hear of it; on failure [signInError] says
+     * why. An account with an authenticator app sets [needsCode] instead: then once more, with [code]
+     * (six digits, or one of the recovery codes).
      */
-    suspend fun signIn(server: String, username: String, password: String): Boolean {
+    suspend fun signIn(server: String, username: String, password: String, code: String? = null): Boolean = enter(server) { api ->
+        api.login(username.trim().lowercase(), password, deviceInfo, code?.trim()?.ifEmpty { null })
+    }
+
+    /**
+     * Makes a new account on [server] with an [invite] of its admin and signs this device in to it.
+     * [displayName] is how others read the name; for the rest see [signIn]. What the server would
+     * not take anyway is said before anything is sent ([problemOf]).
+     */
+    suspend fun register(server: String, invite: String, username: String, displayName: String, password: String): Boolean {
+        needsCode = false
+        problemOf(invite, username, displayName, password)?.let {
+            signInError = it
+            return false
+        }
+        return enter(server) { api -> api.register(invite.trim(), username.trim().lowercase(), displayName.trim(), password, deviceInfo) }
+    }
+
+    /** Takes [needsCode] and [signInError] back: the user names another account, or makes one. */
+    fun forgetCode() {
+        needsCode = false
+        signInError = null
+    }
+
+    // Gets a session from [server] by [ask] and keeps it, or says why there is none.
+    private suspend fun enter(server: String, ask: suspend (BackendApi) -> Session): Boolean {
         val address = normalize(server)
         if (address == null) {
             signInError = "Enter the server's address, such as https://kpui.example.org"
@@ -232,15 +266,15 @@ class Backend(
         signInError = null
         unknownServer = null
         try {
-            suspend fun login() = BackendApi(transportFor(address)).login(username.trim().lowercase(), password, deviceInfo)
             val session = try {
-                login()
+                ask(BackendApi(transportFor(address)))
             } catch (e: UnknownServerException) {
-                if (knownElsewhere(e.server)) login() else throw e
+                if (knownElsewhere(e.server)) ask(BackendApi(transportFor(address))) else throw e
             }
             this.server = address
             settings[SERVER] = address
             keep(session)
+            needsCode = false
             signedOutBecause = null
             barredBy = null
             listeners.toList().forEach { it(true) }
@@ -248,18 +282,8 @@ class Backend(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ProblemException) {
-            val code = e.problem.code
-            signInError = when {
-                // No answer of kpui's: what stands at the address has pages of its own, or stands before a server that is down.
-                code.startsWith("http.5") -> "The server has a problem at the moment. Try again later."
-                code.startsWith("http.") -> NO_SERVER
-                else -> null
-            } ?: when (code) {
-                "auth.invalid_credentials" -> "The username or the password is wrong."
-                "rate_limited" -> "Too many tries. Wait a minute and try again."
-                "auth.totp_required" -> "This account also needs a code from an authenticator app. kpui's apps cannot ask for it yet."
-                else -> e.problem.detail ?: e.problem.title.ifBlank { "The server refused: $code" }
-            }
+            // Asking for the code is no failure: the password was right, and the form says what is missing.
+            if (e.problem.code == "auth.totp_required") needsCode = true else signInError = wordsFor(e.problem)
             return false
         } catch (e: UnknownServerException) {
             unknownServer = e.server
@@ -274,6 +298,21 @@ class Backend(
             return false
         } finally {
             signingIn = false
+        }
+    }
+
+    private fun wordsFor(problem: Problem): String = when (val code = problem.code) {
+        "auth.invalid_credentials" -> "The username or the password is wrong."
+        "auth.totp_invalid" -> CODE_REFUSED
+        "auth.invite_invalid" -> "This invite was used already, or is too old. If you just made your account with it, sign in. " +
+            "Otherwise ask the server's admin for a new one."
+        "auth.username_taken" -> "Another account has this username. Choose a different one."
+        "rate_limited" -> "Too many tries. Wait a minute and try again."
+        else -> when {
+            // No answer of kpui's: what stands at the address has pages of its own, or stands before a server that is down.
+            code.startsWith("http.5") -> "The server has a problem at the moment. Try again later."
+            code.startsWith("http.") -> NO_SERVER
+            else -> problem.detail ?: problem.title.ifBlank { "The server refused: $code" }
         }
     }
 
@@ -414,6 +453,7 @@ class Backend(
     companion object {
         private const val SEARCH_AGAIN_NANOS = 60 * 1_000_000_000L
         private const val NO_SERVER = "There is no kpui server at this address. Check it for a typing mistake."
+        internal const val CODE_REFUSED = "This code is wrong, or was used already. Take the one that the app shows now."
         private var made: Backend? = null
 
         /**
@@ -434,6 +474,27 @@ class Backend(
             settings[TRUSTED]?.let { runCatching { Json.parseObject(it) }.getOrNull() }.orEmpty()
         private const val ACCESS = "kpui-backend.access"
         private const val REFRESH = "kpui-backend.refresh"
+
+        private const val MIN_PASSWORD = 10
+
+        /** What the server would refuse in a new account, in words for the user, or `null`. */
+        internal fun problemOf(invite: String, username: String, displayName: String, password: String): String? {
+            val name = username.trim()
+            val strange = name.firstOrNull { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' && it !in "._-" }
+            val missing = MIN_PASSWORD - password.length
+            return when {
+                invite.isBlank() -> "Enter the invite that you got from the server's admin."
+                displayName.isBlank() -> "Enter your name, as people read it."
+                displayName.trim().length > 64 -> "Your name is too long. Use at most 64 characters."
+                strange != null -> "A username cannot have ${if (strange.isWhitespace()) "spaces" else "the character $strange"}. " +
+                    "Use letters from a to z, digits, dots, _ or - instead."
+                name.length < 2 -> "This username is too short. Use at least 2 characters."
+                name.length > 32 -> "This username is too long. Use at most 32 characters."
+                !name[0].isLetterOrDigit() -> "Start the username with a letter or a digit."
+                missing > 0 -> "This password is too short. Add at least $missing more ${if (missing == 1) "character" else "characters"}."
+                else -> null
+            }
+        }
 
         /**
          * The address as the client uses it: `https://` when none is given (`http://` only for this

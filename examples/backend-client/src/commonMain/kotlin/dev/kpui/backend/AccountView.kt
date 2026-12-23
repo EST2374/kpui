@@ -5,7 +5,8 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * The screen of an app's account on kpui-backend, for any app that syncs: signed out, the form
- * to sign in (the server, a name and a password); signed in, who is signed in, how syncing
+ * to sign in (the server, a name and a password, and the code of an authenticator app where the
+ * account wants one) or to make an account with an invite; signed in, who is signed in, how syncing
  * stands, and the account's devices, each of which can be signed out from here (a lost phone).
  * [onBack] adds the back arrow of the app's other screens; [title] names the screen there.
  * [more] adds what an app has to say or to ask about its data, below who is signed in.
@@ -21,6 +22,14 @@ class AccountView(
     private var server by state(backend.server)
     private var username by state("")
     private var password by state("")
+    private var code by state("")
+
+    // The form for a new account in place of the one for signing in, and what only it asks.
+    private var creating by state(false)
+    private var invite by state("")
+    private var displayName by state("")
+    private var passwordShown by state(false)
+    private val codeField = FocusHandle()
 
     // The device to sign out, while the question about it shows.
     private var revoking: Device? by state(null)
@@ -75,27 +84,63 @@ class AccountView(
     private fun Div.signInForm() {
         val palette = theme.palette
         text(
-            "Sign in to your own kpui server to keep this app's data in step on all your devices. " +
+            if (creating) "Make your account on a kpui server of somebody you know, or of your own. " +
+                "Its admin gives you an invite, which makes one account."
+            else "Sign in to your own kpui server to keep this app's data in step on all your devices. " +
                 "Without an account everything stays on this device, as before.",
         ) { size(14.px); color(palette.textMuted) }
         div {
             col(); gap(10.px)
-            field("Server", server, "https://kpui.example.org", "account-server") { server = it }
+            field("Server", server, "https://kpui.example.org", "account-server") { server = it; otherAccount() }
             serverSearch()
-            field("Username", username, "The one of your account, such as anna", "account-name") { username = it }
+            if (creating) {
+                field("Invite", invite, "What the admin sent you", "account-invite") { invite = it }
+                field("Your name", displayName, "As others read it, such as Anna Berg", "account-display-name") { displayName = it }
+            }
+            val example = if (creating) "Small letters and digits, such as anna" else "The one of your account, such as anna"
+            field("Username", username, example, "account-name") { username = it; otherAccount() }
             text("Password") { size(13.px); color(palette.textMuted) }
-            textField(password, placeholder = "Password", enabled = !backend.signingIn, style = {
-                id("account-password"); password(); minW(0.px)
-                onSubmit { signIn() }
+            textField(password, placeholder = if (creating) "At least 10 characters" else "Password", enabled = !backend.signingIn, style = {
+                id("account-password"); minW(0.px)
+                if (!creating || !passwordShown) password()
+                onSubmit { submit() }
             }) { password = it }
+            if (creating) {
+                // Nobody can send a forgotten password back, so a typing mistake must be seen now.
+                checkbox(passwordShown, "Show the password", style = { id("account-show-password"); selfStart() }) { passwordShown = it }
+            } else if (backend.needsCode) {
+                text("Code from your authenticator app") { size(13.px); color(palette.textMuted) }
+                textField(code, placeholder = "Six digits, or a recovery code", enabled = !backend.signingIn, style = {
+                    id("account-code"); minW(0.px); trackFocus(codeField)
+                    onSubmit { submit() }
+                }) { code = it }
+            }
         }
         backend.signInError?.let { text(it) { size(13.px); color(palette.danger) } }
-        homeNetworkNote { signIn() }
-        unknownServerNote { signIn() }
-        button(if (backend.signingIn) "Signing in…" else "Sign in", ButtonVariant.Primary, enabled = !backend.signingIn && canSignIn()) {
-            id("sign-in"); selfStart(); onClick { signIn() }
+        homeNetworkNote { submit() }
+        unknownServerNote { submit() }
+        val label = when {
+            backend.signingIn -> if (creating) "Creating the account…" else "Signing in…"
+            else -> if (creating) "Create the account" else "Sign in"
         }
-        text("A new account needs an invite from the server's admin.") { size(13.px); color(palette.textMuted) }
+        button(label, ButtonVariant.Primary, enabled = !backend.signingIn && canSubmit()) {
+            id("sign-in"); selfStart(); onClick { submit() }
+        }
+        if (!creating) text("A new account needs an invite from the server's admin.") { size(13.px); color(palette.textMuted) }
+        button(if (creating) "I have an account" else "I have an invite", ButtonVariant.Ghost, enabled = !backend.signingIn) {
+            id("account-other-form"); selfStart()
+            onClick {
+                creating = !creating
+                passwordShown = false
+                otherAccount()
+            }
+        }
+    }
+
+    /** What the last answer said was about the account named before. */
+    private fun otherAccount() {
+        code = ""
+        backend.forgetCode()
     }
 
     private fun Div.field(name: String, value: String, hint: String, key: String, onChange: (String) -> Unit) {
@@ -131,15 +176,24 @@ class AccountView(
         }
     }
 
-    private fun canSignIn() = server.isNotBlank() && username.isNotBlank() && password.isNotEmpty()
+    private fun canSubmit() = server.isNotBlank() && username.isNotBlank() && password.isNotEmpty() &&
+        if (creating) invite.isNotBlank() && displayName.isNotBlank() else !backend.needsCode || code.isNotBlank()
 
-    private fun signIn() {
-        if (!canSignIn() || backend.signingIn || asking) return
+    /** Signs in, or makes the account: what the form that shows is for. */
+    private fun submit() {
+        if (!canSubmit() || backend.signingIn || asking) return
         launch {
             allowHomeNetwork(server)
-            if (backend.signIn(server, username, password)) {
-                password = ""
+            val done = if (creating) backend.register(server, invite, username, displayName, password)
+            else backend.signIn(server, username, password, code)
+            if (done) {
+                password = ""; code = ""; invite = ""
+                creating = false
+                passwordShown = false
                 server = backend.server
+            } else if (backend.needsCode) {
+                if (backend.signInError == Backend.CODE_REFUSED) code = ""
+                codeField.focus()
             }
         }
     }

@@ -12,7 +12,7 @@ import java.net.URLDecoder
  * [expireAccessTokens] makes the next call renew its token.
  */
 class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
-    private class User(val account: Account, val password: String)
+    private class User(val account: Account, val password: String, var code: String? = null)
     private class DeviceSession(val device: Device, val account: Account, var access: String, var refresh: String, var revoked: Boolean = false)
     private class Stored(val entity: ServerEntity)
 
@@ -41,6 +41,17 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         entities[account.personalSpaceId] = LinkedHashMap()
         return account
     }
+
+    /** Makes signing in to [username] ask for [code] too, as an authenticator app does; a code works once. */
+    fun askForCode(username: String, code: String) {
+        users.getValue(username).code = code
+    }
+
+    private val usedCodes = HashSet<String>()
+    private val invites = HashSet<String>()
+
+    /** An invite that makes one account. */
+    fun invite(): String = "invite-${id()}".also { invites += it }
 
     /** Ends every access token now, as an hour would; refresh tokens stay valid. */
     fun expireAccessTokens() {
@@ -81,6 +92,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         return try {
             when {
                 path == "/api/v1/auth/login" -> login(body)
+                path == "/api/v1/auth/register" -> register(body)
                 path == "/api/v1/auth/refresh" -> refresh(body)
                 else -> {
                     val session = session(request.token)
@@ -126,6 +138,23 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     private fun login(body: Map<String, Any?>): HttpResponse {
         val user = users[body.str("username")]
         if (user == null || user.password != body.str("password")) return problem(401, "auth.invalid_credentials", "Wrong name or password")
+        user.code?.let { code ->
+            val given = body.str("totp_code")?.filter { it != ' ' && it != '-' } ?: return problem(401, "auth.totp_required", "A code is needed")
+            if (given != code || !usedCodes.add(given)) return problem(401, "auth.totp_invalid", "The code is wrong")
+        }
+        return newSession(user, body)
+    }
+
+    private fun register(body: Map<String, Any?>): HttpResponse {
+        val username = body.str("username").orEmpty().lowercase()
+        if (body.str("invite_token") !in invites) return problem(403, "auth.invite_invalid", "The invite is not valid")
+        if (username in users) return problem(409, "auth.username_taken", "The username is taken")
+        invites -= body.str("invite_token")!!
+        addUser(username, body.str("password")!!, body.str("display_name")!!)
+        return newSession(users.getValue(username), body)
+    }
+
+    private fun newSession(user: User, body: Map<String, Any?>): HttpResponse {
         val info = body.obj("device").orEmpty()
         val device = Device(id(), info.str("name") ?: "Device", info.str("platform") ?: "other", Iso.format(now()), Iso.format(now()).take(10), true)
         val session = DeviceSession(device, user.account, "a-" + id(), "r-" + id())
