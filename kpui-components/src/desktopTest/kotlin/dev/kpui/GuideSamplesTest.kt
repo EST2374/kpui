@@ -280,6 +280,25 @@ class Editor : View() {
     }
 }
 
+class Swipe : View() {
+    private var pull by state(0f)
+    private var gone by state(false)
+
+    override fun render() = surface {
+        if (gone) return@surface
+        div {
+            id("card"); relative(); left(pull.px); w(200.px); p(4)
+            onDrag(DragAxis.Horizontal) { drag ->
+                val ends = drag.phase == GesturePhase.End
+                // Let go far enough away, or fast enough, it stays away.
+                if (ends) gone = !drag.cancelled && (drag.movedX > 100f || drag.velocityX > 800f)
+                pull = if (ends) 0f else drag.movedX
+            }
+            text("Swipe me away")
+        }
+    }
+}
+
 class Finder : View() {
     private val field = FocusHandle()
     private var query by state("")
@@ -899,6 +918,18 @@ class GuideSamplesTest {
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
         window.dispose()
+    }
+
+    @Test
+    fun theCardIsSwipedAwayByDistanceOrByAFlick() {
+        for (far in listOf(true, false)) {
+            val window = HeadlessWindow(400, 200) { Swipe() }
+            window.drag("card", 60f, 0f, holdMillis = 200)
+            assertTrue(window.shows("Swipe me away"), "neither far nor fast")
+            if (far) window.drag("card", 150f, 0f, holdMillis = 200) else window.drag("card", 60f, 0f, millis = 40)
+            assertTrue(!window.shows("Swipe me away"))
+            window.dispose()
+        }
     }
 
     @Test

@@ -1012,6 +1012,9 @@ a pager around it does not take the release for a flick, and a finger's drag lea
 it is. `canScroll` walks the same elements, so an element that drags wins over the lists
 around it and a list over the draggable panel it is in. An `onMouseDown` further in that
 consumed the press keeps it from the elements around, as a slider in a draggable page does.
+`onDragAfterLongPress` is the same drag begun by the long press's time instead of the slop: it
+stands where `onLongPress` would, so a list scrolls until the finger has rested; a mouse, which
+has no long press, begins it like any drag.
 
 A `TextInput` reads `MouseEvent.pointer` to treat a finger as Android's fields do (roadmap I5):
 a press does nothing until it lifts without having moved past the slop (a tap, which places the

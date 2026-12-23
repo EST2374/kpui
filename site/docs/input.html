@@ -72,6 +72,30 @@ event unless it calls <code>event.propagate()</code>.</p>
 press and release on the same element; while a button is held, moves go to the element it was
 pressed on, which is what lets a slider be dragged past its ends. Touches scroll with fling;
 a touch that turns into a scroll is not a click.</p>
+<p><code>onDrag { }</code> makes one gesture of a press that moves: a start, steps with how far
+the pointer went, and an end with the finger's speed. No click follows a drag, and nothing
+scrolls under it. With <code>DragAxis.Horizontal</code> or <code>DragAxis.Vertical</code> only
+a drag that way is taken, so a row that is pushed aside leaves its list scrolling.
+<code>onDragAfterLongPress { }</code> waits until a finger has rested on the element, for what is
+picked up out of a list.</p>
+<pre class="code"><code class="language-kotlin">class Swipe : View() {
+    private var pull by state(0f)
+    private var gone by state(false)
+
+    override fun render() = surface {
+        if (gone) return@surface
+        div {
+            id("card"); relative(); left(pull.px); w(200.px); p(4)
+            onDrag(DragAxis.Horizontal) { drag -&gt;
+                val ends = drag.phase == GesturePhase.End
+                // Let go far enough away, or fast enough, it stays away.
+                if (ends) gone = !drag.cancelled &amp;&amp; (drag.movedX &gt; 100f || drag.velocityX &gt; 800f)
+                pull = if (ends) 0f else drag.movedX
+            }
+            text("Swipe me away")
+        }
+    }
+}</code></pre>
 <p>On the desktop <code>onFileDrop { it.paths }</code> hears of files and folders that are
 dragged out of a file manager and let go over the element. It bubbles like a click, so a
 handler on a window's root takes whatever no pane inside it asks for.</p>
