@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.messages
 
 import dev.kpui.Entity
 import dev.kpui.Image
+import dev.kpui.ImageRequest
 import dev.kpui.Kpui
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
@@ -1259,6 +1260,9 @@ class MessagesModel(
         }
         return null
     }
+
+    /** [part] as a request that plays it, or `null` for a picture that stands still. */
+    fun moving(part: MessagePart.Picture): ImageRequest? = if (part.mayMove) store.movingPicture(part.key) else null
 
     /** What the list calls the time of [millis]: the time today, the weekday this week, else the date. */
     fun timeOf(millis: Long): String {

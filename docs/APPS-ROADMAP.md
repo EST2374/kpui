@@ -368,8 +368,14 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     kind come out as libwebp decodes them, pixel for pixel, on the JVM, natively and in the
     browser (`WebpTest`, `WebpSkiaTest`, `AnimatedWebpFilesTest`); a damaged file is refused
     or read, nothing else. *Done.*
-    *Not yet:* APNG; a GIF or WebP asked for by address (`img(url)`) still shows its first
-    frame.
+    *Pictures by request* (added 2026-12-23): a GIF or WebP shown with `img(request)` stood still
+    on its first frame. `play()` has it move, `ImageRequest.loadAnimation` gives the frames (from a
+    file or a `content://` address by themselves), and the photo viewer, the notes and a
+    message's bubble ask for it; grids do not. *Acceptance:* the still picture until the frames
+    are there, one reading for two elements, nothing read for a photo beyond its first bytes,
+    nothing held once nobody shows it (`AnimatedRequestTest`), and the three apps
+    (`MovingPicturesTest`). *Done.*
+    *Not yet:* APNG.
   - *Lottie* (added 2026-12-22). What a motion designer makes in After Effects and exports
     with Bodymovin, or takes from LottieFiles: `Lottie.parse(json)`, `lottie(animation)`, and
     `PaintScope.lottie(animation, frame)` to draw a frame on a canvas (driven by state, a

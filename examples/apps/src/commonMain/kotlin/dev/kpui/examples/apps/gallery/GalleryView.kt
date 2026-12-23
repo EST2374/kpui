@@ -971,7 +971,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                         w(Fraction(mix(home.width, live.width) / width)); h(Fraction(mix(home.height, live.height) / height))
                         if (cell == null) opacity(v)
                     }
-                    pictureLayers(item, z.zoomed)
+                    pictureLayers(item, z.zoomed, playing = !closing)
                 }
             }
         }
@@ -982,7 +982,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             div {
                 absolute()
                 left(b.x.px); top(b.y.px); w(b.width.px); h(b.height.px)
-                pictureLayers(item, false)
+                pictureLayers(item, false, playing = false)
             }
         }
 
@@ -1003,12 +1003,14 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         @Suppress("UNUSED_PARAMETER")
         fun videoArea(stage: Size): Rect = Rect(0f, 0f, stage.width, stage.height)
 
-        // The thumbnail the grid already loaded, at once, and the picture over it once it has
-        // come; a picture that cannot be read says so.
-        fun Div.pictureLayers(item: MediaItem, zoomed: Boolean) {
+        // The thumbnail the grid already loaded, at once, and the picture instead once it has
+        // come, which plays if it is a GIF or a WebP that moves; a picture that cannot be read
+        // says so.
+        fun Div.pictureLayers(item: MediaItem, zoomed: Boolean, playing: Boolean) {
             val picture = model.source.picture(item)
-            img(model.source.thumbnail(item)) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
+            val thumbnail = model.source.thumbnail(item)
             if (picture.key in unreadable) {
+                img(thumbnail) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
                 // A video plays without its thumbnail.
                 if (item.video) {
                     videoLayers(item)
@@ -1025,7 +1027,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
             // Zoomed in, the picture is decoded larger, to the screen's pixels a few times over
             // at the most; tiles of a 200 MP photo at the zoom's resolution are K9's.
             val request = CappedPicture(picture, if (zoomed) ZOOMED_PIXELS else Long.MAX_VALUE) { key -> unreadable = unreadable + key }
-            img(request) { absolute(); inset(0.px); fit(ObjectFit.Cover) }
+            img(request) {
+                absolute(); inset(0.px); fit(ObjectFit.Cover)
+                placeholder(thumbnail)
+                if (!item.video) play(playing)
+            }
             if (item.video) videoLayers(item)
         }
 
