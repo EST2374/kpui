@@ -108,6 +108,20 @@ class WeatherModel(
     /** The weather the scene shows, see [SceneEffect]; not kept between starts. */
     var sceneEffect: SceneEffect by state(SceneEffect.Auto)
 
+    /** Who is in the scene of every place, or `null` when each place has somebody of its own ([personAt]). */
+    var scenePerson: ScenePerson? by state(settings[SCENE_PERSON]?.let { kept -> ScenePerson.entries.find { it.name == kept } })
+        private set
+
+    /** Shows [person] in the scene of every place from now on, or with `null` each place its own. */
+    fun usePerson(person: ScenePerson?) {
+        scenePerson = person
+        if (person == null) settings.remove(SCENE_PERSON) else settings[SCENE_PERSON] = person.name
+    }
+
+    /** Who is in the scene of the place [placeId]: the one picked, or the places' people in their order. */
+    fun personAt(placeId: String): ScenePerson =
+        scenePerson ?: ScenePerson.entries[shown.indexOfFirst { it.id == placeId }.coerceAtLeast(0) % ScenePerson.entries.size]
+
     /** The forecasts by [Place.id], fresh or kept. */
     var forecasts: Map<String, Forecast> by state(emptyMap())
         private set
@@ -410,6 +424,7 @@ class WeatherModel(
         private const val HERE = "here"
         private const val SELECTED = "selected"
         private const val UNITS = "units"
+        private const val SCENE_PERSON = "scene-person"
         private const val KEPT = "forecast-"
         private const val KEPT_WARNINGS = "warnings-"
     }

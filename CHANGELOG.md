@@ -6,6 +6,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- The weather's scene is modelled in Blender at every hour of the day, and four people live in it:
+  each place has its own, or one picked in the settings is in all of them (roadmap W5).
 - `kpui-core`: `smoothEdges = true` in a `scene3d` block smooths the outlines of the meshes and
   grounds drawn after it, with every renderer: a band one pixel wide along each that fades
   outwards. It is off unless asked for, since a mesh that moves costs up to about twice as much

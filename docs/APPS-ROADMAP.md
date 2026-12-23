@@ -1703,6 +1703,21 @@ trainers on the person; drawers and things on the desk, a nightstand, a cushione
 train with doors and a pantograph, the town with cornices, doors and glass, trees before it;
 benches, firs and flower beds in the park, all at about the triangles the plainer scene had.
 
+  **From Blender, and with several people** (2026-12-23). The maintainer compared the scene as
+  meshes in Kotlin, as models from Blender and as flat Lottie drawings, and chose Blender. So
+  every hour is modelled there now (K17): the bedroom, the kitchen and the living room in one
+  house, an office of its own with the town in its windows, a train one looks into while the
+  town goes by, and the park. The models are made by scripts (`examples/apps/models/weather`),
+  with the shade in their corners baked into the colours and movements made for bones: breathing
+  under the quilt, stretching, sipping coffee, typing, looking up from a phone, a cat's tail.
+  There are four people, the maintainer's wish too: Mila, Noah, Amara and Emil (`ScenePerson`),
+  each with a face, hair and build of their own and clothes for every hour. Each place has its
+  own, or one picked under Scene in the places' settings is in all of them; two of the others
+  ride along on the train. The page paints in about 1 ms on the JVM where the rooms are and
+  2.3 ms with the train, where all that passes moves, after 0.2 to 1.1 ms before: people have
+  2,000 triangles and the rooms 11,000 instead of 4,400 to 5,400 altogether. The files add
+  1.9 MB to a package. Not yet measured on a phone.
+
 ### W6 · Camera
 
 - Photo and video with CameraX (preview, tap to focus, zoom, flash, front and back camera,
