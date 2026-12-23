@@ -26,6 +26,13 @@ import kotlinx.coroutines.delay
  * discard, or stay) and let go. A file opens in a tab of the project that is open, wherever the
  * file is, as IntelliJ opens one; without a project its own is opened ([projectRoot]).
  *
+ * Inside a project the same is in reach of the mouse: the workbench turns on the IDE's menu
+ * bar ([IdeView.mainMenu]) and tells it the projects opened lately that are still there
+ * ([IdeView.recentProjects]), which File | Open recent and the menu of the project's name list.
+ * What is dragged out of a file manager and let go over the window opens as well
+ * ([openDropped]), and a window that is closed with unsaved files asks about them first
+ * ([closing]).
+ *
  * With a [store] the projects opened are remembered across starts, and each project's open
  * files with their carets, which come back when it is opened again. [home] is the user's
  * folder, written `~` in paths; [exists] says whether a path is there, for finding a file's
@@ -38,6 +45,17 @@ class Workbench(
     private val store: EditorStore? = null,
     private val exists: (String) -> Boolean = { false },
 ) : View() {
+    /**
+     * Whether the program calls [searchEverywhere] on a double Shift, which it has to notice
+     * itself; the IDE's menus then name those keys. Set before a project opens.
+     */
+    var doubleShift: Boolean = false
+
+    /** Opens Search Everywhere in the project that is open, as a double Shift does. */
+    fun searchEverywhere() {
+        if (picker == null && asking == null) ide?.openSearchEverywhere()
+    }
+
     /** The project that is open, or `null` while the start screen shows. */
     var ide: IdeView? by state(null)
         private set
@@ -148,6 +166,27 @@ class Workbench(
         }
     }
 
+    /**
+     * Opens what was dragged out of a file manager and let go over the window, as IntelliJ
+     * does: a folder as the project (the first one, where there are several, and the files
+     * beside it are left), files in tabs, of the project that is open or of their own.
+     */
+    fun openDropped(paths: List<String>) {
+        val all = paths.map { PathText.normalize(it) }
+        later {
+            val folder = all.firstOrNull { fs.isFolder(it) == true }
+            if (folder != null) return@later openFolder(folder)
+            val files = all.filter { fs.isFolder(it) == false }
+            val current = ide
+            when {
+                files.isEmpty() -> all.firstOrNull()?.let { notice = "${display(it)} is not there any more" }
+                current != null -> for (file in files) current.open(file)
+                // One project for all of them: the first file's.
+                else -> show(projectRoot(PathText.parent(files[0]) ?: files[0], exists), files)
+            }
+        }
+    }
+
     /** Opens [path], a folder as the project or a file in a tab: what a recent project's row and a path handed over do. */
     fun openPath(path: String) = openFolder(path)
 
@@ -212,6 +251,21 @@ class Workbench(
         recent.remove(path)
         store?.write(EditorStore.RECENT, recent.encode())
         recentChanged++
+        offerRecent()
+    }
+
+    /**
+     * The window is about to close: with unsaved files it stays open until they are written,
+     * and asks about those that do not save themselves or could not be; [close] closes it
+     * then. Returns whether it waits; `false` lets the window go at once.
+     */
+    fun closing(close: () -> Unit): Boolean {
+        if (modified().isEmpty()) return false
+        leaving {
+            keep()
+            close()
+        }
+        return true
     }
 
     /** Saves the unsaved files and goes on to what was asked for; the project stays where one cannot be written. */
@@ -221,9 +275,7 @@ class Workbench(
         asking = null
         current.saveAll()
         later {
-            // Each file is written by its own editor: the project is left once all of them are.
-            var waited = 0
-            while (leaving.files.any { current.editorOf(it)?.isSaving == true } && waited++ < SAVE_WAIT_STEPS) delay(SAVE_WAIT_MILLIS)
+            written(current, leaving.files)
             val left = modified()
             if (left.isEmpty()) {
                 leaving.go()
@@ -253,7 +305,27 @@ class Workbench(
 
     private fun leaving(go: () -> Unit) {
         val files = modified()
-        if (files.isEmpty()) go() else asking = Leaving(files, go)
+        val current = ide
+        when {
+            files.isEmpty() || current == null -> go()
+            // Nothing to ask where files save themselves, unless one of them cannot be written
+            // or changed on disk as well.
+            current.settings.autoSave -> {
+                current.saveAllUnasked()
+                later {
+                    written(current, files)
+                    val left = modified()
+                    if (left.isEmpty()) go() else asking = Leaving(left, go)
+                }
+            }
+            else -> asking = Leaving(files, go)
+        }
+    }
+
+    // Each file is written by its own editor: the project is left once all of them are.
+    private suspend fun written(current: IdeView, files: List<String>) {
+        var waited = 0
+        while (files.any { current.editorOf(it)?.isSaving == true } && waited++ < SAVE_WAIT_STEPS) delay(SAVE_WAIT_MILLIS)
     }
 
     private fun show(root: String, files: List<String> = emptyList()) {
@@ -264,12 +336,20 @@ class Workbench(
         view.onOpenFolder = ::pickFolder
         view.onOpenFile = ::pickFile
         view.onCloseProject = ::closeProject
+        view.onOpenRecent = ::openPath
+        view.onDropFiles = ::openDropped
+        view.onCloseWindow = ::closing
+        view.mainMenu = true
+        view.doubleShift = doubleShift
         // The look and the font size are the editor's, not the project's.
         before?.let { view.changeSettings(it.settings) }
         ide = view
         recent.touch(root)
         store?.write(EditorStore.RECENT, recent.encode())
         recentChanged++
+        offerRecent()
+        // One of them may have been deleted or moved since the program started.
+        checkRecent()
         onProjectChange?.invoke(root)
         val session = store?.read(EditorStore.sessionOf(root))?.let(IdeSession::decode)?.takeIf { it.root == root }
         later {
@@ -289,7 +369,19 @@ class Workbench(
             val missing = HashSet<String>()
             for (path in recent.paths.toList()) if (fs.isFolder(path) != true) missing += path
             gone = missing
+            offerRecent()
         }
+    }
+
+    // Tells the project which others its menus can open: those that are still there.
+    private fun offerRecent() {
+        val current = ide ?: return
+        val missing = gone
+        val offered = recent.paths.filter { it != current.root && it !in missing }
+        val before = current.recentProjects
+        // Unchanged, the IDE is not rendered again for it.
+        if (before.map { it.path } == offered) return
+        current.recentProjects = offered.map { RecentProject(it, PathText.name(it).ifEmpty { it }, display(it)) }
     }
 
     private fun picking(work: suspend (PathPicker) -> PathPicker.Choice?) {
@@ -368,6 +460,7 @@ class Workbench(
             keyContext(IdeKeys.CONTEXT)
             onAction<OpenFolder> { pickFolder() }
             onAction<OpenFile> { pickFile() }
+            onFileDrop { openDropped(it.paths) }
             onKeyDown { event ->
                 when (event.key) {
                     Keys.Down -> event.window.focusNext()
@@ -388,6 +481,9 @@ class Workbench(
                     button("Open File…") { id("openFile"); onClick { pickFile() } }
                 }
                 text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, here and in a project.") {
+                    textColor(palette.textMuted); textSize(12.px); shrink0()
+                }
+                text("A folder or a file dragged here from the file manager opens too.") {
                     textColor(palette.textMuted); textSize(12.px); shrink0()
                 }
                 text("Recent projects") { medium(); textSize(12.px); textColor(palette.textMuted); pt(8.px); shrink0() }

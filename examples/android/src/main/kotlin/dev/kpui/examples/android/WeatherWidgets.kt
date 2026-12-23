@@ -13,6 +13,7 @@ import android.widget.RemoteViews
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.Kpui
 import dev.kpui.android.renderBitmap
+import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherWidget
 import dev.kpui.examples.apps.weather.WeatherWidgetKind
