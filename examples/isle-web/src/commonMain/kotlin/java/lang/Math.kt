@@ -24,9 +24,12 @@ object Math {
     fun round(value: Double): kotlin.Long = kotlin.math.floor(value + 0.5).toLong()
 }
 
-/** The one function of Java's `System` the apps call. */
+/** The functions of Java's `System` the apps call. */
 object System {
     fun currentTimeMillis(): kotlin.Long = now().toLong()
+
+    /** A page has no such properties. */
+    fun getProperty(@Suppress("UNUSED_PARAMETER") name: String): String? = null
 }
 
 private fun now(): Double = js("Date.now()")
