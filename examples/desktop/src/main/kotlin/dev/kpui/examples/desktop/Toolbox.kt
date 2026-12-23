@@ -3,17 +3,14 @@ package dev.kpui.examples.desktop
 import dev.kpui.Kpui
 import dev.kpui.desktop.ApplicationScope
 import dev.kpui.desktop.DesktopWindow
-import dev.kpui.desktop.desktopScale
+import dev.kpui.desktop.fitScreen
+import dev.kpui.desktop.sizedForScreen
 import dev.kpui.examples.apps.toolbox.ToolboxApp
 import dev.kpui.examples.apps.toolbox.ToolboxHost
 import dev.kpui.examples.apps.toolbox.ToolboxModel
 import dev.kpui.examples.apps.toolbox.ToolboxView
 import java.awt.Component
-import java.awt.Dimension
 import java.awt.Frame
-import java.awt.Graphics
-import java.awt.Graphics2D
-import java.awt.RenderingHints
 import java.io.File
 import java.lang.management.ManagementFactory
 import java.net.StandardProtocolFamily
@@ -23,13 +20,9 @@ import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
-import javax.swing.Icon
 import javax.swing.JFileChooser
 import javax.swing.JOptionPane
 import javax.swing.SwingUtilities
-import javax.swing.UIManager
-import javax.swing.plaf.FontUIResource
-import kotlin.math.roundToInt
 
 /**
  * Opens the toolbox (`--app=toolbox`, `./gradlew :examples:desktop:runToolbox`): every example
@@ -200,64 +193,8 @@ private fun pickFolder(owner: Component?, title: String, start: File?): File? = 
     }
     chooser.fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
     chooser.dialogTitle = title
-    // The look gives its chooser a least size in units of its own, which does not grow with the fonts.
-    val size = chooser.preferredSize
-    val least = chooser.minimumSize
-    chooser.preferredSize = Dimension(maxOf(size.width, (least.width * units).roundToInt()), maxOf(size.height, (least.height * units).roundToInt()))
+    chooser.fitScreen(units)
     if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) chooser.selectedFile?.takeIf { it.isDirectory } else null
-}
-
-/**
- * Runs [block], which shows a Swing dialog, with Swing's fonts, icons and bars as large as a
- * kpui window draws them on [owner]'s screen, and hands it that factor.
- *
- * Swing measures in AWT's units. Where the compositor leaves XWayland's windows unscaled
- * (Hyprland's `xwayland:force_zero_scaling`), AWT's unit is a device pixel, and a kpui window
- * multiplies by the screen's scale itself (`desktopScale`); a Swing dialog would be half as
- * large beside it on a screen scaled by 2. The look's defaults are changed only while the
- * dialog is open, for what is made in that time, and put back after it.
- */
-private fun <T> sizedForScreen(owner: Component?, block: (units: Float) -> T): T {
-    val config = owner?.graphicsConfiguration
-    val awt = config?.defaultTransform?.scaleX?.toFloat()?.takeIf { it > 0f } ?: 1f
-    val units = if (owner == null) 1f else desktopScale(owner) / awt
-    if (units <= 1f) return block(1f)
-    val changed = ArrayList<Any>()
-    for (key in UIManager.getLookAndFeelDefaults().keys.toList()) {
-        val name = key as? String ?: continue
-        val larger: Any = when {
-            name.endsWith(".font") -> UIManager.getFont(name)?.let { FontUIResource(it.deriveFont(it.size2D * units)) }
-            name.endsWith("Icon") -> UIManager.getIcon(name)?.let { ScaledIcon(it, units) }
-            name == "ScrollBar.width" -> (UIManager.getInt(name) * units).roundToInt()
-            else -> null
-        } ?: continue
-        UIManager.put(name, larger)
-        changed += name
-    }
-    try {
-        return block(units)
-    } finally {
-        // Without a value of the program's own, a key has the look's again.
-        for (name in changed) UIManager.put(name, null)
-    }
-}
-
-/** [icon] drawn [by] times as large. */
-private class ScaledIcon(private val icon: Icon, private val by: Float) : Icon {
-    override fun getIconWidth(): Int = (icon.iconWidth * by).roundToInt()
-    override fun getIconHeight(): Int = (icon.iconHeight * by).roundToInt()
-
-    override fun paintIcon(component: Component?, graphics: Graphics, x: Int, y: Int) {
-        val scaled = graphics.create() as Graphics2D
-        try {
-            scaled.translate(x, y)
-            scaled.scale(by.toDouble(), by.toDouble())
-            scaled.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-            icon.paintIcon(component, scaled, 0, 0)
-        } finally {
-            scaled.dispose()
-        }
-    }
 }
 
 /**
