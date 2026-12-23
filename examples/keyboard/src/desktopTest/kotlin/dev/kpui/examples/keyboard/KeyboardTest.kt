@@ -63,6 +63,18 @@ class FakeField(initial: String = "") : TextTarget {
         return text.substring((caret - length).coerceAtLeast(0), caret)
     }
 
+    /** Whether the field tells the keyboard where its caret is, as most do ([takeUp]). */
+    var says = true
+
+    override fun textAfter(length: Int): String = text.substring(caret, (caret + length).coerceAtMost(text.length))
+
+    override fun takeUp(word: String): Boolean {
+        if (!says || !endsWordAt(text, caret, caret, word)) return false
+        composingStart = caret - word.length
+        composingEnd = caret
+        return true
+    }
+
     override fun moveCaret(steps: Int) { caret = (caret + steps).coerceIn(0, text.length) }
 
     // As a field does it: the same place in the line above or below, the text's start or end
@@ -522,8 +534,7 @@ class KeyboardTest {
         tap("key-layer-letters")
         assertEquals(Layer.Letters, model.layer)
         assertEquals("?", field.value)
-        tap("key-language")
-        assertEquals(KeyboardLanguage.English, model.language)
+        model.language = KeyboardLanguage.English
         assertTrue(model.rows.flatten().none { it.id == "key-ü" })
         assertTrue(model.rows[3].any { it.id == "key-z" } && model.rows[1].any { it.id == "key-y" }, "QWERTY")
     }
@@ -786,17 +797,43 @@ class KeyboardTest {
     }
 
     @Test
-    fun theGlobeHeldOpensTheSettingsAndTappedSwitchesTheLanguage() {
+    fun noKeyBesideTheSpaceBarChangesTheLanguage() {
         val field = FakeField()
         model.start(KeyboardField(capitals = Capitals.None), field)
-        model.down(0, key("key-language"), 0f, 0)
-        clock.advance(400)
+        for (kind in FieldKind.entries) for (layer in listOf(Layer.Letters, Layer.Symbols)) {
+            val rows = keyRows(layer, KeyboardLanguage.German, KeyboardField(kind))
+            assertTrue(rows.flatten().none { it.kind == KeyKind.Settings }, "$kind, $layer")
+        }
+        assertEquals(
+            listOf("key-layer-symbols", "key-layer-emoji", "key-,", "key-space", "key-.", "key-action"),
+            model.rows.last().map { it.id },
+        )
+        tap("key-layer-symbols")
+        tap("key-layer-moresymbols")
+        val settings = key("key-settings")
+        model.down(0, settings, 0f, 0)
+        assertEquals(0, field.settingsOpened, "not before the finger lifts")
         model.up(0)
         assertEquals(1, field.settingsOpened)
-        assertEquals(KeyboardLanguage.German, model.language, "held, it does not switch")
-        tap("key-language")
-        assertEquals(KeyboardLanguage.English, model.language)
+        model.down(0, settings, 0f, 0)
+        model.cancel(0)
         assertEquals(1, field.settingsOpened)
+    }
+
+    @Test
+    fun theLanguageIsChosenInTheSettingsAndIsThePhonesUntilThen() {
+        val settings = SettingsStore.inMemory()
+        val keyboard = KeyboardModel(settings, phoneLanguage = KeyboardLanguage.English)
+        assertEquals(KeyboardLanguage.English, keyboard.language)
+        val host = HeadlessWindow(390, 1000, clock = clock) { KeyboardSettingsView(keyboard) }
+        host.renderFrame()
+        assertTrue(host.find { it.text == "ü" }.isEmpty())
+        host.clickText("Deutsch")
+        host.renderFrame()
+        assertEquals(KeyboardLanguage.German, keyboard.language)
+        assertTrue(host.find { it.text == "ü" }.isNotEmpty(), "the preview has its letters")
+        assertEquals(KeyboardLanguage.German, KeyboardModel(settings, phoneLanguage = KeyboardLanguage.English).language, "kept")
+        host.dispose()
     }
 
     @Test
@@ -968,12 +1005,14 @@ class KeyboardTest {
         assertEquals(2, field.reads)
 
         // And after a pause the app may have changed its text without a word to the keyboard.
+        type(" ")
         field.text.setLength(0)
-        field.caret = 0
+        field.text.append("Ein Satz ist ")
+        assertEquals(field.text.length, field.caret, "the caret is where it was")
         pointerTime += 5000
         type("so ")
         clock.advance(100)
-        assertEquals("so ", field.value)
+        assertEquals("Ein Satz ist so ", field.value)
         assertEquals(3, field.reads, "so the field is asked again, once")
         assertEquals(ShiftState.Off, model.shift, "and no capital follows a word that ended no sentence")
     }
@@ -1261,7 +1300,7 @@ class KeyboardTest {
         val keyboard = KeyboardModel(settings)
         keyboard.start(KeyboardField(capitals = Capitals.None), field)
         val played = ArrayList<KeyTick>()
-        val host = HeadlessWindow(390, 900, clock = clock) { KeyboardSettingsView(keyboard, onTick = { played += it }) }
+        val host = HeadlessWindow(390, 1100, clock = clock) { KeyboardSettingsView(keyboard, onTick = { played += it }) }
         host.renderFrame()
         assertEquals(5, keyboard.rows.size)
         host.click("keyboard-digits")
