@@ -38,16 +38,21 @@ new contributors.
 | Render the example apps to the pictures of the site's apps section in `site/images/apps/` | `./gradlew :examples:desktop:appImages` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
-| Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
+| Run the example chat, music player, launcher or calendar | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
 | The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
-| Put the toolbox into the desktop's application menu (Linux; `uninstallToolbox` takes it out) | `./gradlew :examples:desktop:installToolbox` |
+| Put the toolbox, the calendar, the contacts and the notes into the desktop's application menu (Linux; the user's own files in `~/.local/share/kpui/`, which `uninstallToolbox` leaves; the calendar then reminds of events while it is closed) | `./gradlew :examples:desktop:installToolbox` |
+| The animation viewer: glTF from Blender, Lottie, GIF and WebP, opened, dropped onto it or its samples | `./gradlew :examples:desktop:runViewer` (`--args=path/to/file.glb`) |
+| Put the viewer into the application menu and make it open `.glb` and `.gltf` files (Linux; `uninstallViewer` takes it out) | `./gradlew :examples:desktop:installViewer` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
+| Run the desktop shell (Linux, Wayland with wlr-layer-shell; `examples/shell/install/install.sh` installs it, see `examples/shell/README.md`) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=--wallpaper` |
+| Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
+| Put the editor into the desktop's application menu and into the file manager (Linux: "Open with" for folders and text files, "Open in kpui Editor" in GNOME's Files; `uninstallEditor` takes it out) | `./gradlew :examples:editor:desktop:installEditor` |
 | Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Build the released apps, unsigned (`dev.kpui.launcher`, `calculator`, `clock`, `photos`; R1 in `docs/UPDATES-ROADMAP.md`) | `./gradlew :examples:released-apps:assembleRelease` |
@@ -103,6 +108,8 @@ examples/keyboard/ the soft keyboard's model, keys, word lists and settings (KMP
 examples/keyboard-android/  the keyboard as an Android app of its own (`dev.kpui.keyboard`), apart
                    from the gallery APK so that it can go without any permission, INTERNET above all
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
+examples/shell/    a Linux desktop shell: bar, control center, notifications and wallpaper as layers of a
+                   Wayland compositor (Kotlin/Native; needs libsystemd to build)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
 examples/isle-web/ Isle and the example apps that run in a browser, as a web page (Kotlin/Wasm); it
                    compiles those of examples/apps' sources that its build file lists

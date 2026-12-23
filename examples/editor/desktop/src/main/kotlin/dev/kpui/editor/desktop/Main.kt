@@ -2,6 +2,7 @@ package dev.kpui.editor.desktop
 
 import dev.kpui.*
 import dev.kpui.desktop.application
+import dev.kpui.editor.model.DoublePress
 import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.StartPlan
@@ -19,11 +20,19 @@ import dev.kpui.editor.ui.Workbench
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import java.awt.AWTEvent
+import java.awt.Component
+import java.awt.Toolkit
+import java.awt.Window
+import java.awt.event.InputEvent
+import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
+import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
 
 /**
@@ -36,8 +45,10 @@ import kotlin.system.exitProcess
  *
  * Open Folder (Ctrl+Shift+O, the project's name over the tree, or the command palette) puts
  * another project into the window, after asking about unsaved files; Open File (Ctrl+O) opens
- * a file from anywhere in a tab ([Workbench]). The projects opened and each one's open files
- * are kept in `~/.config/kpui-editor/` (`recent-projects`, `session-…`), next to the token.
+ * a file from anywhere in a tab ([Workbench]). The settings, the projects opened and each one's
+ * open files are kept in `~/.config/kpui-editor/` (`settings`, `recent-projects`, `session-…`),
+ * next to the token.
+ * Alt+F12 opens the user's shell in a terminal under the editors (on Linux, [LinuxShells]).
  * Ctrl+S saves, Ctrl+F4 closes a tab. Ctrl+Shift+I shows kpui's inspector.
  *
  * Language servers (stage E3) are started for the files they handle when they are installed:
@@ -94,8 +105,33 @@ fun main(args: Array<String>) {
         window.frame.addWindowListener(object : WindowAdapter() {
             override fun windowClosing(event: WindowEvent) = bench.keep()
         })
+        searchOnDoubleShift(window.frame, bench)
+        if (LinuxShells.available) bench.shells = LinuxShells
         bench.start(plan)
     }
+}
+
+/**
+ * Opens Search Everywhere when Shift is tapped twice in [frame], as IntelliJ does. kpui's
+ * window reports a key with its modifiers, never a modifier alone, so the program listens to
+ * AWT's keys itself (examples/editor/FEEDBACK.md 69); the native program cannot.
+ */
+private fun searchOnDoubleShift(frame: Window, bench: Workbench) {
+    val taps = DoublePress()
+    val others = InputEvent.CTRL_DOWN_MASK or InputEvent.ALT_DOWN_MASK or InputEvent.META_DOWN_MASK or InputEvent.ALT_GRAPH_DOWN_MASK
+    bench.doubleShift = true
+    Toolkit.getDefaultToolkit().addAWTEventListener({ event ->
+        val inside = (event.source as? Component)?.let { it === frame || SwingUtilities.getWindowAncestor(it) === frame } == true
+        when {
+            !inside -> Unit
+            event is KeyEvent && event.keyCode == KeyEvent.VK_SHIFT && event.modifiersEx and others == 0 -> when (event.id) {
+                KeyEvent.KEY_PRESSED -> if (taps.down(event.`when`)) bench.searchEverywhere()
+                KeyEvent.KEY_RELEASED -> taps.up(event.`when`)
+            }
+            event is KeyEvent && event.id == KeyEvent.KEY_PRESSED -> taps.other()
+            event is MouseEvent && event.id == MouseEvent.MOUSE_PRESSED -> taps.other()
+        }
+    }, AWTEvent.KEY_EVENT_MASK or AWTEvent.MOUSE_EVENT_MASK)
 }
 
 private fun titleOf(root: String?): String = if (root == null) "kpui Editor" else "kpui Editor — ${File(root).name.ifEmpty { root }}"

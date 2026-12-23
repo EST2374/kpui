@@ -1,20 +1,19 @@
 package dev.kpui.examples.desktop
 
 import dev.kpui.Kpui
+import dev.kpui.SharedFile
 import dev.kpui.desktop.ApplicationScope
 import dev.kpui.desktop.DesktopWindow
-import dev.kpui.desktop.desktopScale
+import dev.kpui.desktop.fitScreen
+import dev.kpui.desktop.sizedForScreen
 import dev.kpui.examples.apps.toolbox.ToolboxApp
 import dev.kpui.examples.apps.toolbox.ToolboxHost
 import dev.kpui.examples.apps.toolbox.ToolboxModel
 import dev.kpui.examples.apps.toolbox.ToolboxView
 import java.awt.Component
-import java.awt.Dimension
 import java.awt.Frame
-import java.awt.Graphics
-import java.awt.Graphics2D
-import java.awt.RenderingHints
 import java.io.File
+import java.io.IOException
 import java.lang.management.ManagementFactory
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
@@ -23,13 +22,11 @@ import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
-import javax.swing.Icon
 import javax.swing.JFileChooser
 import javax.swing.JOptionPane
 import javax.swing.SwingUtilities
-import javax.swing.UIManager
-import javax.swing.plaf.FontUIResource
-import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Opens the toolbox (`--app=toolbox`, `./gradlew :examples:desktop:runToolbox`): every example
@@ -124,7 +121,7 @@ private class ToolboxWindows(private val scope: ApplicationScope, private val ar
  * urgent unless `misc:focus_on_activate` is set. So Hyprland is asked itself where it runs;
  * elsewhere `toFront` stays, which a window manager on X11 follows.
  */
-private fun raise(window: DesktopWindow) {
+internal fun raise(window: DesktopWindow) {
     val frame = window.frame
     // A window turned into an icon comes back as the window it was.
     if (frame.extendedState and Frame.ICONIFIED != 0) frame.extendedState = frame.extendedState and Frame.ICONIFIED.inv()
@@ -200,63 +197,28 @@ private fun pickFolder(owner: Component?, title: String, start: File?): File? = 
     }
     chooser.fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
     chooser.dialogTitle = title
-    // The look gives its chooser a least size in units of its own, which does not grow with the fonts.
-    val size = chooser.preferredSize
-    val least = chooser.minimumSize
-    chooser.preferredSize = Dimension(maxOf(size.width, (least.width * units).roundToInt()), maxOf(size.height, (least.height * units).roundToInt()))
+    chooser.fitScreen(units)
     if (chooser.showOpenDialog(owner) == JFileChooser.APPROVE_OPTION) chooser.selectedFile?.takeIf { it.isDirectory } else null
 }
 
-/**
- * Runs [block], which shows a Swing dialog, with Swing's fonts, icons and bars as large as a
- * kpui window draws them on [owner]'s screen, and hands it that factor.
- *
- * Swing measures in AWT's units. Where the compositor leaves XWayland's windows unscaled
- * (Hyprland's `xwayland:force_zero_scaling`), AWT's unit is a device pixel, and a kpui window
- * multiplies by the screen's scale itself (`desktopScale`); a Swing dialog would be half as
- * large beside it on a screen scaled by 2. The look's defaults are changed only while the
- * dialog is open, for what is made in that time, and put back after it.
- */
-private fun <T> sizedForScreen(owner: Component?, block: (units: Float) -> T): T {
-    val config = owner?.graphicsConfiguration
-    val awt = config?.defaultTransform?.scaleX?.toFloat()?.takeIf { it > 0f } ?: 1f
-    val units = if (owner == null) 1f else desktopScale(owner) / awt
-    if (units <= 1f) return block(1f)
-    val changed = ArrayList<Any>()
-    for (key in UIManager.getLookAndFeelDefaults().keys.toList()) {
-        val name = key as? String ?: continue
-        val larger: Any = when {
-            name.endsWith(".font") -> UIManager.getFont(name)?.let { FontUIResource(it.deriveFont(it.size2D * units)) }
-            name.endsWith("Icon") -> UIManager.getIcon(name)?.let { ScaledIcon(it, units) }
-            name == "ScrollBar.width" -> (UIManager.getInt(name) * units).roundToInt()
-            else -> null
-        } ?: continue
-        UIManager.put(name, larger)
-        changed += name
-    }
-    try {
-        return block(units)
-    } finally {
-        // Without a value of the program's own, a key has the look's again.
-        for (name in changed) UIManager.put(name, null)
-    }
-}
-
-/** [icon] drawn [by] times as large. */
-private class ScaledIcon(private val icon: Icon, private val by: Float) : Icon {
-    override fun getIconWidth(): Int = (icon.iconWidth * by).roundToInt()
-    override fun getIconHeight(): Int = (icon.iconHeight * by).roundToInt()
-
-    override fun paintIcon(component: Component?, graphics: Graphics, x: Int, y: Int) {
-        val scaled = graphics.create() as Graphics2D
-        try {
-            scaled.translate(x, y)
-            scaled.scale(by.toDouble(), by.toDouble())
-            scaled.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-            icon.paintIcon(component, scaled, 0, 0)
-        } finally {
-            scaled.dispose()
+/** Asks where to keep [file] and writes it there; a file that is there already is only replaced when the user says so. */
+internal suspend fun saveFile(owner: Component?, file: SharedFile) {
+    val to = sizedForScreen(owner) { units ->
+        val chooser = object : JFileChooser() {
+            override fun approveSelection() {
+                if (selectedFile?.exists() != true || JOptionPane.showConfirmDialog(this, "Replace ${selectedFile.name}?", dialogTitle, JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) super.approveSelection()
+            }
         }
+        chooser.dialogTitle = "Save ${file.name}"
+        chooser.selectedFile = File(chooser.currentDirectory, file.name)
+        chooser.fitScreen(units)
+        if (chooser.showSaveDialog(owner) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+    } ?: return
+    val bytes = file.read()
+    try {
+        withContext(Dispatchers.IO) { to.writeBytes(bytes) }
+    } catch (e: IOException) {
+        JOptionPane.showMessageDialog(owner, "${to.name} could not be saved.", "Save ${file.name}", JOptionPane.WARNING_MESSAGE)
     }
 }
 
@@ -268,17 +230,16 @@ private class ScaledIcon(private val icon: Icon, private val by: Float) : Icon {
  * next start takes as its turn: it removes the file and listens itself.
  */
 internal class ToolboxInstance private constructor(private val server: ServerSocketChannel, private val path: Path) {
-    /** Called, off the UI thread, when the program was started again. */
-    @Volatile var onStartedAgain: () -> Unit = {}
+    /** Called, off the UI thread, when the program was started again, with what that start asked for. */
+    @Volatile var onStartedAgain: (asked: String) -> Unit = {}
 
     private fun listen() {
         Thread({
             while (true) {
                 try {
                     server.accept().use { caller ->
-                        // Whatever it says: there is one thing to ask for.
-                        caller.read(ByteBuffer.allocate(64))
-                        onStartedAgain()
+                        val asked = String(ByteBuffer.allocate(LONGEST).let { caller.read(it); it.array().copyOf(it.position()) }).removeSuffix("\n")
+                        if (asked != PING) onStartedAgain(asked)
                         caller.write(ByteBuffer.wrap(ANSWER.toByteArray()))
                     }
                 } catch (_: java.nio.channels.ClosedChannelException) {
@@ -296,20 +257,28 @@ internal class ToolboxInstance private constructor(private val server: ServerSoc
 
     companion object {
         private const val ANSWER = "ok\n"
+        private const val PING = "ping"
 
-        /** Where the toolbox of this session listens: in its runtime folder, or the user's own name in the temporary one. */
-        fun socketPath(env: (String) -> String? = System::getenv): Path {
+        // A path or a web address and a word before it.
+        private const val LONGEST = 16_384
+
+        /** Where the program [name] of this session listens: in its runtime folder, or the user's own name in the temporary one. */
+        fun socketPath(name: String = "kpui-toolbox", env: (String) -> String? = System::getenv): Path {
             val runtime = env("XDG_RUNTIME_DIR")?.takeIf { it.isNotEmpty() }
-            return if (runtime != null) Path.of(runtime, "kpui-toolbox.sock")
-            else Path.of(System.getProperty("java.io.tmpdir"), "kpui-toolbox-${System.getProperty("user.name")}.sock")
+            return if (runtime != null) Path.of(runtime, "$name.sock")
+            else Path.of(System.getProperty("java.io.tmpdir"), "$name-${System.getProperty("user.name")}.sock")
         }
 
+        /** Whether a program listens at [path]; it takes no notice. */
+        fun runs(path: Path): Boolean = handOver(path, PING)
+
         /**
-         * This program as the session's toolbox, or `null` if another one runs and was told to
-         * show itself. Where no socket can be made at all, the toolbox runs without one.
+         * This program as the session's toolbox, or as the one that listens at [path]; `null` if
+         * another one runs and was told what this start [asked] for, which is to show itself or
+         * something of its own. Where no socket can be made at all, the program runs without one.
          */
-        fun claim(path: Path = socketPath()): ToolboxInstance? {
-            if (handOver(path)) return null
+        fun claim(path: Path = socketPath(), asked: String = "show"): ToolboxInstance? {
+            if (handOver(path, asked)) return null
             repeat(2) {
                 try {
                     val server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
@@ -317,18 +286,18 @@ internal class ToolboxInstance private constructor(private val server: ServerSoc
                     return ToolboxInstance(server, path).also { it.listen() }
                 } catch (_: Exception) {
                     // Taken a moment ago by a program started beside this one, or left by a dead one.
-                    if (handOver(path)) return null
+                    if (handOver(path, asked)) return null
                     runCatching { Files.deleteIfExists(path) }
                 }
             }
             return ToolboxInstance(ServerSocketChannel.open(StandardProtocolFamily.UNIX), path)
         }
 
-        /** Tells the toolbox that listens at [path] to show itself; false if none answers within two seconds. */
-        private fun handOver(path: Path): Boolean = try {
+        /** Tells the program that listens at [path] what was [asked] for; false if none answers within two seconds. */
+        private fun handOver(path: Path, asked: String): Boolean = try {
             SocketChannel.open(StandardProtocolFamily.UNIX).use { channel ->
                 channel.connect(UnixDomainSocketAddress.of(path))
-                channel.write(ByteBuffer.wrap("show\n".toByteArray()))
+                channel.write(ByteBuffer.wrap("$asked\n".toByteArray()))
                 channel.configureBlocking(false)
                 val answer = ByteBuffer.allocate(16)
                 val deadline = System.nanoTime() + 2_000_000_000L
