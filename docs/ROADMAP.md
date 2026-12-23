@@ -2185,8 +2185,8 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   through a `CancellationSignal`. The first `KpuiView` sets the limit to a quarter of the
   app's memory class (64 MB at most) and clears the cache on `onTrimMemory`.
   `dev.kpui.desktop.FileImage` reads a file and scales it with Skia. Ten cases in
-  `ImageLoadingTest`. Not done: JPEG and the other formats on the native desktop (only PNG),
-  the EXIF orientation on the desktop, a fade-in, and tiles of very large pictures (K9).
+  `ImageLoadingTest`. Not done: other formats than PNG, JPEG and WebP on the native
+  desktop, a fade-in, and tiles of very large pictures (K9).
 
 **K9 · Zoom and pan.**
 - A container a pinch zooms and a drag pans, as a photo viewer's picture:
@@ -3127,9 +3127,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     caret; a renamed file keeps its tab with its unsaved text and its undo history, a renamed
     folder those of every file in it and what is unfolded; deleting asks first and uses
     GNOME's trash where there is one (`gio trash`), else it says that it is for good.
-    Ctrl+Shift+C copies the path. Only on the JVM so far: `ProjectFs.managesFiles` is off for
-    the native program, a phone's folder and a computer over the network, and the commands
-    are not offered there. Pictures `tree-menu-*`, `new-file-*`, `delete-file-light`.
+    Ctrl+Shift+C copies the path. In the JVM's and the native program, and from a phone in a
+    project on a computer (there with a long press in the drawer's tree; the host says whether
+    it can, one from before offers nothing), and in a folder on the phone itself: Android
+    gives its files ids that change with their names, `DocumentProjectFs` gives them paths. Pictures
+    `tree-menu-*`, `new-file-*`, `delete-file-light`, `ide-phone-tree-menu`.
   - [x] Files save themselves: a second after the last change, when their project is left and
     when the window closes (which used to drop what was not saved). Ctrl+S still works, and
     the settings turn it off. A save that nobody asked for compares the file with what it held
@@ -3138,6 +3140,31 @@ renderer. It is where the input track and M7's Android part get their acceptance
     "Load from disk". A word an input method is composing goes on through a save. "Save
     changes?" is asked only with the setting off, or where a file could not be written.
     Pictures `ide-changed-on-disk*`, `ide-settings-autosave`.
+  - [x] The settings (look, font size, tab size, saving automatically) are kept across projects
+    and starts: in `~/.config/kpui-editor/settings` for the JVM's and the native program, one
+    `name=value` a line, and in the app's preferences on Android.
+  - [x] What another program writes to an open file (git, a formatter, another editor) shows in
+    its tab by itself: the folders of the open files are watched, on Android they are read again
+    when the editor comes back to the front. Only the lines that differ are replaced, so the
+    caret, the folds and the lines in sight stay where they are, and Ctrl+Z brings the old text
+    back. A file that has unsaved changes here as well is asked about, as before.
+  - [x] What changed since the last commit, asked of the `git` program and only ever read: a
+    strip beside new and changed lines and a wedge where lines are gone, following the typing;
+    a click shows the old lines, with Rollback (Ctrl+Alt+Z, for a selection too), Copy, and the
+    way to the next and the previous change (Alt+F3, Alt+Shift+F3; IntelliJ's keys add carets
+    here). Names in the tree and the tabs are coloured as in IntelliJ, the status bar names the
+    branch, and a commit or a checkout made elsewhere shows by itself. In the JVM's and the
+    native program, and from a phone in a project on a computer, whose Git answers over the
+    remote protocol (the branch stands in the drawer there). Pictures `git-*`.
+  - [x] A terminal under the editors (Alt+F12, the stripe's button, View): the user's shell on
+    K14's grid, in the project's folder or, from the tree's menu, in the one selected; more
+    of them in tabs (Ctrl+Shift+T), which go on while the tool window is hidden and end with
+    the project. The terminal takes every key but the few bound for it (`IdeKeys.TERMINAL`),
+    so Ctrl+C, Ctrl+D, Ctrl+R and Ctrl+W are the shell's. Linux only: the pseudo-terminal is
+    opened through the C library, by Java's FFM in the JVM's program (`LinuxShells`) and
+    directly in the native one (`PosixShells`), and one common loop (`PtyShell`) carries the
+    bytes, asleep while nothing happens. Pictures in `examples/editor/desktop/build/terminal/`.
+    Not done: links to files and lines in what is printed, a phone's shell on the computer.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
