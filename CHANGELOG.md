@@ -82,6 +82,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   dialog, a page with `onBack`), instead of leaving the page. `BrowserStorage.install(app)`
   keeps `Kpui.settings` in the browser's `localStorage` (`LocalStorageSettingsHost`), so a
   page's settings are there again on the next visit.
+- `kpui-core`: a GIF that says how often to repeat plays once more than that, as in browsers:
+  three repeats are four times.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
