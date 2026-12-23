@@ -30,7 +30,10 @@ import dev.kpui.Window
  * when the app replaced the text.
  *
  * A connection belongs to one [KpuiView.onCreateInputConnection]; Android makes a new one when
- * input restarts, and calls that reach an older one are ignored.
+ * input restarts, and calls that reach one it has closed are ignored. Asking for a connection
+ * does not mean that Android uses it, though: while a window gets the focus it may ask for one,
+ * drop it unheard and go on with the one before. So a connection that still hears something
+ * and was never closed is the one in use ([live]).
  *
  * Positions the input method sends and hears are in the whole text; a long text gives only the
  * part around the selection ([ImeText.offset]), and the selection's offsets are turned into the
@@ -39,10 +42,21 @@ import dev.kpui.Window
 internal class KpuiInputConnection(
     private val view: KpuiView,
     private val window: Window,
-    private val density: Float,
 ) : BaseInputConnection(view, false) {
-    /** Until Android makes the next connection or closes this one. */
+    /** Until Android asks for the next connection or closes this one; [live] can bring it back. */
     var active = true
+
+    /** Android is done with this connection: nothing it still hears counts. */
+    private var closed = false
+
+    /**
+     * Whether a call of the input method's counts. One that reaches a connection which another
+     * has followed but which Android never closed says that Android stayed with this one.
+     */
+    private fun live(): Boolean {
+        if (!active && !closed) view.keepConnection(this, window)
+        return active
+    }
 
     /** Nested batch edits: the input method is told of changes only after the outermost ends. */
     private var batchDepth = 0
@@ -56,6 +70,7 @@ internal class KpuiInputConnection(
     /** Whether the input method asked to hear where the caret is after every change. */
     private var monitorsCursor = false
     private var reportedCursor: Rect? = null
+    private var reportedDensity = 0f
 
     private val manager: InputMethodManager
         get() = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -138,7 +153,7 @@ internal class KpuiInputConnection(
 
     /** Runs one of the input method's calls, unless this connection is no longer the current one. */
     private inline fun edit(block: () -> Boolean): Boolean {
-        if (!active) return false
+        if (!live()) return false
         val done = block()
         sync(external = false)
         return done
@@ -223,19 +238,20 @@ internal class KpuiInputConnection(
     }
 
     override fun beginBatchEdit(): Boolean {
-        if (!active) return false
+        if (!live()) return false
         batchDepth++
         return true
     }
 
     override fun endBatchEdit(): Boolean {
-        if (!active) return false
+        if (!live()) return false
         if (batchDepth > 0) batchDepth--
         sync(external = false)
         return batchDepth > 0
     }
 
     override fun closeConnection() {
+        closed = true
         if (active) {
             active = false
             // The keyboard went away while composing: what it showed stays in the field.
@@ -249,39 +265,36 @@ internal class KpuiInputConnection(
     // -----------------------------------------------------------------------------------------
 
     override fun getTextBeforeCursor(n: Int, flags: Int): CharSequence? {
-        if (!active) return null
-        val current = state
-        val end = current.selectionStart
-        return current.text.substring((end - n.coerceAtLeast(0)).coerceAtLeast(0), end)
+        if (!live()) return null
+        return state.textBefore(n)
     }
 
     override fun getTextAfterCursor(n: Int, flags: Int): CharSequence? {
-        if (!active) return null
-        val current = state
-        val start = current.selectionEnd
-        return current.text.substring(start, (start + n.coerceAtLeast(0)).coerceAtMost(current.text.length))
+        if (!live()) return null
+        // Asked for everything with Int.MAX_VALUE, the end once wrapped around and threw.
+        return state.textAfter(n)
     }
 
     override fun getSelectedText(flags: Int): CharSequence? {
-        if (!active) return null
+        if (!live()) return null
         val current = state
         if (current.selectionStart == current.selectionEnd) return null
         return current.text.substring(current.selectionStart, current.selectionEnd)
     }
 
     override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? {
-        if (!active) return null
+        if (!live()) return null
         val current = state
-        val from = (current.selectionStart - beforeLength.coerceAtLeast(0)).coerceAtLeast(0)
-        val to = (current.selectionEnd + afterLength.coerceAtLeast(0)).coerceAtMost(current.text.length)
+        val from = current.selectionStart - current.textBefore(beforeLength).length
+        val to = current.selectionEnd + current.textAfter(afterLength).length
         return SurroundingText(current.text.substring(from, to), current.selectionStart - from, current.selectionEnd - from, current.offset + from)
     }
 
     // Code starts no word with a capital, wherever the caret is.
-    override fun getCursorCapsMode(reqModes: Int): Int = if (active && kind != TextKind.Code && kind != TextKind.Password) capsMode(state, reqModes) else 0
+    override fun getCursorCapsMode(reqModes: Int): Int = if (live() && kind != TextKind.Code && kind != TextKind.Password) capsMode(state, reqModes) else 0
 
     override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
-        if (!active) return null
+        if (!live()) return null
         if (flags and InputConnection.GET_EXTRACTED_TEXT_MONITOR != 0) extractedToken = request?.token ?: 0
         return extracted(state)
     }
@@ -301,7 +314,7 @@ internal class KpuiInputConnection(
     // -----------------------------------------------------------------------------------------
 
     override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
-        if (!active) return false
+        if (!live()) return false
         monitorsCursor = cursorUpdateMode and InputConnection.CURSOR_UPDATE_MONITOR != 0
         if (cursorUpdateMode and InputConnection.CURSOR_UPDATE_IMMEDIATE != 0) sendCursor(state, force = true)
         return true
@@ -310,8 +323,10 @@ internal class KpuiInputConnection(
     /** Sends the caret's place, from [Window.imeCursorRect], when it moved or [force] says so. */
     private fun sendCursor(current: ImeText, force: Boolean) {
         val caret = window.imeCursorRect
-        if (!force && caret == reportedCursor) return
+        val density = view.density
+        if (!force && caret == reportedCursor && density == reportedDensity) return
         reportedCursor = caret
+        reportedDensity = density
         val info = CursorAnchorInfo.Builder()
         info.setSelectionRange(current.offset + current.selectionStart, current.offset + current.selectionEnd)
         if (current.compositionStart >= 0) {

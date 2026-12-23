@@ -77,6 +77,19 @@ then renders when a resize crosses a breakpoint, not on every pixel. The update 
 for a frame of its own, as the frame it happens in renders those views already. Outside a
 frame (a test calling `render()`) the answers are those of a window of no size.
 
+### Whether the window is in front
+
+A host tells its window when it gets or loses the system's keyboard focus
+(`Window.setWindowActive`: AWT's window focus, SDL's focus events, Android's
+`onWindowFocusChanged`, the page's `focus` and `blur`). `Window.isWindowActive` is `true` until
+a host says otherwise, so a host that cannot tell, a test's and a window that never has the
+focus (an input method's) behave as before. In a window that is not active, a text field with
+the focus paints no caret and a terminal the hollow cursor, and neither asks for the frames a
+blink needs: a field left focused in a window behind another one cost two frames a second for
+as long as its program ran. The change paints the view of the focused element again and nothing
+else. A view that looks different behind another window reads `windowActive()` in `render`;
+that is a third entity of `WindowInfo`, so only such views render when it changes.
+
 ### Passing data to a child view
 
 A constructor argument or a plain field of a child view is read once: when the parent renders
@@ -619,6 +632,17 @@ element used (no handler consumed it, no binding took it) is back as well, every
 the popover on top or goes to the `onBack` painted last, while a field that has a meaning for
 Escape catches it first.
 
+A desktop's window that the user closes asks its views first: the host calls
+`Window.closeRequested()` and closes only on `true`. Every `onCloseRequest { }` hears of it,
+the element painted last first, until one calls `keepOpen()` on the event, to ask about
+unsaved work for instance; it closes the window itself with `Window.close()` once that is
+settled, which goes to the host (`WindowHost.closeWindow`) and asks nobody. The AWT window
+answers through its frame's close operation, so a program's own window listeners still hear
+of every request; the SDL window closes on SDL's request only after asking, and SDL no longer
+ends the program for the last window's request. Android and the browser never ask: there the
+window is not kpui's to close, and back has `onBack`. In a test `window.closeRequested()` is
+the user's request, and `HeadlessWindow.isClosed` says whether a view closed the window.
+
 Android 14's predictive back shows the gesture before it completes. There `KpuiView` registers
 an `OnBackAnimationCallback` and passes the gesture on as `Window.backStarted`,
 `backProgressed` and `backCancelled`; `back` completes it. The window picks the element that
@@ -626,6 +650,17 @@ back would go to when the gesture starts and remembers its `ElementId`, since a 
 follows the finger renders again on every step and so is a new element under the same id; that
 element hears the steps through `onBackProgress { }`. While a popover is open that back closes,
 the gesture is the popover's and no element hears it. The desktop sends no steps.
+
+Files and folders dragged out of another program, a file manager as a rule, arrive as one more
+pointer event: `onFileDrop { it.paths }` on the innermost element under the pointer that asks
+for them, bubbling like a click, so a handler on a window's root takes what no pane inside it
+wants and a modal popover keeps drops from what is behind it. A host calls
+`Window.dropFiles(x, y, paths)` when they are let go, and `Window.acceptsFiles(x, y)` while
+they hover, to show the pointer that says whether they would be taken. The AWT window does
+both through a `DropTarget` and the SDL window sends SDL's drop events (it cannot say no while
+hovering); Android and the browser have no paths to give and send nothing. The other program
+has the pointer while it drags, so the window hears of no move until the drop, which moves
+the pointer there first. A test drops with `window.dropFiles("id", "/a/path")`.
 
 ### Turned elements
 
@@ -960,7 +995,7 @@ on an element with `onLongPress` fires it when the window draws after the long p
 makes no click, and the window plays `Haptic.LongPress` through the host
 (`Window.performHaptic`, K4; `View.performHapticFeedback` on Android, nothing elsewhere). Two taps close in time and place give the second its `clickCount` of 2 and
 `onDoubleTap`; a second finger over an element with `onPinch` starts a pinch (`PinchEvent`,
-steps of zoom and pan) and ends the first finger's press. A finger that comes down on an
+steps of zoom, pan and turn) and ends the first finger's press. A finger that comes down on an
 element with `onTouch` is that element's alone (K15): it gets the finger's every step as a
 `TouchEvent` at once, several fingers at a time, and the gestures never see it, so a soft
 keyboard's next key can go down before the last is up. Android's `KpuiView` only translates
@@ -1016,7 +1051,11 @@ for views that were only reused or painted around (V1), with nothing cached anew
 are found by walking the elements, which a reused view keeps: a role that is read as one thing
 (button, checkbox, slider and the like) takes the texts inside it as its label, a group (no role,
 scroll view, menu, dialog) gets them as text nodes of their own, in tree order between its other
-children. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
+children. What takes input inside a button is not part of its label: it becomes a node right
+after it and beside it, not in it, because a browser hides whatever is inside a button. One
+without words takes the button's if it shows a state (a row's switch), else it is left out (a
+checkbox's box). A clickable element without a role that has no words, only controls, is a
+group. A loose text has no hitbox; its bounds come from layout, from the nearest node down,
 which is exact because every scroll container is a node itself. Open popovers come last, as
 nodes at the top.
 
@@ -1257,6 +1296,24 @@ of 1.5), where the last bit of the sum decides which row the glyphs are rounded 
 view that moves has to arrive at the same bits as one painted in the new place, and it can
 promise that for a coordinate on a pixel only.
 
+### What stands still around what moves
+
+A canvas that moves by itself makes a frame of the whole window each time. The view caches keep
+that cheap up to the scene; what draws the scene still went through all of it. `SceneParts`
+(commonMain) compares each scene with the one before and finds the operations at its start and
+at its end that stay the same from frame to frame: the front and the back, around the middle
+that changes. It is not told by the views, so what it takes for unchanged is unchanged whatever
+painted it; triangles, whose arrays are filled again in place, never count as such. The parts
+are cut outside of any opacity layer, and the clips open at a cut are closed before it and
+opened again after it, so that each part can be drawn into something of its own.
+
+`AndroidSceneRenderer.renderWindow` keeps the front and the back in a `RenderNode` with a
+compositing layer each, a picture on the GPU that the system lays over the window without
+drawing what is in it again, and records the middle alone. A part must hold some ten lines of
+text to be worth a picture as large as the window, and must have stood still for three frames,
+more each time it turned out not to; frames more than 150 ms apart (a blinking caret) are drawn
+as before. The pictures go when the window is no longer shown.
+
 ### 3D in a canvas (roadmap K16)
 
 `PaintScope.scene3d(camera, lighting) { mesh(m, transform) }` draws meshes without a 3D API,
@@ -1281,12 +1338,29 @@ frame's arrays), keyed by its place among the frame's calls, the mesh (by identi
 edition that every change of shape or colour moves on), the transform's sixteen numbers and
 its other arguments. A frame whose camera and light work out to the same numbers as the last
 one's copies a call that matches instead of working it out again; any other frame drops all
-that was kept. A call is kept only once it came twice the same, so a mesh that moves every
-frame costs no copying. Projecting, sorting and writing the scene stay per frame: they depend
-on every triangle. In the weather's scene this halved the 3D part of a frame while the person
+that was kept. The lamps are no part of the frame's numbers but of each call's: only those
+that reach the ball around the mesh, which are also the only ones its vertices are lit by.
+So a fire that flickers has the few things about it lit again and not the whole scene. The
+shadow a mesh casts is kept as a call of its own (`castShadow`): no lamp changes it, and a
+scene can cast it with a simpler mesh, or in coarser steps, than the mesh it belongs to. The
+same ball (`Mesh.measure`, found once per shape) tells whether any of a mesh can be on the
+canvas at all; one that cannot is skipped before its vertices are moved. A call is kept only
+once it came twice the same, so a mesh that moves every
+frame costs no copying. In the weather's scene this halved the 3D part of a frame while the person
 moves (about 175 µs to 87 µs on the laptop); leaving the sort out where the renderer has a
 depth buffer would have saved a tenth, and on the GPU only. On Android's runtime, `coerceIn` and the private functions of a companion object
 are calls, so the per-vertex loops clamp by hand and use functions at the top of the file.
+
+Projecting, sorting and writing depend on every triangle, but what stood still comes out of
+them as it did before. So from the third frame on that copies the same calls, the scene has
+the sorted triangles of all of those as they were written, with their sort keys. It projects
+and sorts the triangles of the other calls alone, finds the place of each among the kept ones
+and copies the stretches between them (`merge`). That gives, bit for bit, what sorting all of
+them gives, which holds only while the frame spans the same distances, as the keys and the
+depths are relative to those: a figure that comes nearer than everything else is sorted with
+the rest as before. A frame of the weather's person at the desk, 320 of 13,300 triangles in
+motion, paints in less than half the time (0.72 ms to 0.29 ms on the JVM).
+
 The triangles operation keeps those arrays rather than copies, which is safe because only a
 new paint of the same canvas changes them.
 
@@ -1413,7 +1487,18 @@ works the shapes out as cubic curves already in the box's pixels: Lottie's group
 precompositions are transforms that the scene does not have. The order of a shape layer's items
 is the format's own: a fill or stroke paints the shapes listed above it, a trim cuts them (also
 those in groups above, which their own paints then draw cut), a repeater makes copies of all
-above it; the first item and the first layer are on top. Each paint becomes one `vector` call.
+above it; the first item and the first layer are on top. Each paint becomes one `vector` call,
+or one `path` call where it has a gradient or is cut.
+
+`Scene.path` fills a path with a `PathPaint`: a colour or a gradient placed anywhere across it,
+and a list of clips, each "inside any of these shapes" or "outside all of those", all of which
+must let a point through. Lottie's masks (added, subtracted, intersected, one after the other)
+and mattes (a layer's shapes, or their inverse) come down to such a list, so there is no stack
+of clips to push and pop, and an operation can be moved or left out by itself. Skia and Android
+clip and shade natively and keep the native objects with the paint; the GPU renderer multiplies
+the masks of the path and its clips on the CPU as the atlas makes the tile (`MaskPainter`), and
+puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
+dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
 `lottie(animation)` is a `LottiePlayer` that keeps its start time as `AnimatedImg` does and
 asks for the file's next whole frame (`requestFrameAfter`), so a 30-frames-a-second animation
 costs 30 frames a second. A frame of the test files costs 10 to 40 µs on the desktop's JVM.
@@ -1504,6 +1589,11 @@ change it there and in the text above together.
   canvas that animates makes new ones in every frame, and they should not push glyphs out. A
   mask larger than a page is cut into tiles. An icon next to a label then takes a draw call of
   its own, as the two are on different pages.
+- **Lines are not** (`PaintScope.line`, `Scene.line`): rain is a few hundred of them, each another
+  in every frame, and so many masks to draw and upload. A level or upright line is a box with
+  round corners. A slanted one is triangles: its body, and around it a rim one device pixel wide
+  in which the colour fades out, so that a pixel gets as much of the colour as the line covers
+  of it. One thinner than a pixel is paler by as much instead.
 - **Images** are numbered by an `ImageStore`, which reads their pixels once, premultiplied;
   one draw command holds the pictures of one image. The pipeline samples bilinearly, by hand
   from four texels, and only inside the part of the image shown, as Skia's strict drawing
@@ -1733,6 +1823,35 @@ What `surface` knows about the look behind the system bars (dark or light, the w
 goes to the window being drawn (`reportContentBehindBars`), not to process-wide state: two
 windows or activities with different themes would otherwise overwrite each other's in every
 frame, each write rendering every view of both again.
+
+### Behind the system's bars
+
+On a phone the window reaches behind the status bar and the navigation bar, and
+`SystemAppearance.safeArea` says how far they cover it. `surface` pads its content by it. What
+is behind the bars then is the business of the paint, not of each app:
+
+- A box whose side ends where a bar begins fills on behind the bar with its background, its
+  shadow and its clip (`Window.intoBars`, called by `Div.paint`): an app's header colours the
+  status bar and its tabs the place of the three buttons. The box that is laid out and pressed
+  stays as it is. A side with a border or a round corner, a line thinner than 8 pixels and
+  what a clip keeps out of the bar do not.
+- What scrolls (`overflowYScroll`, `list`, `uniformList`) and ends at the bar at the foot is
+  drawn on behind it and fades there into the colour under it (with gestures, where the bar has
+  no buttons, it does not fade); it scrolls as if it ended at the bar, so its last item comes
+  clear of the buttons. The clip that is known inside ends a
+  quarter of a pixel above the window's edge, which is how `intoBars` and `replayView` tell
+  scrolled rows: they fill no bar, and their pictures move without a new paint. The keyboard
+  is part of the safe area, and nothing is drawn behind it.
+- A kept picture is no longer right when its view moves along a bar outside of a scroll
+  container, or when the window's size or the bars change; both paint it again
+  (`movedAlongBars`, `barsMoved`).
+- The Android host turns off the system's scrim behind the buttons and gives each bar light or
+  dark signs by the colour the scene has there (`Scene.colorAt`). Where that does not say, over
+  a picture, a 3D scene or the wallpaper, or is of middling brightness, `reportContentBehindBars`
+  decides.
+
+A window that is not the activity's own, as a status bar of kpui's own, has no bars
+(`KpuiView.isOverlay`, `Window.hasSystemBars`).
 
 ## Threading
 

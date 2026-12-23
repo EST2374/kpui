@@ -2,6 +2,7 @@ package dev.kpui.gpu
 
 import dev.kpui.FontId
 import dev.kpui.Path
+import dev.kpui.PathPaint
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
@@ -255,6 +256,7 @@ class GlyphAtlas(
 
     private var frame = 0L
     private val bitmap = GlyphBitmap()
+    private val painter = MaskPainter()
     private val keys = LongIntMap()
     private val shadowKeys = LongIntMap()
 
@@ -273,6 +275,7 @@ class GlyphAtlas(
     /** Call at the start of each frame; tiles asked for in it count as used. */
     fun beginFrame() {
         frame++
+        painter.beginFrame()
         if (emptyMasks.isNotEmpty() && frame % EMPTY_SWEEP_FRAMES == 0L) dropEmptyMasks()
     }
 
@@ -288,7 +291,11 @@ class GlyphAtlas(
      * cut into tiles; each is placed by its own [tileLeft] and [tileTop]. Returns `null` if the
      * path covers nothing or no [PathRasterizer] was given.
      *
+     * With a [paint] its clips are cut from the mask, and where it has a gradient the tiles hold
+     * the gradient's colours rather than a mask ([Page.color]).
+     *
      * A path is known by its identity and its [Path.revision]: a path that changes is drawn anew.
+     * A paint is known by its identity.
      */
     fun mask(
         path: Path,
@@ -298,9 +305,10 @@ class GlyphAtlas(
         subpixelY: Int,
         stroke: Boolean,
         strokeWidth: Float,
+        paint: PathPaint? = null,
     ): IntArray? {
         val rasterizer = paths ?: return null
-        val key = maskKey.set(path, scaleX, scaleY, subpixelX, subpixelY, stroke, strokeWidth)
+        val key = maskKey.set(path, scaleX, scaleY, subpixelX, subpixelY, stroke, strokeWidth, paint)
         val known = masks[key]
         if (known != null) {
             for (tile in known) pageList[tilePages[tile]].lastUsed = frame
@@ -311,10 +319,13 @@ class GlyphAtlas(
             empty.lastUsed = frame
             return null
         }
-        val drawn = rasterizer.rasterize(
+        var drawn = rasterizer.rasterize(
             path, scaleX, scaleY, subpixelX / SUBPIXELS.toFloat(), subpixelY / SUBPIXELS.toFloat(),
             stroke, strokeWidth, bitmap,
         )
+        if (drawn && paint != null) {
+            drawn = painter.paint(rasterizer, bitmap, paint, scaleX, scaleY, subpixelX / SUBPIXELS.toFloat(), subpixelY / SUBPIXELS.toFloat())
+        }
         val stored = key.copy()
         if (!drawn || bitmap.width <= 0 || bitmap.height <= 0) {
             emptyMasks[stored] = EmptyMask(frame)
@@ -330,7 +341,7 @@ class GlyphAtlas(
             var x = 0
             while (x < bitmap.width) {
                 val w = min(piece, bitmap.width - x)
-                val (page, position) = place(w, h, color = false, masks = true)!!
+                val (page, position) = place(w, h, bitmap.color, masks = true)!!
                 val px = position ushr 16
                 val py = position and 0xFFFF
                 copy(bitmap, x, y, w, h, page, px, py)
@@ -361,9 +372,13 @@ class GlyphAtlas(
         var subpixels: Int = 0,
         var stroke: Boolean = false,
         var strokeWidth: Float = 0f,
+        var paint: PathPaint? = null,
     ) {
-        fun set(path: Path, scaleX: Float, scaleY: Float, subpixelX: Int, subpixelY: Int, stroke: Boolean, width: Float) =
+        fun set(
+            path: Path, scaleX: Float, scaleY: Float, subpixelX: Int, subpixelY: Int, stroke: Boolean, width: Float, paint: PathPaint?,
+        ) =
             apply {
+                this.paint = paint
                 this.path = path
                 revision = path.revision
                 this.scaleX = scaleX
@@ -377,7 +392,8 @@ class GlyphAtlas(
         // finding that out costs more than drawing the second.
         override fun equals(other: Any?): Boolean = other is MaskKey && other.path === path &&
             other.revision == revision && other.scaleX == scaleX && other.scaleY == scaleY &&
-            other.subpixels == subpixels && other.stroke == stroke && other.strokeWidth == strokeWidth
+            other.subpixels == subpixels && other.stroke == stroke && other.strokeWidth == strokeWidth &&
+            other.paint === paint
 
         override fun hashCode(): Int {
             var h = path.hashCode()
@@ -386,7 +402,8 @@ class GlyphAtlas(
             h = 31 * h + scaleY.toRawBits()
             h = 31 * h + subpixels
             h = 31 * h + (if (stroke) 1 else 0)
-            return 31 * h + strokeWidth.toRawBits()
+            h = 31 * h + strokeWidth.toRawBits()
+            return 31 * h + (paint?.hashCode() ?: 0)
         }
     }
 
