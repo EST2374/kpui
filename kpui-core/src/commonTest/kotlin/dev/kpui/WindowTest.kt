@@ -2091,6 +2091,19 @@ class WindowTest {
     }
 
     @Test
+    fun theTextAroundTheSelectionIsReadEvenWhenAllOfItIsAskedFor() {
+        // Android's input methods read around the caret with getTextAfterCursor and its kin; one
+        // that asked for everything (Int.MAX_VALUE) made the end wrap around, which threw.
+        val field = ImeText("hello world", 5, 6)
+        assertEquals("world", field.textAfter(Int.MAX_VALUE))
+        assertEquals("hello", field.textBefore(Int.MAX_VALUE))
+        assertEquals("wo", field.textAfter(2))
+        assertEquals("lo", field.textBefore(2))
+        assertEquals("", field.textAfter(-1))
+        assertEquals("", ImeText("", 0, 0).textAfter(Int.MAX_VALUE))
+    }
+
+    @Test
     fun anInputMethodEditsATextAreaAcrossLines() {
         val (window, view, _) = window {
             div { textArea(text, { text = it }) { w(150.px); h(60.px) } }
