@@ -48,6 +48,7 @@ fun main() {
             window = BrowserWindow.open("kpui-isle", fonts, background = rgb(0x0B1220)) { shown.start().also { page = it }.view }
             window.backButton = true
             page.resume()
+            takeKeyboard()
             showMessage(null)
             exposeForTests(window.renderer.name.lowercase())
         } catch (e: Throwable) {
@@ -118,6 +119,11 @@ private fun describePage(name: String, shape: String) {
 /** Shows [text] over the canvas, or hides the message when null or empty. */
 private fun showMessage(text: String?) {
     js("{ const m = document.getElementById('message'); if (m) { if (!text) m.remove(); else m.textContent = text; } }")
+}
+
+/** The app is all of the page, so keys go to it without a click first, unless a field of it has the keyboard already. */
+private fun takeKeyboard() {
+    js("if (document.activeElement === document.body) document.getElementById('kpui-isle').focus({ preventScroll: true })")
 }
 
 /** Tells a page driving this one (a test) that it runs, and how it draws. */
