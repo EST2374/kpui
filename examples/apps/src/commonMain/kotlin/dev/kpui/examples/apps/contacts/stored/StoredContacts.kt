@@ -53,7 +53,6 @@ class StoredContacts(
     override val writes: Boolean get() = true
 
     /** Nothing here needs to be called: a person may have an e-mail address only. */
-    override val needsNumber: Boolean get() = false
 
     override suspend fun newContactHome(): String? = place()
 
