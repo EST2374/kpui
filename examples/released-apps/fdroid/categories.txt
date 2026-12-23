@@ -1,0 +1,5 @@
+# The app's category in F-Droid's client.
+launcher System
+calculator Science & Education
+clock Time
+photos Graphics

@@ -15,6 +15,9 @@ private class EditState {
     /** What a single line read from the right leaves free at its left: where it starts unscrolled. */
     var room = 0f
     var blinkStart = 0L
+
+    /** The caret was last painted in a window that was not active, where it does not blink. */
+    var rested = false
     var initialised = false
 
     /** The text at the last layout: what the caret's place refers to when the owner changes it. */
@@ -1022,6 +1025,27 @@ class TextInput internal constructor(
     private val selectionEnd get() = max(edit.cursor, edit.anchor)
     private val hasSelection get() = edit.cursor != edit.anchor
 
+    /**
+     * Whether the caret of the focused field is lit in this frame; asks for the frame in which
+     * that changes. In a window the user is not working in ([Window.isWindowActive]) there is
+     * no caret and no such frame: a field left focused in a window behind another one would
+     * otherwise wake its program twice a second for as long as it runs. Back in front, the
+     * caret starts lit.
+     */
+    private fun caretLit(cx: Window): Boolean {
+        if (!cx.isWindowActive) {
+            edit.rested = true
+            return false
+        }
+        if (edit.rested) {
+            edit.rested = false
+            edit.blinkStart = cx.frameTimeNanos
+        }
+        val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
+        cx.requestFrameAfter(BLINK_MILLIS - elapsed % BLINK_MILLIS)
+        return (elapsed / BLINK_MILLIS) % 2L == 0L
+    }
+
     private fun restartBlink() {
         val cx = window ?: return
         edit.blinkStart = cx.nowNanos()
@@ -1533,15 +1557,11 @@ class TextInput internal constructor(
             }
             if (text.isNotEmpty()) cx.scene.text(layout, textX, bounds.y)
             // A finger's selection shows its handles instead of a caret, as on Android.
-            if (focused && !(edit.touch && hasSelection)) {
-                val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
-                if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
-                    cx.scene.quad(
-                        Rect(cx.snap(textX + caret), bounds.y, CARET_WIDTH, bounds.height),
-                        Corners.Zero, caretColor ?: textStyle.color,
-                    )
-                }
-                cx.requestFrameAfter(BLINK_MILLIS - elapsed % BLINK_MILLIS)
+            if (focused && !(edit.touch && hasSelection) && caretLit(cx)) {
+                cx.scene.quad(
+                    Rect(cx.snap(textX + caret), bounds.y, CARET_WIDTH, bounds.height),
+                    Corners.Zero, caretColor ?: textStyle.color,
+                )
             }
             cx.popClip()
         }
@@ -1603,12 +1623,8 @@ class TextInput internal constructor(
                 }
             }
             if (text.isNotEmpty()) cx.scene.text(layout, textX, textY)
-            if (focused && !isReadOnly && !(edit.touch && hasSelection)) {
-                val elapsed = max(0L, (cx.frameTimeNanos - edit.blinkStart) / 1_000_000L)
-                if ((elapsed / BLINK_MILLIS) % 2L == 0L) {
-                    cx.scene.quad(Rect(cx.snap(textX + caretX), textY + caretTop, CARET_WIDTH, caretHeight), Corners.Zero, caretColor ?: textStyle.color)
-                }
-                cx.requestFrameAfter(BLINK_MILLIS - elapsed % BLINK_MILLIS)
+            if (focused && !isReadOnly && !(edit.touch && hasSelection) && caretLit(cx)) {
+                cx.scene.quad(Rect(cx.snap(textX + caretX), textY + caretTop, CARET_WIDTH, caretHeight), Corners.Zero, caretColor ?: textStyle.color)
             }
             cx.popClip()
         }

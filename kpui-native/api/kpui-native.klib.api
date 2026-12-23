@@ -219,6 +219,7 @@ final class dev.kpui.native/SdlWindow : dev.kpui/WindowHost { // dev.kpui.native
 
     final fun ask(dev.kpui/PlatformRequest<*>, kotlin/Function1<kotlin/Any?, kotlin/Unit>) // dev.kpui.native/SdlWindow.ask|ask(dev.kpui.PlatformRequest<*>;kotlin.Function1<kotlin.Any?,kotlin.Unit>){}[0]
     final fun close() // dev.kpui.native/SdlWindow.close|close(){}[0]
+    final fun closeWindow() // dev.kpui.native/SdlWindow.closeWindow|closeWindow(){}[0]
     final fun requestFrame() // dev.kpui.native/SdlWindow.requestFrame|requestFrame(){}[0]
     final fun requestFrameAfter(kotlin/Long) // dev.kpui.native/SdlWindow.requestFrameAfter|requestFrameAfter(kotlin.Long){}[0]
     final fun resetInputMethod() // dev.kpui.native/SdlWindow.resetInputMethod|resetInputMethod(){}[0]
