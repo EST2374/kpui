@@ -3156,6 +3156,15 @@ renderer. It is where the input track and M7's Android part get their acceptance
     branch, and a commit or a checkout made elsewhere shows by itself. In the JVM's and the
     native program, and from a phone in a project on a computer, whose Git answers over the
     remote protocol (the branch stands in the drawer there). Pictures `git-*`.
+  - [x] A terminal under the editors (Alt+F12, the stripe's button, View): the user's shell on
+    K14's grid, in the project's folder or, from the tree's menu, in the one selected; more
+    of them in tabs (Ctrl+Shift+T), which go on while the tool window is hidden and end with
+    the project. The terminal takes every key but the few bound for it (`IdeKeys.TERMINAL`),
+    so Ctrl+C, Ctrl+D, Ctrl+R and Ctrl+W are the shell's. Linux only: the pseudo-terminal is
+    opened through the C library, by Java's FFM in the JVM's program (`LinuxShells`) and
+    directly in the native one (`PosixShells`), and one common loop (`PtyShell`) carries the
+    bytes, asleep while nothing happens. Pictures in `examples/editor/desktop/build/terminal/`.
+    Not done: links to files and lines in what is printed, a phone's shell on the computer.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

@@ -35,6 +35,7 @@ import dev.kpui.editor.model.RecentFiles
 import dev.kpui.editor.model.Rope
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
+import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.SymbolMatch
 import dev.kpui.editor.model.lsp.Diagnostic
@@ -219,6 +220,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** The tool window under the editors, or `null` when none shows. */
     var bottomTool: BottomTool? by state(null)
+
+    /** Starts the shells of the terminal under the editors; `null` leaves the terminal out. Set before the view shows. */
+    var shells: Shells? by state(null)
+
+    /** The project's terminals, from the first time one is asked for. */
+    var terminals: TerminalTool? by state(null)
+        private set
 
     /** How tall the tool window under the editors is; its divider changes it. */
     var bottomHeight: Float by state(220f)
@@ -573,6 +581,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         watched.clear()
         gitWatch?.close()
         gitWatch = null
+        terminals?.release()
         // Asks the servers to stop, then lets go of their scope.
         serverScope?.let { scope ->
             scope.launch {
@@ -1050,6 +1059,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         if (settings == this.settings) return
         this.settings = settings
         for (editor in editors.values) apply(settings, editor)
+        terminals?.fontSize = settings.fontSize
         onSettingsChange?.invoke(settings)
     }
 
@@ -1607,6 +1617,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 onAction<SplitRight> { splitRight() }
                 onAction<Unsplit> { unsplit() }
                 onAction<ToggleProblems> { bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems }
+                if (shells != null) {
+                    onAction<ToggleTerminal> { toggleTerminal() }
+                    onAction<NewTerminal> { openTerminal() }
+                    if (path != null) onAction<OpenInTerminal> { openTerminal(folderOf(path)) }
+                }
                 onAction<FindUsages> { activeEditor?.code?.findUsages() }
                 onAction<FindInFilesAction> { openFindInFiles() }
                 onAction<ReplaceInFilesAction> { openReplaceInFiles() }
@@ -1852,6 +1867,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             stripeButton(this, "!", "Problems (Alt+6)", bottomTool == BottomTool.Problems) {
                 bottomTool = if (bottomTool == BottomTool.Problems) null else BottomTool.Problems
             }
+            if (shells != null) {
+                stripeButton(this, ">_", "Terminal (Alt+F12)", bottomTool == BottomTool.Terminal) {
+                    if (bottomTool == BottomTool.Terminal) hideTerminal() else showTerminal()
+                }
+            }
             if (usages != null) {
                 stripeButton(this, "U", "Usages (Alt+F7)", bottomTool == BottomTool.Usages) {
                     bottomTool = if (bottomTool == BottomTool.Usages) null else BottomTool.Usages
@@ -1921,6 +1941,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val canClose = onCloseProject != null
         val managesFiles = fs.managesFiles
         val hasGit = gitStatus != null
+        val hasShells = shells != null
         box.menuBar(openMenu, onOpen = { openMenu = it }, style = {
             id("mainMenu")
             bg(palette.window); borderB(1.px); borderColor(palette.border)
@@ -1965,6 +1986,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             menu("View", mnemonic = 'v') {
                 action(ToggleProjectTool, mnemonic = 'p')
                 action(ToggleProblems, mnemonic = 'b')
+                if (hasShells) action(ToggleTerminal, mnemonic = 't')
                 separator()
                 action(SplitRight, mnemonic = 's')
                 action(Unsplit, label = "Unsplit", mnemonic = 'u')
@@ -2102,6 +2124,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // The press selected the row that the finger is held on.
             if (managesFiles) onLongPress { openMenu(it.position) }
             tree()
+            val hasShells = shells != null
             contextMenu(menuAt, onClose = { treeMenuAt = null }, style = { id("treeMenu"); minW(220.px) }) {
                 action(NewFile, mnemonic = 'n')
                 action(NewFolder, mnemonic = 'f')
@@ -2110,6 +2133,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 action(DeleteFile, label = "Delete…", danger = true, mnemonic = 'd')
                 separator()
                 action(CopyPath, mnemonic = 'c')
+                if (hasShells) action(OpenInTerminal, mnemonic = 't')
             }
         }
     }
@@ -2154,8 +2178,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 bottomTab(this, "Problems", tool == BottomTool.Problems) { bottomTool = BottomTool.Problems }
                 if (found != null) bottomTab(this, "Usages of ${found.name}", tool == BottomTool.Usages) { bottomTool = BottomTool.Usages }
                 if (tool == BottomTool.Find || findResult != null) bottomTab(this, "Find", tool == BottomTool.Find) { bottomTool = BottomTool.Find }
+                if (shells != null) bottomTab(this, "Terminal", tool == BottomTool.Terminal) { showTerminal() }
+                if (tool == BottomTool.Terminal) terminalTabs(this)
                 spacer()
                 val summary = when (tool) {
+                    BottomTool.Terminal -> ""
                     BottomTool.Problems -> {
                         val all = files.flatMap { it.second }
                         val errors = all.count { it.severity == Severity.Error }
@@ -2170,15 +2197,90 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     } ?: if (finding) "Looking…" else ""
                 }
                 text(summary) { textColor(palette.textMuted) }
-                button("×", ButtonVariant.Ghost) { id("closeBottom"); label("Hide tool window"); h(24.px); onClick { bottomTool = null } }
+                button("×", ButtonVariant.Ghost) { id("closeBottom"); label("Hide tool window"); h(24.px); onClick { if (tool == BottomTool.Terminal) hideTerminal() else bottomTool = null } }
             }
             when (tool) {
+                BottomTool.Terminal -> terminals?.let { child(it) }
                 BottomTool.Problems -> problemsTree(this, files)
                 BottomTool.Usages -> usagesTree(this, found)
                 BottomTool.Find -> findPanel(this)
             }
         }
     }
+
+    // The shells beside the tool windows' names, and what starts another one.
+    private fun terminalTabs(box: Div) {
+        val palette = theme.palette
+        val tool = terminals ?: return
+        val active = tool.active
+        box.div {
+            id("terminalTabs")
+            row(); itemsCenter(); gap(2.px); minW(0.px); overflowXScroll()
+            div { w(1.px); h(14.px); mx(6.px); shrink0(); bg(palette.border) }
+            for ((index, tab) in tool.tabs.withIndex()) div {
+                id(tab)
+                row(); itemsCenter(); gap(4.px); h(24.px); pl(8.px); pr(2.px); shrink0(); rounded(4.px); cursorPointer(); keepFocus()
+                role(Role.Tab); label(tab.name); selected(index == active)
+                if (index == active) bg(palette.surfacePressed) else hover { bg(palette.surfaceHover) }
+                textColor(if (index == active) palette.text else palette.textMuted)
+                text(tab.name) { maxLines(1) }
+                onClick { tool.activate(index) }
+                headerButton(this, "×", "Close ${tab.name}") { tool.close(index) }
+            }
+            headerButton(this, "+", "New terminal tab") { tool.open() }
+        }
+    }
+
+    private fun headerButton(box: Div, glyph: String, name: String, press: () -> Unit) {
+        val palette = theme.palette
+        box.div {
+            id(name)
+            w(20.px); h(20.px); center(); shrink0(); rounded(4.px); cursorPointer(); keepFocus()
+            role(Role.Button); label(name)
+            textColor(palette.textMuted)
+            hover { bg(palette.surfacePressed); textColor(palette.text) }
+            text(glyph)
+            onClick { press() }
+        }
+    }
+
+    private fun terminalTool(): TerminalTool? {
+        val start = shells ?: return null
+        return terminals ?: TerminalTool(start, root).also {
+            it.fontSize = settings.fontSize
+            it.onEmpty = { hideTerminal() }
+            terminals = it
+        }
+    }
+
+    /** Shows the terminal under the editors and gives it the focus; the first time it starts a shell. */
+    fun showTerminal() {
+        val tool = terminalTool() ?: return
+        bottomTool = BottomTool.Terminal
+        tool.show()
+    }
+
+    /** Starts a shell in [folder] in a new tab of the terminal, and shows it. */
+    fun openTerminal(folder: String = root) {
+        val tool = terminalTool() ?: return
+        bottomTool = BottomTool.Terminal
+        tool.open(folder)
+    }
+
+    // What runs in it goes on. The keys go back to the code.
+    private fun hideTerminal() {
+        if (bottomTool != BottomTool.Terminal) return
+        bottomTool = null
+        activeEditor?.code?.focus?.focus()
+    }
+
+    // As IntelliJ's key does: from elsewhere it goes to the terminal, from there it hides it.
+    private fun toggleTerminal() {
+        if (bottomTool == BottomTool.Terminal && terminals?.isFocused == true) hideTerminal() else showTerminal()
+    }
+
+    private fun folderOf(path: String): String =
+        if (path == root || tree.entryAt(path)?.isDirectory == true) path else PathText.parent(path) ?: root
 
     private fun count(n: Int, thing: String) = if (n == 1) "1 $thing" else "$n ${if (thing.endsWith("ch")) thing + "es" else thing + "s"}"
 
@@ -3231,7 +3333,7 @@ private const val BRANCH_ICON = "M6 4v12M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M18 4a2
 private const val COMMANDS_ICON = "M5 17l5-5-5-5M12 18h7"
 
 /** A tool window under the editors of the [IdeView]. */
-enum class BottomTool { Problems, Usages, Find }
+enum class BottomTool { Problems, Usages, Find, Terminal }
 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L

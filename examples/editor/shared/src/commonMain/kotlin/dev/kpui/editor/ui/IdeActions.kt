@@ -142,6 +142,21 @@ object ToggleProblems : Action {
     override val label: String get() = "Problems tool window"
 }
 
+/** Shows the terminal under the editors and goes there, or hides it (IntelliJ's Alt+F12). */
+object ToggleTerminal : Action {
+    override val label: String get() = "Terminal"
+}
+
+/** Starts another shell in a tab of its own (Ctrl+Shift+T in the terminal). */
+object NewTerminal : Action {
+    override val label: String get() = "New terminal tab"
+}
+
+/** Starts a shell in the folder that is selected in the project's tree, or in the file's. */
+object OpenInTerminal : Action {
+    override val label: String get() = "Open in terminal"
+}
+
 /** Lists where the name at the caret is used, in the tool window under the editors. */
 object FindUsages : Action {
     override val label: String get() = "Find usages"
@@ -237,6 +252,12 @@ object IdeKeys {
     /** The context of the project's tree inside it, where some keys mean the file and not the code. */
     const val TREE = "projectTree"
 
+    /**
+     * The context of the terminals inside it. A terminal takes every key it knows, so the few
+     * of the IDE's that go before it are bound here once more.
+     */
+    const val TERMINAL = "terminal"
+
     private var installed = false
 
     /** Adds the bindings to [Kpui.keymap], once. */
@@ -267,6 +288,7 @@ object IdeKeys {
             bind("alt-shift-,", ZoomOut)
             bind("primary-\\", SplitRight)
             bind("alt-6", ToggleProblems)
+            bind("alt-f12", ToggleTerminal)
             bind("alt-f7", FindUsages)
             bind("shift-f6", RenameSymbol)
             bind("primary-f12", FileStructure)
@@ -317,6 +339,20 @@ object IdeKeys {
             bind("alt-insert", NewFile)
             bind("shift-f6", RenameFile)
             bind("delete", DeleteFile)
+        }
+        Kpui.keymap.context(TERMINAL) {
+            bind("alt-f12", ToggleTerminal)
+            bind("ctrl-shift-t", NewTerminal)
+            bind("ctrl-f4", CloseTab)
+            bind("ctrl-tab", NextTab)
+            bind("ctrl-shift-tab", PreviousTab)
+            bind("alt-1", ToggleProjectTool)
+            bind("alt-6", ToggleProblems)
+            bind("primary-shift-a", ToggleCommandPalette)
+            bind("primary-shift-n", GoToFile)
+            bind("primary-shift-f", FindInFilesAction)
+            bind("alt-shift-.", ZoomIn)
+            bind("alt-shift-,", ZoomOut)
         }
     }
 }

@@ -3154,7 +3154,7 @@ class CodeView : View() {
                 return
             }
             // F12 alone: Ctrl+F12 is the file structure.
-            (m.primary && event.key == "b" && !shift || event.key == "f12" && !m.primary) && (language != null || declared != null) -> {
+            (m.primary && event.key == "b" && !shift || event.key == "f12" && !m.primary && !m.alt) && (language != null || declared != null) -> {
                 goToDeclaration()
                 return
             }

@@ -9,6 +9,7 @@ import dev.kpui.editor.model.PathPicker
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.RecentProjects
+import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.projectRoot
@@ -51,6 +52,9 @@ class Workbench(
      * itself; the IDE's menus then name those keys. Set before a project opens.
      */
     var doubleShift: Boolean = false
+
+    /** Starts the shells of the projects' terminals; `null` where there are none. Set before a project opens. */
+    var shells: Shells? = null
 
     /** Opens Search Everywhere in the project that is open, as a double Shift does. */
     fun searchEverywhere() {
@@ -346,6 +350,7 @@ class Workbench(
         view.onCloseWindow = ::closing
         view.mainMenu = true
         view.doubleShift = doubleShift
+        view.shells = shells
         // The settings are the editor's, not the project's.
         view.changeSettings(settings)
         view.onSettingsChange = { changed ->
