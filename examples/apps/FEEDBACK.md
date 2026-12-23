@@ -1531,8 +1531,11 @@ to press, and the `VirtualClock` let a test wait out the long press.
     `everyFrame { translate(...) }`, or a line in `animate`'s KDoc.
 199. **Nothing in kpui has a spring (isle).** `animate` takes a time and an easing; what a finger
     lets go of wants to go on at the finger's speed. Isle has two of its own by now, one without
-    overshoot for the camera (`Glide`) and one with (`StarField`). *Would help:* a spring beside
-    `Easing`, with the speed it starts at.
+    overshoot for the camera (`Glide`) and one with (`StarField`). *Done:* `Spring`, for
+    `animate(target, Spring(), held, velocity)`: the launcher's drawer and pages, the status
+    bar's panel, the cards of Maps and the photo viewer let go with it. Isle keeps its own two:
+    its stage is drawn on a canvas and steps some twenty numbers itself, and the one in
+    `StarField` overshoots, which kpui's never does.
 200. **Text drawn on a canvas with a halo is a blurred shadow (W8).** A map's names need the
     land's colour around the letters so that a street's line does not run through them.
     `TextStyle.shadow` with a small blur does it, softly; a real halo is a stroke of the
@@ -1832,9 +1835,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     *Done:* the strip of pages, each page and the dots are views of their own and the page that
     shows an entity of its own, for the home screen and the drawer; a frame of a swipe renders
     one view and allocates 5 KB. The strip is taken hold of where it is and goes on at the
-    finger's speed, and a short flick turns the page. *Would help:* `animate` always starts from
-    rest, so whatever a finger lets go of (the drawer, a sheet) stands still for one frame. And
-    the inspector could say which views render in every frame of a gesture.
+    finger's speed, and a short flick turns the page. *Done since:* what a finger
+    lets go of stood still for one frame, since `animate` started from rest; on a `Spring` (199)
+    it does not. *Would help:* the inspector could say which views render in every frame of a gesture.
 237. **What moved at the desk stood waiting on the phone (launcher).** With 236 done a swipe was
     even, and on the S24 one frame in nine still came late, as before. A trace said why: in 99
     of 100 late frames the main thread slept, 11 of 14 ms, waiting for the system. A page with

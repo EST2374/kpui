@@ -1066,6 +1066,29 @@ class GalleryTest {
     }
 
     @Test
+    fun thePagesGoOnAsFastAsTheFinger() {
+        val (window, model) = open(editable())
+        openLandscape(window, model)
+        val index = model.viewingIndex
+        window.renderFrame()
+        window.window.touchDown(0, 350f, 400f, touchAt)
+        for (k in 1..20) {
+            window.advance(8)
+            window.window.touchMove(0, 350f - 8f * k, 400f, touchAt)
+            window.renderFrame()
+        }
+        val lifted = window.photo().center.x
+        window.window.touchUp(0, 190f, 400f, touchAt)
+        assertEquals(index + 1, model.viewingIndex)
+        window.advance(8)
+        window.renderFrame()
+        val step = lifted - window.pictures().map { it.bounds.center.x }.minBy { kotlin.math.abs(it - (lifted - 8f)) }
+        assertTrue(step in 5f..16f, "8 px a frame are the finger's, was $step")
+        window.settle()
+        assertEquals(195f, window.photo().center.x, 0.5f)
+    }
+
+    @Test
     fun aDoubleTapZoomsAPinchStopsAtTheLimitAndAZoomedPhotoPans() {
         val (window, model) = open(editable())
         val item = openLandscape(window, model)

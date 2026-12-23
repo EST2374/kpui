@@ -458,6 +458,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     // The place the card last showed: it stays on the card while the card fades away.
     private var carded: MapPlace? = null
 
+    // A finger threw the card away: it leaves downwards.
+    private var cardThrown = false
+
     // A finger on the place's card: dragged down far enough, it takes the card away.
     private val cardDrag = SheetDrag()
 
@@ -711,8 +714,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         div {
             absolute(); left(0.px); right(0.px); bottom(0.px); h(CARD_HEIGHT.px); col()
             animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
-            // Under the finger at once, and back down where it rests when let go short.
-            animate(cardDrag.pull.coerceAtLeast(0f), if (cardDrag.dragging) 0 else CARD_IN) { y -> bottom((-y).px) }
+            // Under the finger at once; let go of short it comes back to where it rests, else it
+            // goes on down as it fades.
+            if (open) cardThrown = false
+            val rest = if (cardThrown) CARD_HEIGHT else cardDrag.pull.coerceAtLeast(0f)
+            animate(rest, CARD_SPRING, held = cardDrag.dragging, velocity = cardDrag.speed) { y -> bottom((-y).px) }
             placeCardBody(place, open)
         }
     }
@@ -724,7 +730,10 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             p(16.px); pt(8.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
             if (open) {
                 cardDrag.dragZone(this) { pull, velocity ->
-                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) model.closePlace()
+                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) {
+                        cardThrown = true
+                        model.closePlace()
+                    }
                 }
             }
             // Its handle says that it can be dragged away.
@@ -875,6 +884,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         // The card is a small sheet; the panel hangs from its field like a menu (docs/LOOK.md, Motion).
         const val CARD_IN = 200
         const val CARD_OUT = 150
+
+        /** Takes the card back when a finger lets go of it, or on down. */
+        val CARD_SPRING = Spring(270)
         const val PANEL_IN = 150
         const val PANEL_OUT = 100
     }

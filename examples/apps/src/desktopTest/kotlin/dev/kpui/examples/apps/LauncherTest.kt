@@ -351,15 +351,55 @@ class LauncherTest {
         assertTrue(window.shows("Search apps"))
         assertFalse(window.shows("09:41"))
 
-        // A flick of 4000 px a second: the drawer goes on as fast, quicker than its usual glide.
+        // A flick of 4000 px a second: the drawer goes on as fast, twelve times its way a second.
         assertTrue(window.back())
         settle()
         flick(195f, 500f, -60f, steps = 3, stepMillis = 5)
         assertTrue(model.drawerOpen)
-        assertTrue(model.drawerGlideMillis < LauncherModel.DRAWER_MILLIS, "glide: ${model.drawerGlideMillis} ms")
-        host.advance(model.drawerGlideMillis.toLong())
-        host.renderPng()
+        assertTrue(model.drawerSpeed > 8f, "speed: ${model.drawerSpeed}")
+        settle()
         assertFalse(model.drawerMoving, "it has arrived by then")
+    }
+
+    @Test
+    fun theDrawerGoesOnAsFastAsTheFingerThatLetItGo() {
+        // Pulled 160 of the 320 or so pixels at 625 a second, 5 a frame.
+        fun shift() = window.boundsOf("search").y
+        host.renderFrame()
+        fingerDown(195f, 600f)
+        for (step in 1..32) {
+            host.advance(8)
+            fingerMove(195f, 600f - step * 5f)
+            host.renderFrame()
+        }
+        val pulled = shift()
+        fingerUp(195f, 440f)
+        assertTrue(model.drawerOpen)
+        val steps = ArrayList<Float>()
+        var last = pulled
+        repeat(60) {
+            host.advance(8)
+            host.renderFrame()
+            steps.add(last - shift())
+            last = shift()
+        }
+        // The drawer slides 72 px over the pull, a little more than one of them a frame. A glide
+        // of a fixed 240 ms stood still for a frame and then began three times as fast.
+        val finger = 5f * 72f / (host.height * 0.4f)
+        assertTrue(steps[0] in finger * 0.8f..finger * 2.2f, "from $finger a frame: $steps")
+        assertTrue(steps.all { it >= 0f }, "it never swings back: $steps")
+        assertEquals(0f, shift(), 0.1f)
+    }
+
+    @Test
+    fun aDrawerOpenedByATapForgetsTheLastFingersSpeed() {
+        flick(195f, 500f, -60f, steps = 3, stepMillis = 5)
+        settle()
+        assertTrue(window.back())
+        settle()
+        assertEquals(0f, model.drawerSpeed)
+        openDrawer()
+        assertEquals(0f, model.drawerSpeed)
     }
 
     @Test
@@ -390,10 +430,10 @@ class LauncherTest {
         settle()
         assertFalse(window.shows("Search apps"))
 
-        // A slow lift glides the unhurried way.
+        // A finger that rested before it lifted gives it no speed.
         flick(195f, 500f, -200f, steps = 10, pause = 300)
         assertTrue(model.drawerOpen, "far enough, by distance")
-        assertEquals(LauncherModel.DRAWER_MILLIS, model.drawerGlideMillis)
+        assertEquals(0f, model.drawerSpeed, 0.001f)
         settle()
         assertFalse(model.drawerMoving)
     }

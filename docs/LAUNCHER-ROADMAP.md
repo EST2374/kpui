@@ -217,8 +217,8 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   hold an app or nothing: an app stays on the cell it was dropped on, and free cells stay free.
   Saved as one `page` line each in a version 2 layout, `-` for a free cell; an older layout gets
   the catalog's `defaultHome` (empty on Android). The clock stays above the pages. A swipe
-  sideways turns them (a fifth of the width, a rubber band at the ends) and the strip glides
-  with `animate`; dots above the dock show where one is and turn them on a tap. "Add to home"
+  sideways turns them (a fifth of the width, a rubber band at the ends) and the strip goes on at
+  the finger's speed; dots above the dock show where one is and turn them on a tap. "Add to home"
   (the first free cell) and "Remove from home" in the app's menu. An app is in one place only,
   a page or the dock. Pages stay, empty or not, until "Remove page" takes them; only a page
   that a drag opened at the side goes again when the app lands elsewhere.
@@ -445,8 +445,8 @@ What the maintainer noticed with the launcher as their home app, and what change
   instead of closing under the finger, which showed the home screen for a moment. The drawer
   is pages of a grid instead of one long list (the maintainer's wish), with dots and a search
   that starts at the first page. **Settling by velocity:** the drawer settles the way the finger
-  flicked, even back against how far it came, and glides the rest of the way as fast as the
-  finger went (between 100 and 240 ms; the ease-out starts at three times its mean speed).
+  flicked, even back against how far it came, and goes the rest of the way on a `Spring` that
+  starts at the finger's speed (320 ms from rest, sooner after a flick); so do the pages.
 - Work profile: apps of a managed profile (`LauncherApps.getProfiles()`) appear in a tab of
   their own, with the system's badge.
 
