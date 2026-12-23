@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.HeadingFilter
 import dev.kpui.examples.apps.maps.Journey
 import dev.kpui.examples.apps.maps.JourneyPanels
+import dev.kpui.examples.apps.maps.JourneyTrouble
 import dev.kpui.examples.apps.maps.MapCamera
 import dev.kpui.examples.apps.maps.MapFix
 import dev.kpui.examples.apps.maps.MapsModel
@@ -15,6 +16,7 @@ import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.maps.RouteEnd
 import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.maps.SampleTown
+import dev.kpui.examples.apps.maps.SavedJourney
 import dev.kpui.examples.apps.maps.Transitous
 import dev.kpui.examples.apps.maps.mapsThemes
 import dev.kpui.examples.apps.weather.Json
@@ -459,6 +461,169 @@ class MapsJourneyTest {
         window.advance(120_000L)
         window.answered()
         assertEquals(asked + 1, server.plansAsked.size)
+    }
+
+    // Four minutes before the tram leaves, a minute after the last question: what the server says now.
+    private fun Opened.asked() {
+        now = maxOf(now + 61_000L, model.journey.route!!.legs[1].start - 4 * 60_000L)
+        window.advance(Journey.TICK_MILLIS)
+        repeat(4) { window.answered() }
+    }
+
+    @Test
+    fun aCancelledLineAheadIsSaidAndAnotherWayIsFoundFromWhereOneIs() {
+        val phone = Phone()
+        val opened = open(phone)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        opened.travel()
+        val journey = model.journey
+        val route = journey.route!!
+        val walk = route.legs[0]
+        val bus = route.legs[3]
+        assertNull(journey.trouble)
+        assertTrue(server.tripsAsked.isEmpty())
+        phone.at(GeoPoint(walk.to.point.latitude + 0.002, walk.to.point.longitude))
+        window.settle()
+
+        server.cancelled.add(bus.trip!!)
+        opened.asked()
+        // The connection is gone from the answer, so its two lines were asked for themselves.
+        assertEquals(2, server.tripsAsked.size)
+        val said = "Bus 7 at ${clock(bus.start)} is cancelled"
+        assertEquals(JourneyTrouble(said), journey.trouble)
+        assertTrue(window.shows(said), window.text())
+        window.window.scroll(195f, 700f, 0f, 400f)
+        window.settle()
+        assertTrue(window.shows("Cancelled"), "and at the ride itself: ${window.text()}")
+        assertSame(route.legs[0], journey.route!!.legs[0])
+        assertEquals(route.legs.size, journey.route!!.legs.size)
+        // It is kept with the journey.
+        assertTrue(SavedJourney.read(SavedJourney(journey.route!!, "Harbour", null, null, null).write())!!.route.legs[3].cancelled)
+
+        val plans = server.plansAsked.size
+        window.click("journey-replan")
+        window.answered()
+        assertFalse(journey.active)
+        assertEquals(plans + 1, server.plansAsked.size)
+        val here = model.fix!!.point
+        assertTrue("fromPlace=${here.latitude}" in server.plansAsked.last() || "fromPlace=%.6f".format(java.util.Locale.US, here.latitude) in server.plansAsked.last(), server.plansAsked.last())
+        assertTrue("arriveBy" !in server.plansAsked.last())
+        assertEquals("Your location", model.directions.fromText)
+        assertEquals("Harbour", model.directions.toText)
+        assertTrue(model.directions.options.isNotEmpty())
+        assertTrue(model.directions.options.none { it.rides.any { ride -> ride.trip == bus.trip } })
+        // The way it was can still be gone on with, trouble and all.
+        window.click("journey-go-on")
+        window.settle()
+        assertEquals(said, journey.trouble?.words)
+    }
+
+    @Test
+    fun aboardALineAnotherWayStartsAtItsNextStop() {
+        val opened = open(null)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        opened.travel()
+        val journey = model.journey
+        val tram = journey.route!!.legs[1]
+        window.click("journey-next")
+        now = tram.start + 30_000L
+        window.advance(Journey.TICK_MILLIS)
+        window.settle()
+        val aboard = journey.place!!
+        assertTrue(aboard.aboard)
+        val next = tram.stops.getOrNull(aboard.stops) ?: tram.to
+        // Without any trouble, too: the button is at the end of the steps.
+        assertNull(journey.trouble)
+        journey.replan()
+        window.answered()
+        assertEquals(next.name, model.directions.fromText)
+        assertEquals("Harbour", model.directions.toText)
+        assertTrue(model.directions.options.isNotEmpty())
+        val asked = java.net.URLDecoder.decode(server.plansAsked.last(), "UTF-8")
+        val wanted = maxOf(now, next.arrival!!) / 60_000L * 60_000L
+        assertTrue("time=${Instant.ofEpochMilli(wanted)}" in asked, "$asked wanted ${Instant.ofEpochMilli(wanted)}")
+    }
+
+    @Test
+    fun aChangeThatCannotBeMadeAnyMoreIsSaid() {
+        val opened = open(null)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        opened.travel()
+        val journey = model.journey
+        val bus = journey.route!!.legs[3]
+        // The tram runs later and later. The server has the same tram with a later bus.
+        server.tramDelay = 14
+        opened.asked()
+        val later = journey.route!!.legs[3]
+        assertTrue(later.scheduledStart > bus.scheduledStart)
+        val said = journey.trouble!!
+        assertEquals("Bus 7 at ${clock(bus.start)} cannot be reached any more: now the one at ${clock(later.start)}", said.words)
+        assertFalse(said.ended)
+        assertTrue(window.shows("now the one at ${clock(later.start)}"), window.text())
+        // On the next step it was said often enough.
+        window.click("journey-next")
+        window.settle()
+        assertNull(journey.trouble)
+
+        // Without a later one, by the lines themselves: the tram arrives after the bus has left.
+        server.planAnswer = "{\"itineraries\":[],\"direct\":[]}"
+        server.tramDelay = 30
+        opened.asked()
+        assertEquals("Tram 1 is late: Bus 7 at ${clock(later.scheduledStart)} will be gone", journey.trouble?.words)
+        assertTrue(journey.trouble!!.ended)
+    }
+
+    @Test
+    fun aLineThatLeftBeforeOneIsAtItsStopIsSaid() {
+        val phone = Phone()
+        val opened = open(phone)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        opened.travel()
+        val journey = model.journey
+        val route = journey.route!!
+        val tram = route.legs[1]
+        phone.at(GeoPoint(tram.from.point.latitude + 0.003, tram.from.point.longitude))
+        now = tram.start + 90_000L
+        window.advance(Journey.TICK_MILLIS)
+        window.answered()
+        assertEquals("Tram 1 at ${clock(tram.scheduledStart)} has left", journey.trouble?.words)
+        // A server that does not answer is no trouble of the route's.
+        phone.at(tram.from.point)
+        window.settle()
+        assertNull(journey.trouble)
+        server.offline = true
+        opened.asked()
+        assertNull(journey.trouble)
+    }
+
+    @Test
+    fun whatTheOperatorSaysIsShownWithItsLine() {
+        val opened = open(null, server = SampleMapServer { pixel }.also { it.notices = true })
+        val (window, model) = opened.window to opened.model
+        model.directionsTo(harbour)
+        model.directions.pick(RouteEnd.From, station)
+        window.answered()
+        assertTrue(window.shows("Bus 7: works on View Street"), window.text())
+        window.click("route-0")
+        window.settle()
+        // Its words are there for a tap, and what is only about the stops is behind one line.
+        window.click("notices-1-stops")
+        window.settle()
+        assertTrue(window.shows("Town Hall: the lift is out of order"), window.text())
+        window.window.scroll(195f, 700f, 0f, 260f)
+        window.settle()
+        assertFalse(window.shows("The bus goes by"), window.text())
+        window.click("notice-3-0")
+        window.settle()
+        assertTrue(window.shows("It may take 5 minutes longer."), window.text())
+        // On the journey, the card has it once its line comes next.
+        window.clickText("Start")
+        window.settle()
+        assertTrue(window.find { it.key == "journey-notice" }.isEmpty())
+        repeat(2) { window.click("journey-next") }
+        window.settle()
+        assertEquals("Bus 7: works on View Street", model.journey.notice?.title)
+        window.click("journey-notice")
     }
 
     @Test

@@ -116,7 +116,8 @@ enum class LegMode(val label: String, val transit: Boolean = true) {
  * A stop on a route, or its start or end: [name], where it is, the platform or track
  * ([track], the one planned in [scheduledTrack] when it changed) and the times, each in
  * milliseconds since 1970 as it now stands and as the timetable has it. A time is `null` where
- * the stop has none (no arrival at the first stop of a leg).
+ * the stop has none (no arrival at the first stop of a leg). [alerts] is what the operators say
+ * about the stop, every line's that calls there.
  */
 class RouteStop(
     val name: String,
@@ -128,6 +129,7 @@ class RouteStop(
     val departure: Long? = null,
     val scheduledDeparture: Long? = null,
     val cancelled: Boolean = false,
+    val alerts: List<ServiceAlert> = emptyList(),
 ) {
     /** Whether the platform is not the one the timetable names. */
     val trackChanged: Boolean get() = track != null && scheduledTrack != null && track != scheduledTrack
@@ -138,7 +140,9 @@ class RouteStop(
  * ("U4", "RJX 636"), [lineColor] and [lineText] its colours where the timetable names them,
  * [headsign] where it goes and [stops] the stops it passes without the first and the last.
  * [path] is the way on the map. [realTime] says that the times come from the operator's live
- * data rather than the timetable alone.
+ * data rather than the timetable alone. [trip] is the server's name for the run of the vehicle
+ * on that day, to ask how it is doing ([RouteSource.trip]), and [alerts] what the operator says
+ * about it; which of them count for this ride is in [notices].
  */
 class RouteLeg(
     val mode: LegMode,
@@ -159,7 +163,12 @@ class RouteLeg(
     val stops: List<RouteStop> = emptyList(),
     val path: List<GeoPoint> = emptyList(),
     val cancelled: Boolean = false,
+    val trip: String? = null,
+    val alerts: List<ServiceAlert> = emptyList(),
 ) {
+    /** What the operators say about the line and the ride's two stops while it lasts. */
+    val notices: Notices by lazy { Notices.of(this) }
+
     /** How long the leg takes, in milliseconds. */
     val duration: Long get() = end - start
 
@@ -268,6 +277,12 @@ interface RouteSource {
      * [cursor] from an earlier answer, the page after it. Throws as [plan] does.
      */
     suspend fun departures(stop: GeoPoint, time: Long, cursor: String? = null): DepartureBoard
+
+    /**
+     * How the run named [id] ([RouteLeg.trip]) is doing, from its first stop to its last;
+     * `null` where the server does not know it. Throws as [plan] does.
+     */
+    suspend fun trip(id: String): RouteLeg? = null
 }
 
 /**
@@ -283,6 +298,8 @@ interface RouteSource {
  *   the user asked (both ends chosen, the time or the way changed, a stop tapped), never per
  *   key and never ahead; the same question is answered from memory for [KEEP_MILLIS], and
  *   requests wait [GAP_MILLIS] after the one before.
+ *   A journey asks again for its own route's live data ([Journey]), and for single runs
+ *   ([trip]) only when the answer has the route no longer.
  * - **The sources are credited**: the list of routes links to [sources] and the settings to
  *   the page for donations, as the policy asks; OpenStreetMap's credit is on the map anyway.
  *
@@ -306,6 +323,7 @@ class Transitous(
     // The last answers by their address, with when they came.
     private val plans = Answers(::read)
     private val boards = Answers(::readDepartures)
+    private val trips = Answers(::readTrip)
 
     /** How many requests went to the server, for the tests. */
     var requests = 0
@@ -344,7 +362,13 @@ class Transitous(
         return query.toString()
     }
 
+    /** The address the run named [trip] is asked with. */
+    fun address(trip: String): String =
+        "${base.trimEnd('/')}/api/v5/trip?tripId=${URLEncoder.encode(trip, "UTF-8")}&language=${URLEncoder.encode(language, "UTF-8")}"
+
     override suspend fun plan(request: RouteRequest): RoutePlan = plans.of(address(request))
+
+    override suspend fun trip(id: String): RouteLeg? = trips.of(address(id))
 
     override suspend fun departures(stop: GeoPoint, time: Long, cursor: String?): DepartureBoard =
         boards.of(address(stop, time, cursor))
@@ -449,6 +473,8 @@ class Transitous(
             "intermediateStops" to leg.stops.map(::write),
             "legGeometry" to mapOf("points" to Polyline.encode(leg.path), "precision" to 6),
             "cancelled" to leg.cancelled,
+            "tripId" to leg.trip,
+            "alerts" to leg.alerts.map(ServiceAlert::write).ifEmpty { null },
         )
 
         private fun write(stop: RouteStop): Map<String, Any?> = entries(
@@ -462,7 +488,19 @@ class Transitous(
             "departure" to stop.departure?.let(::iso),
             "scheduledDeparture" to stop.scheduledDeparture?.let(::iso),
             "cancelled" to stop.cancelled,
+            "alerts" to stop.alerts.map(ServiceAlert::write).ifEmpty { null },
         )
+
+        /** Reads a MOTIS `trip` answer, a route of the one ride; throws [IOException] for text that is not one. */
+        fun readTrip(text: String): RouteLeg? {
+            val answer = try {
+                Json.parse(text)
+            } catch (e: IllegalArgumentException) {
+                null
+            }
+            if (answer !is Map<*, *>) throw IOException("Not a run's answer")
+            return itinerary(answer)?.rides?.singleOrNull()
+        }
 
         /** Reads a MOTIS `stoptimes` answer; throws [IOException] for text that is not one. */
         fun readDepartures(text: String): DepartureBoard {
@@ -543,6 +581,8 @@ class Transitous(
                 stops = (leg["intermediateStops"] as? List<*>).orEmpty().mapNotNull(::stop),
                 path = path.ifEmpty { listOf(from.point, to.point) },
                 cancelled = leg["cancelled"] == true,
+                trip = text(leg["tripId"]),
+                alerts = ServiceAlert.read(leg["alerts"]),
             )
         }
 
@@ -563,6 +603,7 @@ class Transitous(
                 departure = departure,
                 scheduledDeparture = time(place["scheduledDeparture"]) ?: departure,
                 cancelled = place["cancelled"] == true,
+                alerts = ServiceAlert.read(place["alerts"]),
             )
         }
 

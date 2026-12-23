@@ -32,7 +32,9 @@ import kotlin.math.sqrt
  * nothing to catch for long, since each request wakes the phone's radio for many seconds. They
  * go through [Transitous]'s memory and its second between requests, as its usage policy asks;
  * a route without live data is never asked for again, nor is any while the app is not on
- * screen ([pause]).
+ * screen ([pause]). When the route server no longer offers the connection, the runs of the lines
+ * ahead are asked for one by one: one of them was cancelled, say, or a change can not be made any
+ * more. [trouble] says so, and [replan] looks for another way from where the traveller is.
  *
  * A journey outlasts the app: the route and how far the traveller is along it are written to
  * the settings as they change ([SavedJourney]), and a new [MapsModel] takes the journey up
@@ -72,6 +74,13 @@ class Journey internal constructor(
     /** Where on the route the traveller is; `null` without a journey. Changes only when the words for it do. */
     var place: JourneyPlace? by state(null)
         private set
+
+    /** Why the journey will not go as planned; `null` while it does, as far as anybody knows. */
+    var trouble: JourneyTrouble? by state(null)
+        private set
+
+    // A later connection took the place of one that was missed: said until the next step.
+    private var switched: JourneyTrouble? = null
 
     /** The journey that back has left for the list of routes, to be taken up again with [goOn]. */
     var left: LeftJourney? by state(null)
@@ -114,6 +123,7 @@ class Journey internal constructor(
         atStop = journey.atStop
         arrived = false
         left = null
+        switched = null
         sheetOpen = true
         showsDone = false
         lastRefresh = clock()
@@ -136,6 +146,28 @@ class Journey internal constructor(
         end()
         left = kept
         maps.directions.choices()
+    }
+
+    /**
+     * Looks for another way to the destination, from where the traveller is now; aboard a line,
+     * from the next stop at the time it gets there, so that staying on is among the ways. The
+     * routes are listed to choose from, and the journey is kept as [leave] keeps it.
+     */
+    fun replan() {
+        val route = route ?: return
+        val current = current ?: return
+        val aboard = place?.aboard == true && !current.cancelled
+        val stop = when {
+            aboard -> current.stops.getOrNull(passed(current)) ?: current.to
+            maps.fix != null -> null
+            // Nobody knows where the traveller is: by the journey, at the start of this step.
+            else -> current.from
+        }
+        val time = if (aboard) stop?.arrival ?: stop?.departure ?: current.end else null
+        val kept = LeftJourney(route, destination, question, leg, atStop)
+        end()
+        left = kept
+        maps.directions.replan(stop?.let { MapPlace(it.name, "", it.point, kind = PlaceKind.Stop) }, time)
     }
 
     /** Takes up the journey that [leave] left, where it was. */
@@ -239,6 +271,8 @@ class Journey internal constructor(
         arrived = false
         question = null
         place = null
+        trouble = null
+        switched = null
         forget()
         maps.journeyEnded()
     }
@@ -279,6 +313,7 @@ class Journey internal constructor(
             leg++
             atStop = 0
             showsDone = false
+            switched = null
         }
         keepProgress()
     }
@@ -332,19 +367,88 @@ class Journey internal constructor(
         } catch (e: IOException) {
             return
         }
-        val same = plan.transit.firstOrNull { sameConnection(it, travelled) } ?: return
+        val same = plan.transit.firstOrNull { sameConnection(it, travelled) }
+        val current = same ?: inquire(source, travelled) ?: return
         if (route === travelled) {
-            route = same
+            if (same != null) laterRide(travelled, same)?.let { switched = it }
+            route = current
             keepRoute()
         }
     }
+
+    // The connection is not among the ones the server offers now. That alone says nothing (a
+    // better one may have pushed it off the list), so each line still ahead is asked for itself.
+    private suspend fun inquire(source: RouteSource, travelled: Itinerary): Itinerary? {
+        val rides = HashMap<Int, RouteLeg>()
+        for ((index, ride) in travelled.legs.withIndex()) {
+            val trip = ride.trip
+            if (index < leg || trip == null) continue
+            val run = try {
+                source.trip(trip)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                null
+            }
+            run?.let(ride::updated)?.let { rides[index] = it }
+        }
+        return if (rides.isEmpty()) null else travelled.with(rides)
+    }
+
+    // The server put a later run of the same line where a change has become too short.
+    private fun laterRide(before: Itinerary, after: Itinerary): JourneyTrouble? {
+        for ((old, new) in before.legs.zip(after.legs).drop(leg)) {
+            if (old.mode.transit && new.scheduledStart > old.scheduledStart) {
+                val clock = maps.directions::clockTime
+                return JourneyTrouble("${rideName(old)} at ${clock(old.scheduledStart)} cannot be reached any more: now the one at ${clock(new.start)}", ended = false)
+            }
+        }
+        return null
+    }
+
+    // What the live data, the clock and the phone's place say against the rest of the route.
+    private fun findTrouble(): JourneyTrouble? {
+        val legs = route?.legs ?: return null
+        if (arrived) return null
+        val now = clock()
+        // When the traveller can be at the next line's stop, once it depends on another line.
+        var free: Long? = null
+        var before: RouteLeg? = null
+        for (index in leg until legs.size) {
+            val ride = legs[index]
+            if (!ride.mode.transit) {
+                free = free?.plus(ride.duration)
+                continue
+            }
+            val time = maps.directions.clockTime(ride.scheduledStart)
+            val runs = !ride.cancelled && !ride.from.cancelled
+            val aboard = index == leg && (atStop > 0 || (runs && now >= ride.start))
+            if (!aboard) {
+                if (ride.cancelled) return JourneyTrouble("${rideName(ride)} at $time is cancelled")
+                if (ride.from.cancelled) return JourneyTrouble("${rideName(ride)} at $time does not stop at ${ride.from.name}")
+                if (free != null && before != null && free - ride.start >= MISSED_MILLIS) {
+                    return JourneyTrouble("${rideName(before)} is late: ${rideName(ride)} at $time will be gone")
+                }
+                // Still on the way to the stop: at it, the journey would have moved on.
+                if (index == leg + 1 && maps.fix != null && now - ride.start >= MISSED_MILLIS) {
+                    return JourneyTrouble("${rideName(ride)} at $time has left")
+                }
+            }
+            if (ride.to.cancelled) return JourneyTrouble("${rideName(ride)} does not stop at ${ride.to.name}")
+            before = ride
+            free = ride.end
+        }
+        return switched
+    }
+
+    private fun rideName(ride: RouteLeg): String = listOfNotNull(ride.mode.label, ride.line).joinToString(" ")
 
     // The same lines, and the first of them leaving at the same time by the timetable: the
     // later ones may have moved with the first one's delay.
     private fun sameConnection(a: Itinerary, b: Itinerary): Boolean {
         val ridesA = a.rides
         val ridesB = b.rides
-        return ridesA.size == ridesB.size && ridesA.zip(ridesB).all { (x, y) -> x.line == y.line } &&
+        return a.legs.size == b.legs.size && ridesA.size == ridesB.size && ridesA.zip(ridesB).all { (x, y) -> x.line == y.line } &&
             ridesA.firstOrNull()?.scheduledStart == ridesB.firstOrNull()?.scheduledStart
     }
 
@@ -421,6 +525,9 @@ class Journey internal constructor(
             return route.legs.getOrNull(this.leg + 1)?.takeIf { it.mode.transit }
         }
 
+    /** What the operator says that may change the ride the traveller is on or walks to; the sheet has all of it. */
+    val notice: ServiceAlert? get() = (nextRide ?: current)?.takeIf { !arrived }?.notices?.loud?.firstOrNull()
+
     /** "Arrive 21:32". */
     val arrival: String get() = route?.let { "Arrive ${maps.directions.clockTime(it.end)}" } ?: ""
 
@@ -444,6 +551,7 @@ class Journey internal constructor(
     // Works out where the traveller is, in words. Kept as a state of its own instead of being
     // worked out by the view from every fix: walking on by a few metres renders nothing.
     private fun look() {
+        trouble = findTrouble()
         val leg = current
         place = when {
             leg == null -> null
@@ -513,6 +621,9 @@ class Journey internal constructor(
 
         /** How often it is asked for again while nothing is. */
         const val REFRESH_REST = 5 * 60_000L
+
+        // By how much a line is missed for sure: less may be made up on the way.
+        private const val MISSED_MILLIS = 60_000L
 
         /** How long after its route's arrival a journey is still taken up again: a train may be that late. */
         const val KEEP_MILLIS = 60 * 60_000L

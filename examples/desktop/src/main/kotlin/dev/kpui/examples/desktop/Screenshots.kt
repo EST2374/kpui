@@ -1461,6 +1461,8 @@ private fun appShots(shot: Shot) {
     // The maps app on the island that is not there (SampleMapTiles.kt): the town, a search's
     // results, the place chosen from them with its card, the phone's place, the settings, and
     // the map at a desktop window's width.
+    // How long after the morning the clock stands, for what comes a while after "Start".
+    var mapsLater = 0L
     fun maps(
         name: String,
         mode: ThemeMode,
@@ -1471,11 +1473,12 @@ private fun appShots(shot: Shot) {
         here: dev.kpui.examples.apps.maps.MapFix = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(230.0, -140.0), 70f),
         pointing: Float? = null,
         store: dev.kpui.examples.apps.maps.TileStore? = null,
+        server: dev.kpui.examples.apps.maps.SampleMapServer = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile),
         step: (dev.kpui.examples.apps.maps.MapsModel, HeadlessWindow) -> Unit = { _, _ -> },
     ) {
         // A phone's bars over the window, which the app's surface keeps clear.
         SystemAppearance.safeArea = safe
-        val server = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile)
+        mapsLater = 0L
         val settings = SettingsStore.inMemory(mapOf("camera" to "0.5\t0.5\t$zoom"), "maps-shot-$name")
         val phone = object : dev.kpui.examples.apps.maps.MapsPlatform {
             override fun follow(onFix: (dev.kpui.examples.apps.maps.MapFix) -> Unit): AutoCloseable {
@@ -1500,7 +1503,7 @@ private fun appShots(shot: Shot) {
         }
         // A fixed morning in Vienna, so that the routes' times stay the same from run to run.
         val morning = java.time.Instant.parse("2026-12-21T07:45:00Z").toEpochMilli()
-        val model = dev.kpui.examples.apps.maps.MapsModel(server, store, settings, phone, user, clock = { morning }, zone = java.time.ZoneId.of("Europe/Vienna"))
+        val model = dev.kpui.examples.apps.maps.MapsModel(server, store, settings, phone, user, clock = { morning + mapsLater }, zone = java.time.ZoneId.of("Europe/Vienna"))
         shot(name, width, height, mode, { dev.kpui.examples.apps.maps.MapsView(model, dev.kpui.examples.apps.maps.mapsThemes(it)) }) { window ->
             step(model, window)
             // The tiles are drawn off the UI thread: wait until none is on its way.
@@ -1663,6 +1666,34 @@ private fun appShots(shot: Shot) {
         here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(345.0, 200.0), 8f, 195f),
     ) { model, window -> journey(model, window) }
     maps("maps-journey-wide", ThemeMode.Light, width = 1100, height = 700) { model, window -> journey(model, window) }
+    // The island's operator has notices, and on the way a bus is cancelled.
+    fun noticing() = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile).also { it.notices = true }
+    maps("maps-notices", ThemeMode.Light, width = 384, height = 832, safe = s24, server = noticing()) { model, window -> route(model, window) }
+    maps("maps-notices-details", ThemeMode.Dark, width = 384, height = 832, safe = s24, server = noticing()) { model, window ->
+        route(model, window)
+        model.directions.choose(0)
+        model.directions.toggleNotice("3-0")
+        model.directions.toggleNotice("3-stops")
+        window.renderFrame()
+        window.window.scroll(190f, 700f, 0f, 260f)
+    }
+    for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+        val server = noticing()
+        maps(
+            if (mode == ThemeMode.Light) "maps-trouble" else "maps-trouble-dark", mode, width = 384, height = 832, safe = s24, server = server,
+            here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(345.0, 200.0), 8f, 195f),
+        ) { model, window ->
+            journey(model, window)
+            server.cancelled.add(model.journey.route!!.legs[3].trip!!)
+            mapsLater = 180_000L
+            window.advance(dev.kpui.examples.apps.maps.Journey.TICK_MILLIS)
+            repeat(5) {
+                window.advance(dev.kpui.examples.apps.maps.Transitous.GAP_MILLIS)
+                window.renderFrame()
+            }
+            check(model.journey.trouble != null) { "no trouble" }
+        }
+    }
     // Back from it leads to the routes, where the journey can be gone on with.
     maps(
         "maps-journey-left", ThemeMode.Light, width = 384, height = 832, safe = s24,

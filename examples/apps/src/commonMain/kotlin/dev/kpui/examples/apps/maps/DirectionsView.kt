@@ -14,6 +14,7 @@ internal object RouteIcons {
     const val Walk = "M13 3.2a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zM12 8.5l-2.5 5 3 2.5-1 5M12 8.5l2.5 3.5 3 1M12 8.5 8.5 10l-1 3M9.5 13.5 7 20.5"
     const val Bike = "M5.5 13.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM18.5 13.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM5.5 17l4-7.5h6l3 7.5M9.5 9.5 8 6.5H5.5M15.5 9.5 14 5.5h2.5M12 17l3.5-7.5"
     const val Car = "M4.5 16.5v-4l2-5.5h11l2 5.5v4zM4.5 16.5V19M19.5 16.5V19M4.5 12.5h15M7.5 14.5h.01M16.5 14.5h.01"
+    const val Warning = "M12 4 21 19.5H3zM12 10v4.5M12 17h.01"
     const val Start = "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"
     const val Save = "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"
     const val Saved = "M4.5 12.5l5 5L19.5 7"
@@ -500,6 +501,15 @@ internal class DirectionsPanels(val model: MapsModel) {
         }
         text(facts.joinToString(" · ")) { size(12.px); color(palette.textMuted); ellipsis() }
         if (route.cancelled) text("A part of this route is cancelled") { size(12.px); color(palette.danger) }
+        val said = route.rides.flatMap { it.notices.loud }.distinctBy { it.title }
+        if (said.isNotEmpty()) {
+            div {
+                row(); itemsCenter(); gap(5.px)
+                icon(RouteIcons.Warning) { size(14.px); stroke(1.9f); color(warnInk()) }
+                text(said[0].title.lineSequence().first()) { size(12.px); minW(0.px); ellipsis(); color(warnInk()) }
+                if (said.size > 1) text("+${said.size - 1}") { size(12.px); flexNone(); color(warnInk()) }
+            }
+        }
     }
 
     private fun Div.credit() = div {
@@ -623,6 +633,7 @@ internal class DirectionsPanels(val model: MapsModel) {
                 }
                 leg.agency?.let { text(it) { size(11.px); color(palette.textMuted); ellipsis() } }
                 if (leg.cancelled) text("Cancelled") { size(13.px); color(palette.danger); weight(FontWeight.Medium) }
+                notices(index, leg.notices)
                 val count = leg.stops.size + 1
                 val label = "${if (count == 1) "1 stop" else "$count stops"} · ${Directions.duration(leg.duration)}"
                 if (at != null && at.aboard) {
@@ -650,6 +661,52 @@ internal class DirectionsPanels(val model: MapsModel) {
             }
         }
         stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, leg.to.name, leg.to, leg.color, filled = false, scheduled = leg.scheduledEnd.takeIf { leg.arrivalDelayMinutes > 0 })
+    }
+
+    // What the operators say about the ride: what may change it in full view, a line each that
+    // opens to the rest; what is only of use to some behind one line for all of it.
+    private fun Div.notices(leg: Int, notices: Notices) {
+        val palette = theme.palette
+        for ((index, alert) in notices.loud.withIndex()) notice("$leg-$index", alert, loud = true)
+        if (notices.quiet.isEmpty()) return
+        val key = "$leg-stops"
+        val open = key in directions.opened
+        div {
+            id("notices-$key"); row(); itemsCenter(); gap(4.px); cursorPointer()
+            role(Role.Button); label(if (open) "Hide the notices about the stops" else "Show the notices about the stops")
+            onClick { directions.toggleNotice(key) }
+            text(if (notices.quiet.size == 1) "1 notice about the stops" else "${notices.quiet.size} notices about the stops") { size(12.px); color(palette.textMuted) }
+            text(if (open) "▴" else "▾") { size(12.px); color(palette.textMuted) }
+        }
+        if (open) for ((index, alert) in notices.quiet.withIndex()) notice("$key-$index", alert, loud = false)
+    }
+
+    private fun Div.notice(key: String, alert: ServiceAlert, loud: Boolean) = div {
+        val palette = theme.palette
+        val ink = if (loud) warnInk() else palette.textMuted
+        val more = alert.text != null || alert.link != null
+        val open = key in directions.opened
+        id("notice-$key"); row(); gap(6.px); px(8.px); py(6.px); rounded(8.px); bg(ink.withAlpha(0.12f))
+        if (more) {
+            cursorPointer(); role(Role.Button); label(alert.title)
+            onClick { directions.toggleNotice(key) }
+        }
+        icon(RouteIcons.Warning) { size(15.px); stroke(1.9f); flexNone(); mt(1.px); color(ink) }
+        div {
+            col(); flex1(); minW(0.px); gap(4.px)
+            text(alert.title) { size(12.px); weight(FontWeight.Medium); color(ink) }
+            if (open) {
+                alert.text?.let { text(it) { size(12.px); color(palette.text) } }
+                if (alert.link != null) {
+                    div {
+                        id("notice-$key-link"); cursorPointer(); role(Role.Button); label("The operator's page")
+                        onClick { directions.openNotice(alert) }
+                        text("More from the operator") { size(12.px); color(palette.accent) }
+                    }
+                }
+            }
+        }
+        if (more) text(if (open) "▴" else "▾") { size(12.px); flexNone(); color(ink) }
     }
 
     private fun Div.stopBetween(stop: RouteStop, passed: Boolean = false) = div {
@@ -769,6 +826,9 @@ internal class DirectionsPanels(val model: MapsModel) {
 
         /** How tall the credit's plate is, with its room. */
         const val CREDIT = 32f
+
+        /** The colour of what the operators warn of; the theme has one for errors only. */
+        internal fun warnInk(): Color = if (theme.isDark) rgb(0xF0B860) else rgb(0x8F5200)
 
         private const val PANEL_IN = 200
         private const val SNAP = 220

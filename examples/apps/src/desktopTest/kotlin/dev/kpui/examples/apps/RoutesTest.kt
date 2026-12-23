@@ -21,9 +21,11 @@ import dev.kpui.examples.apps.maps.RouteException
 import dev.kpui.examples.apps.maps.RouteRequest
 import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.maps.SampleTown
+import dev.kpui.examples.apps.maps.ServiceAlert
 import dev.kpui.examples.apps.maps.TimeMode
 import dev.kpui.examples.apps.maps.Transitous
 import dev.kpui.examples.apps.maps.TravelMode
+import dev.kpui.examples.apps.weather.Json
 import dev.kpui.examples.apps.maps.mapsThemes
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
@@ -141,6 +143,31 @@ class RoutesTest {
         assertEquals("Schulzentrum St. Peter", coach.rides[0].headsign)
         assertEquals("Graz Jakominiplatz", coach.rides[0].to.name)
         assertTrue(coach.walkMinutes > 0)
+    }
+
+    @Test
+    fun theOperatorsNoticesInParisAreRead() {
+        val route = Transitous.read(recorded("paris-alerts.json")).transit.single()
+        val rer = route.rides.first { it.line == "A" }
+        val loud = rer.notices.loud
+        assertEquals("RER A : trafic perturbé sur toute la ligne", loud.first().title)
+        // The web page's markup is gone, and its codes are letters.
+        assertTrue(loud.first().text!!.startsWith("Le trafic est perturbé sur l'ensemble de la ligne.\nPour plus d'informations"), loud.first().text)
+        assertTrue(rer.notices.quiet.any { "ascenseur" in it.title }, "a lift out of order is at hand, not in the way")
+        assertTrue(loud.none { "ascenseur" in it.title })
+        assertTrue(rer.trip!!.isNotEmpty())
+        // A notice counts while its time covers the ride's.
+        val alert = loud.first()
+        assertTrue(alert.during(rer.start, rer.end))
+        assertFalse(alert.during(rer.start + 86_400_000L, rer.end + 86_400_000L))
+        // An end in 1970 is none at all.
+        val lift = rer.notices.quiet.first { "ascenseur" in it.title }
+        assertTrue(lift.during(rer.start + 86_400_000L, rer.end + 86_400_000L))
+        // A kept journey keeps them.
+        val again = Transitous.itinerary(Json.parse(Json.write(Transitous.write(route))))!!
+        assertEquals(loud.map { it.title to it.text }, again.rides.first { it.line == "A" }.notices.loud.map { it.title to it.text })
+        assertTrue(again.rides.first { it.line == "A" }.notices.quiet.first { it.title == lift.title }.during(rer.end + 86_400_000L, rer.end + 86_400_000L))
+        assertEquals("a < b & c\n» done &nosuch;", ServiceAlert.plain("<p>a &lt; b &amp;&nbsp; c</p><b>&#187; done</b> &nosuch;"))
     }
 
     @Test

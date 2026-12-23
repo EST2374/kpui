@@ -28,7 +28,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         if (wide) {
             model.cover(DirectionsPanels.PANEL_WIDTH + 24f, 0f, 0f, DirectionsPanels.BUTTONS)
         } else {
-            model.cover(0f, CARD + 12f, shownSheet(height, journey.sheetOpen), DirectionsPanels.BUTTONS)
+            model.cover(0f, CARD + 12f + if (journey.trouble != null) TROUBLE else 0f, shownSheet(height, journey.sheetOpen), DirectionsPanels.BUTTONS)
         }
         div {
             id("journey"); absolute(); left(12.px); top(12.px); col(); gap(8.px)
@@ -120,6 +120,10 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
                     with(routes) { step(route, index, at = place.takeIf { current }) { place?.let { here(it) } } }
                 }
             }
+            // By hand as well: what went wrong is not always in the live data.
+            if (!journey.arrived && journey.trouble == null) {
+                button("Find another way", ButtonVariant.Ghost) { id("journey-other"); selfStart(); flexNone(); mt(6.px); onClick { journey.replan() } }
+            }
             if (route.realTime) text("Times with live data from the operators.") { pt(10.px); size(11.px); color(palette.textMuted); flexNone() }
         }
     }
@@ -160,6 +164,28 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         }
         journey.boarding?.let { text(it) { size(14.px); color(palette.textMuted) } }
         journey.stopsLeft?.let { text(it) { size(13.px); color(palette.textMuted) } }
+        val trouble = journey.trouble
+        val notice = journey.notice
+        if (trouble != null) {
+            val ink = if (trouble.ended) palette.danger else DirectionsPanels.warnInk()
+            div {
+                id("journey-trouble"); col(); gap(8.px); px(10.px); py(8.px); rounded(10.px); bg(ink.withAlpha(0.12f))
+                div {
+                    row(); gap(6.px)
+                    icon(RouteIcons.Warning) { size(17.px); stroke(1.9f); flexNone(); mt(1.px); color(ink) }
+                    text(trouble.words) { size(14.px); flex1(); minW(0.px); weight(FontWeight.Medium); color(ink) }
+                }
+                button("Find another way") { id("journey-replan"); selfStart(); onClick { journey.replan() } }
+            }
+        } else if (notice != null) {
+            div {
+                id("journey-notice"); row(); itemsCenter(); gap(6.px); cursorPointer()
+                role(Role.Button); label(notice.title)
+                onClick { journey.raise() }
+                icon(RouteIcons.Warning) { size(15.px); stroke(1.9f); flexNone(); color(DirectionsPanels.warnInk()) }
+                text(notice.title.lineSequence().first()) { size(13.px); minW(0.px); ellipsis(); color(DirectionsPanels.warnInk()) }
+            }
+        }
         journey.nextRide?.let { ride ->
             div {
                 id("journey-next-ride"); row(); itemsCenter(); gap(6.px); wrap()
@@ -193,6 +219,9 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
     companion object {
         /** About how tall the card is, for following the phone below it. */
         const val CARD = 128f
+
+        /** How much taller it is while it says what is wrong. */
+        const val TROUBLE = 88f
 
         /** How tall the sheet's header is: its handle and the bar with the arrival. */
         const val BAR = 76f

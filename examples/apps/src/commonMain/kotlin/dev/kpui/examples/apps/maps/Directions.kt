@@ -129,6 +129,10 @@ class Directions internal constructor(
     var collapsed: Boolean by state(false)
         private set
 
+    /** The operators' notices that are shown in full, by the key the view gives them. */
+    var opened: Set<String> by state(emptySet())
+        private set
+
     /** The legs whose stops in between are shown, by their index in the chosen route. */
     var expanded: Set<Int> by state(emptySet())
         private set
@@ -545,6 +549,28 @@ class Directions internal constructor(
         if (options.size <= 1 || clock() - answeredAt > OLD_MILLIS) plan()
     }
 
+    /**
+     * Looks for another way to the same destination ([Journey.replan]): from [stop], or from the
+     * phone's place without one, at [time], or now. Asked for because the user pressed for it.
+     */
+    internal fun replan(stop: MapPlace?, time: Long?) {
+        chosen = null
+        collapsed = false
+        setEnd(RouteEnd.From, stop ?: HERE)
+        val at = time?.takeIf { it > clock() }?.let { Instant.ofEpochMilli(it).atZone(zone) }
+        if (at == null) {
+            timeMode = TimeMode.Now
+        } else {
+            timeMode = TimeMode.DepartAt
+            day = (at.toLocalDate().toEpochDay() - Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate().toEpochDay()).toInt().coerceIn(0, 1)
+            hour = at.hour
+            minute = at.minute
+        }
+        // The old ways lead from where the traveller was.
+        plan = null
+        plan()
+    }
+
     /** Puts the route of [journey] back into its details, where the journey's end leads to. */
     internal fun show(journey: LeftJourney) {
         planJob?.cancel()
@@ -571,6 +597,16 @@ class Directions internal constructor(
     /** Shows or hides the stops in between of the leg at [leg] of the chosen route. */
     fun toggleStops(leg: Int) {
         expanded = if (leg in expanded) expanded - leg else expanded + leg
+    }
+
+    /** Shows or hides the whole of the notice [key]. */
+    fun toggleNotice(key: String) {
+        opened = if (key in opened) opened - key else opened + key
+    }
+
+    /** Opens the page an operator names with its notice. */
+    fun openNotice(alert: ServiceAlert) {
+        alert.link?.let(maps::openPage)
     }
 
     /** Opens the page that names the timetables, as Transitous asks apps to link it. */

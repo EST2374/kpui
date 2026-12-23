@@ -2056,6 +2056,19 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   points) is kept apart from `MapsModel` now: before, every step of a drag and every word of the
   compass rendered the search and the buttons over the map as well (FEEDBACK 236). Two cases in
   `MapsTest`. Left: the look at it, and its battery use on a tram, on the S24.
+- **Disruptions, and another way** (from EST's notes, 23 December). What the operators say about a
+  line (`alerts` in MOTIS's answers) stands with its ride in the list, the route's details and the
+  journey: works, strikes, a line that does not run in full view, what is only about the stops (a
+  lift out of order) behind one line. A journey says when a line ahead is cancelled, when a change
+  cannot be made any more or a later run took its place, and when a line has left before one was
+  at its stop; "Find another way" asks for routes from where the phone is, or aboard from the next
+  stop at the time it gets there. When the connection is missing from the server's answer, its
+  lines are asked for one by one (`trip`), at most as often as before. How much there is depends
+  on the operators: seen on 23 December, notices in Paris, Helsinki and the Netherlands, live
+  times and cancellations in Graz, none of either for Vienna's underground. Six cases in
+  `MapsJourneyTest`, a recorded answer from Paris in `RoutesTest`, `maps-notices*` and
+  `maps-trouble*` screenshots. Left: notices on a stop's departures; a real cancellation seen on
+  the way.
 
 ### W9 · Settings (maybe)
 
