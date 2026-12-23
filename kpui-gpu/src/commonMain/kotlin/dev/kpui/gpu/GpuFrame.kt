@@ -156,6 +156,54 @@ object PictureTriangleInstance {
     const val MIRROR = 2
 }
 
+/**
+ * The layout of a triangle with a finish ([dev.kpui.Finish]), which is lit at each pixel: the
+ * corners, the clip and the depths are those of a [TriangleInstance], its colours those of the
+ * surface without light, then come what the light needs to know about the corners, and up to
+ * four pictures in one texture ([ImageStore.sheet]): that of the colour, that of the shares
+ * (red: how open to the light from around, green: rough, blue: metallic), the normals' and the
+ * glow's.
+ */
+object FinishTriangleInstance {
+    /**
+     * Which `vec4` of the frame's [GpuFrame.finishTriangles] the light on it begins at: the rows of
+     * [dev.kpui.FinishLight.numbers], which follow after the last triangle.
+     */
+    const val LIGHT = 6
+
+    /** How much the picture of the normals tilts the surface. */
+    const val NORMAL_SCALE = 7
+
+    /** Where each corner is, as the camera sees it (x, y, z), each followed by one of the numbers below. */
+    const val CORNERS_IN_SPACE = 32
+    const val METALLIC = 35
+    const val ROUGHNESS = 39
+
+    /** The way the surface faces at each corner, as the camera sees it, each followed by one unused. */
+    const val FACES = 44
+
+    /** The corners' places in the pictures, x and y each as in [PictureTriangleInstance.PLACES], then two unused. */
+    const val PLACES = 56
+
+    /** The light the surface gives off, red, green and blue as they are shown; then one unused. */
+    const val GLOW = 64
+
+    /**
+     * For each of the four pictures x, y, width and height of the size to look at, in pixels of
+     * the texture; a width of 0 for one that is not there.
+     */
+    const val PARTS = 68
+
+    /**
+     * For each of the pictures, how it goes on beyond its edges, as [PictureTriangleInstance.REPEATS],
+     * and 9 more if a place between pixels mixes the four around it.
+     */
+    const val HOW = 84
+    const val SIZE = 88
+
+    const val PICTURES = 4
+}
+
 /** A growing array of instances of [stride] floats each, kept from frame to frame. */
 class InstanceBuffer(val stride: Int) {
     /** The instances one after the other. Only the first [count] are valid. */
@@ -202,6 +250,12 @@ class GpuFrame {
     val pictureTriangles = InstanceBuffer(PictureTriangleInstance.SIZE)
 
     /**
+     * Triangles lit at each pixel ([FinishTriangleInstance]), and after them the lights on them,
+     * each in the room of one instance: a renderer hands all of it to its shaders.
+     */
+    val finishTriangles = InstanceBuffer(FinishTriangleInstance.SIZE)
+
+    /**
      * Operations of the scene that could not be drawn: platform text layouts, and paths and
      * images where the batcher has no [PathRasterizer] or [ImageStore] for them.
      */
@@ -225,26 +279,31 @@ class GpuFrame {
     /**
      * What command [index] does: [DRAW_QUADS], [DRAW_SHADOWS], [DRAW_GLYPHS], [DRAW_IMAGES],
      * [DRAW_TRIANGLES], [DRAW_DEPTH_TRIANGLES], [DRAW_PICTURE_TRIANGLES],
-     * [DRAW_DEPTH_PICTURE_TRIANGLES], [BEGIN_LAYER] or [END_LAYER].
+     * [DRAW_DEPTH_PICTURE_TRIANGLES], [DRAW_FINISH_TRIANGLES], [DRAW_DEPTH_FINISH_TRIANGLES],
+     * [BEGIN_LAYER] or [END_LAYER].
      */
     fun kind(index: Int): Int = kinds[index]
 
     /**
      * For [DRAW_GLYPHS], the atlas page to sample ([GlyphAtlas.pages]); for [DRAW_IMAGES] and
-     * triangles with a picture, the number of the image in the [ImageStore].
+     * triangles with a picture or a finish, the number of the image in the [ImageStore].
      */
     fun texture(index: Int): Int = textures[index]
 
     /** Whether command [index] samples an image of the [ImageStore], number [texture]. */
     fun drawsImage(index: Int): Boolean =
-        kinds[index] == DRAW_IMAGES || kinds[index] == DRAW_PICTURE_TRIANGLES || kinds[index] == DRAW_DEPTH_PICTURE_TRIANGLES
+        kinds[index] == DRAW_IMAGES || kinds[index] in DRAW_PICTURE_TRIANGLES..DRAW_DEPTH_FINISH_TRIANGLES
 
     /**
-     * For [DRAW_DEPTH_TRIANGLES] and [DRAW_DEPTH_PICTURE_TRIANGLES]: whether it belongs with the
-     * command right before it, which is one of the two as well, and is drawn with the same depth
-     * buffer as that left it. Otherwise it begins with one cleared to the furthest.
+     * For triangles with depths ([drawsDepth]): whether it belongs with the command right before
+     * it, which draws such triangles as well, and is drawn with the same depth buffer as that
+     * left it. Otherwise it begins with one cleared to the furthest.
      */
     fun sharesDepth(index: Int): Boolean = index in 0 until commandCount && goesOn[index]
+
+    /** Whether command [index] draws triangles with a depth buffer: [DRAW_DEPTH_TRIANGLES] or one of its kin. */
+    fun drawsDepth(index: Int): Boolean =
+        kinds[index] == DRAW_DEPTH_TRIANGLES || kinds[index] == DRAW_DEPTH_PICTURE_TRIANGLES || kinds[index] == DRAW_DEPTH_FINISH_TRIANGLES
 
     /** The first instance a draw command draws, in the buffer of its kind. */
     fun first(index: Int): Int = firsts[index]
@@ -318,6 +377,7 @@ class GpuFrame {
         images.clear()
         triangles.clear()
         pictureTriangles.clear()
+        finishTriangles.clear()
         skipped = 0
         commandCount = 0
     }
@@ -415,7 +475,13 @@ class GpuFrame {
         /** [DRAW_PICTURE_TRIANGLES] with depths, as [DRAW_DEPTH_TRIANGLES] has them. */
         const val DRAW_DEPTH_PICTURE_TRIANGLES = 9
 
+        /** Triangles lit at each pixel ([FinishTriangleInstance]), all of them with the same texture. */
+        const val DRAW_FINISH_TRIANGLES = 10
+
+        /** [DRAW_FINISH_TRIANGLES] with depths, as [DRAW_DEPTH_TRIANGLES] has them. */
+        const val DRAW_DEPTH_FINISH_TRIANGLES = 11
+
         /** Whether a command of [kind] is a draw call, not the start or end of a layer. */
-        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES || kind in DRAW_TRIANGLES..DRAW_DEPTH_PICTURE_TRIANGLES
+        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES || kind in DRAW_TRIANGLES..DRAW_DEPTH_FINISH_TRIANGLES
     }
 }

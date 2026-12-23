@@ -82,6 +82,15 @@ class LottieTest {
     }
 
     @Test
+    fun nothingIsDrawnOutsideItsStage() {
+        val animation = Lottie.parse(mover())
+        val scene = Scene()
+        animation.paint(scene, 15f, 10f, 20f, 200f, 200f)
+        // A stage of 100 by 50, as wide as the box and in its middle.
+        assertEquals(listOf(Rect(10f, 70f, 200f, 100f)), scene.ops.filterIsInstance<DrawOp.PushClip>().map { it.bounds })
+    }
+
+    @Test
     fun itKnowsWhichFrameIsShownWhen() {
         val animation = Lottie.parse(mover())
         assertEquals(0f, animation.frameAt(0))
