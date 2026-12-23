@@ -72,12 +72,31 @@ event unless it calls <code>event.propagate()</code>.</p>
 press and release on the same element; while a button is held, moves go to the element it was
 pressed on, which is what lets a slider be dragged past its ends. Touches scroll with fling;
 a touch that turns into a scroll is not a click.</p>
+<p>On the desktop <code>onFileDrop { it.paths }</code> hears of files and folders that are
+dragged out of a file manager and let go over the element. It bubbles like a click, so a
+handler on a window's root takes whatever no pane inside it asks for.</p>
 
 <h2 id="focus">Focus and keys</h2>
 <p><code>focusable()</code> makes an element take focus by click and by Tab. Focus rings show
 only when focus came from the keyboard (<code>focusVisible { }</code>, like CSS's
 <code>:focus-visible</code>). <code>onKey("escape") { }</code> is a shortcut for one element;
 <code>onKeyDown</code> takes every key.</p>
+<p>Code gives focus to an element through a <code>FocusHandle</code>, kept in a view and given
+to the element with <code>trackFocus(handle)</code>. <code>focus()</code> on an element that
+shows moves focus at once; on one that only shows with the next frame (a panel the same handler
+opens) it waits for that frame. <code>isFocused</code> and <code>containsFocus</code> tell a
+handler where focus is. <code>autoFocus()</code> is the short form for an element that takes
+focus once, when it appears.</p>
+<pre class="code"><code class="language-kotlin">class Finder : View() {
+    private val field = FocusHandle()
+    private var query by state(&quot;&quot;)
+
+    override fun render() = surface {
+        row(); gap(2); p(4)
+        textField(query, &quot;Find&quot;, style = { trackFocus(field) }) { query = it }
+        button(&quot;Clear&quot;) { onClick { query = &quot;&quot;; field.focus() } }
+    }
+}</code></pre>
 
 <h2 id="actions">Actions and keymaps</h2>
 <p>Commands are values, as in GPUI. Elements handle them with <code>onAction</code> and name a
@@ -218,6 +237,40 @@ line on screen, Page Up and Page Down move by what shows. It is <code>minLines</
 grows with its text and scrolls once it reaches a height or maximum height you give it; lines
 wrap at its width unless you call <code>wrap(false)</code>. Composing text on Android is an
 open item of the roadmap.</p>
+<p>A field that opens with something to overwrite, a name to change or a line number,
+calls <code>selectAllOnFocus()</code>: whenever it takes focus by a key or from code (Tab, a
+dialog that opens, <code>autoFocus()</code>, a <code>FocusHandle</code>) its text is selected
+and typing replaces it. A click or a tap that brings the focus puts the caret where it
+landed.</p>
+<pre class="code"><code class="language-kotlin">class RenameField : View() {
+    private var name by state(&quot;Untitled&quot;)
+    private var saved by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(name, style = { autoFocus(); selectAllOnFocus(); onSubmit { saved = name } }) { name = it }
+        caption(if (saved.isEmpty()) &quot;Enter renames&quot; else &quot;Renamed to $saved&quot;)
+    }
+}</code></pre>
+<p><code>onKeyDown</code> on a field hears a key before the field uses it. A key the handler
+takes is gone; one it passes on with <code>propagate()</code> is the field's as ever (the caret,
+deleting, the clipboard, Enter), and what the field has no use for goes on to the elements
+around it. <code>onFocusChange</code> on a field is called after the field's own part.</p>
+<pre class="code"><code class="language-kotlin">class QuickOpen : View() {
+    private val matches = FocusHandle()
+    private var query by state(&quot;&quot;)
+    private var opened by state(&quot;&quot;)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(query, &quot;File name&quot;, style = {
+            onKeyDown { event -&gt; if (event.key == Keys.Down) matches.focus() else event.propagate() }
+        }) { query = it }
+        button(&quot;App.kt&quot;) { trackFocus(matches); onClick { opened = &quot;App.kt&quot; } }
+        button(&quot;Util.kt&quot;) { onClick { opened = &quot;Util.kt&quot; } }
+        caption(if (opened.isEmpty()) &quot;Down goes to the files&quot; else &quot;Opened $opened&quot;)
+    }
+}</code></pre>
 <p>The caret moves by characters as a reader counts them: an emoji of several code points, a
 letter with its accents, a flag are one step, one click target and one press of Delete;
 Backspace takes a whole emoji but only the last accent of a letter. Code that keeps a caret of

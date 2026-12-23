@@ -116,12 +116,17 @@ private object IconPixels : AppPixels {
 private class IsleCatalog(private val activity: Activity) : AppCatalog, AppKinds {
     private val launcherApps = activity.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     private val user = Process.myUserHandle()
-    private val density = activity.resources.displayMetrics.density
+
+    // Read each time: the activity lives on when the user picks another display size.
+    private val density get() = activity.resources.displayMetrics.density
     private val icons = HashMap<String, Image>()
     private val kinds = HashMap<String, Int>()
 
-    /** The category an app's developer gave it; many give none. */
-    override fun of(app: LauncherApp): String? = when (kinds[app.id]) {
+    /**
+     * The category an app's developer gave it; many give none. The apps made with kpui are a
+     * kind of their own, whatever they say they are: this is their launcher.
+     */
+    override fun of(app: LauncherApp): String? = if (app.id.startsWith("dev.kpui.")) "kpui" else when (kinds[app.id]) {
         ApplicationInfo.CATEGORY_GAME -> "Games"
         ApplicationInfo.CATEGORY_AUDIO, ApplicationInfo.CATEGORY_VIDEO, ApplicationInfo.CATEGORY_IMAGE -> "Media"
         ApplicationInfo.CATEGORY_SOCIAL -> "People"

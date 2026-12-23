@@ -25,8 +25,11 @@ private val rainColor = rgb(0x3E8ED0)
 /** How much room the day's scene keeps below the weather's type, for its house, train or park. */
 private const val SCENE_STAGE = 228
 
-// The summary and the card of the next hours, which lie over the scene's lower part.
-private const val HOURS_AREA = 196
+// The card of the next hours, which lies over the scene's lower part.
+private const val HOURS_AREA = 180
+
+// From the card of the hours to the card under it, as between the cards further down.
+private const val CARD_GAP = 12
 
 // One hour's column on the card.
 private const val HOUR_W = 60
@@ -49,6 +52,17 @@ internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(KpuiGreen.Dar
             track = Color.White.withAlpha(0.18f),
         ),
     )
+}
+
+/**
+ * A card of the page over the sky: the apps' drop shape as a pane of glass. kpui has no backdrop
+ * blur (FEEDBACK.md), so a faint white that is a little brighter at the top, and a fine bright
+ * edge. Every card of the page is one, over the scene and under it, so that they read as a set.
+ */
+internal fun Div.glass(radius: Float = 20f) {
+    drop(radius)
+    bg(linearGradient(90f, Color.White.withAlpha(0.2f), Color.White.withAlpha(0.08f)))
+    border(1.px, Color.White.withAlpha(0.22f))
 }
 
 /** The weather's light and dark theme, starting in [mode]: the default apps' look and green. */
@@ -181,7 +195,8 @@ class WeatherView(
             val at = model.clockNow()
             val sky = forecast.skyAt(at, model.sceneEffect.kind ?: forecast.now.kind)
             themed(sceneTheme(sky)) {
-                col(); flex1(); minH(0.px); bg(sky.base)
+                // The type's colour comes from the window's theme until it is set: dark in light mode.
+                col(); flex1(); minH(0.px); bg(sky.base); textColor(theme.palette.text)
                 div {
                     row(); itemsCenter(); h(56.px); px(8.px); flexNone(); bg(sky.top.mix(Color.Black, 0.16f))
                     button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
@@ -241,10 +256,10 @@ class WeatherView(
         // White type over a sky that can be bright: a soft dark shadow behind every line.
         val shade = TextShadow(Color.Black.withAlpha(0.28f), 0f, 1f, 10f)
         div {
-            id("now"); col(); px(24.px); pt(4.px); flexNone(); relative(); overflowHidden()
+            id("now"); col(); px(24.px); pt(4.px); pb(CARD_GAP.px); flexNone(); relative(); overflowHidden()
             // The day of a person under the place's sky, behind the weather (the maintainer's
             // idea, in the manner of Samsung's weather); it reaches down behind the hours.
-            child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = HOURS_AREA.toFloat()) }) { it.at = at }
+            child("scene-${place.id}", { DayScene(model, place.id, still = !animate, under = (HOURS_AREA + CARD_GAP).toFloat()) }) { it.at = at }
             textColor(Color.White)
             onMouseDown {
                 downX = it.position.x
@@ -294,7 +309,7 @@ class WeatherView(
             div { h(SCENE_STAGE.px); flexNone() }
             div {
                 col(); h(HOURS_AREA.px); flexNone(); mx(-12.px)
-                hours(forecast, shade)
+                hours(forecast)
             }
         }
     }
@@ -317,20 +332,16 @@ class WeatherView(
     }
 
     /**
-     * The next hours on a card of glass over the scene: a line of what is coming above it, then
+     * The next hours on a card of glass over the scene: a line of what is coming as its title, then
      * per hour its time, icon and temperature, a soft line through the temperatures with a dot
      * at each, and the chance of rain with a drop.
      */
-    private fun Div.hours(forecast: Forecast, shade: TextShadow) {
+    private fun Div.hours(forecast: Forecast) {
         val next = forecast.nextHours()
-        text(summary(forecast)) { size(15.px); px(16.px); pb(8.px); color(Color.White); textShadow(shade) }
         div {
-            id("hours"); col(); flex1(); minH(0.px); py(12.px)
-            rounded(24.px)
-            // Glass: kpui has no backdrop blur (FEEDBACK.md), so a faint white that is a
-            // little brighter at the top, and a fine bright edge, over the scene's soft air.
-            bg(linearGradient(90f, Color.White.withAlpha(0.2f), Color.White.withAlpha(0.08f)))
-            border(1.px, Color.White.withAlpha(0.22f))
+            id("hours"); col(); flex1(); minH(0.px); py(12.px); glass()
+            // Its title, where the cards under it have theirs.
+            text(summary(forecast)) { size(13.px); color(theme.palette.textMuted); px(16.px); pb(8.px) }
             div {
                 row(); overflowXScroll(); px(4.px); flex1()
                 div {
@@ -368,35 +379,9 @@ class WeatherView(
     private fun Div.card(key: String, title: String, block: Div.() -> Unit) {
         val palette = theme.palette
         div {
-            id(key); col(); mx(12.px); mb(12.px); py(12.px); flexNone(); drop(palette.surface, 18f)
+            id(key); col(); mx(12.px); mb(CARD_GAP.px); py(12.px); flexNone(); glass()
             text(title) { size(13.px); color(palette.textMuted); px(16.px); pb(8.px) }
             block()
-        }
-    }
-
-    private fun Div.hours(forecast: Forecast) {
-        val palette = theme.palette
-        card("hours", "Next 24 hours") {
-            div {
-                row(); overflowXScroll(); px(8.px)
-                val next = forecast.nextHours()
-                // The line of chances only where one of the hours has one worth saying.
-                val rainy = next.any { (it.rain ?: 0) >= 20 }
-                div {
-                    row(); flexNone()
-                    next.forEachIndexed { index, hour ->
-                        div {
-                            col(); itemsCenter(); gap(6.px); w(56.px); flexNone()
-                            val label = if (index == 0) "Now" else forecast.hourOf(hour.time).toString().padStart(2, '0')
-                            text(label) { size(13.px); color(if (index == 0) palette.text else palette.textMuted) }
-                            weatherIcon(hour.kind, hour.day, 26.px, palette.textMuted)
-                            text(units.degrees(hour.temperature)) { size(16.px) }
-                            val rain = hour.rain
-                            if (rainy) text(if (rain != null && rain >= 20) "$rain%" else " ") { size(11.px); color(rainColor) }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -451,7 +436,7 @@ class WeatherView(
             id("details"); grid(); gridCols(2); gap(12.px); mx(12.px); mb(12.px); flexNone()
             for ((name, value) in cells) {
                 div {
-                    col(); gap(4.px); p(16.px); drop(palette.surface, 18f)
+                    col(); gap(4.px); p(16.px); glass()
                     text(name) { size(13.px); color(palette.textMuted) }
                     text(value) { size(22.px); weight(FontWeight.Light) }
                 }

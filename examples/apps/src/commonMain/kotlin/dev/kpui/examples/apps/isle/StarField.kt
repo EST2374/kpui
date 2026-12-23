@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -59,6 +60,17 @@ internal class Star(val app: LauncherApp, val group: Int, val homeX: Float, val 
     /** Its colour, once its icon was looked at. */
     var argb = 0
 
+    /**
+     * Its place among what a search found, 0 for the best, or -1: a found star leaves its
+     * constellation for ([awayX], [awayY]) from the middle of the window.
+     */
+    var found = -1
+    var awayX = 0f
+    var awayY = 0f
+
+    /** How bright it is, 0 to 1: during a search only what was found shines. */
+    var light = 1f
+
     /** How firmly it is held, and how far it stays behind when the sky is moved: each its own. */
     val spring = 58f + 34f * scatter(seed)
     val lag = 0.05f + 0.2f * scatter(seed + 1)
@@ -105,6 +117,15 @@ internal class StarField {
 
     private var held = false
     private var rested = true
+    private val search = Glide(0f)
+    private var searching = false
+
+    /** How much of a search is to be seen, 0 to 1: what was found has gathered at 1. */
+    val gathered: Float get() = search.value
+
+    /** The stars a search found, the best first; those that [gather] gave a place. */
+    var hits: List<Star> = emptyList()
+        private set
     private var left = 0f
     private var top = 0f
     private var right = 0f
@@ -130,6 +151,9 @@ internal class StarField {
             Constellation(group.name, cx, cy, first, made.size, links(made, first))
         }
         stars = made
+        hits = emptyList()
+        searching = false
+        search.jump(0f)
         left = constellations.minOfOrNull { it.x } ?: 0f
         right = constellations.maxOfOrNull { it.x } ?: 0f
         top = constellations.minOfOrNull { it.y } ?: 0f
@@ -155,12 +179,70 @@ internal class StarField {
         rested = false
     }
 
+    /** Every star is where it belongs at once: at home, or where a search put it. */
     fun restAll() {
-        for (star in stars) star.rest()
-        rested = true
+        search.jump(if (searching) 1f else 0f)
+        for (star in stars) star.light = if (searching && star.found < 0) DIM else 1f
+        settle()
     }
 
     fun hold() { held = true }
+
+    /**
+     * A search found [apps], the best first: the first of them that fit into [width] × [height]
+     * fly to the middle of the window, or [down] below it, the best into the very middle and the
+     * others about it, and every other star grows dim. `null` ends the search, and all go home.
+     */
+    fun gather(apps: List<LauncherApp>?, width: Float, height: Float, down: Float = 0f) {
+        for (star in stars) star.found = -1
+        searching = apps != null
+        if (apps == null) {
+            hits = emptyList()
+            rested = false
+            return
+        }
+        val byId = HashMap<String, Star>(stars.size * 2)
+        for (star in stars) byId[star.app.id] = star
+        // About the best one, on an oval; where the window is too low for one, in a row beside it.
+        val wide = ((width - BOX_W) / 2f - 6f).coerceAtMost(132f)
+        val high = ((height - BOX_H) / 2f - 4f).coerceAtMost(136f)
+        val around = high >= 108f && wide >= 100f
+        val most = when {
+            !around -> 1 + 2 * (((width - BOX_W) / 2f - BEST_STEP) / ROW_STEP).toInt().coerceIn(0, 4)
+            high >= 130f -> 1 + AROUND
+            // Lower than that, eight would stand on each other's names.
+            else -> 1 + AROUND - 2
+        }
+        val found = ArrayList<Star>(most)
+        for (app in apps) {
+            if (found.size == most) break
+            found += byId[app.id] ?: continue
+        }
+        val others = found.size - 1
+        val step = 2f * PI.toFloat() / max(others, 4)
+        for ((k, star) in found.withIndex()) {
+            star.found = k
+            if (k == 0) {
+                star.awayX = 0f
+                star.awayY = down + if (around) BEST_UP else 0f
+                continue
+            }
+            // In turns to the right and to the left of the best: the better, the nearer the top.
+            val j = k - 1
+            val right = if (others % 2 == 1) j % 2 == 1 else j % 2 == 0
+            val sign = if (right) 1f else -1f
+            if (around) {
+                val steps = if (others % 2 == 1) ((j + 1) / 2).toFloat() else j / 2 + 0.5f
+                star.awayX = wide * sin(sign * steps * step)
+                star.awayY = down - high * cos(steps * step)
+            } else {
+                star.awayX = sign * (BEST_STEP + (j / 2 + 1) * ROW_STEP)
+                star.awayY = down
+            }
+        }
+        hits = found
+        rested = false
+    }
 
     /** A finger moved the sky by ([dx], [dy]) pixels of the window. */
     fun drag(dx: Float, dy: Float) {
@@ -223,6 +305,7 @@ internal class StarField {
                 trail(x - beforeX, y - beforeY)
             }
         }
+        if (search.step(if (searching) 1f else 0f, dt, 9f)) busy = true
         if (rested) return busy
         time += dt
         while (time >= STEP) {
@@ -231,16 +314,32 @@ internal class StarField {
         }
         val part = time / STEP
         var still = true
+        val fade = 1f - exp(-10f * dt)
         for (star in stars) {
             star.sx = star.wasX + (star.x - star.wasX) * part
             star.sy = star.wasY + (star.y - star.wasY) * part
-            if (abs(star.x - star.homeX) + abs(star.y - star.homeY) > 0.1f || abs(star.speedX) + abs(star.speedY) > 1.5f) still = false
+            val goalX = if (star.found >= 0) x + star.awayX else star.homeX
+            val goalY = if (star.found >= 0) y + star.awayY else star.homeY
+            if (abs(star.x - goalX) + abs(star.y - goalY) > 0.1f || abs(star.speedX) + abs(star.speedY) > 1.5f) still = false
+            val light = if (searching && star.found < 0) DIM else 1f
+            if (abs(star.light - light) < 0.004f) star.light = light else { star.light += (light - star.light) * fade; still = false }
         }
-        if (still && !busy) restAll()
+        if (still && !busy) settle()
         return busy || !rested
     }
 
     private var time = 0f
+
+    /** Everything is where it belongs: nothing moves until something asks. */
+    private fun settle() {
+        for (star in stars) {
+            val goalX = if (star.found >= 0) x + star.awayX else star.homeX
+            val goalY = if (star.found >= 0) y + star.awayY else star.homeY
+            star.x = goalX; star.y = goalY; star.wasX = goalX; star.wasY = goalY; star.sx = goalX; star.sy = goalY
+            star.speedX = 0f; star.speedY = 0f
+        }
+        rested = true
+    }
 
     private fun look(toX: Float, toY: Float) {
         val dx = toX - x
@@ -269,10 +368,15 @@ internal class StarField {
                 a.wasY = a.y
                 // A little less than what would stop it dead: it swings past its place once.
                 val drag = 2f * 0.6f * sqrt(a.spring)
-                a.speedX += ((a.homeX - a.x) * a.spring - a.speedX * drag) * STEP
-                a.speedY += ((a.homeY - a.y) * a.spring - a.speedY * drag) * STEP
+                val goalX = if (a.found >= 0) x + a.awayX else a.homeX
+                val goalY = if (a.found >= 0) y + a.awayY else a.homeY
+                a.speedX += ((goalX - a.x) * a.spring - a.speedX * drag) * STEP
+                a.speedY += ((goalY - a.y) * a.spring - a.speedY * drag) * STEP
+                // What was found has a place of its own: nothing pushes it about on its way.
+                if (a.found >= 0) continue
                 for (j in i + 1 until c.end) {
                     val b = stars[j]
+                    if (b.found >= 0) continue
                     val dx = a.x - b.x
                     val dy = a.y - b.y
                     val d2 = dx * dx + dy * dy
@@ -306,6 +410,17 @@ internal class StarField {
         const val BOX_W = 76f
         const val BOX_H = 72f
         private const val HALF_W = 148f
+
+        /** How many stars gather about the best one, and how dim the others are meanwhile. */
+        const val AROUND = 8
+        const val DIM = 0.22f
+
+        /** From one found star to the next where they stand in a row, and the room the best takes more. */
+        private const val ROW_STEP = 84f
+        private const val BEST_STEP = 18f
+
+        /** The best one stands a little above the middle: its name below it is large. */
+        private const val BEST_UP = -14f
 
         private const val STEP = 1f / 240f
         private const val POKE = 190f
