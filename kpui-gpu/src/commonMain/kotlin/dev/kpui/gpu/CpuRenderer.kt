@@ -57,10 +57,8 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                     val layer = layers[depth]
                     if (layer.size < frame.width * frame.height) layers[depth] = IntArray(frame.width * frame.height)
                     layers[depth].fill(0)
-                    layerOpacity[depth] = frame.opacity(c)
-                    layerGrowth[3 * depth] = frame.layerScale(c)
-                    layerGrowth[3 * depth + 1] = frame.layerOriginX(c)
-                    layerGrowth[3 * depth + 2] = frame.layerOriginY(c)
+                    if (GpuFrame.LAYER_FLOATS * (depth + 1) > layerData.size) layerData = layerData.copyOf(layerData.size * 2)
+                    frame.layerInstance(c, layerData, GpuFrame.LAYER_FLOATS * depth)
                     depth++
                     current = layers[depth - 1]
                 }
@@ -69,14 +67,12 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                     depth--
                     val layer = layers[depth]
                     current = if (depth == 0) target else layers[depth - 1]
-                    val scale = layerGrowth[3 * depth]
-                    if (scale == 1f || scale <= 0f) {
-                        composite(layer, current, layerOpacity[depth], frame.width * frame.height)
+                    val data = GpuFrame.LAYER_FLOATS * depth
+                    val scale = if (layerData[data + 1] <= 0f) 1f else layerData[data + 1]
+                    if (scale == 1f && layerData[data + 4] == 1f && layerData[data + 5] == 0f) {
+                        composite(layer, current, layerData[data], frame.width * frame.height)
                     } else {
-                        compositeScaled(
-                            layer, current, layerOpacity[depth], frame.width, frame.height,
-                            scale, layerGrowth[3 * depth + 1], layerGrowth[3 * depth + 2],
-                        )
+                        compositeMoved(frame, layer, current, data, scale)
                     }
                 }
             }
@@ -84,45 +80,52 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
     }
 
     private var depths = FloatArray(0)
-    private val layerOpacity = FloatArray(64)
-    private val layerGrowth = FloatArray(3 * 64)
+    // What `GpuFrame.layerInstance` writes for each layer that is open.
+    private var layerData = FloatArray(GpuFrame.LAYER_FLOATS * 8)
 
     /**
-     * Draws [layer] onto [onto] [scale] times as large around the point ([originX],
-     * [originY]): each pixel of the target takes what the layer has where it came from, between
-     * the four pixels around that place, and nothing from beyond the layer's edges.
+     * Draws [layer] onto [onto] as the layer whose numbers start at [data] in [layerData] asks:
+     * [scale] times as large and turned around its point, through its clip. Each pixel of the
+     * target takes what the layer has where it came from, between the four pixels around that
+     * place, and nothing from beyond the layer's edges.
      */
-    private fun compositeScaled(
-        layer: IntArray, onto: IntArray, opacity: Float, width: Int, height: Int,
-        scale: Float, originX: Float, originY: Float,
-    ) {
-        for (y in 0 until height) {
-            val sy = originY + (y + 0.5f - originY) / scale - 0.5f
+    private fun compositeMoved(frame: GpuFrame, layer: IntArray, onto: IntArray, data: Int, scale: Float) {
+        val width = frame.width
+        val height = frame.height
+        val opacity = layerData[data]
+        val originX = layerData[data + 2]
+        val originY = layerData[data + 3]
+        val cos = layerData[data + 4]
+        val sin = layerData[data + 5]
+        forPixels(frame, layerData, data + 8, 0f, 0f, width.toFloat(), height.toFloat()) { px, py, clip, pixel ->
+            val dx = px - originX
+            val dy = py - originY
+            // Back by the angle, then by the size.
+            val sx = originX + (dx * cos + dy * sin) / scale - 0.5f
+            val sy = originY + (dy * cos - dx * sin) / scale - 0.5f
             val y0 = floor(sy).toInt()
             val fy = sy - y0
-            if (y0 < -1 || y0 >= height) continue
-            for (x in 0 until width) {
-                val sx = originX + (x + 0.5f - originX) / scale - 0.5f
-                val x0 = floor(sx).toInt()
-                val fx = sx - x0
-                if (x0 < -1 || x0 >= width) continue
+            val x0 = floor(sx).toInt()
+            val fx = sx - x0
+            if (y0 >= -1 && y0 < height && x0 >= -1 && x0 < width) {
                 val p00 = texel(layer, x0, y0, width, height)
                 val p10 = texel(layer, x0 + 1, y0, width, height)
                 val p01 = texel(layer, x0, y0 + 1, width, height)
                 val p11 = texel(layer, x0 + 1, y0 + 1, width, height)
-                if (p00 or p10 or p01 or p11 == 0) continue
-                val w00 = (1f - fx) * (1f - fy)
-                val w10 = fx * (1f - fy)
-                val w01 = (1f - fx) * fy
-                val w11 = fx * fy
-                val a = (p00 ushr 24) * w00 + (p10 ushr 24) * w10 + (p01 ushr 24) * w01 + (p11 ushr 24) * w11
-                val r = ((p00 ushr 16) and 0xFF) * w00 + ((p10 ushr 16) and 0xFF) * w10 +
-                    ((p01 ushr 16) and 0xFF) * w01 + ((p11 ushr 16) and 0xFF) * w11
-                val g = ((p00 ushr 8) and 0xFF) * w00 + ((p10 ushr 8) and 0xFF) * w10 +
-                    ((p01 ushr 8) and 0xFF) * w01 + ((p11 ushr 8) and 0xFF) * w11
-                val b = (p00 and 0xFF) * w00 + (p10 and 0xFF) * w10 + (p01 and 0xFF) * w01 + (p11 and 0xFF) * w11
-                val k = opacity / 255f
-                blend(onto, y * width + x, r * k, g * k, b * k, a * k)
+                if (p00 or p10 or p01 or p11 != 0) {
+                    val w00 = (1f - fx) * (1f - fy)
+                    val w10 = fx * (1f - fy)
+                    val w01 = (1f - fx) * fy
+                    val w11 = fx * fy
+                    val a = (p00 ushr 24) * w00 + (p10 ushr 24) * w10 + (p01 ushr 24) * w01 + (p11 ushr 24) * w11
+                    val r = ((p00 ushr 16) and 0xFF) * w00 + ((p10 ushr 16) and 0xFF) * w10 +
+                        ((p01 ushr 16) and 0xFF) * w01 + ((p11 ushr 16) and 0xFF) * w11
+                    val g = ((p00 ushr 8) and 0xFF) * w00 + ((p10 ushr 8) and 0xFF) * w10 +
+                        ((p01 ushr 8) and 0xFF) * w01 + ((p11 ushr 8) and 0xFF) * w11
+                    val b = (p00 and 0xFF) * w00 + (p10 and 0xFF) * w10 + (p01 and 0xFF) * w01 + (p11 and 0xFF) * w11
+                    val k = opacity * clip / 255f
+                    blend(onto, pixel, r * k, g * k, b * k, a * k)
+                }
             }
         }
     }
