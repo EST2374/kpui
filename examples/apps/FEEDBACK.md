@@ -546,6 +546,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     needs `grow(w); shrink(1f); basis(0.px)`, three calls whose combination is Compose's
     `weight(w)`. The first guess, `flex(w)`, compiled to nothing useful: `flex()` sets the
     display. *Would help:* `flex(weight: Float)`, or `weight(w)`, next to `flex1()`.
+    *Done:* `flexWeight(w)`; `weight` alone is a text's.
 45. **No decimal numbers in common code.** W2 wants `0.1 + 0.2` to be `0.3`. Kotlin's common
     library has no decimal type; since the example apps run only on JVMs (the desktop and
     Android), their common code compiles against `java.math.BigDecimal`, which a Kotlin/Native
@@ -782,6 +783,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Workaround: a `relative()` box inside the surface around the screens and the bars
     (`FilesView`). *Would help:* a sentence in `surface`'s KDoc, or a `safeArea()` box that
     floating bars go into.
+    *Done:* `surface`'s KDoc says so, and where to put what floats.
 88. **A test cannot wait for work off the UI thread.** The files' model reads the disk with
     `withContext(Dispatchers.IO)`; with a `VirtualClock`, `advance` does not wait for it, and
     a test would have to sleep. Workaround: `DiskFiles` takes its dispatcher, and the tests
@@ -1191,6 +1193,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
 150. **No colour times a number (W5 scene).** The sun's light dims as it sets, so its colour
     had to be scaled: `Color.mix(Color.Black, 1 - k)` does it, but reads as a blend, and the
     app wrote a `scaled` of its own. *Would help:* `Color.times(k)` or a `brightness(k)`.
+    *Done:* `color * k`.
 151. **A `uniformList` cannot be asked to show a row (W11 grid keys).** The database grid
     moves the cell looked at with the arrow and page keys and must keep it in view. `list`
     has `ListHandle.revealItem`, `uniformList` only a `ScrollHandle`, which knows the content's

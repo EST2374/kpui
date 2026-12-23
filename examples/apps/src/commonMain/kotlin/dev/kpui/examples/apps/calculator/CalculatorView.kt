@@ -153,7 +153,7 @@ class CalculatorView(
         }
         toolRow(landscape)
         div {
-            id("keys"); row(); gap(10.px); grow(if (landscape) 3f else if (model.programmer.open) 2f else if (model.scientific && !model.converter.open) 2.2f else 1.6f); shrink(1f); basis(0.px); minH(0.px); px(14.px); pb(14.px)
+            id("keys"); row(); gap(10.px); flexWeight(if (landscape) 3f else if (model.programmer.open) 2f else if (model.scientific && !model.converter.open) 2.2f else 1.6f); minH(0.px); px(14.px); pb(14.px)
             if (model.historyOpen) {
                 historyList()
             } else {
@@ -468,7 +468,7 @@ class CalculatorView(
 
     /** Rows of keys that share the height; [weight] is the grid's share of the width. */
     private fun Div.keyGrid(rows: List<List<Key>>, weight: Float, small: Boolean = false) = div {
-        col(); gap(if (small) 6.px else 10.px); grow(weight); shrink(1f); basis(0.px); minW(0.px)
+        col(); gap(if (small) 6.px else 10.px); flexWeight(weight); minW(0.px)
         // Every row takes as many columns as the widest, so a short last row keeps the size.
         val columns = rows.maxOf { it.size }
         for (keys in rows) {

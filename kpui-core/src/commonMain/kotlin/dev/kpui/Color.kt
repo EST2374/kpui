@@ -20,6 +20,15 @@ value class Color(val argb: Int) : Fill {
     fun withAlpha(alpha: Float): Color =
         Color((argb and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255f).roundToInt() shl 24))
 
+    /**
+     * This colour [k] times as bright, its alpha as it is: `0.5f` dims a light to half, more than
+     * one brightens it until a channel is full.
+     */
+    operator fun times(k: Float): Color {
+        fun scale(channel: Int) = (channel * k).roundToInt().coerceIn(0, 255)
+        return Color((argb and (0xFF shl 24)) or (scale(red) shl 16) or (scale(green) shl 8) or scale(blue))
+    }
+
     /** Linear blend towards [other]; `t = 0` is this colour, `t = 1` is [other]. */
     fun mix(other: Color, t: Float): Color {
         val k = t.coerceIn(0f, 1f)

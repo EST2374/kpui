@@ -91,6 +91,12 @@ fun <S : Styled> S.basis(value: Length): S = apply { style.basis = value }
 /** Takes an equal share of the free space, ignoring the element's own content size. */
 fun <S : Styled> S.flex1(): S = apply { style.grow = 1f; style.shrink = 1f; style.basis = Px.Zero }
 
+/**
+ * Takes a share of the free space, ignoring the element's own content size: beside a sibling with
+ * [flex1], `flexWeight(3f)` gets three times as much. [flex1] is a weight of one.
+ */
+fun <S : Styled> S.flexWeight(weight: Float): S = apply { style.grow = weight; style.shrink = 1f; style.basis = Px.Zero }
+
 /** Keeps the element at its own size: it neither grows nor shrinks. */
 fun <S : Styled> S.flexNone(): S = apply { style.grow = 0f; style.shrink = 0f }
 

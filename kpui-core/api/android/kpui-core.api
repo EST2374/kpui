@@ -228,6 +228,7 @@ public final class dev/kpui/Color : dev/kpui/Fill {
 	public static final fun isTransparent-impl (I)Z
 	public static final fun lighten-77tOVko (IF)I
 	public static final fun mix-_IMOIRk (IIF)I
+	public static final fun times-77tOVko (IF)I
 	public fun toString ()Ljava/lang/String;
 	public static fun toString-impl (I)Ljava/lang/String;
 	public final synthetic fun unbox-impl ()I
@@ -2710,6 +2711,7 @@ public final class dev/kpui/StyledKt {
 	public static final fun flex (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun flex1 (Ldev/kpui/Styled;)Ldev/kpui/Styled;
 	public static final fun flexNone (Ldev/kpui/Styled;)Ldev/kpui/Styled;
+	public static final fun flexWeight (Ldev/kpui/Styled;F)Ldev/kpui/Styled;
 	public static final fun fontFamily (Ldev/kpui/Styled;Ljava/lang/String;)Ldev/kpui/Styled;
 	public static final fun fontWeight-DshOvAo (Ldev/kpui/Styled;I)Ldev/kpui/Styled;
 	public static final fun gap-oHydkiY (Ldev/kpui/Styled;F)Ldev/kpui/Styled;

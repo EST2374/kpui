@@ -663,7 +663,7 @@ class LauncherView(
                     flex1(); col(); minW(0.px)
                     pageRows(index, from, to, cells, ink, split)
                     val empty = slots - (to - from)
-                    if (empty > 0) div { grow(empty.toFloat()); basis(Px.Zero) }
+                    if (empty > 0) div { flexWeight(empty.toFloat()) }
                 }
             }
         } else {
@@ -689,7 +689,7 @@ class LauncherView(
                 inBand.isEmpty() -> gridRow(index, row, cells, split)
                 single != null -> when (val id = single.first) {
                     null -> widgetLanding(index, row, end - row, cells, split)
-                    else -> placedWidget(id, index, single.second, ink).grow((end - row).toFloat()).basis(Px.Zero)
+                    else -> placedWidget(id, index, single.second, ink).flexWeight((end - row).toFloat())
                 }
                 else -> widgetBand(index, row, end, inBand, cells, ink, split)
             }
@@ -742,7 +742,7 @@ class LauncherView(
         ink: Color,
         split: Int,
     ) = div {
-        grow((to - from).toFloat()); basis(Px.Zero); col(); relative()
+        flexWeight((to - from).toFloat()); col(); relative()
         for (r in from until to) gridRow(page, r, cells, split)
         val rows = (to - from).toFloat()
         for ((id, spot) in items) {
@@ -816,7 +816,7 @@ class LauncherView(
     /** Where the dragged widget would land: its rows, outlined, whose cells still take the finger. */
     private fun ParentElement.widgetLanding(page: Int, row: Int, rows: Int, cells: List<HomeCell>, split: Int) = div {
         id("widget-landing")
-        grow(rows.toFloat()); basis(Px.Zero); col(); mx(8.px)
+        flexWeight(rows.toFloat()); col(); mx(8.px)
         rounded(24.px); border(2.px, Color.White.withAlpha(0.7f)); bg(Color.White.withAlpha(0.12f))
         for (r in row until row + rows) gridRow(page, r, cells, split)
     }

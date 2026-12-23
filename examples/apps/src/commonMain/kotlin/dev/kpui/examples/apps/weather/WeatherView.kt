@@ -442,12 +442,12 @@ class WeatherView(
                     // The day's span on the scale of all ten days, as a bar in a track.
                     div {
                         row(); flex1(); h(6.px); roundedFull(); bg(palette.textMuted.withAlpha(0.15f)); overflowHidden()
-                        div { grow(((day.low - lowest) / span).toFloat()); basis(0.px) }
+                        div { flexWeight(((day.low - lowest) / span).toFloat()) }
                         div {
-                            grow(((day.high - day.low) / span).toFloat().coerceAtLeast(0.04f)); basis(0.px); hFull(); roundedFull()
+                            flexWeight(((day.high - day.low) / span).toFloat().coerceAtLeast(0.04f)); hFull(); roundedFull()
                             bg(linearGradient(0f, rgb(0x5BA4D9), sunColor))
                         }
-                        div { grow(((highest - day.high) / span).toFloat()); basis(0.px) }
+                        div { flexWeight(((highest - day.high) / span).toFloat()) }
                     }
                     text(units.degrees(day.high)) { w(38.px); flexNone() }
                 }
