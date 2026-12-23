@@ -120,10 +120,6 @@ class LauncherActivity : Activity() {
         StatusBarOverlay.onCurrent = ::placeStatusBar
         signs += model.observe(::placeStatusBar)
         signs += model.observeDrawer(::placeStatusBar)
-        // With three-button navigation Android puts a scrim behind the buttons for contrast; a
-        // home screen shows the wallpaper there instead. Only after the content is set: building
-        // the window's decor reads the theme's value and would overwrite this one.
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         model.startClock()
         if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { tone ->
             model.wallpaperTone = tone

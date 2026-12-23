@@ -566,6 +566,12 @@ colour with alpha instead of an opacity. A view depends on whole entities, so th
 open and moving flags moved into an entity of their own (`DrawerMotion`), or opening it would
 have rendered the apps again (FEEDBACK.md, launcher 15).
 
+Turning pages went the same way later (FEEDBACK.md, launcher 236): the strip that a swipe moves,
+each page on it and the dots are views of their own, and the page that shows is an entity of its
+own (`ShownPage`). At the desk, three full pages at scale 3, building a frame of a swipe takes
+some 25 µs instead of 250 and allocates 5 KB instead of 343, the frame after the finger lifts some
+125 µs instead of 650. On the phone this is not measured yet.
+
 ### H14 · A guide on the first start
 
 - The first time the launcher starts after it is installed, a short guide shows how it is used,
@@ -663,6 +669,10 @@ A prototype, off by default: "kpui status bar" in the settings turns it on.
   the panel, in place of the player's notification. A paused song keeps its pill for a minute.
   `PlayerWatcher` follows the media sessions, which Android shows to an app that may read the
   notifications. Not there: choosing the headphones from the card.
+- **Something that goes on right now** stands beside the clock in the few letters its app has for
+  the bar: a journey's next departure in Maps ("08:52", "2 stops"). It takes them from where
+  Android 16 has apps put them (`setShortCriticalText`), so a timer or a delivery of another app
+  shows as well. A tap opens the app; a song beside it keeps its cover.
 - **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
   drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
   data are only switched on the system's own pages.
