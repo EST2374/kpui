@@ -2047,6 +2047,15 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   instead of the route's details, asked for anew when it is older than five minutes, and the
   journey left stays on top of the list with "Go on". Four cases in `MapsJourneyTest`,
   `maps-journey*` screenshots. Left: the look at it on the S24.
+- **The phone's dot glides** (from EST's notes, 23 December). The phone says where it is every
+  two seconds; the dot goes from one place to the next in that time at an even pace, and the map
+  that follows it goes along, instead of hopping. It takes no step smaller than half a pixel, so
+  that a walker costs three or four frames a second and not thirty; whoever asked for less motion
+  sees none, and a place outside the map or after a while away is jumped to. The journey reckons
+  with the phone's last word, not with the dot. What moves (the camera, the dot, the way the phone
+  points) is kept apart from `MapsModel` now: before, every step of a drag and every word of the
+  compass rendered the search and the buttons over the map as well (FEEDBACK 236). Two cases in
+  `MapsTest`. Left: the look at it, and its battery use on a tram, on the S24.
 
 ### W9 · Settings (maybe)
 

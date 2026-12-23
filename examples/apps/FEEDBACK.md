@@ -1736,3 +1736,12 @@ to press, and the `VirtualClock` let a test wait out the long press.
     map has an `onBack` of its own while something is open, and the KDoc of `navHost` says so.
     *Would help:* a condition beside the function (`navHost(nav, back = ..., closes = {
     model.somethingOpen })`), and tests that press `window.back()`.
+236. **A view depends on whole entities, which nobody sees (W8).** `var turned by state(false)`
+    stood beside `camera` in the maps' model "so that the buttons over the map are not rendered at
+    every step of a drag", and the wedge on the phone's dot was a view of its own "so that a phone
+    turned in the hand draws this and not the map". Neither did anything: a state property notifies
+    its entity, and every view that read anything of the model rendered with every step (four
+    views a step instead of one, found by a test that counted them). *Now:* what moves is in small
+    entities of its own. *Would help:* reads tracked by property, or a word in the KDoc of `state`
+    that a change reaches every reader of the entity, and a way for a test to name the views that
+    rendered (`FrameStats` only counts them; the inspector knows).

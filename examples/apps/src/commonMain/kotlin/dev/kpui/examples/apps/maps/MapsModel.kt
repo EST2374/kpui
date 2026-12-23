@@ -3,10 +3,12 @@ package dev.kpui.examples.apps.maps
 import dev.kpui.Entity
 import dev.kpui.Image
 import dev.kpui.Kpui
+import dev.kpui.MotionPreference
 import dev.kpui.Nav
 import dev.kpui.PermissionRequest
 import dev.kpui.PermissionState
 import dev.kpui.SettingsStore
+import dev.kpui.SystemAppearance
 import dev.kpui.examples.apps.PlatformAsker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -32,7 +34,18 @@ enum class MapsScreen {
  * stands still or does not know), and how fast, in metres a second ([speed], `null` when
  * unknown).
  */
-class MapFix(val point: GeoPoint, val accuracy: Float = 0f, val bearing: Float? = null, val speed: Float? = null)
+class MapFix(val point: GeoPoint, val accuracy: Float = 0f, val bearing: Float? = null, val speed: Float? = null) {
+    /** The place [share] (0 to 1) of the way from here to [to], as sure as that much of the way makes it. */
+    fun towards(to: MapFix, share: Float): MapFix = MapFix(
+        GeoPoint(
+            point.latitude + (to.point.latitude - point.latitude) * share,
+            point.longitude + (to.point.longitude - point.longitude) * share,
+        ),
+        accuracy + (to.accuracy - accuracy) * share,
+        to.bearing,
+        to.speed,
+    )
+}
 
 /** What only the platform can do for the maps app. */
 interface MapsPlatform {
@@ -70,6 +83,15 @@ interface MapsPlatform {
 }
 
 /**
+ * One thing that changes many times a second. A view renders again when anything changed of an
+ * entity it read, so what moves is kept apart from [MapsModel]: a map that glides under its
+ * buttons does not render them.
+ */
+private class Shown<T>(first: T) : Entity() {
+    var value: T by state(first)
+}
+
+/**
  * The maps app of APPS-ROADMAP.md (W8): a map of OpenStreetMap's tiles that a finger drags and
  * two fingers zoom, a search by name, the phone's own place, and places other apps send as
  * `geo:` links.
@@ -96,9 +118,9 @@ class MapsModel(
 
     /** What the map shows. */
     var camera: MapCamera
-        get() = shownCamera
+        get() = shownCamera.value
         private set(value) {
-            shownCamera = value
+            shownCamera.value = value
             val away = value.bearing != 0f
             if (away != turned) {
                 turned = away
@@ -113,7 +135,7 @@ class MapsModel(
             }
         }
 
-    private var shownCamera: MapCamera by state(savedCamera())
+    private val shownCamera = Shown(savedCamera())
 
     /**
      * Whether another way than north is up. Apart from [camera], so that the buttons over the
@@ -152,8 +174,13 @@ class MapsModel(
      * ([RIDE_SPEED]): in a tram a phone points anywhere, and steel is around it. Degrees
      * clockwise from north; `null` while nothing says.
      */
-    var facing: Float? by state(null)
-        private set
+    var facing: Float?
+        get() = shownFacing.value
+        private set(value) {
+            shownFacing.value = value
+        }
+
+    private val shownFacing = Shown<Float?>(null)
 
     /** Whether the phone has ever said which way it points: the map can turn with it then. */
     var canTurn: Boolean by state(false)
@@ -273,6 +300,19 @@ class MapsModel(
     var fix: MapFix? by state(null)
         private set
 
+    /**
+     * Where the phone's dot is drawn. The phone says where it is every second or two; the dot
+     * glides from one place to the next in that time instead of jumping ([glideTo]), and so
+     * does the map that follows it. Whatever reckons with where the phone is reads [fix].
+     */
+    var here: MapFix?
+        get() = shownHere.value
+        private set(value) {
+            shownHere.value = value
+        }
+
+    private val shownHere = Shown<MapFix?>(null)
+
     /** Whether the phone is being asked where it is. */
     var locating: Boolean by state(false)
         private set
@@ -316,6 +356,13 @@ class MapsModel(
     private var ride: Job? = null
     private var motion: Job? = null
     private var turn: Job? = null
+
+    // The dot on its way to [fix], and when that came by [clock].
+    private var gliding: Job? = null
+    private var fixedAt = 0L
+
+    // Whether the phone was not asked for a while: the dot has no way from where it was then.
+    private var lost = false
 
     // Where [turn] ends.
     private var aim = 0f
@@ -461,6 +508,8 @@ class MapsModel(
                 // Fast at first, slowing into place.
                 val eased = 1f - (1f - t) * (1f - t)
                 zoom(from.zoomed(from.zoom + (to - from.zoom) * eased, focusX, focusY))
+                // The dot may be gliding meanwhile, and lies off the middle under a panel.
+                here?.let { if (following) centreOn(it.point, camera.zoom) }
             }
             motion = null
             settle()
@@ -633,7 +682,7 @@ class MapsModel(
         coverTop = top
         coverBottom = bottom
         coverRight = right
-        val known = fix
+        val known = here
         if (journey.active && following && known != null) {
             centreOn(known.point, camera.zoom)
         } else {
@@ -718,7 +767,7 @@ class MapsModel(
     }
 
     private fun lookTo(bearing: Float) {
-        val known = fix
+        val known = here
         if (following && known != null) {
             camera = camera.turned(bearing)
             centreOn(known.point, camera.zoom)
@@ -742,7 +791,7 @@ class MapsModel(
         place = null
         turning = true
         headingUp = false
-        val known = fix
+        val known = here
         if (locating && known != null) {
             following = true
             backdrop = null
@@ -931,7 +980,7 @@ class MapsModel(
     fun locate() {
         val asker = asker ?: return
         if (platform == null) return
-        val known = fix
+        val known = here
         // On a journey the crosshair also gives the map back to the way the phone goes.
         if (journey.active) turning = true
         if (locating && known != null) {
@@ -988,15 +1037,57 @@ class MapsModel(
             fix = found
             directions.placeKnown()
             journey.moved(found)
-            if (following) {
-                backdrop = null
-                val close = if (journey.active) JOURNEY_ZOOM else FIX_ZOOM
-                centreOn(found.point, if (first) max(camera.zoom, close) else camera.zoom)
-                if (first) settle()
+            if (following) backdrop = null
+            if (first) {
+                fixedAt = clock()
+                lost = false
+                place(found, max(camera.zoom, if (journey.active) JOURNEY_ZOOM else FIX_ZOOM))
+                if (following) settle()
+            } else {
+                glideTo(found)
             }
             headed(found)
         }
         hearCompass()
+    }
+
+    // Draws the dot at [at], and brings the map along that follows it.
+    private fun place(at: MapFix, zoom: Float = camera.zoom) {
+        here = at
+        if (following) centreOn(at.point, zoom)
+    }
+
+    // Brings the dot to [found] in about the time until the phone's next word, at an even pace,
+    // so that somebody who walks or rides is seen to move and not to hop. The dot is that much
+    // behind the phone; what is said about the journey is not. It takes no more steps than are
+    // seen: a walker's few pixels a second cost few frames, a tram's more. There is no way to
+    // see where the dot comes from outside the map, or for one who asked for less motion.
+    private fun glideTo(found: MapFix) {
+        val now = clock()
+        val since = now - fixedAt
+        fixedAt = now
+        gliding?.cancel()
+        gliding = null
+        val from = if (lost) null else here
+        lost = false
+        val away = if (from == null) 0f else hypot(camera.screenX(found.point) - camera.screenX(from.point), camera.screenY(found.point) - camera.screenY(from.point))
+        if (from == null || away < GLIDE_STEP || away > max(width, height) || SystemAppearance.motion != MotionPreference.Full) {
+            place(found)
+            return
+        }
+        val whole = since.coerceIn(MIN_GLIDE, MAX_GLIDE)
+        val step = max(GLIDE_FRAME, (whole * GLIDE_STEP / away).toLong())
+        gliding = launch {
+            var elapsed = 0L
+            while (elapsed + step < whole) {
+                delay(step)
+                elapsed += step
+                place(from.towards(found, elapsed.toFloat() / whole))
+            }
+            delay(whole - elapsed)
+            gliding = null
+            place(found)
+        }
     }
 
     // What a fix says about the phone's direction. On a ride, the way it goes; the compass is
@@ -1044,6 +1135,10 @@ class MapsModel(
     fun pause() {
         updates?.close()
         updates = null
+        // What comes after a while away is where the phone is now, not a way it went.
+        gliding?.cancel()
+        gliding = null
+        lost = true
         journey.pause()
         departures.pause()
         hushCompass()
@@ -1230,6 +1325,14 @@ class MapsModel(
 
         /** How long a zoom by a button or a double tap takes. */
         const val ZOOM_MILLIS = 208L
+
+        /** The shortest and the longest time the phone's dot takes to its next place; the phone is asked every two seconds. */
+        const val MIN_GLIDE = 300L
+        const val MAX_GLIDE = 2_200L
+
+        // How far the dot goes at least in one step, in pixels, and how long a step lasts at least.
+        private const val GLIDE_STEP = 0.5f
+        private const val GLIDE_FRAME = 32L
 
         /** How close the map shows the phone's place when it was further out. */
         const val FIX_ZOOM = 16f

@@ -117,6 +117,41 @@ internal class HereWedge(val model: MapsModel) : View() {
 }
 
 /**
+ * The phone's dot with its wedge, and around it how sure the phone is of its place. A view of
+ * its own, so that the dot gliding over a map that stays where it is ([MapsModel.here]) draws
+ * this and not the map anew. It stands on the map's middle, where the camera looks.
+ */
+internal class HereDot(val model: MapsModel) : View() {
+    private val wedge = HereWedge(model)
+
+    override fun render(): Element = div {
+        absolute(); left(0.px); top(0.px); size(0.px)
+        val fix = model.here ?: return@div
+        val camera = model.camera
+        val x = camera.offsetX(fix.point)
+        val y = camera.offsetY(fix.point)
+        val radius = (fix.accuracy / Mercator.metresPerPixel(fix.point.latitude, camera.zoom)).toFloat()
+        // How sure the phone is, when that is more than the dot itself covers.
+        if (radius > HereWedge.DOT) {
+            div {
+                id("here-accuracy"); absolute(); left((x - radius).px); top((y - radius).px); size((radius * 2).px)
+                roundedFull(); bg(hereBlue.withAlpha(0.14f)); border(1.px, hereBlue.withAlpha(0.35f))
+            }
+        }
+        // Which way it points: a wedge in front of the dot.
+        div {
+            absolute(); left((x - HereWedge.REACH).px); top((y - HereWedge.REACH).px); size((HereWedge.REACH * 2).px)
+            child(wedge)
+        }
+        div {
+            id("here"); absolute(); left((x - HereWedge.DOT).px); top((y - HereWedge.DOT).px); size((HereWedge.DOT * 2).px)
+            roundedFull(); bg(hereBlue); border(3.px, Color.White); shadowMd()
+            role(Role.Image); label("Your place")
+        }
+    }
+}
+
+/**
  * The map itself: the tiles under the camera, the phone's place and the marker of the place
  * shown. A view of its own, so that a drag, which moves the camera many times a second,
  * renders this and not the search and the buttons over it.
@@ -132,7 +167,7 @@ internal class MapSurface(val model: MapsModel) : View() {
     // Whether the drag turns the map instead of moving it.
     private var turns = false
 
-    private val wedge = HereWedge(model)
+    private val dot = HereDot(model)
 
     override fun render(): Element = div {
         val accent = theme.palette.accent
@@ -202,7 +237,7 @@ internal class MapSurface(val model: MapsModel) : View() {
             (model.journey.route ?: model.directions.shown)?.let { routeOnMap(camera, wide, high, it) }
             // The wedge on the phone's dot points the way it points on the ground: up, on a map
             // that turns with it.
-            model.fix?.let { here(camera, it) }
+            child(dot)
         }
         // What is read and what stands on the ground stays upright on a turned map.
         div {
@@ -230,29 +265,6 @@ internal class MapSurface(val model: MapsModel) : View() {
                 else -> 10f
             },
         )
-    }
-
-    private fun Div.here(camera: MapCamera, fix: MapFix) {
-        val x = camera.offsetX(fix.point)
-        val y = camera.offsetY(fix.point)
-        val radius = (fix.accuracy / Mercator.metresPerPixel(fix.point.latitude, camera.zoom)).toFloat()
-        // How sure the phone is, when that is more than the dot itself covers.
-        if (radius > DOT) {
-            div {
-                id("here-accuracy"); absolute(); left((x - radius).px); top((y - radius).px); size((radius * 2).px)
-                roundedFull(); bg(hereBlue.withAlpha(0.14f)); border(1.px, hereBlue.withAlpha(0.35f))
-            }
-        }
-        // Which way it points: a wedge in front of the dot.
-        div {
-            absolute(); left((x - HereWedge.REACH).px); top((y - HereWedge.REACH).px); size((HereWedge.REACH * 2).px)
-            child(wedge)
-        }
-        div {
-            id("here"); absolute(); left((x - DOT).px); top((y - DOT).px); size((DOT * 2).px)
-            roundedFull(); bg(hereBlue); border(3.px, Color.White); shadowMd()
-            role(Role.Image); label("Your place")
-        }
     }
 
     // A pin: a round head on a short stem that stands on the place.
@@ -439,7 +451,6 @@ internal class MapSurface(val model: MapsModel) : View() {
     private fun focusY(position: Point, bounds: Rect): Float = position.y - bounds.y - bounds.height / 2f
 
     private companion object {
-        const val DOT = HereWedge.DOT
         const val HEAD = 26f
         const val STEM = 12f
 
