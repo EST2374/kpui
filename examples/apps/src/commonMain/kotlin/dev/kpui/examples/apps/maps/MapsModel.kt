@@ -634,14 +634,14 @@ class MapsModel(
         var best: MapLabel? = null
         var nearest = Float.MAX_VALUE
         for (label in tiles.names(camera, camera.coveredWidth(width, height), camera.coveredHeight(width, height))) {
-            if (!label.dotted) continue
+            if (label.transit == null) continue
             val east = ((label.x - camera.x) * world).toFloat()
             val south = ((label.y - camera.y) * world).toFloat()
             val x = dx - camera.screenX(east, south)
             val y = dy - camera.screenY(east, south)
-            // To the right of the dot stands the name; how wide it is only the view knows, and half
-            // its size a letter is near enough for a finger.
-            val name = label.text.length * label.size * 0.5f
+            // To the right of the mark stands the name; how wide it is only the view knows, and
+            // half its size a letter is near enough for a finger.
+            val name = label.beside + label.text.length * label.size * 0.5f
             val beside = if (x > 0f) (x - name).coerceAtLeast(0f) else x
             val away = hypot(beside, y)
             if (away <= TAP_REACH && away < nearest) {
@@ -649,7 +649,7 @@ class MapsModel(
                 best = label
             }
         }
-        return best?.let { MapPlace(it.text, if (it.kind == LabelKind.Station) "Station" else "Stop", Mercator.point(it.x, it.y), kind = PlaceKind.Stop) }
+        return best?.let { MapPlace(it.text, it.what, Mercator.point(it.x, it.y), kind = PlaceKind.Stop) }
     }
 
     /**
@@ -1487,7 +1487,7 @@ class MapsModel(
         /** How high the card of a stop is on a map [mapHeight] pixels high: room for a few departures, and for the map above. */
         internal fun stopCard(mapHeight: Float): Float = (mapHeight * 0.55f).coerceIn(200f, 380f)
 
-        // How far beside a stop's dot or its name a finger still means it.
+        // How far beside a stop's mark or its name a finger still means it.
         private const val TAP_REACH = 22f
 
         // The room a tapped stop keeps above its card.

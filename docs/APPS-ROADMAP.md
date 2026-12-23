@@ -2097,6 +2097,15 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   a dozen: works and strikes first, then what is only about the stop, each once with the badges
   of the lines it is about. They come with the departures; nothing more is asked. Two cases in
   `DeparturesTest`, one of them with Helsinki's answer as recorded, `maps-stop-notices*` screenshots.
+- **Marks for stations and stops.** Where the map had a dot there is a badge with the front of what
+  stops there: a train, an underground train on a round one, a tram with its bow, a bus, each in
+  the colour its lines have in the routes (`StopMark.kt`, quads only, so that dozens of them cost
+  little while the map moves). A mark has its own room, no name runs into it, and it stands
+  upright on a turned map. Among the last places a tapped one says "Underground station" or "Tram
+  stop", and the lines' badges in routes, journeys and departures have an icon per kind too, where
+  all were a train. Looked at with the real tiles of Vienna, Berlin and London; cases in
+  `VectorMapTest` and `DeparturesTest`, `maps-stations*` screenshots. Left: a stop whose name finds
+  no room shows no mark either; piers.
 
 ### W9 · Settings (maybe)
 

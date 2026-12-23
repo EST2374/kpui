@@ -320,7 +320,7 @@ class DeparturesTest {
         assertTrue(opened.window.shows(opened.model.departures.clockTime(first.scheduled)))
         assertTrue(opened.window.shows("Departures, as of 21:00"))
 
-        // A tap on a name counts as one on its dot.
+        // A tap on a name counts as one on its mark.
         opened.tapAt(-300.0, 0.0, dx = 60f)
         assertEquals("Element Avenue -1", opened.model.place?.name)
         opened.window.answered()
@@ -334,6 +334,10 @@ class DeparturesTest {
         opened.tapAt(0.0, -900.0)
         assertNull(opened.model.place)
         assertTrue(opened.window.find { it.key == "departures" }.isEmpty())
+        // Among the last places it says what kind of stop it is, as its mark on the map does.
+        opened.tapAt(350.0, 250.0)
+        assertEquals("Canvas Museum", opened.model.place?.name)
+        assertEquals("Underground station", opened.model.place?.detail)
     }
 
     @Test

@@ -312,6 +312,14 @@ class VectorMapTest {
         assertEquals(LabelKind.Water, labels.single { it.text == "Lake Cache" }.kind)
         assertTrue(MapStyle.labels(sample(source), source).none { it.text == "Lake Cache" }, "a name belongs to the tile its point lies in")
 
+        // What stops at a station or a stop, which its mark shows.
+        fun what(name: String) = labels.first { it.text == name }.let { it.transit to it.what }
+        assertEquals(LegMode.RegionalRail to "Station", what("Central Station"))
+        assertEquals(LegMode.Subway to "Underground station", what("Canvas Museum"))
+        assertEquals(LegMode.Tram to "Tram stop", what("Element Avenue 1"))
+        assertEquals(LegMode.Bus to "Bus stop", what("Flexbox Market"))
+        assertTrue(labels.all { (it.transit != null) == (it.mark > 0f) }, "a mark for what stops, and for nothing else")
+
         // By the level: the town's name from afar, its stops only close in.
         fun shown(level: Int) = MapStyle.arrange(labels, level).map { it.text }
         assertEquals(listOf("Null Island"), shown(10))
@@ -337,6 +345,11 @@ class VectorMapTest {
         val beside = label("Alpha", 0.5 + 60.0 / (256.0 * (1 shl 12)), 2)
         assertEquals(listOf("Beta"), MapStyle.arrange(listOf(beside, b), 12).map { it.text })
         assertEquals(listOf("Beta", "Alpha"), MapStyle.arrange(listOf(beside, b), 12, bearing = 90f).map { it.text })
+        // A stop's mark takes room to the left of its point too: a name that ends there waits.
+        val stop = MapLabel("Stop", 0.5, 0.5, LabelKind.Stop, 1, 0, 20, LegMode.Tram)
+        fun town(points: Double) = label("Oslo", 0.5 - points / (256.0 * (1 shl 12)), 2)
+        assertEquals(listOf("Stop"), MapStyle.arrange(listOf(stop, town(35.0)), 12).map { it.text })
+        assertEquals(listOf("Stop", "Oslo"), MapStyle.arrange(listOf(stop, town(45.0)), 12).map { it.text })
     }
 
     // -----------------------------------------------------------------------------------------

@@ -11,6 +11,10 @@ internal object RouteIcons {
     const val Directions = "M12 2.8 21.2 12 12 21.2 2.8 12zM9 14.5v-3.5h6M13 8.5l2.5 2.5-2.5 2.5"
     const val Swap = "M8 4v16M4.5 7.5 8 4l3.5 3.5M16 20V4M12.5 16.5 16 20l3.5-3.5"
     const val Transit = "M7 3.5h10a2 2 0 0 1 2 2V15a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V5.5a2 2 0 0 1 2-2zM5 10.5h14M8.5 21l2-3M15.5 21l-2-3M8.5 14.5h.01M15.5 14.5h.01"
+    const val Underground = "M3.5 20.5V11.5a8.5 8.5 0 0 1 17 0v9M9.5 8.5h5a1.5 1.5 0 0 1 1.5 1.5v7H8v-7a1.5 1.5 0 0 1 1.5-1.5zM8 13h8M9 20.5l.8-3.5M15 20.5l-.8-3.5"
+    const val Tram = "M8 7h8a2 2 0 0 1 2 2v7a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 6 16V9a2 2 0 0 1 2-2zM8 3h8M12 3v4M6 12.5h12M12 15.5h.01M8 21.5l1.5-3M16 21.5l-1.5-3"
+    const val Bus = "M6.5 4h11a2 2 0 0 1 2 2v11.5h-15V6a2 2 0 0 1 2-2zM4.5 11.5h15M7.5 17.5v2.5M16.5 17.5v2.5M8 14.5h.01M16 14.5h.01"
+    const val Ferry = "M3.5 13.5h17l-3 6.5h-11zM6.5 13.5V9h11v4.5M12 9V4.5h2.5"
     const val Walk = "M13 3.2a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2zM12 8.5l-2.5 5 3 2.5-1 5M12 8.5l2.5 3.5 3 1M12 8.5 8.5 10l-1 3M9.5 13.5 7 20.5"
     const val Bike = "M5.5 13.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM18.5 13.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM5.5 17l4-7.5h6l3 7.5M9.5 9.5 8 6.5H5.5M15.5 9.5 14 5.5h2.5M12 17l3.5-7.5"
     const val Car = "M4.5 16.5v-4l2-5.5h11l2 5.5v4zM4.5 16.5V19M19.5 16.5V19M4.5 12.5h15M7.5 14.5h.01M16.5 14.5h.01"
@@ -35,6 +39,10 @@ internal fun LegMode.icon(): String = when (this) {
     LegMode.Walk -> RouteIcons.Walk
     LegMode.Bike -> RouteIcons.Bike
     LegMode.Car -> RouteIcons.Car
+    LegMode.Subway -> RouteIcons.Underground
+    LegMode.Tram -> RouteIcons.Tram
+    LegMode.Bus, LegMode.Coach -> RouteIcons.Bus
+    LegMode.Ferry -> RouteIcons.Ferry
     else -> RouteIcons.Transit
 }
 

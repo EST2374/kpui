@@ -126,9 +126,18 @@ enum class LabelKind { Country, City, Town, Village, Suburb, Water, Station, Sto
 /**
  * A name that stands over the map's tiles: [text] at the point [x], [y] of [Mercator]'s
  * square. Among names that would touch, the one with the smaller [order] stays. It shows from
- * the level [from] up to [to].
+ * the level [from] up to [to]. A station's or a stop's says with [transit] what stops there.
  */
-class MapLabel(val text: String, val x: Double, val y: Double, val kind: LabelKind, val order: Int, val from: Int, val to: Int) {
+class MapLabel(
+    val text: String,
+    val x: Double,
+    val y: Double,
+    val kind: LabelKind,
+    val order: Int,
+    val from: Int,
+    val to: Int,
+    val transit: LegMode? = null,
+) {
     /** The size its text is written in, in points. */
     val size: Float
         get() = when (kind) {
@@ -141,8 +150,31 @@ class MapLabel(val text: String, val x: Double, val y: Double, val kind: LabelKi
             LabelKind.Stop -> 10.5f
         }
 
-    /** Whether a dot marks the point itself, the name beside it; else the name's middle is the point. */
-    val dotted: Boolean get() = kind == LabelKind.Station || kind == LabelKind.Stop
+    /**
+     * How wide the mark on the point itself is, with the name to its right; 0 for a name whose
+     * middle is the point.
+     */
+    val mark: Float
+        get() = when (kind) {
+            LabelKind.Station -> 16f
+            LabelKind.Stop -> 13f
+            else -> 0f
+        }
+
+    /** How far to the right of the point the name begins, for one beside a mark. */
+    val beside: Float get() = mark / 2f + 4f
+
+    /** What a station or a stop is called beside its name, among the last places and in a search. */
+    val what: String
+        get() = when (kind) {
+            LabelKind.Station -> when (transit) {
+                LegMode.Subway -> "Underground station"
+                LegMode.Bus -> "Bus station"
+                else -> "Station"
+            }
+            LabelKind.Stop -> if (transit == LegMode.Tram) "Tram stop" else "Bus stop"
+            else -> ""
+        }
 }
 
 /**
@@ -628,10 +660,10 @@ object MapStyle {
         val density = pixels / Mercator.TILE.toFloat()
         val boxes = ArrayList<Candidate>()
         for (label in arrange(over, tile.level)) {
-            val halfWidth = ((label.text.length * label.size * LETTER + label.size) / 2f * SPREAD.toFloat()) * density
+            val halfWidth = halfWidth(label) * SPREAD.toFloat() * density
             // More than the letters' height: a street's name is turned, and its corners reach out.
             val halfHeight = label.size * 1.2f * SPREAD.toFloat() * density
-            val x = ((label.x * count - tile.x) * pixels).toFloat() + if (label.dotted) halfWidth else 0f
+            val x = ((label.x * count - tile.x) * pixels).toFloat() + middle(label) * SPREAD.toFloat() * density
             val y = ((label.y * count - tile.y) * pixels).toFloat()
             if (x + halfWidth < 0f || y + halfHeight < 0f || x - halfWidth > pixels || y - halfHeight > pixels) continue
             boxes.add(Candidate(label.text, 0, x, y, 0f, 0f, halfWidth, halfHeight))
@@ -851,9 +883,16 @@ object MapStyle {
                     "park" -> if (r <= 8) Triple(LabelKind.Park, 550 + r, 15) else continue
                     else -> continue
                 }
+                val transit = when {
+                    what == LabelKind.Park -> null
+                    under == "subway" -> LegMode.Subway
+                    under == "tram_stop" -> LegMode.Tram
+                    feature.value(kind) == "bus" -> LegMode.Bus
+                    else -> LegMode.RegionalRail
+                }
                 val name = names.of(feature) ?: continue
                 feature.walk(
-                    move = { x, y -> if (inside(x, y, layer)) labels.add(MapLabel(name, worldX(x, layer), worldY(y, layer), what, order, from, 20)) },
+                    move = { x, y -> if (inside(x, y, layer)) labels.add(MapLabel(name, worldX(x, layer), worldY(y, layer), what, order, from, 20, transit)) },
                     line = { _, _ -> },
                     close = { },
                 )
@@ -882,11 +921,11 @@ object MapStyle {
         for (label in labels.sortedWith(compareBy<MapLabel> { it.order }.thenBy { it.text }.thenBy { it.x }.thenBy { it.y })) {
             if (level < label.from || level > label.to) continue
             // The map shows a level from 0.71 to 1.41 of its size; names keep clear at the smallest.
-            val halfWidth = (label.text.length * label.size * LETTER + label.size) / 2.0 * SPREAD
-            val halfHeight = label.size * 0.8 * SPREAD
+            val halfWidth = halfWidth(label) * SPREAD
+            val halfHeight = max(label.size * 0.8f, label.mark / 2f + 1f) * SPREAD
             // Around the world's corner, which is as good a point as any: only where the
             // names lie to each other counts.
-            val x = label.x * world * cosine + label.y * world * sine + if (label.dotted) halfWidth else 0.0
+            val x = label.x * world * cosine + label.y * world * sine + middle(label) * SPREAD
             val y = -label.x * world * sine + label.y * world * cosine
             val same = places.getOrPut(label.text) { ArrayList() }
             if (same.any { abs(it[0] - x) < SAME_PLACE && abs(it[1] - y) < SAME_PLACE }) continue
@@ -899,6 +938,15 @@ object MapStyle {
         }
         return shown
     }
+
+    // Half the width of [label] with its mark, in points.
+    private fun halfWidth(label: MapLabel): Float {
+        val letters = label.text.length * label.size * LETTER + label.size
+        return if (label.mark > 0f) (label.mark / 2f + label.beside + letters) / 2f else letters / 2f
+    }
+
+    // How far to the right of its point the middle of [label] with its mark lies, in points.
+    private fun middle(label: MapLabel): Float = if (label.mark > 0f) halfWidth(label) - label.mark / 2f else 0f
 
     // ---------------------------------------------------------------------------------------------
     // Numbers

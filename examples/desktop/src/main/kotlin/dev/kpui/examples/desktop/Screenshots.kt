@@ -1549,6 +1549,14 @@ private fun appShots(shot: Shot) {
         window.advance(dev.kpui.examples.apps.maps.MapsModel.SWAP_MILLIS)
         window.renderFrame()
     }
+    // Every kind of stop with its mark, and the marks upright on a turned map.
+    maps("maps-stations", ThemeMode.Light, zoom = 17f) { model, _ -> model.panBy(-230f, 0f) }
+    maps("maps-stations-dark", ThemeMode.Dark, zoom = 15.5f) { model, _ ->
+        model.panBy(110f, 60f)
+        // The first turn only takes hold of the map.
+        repeat(2) { model.pinchBy(0f, 0f, 0f, 0f, 0f, 30f) }
+        model.settle()
+    }
     maps("maps-settings", ThemeMode.Light) { model, window ->
         model.openSettings()
         window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())

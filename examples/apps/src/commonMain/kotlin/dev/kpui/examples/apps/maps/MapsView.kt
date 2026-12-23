@@ -280,7 +280,7 @@ internal class MapSurface(val model: MapsModel) : View() {
         }
     }
 
-    // Places' names over the tiles, each with its middle on its point, or beside its dot. They
+    // Places' names over the tiles, each with its middle on its point, or beside its mark. They
     // keep their size while two fingers zoom, and no tile's edge cuts them.
     // On a turned map the streets' names are written here as well, each along its street as it
     // now lies, and the way round that reads from the left.
@@ -333,10 +333,10 @@ internal class MapSurface(val model: MapsModel) : View() {
                 val weight = if (name.kind == LabelKind.City || name.kind == LabelKind.Country) FontWeight.Medium else FontWeight.Normal
                 val style = textStyle.copy(color = ink, fontSize = name.size, fontWeight = weight, shadow = halo, lineHeight = null)
                 val laid = layout(name.text, style)
-                if (name.dotted) {
-                    val dot = if (name.kind == LabelKind.Station) 3.5f else 2.5f
-                    quad(Rect(x - dot, y - dot, dot * 2f, dot * 2f), ink, radius = dot, borderWidth = 1f, borderColor = palette.land)
-                    text(name.text, x + dot + 4f, y - laid.height / 2f, style)
+                val transit = name.transit
+                if (transit != null) {
+                    stopMark(transit, x, y, name.mark, palette.land)
+                    text(name.text, x + name.beside, y - laid.height / 2f, style)
                 } else {
                     text(name.text, x - laid.width / 2f, y - laid.height / 2f, style)
                 }
