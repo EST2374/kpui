@@ -48,6 +48,15 @@ interface SyncedCollection {
     fun merge(base: Map<String, Any?>?, local: Map<String, Any?>, remote: Map<String, Any?>): Merged =
         Merged(FieldClocks.merge(local, remote))
 
+    /**
+     * The id the item [key] gets when it is first sent, or `null` for a new one. A collection
+     * whose items other items name (a calendar and its events) keeps them under ids of its own.
+     */
+    fun newId(key: String): String? = null
+
+    /** The space the new item [key] goes to, or `null` for the account's own. */
+    fun spaceOf(key: String): String? = null
+
     /** A round of [Sync] wrote into the collection: the app reads its items again. */
     fun changed() {}
 }
@@ -139,16 +148,18 @@ class Sync(
     private var loop: Job? = null
     private var events: Job? = null
     private var soon: Job? = null
+    private var paused = false
 
     init {
         for (items in state.items.values) for (item in items.values) clocks.observe(item.base)
-        backend.onAccountChange { signedIn ->
-            if (signedIn) start() else stop(forget = true)
-        }
+        own(backend.onAccountChange { signedIn ->
+            if (!signedIn) stop(forget = true) else if (paused) requestSync() else start()
+        })
     }
 
     /** Starts syncing, if an account is signed in: a round now, then on events and on the timer. */
     fun start() {
+        paused = false
         if (!backend.signedIn || loop != null) return
         loop = launch {
             while (true) {
@@ -171,6 +182,22 @@ class Sync(
 
     /** Runs one round now and waits for it; for the app's "sync now" and the tests. */
     suspend fun syncNow() = round()
+
+    /**
+     * Stops listening to the server and the rounds on the timer, for an app that left the screen;
+     * [start] takes them up again. A round that a change or a sign-in asked for still runs.
+     */
+    fun pause() {
+        paused = true
+        loop?.cancel(); loop = null
+        events?.cancel(); events = null
+    }
+
+    /** The space of the item [key] of [collection] on the server, or `null` when it was never sent. */
+    fun spaceOf(collection: String, key: String): String? = state.items[collection]?.values?.firstOrNull { it.key == key }?.space
+
+    /** Whether changes made here still wait to be sent, as far as the last round knew. */
+    val waiting: Boolean get() = state.pending.isNotEmpty()
 
     private fun stop(forget: Boolean) {
         loop?.cancel(); loop = null
@@ -216,7 +243,11 @@ class Sync(
                 // so that items this device already shares with it are matched, not sent again.
                 for (collection in collections) queue(collection, account.personalSpaceId)
                 store.write(state.write())
-                if (state.token == null) pull()
+                if (state.token == null) {
+                    pull()
+                    // An item may name another one that was just matched with the server's.
+                    for (collection in collections) queue(collection, account.personalSpaceId)
+                }
                 push(account.personalSpaceId)
                 pull()
                 refused?.let { SyncStatus.Failed(it) } ?: SyncStatus.Synced(now())
@@ -265,9 +296,10 @@ class Sync(
             val id = byKey[key]
             val item = id?.let { items[it] }
             if (item == null) {
-                val newId = uuid7()
-                items[newId] = Item(key, space, null, null)
-                wanted += Mutation(uuid7(), space, collection.name, newId, Op.Put, null, withClocks(null, stamp(null, fields)))
+                val newId = collection.newId(key) ?: uuid7()
+                val home = collection.spaceOf(key) ?: space
+                items[newId] = Item(key, home, null, null)
+                wanted += Mutation(uuid7(), home, collection.name, newId, Op.Put, null, withClocks(null, stamp(null, fields)))
                 continue
             }
             val payload = stamp(item.base, fields)

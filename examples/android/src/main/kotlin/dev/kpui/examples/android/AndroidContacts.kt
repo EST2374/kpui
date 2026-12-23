@@ -1,6 +1,7 @@
 package dev.kpui.examples.android
 
 import android.accounts.Account
+import android.accounts.AccountManager
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ContentProviderOperation
@@ -31,6 +32,7 @@ import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.DraftEmail
 import dev.kpui.examples.apps.contacts.DraftNumber
 import dev.kpui.examples.apps.contacts.PhoneNumber
+import dev.kpui.examples.apps.contacts.PhoneNumbers
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -51,8 +53,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     /** The phone's country for formatting: the network's, the SIM's, or the language's. */
     private val country: String by lazy {
         val telephony = this.context.getSystemService(TelephonyManager::class.java)
-        listOf(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
-            .firstOrNull { !it.isNullOrEmpty() }!!.uppercase()
+        PhoneNumbers.country(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
     }
 
     override suspend fun contacts(): List<Contact> = withContext(Dispatchers.IO) {
@@ -205,12 +206,15 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     }
 
     /**
-     * The account new contacts go to, as the user chose it in the system's contacts settings,
-     * or `null` for the phone itself. Android 16 names it with its kind; Android 13 to 15 name
+     * The account new contacts go to: the user's kpui server where its contacts are on this phone
+     * ([OwnContacts]), else as the user chose it in the system's contacts settings, or `null` for
+     * the phone itself. Android 16 names it with its kind; Android 13 to 15 name
      * the account only; before that there is no such setting to read.
      */
     private fun newContactAccount(): Account? = try {
+        val server = AccountManager.get(context).getAccountsByType(AndroidPhoneBook.TYPE).firstOrNull()
         when {
+            server != null -> server
             Build.VERSION.SDK_INT >= 36 -> RawContacts.DefaultAccount.getDefaultAccountForNewContacts(resolver).account
             Build.VERSION.SDK_INT >= 33 -> @Suppress("DEPRECATION") ContactsContract.Settings.getDefaultAccount(resolver)
             else -> null
@@ -324,14 +328,23 @@ class AndroidContacts(private val starter: Context) : ContactSource {
         }
     }
 
-    /**
-     * The raw contact of [id] that new rows go to: the one its name comes from where that may
-     * be written, else the first that may. `null` when every part belongs to another app.
-     */
-    private fun writableRaw(id: Long): Long? {
+    /** The raw contact that gives contact [id] its name. */
+    private fun namedRaw(id: Long): Long {
         var named = 0L
         resolver.query(ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id), arrayOf(ContactsContract.Contacts.NAME_RAW_CONTACT_ID), null, null, null)?.use { c ->
             if (c.moveToFirst()) named = c.getLong(0)
+        }
+        return named
+    }
+
+    /**
+     * The raw contact of [id] that new rows go to: the one on the user's kpui server, so that the
+     * other devices get them, else the one its name comes from ([named]) where that may be
+     * written, else the first that may. `null` when every part belongs to another app.
+     */
+    private fun writableRaw(id: Long, named: Long): Long? {
+        resolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID), "${RawContacts.CONTACT_ID}=? AND ${RawContacts.DELETED}=0 AND ${RawContacts.ACCOUNT_TYPE}=?", arrayOf(id.toString(), AndroidPhoneBook.TYPE), null)?.use { c ->
+            if (c.moveToFirst()) return c.getLong(0)
         }
         var first: Long? = null
         for ((raw, writable) in rawContacts(id)) {
@@ -352,27 +365,35 @@ class AndroidContacts(private val starter: Context) : ContactSource {
             if (c.getInt(1) >= ContactsContract.DisplayNameSources.STRUCTURED_NAME) name = c.getString(0) ?: ""
             starred = c.getInt(2) != 0
         } ?: return null
-        val target = writableRaw(id)
+        val named = namedRaw(id)
+        val target = writableRaw(id, named)
         val ops = ArrayList<ContentProviderOperation>()
 
         if (draft.name != name) {
-            // The name's own row where it may be written; one of them, as the system's editor shows one.
-            var row: Long? = null
+            // The row that the contact is called by and the one on the server, where they may be
+            // written; else the first that may, as the system's editor shows one.
+            val names = LinkedHashMap<Long, Long>()
             val readOnly = readOnlyRaws(id)
             val where = "${Data.CONTACT_ID}=? AND ${Data.MIMETYPE}=?"
             resolver.query(Data.CONTENT_URI, arrayOf(Data._ID, Data.RAW_CONTACT_ID), where, arrayOf(id.toString(), StructuredName.CONTENT_ITEM_TYPE), Data._ID)?.use { c ->
-                while (c.moveToNext()) {
-                    if (c.getLong(1) in readOnly) continue
-                    if (row == null || c.getLong(1) == target) row = c.getLong(0)
-                }
+                while (c.moveToNext()) if (c.getLong(1) !in readOnly) names[c.getLong(1)] = c.getLong(0)
             }
-            val found = row
-            ops += when {
-                found != null && draft.name.isEmpty() -> ContentProviderOperation.newDelete(ContentUris.withAppendedId(Data.CONTENT_URI, found)).build()
-                found != null -> ContentProviderOperation.newUpdate(ContentUris.withAppendedId(Data.CONTENT_URI, found))
-                    .withValue(StructuredName.DISPLAY_NAME, draft.name).build()
-                draft.name.isEmpty() -> return null
-                else -> ContentProviderOperation.newInsert(Data.CONTENT_URI)
+            val rows = names.filterKeys { it == named || it == target }.values.ifEmpty { names.values.take(1) }
+            for (row in rows) {
+                val uri = ContentUris.withAppendedId(Data.CONTENT_URI, row)
+                if (draft.name.isEmpty()) {
+                    ops += ContentProviderOperation.newDelete(uri).build()
+                    continue
+                }
+                val change = ContentProviderOperation.newUpdate(uri).withValue(StructuredName.DISPLAY_NAME, draft.name)
+                // The provider splits the new name, and leaves the parts it finds none for as they
+                // were: a "Dr." of the old name would stay.
+                for (part in NAME_PARTS) change.withValue(part, null)
+                ops += change.build()
+            }
+            if (rows.isEmpty()) {
+                if (draft.name.isEmpty()) return null
+                ops += ContentProviderOperation.newInsert(Data.CONTENT_URI)
                     .withValue(Data.RAW_CONTACT_ID, target ?: return null)
                     .withValue(Data.MIMETYPE, StructuredName.CONTENT_ITEM_TYPE)
                     .withValue(StructuredName.DISPLAY_NAME, draft.name).build()
@@ -467,5 +488,9 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     } catch (e: Exception) {
         // A photo that went away between the query and here: the contact shows its initials.
         null
+    }
+
+    private companion object {
+        val NAME_PARTS = listOf(StructuredName.PREFIX, StructuredName.GIVEN_NAME, StructuredName.MIDDLE_NAME, StructuredName.FAMILY_NAME, StructuredName.SUFFIX)
     }
 }
