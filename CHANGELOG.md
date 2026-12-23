@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` (Android): settings work in an app with several processes (`android:process`).
+  With `Kpui.settingsHost = AndroidSettingsHost(this)` in `Application.onCreate`, a further
+  process reads and writes them through the main one, and its stores hear of every change.
+  Before, two processes overwrote each other's values. `Window.ask` and `pickFiles` get their
+  answer there too: kpui's request activity runs in the process that asked.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

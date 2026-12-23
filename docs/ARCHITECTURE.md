@@ -870,7 +870,18 @@ quietly keeping a token in plain text.
 Android needs no setup: `KpuiInitProvider`, a content provider in kpui-core's manifest that
 serves nothing, hands kpui the application's context before `Application.onCreate`, as
 AndroidX's start-up library does, so settings and secrets work in a receiver without a window
-too. A desktop program has no identity the system gives it and names itself once:
+too. An app with several processes (`android:process`) names the host in `Application.onCreate`
+(`Kpui.settingsHost = AndroidSettingsHost(this)`), since Android starts the provider in the main
+process only. Two processes must not keep the same `SharedPreferences` (each writes the whole
+file from its own copy), so in a further process the host reads and writes through the main one,
+over that provider; the main one announces each change with `notifyChange`, and the stores
+elsewhere take it over and tell their observers (`SettingsProcesses.kt`).
+`KpuiRequestActivity` is `multiprocess`, so it opens in the process that asked, where the waiting
+question is. The example apps use this for the camera and the photos: a home screen's process
+hardly ever ends, and what a picture app leaves behind there stays; a process of its own is one
+Android can end.
+
+A desktop program has no identity the system gives it and names itself once:
 `DesktopStorage.install("my-app")` sets both hosts (files in `$XDG_CONFIG_HOME/my-app`,
 `~/Library/Application Support` or `%APPDATA%`). The native desktop and the browser keep
 settings in memory and have no secrets yet.
