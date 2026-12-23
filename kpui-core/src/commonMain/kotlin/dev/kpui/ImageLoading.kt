@@ -249,7 +249,9 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         entry.used = ++clock
         kept[key] = entry
         bytes += entry.bytes
-        trim()
+        // The picture that came stays even past the limit: trimmed away now, it would draw its
+        // elements again, which would ask for it again, a load on every frame.
+        trim(keep = key)
         for (waiter in load.waiting) {
             waiter.load = null
             if (!waiter.window.isDisposed) waiter.window.invalidate(waiter.id)
@@ -262,11 +264,12 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
         const val MAX_FAILED = 512
     }
 
-    private fun trim() {
+    private fun trim(keep: Any? = null) {
         if (bytes <= maxBytes) return
         val byAge = kept.entries.sortedBy { it.value.used }
         for ((key, entry) in byAge) {
             if (bytes <= maxBytes) break
+            if (key == keep) continue
             kept.remove(key)
             bytes -= entry.bytes
         }

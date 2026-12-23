@@ -13,6 +13,7 @@ import kotlin.math.log2
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sinh
 import kotlin.math.tan
 
@@ -77,20 +78,35 @@ data class TileId(val level: Int, val x: Int, val y: Int) {
 class PlacedTile(val tile: TileId, val key: String, val left: Float, val top: Float, val width: Float, val height: Float)
 
 /**
- * What a map shows: the point in its middle ([x] and [y] in [Mercator]'s square) and how far
- * it is zoomed in. The zoom is a real number, since two fingers do not stop at whole levels;
- * the tiles come from the level nearest to it and are drawn a little larger or smaller.
+ * What a map shows: the point in its middle ([x] and [y] in [Mercator]'s square), how far it
+ * is zoomed in, and which way is up. The zoom is a real number, since two fingers do not stop
+ * at whole levels; the tiles come from the level nearest to it and are drawn a little larger
+ * or smaller.
+ *
+ * [bearing] is the compass direction at the top of the box, in degrees clockwise from north:
+ * 0 for a map with north up, 90 for one that looks east. A turned map is drawn as the map
+ * with north up, turned as a whole around the box's middle (`rotate(-bearing)`). So there are
+ * two kinds of pixels here: the box's own, which fingers, panels and upright things on the map
+ * use ([moved], [zoomed], [pointAt], [screenX], [screenY]), and the map's, along its own axes
+ * with east to the right, which is what gets drawn inside the turned layer ([offsetX],
+ * [offsetY], [tiles]). With north up the two are the same.
  */
-data class MapCamera(val x: Double, val y: Double, val zoom: Float) {
+data class MapCamera(val x: Double, val y: Double, val zoom: Float, val bearing: Float = 0f) {
     constructor(point: GeoPoint, zoom: Float) : this(Mercator.x(point.longitude), Mercator.y(point.latitude), zoom)
 
     /** The point in the middle. */
     val center: GeoPoint get() = GeoPoint(Mercator.latitude(y), Mercator.longitude(x))
 
+    /** The same middle and zoom with [degrees] at the top, clockwise from north. */
+    fun turned(degrees: Float): MapCamera {
+        // From 0 up to, not including, 360: no "-0", and no 360 that is north again.
+        return copy(bearing = (degrees % 360f + 360f) % 360f)
+    }
+
     /** The map moved by [dx] and [dy] pixels under the box, as a finger drags it. */
     fun moved(dx: Float, dy: Float): MapCamera {
         val world = Mercator.worldSize(zoom)
-        return at(x - dx / world, y - dy / world, zoom)
+        return at(x - mapX(dx, dy) / world, y - mapY(dx, dy) / world, zoom, bearing)
     }
 
     /**
@@ -101,24 +117,81 @@ data class MapCamera(val x: Double, val y: Double, val zoom: Float) {
         val target = to.coerceIn(MIN_ZOOM, MAX_ZOOM)
         val before = Mercator.worldSize(zoom)
         val after = Mercator.worldSize(target)
-        return at(x + focusX / before - focusX / after, y + focusY / before - focusY / after, target)
+        val fx = mapX(focusX, focusY)
+        val fy = mapY(focusX, focusY)
+        return at(x + fx / before - fx / after, y + fy / before - fy / after, target, bearing)
     }
 
-    /** How far [point] lies to the right of the box's middle, in pixels; the nearer way round the world. */
+    /**
+     * How far east of the middle [point] lies, in pixels along the map's own axes: where it is
+     * drawn inside the turned layer. The nearer way round the world.
+     */
     fun offsetX(point: GeoPoint): Float {
         var d = Mercator.x(point.longitude) - x
         if (d > 0.5) d -= 1.0 else if (d < -0.5) d += 1.0
         return (d * Mercator.worldSize(zoom)).toFloat()
     }
 
-    /** How far [point] lies below the box's middle, in pixels. */
+    /** How far south of the middle [point] lies, in pixels along the map's own axes. */
     fun offsetY(point: GeoPoint): Float = ((Mercator.y(point.latitude) - y) * Mercator.worldSize(zoom)).toFloat()
+
+    /** How far to the right of the box's middle [point] shows, in pixels: for what stands upright on a turned map. */
+    fun screenX(point: GeoPoint): Float = screenX(offsetX(point), offsetY(point))
+
+    /** How far below the box's middle [point] shows, in pixels. */
+    fun screenY(point: GeoPoint): Float = screenY(offsetX(point), offsetY(point))
+
+    /** Where the map's own [mx], [my] show in the box: to the right of its middle. */
+    fun screenX(mx: Float, my: Float): Float {
+        if (bearing == 0f) return mx
+        val turn = bearing * PI / 180.0
+        return (mx * cos(turn) + my * sin(turn)).toFloat()
+    }
+
+    /** Where the map's own [mx], [my] show in the box: below its middle. */
+    fun screenY(mx: Float, my: Float): Float {
+        if (bearing == 0f) return my
+        val turn = bearing * PI / 180.0
+        return (-mx * sin(turn) + my * cos(turn)).toFloat()
+    }
+
+    // The box's [dx], [dy] along the map's own axes.
+    private fun mapX(dx: Float, dy: Float): Float {
+        if (bearing == 0f) return dx
+        val turn = bearing * PI / 180.0
+        return (dx * cos(turn) - dy * sin(turn)).toFloat()
+    }
+
+    private fun mapY(dx: Float, dy: Float): Float {
+        if (bearing == 0f) return dy
+        val turn = bearing * PI / 180.0
+        return (dx * sin(turn) + dy * cos(turn)).toFloat()
+    }
 
     /** The point [dx] and [dy] pixels from the box's middle. */
     fun pointAt(dx: Float, dy: Float): GeoPoint = moved(-dx, -dy).center
 
     /**
-     * The tiles that cover a box of [width] × [height] pixels, of the level nearest to the zoom
+     * How wide the map has to be drawn, along its own axes, to fill a box of [width] ×
+     * [height] pixels once it is turned: the box itself with north up, more of the map for
+     * the box's corners otherwise.
+     */
+    fun coveredWidth(width: Float, height: Float): Float {
+        if (bearing == 0f) return width
+        val turn = bearing * PI / 180.0
+        return (width * abs(cos(turn)) + height * abs(sin(turn))).toFloat()
+    }
+
+    /** How high the map has to be drawn to fill a box of [width] × [height] pixels; see [coveredWidth]. */
+    fun coveredHeight(width: Float, height: Float): Float {
+        if (bearing == 0f) return height
+        val turn = bearing * PI / 180.0
+        return (width * abs(sin(turn)) + height * abs(cos(turn))).toFloat()
+    }
+
+    /**
+     * The tiles that cover [width] × [height] pixels of the map along its own axes
+     * ([coveredWidth], [coveredHeight] for a turned map), of the level nearest to the zoom
      * but not above [maxLevel]. The world repeats to the east and the west, so a column may
      * come twice; [PlacedTile.key] tells the two apart. With [of], the tiles of that level
      * instead, drawn as large as the zoom makes them.
@@ -160,10 +233,10 @@ data class MapCamera(val x: Double, val y: Double, val zoom: Float) {
         /** How close a place found by name or by a link shows when nothing says how large it is. */
         const val PLACE_ZOOM = 16f
 
-        /** A camera at [x], [y] and [zoom], brought back into the world where it left it. */
-        fun at(x: Double, y: Double, zoom: Float): MapCamera {
+        /** A camera at [x], [y] and [zoom] with [bearing] at the top, brought back into the world where it left it. */
+        fun at(x: Double, y: Double, zoom: Float, bearing: Float = 0f): MapCamera {
             val wrapped = x - floor(x)
-            return MapCamera(wrapped, y.coerceIn(0.0, 1.0), zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
+            return MapCamera(wrapped, y.coerceIn(0.0, 1.0), zoom.coerceIn(MIN_ZOOM, MAX_ZOOM), bearing)
         }
 
         /** The camera that shows all of [box] in [width] × [height] pixels, with some room around it. */
