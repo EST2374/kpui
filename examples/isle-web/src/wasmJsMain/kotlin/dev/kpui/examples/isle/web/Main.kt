@@ -2,6 +2,7 @@ package dev.kpui.examples.isle.web
 
 import dev.kpui.Kpui
 import dev.kpui.ToggleInspector
+import dev.kpui.examples.apps.AppLook
 import dev.kpui.rgb
 import dev.kpui.web.BrowserStorage
 import dev.kpui.web.BrowserWindow
@@ -30,6 +31,7 @@ fun main() {
             for (i in 0 until length(list)) fonts.load(base + fontUrl(list, i), fontIndex(list, i))
             Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
             BrowserStorage.install("kpui-isle")
+            AppLook.keepIn(Kpui.settings(AppLook.STORE))
             lateinit var window: BrowserWindow
             val page = IslePage({ window.window }, sampleWeather = hasQuery("sample"))
             // Behind the launcher's sky and sea while a frame is late, not a white flash.

@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.settings
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppColor
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
@@ -10,7 +13,7 @@ import dev.kpui.examples.apps.files.formatSize
 private val settingsAccent = rgb(0x4A6FA5)
 
 /** The settings app's light and dark theme, starting in [mode]. */
-fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+fun settingsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(settingsAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xF4F4F2), surface = Color.White, text = rgb(0x111111)))
     },
@@ -50,6 +53,8 @@ internal object SettingsIcons {
     const val Camera = "M4 7h3.5l1.5-2h6l1.5 2H20v12H4zM12 10a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"
     const val Folder = "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"
     const val Note = "M6 3h12v18H6zM9 8h6M9 12h6M9 16h3"
+    /** A drop of paint. */
+    const val Look = "M12 3.5c3.5 4 6 7 6 10.5a6 6 0 0 1-12 0c0-3.5 2.5-6.5 6-10.5zM9 14.5a3 3 0 0 0 3 3"
 }
 
 private val blue = rgb(0x3F8FD8)
@@ -131,6 +136,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 is SettingsScreen.Unlock -> unlock(screen.grant)
                 is SettingsScreen.App -> appPage(screen.id)
                 is SettingsScreen.Tones -> tonesPage(screen.kind)
+                SettingsScreen.Look -> {
+                    header("Shape and colour")
+                    div { lookPage() }
+                }
             }
         }
     }
@@ -190,10 +199,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             for (grant in waiting) {
                 div {
                     id("needs-${grant.name}"); row(); itemsCenter(); gap(14.px); mx(16.px); mb(12.px); px(16.px); py(12.px)
-                    flexNone(); cursorPointer(); drop(20f); bg(settingsAccent.withAlpha(0.12f))
-                    active { bg(settingsAccent.withAlpha(0.2f)) }
+                    flexNone(); cursorPointer(); drop(20f); bg(theme.palette.accent.withAlpha(0.12f))
+                    active { bg(theme.palette.accent.withAlpha(0.2f)) }
                     onClick { model.nav.push(SettingsScreen.Unlock(grant)) }
-                    icon(SettingsIcons.Key) { size(20.px); stroke(1.8f); color(settingsAccent) }
+                    icon(SettingsIcons.Key) { size(20.px); stroke(1.8f); color(theme.palette.accent) }
                     div {
                         col(); flex1(); minW(0.px)
                         text("Change this here") { size(15.px) }
@@ -476,7 +485,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                             listRow("network-${network.name}", network.name, detail, onTap = { model.open(PhoneSetting.Wifi) }) {
                                 icon(SettingsIcons.Wifi) {
                                     size(20.px); stroke(1.8f)
-                                    color(if (network.connected) settingsAccent else theme.palette.text.withAlpha(0.35f + 0.65f * network.level / 4f))
+                                    color(if (network.connected) theme.palette.accent else theme.palette.text.withAlpha(0.35f + 0.65f * network.level / 4f))
                                 }
                             }
                         }
@@ -897,7 +906,10 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             settingRow(PhoneSetting.DefaultApps)
         }
         heading("kpui apps")
-        card { for (switch in model.switches) switchRow(switch) }
+        card {
+            lookRow()
+            for (switch in model.switches) switchRow(switch)
+        }
         heading(SettingsGroup.Apps.title)
         card {
             for (setting in PhoneSetting.entries) {
@@ -922,6 +934,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             mt(4.px)
             for (setting in matches.settings) settingRow(setting)
             for (role in matches.roles) roleRow(role)
+            if (matches.look) lookRow()
             for (switch in matches.switches) switchRow(switch)
         }
     }
@@ -968,7 +981,7 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
         entry(
             key = "role-${role.role.substringAfterLast('.')}",
             icon = iconOf(role),
-            tint = settingsAccent,
+            tint = AppLook.color?.light ?: settingsAccent,
             on = held,
             title = role.title,
             detail = when (held) {
@@ -979,6 +992,19 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
             onTap = { model.tap(role) },
         ) { icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) } }
     }
+
+    private fun ParentElement.lookRow() = entry(
+        key = "look",
+        icon = SettingsIcons.Look,
+        tint = violet,
+        on = null,
+        title = "Shape and colour",
+        detail = "${AppLook.shape.title} · " + when (val color = AppLook.color) {
+            null -> "Each app its own colour"
+            else -> AppColor.named.firstOrNull { it.second == color }?.first ?: "A colour of your own"
+        },
+        onTap = { model.nav.push(SettingsScreen.Look) },
+    ) { icon(SettingsIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) } }
 
     private fun ParentElement.switchRow(switch: AppSwitch) {
         val on = model.isOn(switch)

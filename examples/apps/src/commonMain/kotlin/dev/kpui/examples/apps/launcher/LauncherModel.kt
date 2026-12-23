@@ -655,6 +655,10 @@ class LauncherModel(
     var settingsOpen by state(false)
         private set
 
+    /** Whether the page for the shape and the colour of the apps is open, which the settings lead to. */
+    var lookOpen by state(false)
+        private set
+
     /** The widget being dragged, if one is. */
     var widgetDrag by state<WidgetDrag?>(null)
         private set
@@ -740,8 +744,8 @@ class LauncherModel(
      */
     var wallpaperTone by state(WallpaperTone.Dark)
 
-    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade. */
-    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen
+    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade or the dark page over all of it. */
+    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen && !lookOpen
 
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.
@@ -1193,6 +1197,7 @@ class LauncherModel(
         cancelDrag()
         openFolder = null
         settingsOpen = false
+        lookOpen = false
         if (editing) stopEditing()
         page = 0
     }
@@ -1233,6 +1238,7 @@ class LauncherModel(
         menu = null
         cancelDrag()
         settingsOpen = false
+        lookOpen = false
         closeWidgetPicker()
         pendingRemoval = null
         editing = false
@@ -1407,6 +1413,7 @@ class LauncherModel(
     fun stopEditing() {
         editing = false
         settingsOpen = false
+        lookOpen = false
         widgetPickerOpen = false
         pendingRemoval = null
     }
@@ -1441,6 +1448,20 @@ class LauncherModel(
 
     fun closeSettings() {
         settingsOpen = false
+    }
+
+    /** Opens the page for the shape and the colour in the place of the settings sheet. */
+    fun openLook() {
+        if (kids.active) return
+        settingsOpen = false
+        editing = true
+        lookOpen = true
+    }
+
+    /** Closes that page, back to the settings it was opened from. */
+    fun closeLook() {
+        lookOpen = false
+        openSettings()
     }
 
     /** Changes the settings and saves them. */

@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-components`: `Metrics.cornerStyle` (`CornerStyle.Round`, `Drop`, `Pill`, `Square`,
+  `Leaf`) says how a theme cuts the corners of buttons, fields, cards, menus and dialogs, with
+  `Theme.withCorners(style, radius)` to change them all at once and `corners(radius)` for
+  surfaces of one's own. The default, `Round`, looks as before. `material3Theme(seed, dark)` is
+  the component set in the style of Material 3, its colours made out of one.
+  `Color.withTone(tone, maxChroma)` gives a colour's hue at another lightness,
+  `Color.tone` says the one it has. `Themes.current`
+  is open, for a theme with the user's own choice on top. New style rule `switch.thumb.on`,
+  and `StyleSheet + StyleSheet` for the rules of both.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

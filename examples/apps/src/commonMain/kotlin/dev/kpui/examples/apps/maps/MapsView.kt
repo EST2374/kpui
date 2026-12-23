@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
@@ -26,7 +27,7 @@ private val darkGround = DarkMap.color(ground)
  * The maps app's light and dark theme, starting in [mode]. In the dark one the map goes dark
  * too: its tiles through [DarkMap] where the platform can, else dimmed.
  */
-fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+fun mapsThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(mapsAccent, onAccent = Color.White).let {
         it.copy(palette = it.palette.copy(window = rgb(0xF4F3EF), surface = Color.White, text = rgb(0x14181A)))
     },
