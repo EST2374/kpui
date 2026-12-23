@@ -1810,3 +1810,26 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
     its state is written from two threads.
+234. **A style rule that makes a search field taller leaves its glass behind (messenger).**
+    `searchField` places the glass and the cross by `metrics.controlHeight`, not by the height the
+    field gets: 48 px from the rule `searchfield.input` put them 8 px too high. Workaround: the
+    height in the theme's metrics, for every control at once. *Would help:* both centred in the
+    field, whatever its height.
+235. **A time that sits beside the last line has no way to be laid out (messenger).** Every
+    messenger lets the time share the last line where it fits and take one of its own where it
+    does not. Text cannot flow around a box in the corner, so the bubble ends its text with
+    no-break spaces as wide as the time and draws the time over them. *Would help:* an
+    inline box in a rich text, or a trailing element `text` leaves room for.
+236. **The variation selector for an emoji is not heard on the desktop (messenger).** "❤\uFE0F" and
+    "☀\uFE0F" ask for the coloured picture, but the text's own font is used where it has the
+    character. Inter has both, so a black heart stands in a row of coloured emoji. *Would help:*
+    a character followed by U+FE0F going to the emoji font before any other.
+237. **A menu on a message cannot be a popover (messenger).** The bubble stands out of the
+    darkened page with something above it and something below it, and all three move together to
+    fit the window. A popover hangs on one side of its anchor and knows nothing of a second.
+    Workaround: an overlay that keeps the bubble's bounds from the event and places three boxes
+    itself. *Would help:* a popover with parts on both sides, or its placement as a function.
+238. **The hover colours of a palette do not follow its window colour (messenger).** The suite's
+    warm grey page with the standard palette had bluish icon buttons and tabs under the pointer,
+    and each component needed a rule of its own. *Would help:* hover and pressed states mixed
+    from the text's colour by default, so they fit any page.

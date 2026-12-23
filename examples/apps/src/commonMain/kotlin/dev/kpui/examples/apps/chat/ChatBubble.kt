@@ -1,0 +1,242 @@
+package dev.kpui.examples.apps.chat
+
+import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
+
+/** What a bubble does when it is touched; one without them is a picture of itself, as in the menu on it. */
+internal class BubbleActions(
+    /** A long press or a right click, with where the bubble is in the window. */
+    val menu: (Message, Rect) -> Unit,
+    /** A tap on a quote, which leads to the message it quotes. */
+    val jump: (Int, Window) -> Unit,
+    /** A tap on a picture. */
+    val view: (Message) -> Unit,
+    /** The words a search looks for, marked in the text. */
+    val marks: String = "",
+    /** The message a jump led to. */
+    val found: Int? = null,
+)
+
+/**
+ * One message as a bubble. Three corners are round and one is nearly square, at the top on the
+ * side of who wrote it, on the [first] of a run. The time stands at the end of the last line
+ * where it fits, and below it where it does not.
+ */
+internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message, first: Boolean, actions: BubbleActions?): Div = div {
+    val palette = theme.palette
+    val colors = ChatColors.of(theme)
+    val mine = message.mine
+    val meta = if (mine) colors.mineMeta else palette.textMuted
+    id(message.id)
+    relative(); col(); minW(0.px)
+    val sharp = if (first) theme.metrics.dropCorner else ROUND.px
+    if (mine) rounded(ROUND.px, sharp, ROUND.px, ROUND.px) else rounded(sharp, ROUND.px, ROUND.px, ROUND.px)
+    bg(if (mine) colors.mine else palette.surface)
+    if (actions != null) {
+        if (actions.found == message.id) shadow(palette.accent, blur = 0.px, spread = 2.px)
+        if (!message.deleted) {
+            onLongPress { actions.menu(message, it.bounds) }
+            onContextMenu { actions.menu(message, it.bounds) }
+        }
+    }
+    if (message.deleted) {
+        div {
+            row(); itemsCenter(); gap(8.px); py(8.px); px(PAD.px)
+            icon(AppIcons.Declined) { size(16.px); stroke(1.8f); flexNone(); color(meta) }
+            text(message.summary) { size(15.px); color(meta); italic() }
+            text(message.time) { size(11.px); color(meta); flexNone() }
+        }
+        return@div
+    }
+    val head = chat.group && !mine && first && message.sender != null
+    if (head || message.forwarded) {
+        div {
+            col(); px(PAD.px); pt(8.px)
+            if (head) text(message.sender.firstName) { size(13.px); weight(FontWeight.Medium); color(colors.name(message.sender.hue)) }
+            if (message.forwarded) {
+                div {
+                    row(); itemsCenter(); gap(5.px)
+                    icon(ChatIcons.Forward) { size(13.px); stroke(1.8f); flexNone(); color(meta) }
+                    text("Forwarded") { size(12.px); color(meta) }
+                }
+            }
+        }
+    }
+    val quoted = message.replyTo?.let { id -> chat.messages.firstOrNull { it.id == id } }
+    if (quoted != null) quote(chat, quoted, if (mine) colors.mineQuote else colors.theirsQuote, actions)
+    val headed = head || message.forwarded || quoted != null
+    when {
+        message.picture != null -> pictureBody(message, message.picture, meta, headed, first, actions)
+        message.voice != null -> voiceBody(model, message, message.voice, meta, colors, actions != null)
+        message.poll != null -> pollBody(model, chat, message, message.poll, meta, actions != null)
+        else -> div { textBody(message, meta, if (headed) 3f else 8f, actions?.marks.orEmpty()) }
+    }
+}
+
+/** The message this one answers, small and above it. */
+private fun Div.quote(chat: Chat, quoted: Message, fill: Color, actions: BubbleActions?) = div {
+    id("quote"); col(); gap(1.px); mx(5.px); mt(5.px); px(10.px); py(7.px); rounded((ROUND - 5).px); bg(fill)
+    if (actions != null) {
+        role(Role.Button); cursorPointer(); keepFocus()
+        onClick { actions.jump(quoted.id, it.window) }
+    }
+    text(chat.author(quoted)) { size(13.px); weight(FontWeight.Medium); ellipsis() }
+    text(quoted.summary) { size(13.px); ellipsis() }
+}
+
+/** Who wrote [message], as a quote names them. */
+internal fun Chat.author(message: Message): String = when {
+    message.mine -> "You"
+    message.sender != null -> message.sender.firstName
+    else -> firstName
+}
+
+/** The words, with the time at the end of their last line. */
+private fun Div.textBody(message: Message, meta: Color, top: Float, marks: String) {
+    relative(); px(PAD.px); pt(top.px); pb(8.px)
+    text(message.text) {
+        size(15.px); lineHeight(1.36f)
+        if (marks.isNotEmpty()) {
+            val mark = theme.palette.accent.withAlpha(0.28f)
+            var at = message.text.indexOf(marks, ignoreCase = true)
+            while (at >= 0) {
+                span(at, at + marks.length) { bg(mark) }
+                at = message.text.indexOf(marks, at + marks.length, ignoreCase = true)
+            }
+        }
+        // Room for the time after the last word: a space where the line may break, and then
+        // spaces that stay together. If they don't fit, they make the line the time stands on.
+        append(" " + NO_BREAK.repeat(metaWidth(message)))
+    }
+    div { absolute(); right(PAD.px); bottom(7.px); time(message, meta) }
+}
+
+/** How many no-break spaces of the text are as wide as the time, the ticks and a gap before them. */
+private fun metaWidth(message: Message): Int {
+    val pixels = 8f + message.time.length * 6.4f + (if (message.edited) 38f else 0f) + (if (message.mine) 19f else 0f)
+    return (pixels / 4.1f).toInt() + 1
+}
+
+/** The time, "Edited", and the ticks on the user's own messages. */
+private fun Div.time(message: Message, meta: Color) {
+    row(); itemsCenter(); gap(3.px); flexNone()
+    text(if (message.edited) "Edited ${message.time}" else message.time) { size(11.px); color(meta) }
+    if (message.mine) ticks(message, sent = meta, read = meta)
+}
+
+private fun Div.pictureBody(message: Message, picture: SamplePicture, meta: Color, headed: Boolean, first: Boolean, actions: BubbleActions?) {
+    val inner = (ROUND - 4).px
+    val corner = if (headed || first) 3.px else inner
+    div {
+        id("picture"); relative(); m(4.px); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); h((PICTURE_WIDTH * 0.6f).px); overflowHidden()
+        if (message.mine) rounded(inner, corner, inner, inner) else rounded(corner, inner, inner, inner)
+        role(Role.Image); label(picture.label)
+        if (actions != null) {
+            cursorPointer(); keepFocus()
+            onClick { actions.view(message) }
+        }
+        canvas({ absolute(); inset(0.px) }) { paint(picture) }
+        if (message.text.isEmpty()) {
+            div {
+                absolute(); right(6.px); bottom(6.px); px(7.px); py(2.px); roundedFull(); bg(rgba(0, 0, 0, 0.55f))
+                time(message, Color.White)
+            }
+        }
+    }
+    if (message.text.isNotEmpty()) div { w(PICTURE_WIDTH.px); maxW(Fraction(1f)); textBody(message, meta, 2f, actions?.marks.orEmpty()) }
+}
+
+private fun Div.voiceBody(model: ChatModel, message: Message, seconds: Int, meta: Color, colors: ChatColors, live: Boolean) = div {
+    row(); itemsCenter(); gap(10.px); pl(8.px); pr(PAD.px); py(8.px)
+    val accent = theme.palette.accent
+    val plays = model.playing == message.id
+    val played = if (plays) model.playedMillis else 0
+    div {
+        id("play"); size(44.px); roundedFull(); row(); center(); flexNone(); bg(accent)
+        role(Role.Button); label(if (plays) "Stop" else "Play voice message, ${clock(seconds)}")
+        if (live) {
+            cursorPointer(); focusable(); keepFocus()
+            active { bg(accent.mix(theme.palette.text, 0.16f)) }
+            onClick { model.play(message) }
+        }
+        icon(if (plays) AppIcons.Pause else AppIcons.Play) { size(20.px); color(theme.palette.onAccent) }
+    }
+    div {
+        col(); gap(3.px)
+        val wave = if (message.mine) colors.mineWave else colors.theirsWave
+        canvas({ w(WAVE_WIDTH.px); h(26.px) }) {
+            val step = width / WAVE_BARS
+            val done = if (plays) played / (seconds * 1_000f) * WAVE_BARS else 0f
+            for (i in 0 until WAVE_BARS) {
+                val bar = 4f + loudness(message.id, i) * (height - 4f)
+                val x = step * i + step / 2f
+                line(x, (height - bar) / 2f + 1f, x, (height + bar) / 2f - 1f, if (!plays || i < done) accent.takeIf { plays } ?: wave else wave, 2.4f)
+            }
+        }
+        div {
+            row(); itemsCenter(); gap(8.px)
+            text(clock(if (plays) played / 1_000 else seconds)) { size(11.px); color(meta) }
+            spacer()
+            div { time(message, meta) }
+        }
+    }
+}
+
+/** How loud a voice message is at its bar [index], 0 to 1: made up, but the same for a message every time. */
+private fun loudness(seed: Int, index: Int): Float {
+    val noise = ((seed * 7919 + index * 104729) * 31 xor (index * 2654435)) ushr 3 and 0xFF
+    // Louder in words and quieter between them.
+    val word = if ((index + seed) % 9 < 6) 1f else 0.35f
+    return (0.25f + 0.75f * noise / 255f) * word
+}
+
+private fun Div.pollBody(model: ChatModel, chat: Chat, message: Message, poll: Poll, meta: Color, live: Boolean) = div {
+    val palette = theme.palette
+    col(); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); px(PAD.px); pt(6.px); pb(8.px)
+    text(poll.question) { size(15.px); weight(FontWeight.Medium) }
+    val most = maxOf(1, poll.options.sumOf { it.votes })
+    for ((index, option) in poll.options.withIndex()) {
+        div {
+            id("option-$index"); col(); justifyCenter(); gap(5.px); minH(44.px)
+            role(Role.RadioButton); label("${option.text}, ${option.votes} votes"); checked(option.mine)
+            if (live) {
+                cursorPointer(); focusable(); keepFocus()
+                onClick { model.vote(chat.id, message.id, index) }
+            }
+            div {
+                row(); itemsCenter(); gap(6.px)
+                text(option.text) { size(15.px); flex1() }
+                if (option.mine) icon(AppIcons.Check) { size(16.px); stroke(2f); flexNone(); color(palette.accent) }
+                text("${option.votes}") { size(13.px); color(meta); flexNone() }
+            }
+            div {
+                h(5.px); roundedFull(); overflowHidden(); bg(palette.text.withAlpha(0.10f))
+                div { hFull(); roundedFull(); bg(palette.accent); animate(option.votes.toFloat() / most, 220) { w(Fraction(it)) } }
+            }
+        }
+    }
+    div { row(); justifyEnd(); time(message, meta) }
+}
+
+/** The reactions under a bubble; the user's own is ringed. */
+internal fun ParentElement.reactions(model: ChatModel, chat: Chat, message: Message) = div {
+    // Over the bubble's lower edge, so that they belong to it.
+    row(); gap(4.px); mt((-5).px); px(10.px); flexNone(); relative()
+    for (reaction in message.reactions) {
+        div {
+            id("reaction-${reaction.emoji}"); row(); itemsCenter(); gap(4.px); h(26.px); px(8.px); roundedFull()
+            bg(theme.palette.surface); border(2.px, theme.palette.window)
+            role(Role.Button); label("${reaction.emoji} ${reaction.count}"); cursorPointer(); keepFocus()
+            onClick { model.react(chat.id, message.id, reaction.emoji) }
+            text(reaction.emoji) { size(13.px) }
+            text("${reaction.count}") { size(12.px); color(if (reaction.mine) theme.palette.accent else theme.palette.textMuted); weight(FontWeight.Medium) }
+        }
+    }
+}
+
+private const val ROUND = 18
+private const val PAD = 13
+private const val PICTURE_WIDTH = 268
+private const val WAVE_BARS = 32
+private const val WAVE_WIDTH = 150
+private const val NO_BREAK = "\u00A0"

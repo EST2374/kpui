@@ -13,6 +13,8 @@ import dev.kpui.examples.apps.gallery.galleryThemes
 import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.messages.messagesThemes
 import dev.kpui.examples.apps.chat.ChatModel
+import dev.kpui.examples.apps.chat.ChatPage
+import dev.kpui.examples.apps.chat.ChatTab
 import dev.kpui.examples.apps.chat.ChatView
 import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.launcher.ClockAlign
@@ -558,7 +560,7 @@ private fun appShots(shot: Shot) {
     shot("chat-typing", 1200, 780, ThemeMode.Light, { ChatView(sent, chatThemes(it)) }) { window ->
         // Into the composer at the bottom of the conversation, a message, Enter, and a second
         // and a half: the other side has read it and is typing.
-        window.clickText("Type a message")
+        window.clickText("Message")
         window.window.textInput("Is that the one by the lake?")
         window.window.keyDown(Keys.Enter)
         window.advance(1_500)
@@ -570,6 +572,36 @@ private fun appShots(shot: Shot) {
     // A search in the list: the pill with its cross, and the chats that match.
     val searching = ChatModel().apply { search = "ta" }
     shot("chat-search", 1200, 780, ThemeMode.Dark, { ChatView(searching, chatThemes(it)) }) {}
+    // The rest of the messenger, on a phone: each page as the user first sees it.
+    fun phone(name: String, mode: ThemeMode = ThemeMode.Light, signedIn: Boolean = true, act: (HeadlessWindow, ChatModel) -> Unit) {
+        val model = ChatModel(signedIn = signedIn)
+        shot(name, 390, 844, mode, { ChatView(model, chatThemes(it)) }) { window ->
+            act(window, model)
+            window.renderPng()
+        }
+    }
+    phone("chat-phone-group") { _, model -> model.select(2) }
+    phone("chat-phone-menu", ThemeMode.Dark) { window, model ->
+        model.select(1)
+        window.renderPng()
+        val bubble = window.boundsOf(6).center
+        window.window.mouseDown(bubble.x, bubble.y, MouseButton.Right)
+        window.window.mouseUp(bubble.x, bubble.y, MouseButton.Right)
+    }
+    phone("chat-phone-people") { _, model -> model.show(ChatTab.People) }
+    phone("chat-phone-you", ThemeMode.Dark) { _, model -> model.show(ChatTab.You) }
+    phone("chat-phone-info") { _, model ->
+        model.select(2)
+        model.open(ChatPage.Info)
+    }
+    phone("chat-phone-welcome", signedIn = false) { _, _ -> }
+    phone("chat-phone-key", signedIn = false) { _, model -> model.signIn() }
+    phone("chat-phone-import") { window, model ->
+        model.open(ChatPage.Import)
+        window.renderPng()
+        window.click("import-start")
+        window.advance(3_300)
+    }
 
     // The call screen (APPS-ROADMAP.md, T3): a call ringing, and one that goes on, muted.
     fun call(name: String, phase: CallPhase) {

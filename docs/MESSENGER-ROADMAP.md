@@ -2,7 +2,7 @@
 
 The chat in [examples/apps](../examples/apps/src/commonMain/kotlin/dev/kpui/examples/apps/chat)
 is a messenger's look with nothing behind it. `ChatModel` holds made-up chats and answers with
-canned replies. This roadmap turns it into a real messenger that depends on no single company.
+canned replies ("The look" below says which screens there are). This roadmap turns it into a real messenger that depends on no single company.
 It speaks [Matrix](https://spec.matrix.org/), an open and federated protocol with end-to-end
 encryption, so it works with any homeserver: one the user runs, one run by an organisation, or
 a public one in the EU.
@@ -34,11 +34,37 @@ in the example.
 - [ ] C10 Privacy and data protection · Depends on: C2, C5
 - [ ] C11 A homeserver of our own for tests and use · Depends on: C2
 - [ ] C12 A hosted server for the app's users (Hetzner, Germany) · Depends on: C4, C8, C10, C11
+- [ ] C13 Voice messages and polls · Depends on: C4, C7
 
 Work order: C1 needs nothing new and comes first. C2 and C3 make the app real. C4 comes before
 anyone uses it with real people, because a Matrix client without encryption is not something
 to use for private messages. The others can follow in any order once their framework items exist. C12 comes last: a server
 for other people only once encryption, push and the privacy page are in.
+
+## The look
+
+Drawn first and chosen by the maintainer on 2026-12-23, then built in `examples/apps` on sample
+data. Every screen the items below need is there, so an item puts something behind a screen
+instead of inventing one. The app is not to be given to anyone before C4: its pages already say
+that only the people in a chat can read it, which is only true from then on.
+
+- **Messages** are drops, the suite's shape: the square corner is at the top, on the writer's
+  side. The user's own are light green (dark green in the dark), everybody else's have the
+  colour of a surface, on a plain page without wallpaper. In a group the first of a run carries
+  the name and the last the avatar. The time stands beside the last line where there is room.
+- **Three tabs**: Chats, People, You. Wide windows show the list and the chat side by side, and
+  a page opens in the chat's place.
+- **On a message**: a long press or a right click lifts the bubble out of the darkened page,
+  with six emoji above it and reply, copy, forward, edit and delete below (C6).
+- **Invites** stand above the list with "Accept" and a cross, never among the chats (C9).
+- **"Private" with a lock** stands under a person's name, not "online": the project's server
+  runs with presence off. The seven emoji of C4 are "Is this really Jonas?".
+- **First start**: sign in, then the recovery key, which has to be kept before the app goes on
+  (C2, C4). "Bring old chats along" is ROADMAP's X3.
+- **The words are plain**: no "homeserver", "room", "verify" or "encryption" on a screen.
+
+`ChatTest` drives all of it. What is made up is in `Chats.kt`, and `ChatModel`'s functions are the
+places where C1's `ChatBackend` goes.
 
 ## Decisions that hold for every item
 
@@ -287,6 +313,17 @@ away.
   backup into it, sign in from the desktop and the phone, write between two accounts on it,
   check that it reaches no other server, get a push on the locked phone, report a message and deactivate a
   test account.
+
+### C13 · Voice messages and polls
+
+- Both are in the look and work on sample data; the recording is only counted, not heard.
+- A voice message is recorded on the device (Android's `MediaRecorder`, Opus), sent as
+  encrypted media with its length and waveform (`org.matrix.msc3245.voice`), and played in the
+  bubble. The framework has no microphone yet: that is an item of its own, for Android and the
+  desktop.
+- Polls are Matrix's `m.poll.start`, `m.poll.response` and `m.poll.end` events. The user can
+  change a vote, and who started a poll can end it, which the look does not have yet.
+- Check: record on the phone, listen on the desktop. Vote from two accounts.
 
 ## Not planned
 
