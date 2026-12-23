@@ -46,6 +46,49 @@ class SettingsTest {
         assertTrue(host.read(SettingsStore.DEFAULT).isEmpty())
     }
 
+    // What a further process of an Android app does when the main one announces a change.
+    @Test
+    fun aStoreTakesOverWhatAnotherProcessWrote() {
+        val store = Kpui.settings("camera")
+        val heard = ArrayList<String?>()
+        store.observe("grid") { heard += it }
+
+        // Not read yet: nothing to correct, and nothing to tell.
+        host.write("camera", "grid", "false")
+        store.refresh()
+        assertEquals(emptyList<String?>(), heard)
+        assertEquals("false", store["grid"])
+
+        host.write("camera", "grid", "true")
+        assertEquals("false", store["grid"], "a store reads its host once")
+        store.refresh()
+        assertEquals("true", store["grid"])
+        store.refresh()
+        assertEquals(listOf<String?>("true"), heard, "told once for one change")
+
+        host.write("camera", "grid", null)
+        store.refresh()
+        assertNull(store["grid"])
+        assertEquals(listOf("true", null), heard)
+    }
+
+    // The main process saves for another one at once and tells its screens later, on their thread.
+    @Test
+    fun aValuePutForAnotherProcessIsToldAsItIsByThen() {
+        val store = Kpui.settings("camera")
+        val heard = ArrayList<String?>()
+        store.observe("grid") { heard += it }
+
+        assertTrue(store.put("grid", "true"))
+        assertFalse(store.put("grid", "true"))
+        assertEquals("true", host.read("camera")["grid"])
+        assertEquals(emptyList<String?>(), heard)
+
+        store["grid"] = "false"
+        store.tell("grid")
+        assertEquals(listOf<String?>("false", "false"), heard, "never the value that was replaced")
+    }
+
     @Test
     fun aStoreReadsWhatTheHostKeptBefore() {
         host.write("phone", "page", "2")

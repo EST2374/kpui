@@ -81,6 +81,7 @@ internal class DayStage {
 
         lampAt = null; headAt = null; cupAt = null; screenAt = null
         scene3d(camera, lighting) {
+            smoothEdges = true
             ground(Models.lawn)
             when (activity) {
                 Activity.ToWork -> train(phase, sky, reach, forward = true)

@@ -1,8 +1,12 @@
 package dev.kpui
 
 import kotlin.jvm.JvmInline
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Something a box can be filled with: a [Color] or a [LinearGradient]. */
 sealed interface Fill
@@ -51,6 +55,15 @@ value class Color(val argb: Int) : Fill {
     }
 }
 
+/** The relative luminance of WCAG, 0 for black to 1 for white; the alpha does not count. */
+internal fun Color.luminance(): Float =
+    0.2126f * linearLight(red) + 0.7152f * linearLight(green) + 0.0722f * linearLight(blue)
+
+private fun linearLight(channel: Int): Float {
+    val c = channel / 255f
+    return if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)
+}
+
 /** Opaque colour from `0xRRGGBB`. */
 fun rgb(hex: Int): Color = Color(0xFF000000.toInt() or (hex and 0xFFFFFF))
 
@@ -87,6 +100,26 @@ fun hsla(h: Float, s: Float, l: Float, a: Float = 1f): Color {
 /** A gradient running at [angle] degrees (0 = left to right, 90 = top to bottom). */
 data class LinearGradient(val angle: Float, val stops: List<Stop>) : Fill {
     data class Stop(val position: Float, val color: Color)
+
+    /** The colour at ([x], [y]) of a box this fills, as the renderers blend it. */
+    internal fun colorAt(x: Float, y: Float, left: Float, top: Float, width: Float, height: Float): Color {
+        val radians = angle * PI.toFloat() / 180f
+        val dx = cos(radians)
+        val dy = sin(radians)
+        val half = abs(width / 2f * dx) + abs(height / 2f * dy)
+        val along = (x - left - width / 2f) * dx + (y - top - height / 2f) * dy
+        val t = if (half == 0f) 0f else (along / half + 1f) / 2f
+        var before = stops.firstOrNull() ?: return Color.Transparent
+        for (i in stops.indices) {
+            val stop = stops[i]
+            if (t < stop.position) {
+                val length = stop.position - before.position
+                return if (length <= 0f) stop.color else before.color.mix(stop.color, (t - before.position) / length)
+            }
+            before = stop
+        }
+        return before.color
+    }
 }
 
 fun linearGradient(angle: Float, from: Color, to: Color): LinearGradient =
