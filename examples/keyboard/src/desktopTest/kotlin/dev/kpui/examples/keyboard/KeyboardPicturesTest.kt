@@ -32,8 +32,8 @@ class KeyboardPicturesTest {
         return mapOf(KeyboardLanguage.German to WordList.parse(file.readText()).plus(EverydayWords.of(KeyboardLanguage.German)))
     }
 
-    private fun picture(name: String, height: Int, mode: ThemeMode, before: (HeadlessWindow) -> Unit = {}, view: (Themes) -> View) {
-        val host = HeadlessWindow(390, height, scale = 2f, background = if (mode == ThemeMode.Dark) rgb(0x2A2A2A) else rgb(0xDADADA), clock = clock) {
+    private fun picture(name: String, height: Int, mode: ThemeMode, width: Int = 390, before: (HeadlessWindow) -> Unit = {}, view: (Themes) -> View) {
+        val host = HeadlessWindow(width, height, scale = 2f, background = if (mode == ThemeMode.Dark) rgb(0x2A2A2A) else rgb(0xDADADA), clock = clock) {
             view(keyboardThemes(mode))
         }
         // The words for what was typed are worked out by now.
@@ -59,6 +59,8 @@ class KeyboardPicturesTest {
         model.numberRow = true
         model.tap(model.rows.flatten().first { it.id == "key-layer-symbols" }, 0)
         picture("keys-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
+        model.tap(model.rows.flatten().first { it.id == "key-layer-moresymbols" }, 0)
+        picture("keys-more-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
         model.tap(model.rows.flatten().first { it.id == "key-layer-letters" }, 0)
         // Two thumbs down: a letter with its preview, and the action key, which darkens too.
         for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
@@ -90,6 +92,24 @@ class KeyboardPicturesTest {
     }
 
     @Test
+    fun theSlipsInTheSettings() {
+        val model = KeyboardModel()
+        model.wordLists = words()
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        val middle = Landing(4f, 6f, 35f, 56f)
+        // Typed, taken back and typed right, the first of them twice.
+        for (word in listOf("gbt<<ut ", "gbt<<ut ", "vlt<<ielleicht ", "nchit<<<<icht ", "morgen ", "zusammen ", "haus ", "kommen ")) for (c in word) {
+            val id = if (c == ' ') "key-space" else if (c == '<') "key-backspace" else "key-$c"
+            model.down(0, model.rows.flatten().first { it.id == id }, 0f, 0, landing = middle)
+            model.up(0)
+            clock.advance(100)
+        }
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            picture("settings-slips-${mode.name.lowercase()}", 900, mode, before = { it.drag("keyboard-settings", 0f, -2000f) }) { KeyboardSettingsView(model, it) }
+        }
+    }
+
+    @Test
     fun theEmoji() {
         val file = File("../keyboard-android/src/main/assets/keyboard/emoji.txt")
         if (!file.exists()) return
@@ -116,5 +136,28 @@ class KeyboardPicturesTest {
         for (c in "herz") tap("key-$c")
         picture("emoji-search", 388, ThemeMode.Light) { KeyboardView(model, it) }
         picture("emoji-search-dark", 388, ThemeMode.Dark) { KeyboardView(model, it) }
+    }
+
+    @Test
+    fun heldSideways() {
+        val model = KeyboardModel()
+        model.wordLists = words()
+        model.screen(780f, 360f)
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        fun tap(id: String) = model.tap(model.rows.flatten().first { it.id == id }, 0)
+        for (c in "haus") tap("key-$c")
+        // As tall as the phone's screen: what is above the keys is the app's.
+        picture("sideways-light", 360, ThemeMode.Light, width = 780) { KeyboardView(model, it) }
+        picture("sideways-dark", 360, ThemeMode.Dark, width = 780) { KeyboardView(model, it) }
+        tap("key-layer-symbols")
+        picture("sideways-symbols", 360, ThemeMode.Light, width = 780) { KeyboardView(model, it) }
+        model.start(KeyboardField(FieldKind.Code, capitals = Capitals.None), FakeField())
+        picture("sideways-code", 360, ThemeMode.Light, width = 780) { KeyboardView(model, it) }
+        val emoji = File("../keyboard-android/src/main/assets/keyboard/emoji.txt")
+        if (!emoji.exists()) return
+        model.emoji = EmojiList.parse(emoji.readText())
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        tap("key-layer-emoji")
+        picture("sideways-emoji", 360, ThemeMode.Light, width = 780) { KeyboardView(model, it) }
     }
 }

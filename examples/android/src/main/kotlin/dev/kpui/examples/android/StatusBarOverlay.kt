@@ -643,10 +643,17 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
             actionGlyphs = if (isPlayer(sbn.notification)) buttons.map { button -> button.getIcon()?.let { glyph(sbn, it) } } else emptyList(),
             // Also what Android grouped by itself, an app's fourth notification without a group.
             group = if (sbn.isGroup) sbn.groupKey else "",
+            live = if (sbn.isOngoing) short(sbn.notification) else "",
         )
     }
 
     /** What [PlayerWatcher] cannot tell by itself: the app's name, its notification, its buttons' looks. */
+    // The few letters an app has for the status bar: a journey's next departure, a timer's rest.
+    private fun short(notification: Notification): String {
+        val own = notification.extras.getCharSequence(JourneyNotes.EXTRA_SHORT_TEXT)?.toString()
+        return (own ?: if (Build.VERSION.SDK_INT >= 36) notification.shortCriticalText else null)?.trim().orEmpty()
+    }
+
     private fun describePlayer(packageName: String): PlayerWatcher.App {
         val sbn = posted.values.firstOrNull { it.packageName == packageName && isPlayer(it.notification) }
         val note = sbn?.let { found -> model.notifications.firstOrNull { it.key == found.key } }
@@ -768,7 +775,9 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
         service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
     }
 
-    override fun openSettings() = start(Intent(service, SettingsActivity::class.java))
+    override fun openSettings() {
+        startFirst(service, Intent(service, SettingsActivity::class.java), Intent(Settings.ACTION_SETTINGS))
+    }
 
     override fun requestNotificationAccess() {
         val listener = ComponentName(service, BadgeListener::class.java)
