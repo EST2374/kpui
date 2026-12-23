@@ -222,6 +222,12 @@ class ViewerTest {
     }
 
     @Test
+    fun aGifIsDrawnOnceForEachOfItsPicturesWithItsTimeline() {
+        // 40 ms a picture.
+        assertTrue(framesPainted(model("dots.gif")) in 24..26)
+    }
+
+    @Test
     fun aPackedLottieAndAZippedModelAreUnpacked() {
         fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
             val out = ByteArrayOutputStream()

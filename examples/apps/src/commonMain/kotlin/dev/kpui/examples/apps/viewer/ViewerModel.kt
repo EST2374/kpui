@@ -131,6 +131,14 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
         return (if (left < NEAR_MILLIS) left + step else left).coerceAtLeast(NEAR_MILLIS).toLong()
     }
 
+    /**
+     * How long after [seconds] the next picture of [animation] is due: when the time of the one
+     * shown is up, not at the screen's next refresh, and not a little before it either, or the
+     * one shown would be drawn once more.
+     */
+    internal fun millisToNextFrame(animation: AnimatedImage, seconds: Float): Long =
+        (animation.millisLeft((seconds * 1000f).toLong()) / speed + NEAR_MILLIS).toLong()
+
     /** Where it was in the last frame drawn, in seconds from its start. */
     val position: Float get() = held.toFloat()
 
