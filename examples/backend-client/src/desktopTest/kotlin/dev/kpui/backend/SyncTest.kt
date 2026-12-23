@@ -257,4 +257,92 @@ class SyncTest {
         assertEquals(1, server.items(account, "tasks").size)
         assertTrue(Json.parseObject(store.text!!).list("pending").isEmpty())
     }
+
+    // A phone that guards the home network, as Android 17 does: out of reach until it is allowed.
+    private inner class Guarded {
+        var allowed = false
+            set(value) { field = value; if (value) server.offline -= "Phone" else server.offline += "Phone" }
+        private val guard = object : HomeNetwork {
+            override val permission = "home"
+            override val allowed get() = this@Guarded.allowed
+        }
+        val backend = Backend(SettingsStore.inMemory(), DeviceInfo("Phone", "android"), MemoryVault(), guard) { server.transport("Phone") }
+        val sync = Sync(backend, listOf(MapCollection()), MemorySyncStore(), listen = false)
+        val shown = HeadlessWindow(390, 800, clock = clock) { AccountView(backend, sync, now = { 0L }) }.also { windows += it }
+        var answer = PermissionState.Granted
+
+        init {
+            server.addUser("anna", "secret-password")
+            allowed = false
+            shown.answerRequests = { request ->
+                if (answer == PermissionState.Granted) allowed = true
+                PermissionAnswer((request as PermissionRequest).permissions.associateWith { answer })
+            }
+        }
+
+        fun signInTo(address: String) {
+            shown.advance(0)
+            shown.click("account-server"); shown.window.textInput(address)
+            shown.click("account-name"); shown.window.textInput("anna")
+            shown.click("account-password"); shown.window.textInput("secret-password")
+            shown.advance(0)
+            shown.click("sign-in")
+        }
+
+        // The address is looked up on a thread of its own, which the clock does not move.
+        fun until(what: String, done: () -> Boolean) {
+            repeat(200) {
+                shown.advance(20)
+                if (done()) return
+                Thread.sleep(10)
+            }
+            error("Never came: $what")
+        }
+    }
+
+    @Test
+    fun aServerAtHomeIsAskedForBeforeSigningIn() {
+        val phone = Guarded()
+        phone.signInTo("192.168.1.5:8080")
+        phone.until("signed in") { phone.backend.signedIn }
+        assertEquals(listOf("home"), (phone.shown.requests.single() as PermissionRequest).permissions)
+        assertNull(phone.backend.barredBy)
+    }
+
+    @Test
+    fun aRefusedHomeNetworkSaysSoAndCanBeAllowedLater() {
+        val phone = Guarded()
+        phone.answer = PermissionState.DeniedForGood
+        phone.signInTo("192.168.1.5:8080")
+        phone.until("the reason") { phone.shown.shows("Allow the devices near you") }
+        assertFalse(phone.backend.signedIn)
+        assertEquals("The server is in your own network, which this app may not reach.", phone.backend.signInError)
+        assertTrue(phone.shown.shows("Try again"), "asking again would show nothing")
+        phone.answer = PermissionState.Granted
+        phone.shown.click("home-network-allow")
+        phone.until("signed in") { phone.backend.signedIn }
+        // Taken away again in the phone's settings: the sync says why it is offline.
+        phone.allowed = false
+        runBlocking { phone.sync.syncNow() }
+        assertEquals("home", phone.backend.barredBy)
+        phone.until("the note") { phone.shown.shows("Allow the devices near you") }
+        phone.shown.click("home-network-allow")
+        phone.until("synced") { phone.sync.status is SyncStatus.Synced }
+        phone.until("no note") { !phone.shown.shows("Allow the devices near you") }
+    }
+
+    @Test
+    fun aServerElsewhereIsNotAskedFor() {
+        val phone = Guarded()
+        phone.signInTo("127.0.0.1:8080")
+        phone.until("the error") { phone.backend.signInError != null }
+        assertTrue(phone.shown.requests.isEmpty())
+        assertNull(phone.backend.barredBy)
+        fun near(address: String) = HomeNetwork.isNear(java.net.InetAddress.getByName(address))
+        for (home in listOf("10.0.2.2", "172.20.0.1", "192.168.178.20", "169.254.3.4", "100.64.0.9", "fd00::5", "fe80::1")) assertTrue(near(home), home)
+        for (away in listOf("127.0.0.1", "::1", "8.8.8.8", "100.128.0.1", "172.32.0.1", "2001:db8::1")) assertFalse(near(away), away)
+        fun bytes(address: String) = java.net.InetAddress.getByName(address).address
+        assertTrue(HomeNetwork.covers(bytes("2001:db8:1:2::7"), 64, bytes("2001:db8:1:2:ffff::1")))
+        assertFalse(HomeNetwork.covers(bytes("2001:db8:1:2::7"), 64, bytes("2001:db8:1:3::7")))
+    }
 }

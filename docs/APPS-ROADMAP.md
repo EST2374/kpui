@@ -1371,6 +1371,11 @@ Then:
     changes both (what it adds goes to the server's).
   - Left out: groups, several address books on the phone (they show as one), ringtones, and
     contacts without a number in the phone app's list, which the phone's other apps show.
+  - Android 17 changed two things for it. An app reaches a server in the user's own network only
+    with the permission "Nearby devices" (`ACCESS_LOCAL_NETWORK`; without it a call ends in a
+    timeout): the account screen of all apps asks for it when the server is there, and says so
+    when it is missing (`HomeNetwork`). And `ContactsContract.Data` no longer tells the account of
+    a row, which "Copy to the server" asked it for; it is read from `RawContacts` now.
   - [ ] On the S24, whose store is Samsung's own.
 
 ## More apps

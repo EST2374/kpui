@@ -26,12 +26,20 @@ class AccountView(
     private var revoking: Device? by state(null)
     private var revokeError: String? by state(null)
 
+    // Whether the platform no longer asks about the home network, so that only its settings help.
+    private var refusedForGood by state(false)
+    private var asking = false
+
+    // Where a handler asks the platform: the window that showed this last.
+    private var shownBy: Window? = null
+
     init {
         if (backend.signedIn) launch { backend.loadDevices() }
         own(backend.onAccountChange { signedIn -> if (signedIn) launch { backend.loadDevices() } })
     }
 
     override fun render(): Element = div {
+        shownBy = Kpui.currentWindow()
         col(); flex1(); minH(0.px)
         val palette = theme.palette
         div {
@@ -81,6 +89,7 @@ class AccountView(
             }) { password = it }
         }
         backend.signInError?.let { text(it) { size(13.px); color(palette.danger) } }
+        homeNetworkNote { signIn() }
         button(if (backend.signingIn) "Signing in…" else "Sign in", ButtonVariant.Primary, enabled = !backend.signingIn && canSignIn()) {
             id("sign-in"); selfStart(); onClick { signIn() }
         }
@@ -95,11 +104,42 @@ class AccountView(
     private fun canSignIn() = server.isNotBlank() && username.isNotBlank() && password.isNotEmpty()
 
     private fun signIn() {
-        if (!canSignIn() || backend.signingIn) return
+        if (!canSignIn() || backend.signingIn || asking) return
         launch {
+            allowHomeNetwork(server)
             if (backend.signIn(server, username, password)) {
                 password = ""
                 server = backend.server
+            }
+        }
+    }
+
+    /** Asks for the user's own network if [server] is there; whatever the answer, the call then tells. */
+    private suspend fun allowHomeNetwork(server: String) {
+        asking = true
+        try {
+            val permission = backend.permissionFor(server) ?: return
+            val answer = shownBy?.ask(PermissionRequest(listOf(permission))) ?: return
+            refusedForGood = answer.anyDeniedForGood
+            backend.checkBarred()
+        } finally {
+            asking = false
+        }
+    }
+
+    /** Says why the server is out of reach, when it is for want of a permission; [again] tries once more. */
+    private fun Div.homeNetworkNote(again: () -> Unit) {
+        if (backend.barredBy == null) return
+        val palette = theme.palette
+        div {
+            id("home-network"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
+            text("Allow the devices near you") { size(16.px); weight(FontWeight.SemiBold) }
+            text(
+                "Your server is in your own network. The phone lets an app reach that only when you allow it" +
+                    if (refusedForGood) ": in the phone's settings for this app, under Permissions, Nearby devices." else ".",
+            ) { size(13.px); color(palette.textMuted) }
+            button(if (refusedForGood) "Try again" else "Allow", ButtonVariant.Default, enabled = !backend.signingIn) {
+                id("home-network-allow"); selfStart(); onClick { again() }
             }
         }
     }
@@ -116,6 +156,13 @@ class AccountView(
             row(); gap(10.px); wrap()
             if (sync != null) button("Sync now", ButtonVariant.Default) { id("sync-now"); onClick { launch { sync.syncNow() } } }
             button("Sign out", ButtonVariant.Default) { id("sign-out"); onClick { launch { backend.signOut() } } }
+        }
+        homeNetworkNote {
+            if (!asking) launch {
+                allowHomeNetwork(backend.server)
+                sync?.syncNow()
+                backend.loadDevices()
+            }
         }
         more?.invoke(this)
         div {
