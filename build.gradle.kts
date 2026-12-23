@@ -176,7 +176,8 @@ tasks.register("verify") {
         // The editor of track E: its model and views, and the model's tests on Kotlin/Native.
         ":examples:editor:shared:desktopTest",
         ":examples:editor:shared:linuxX64Test",
-        ":examples:editor:desktop:compileKotlin",
+        // The desktop program, whose tests run real shells at a terminal.
+        ":examples:editor:desktop:test",
         ":examples:desktop:screenshots",
         ":examples:android:assembleDebug",
         // The keyboard (W10): its model and keys, and its APK, whose manifests may ask for no
