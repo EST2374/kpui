@@ -39,8 +39,10 @@ import kotlin.math.ceil
 class AndroidWidgets(private val activity: Activity) : LauncherWidgets {
     private val manager = AppWidgetManager.getInstance(activity)
     private val host = AppWidgetHost(activity, HOST_ID)
-    private val density = activity.resources.displayMetrics.density
-    private val iconSide = (36 * density).toInt()
+
+    // Read each time: the activity lives on when the user picks another display size.
+    private val density get() = activity.resources.displayMetrics.density
+    private val iconSide get() = (36 * density).toInt()
 
     /** The view that shows the widgets; set once the activity has it. */
     var view: KpuiView? = null

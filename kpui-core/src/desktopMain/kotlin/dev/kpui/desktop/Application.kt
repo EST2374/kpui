@@ -87,10 +87,22 @@ class ApplicationScope internal constructor() {
         openWindows++
         return DesktopWindow(title, width, height, resizable, background, root()) {
             openWindows--
-            if (openWindows == 0) exitProcess(0)
+            if (openWindows == 0) exitSoon()
         }
     }
+
+    // Once a window takes drops, AWT's X11 thread looks at the windows around a window that is
+    // going: the window manager's frame, which is gone by then. A process that ends in that
+    // moment stops the thread while it holds the X display's lock, and waits for the lock
+    // itself in Mesa's exit handler: it hangs for good. So the end waits until the window
+    // manager has let go of the window, which nobody sees any more.
+    private fun exitSoon() {
+        Timer(EXIT_DELAY_MILLIS) { if (openWindows == 0) exitProcess(0) }.apply { isRepeats = false }.start()
+    }
 }
+
+/** How long after the last window the program ends, see `ApplicationScope.exitSoon`. */
+private const val EXIT_DELAY_MILLIS = 250
 
 /**
  * Where a [DesktopWindow] draws its frames: an AWT component that shows them and takes the
@@ -245,12 +257,21 @@ class DesktopWindow internal constructor(
         surface.accessibleContext = AwtAccessibility(window, focusTarget(layer), unitsPerPixel = ::unitsPerPixel).root
 
         frame.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+        // The frame acts on its close operation after every listener heard of the request, so
+        // the answer of the views goes there, and a program's own listeners still hear of it.
+        frame.addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(event: WindowEvent) {
+                val goes = closingUnasked || window.closeRequested()
+                closingUnasked = false
+                frame.defaultCloseOperation = if (goes) WindowConstants.DISPOSE_ON_CLOSE else WindowConstants.DO_NOTHING_ON_CLOSE
+            }
+        })
         frame.isResizable = resizable
         val units = unitsPerPixel()
         frame.contentPane.preferredSize = Dimension((width * units).roundToInt(), (height * units).roundToInt())
         frame.contentPane.layout = java.awt.BorderLayout()
         frame.contentPane.add(layer, java.awt.BorderLayout.CENTER)
-        frame.addWindowListener(object : WindowAdapter() {
+        val listener = object : WindowAdapter() {
             override fun windowClosed(event: WindowEvent) {
                 closed = true
                 timer?.stop()
@@ -259,7 +280,14 @@ class DesktopWindow internal constructor(
                 surface.dispose()
                 onClosed()
             }
-        })
+
+            // The frame has the keyboard or not, whichever of its components has AWT's focus: a
+            // dialog of the program in front of it takes it away like another program's window.
+            override fun windowGainedFocus(event: WindowEvent) = window.setWindowActive(true)
+            override fun windowLostFocus(event: WindowEvent) = window.setWindowActive(false)
+        }
+        frame.addWindowListener(listener)
+        frame.addWindowFocusListener(listener)
         frame.pack()
         frame.setLocationRelativeTo(null)
         frame.isVisible = true
@@ -267,9 +295,16 @@ class DesktopWindow internal constructor(
         surface.requestFrame()
     }
 
+    // Set while [close] closes the window: the views are not asked about that.
+    private var closingUnasked = false
+
+    /** Closes the window without asking its views ([dev.kpui.Div.onCloseRequest]), as [Window.close] does. */
     fun close() {
+        closingUnasked = true
         frame.dispatchEvent(WindowEvent(frame, WindowEvent.WINDOW_CLOSING))
     }
+
+    override fun closeWindow() = close()
 
     // -----------------------------------------------------------------------------------------
     // WindowHost

@@ -67,6 +67,8 @@ internal class FakeHost : WindowHost {
     /** The touch feedback the window asked for, oldest first. */
     val haptics = ArrayList<Haptic>()
     override fun performHaptic(kind: Haptic) { haptics.add(kind) }
+    var closes = 0
+    override fun closeWindow() { closes++ }
 
     /** What the window last said to keep the system's gestures off, and how often it said so. */
     var gestureExclusions: List<Rect> = emptyList()
@@ -1000,6 +1002,37 @@ class WindowTest {
     // -----------------------------------------------------------------------------------------
     // Popovers
     // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun tabInAMenuDoesNotScrollTheListItsAnchorIsIn() {
+        // The menu is painted above the window, not inside the list: an entry below the list's
+        // visible part is in view, and scrolling the list for it moved the menu's anchor out
+        // of view, which closed the menu and lost focus.
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div {
+                    id("list"); h(60.px); overflowYScroll()
+                    div {
+                        id("anchor"); h(20.px); onClick {}
+                        popover(open = true, onClose = {}) {
+                            for (i in 0 until 3) div { id("entry$i"); w(80.px); h(30.px); focusable() }
+                        }
+                    }
+                    div { h(200.px) }
+                }
+            }
+        }
+        window.redraw()
+        assertEquals("entry0", window.focused?.key)
+        val top = window.boundsOf("anchor").y
+        repeat(2) {
+            window.keyDown(Keys.Tab)
+            window.redraw()
+        }
+        assertEquals("entry2", window.focused?.key)
+        assertEquals(top, window.boundsOf("anchor").y, "the list stays where it was")
+    }
 
     @Test
     fun aPopoverIsPaintedAboveEverythingAndTakesInputFirstWithoutTakingRoom() {
@@ -2058,6 +2091,19 @@ class WindowTest {
         window.setImeSelection(1, 1)
         window.deleteSurroundingText(Int.MAX_VALUE, Int.MAX_VALUE, codePoints = true)
         assertEquals("", view.text)
+    }
+
+    @Test
+    fun theTextAroundTheSelectionIsReadEvenWhenAllOfItIsAskedFor() {
+        // Android's input methods read around the caret with getTextAfterCursor and its kin; one
+        // that asked for everything (Int.MAX_VALUE) made the end wrap around, which threw.
+        val field = ImeText("hello world", 5, 6)
+        assertEquals("world", field.textAfter(Int.MAX_VALUE))
+        assertEquals("hello", field.textBefore(Int.MAX_VALUE))
+        assertEquals("wo", field.textAfter(2))
+        assertEquals("lo", field.textBefore(2))
+        assertEquals("", field.textAfter(-1))
+        assertEquals("", ImeText("", 0, 0).textAfter(Int.MAX_VALUE))
     }
 
     @Test

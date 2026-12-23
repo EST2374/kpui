@@ -23,6 +23,31 @@ object CloseProject : Action {
     override val label: String get() = "Close project"
 }
 
+/** Asks for a name and makes a file in the folder selected in the project's tree, or beside the file selected there. */
+object NewFile : Action {
+    override val label: String get() = "New file…"
+}
+
+/** Asks for a name and makes a folder where [NewFile] would make a file. */
+object NewFolder : Action {
+    override val label: String get() = "New folder…"
+}
+
+/** IntelliJ's Rename (Shift+F6) for the file or folder selected in the project's tree. */
+object RenameFile : Action {
+    override val label: String get() = "Rename file or folder…"
+}
+
+/** Deletes the file or folder selected in the project's tree, after asking (Delete in the tree, as in IntelliJ). */
+object DeleteFile : Action {
+    override val label: String get() = "Delete file or folder…"
+}
+
+/** Puts the path of what is selected in the project's tree on the clipboard (Ctrl+Shift+C, IntelliJ's Copy Path). */
+object CopyPath : Action {
+    override val label: String get() = "Copy path"
+}
+
 /** The keys the IDE's keymap has for [action], as the command palette writes them ("Ctrl+Shift+O"); empty without any. */
 internal fun keysOf(action: Action): String = Kpui.keymap.bindings.firstOrNull { it.action == action }?.keys?.label().orEmpty()
 
@@ -48,6 +73,15 @@ object GoToClass : Action {
 /** IntelliJ's Go to Symbol (Ctrl+Alt+Shift+N): any declaration of the project by its name. */
 object GoToSymbol : Action {
     override val label: String get() = "Go to symbol"
+}
+
+/**
+ * IntelliJ's Search Everywhere: classes, files, symbols and commands by name in one place. A
+ * double Shift opens it where the program sees the keyboard's raw keys ([dev.kpui.editor.model.DoublePress]);
+ * a keymap cannot bind a modifier alone.
+ */
+object SearchEverywhere : Action {
+    override val label: String get() = "Search everywhere"
 }
 
 /** Lists the declarations of the file in front, to go to one (stage EM3). */
@@ -197,6 +231,9 @@ object IdeKeys {
     /** The context [IdeView]'s root has. */
     const val CONTEXT = "ide"
 
+    /** The context of the project's tree inside it, where some keys mean the file and not the code. */
+    const val TREE = "projectTree"
+
     private var installed = false
 
     /** Adds the bindings to [Kpui.keymap], once. */
@@ -266,6 +303,12 @@ object IdeKeys {
             bind("f2", EditAction(EditCommand.NextProblem))
             bind("shift-f2", EditAction(EditCommand.PreviousProblem))
             bind("primary-p", EditAction(EditCommand.ParameterInfo))
+            bind("primary-shift-c", CopyPath)
+        }
+        Kpui.keymap.context(TREE) {
+            bind("alt-insert", NewFile)
+            bind("shift-f6", RenameFile)
+            bind("delete", DeleteFile)
         }
     }
 }
