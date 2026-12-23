@@ -40,10 +40,10 @@ class OwnContacts private constructor(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val folder = File(context.filesDir, "contacts")
     private val stored = StoredContacts(folder, starting = false)
-    private val book = AndroidPhoneBook(context, { phoneBackend().account?.username ?: "kpui" }, ::exchangeSoon)
+    private val book = AndroidPhoneBook(context, { phoneBackend(context).account?.username ?: "kpui" }, ::exchangeSoon)
 
     /** The sync, for the phone app's account screen. */
-    val sync = ContactsSync(stored, phoneBackend(), FileSyncStore(File(folder, ".kpui-sync.json")))
+    val sync = ContactsSync(stored, phoneBackend(context), FileSyncStore(File(folder, ".kpui-sync.json")))
 
     /** The way to the phone's contacts. */
     val bridge = PhoneBridge(stored, book, folder)

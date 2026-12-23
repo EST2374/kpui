@@ -355,12 +355,18 @@ class AndroidPhoneBook(
     }
 
     override suspend fun others(): List<Long> = withContext(Dispatchers.IO) {
+        // Which account a row belongs to is asked of the entries: Android 17 keeps it from Data.
+        val kept = HashMap<Long, String?>()
         val ours = HashSet<Long>()
         val theirs = LinkedHashSet<Long>()
-        query(RawContacts.CONTENT_URI, arrayOf(RawContacts.CONTACT_ID, RawContacts.ACCOUNT_TYPE), "${RawContacts.DELETED}=0") { c -> if (c.getString(1) == TYPE) ours += c.getLong(0) }
+        query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID, RawContacts.CONTACT_ID, RawContacts.ACCOUNT_TYPE), "${RawContacts.DELETED}=0") { c ->
+            kept[c.getLong(0)] = c.getString(2)
+            if (c.getString(2) == TYPE) ours += c.getLong(1)
+        }
         val kinds = listOf(Phone.CONTENT_ITEM_TYPE, Email.CONTENT_ITEM_TYPE, StructuredPostal.CONTENT_ITEM_TYPE).joinToString(",") { "'$it'" }
-        query(Data.CONTENT_URI, arrayOf(Data.CONTACT_ID, RawContacts.ACCOUNT_TYPE), "${Data.MIMETYPE} IN ($kinds)") { c ->
-            if (c.getLong(0) !in ours && c.getString(1) !in readOnly) theirs += c.getLong(0)
+        query(Data.CONTENT_URI, arrayOf(Data.CONTACT_ID, Data.RAW_CONTACT_ID), "${Data.MIMETYPE} IN ($kinds)") { c ->
+            val raw = c.getLong(1)
+            if (c.getLong(0) !in ours && raw in kept && kept[raw] !in readOnly) theirs += c.getLong(0)
         }
         theirs.toList()
     }

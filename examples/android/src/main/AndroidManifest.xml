@@ -4,6 +4,9 @@
 
     <!-- The code editor opens projects on a computer over the network (roadmap EM4). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 keeps an app from the devices in the user's own network without this one, the
+         user's kpui server for one: asked for when signing in to a server there (HomeNetwork). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- The weather (W5) where the phone is: a few kilometres are enough. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- The maps (W8) show the phone's place to the metre when the user allows that; the rough

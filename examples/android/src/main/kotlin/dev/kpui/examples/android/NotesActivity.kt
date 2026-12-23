@@ -129,7 +129,7 @@ class NotesActivity : Activity() {
 
     // The notes on the user's kpui-backend, once an account is signed in from the menu (B4).
     private val sync by lazy {
-        NotesSync(model, phoneBackend(), FileSyncStore(File(filesDir, "notes-sync.json")))
+        NotesSync(model, phoneBackend(this), FileSyncStore(File(filesDir, "notes-sync.json")))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
