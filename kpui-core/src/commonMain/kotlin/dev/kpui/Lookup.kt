@@ -107,6 +107,24 @@ fun Window.click(found: Found) {
     click(at.x, at.y)
 }
 
+/**
+ * Drags files of another program over the middle of the visible part of the element that was
+ * given `id(key)`, without letting go; see [Window.dragFiles]. Whether an element would take them.
+ */
+fun Window.dragFiles(key: Any): Boolean {
+    val at = onlyElement(key).center
+    return dragFiles(at.x, at.y)
+}
+
+/**
+ * Lets go of files, dragged out of another program, over the middle of the visible part of the
+ * element that was given `id(key)`; see [Window.dropFiles]. Whether an element took them.
+ */
+fun Window.dropFiles(key: Any, vararg paths: String): Boolean {
+    val at = onlyElement(key).center
+    return dropFiles(at.x, at.y, paths.asList())
+}
+
 /** Presses and releases the primary button at ([x], [y]), in logical pixels: a click. */
 fun Window.click(x: Float, y: Float) {
     mouseDown(x, y)

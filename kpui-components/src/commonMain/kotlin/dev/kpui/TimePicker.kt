@@ -90,7 +90,7 @@ private fun buildTimePicker(
         val box = Div()
         box.apply {
             id(key); px(12.px)
-            rounded((current.metrics.radius.value * 2f).px)
+            corners((current.metrics.radius.value * 2f).px)
             textSize(56.px); fontWeight(FontWeight.Light)
             textColor(if (chosen) palette.accent else palette.text)
             if (chosen) bg(palette.accent.withAlpha(0.14f))
