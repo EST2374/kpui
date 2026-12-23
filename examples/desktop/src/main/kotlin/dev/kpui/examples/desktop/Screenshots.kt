@@ -971,10 +971,10 @@ private fun appShots(shot: Shot) {
 
     // The clock (W1): alarms, the alarm's editor with its dial, the world clock, the stopwatch
     // with laps, the timer running and its keys, and an alarm that rings.
-    fun clock(name: String, mode: ThemeMode, setUp: (dev.kpui.examples.apps.clock.ClockModel, dev.kpui.examples.apps.clock.SetClockTime) -> Unit, ringing: Boolean = false) {
+    fun clock(name: String, mode: ThemeMode, setUp: (dev.kpui.examples.apps.clock.ClockModel, dev.kpui.examples.apps.clock.SetClockTime) -> Unit, ringing: Boolean = false, is24Hour: Boolean = true) {
         val vienna = java.util.TimeZone.getTimeZone("Europe/Vienna")
         // Saturday, 5 December 2026, 9:41 in Vienna.
-        val time = dev.kpui.examples.apps.clock.SetClockTime(dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 86_400_000L - (3 * 60 - 41) * 60_000L - 3_600_000L, vienna)
+        val time = dev.kpui.examples.apps.clock.SetClockTime(dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - 86_400_000L - (3 * 60 - 41) * 60_000L - 3_600_000L, vienna, is24Hour)
         val model = dev.kpui.examples.apps.clock.ClockModel(dev.kpui.SettingsStore.inMemory(), time)
         setUp(model, time)
         model.tick()
@@ -1022,6 +1022,13 @@ private fun appShots(shot: Shot) {
         t.millis += 60_000L
         m.fire()
     }, ringing = true)
+    clock("clock-ringing-12-hours", ThemeMode.Dark, { m, t ->
+        // 12:43 PM, as wide as a time gets.
+        t.millis += (3 * 60 + 1) * 60_000L
+        m.requestAlarm(12, 43, label = "Tea", skipUi = true)
+        t.millis += 60_000L
+        m.fire()
+    }, ringing = true, is24Hour = false)
 
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
