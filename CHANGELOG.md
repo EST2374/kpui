@@ -42,6 +42,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: the pages of a `pager` that is narrower than its window (beside a panel, in a
   dialog) take the pager's width. They kept the window's, which is what the pager guesses
   before its first paint, so the shown page was cut off and moved until it was built again.
+- `kpui-core`: a screen reader now reaches what takes input inside a button or another element
+  that takes clicks: the close button of a tab, the switch of a settings row, everything on a
+  card whose background takes clicks. Such controls were swallowed with the texts around them.
+  They come after the button, as nodes beside it; a switch or slider without words is read with
+  the words of its row, and an element that takes clicks but has only controls in it is a group.
+  `Role.Text` given to an element says that it is only text, whatever takes clicks inside it.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and

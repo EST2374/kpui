@@ -3160,7 +3160,116 @@ class WindowTest {
                 }
             }
         }
-        assertEquals("Button \"Inbox 3 unread\"\n", window.semantics().dump())
+        assertEquals("Button \"Inbox 3 unread\"\nButton \"Mark all read\"\n", window.semantics().dump())
+    }
+
+    @Test
+    fun aControlInsideAButtonIsReadAfterItAndCanBePressed() {
+        var closed = 0
+        val (window, view, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); role(Role.Tab); label("App.kt"); onClick { count++ }
+                    text("App.kt")
+                    div { size(10.px); role(Role.Button); label("Close App.kt"); onClick { closed++ } }
+                }
+                // A settings row: its switch says only whether it is on.
+                div {
+                    h(20.px); onClick { count += 10 }
+                    text("Bluetooth")
+                    div { size(10.px); role(Role.Switch); checked(true); onClick { closed += 10 } }
+                }
+                // A checkbox's box takes the click for the row and has nothing to say.
+                div {
+                    h(20.px); role(Role.Checkbox); checked(false); onAccessibilityAction(AccessibilityAction.Default) {}
+                    div { size(10.px); onClick {} }
+                    text("Agree")
+                }
+            }
+        }
+        val tree = window.semantics()
+        assertEquals(
+            """
+            Tab "App.kt"
+            Button "Close App.kt"
+            Button "Bluetooth"
+            Switch "Bluetooth" checked
+            Checkbox "Agree" unchecked
+            """.trimIndent() + "\n",
+            tree.dump(),
+        )
+        assertTrue(window.performAccessibilityAction(tree.find("Close App.kt")!!.id, AccessibilityAction.Default))
+        assertTrue(window.performAccessibilityAction(tree.nodes.single { it.role == Role.Switch }.id, AccessibilityAction.Default))
+        assertEquals(11, closed)
+        assertEquals(0, view.count, "what is around them was not pressed")
+    }
+
+    @Test
+    fun aControlIsFoundDeepInsideAButtonButNotInWhatIsOnlyText() {
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div {
+                    h(20.px); onClick {}
+                    text("Ada")
+                    div {
+                        label("2 reactions")
+                        text("2")
+                        div { size(10.px); onClick {}; label("React") }
+                    }
+                }
+                // Each character takes a click, to put the caret there.
+                div {
+                    h(20.px); onClick {}
+                    div {
+                        role(Role.Text); label("1+2")
+                        for (char in "1+2") div { size(10.px); onClick {}; text(char.toString()) }
+                    }
+                }
+            }
+        }
+        assertEquals(
+            """
+            Button "Ada 2 reactions"
+            Button "React"
+            Button "1+2"
+            """.trimIndent() + "\n",
+            window.semantics().dump(),
+        )
+    }
+
+    @Test
+    fun aPageThatClosesWhenClickedBesideItsCardHidesNothingOnTheCard() {
+        val (window, view, _) = window {
+            div {
+                sizeFull(); onClick { count = -1 }
+                div {
+                    // Only so that a click between its parts does not close it.
+                    w(100.px); onClick {}
+                    textInput(text, { text = it }) { w(80.px); h(20.px); placeholder("Name") }
+                    div {
+                        h(20.px); overflowYScroll()
+                        div { h(20.px); onClick { count++ }; text("Mail") }
+                        div { h(20.px); onClick { count++ }; text("Maps") }
+                    }
+                }
+            }
+        }
+        val tree = window.semantics()
+        assertEquals(
+            """
+            None
+              None
+                TextField "Name" value=""
+                ScrollView
+                  Button "Mail"
+                  Button "Maps"
+            """.trimIndent() + "\n",
+            tree.dump(),
+        )
+        assertTrue(window.performAccessibilityAction(tree.find("Maps")!!.id, AccessibilityAction.Default))
+        assertEquals(1, view.count)
     }
 
     @Test
