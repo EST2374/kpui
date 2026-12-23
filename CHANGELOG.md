@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: links in a terminal's output: `TerminalGrid.links { line -> listOf(TerminalLink(...)) }`
+  says what in a line opens something. The one under the pointer is underlined, over the
+  rows its line was wrapped into, and a click opens it.
 - `kpui-core`: files and folders dragged out of another program onto a window:
   `Div.onFileDrop { }` with `FileDropEvent.paths`, sent by the desktop hosts through
   `Window.dropFiles` (AWT's drop target, SDL's drop events); `Window.acceptsFiles` tells a host
