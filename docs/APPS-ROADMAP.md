@@ -176,7 +176,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   away, and cancelling the work for rows that left before their picture came. Decoding stays
   platform code (`dev.kpui.android`); the cache, the placeholder and the cancelling go into
   common code, so the desktop and the tests have them too. JPEG on the native desktop belongs
-  here as well (the messenger's C7 notes it).
+  here as well (the messenger's C7 notes it; done with K17, 2026-12-23).
 - **K9 · Zoom and pan.** A container that scales and moves what is in it, paint and hitboxes
   together, without laying it out again: the viewer's zoom, and the `translate(x, y)` that
   FEEDBACK, launcher 10 asks for. Double tap and pinch from I4 drive it, it rubber-bands at the
@@ -266,8 +266,14 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     pass of its own with a depth buffer onto the target itself, so no texture is laid in.
     WebGL 2 has no depth buffer on its canvas, so there each operation is drawn into a texture
     with one and laid onto the target. Layers are bands of depth and keep their order. Skia
-    and Android keep the sort. The scene still sorts, for them; leaving the sort out where the
+    and Android keep the sort, which `mendOverlaps` puts right where parts lie close together
+    (on a grid of points, for models from files). The scene still sorts, for them; leaving the sort out where the
     renderer has depths would be the next saving for very large meshes.
+  - *Smooth outlines.* Triangles have no anti-aliasing in any renderer, and on the S24 the
+    steps showed. *Done:* `smoothEdges = true` in the `scene3d` block lays a band a pixel wide
+    along each mesh's outline that fades outwards; the weather, the viewer and the gallery use
+    it. Edges inside an outline (two faces of a box, one mesh cutting through another) keep
+    their steps. Not yet measured on a phone.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
@@ -318,14 +324,46 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     every face points into, comes out exactly; a painted skin comes out as finely as the mesh
     is cut. With the sampler's repeating, mirroring and holding at the edge, mixing between
     pixels unless it says nearest, `KHR_texture_transform` and a second set of coordinates.
-    The picture is decoded by the platform (`decodeImage`): PNG everywhere, JPEG and WebP with
-    Skia and on Android; one that is missing or unreadable is left out.
+    The picture is decoded by `decodeImage`: PNG, JPEG and WebP everywhere; one
+    that is missing or unreadable is left out.
     *Acceptance:* the rules in `Model3DTest` with pictures of its own making, real PNG and
     JPEG files through Skia (`ModelTextureSkiaTest`), a model coloured from a sheet in
     Blender and Khronos' painted fox looked at as pictures. *Done.*
-  - *Not yet.* Drawing textured triangles, for pictures finer than the mesh: that needs every
-    renderer. JPEG on the native desktop and in the browser, whose decoders read PNG only.
-    Cameras and lights of a file and more than four bones per vertex are items of their own.
+  - *Pictures on triangles* (added 2026-12-23). A painted skin on a coarse mesh came out as a
+    blur, and a box with a picture on it as a grey box, since its eight corners lie on the
+    picture's rim. Where a picture is finer than its mesh, the mesh now carries it and
+    `scene3d` hands it on with the triangles (`TrianglePictures`), multiplied by the light.
+    Large triangles are cut into smaller ones while the file is read, since a renderer's
+    triangles know no perspective.
+    *Acceptance:* a board of squares lies where the camera's own projection puts it, straight
+    ahead and turned by 50 degrees (`ModelTextureSkiaTest`); the kept order with pictures gives
+    what sorting afresh gives (`Scene3DTest`); Khronos' avocado, bottle, helmet, duck and walking
+    man looked at as pictures; the `scene3d` benchmark as fast as before. *Done* with Skia and on
+    Android, and since with the GPU renderers (WebGPU on the JVM, natively and in the browser,
+    WebGL 2, the CPU reference), held against Skia by `PipelinesTest` and against the CPU
+    reference by each backend's tests.
+  - *JPEG everywhere* (added 2026-12-23). Most models carry their pictures as JPEG, and phones
+    send photos so, but the native desktop and the browser read PNG only: libjpeg would be one
+    more library to link, and a browser's decoders answer later than `decodeImage` must. Common code
+    reads them there (`Jpeg.kt`: baseline and progressive, grey, YCbCr, RGB and print colours, restart
+    marks, EXIF orientation).
+    *Acceptance:* the very pixels of libjpeg-turbo for eleven files of every kind on every
+    platform (`JpegTest`), and Skia's on the JVM (`JpegSkiaTest`); damaged files give a picture
+    or an `IllegalArgumentException`. *Done.* Colour profiles are not looked at.
+  - *Metal, gloss, relief and glow* (added 2026-12-23). Everything looked like painted plaster: a
+    helmet of metal and glass came out grey. A material that is not matt gives its mesh a
+    `Finish`, which is lit at each pixel: metallic and rough shares, normal maps, creases
+    (occlusion) and glowing parts, with a sky and a ground to mirror. `mesh.finish = ...` does
+    the same for a mesh made in Kotlin.
+    *Acceptance:* a matt finish looks as none does, metal mirrors what is above and below it,
+    highlights are where the lamp says, normal maps lean the right way and glow is seen in the
+    dark (`FinishSkiaTest`); kept and sorted calls give what drawing afresh gives
+    (`Scene3DTest`); Khronos' helmet, bottle and avocado looked at as pictures. *Done* with Skia
+    on the desktop and with the GPU renderers, held against Skia (`PipelinesTest`) and against the
+    CPU reference by each backend's tests; written for Android 13 and up, where looking at it on
+    a phone, with its frame times and battery, is still open.
+  - *Not yet.* Cameras and lights of a file and more than four bones per vertex are items of
+    their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
     as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the
     platforms' decoders give one frame, or frames only on some of them) and `img(animation)`
@@ -343,11 +381,28 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     frames cut down to what changed, lossy frames with alpha and clearing, a still file with
     alpha) match ImageMagick's decoder cell by cell; the container's rules (offsets in twos,
     blending, clearing, a cut-off file) tested with a stand-in decoder on every platform
-    (`AnimatedWebpTest`, `AnimatedWebpSkiaTest`, `AnimatedImgSkiaTest`). *Done* on the JVM and
-    Android. *Not yet:* the native desktop (libwebp beside libpng) and the browser (its
-    `ImageDecoder`, which is asynchronous) have no decoder for a frame and refuse the file.
-    *Not yet:* APNG; a GIF or WebP asked for by address (`img(url)`) still shows its first
-    frame.
+    (`AnimatedWebpTest`, `AnimatedWebpFilesTest`, `AnimatedImgSkiaTest`). *Done.*
+    *WebP without Skia* (added 2026-12-23): the native desktop has no libwebp to link, and the
+    browser's `ImageDecoder` answers later, so kpui reads both codecs itself there
+    (`WebpLossy.kt`, `WebpLossless.kt`), stills and frames alike. *Acceptance:* files of every
+    kind come out as libwebp decodes them, pixel for pixel, on the JVM, natively and in the
+    browser (`WebpTest`, `WebpSkiaTest`, `AnimatedWebpFilesTest`); a damaged file is refused
+    or read, nothing else. *Done.*
+    *Pictures by request* (added 2026-12-23): a GIF, WebP or PNG shown with `img(request)` stood still
+    on its first frame. `play()` has it move, `ImageRequest.loadAnimation` gives the frames (from a
+    file or a `content://` address by themselves), and the photo viewer, the notes and a
+    message's bubble ask for it; grids do not. *Acceptance:* the still picture until the frames
+    are there, one reading for two elements, nothing read for a photo beyond its first bytes,
+    nothing held once nobody shows it (`AnimatedRequestTest`), and the three apps
+    (`MovingPicturesTest`). *Done.*
+    *Animated PNG* (added 2026-12-23): `AnimatedImage.png(bytes)`, the chunks read in common
+    code, each frame's pixels decoded by the platform, which reads PNG everywhere (the browser
+    8 bits a channel, not interlaced). *Acceptance:* files from Pillow's encoder (frames cut
+    down to what changed, soft ones blended, cleared and taken back, a palette, a picture for
+    viewers without animation) come out pixel by pixel as the format's rules have them, which
+    is what Firefox shows; the same rules, a
+    cut-off and a damaged file tested with a stand-in decoder on every platform
+    (`AnimatedPngTest`, `AnimatedPngSkiaTest`). *Done.*
   - *Lottie* (added 2026-12-22). What a motion designer makes in After Effects and exports
     with Bodymovin, or takes from LottieFiles: `Lottie.parse(json)`, `lottie(animation)`, and
     `PaintScope.lottie(animation, frame)` to draw a frame on a canvas (driven by state, a
@@ -361,9 +416,16 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     than 1 % of the pixels more than 48 of 255 apart (0.0 to 0.34 % now); reading, timing,
     easing and the player in common tests on every platform (`LottieTest`,
     `LottieSkottieTest`). A frame costs 10 to 40 µs on the desktop. *Done.*
-    *Not yet:* masks and track mattes (drawn whole), gradients (their middle colour), dashes,
-    stroke ends other than round, image and text layers, expressions; they need paths with
-    gradients and clips in the scene (FEEDBACK 209).
+    Since then: gradients, dashes, the ends and corners of strokes, masks, track mattes and
+    images that are in the file (FEEDBACK 209), and text layers with their animators, drawn with
+    the letters' shapes from the file or, where it has none, with a font of the system
+    (`LottieTextTest`; on the two text files 0.14 to 0.51 % of the pixels differ from Skottie's).
+    *Not yet:* text along a path, effects, blend modes, a mask's feather and expansion,
+    expressions.
+  - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
+    the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
+    which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A
+    `.gltf` needs its buffer and pictures shared or picked together with it.
 
 ## Shared groundwork
 
@@ -618,7 +680,20 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Checked on the S24 against Samsung Gallery with the maintainer's library: the same counts
   for all media (3391), Favourites (1), Camera (1325 photos, 53 videos), Screenshots (197) and
   Download (50).
-- Left for later: albums of one's own (Samsung's "+") and dragging albums into an order.
+- Left for later: dragging albums into an order.
+- Albums of one's own (2026-12-23): "+" over the albums asks for a name and opens the new
+  album, whose "Add photos" shows all photos that are not in it yet, by day, to choose from.
+  The selection's bar and a photo's menu have "Add to an album" too, with the albums to choose
+  from and a new one. In an own album the selection can be taken out again, and a line at the
+  bottom says what happened, with Undo. Such an album is a list and no folder
+  (`OwnAlbum`): no file is moved, Android asks nothing, a photo can be in several, and
+  deleting the album leaves its photos. Renaming, deleting (after a question), pinning, hiding
+  and a chosen cover work as for the others, and the search finds the photos by the album's
+  name. Kept in the app's settings with each photo's number, time and file name, so that a
+  library the system numbers anew still finds them, and one in the trash is back in its albums
+  when it is restored. The price: other gallery apps do not see these albums, and clearing the
+  app's data loses them. Nine cases in `GalleryOwnAlbumsTest`, screenshots `photos-own-album*`.
+  Left: the look at it on the S24.
 - Pinned and hidden albums (2026-12-22): a long press or a right click on a folder's album
   offers to pin it to the top, in the order they were pinned and with a pin beside the name,
   and to hide it. Hidden ones are behind a line under the albums, which opens them, so none is
@@ -824,7 +899,7 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
     is behind. Only the default SMS app may write it (S2).
   - The phone holds MMS with text only. The picture path is covered by the tests and the
     screenshot, not by the phone.
-- Left for later, as Google's app has them: search, archived and spam folders, a link preview,
+- Left for later, as Google's app has them: search, archived and spam folders,
   copying a code from a message, and a thread anchored to the bottom when it is short.
 - Copying a code (2026-12-21): a received message with a one-time code ("Your verification
   code is 481 516", "G-482913", "Ihre mTAN … lautet 58371294") has a "Copy code" chip under
@@ -836,6 +911,17 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   words or references. `MessagesCodeTest` has 23 real-looking messages with codes, in German
   and English, and 19 numbers that are none; screenshot `messages-code`. Not checked on the
   S24 yet (no code arrived there during the work).
+- Links (2026-12-23): web addresses in a message are underlined and open in the browser
+  (`linksIn` in `messages/Links.kt`: `https://…`, `www.…` and `dhl.de/…`, without the sentence's
+  punctuation; what was reported as spam has none). Under the message a chip offers "Preview of
+  sho.rt"; a tap loads the page's title, a line of text and its picture as a card, with the site
+  the link leads to in the end, which a short link hides. Nothing is loaded by itself, as Google's
+  app does it: a link made for one person tells its sender that the number is in use, and one that
+  signs in can be used up by reading it. `links/WebLinks.kt` asks over HTTPS only, without cookies,
+  reads no more than a page's head and never asks an address in the user's own network.
+  `MessagesLinksTest`; screenshots `messages-links*`; read from the cloud against nodejs.org,
+  gitlab.com, crates.io and pub.dev. Left: the look at it on the S24; phone numbers, addresses
+  and dates in a message.
 
 ### S2 · Becoming the default SMS app
 
@@ -1838,6 +1924,9 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   phone's page at a zoom of 3 is 35 tiles, of which fewer than half load. `PdfTest` double taps
   a page and counts them, screenshot `pdf-zoom`. Left: the check on the S24, above all how fast
   tiles come while panning at six times (FEEDBACK 157).
+- **Back closes the search** (2026-12-23). The reader is the first screen of its `navHost`,
+  which asks for back only while another lies below: with the search open, back closed the
+  document. The search's bar takes back itself now, and `PdfTest` presses the window's back.
 
 ### W8 · Maps (maybe)
 
@@ -2061,6 +2150,106 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   longer follows the phone until the crosshair is pressed. A mouse turns it with Ctrl held
   while it drags to the side, around the map's middle. Two cases in `MapsTest`, one in
   `TouchTest`. Left: the feel of it on the S24.
+- **What leaves a stop, tapped on the map.** A tap on a station or a stop (its dot or its
+  name) opens its card with the next departures: the line's badge, where it goes, the platform,
+  the minutes until it leaves (the time itself from an hour on), a delay in red with the
+  timetable's time struck through, a cancelled line struck through. A station or stop found by
+  the search has the same card. The departures come from Transitous too (MOTIS's `stoptimes`,
+  `Departures.kt`), asked by the place, since the map's tiles know no ids of the timetables:
+  every stop within 150 m, so that a square's trams and its underground are on one list, with
+  the stop's own name where it differs. One request when the card opens, one for "Refresh" and
+  one for "Later"; in between the minutes count down by the phone's clock and what has left
+  drops off the list. Not while the directions or a journey are open, and not on a server's
+  pictures, whose names nobody knows. Nine cases in `DeparturesTest`, one of them reading an
+  answer recorded once from the real server (Wien Hauptbahnhof, 23 December),
+  `maps-departures*` screenshots. Left: the look at it on the S24; a large station whose
+  platforms lie further than 150 m from its name on the map shows only a part of its lines;
+  the tap on a departure, which could show the line's way and its stops.
+- **Back closes what lies over the map.** The system's back left the app with a route open: a
+  `navHost` asks its `back` only while a screen lies below the one shown, and the map is the
+  first (FEEDBACK 235). The map has its own `onBack` now, while a journey, the directions, the
+  search or a place's card is open. And a point held on the map while a word is being typed
+  ends the typing first, so that the suggestions no longer come back over the route. Found in
+  the test of sprint 5 on the S24; two cases in `RoutesTest` press the window's back and hold a
+  finger, where the tests before called the model.
+- **A journey says where one is, and back leads to the routes** (from EST's notes, 23 December).
+  The bar along the bottom of a journey is a sheet now: under the arrival it marks the
+  traveller's place on the route ("At Town Hall", "Between Town Hall and Harbour", "180 m from
+  Town Hall"; by the timetable while the phone says nothing) and lists the steps still ahead with
+  platforms, delays and the stops of the line one is on. What lies behind is folded away. A drag
+  or a tap on the map lowers it to its header. Back during a journey goes to the list of routes
+  instead of the route's details, asked for anew when it is older than five minutes, and the
+  journey left stays on top of the list with "Go on". Four cases in `MapsJourneyTest`,
+  `maps-journey*` screenshots. Left: the look at it on the S24.
+- **The phone's dot glides** (from EST's notes, 23 December). The phone says where it is every
+  two seconds; the dot goes from one place to the next in that time at an even pace, and the map
+  that follows it goes along, instead of hopping. It takes no step smaller than half a pixel, so
+  that a walker costs three or four frames a second and not thirty; whoever asked for less motion
+  sees none, and a place outside the map or after a while away is jumped to. The journey reckons
+  with the phone's last word, not with the dot. What moves (the camera, the dot, the way the phone
+  points) is kept apart from `MapsModel` now: before, every step of a drag and every word of the
+  compass rendered the search and the buttons over the map as well (FEEDBACK 236). Two cases in
+  `MapsTest`. Left: the look at it, and its battery use on a tram, on the S24.
+- **Disruptions, and another way** (from EST's notes, 23 December). What the operators say about a
+  line (`alerts` in MOTIS's answers) stands with its ride in the list, the route's details and the
+  journey: works, strikes, a line that does not run in full view, what is only about the stops (a
+  lift out of order) behind one line. A journey says when a line ahead is cancelled, when a change
+  cannot be made any more or a later run took its place, and when a line has left before one was
+  at its stop; "Find another way" asks for routes from where the phone is, or aboard from the next
+  stop at the time it gets there. When the connection is missing from the server's answer, its
+  lines are asked for one by one (`trip`), at most as often as before. How much there is depends
+  on the operators: seen on 23 December, notices in Paris, Helsinki and the Netherlands, live
+  times and cancellations in Graz, none of either for Vienna's underground. Six cases in
+  `MapsJourneyTest`, a recorded answer from Paris in `RoutesTest`, `maps-notices*` and
+  `maps-trouble*` screenshots. Left: a real cancellation seen on the way.
+- **A journey goes on without the app** (from EST's notes, 23 December). With another app on
+  screen, or the screen off, a notification says what to do now ("Tram 1 towards Harbour, leaves
+  08:52 +3 from Town Hall", "Get off at Harbour, 2 stops left"), opens Maps with a tap and ends
+  the journey with "End"; its few letters ("08:52", "2 stops") stand beside the clock, in kpui's
+  own status bar (LAUNCHER-ROADMAP.md, H17) and, where Android 16 grants it, in the phone's.
+  What goes wrong while nobody looks is a notification of its own that may be heard. On Android
+  a foreground service holds it (`JourneyKeeper`), and the model outlives its activity
+  (`MapsHolder`). For the battery, the phone is asked for its place every five seconds on foot and
+  near a stop that matters, every thirty on a long ride and there without GPS; the map, the
+  compass and the gliding dot rest, and at the destination all of it does. There is no wake lock:
+  a phone that finds no place at all may sleep until the next one, and its words wait with it.
+  Without the leave to show notifications a journey rests while the app is away, as before. Four
+  cases in `MapsJourneyTest`, one in `StatusBarTest`; tried on an Android 16 emulator with a
+  made-up ride: screen off, the app swiped away, a missed tram, "End", and the arrival, after
+  which nothing asks for the place any more. On the S24 (23 December) a
+  journey ran on behind another app and with the screen off, for 0.1 s of CPU in two minutes at
+  rest. Its status bar shows the notification's icon and not the letters, until "Live
+  notifications for all apps" is on in the developer options: Samsung else promotes only the
+  notifications of the apps on a list of its own. With the switch on, "21:19" stands beside the
+  clock there. An undocumented extra is said to get round the list; it is not used, since any
+  update may end it. A journey nobody ended is let go once its arrival is as long past as the
+  route takes (15 to 60 minutes) and the phone has come no closer since; else it would ask for
+  the place until the battery is empty. Left: a real ride on the S24, with its battery use; the
+  letters in kpui's own bar there.
+- **Time to get off.** Once the stop before the exit is behind and the exit near (700 metres, or two
+  minutes by the timetable), the journey's card says "Get off at the next stop" and the phone
+  buzzes twice; with another app on screen or the screen off it is a notification of its own,
+  felt and not heard unless the user gives its channel a sound. The phone's place decides where
+  it is fresh, so that a late tram whose operator says nothing is not left too early; underground,
+  where no place comes and the phone may sleep, an alarm at the timetable's time wakes it
+  (`MapsPlatform.wakeAt`). Three cases in `MapsJourneyTest`. Left: whether 700 metres and two
+  minutes are right on a tram, an underground and a train, on the S24.
+- **Notices at a stop.** The card of a stop says what the operators say about its lines at the time
+  they leave, behind one line above the departures ("2 notices about 7, 1"), for a big station has
+  a dozen: works and strikes first, then what is only about the stop, each once with the badges
+  of the lines it is about. They come with the departures; nothing more is asked. Two cases in
+  `DeparturesTest`, one of them with Helsinki's answer as recorded, `maps-stop-notices*` screenshots.
+- **Marks for stations and stops.** Where the map had a dot there is a badge with the front of what
+  stops there: a train, an underground train on a round one, a tram with its bow, a bus, each in
+  the colour its lines have in the routes (`StopMark.kt`, quads only, so that dozens of them cost
+  little while the map moves). A mark has its own room, no name runs into it, and it stands
+  upright on a turned map. Among the last places a tapped one says "Underground station" or "Tram
+  stop", and the lines' badges in routes, journeys and departures have an icon per kind too, where
+  all were a train. Looked at with the real tiles of Vienna, Berlin and London; cases in
+  `VectorMapTest` and `DeparturesTest`, `maps-stations*` screenshots. A stop whose
+  name finds no room shows its mark alone, once every name has its place, and says its name when
+  tapped. Ferries' piers have a mark too, a ship; looked at in Venice, Istanbul, Hamburg, Sydney
+  and on Vienna's canal. Left: a station of trains and underground under one name shows one mark.
 
 ### W9 · Settings (maybe)
 
@@ -2542,6 +2731,50 @@ among what replaces Samsung's apps; this builds it.
   stay as designed. In the keyboard's settings "As in kpui's apps" can be turned off, and the keys
   then get a shape and a colour of their own.
   `KeyboardLookTest`, pictures of four looks in light and dark.
+- **Short words put right** (2026-12-23, sprint 6, on the above). Simulated typing showed what was
+  left wrong: nearly all of it two and three letters long. Slips LatinIME lists as such ("amd",
+  "im" for "I'm") had become known words with the list of the usual words that were missing; they
+  are out again, and "dumm" and "config" are offered. A slip of one of the commonest words is put
+  right wherever on the key the finger was ("thr" for "the"). And a usual word itself gives way to
+  one of the commonest where the finger was all but on that one's key ("det" for "der"), unless
+  it is common too. The German list, made from an encyclopedia, has "mir" and "dich" as rarer than
+  they are in a message, so those 60 words are raised (`EverydayWords`). What only may be a slip is
+  offered beside the word: "schön" for "schon". Of 12,000 words typed with thumbs that scatter by
+  10 px, 453 come out wrong instead of 837 in German and 136 instead of 271 in English, each drawn
+  as often as the list says it is used; a word typed right was never changed there. Tests in
+  `WordListTest`. Not tried by a person yet.
+- **The word before** (2026-12-23, sprint 6, on the above). Among the words offered for the first
+  letters, those the user wrote before after the same word come first: "hoffe" after "ich h". Up
+  to 5,000 such pairs are kept instead of 1,000. In 4,000 words of this repository's documents,
+  after 20,000 to learn from, a word is there after 14,240 taps in all with 3,000 pairs and after
+  13,770 with 7,000, instead of 14,750. Judging corrections by the word before was tried and left
+  out: of 98 words that came out wrong it put one to four right. What is learned is written down
+  when a field is left, not with every word, as each time the whole list goes to the disk. And a
+  full list of the user's own words (500) goes on learning; it threw out the newest word first.
+  `LearnedWordsTest`.
+- **Words in one stroke** (2026-12-23, sprint 6, on the above). A finger that goes on over the
+  letters without lifting writes a word ("Swipe words" in the settings, on). The letter it came down
+  on is written at once, as any; once the finger is out of that key and more than half a key away
+  it draws, with a trail behind it (its own view, `SwipeTrail`), and as it lifts the word takes
+  the letter's place. It stays the word being typed: two others the stroke may have meant stand
+  beside it, a backspace takes it back whole, and the same stroke drawn again then means another.
+  Spaces come by themselves between words, drawn or typed. Right after another letter a finger must
+  go further, so that a thumb slipping while it types fast draws nothing.
+  - `SwipeCosts` (`Swipes.kt`) compares the stroke with the lines between a word's letters: how far
+    beside them it is, how much it goes another way, and how near it passes the letters where one
+    line ends. Speed counts for nothing and a corner cut short costs little. `WordList.swiped` goes
+    through the list as through a tree, the usual words first, so that the rest is left out at its
+    first letters: some 4 ms on the desktop for 200,000 words. How often a word is used, the
+    user's own words and the word before count too.
+  - Measured with simulated hands only (movements that overlap and so cut corners, aims a
+    third of a key beside the letters): 93 of 100 words come out right at once and 99 are among the
+    three offered in German, 93 and 99 in English; 89 and 97 or 87 and 96 with a hastier hand. Every
+    step of LatinIME's frequencies is about 8 % (the list follows Zipf's law then); the
+    simulation of "Short words put right" took 15 %, so its numbers are those of everyday words.
+  - On an emulator (Android 12) 11 words drawn over the keys' middles in the example chat came out
+    right, with their spaces, a point and a word taken back between them.
+  - Left: the word shown while the finger is still on its way, and a try by a person on a phone.
+    Tests in `SwipeTest`, pictures `swipe-*.png`.
 
 ### W11 · Log viewer and database client
 

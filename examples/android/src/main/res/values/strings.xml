@@ -19,6 +19,7 @@
     <string name="look_name">Shape and colour</string>
     <string name="pdf_name">kpui PDF</string>
     <string name="logs_name">kpui Logs</string>
+    <string name="viewer_name">kpui Animation Viewer</string>
     <string name="database_name">kpui Database</string>
     <string name="editor_name">kpui Editor</string>
     <string name="launcher_name">kpui Launcher</string>

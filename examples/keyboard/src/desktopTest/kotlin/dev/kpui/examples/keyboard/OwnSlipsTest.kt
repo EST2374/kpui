@@ -148,7 +148,7 @@ class OwnSlipsTest {
         started()
         repeat(2) { type("gbt<<ut ") }
         type("dnak<<<ank ")
-        val host = HeadlessWindow(390, 1500, clock = clock) { KeyboardSettingsView(model) }
+        val host = HeadlessWindow(390, 1800, clock = clock) { KeyboardSettingsView(model) }
         host.renderFrame()
         assertTrue(host.find { it.text == "gbt \u2192 gut" }.isNotEmpty())
         host.click("forget-slip-gbt")

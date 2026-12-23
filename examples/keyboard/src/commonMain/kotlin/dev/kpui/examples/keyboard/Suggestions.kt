@@ -256,32 +256,130 @@ class WordList private constructor(words: Packed) {
     }
 
     /**
+     * The words used most and those used often, which are gone through first for a stroke
+     * ([swiped]): what the best of them cost leaves out nearly all of the rest at their first letters.
+     */
+    private val usual: List<WordList> by lazy {
+        if (size < FEW) return@lazy emptyList()
+        (0 until OFTEN.lastIndex).map { i ->
+            val words = Packer()
+            for (index in 0 until size) if (frequencyAt(index) in OFTEN[i + 1] until OFTEN[i]) words.add(this, index)
+            WordList(words.packed())
+        }
+    }
+
+    /** Makes ready what [swiped] needs, so that the first stroke does not wait for it. */
+    internal fun prepareSwipes() {
+        usual
+    }
+
+    /**
+     * The likeliest words to have been drawn in one stroke, best first and [limit] at most, by
+     * what the stroke [costs] for each and how often it is used. Those far less likely than the
+     * best are left out.
+     */
+    internal fun swiped(costs: SwipeCosts, limit: Int): List<Swiped> {
+        val best = Best(limit)
+        usual.forEachIndexed { i, words -> words.swiped(costs, best, OFTEN[i] - 1) }
+        swiped(costs, best, if (usual.isEmpty()) OFTEN[0] - 1 else OFTEN.last() - 1)
+        return best.words()
+    }
+
+    // The best words found for a stroke so far, best first.
+    private class Best(val limit: Int) {
+        private val lists = arrayOfNulls<WordList>(limit)
+        private val places = IntArray(limit)
+        private val scores = FloatArray(limit)
+        private var found = 0
+
+        /** The score a word must stay under to be among them. */
+        val most: Float get() = if (found == 0) SwipeCosts.NEVER else min(scores[0] + SWIPED_APART, if (found == limit) scores[limit - 1] else SwipeCosts.NEVER)
+
+        fun add(list: WordList, index: Int, score: Float) {
+            var at = if (found < limit) found++ else limit - 1
+            while (at > 0 && scores[at - 1] > score) {
+                scores[at] = scores[at - 1]
+                places[at] = places[at - 1]
+                lists[at] = lists[at - 1]
+                at--
+            }
+            scores[at] = score
+            places[at] = index
+            lists[at] = list
+        }
+
+        fun words(): List<Swiped> = (0 until found).filter { scores[it] <= scores[0] + SWIPED_APART }.map { Swiped(lists[it]!!.wordAt(places[it]), scores[it]) }
+    }
+
+    /** Goes through the words that are as usual as [to] or less for the [best] of them. */
+    private fun swiped(costs: SwipeCosts, best: Best, to: Int) {
+        // As in [corrections]: a beginning that already costs too much leaves out all its words.
+        var known = 0
+        var index = 0
+        while (index < size) {
+            val start = starts[index]
+            val length = lengthAt(index)
+            var at = 0
+            while (at < known && at < length && costs.letter(at) == letters[start + at]) at++
+            var near = true
+            // The most a word may cost that is as usual as any here.
+            val most = min(best.most + to * SwipeCosts.USED, costs.most)
+            while (near && at < length) near = costs.put(at, letters[start + at++]) <= most
+            known = at
+            if (!near) {
+                index = afterPrefix(index, at)
+                continue
+            }
+            val frequency = frequencyAt(index)
+            if (frequency in 1..to && length > 1) {
+                val cost = costs.cost(length)
+                val score = cost - frequency * SwipeCosts.USED
+                if (cost <= costs.most && score < best.most) best.add(this, index, score)
+            }
+            index++
+        }
+    }
+
+    /**
      * What a space puts in place of [typed], or `null` to keep it: the best of [corrections]
      * that is near enough and usual enough. No list has every word, German least of all, so a
      * word that reads like one is changed only where the finger was all but on another key: one
      * the list has, but hardly ever sees ("ind" for "und"), one that differs from the
      * correction in its ending alone ("tierischem" is not "tierischen"), and one made of two
-     * others ("Schneeregen").
+     * others ("Schneeregen"). A usual word is changed only into one of the hundred that are in every
+     * other sentence, where the finger was all but on another key ("det" for "der", "yo" for "to"),
+     * and never one that is common itself ("mir" for "mit").
      */
     fun correction(typed: String, corrections: List<Correction>): Correction? {
         // An abbreviation typed small is hardly it: "sas" was meant as "das".
         val index = find(typed.lowercase())
         val own = if (index < 0) -1 else if (isAbbreviation(index) && typed == typed.lowercase()) min(frequencyAt(index), USUAL - 1) else frequencyAt(index)
         // One that is never offered (a frequency of 0) was meant so by whoever typed it.
-        if (own >= USUAL || own == 0) return null
+        if (own == 0 || own >= COMMON) return null
         // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
         // "Heu" for "hsu", is no likelier than the frequent one two slips away).
         val candidates = if (typed.length <= 3) corrections.take(1) else corrections
         val compound = own < 0 && isCompound(typed)
         return candidates.firstOrNull {
             val most = when {
+                own >= USUAL -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - FAR_MORE_USUAL) * PER_FREQUENCY, USUAL_MOST)
                 own >= 0 -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - MORE_USUAL) * PER_FREQUENCY, SLIPPED_MOST)
                 compound || onlyEnding(typed, it.word) -> SLIPPED
-                else -> mostCorrected(typed.length)
+                else -> mostCorrected(typed.length, it.frequency)
             }
             // An abbreviation in capitals ("NSU") is offered, never put in by a space.
-            it.cost <= most && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
+            // And no finger tells whether the dots of a usual word were left out ("schon").
+            it.cost <= most && (own < USUAL || it.cost > KeyNeighbours.MARK_ONLY && it.frequency >= FAR_COMMONER) && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
         }
+    }
+
+    /**
+     * The word to offer beside [typed], which is a word itself and stays: one that only has dots
+     * more ("schön" for "schon"), or a more usual one where the finger was all but on its key.
+     */
+    fun nearest(typed: String, corrections: List<Correction>): Correction? {
+        val own = frequency(typed)
+        return corrections.firstOrNull { if (it.cost <= KeyNeighbours.MARK_ONLY) it.frequency >= USUAL else it.cost <= USUAL_MOST && it.frequency > own }
     }
 
     /**
@@ -447,13 +545,18 @@ class WordList private constructor(words: Packed) {
          * list lacks ("wifu" was meant as "wifi", not "with"): one slip up to four letters, two
          * neighbours' slips from five, any one letter from six. A letter too many that no key
          * beside it explains is offered only: nobody hits `b` by accident in "Torben".
+         *
+         * Unless the word is one of those every other sentence has (its [frequency]): "thr" is
+         * hardly ever anything but "the", wherever on the `r` the finger was.
          */
-        fun mostCorrected(length: Int): Float = when {
-            length <= 3 -> 0.5f
-            length == 4 -> 0.6f
+        fun mostCorrected(length: Int, frequency: Int = 0): Float = when {
+            length <= 3 -> 0.5f + everywhere(frequency)
+            length == 4 -> 0.6f + everywhere(frequency)
             length == 5 -> 0.9f
             else -> KeyNeighbours.OTHER
         }
+
+        private fun everywhere(frequency: Int): Float = ((frequency - EVERYWHERE) / 200f).coerceIn(0f, 0.3f)
 
         /**
          * How frequent a word must be for a space to put it in place of one of [length] letters.
@@ -499,6 +602,16 @@ class WordList private constructor(words: Packed) {
         private const val PER_FREQUENCY = 1f / 300f
         private const val SLIPPED_MOST = 0.55f
 
+        // The same for a usual word: only as near to the other key as the user's own places tell,
+        // so never where it is not known where the finger was (0.45 for a neighbour).
+        private const val COMMON = 110
+        private const val FAR_COMMONER = 165
+        private const val FAR_MORE_USUAL = 40
+        private const val USUAL_MOST = 0.44f
+
+        // How frequent the few hundred words are that make up half of all that is written.
+        private const val EVERYWHERE = 140
+
         // The parts of a compound: how long and how usual, and what may stand between them.
         private const val PART = 4
         private const val PART_FREQUENCY = 90
@@ -510,6 +623,14 @@ class WordList private constructor(words: Packed) {
         private const val NO_SPACE = 0.5f
         private const val SPACE_MOST = 0.55f
         private const val LONE_FREQUENCY = 110
+
+        // How much more than the best word for a stroke one may cost, to be offered beside it.
+        private const val SWIPED_APART = 5f
+
+        // How usual words are that are gone through together for a stroke, from the first of
+        // these numbers to the second, and so on; and how short a list is that goes without.
+        private val OFTEN = intArrayOf(256, 120, 80)
+        private const val FEW = 5000
 
         // What a cost of 1 weighs against how usual a word is.
         internal const val COST = 160f
@@ -624,6 +745,16 @@ class KeyNeighbours(rows: Rows, private val thumbs: ThumbPlaces? = null) {
         val at = places[char] ?: return emptyList()
         return places.filter { (other, place) -> other != char && span(at, place) < NEXT }.keys.toList()
     }
+
+    /** Whether [char] is a letter with a key of its own. */
+    internal fun has(char: Char): Boolean = char in places
+
+    /** The middle and the width of [char]'s key in keys of the first row, and its row. */
+    internal fun columnOf(char: Char): Float = places.getValue(char).column
+
+    internal fun widthOf(char: Char): Float = places.getValue(char).width
+
+    internal fun rowOf(char: Char): Float = places.getValue(char).row
 
     private fun span(a: Place, b: Place): Float {
         val dx = a.column - b.column
@@ -846,6 +977,9 @@ internal class Slips(private val typed: String, private val keys: KeyNeighbours,
 class LearnedWords(private val settings: SettingsStore) {
     private val counts = LinkedHashMap<String, Int>()
 
+    // How many words were typed since the counts were written down.
+    private var unsaved = 0
+
     init {
         for (line in settings.lines(KEY)) {
             val tab = line.indexOf('\t')
@@ -856,6 +990,11 @@ class LearnedWords(private val settings: SettingsStore) {
     /** Whether [word] was typed often enough to be offered. */
     fun knows(word: String): Boolean = (counts[word] ?: 0) >= OFFERED
 
+    /** The words offered as a list of their own, for those drawn in one stroke. */
+    internal fun list(): WordList = drawn ?: WordList(counts.filter { it.value >= OFFERED }.map { it.key to DRAWN }).also { drawn = it }
+
+    private var drawn: WordList? = null
+
     /** Learned words that start with [prefix], most used first. */
     fun completions(prefix: String, limit: Int): List<String> =
         counts.filter { (word, count) -> count >= OFFERED && word.length > prefix.length && word.startsWith(prefix, ignoreCase = true) }
@@ -864,19 +1003,26 @@ class LearnedWords(private val settings: SettingsStore) {
     /** [word] was typed (or kept against a correction, [times] 2). */
     fun record(word: String, times: Int = 1) {
         if (word.length < 2 || word.length > 40) return
-        counts[word] = (counts[word] ?: 0) + times
-        if (counts.size > LIMIT) {
-            val least = counts.minByOrNull { it.value }?.key
-            if (least != null) counts.remove(least)
-        }
-        settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+        // At the end, so that of the words typed least the one not typed for longest goes first; and
+        // not the new one, or a full list would never learn another.
+        drawn = null
+        counts[word] = (counts.remove(word) ?: 0) + times
+        if (counts.size > LIMIT) counts.entries.filter { it.key != word }.minByOrNull { it.value }?.let { counts.remove(it.key) }
+        // Written whole each time, which a word typed is no reason for.
+        if (++unsaved >= UNSAVED) save()
+    }
+
+    /** Writes down what was typed since the last time: the user is done with a field. */
+    fun keep() {
+        if (unsaved > 0) save()
     }
 
     /** [word] was a slip: what typing or keeping it once told is taken back. */
     fun doubt(word: String) {
         val count = counts[word] ?: return
+        drawn = null
         if (count > OFFERED) counts[word] = count - OFFERED else counts.remove(word)
-        settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+        save()
     }
 
     /** Every word kept, the most typed first. */
@@ -884,19 +1030,31 @@ class LearnedWords(private val settings: SettingsStore) {
 
     /** Forgets [word]. */
     fun forget(word: String) {
-        if (counts.remove(word) != null) settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+        drawn = null
+        if (counts.remove(word) != null) save()
     }
 
     /** Forgets every learned word. */
     fun clear() {
         counts.clear()
+        drawn = null
+        unsaved = 0
         settings.remove(KEY)
+    }
+
+    private fun save() {
+        unsaved = 0
+        settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
     }
 
     private companion object {
         const val KEY = "keyboard.learned"
         const val OFFERED = 2
+
+        // As usual as a word of every other message: whoever typed it twice will again.
+        const val DRAWN = 130
         const val LIMIT = 500
+        const val UNSAVED = 50
     }
 }
 
@@ -908,6 +1066,9 @@ class LearnedWords(private val settings: SettingsStore) {
 class NextWords(private val settings: SettingsStore) {
     // Keyed by the first word in lowercase; the next word as it was written.
     private val pairs = LinkedHashMap<String, LinkedHashMap<String, Int>>()
+
+    // How many words were typed since the pairs were written down.
+    private var unsaved = 0
 
     init {
         for (line in settings.lines(KEY)) {
@@ -922,15 +1083,30 @@ class NextWords(private val settings: SettingsStore) {
     /** [next] was typed right after [previous]. */
     fun record(previous: String, next: String) {
         if (previous.length > 40 || next.length > 40 || next.isEmpty()) return
-        val after = pairs.getOrPut(previous.lowercase()) { LinkedHashMap() }
-        after[next] = (after[next] ?: 0) + 1
-        if (size > LIMIT) evict()
-        save()
+        // Both at the end, so that the pair not typed for longest goes first ([evict]).
+        val after = pairs.remove(previous.lowercase()) ?: LinkedHashMap()
+        pairs[previous.lowercase()] = after
+        after[next] = (after.remove(next) ?: 0) + 1
+        if (size > LIMIT) evict(after, next)
+        // Written whole each time, which a word typed is no reason for.
+        if (++unsaved >= UNSAVED) save()
+    }
+
+    /** Writes down what was typed since the last time: the user is done with a field. */
+    fun keep() {
+        if (unsaved > 0) save()
     }
 
     /** The words typed after [previous], most often first. */
     fun after(previous: String, limit: Int): List<String> =
         pairs[previous.lowercase()]?.entries?.sortedByDescending { it.value }?.take(limit)?.map { it.key } ?: emptyList()
+
+    /** The words typed after [previous] that begin with [prefix] and are longer, most often first. */
+    fun completions(previous: String, prefix: String, limit: Int): List<String> {
+        val after = pairs[previous.lowercase()] ?: return emptyList()
+        return after.entries.filter { it.key.length > prefix.length && it.key.startsWith(prefix, ignoreCase = true) }
+            .sortedByDescending { it.value }.take(limit).map { it.key }
+    }
 
     /** Forgets every pair [word] is in. */
     fun forget(word: String) {
@@ -944,25 +1120,29 @@ class NextWords(private val settings: SettingsStore) {
     /** Forgets every pair. */
     fun clear() {
         pairs.clear()
+        unsaved = 0
         settings.remove(KEY)
     }
 
-    private fun evict() {
+    /** Drops the pair typed least, but not the one of [typed] just added to [among]. */
+    private fun evict(among: Map<String, Int>, typed: String) {
         var least: Pair<String, String>? = null
         var count = Int.MAX_VALUE
-        for ((previous, after) in pairs) for ((next, n) in after) if (n < count) { count = n; least = previous to next }
+        for ((previous, after) in pairs) for ((next, n) in after) if (n < count && !(after === among && next == typed)) { count = n; least = previous to next }
         val (previous, next) = least ?: return
         pairs[previous]?.remove(next)
         if (pairs[previous]?.isEmpty() == true) pairs.remove(previous)
     }
 
     private fun save() {
+        unsaved = 0
         settings.setLines(KEY, pairs.flatMap { (previous, after) -> after.map { (next, n) -> "$previous\t$next\t$n" } })
     }
 
     private companion object {
         const val KEY = "keyboard.next"
-        const val LIMIT = 1000
+        const val LIMIT = 5000
+        const val UNSAVED = 50
     }
 }
 
@@ -987,6 +1167,8 @@ internal fun wordBeforeSpace(before: String): String? {
  */
 object EverydayWords {
     private const val FREQUENCY = 120
+    private const val EVERY_MESSAGE = 175
+    private const val EVERY_SENTENCE = 200
 
     // Names and abbreviations, written the same in both languages.
     private val names = listOf("WhatsApp", "Signal", "WiFi", "USB", "PDF", "QR", "Bluetooth")
@@ -1039,6 +1221,7 @@ object EverydayWords {
             "überlege überlegst überleg verliere verlierst gewinne gewinnst öffne öffnest schließe schließt schließ lache lachst " +
             "weine weinst ziehe ziehst zieh setze setzt setz stelle stellst stell lege legst leg hänge hängst häng wasche wäschst " +
             "wasch putze putzt putz räume räumst räum vergesse vergisst vergiss verlasse verlässt ausschlafen ausgeschlafen " +
+            "drin such ka VPN feine feiner feinen feines weinen hetzt schob " +
             "heimgehen heimfahren heimkommen quatschen gequatscht chatten gechattet googeln gegoogelt liken gelikt streamen " +
             "gestreamt runterladen deinstallieren zocken gezockt kuschelig dreckig schmutzig unpünktlich spiegelglatt " +
             "krankgeschrieben Schoko Gefrierschrank Geschirrspüler Klopapier Rasierer Pulli Sneaker Geldtasche Kassa Bankomat " +
@@ -1046,12 +1229,25 @@ object EverydayWords {
             "ziele Butter Minute Mütze"
         ).split(' ')
 
+    // What nearly every message has in it. An encyclopedia has "mit" far more often than
+    // "mir", and "sich" than "dich": as it counts, half of these would be slips of other words.
+    private val germanEveryMessage = (
+        "ich du wir mir dir mich dich uns euch ihr mein meine meinen meinem meiner dein deine deinen deinem deiner " +
+            "ja nein nicht hab habe hast bin bist kann kannst will willst muss musst mal was wo wer wann warum wie doch " +
+            "schon noch jetzt gleich gerade heute morgen gut hier da so tu tut geht gibt danke bitte"
+        ).split(' ')
+
+    // Whom a message is about: as usual there as "der" and "und" are in an encyclopedia. A
+    // stroke for "sie" was mostly taken for "die" otherwise.
+    private val germanEverySentence = listOf("ich", "du", "sie", "wir", "er", "es")
+
     private val englishTalk = (
         "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops " +
-            "selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
+            "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
         ).split(' ')
 
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
-        (if (language == KeyboardLanguage.German) german + germanTalk else english + englishTalk).map { it to FREQUENCY }
+        if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } + (german + germanTalk).map { it to FREQUENCY }
+        else (english + englishTalk).map { it to FREQUENCY }
 }

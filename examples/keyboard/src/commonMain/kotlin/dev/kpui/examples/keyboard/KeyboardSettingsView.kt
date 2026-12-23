@@ -65,6 +65,9 @@ class KeyboardSettingsView(
                 toggle("correct", "Correct words", "A space puts the word meant in place of a mistyped one.", model.autoCorrect) {
                     model.autoCorrect = it
                 }
+                toggle("swipes", "Swipe words", "Go over a word's letters without lifting the finger.", model.swipes) {
+                    model.swipes = it
+                }
                 toggle("slips", "Learn from my slips", "What you put right twice, a space puts right from then on.", model.learnsSlips) {
                     model.learnsSlips = it
                 }
