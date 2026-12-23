@@ -34,6 +34,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `JFileChooser.fitScreen(units)` do the same for a Swing dialog of the program's own.
 - `kpui-core`: `PinchEvent.turn`, how far two fingers turned since the last event, in degrees
   clockwise, for content that can turn with them (a map).
+- `kpui-core`: files and folders dragged out of another program onto a window:
+  `Div.onFileDrop { }` with `FileDropEvent.paths`, sent by the desktop hosts through
+  `Window.dropFiles` (AWT's drop target, SDL's drop events); `Window.acceptsFiles` tells a host
+  whether a point would take them, and `Window.dropFiles("id", path)` drops in a test
+  (`HeadlessWindow.dropFiles` too).
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
