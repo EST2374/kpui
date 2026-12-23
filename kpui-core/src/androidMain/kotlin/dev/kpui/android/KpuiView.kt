@@ -49,6 +49,8 @@ import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import dev.kpui.steadyFrameRate
+import dev.kpui.steadyPixels
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 import android.view.View as AndroidView
@@ -423,6 +425,7 @@ class KpuiView @JvmOverloads constructor(
         // The safe area is the activity's; an overlay is a window elsewhere on the screen.
         current.hasSystemBars = !isOverlay
         val scene = current.draw(width / density, height / density, density)
+        askForFrameRate(steadyFrameRate(current.paceNanos))
         renderer.inPlace = if (inPlaceViews.isEmpty()) null else inPlaceDrawer
         renderer.scale = density
         renderer.renderWindow(canvas, scene, width, height, current.frameTimeNanos)
@@ -432,6 +435,23 @@ class KpuiView @JvmOverloads constructor(
         if (isInputMethod && kotlin.math.abs(current.contentHeight(width / density) * density - height) >= 1f) requestLayout()
         // The frame may have replaced the field's text, or moved its caret.
         inputConnection?.sync(external = true)
+    }
+
+    // The frames a second the system was last asked for, 0 for none.
+    private var askedFrameRate = 0
+
+    /**
+     * Tells the system how often the picture changes while only a canvas moves by itself, and
+     * slowly, so that the screen need not refresh several times for each of its frames: for a
+     * view as large as the window the system takes 60 Hz or the fastest the screen can, by the
+     * phone, however seldom it draws. With 0 that is so again. Android takes the wish with the
+     * frame being drawn, drops it a tenth of a second after the last frame that had one, and
+     * refreshes fast for a touch whatever was asked for.
+     */
+    private fun askForFrameRate(rate: Int) {
+        if (rate == askedFrameRate || Build.VERSION.SDK_INT < 35) return
+        askedFrameRate = rate
+        requestedFrameRate = if (rate == 0) REQUESTED_FRAME_RATE_CATEGORY_DEFAULT else rate.toFloat()
     }
 
     /**
@@ -555,17 +575,15 @@ class KpuiView @JvmOverloads constructor(
         val b = box.bounds
         val left = (b.x * density).roundToInt()
         val top = (b.y * density).roundToInt()
-        val right = (b.right * density).roundToInt()
-        val bottom = (b.bottom * density).roundToInt()
-        val width = right - left
-        val height = bottom - top
+        val width = steadyPixels(view.measuredWidth, (b.right * density).roundToInt() - left)
+        val height = steadyPixels(view.measuredHeight, (b.bottom * density).roundToInt() - top)
         if (view.isLayoutRequested || view.measuredWidth != width || view.measuredHeight != height) {
             view.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
             )
         }
-        view.layout(left, top, right, bottom)
+        view.layout(left, top, left + width, top + height)
         val v = box.visible
         // Drawn in place, the scene's clips and layers apply to it as to any element.
         val clip = if (v == b || inPlace) {
@@ -974,6 +992,13 @@ class KpuiView @JvmOverloads constructor(
         }
     }
 
+    /** The character [event] types, or null for a key that types none (an accent waits for its letter) or is part of a shortcut. */
+    private fun typedBy(event: KeyEvent): String? {
+        val char = event.unicodeChar
+        val none = char == 0 || char and KeyCharacterMap.COMBINING_ACCENT != 0 || Character.isISOControl(char)
+        return if (none || event.isCtrlPressed || event.isMetaPressed) null else String(Character.toChars(char))
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val current = window ?: return super.onKeyDown(keyCode, event)
         // Back below Android 13, or from apps not opted in to predictive back: taken on the
@@ -984,7 +1009,7 @@ class KpuiView @JvmOverloads constructor(
             return true
         }
         var handled = false
-        keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0) }
+        keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0, typedBy(event)) }
         val char = event.unicodeChar
         if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed) {
             val typed = typedText(char)

@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.music
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.cover
@@ -40,7 +41,7 @@ fun musicThemes(mode: ThemeMode = ThemeMode.Dark): Themes {
     fun brand(base: Theme, accent: Color, onAccent: Color): Theme = base.withAccent(accent, onAccent).styled {
         rule("slider.track") { h(4.px) }
     }
-    return Themes(
+    return AppThemes(
         light = brand(Theme.light(), rgb(0x14833C), Color.White),
         dark = brand(Theme.dark(), musicAccent, Color.Black),
         mode = mode,
@@ -191,6 +192,8 @@ class MusicView(
     private fun ParentElement.tab(path: String, label: String, active: Boolean, action: () -> Unit) =
         navigationItem(label, path, selected = active, style = {
             rounded(0.px); fontWeight(FontWeight.Normal); focusable(false)
+            // No fill behind the page shown, whatever the theme does there: the bar is black glass.
+            if (active) bg(Color.Transparent)
             textColor(if (active) theme.palette.text else theme.palette.textMuted)
         }, onSelect = action)
 
@@ -446,6 +449,7 @@ class MusicView(
         bg(theme.palette.accent)
         hover { bg(theme.palette.accent.lighten(0.12f)) }
         val pauses = model.playing && model.queueId == list.id
+        label(if (pauses) "Pause ${list.name}" else "Play ${list.name}")
         onClick {
             if (model.queueId == list.id) model.togglePlay() else model.play(list.id, 0)
         }

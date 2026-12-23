@@ -797,8 +797,9 @@ class PaintScope internal constructor(
     fun nextFrame(afterMillis: Long) {
         when {
             !inSight -> cx.wakeView(WAKE_WHEN_DRAWN)
-            afterMillis <= 0L -> cx.requestAnimationFrame()
-            else -> cx.wakeView(max(WAKE_WHEN_DRAWN + 1, cx.frameTimeNanos + afterMillis * 1_000_000L - WAKE_EARLY_NANOS))
+            // The refresh nearest a time this close is the next one.
+            afterMillis * 1_000_000L <= WAKE_EARLY_NANOS -> cx.requestAnimationFrame()
+            else -> cx.wakeViewAfter(afterMillis)
         }
     }
 
@@ -841,7 +842,7 @@ class PaintScope internal constructor(
     }
 
     internal fun paintLottie(animation: Lottie, frame: Float, x: Float, y: Float, width: Float, height: Float) {
-        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height)
+        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height, cx.text)
     }
 
     /** A straight stroke of [width] with round ends. */
@@ -915,9 +916,18 @@ class PaintScope internal constructor(
     fun scene3d(camera: Camera, lighting: Lighting = Lighting.Default, draw: Scene3DScope.() -> Unit) {
         if (width <= 0f || height <= 0f) return
         val scope = scene3dScope(scenes3d++)
-        scope.begin(camera, lighting, width, height)
+        val stats = cx.frameStats
+        val started = if (stats != null) cx.statsNanos() else 0L
+        scope.begin(camera, lighting, width, height, cx.scale)
         scope.draw()
-        scope.finish(cx.scene, origin.x, origin.y)
+        scope.finish(cx.scene, origin.x, origin.y, cx.hasDepthBuffer)
+        if (stats != null) {
+            stats.scenes3d++
+            stats.scene3dNanos += cx.statsNanos() - started
+            stats.trianglesCopied += scope.keptTriangles - scope.workedOutTriangles
+            stats.trianglesWorkedOut += scope.workedOutTriangles
+            stats.trianglesSorted += scope.sortedTriangles
+        }
     }
 
     private fun scene3dScope(index: Int): Scene3DScope {

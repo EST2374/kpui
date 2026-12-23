@@ -8,7 +8,9 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import dev.kpui.Kpui
+import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Feedback
+import dev.kpui.examples.apps.Moving
 import dev.kpui.examples.apps.WhatsNew
 
 /**
@@ -19,6 +21,10 @@ import dev.kpui.examples.apps.WhatsNew
 class ExamplesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // The shape and the colour the user picked for all apps, before the first one shows.
+        AppLook.keepIn(Kpui.settings(AppLook.STORE))
+        LookProvider.announceChanges(this)
+        LookFollower.start(this)
         Feedback.platform = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.MODEL})"
         val named = runCatching { packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData }.getOrNull()
         // The development APK's versionName is kpui's version (examples/android/build.gradle.kts).
@@ -31,6 +37,9 @@ class ExamplesApplication : Application() {
         Feedback.server = named?.getString("dev.kpui.feedback.server")?.takeIf { it.isNotBlank() }
         // A released app carries its version's changelog (examples/released-apps/build.gradle.kts).
         if (kpui != null) startWhatsNew()
+        // The test build hands its settings over, a released app takes its own (R4).
+        if (kpui == null) Moving.start(AndroidMoving(this), null)
+        else AndroidMoving.storeOf(packageName)?.let { Moving.start(AndroidMoving(this), it) }
         Feedback.open = { address ->
             val view = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
