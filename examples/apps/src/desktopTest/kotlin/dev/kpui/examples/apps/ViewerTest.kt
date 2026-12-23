@@ -195,6 +195,32 @@ class ViewerTest {
     }
 
     @Test
+    fun filesAnotherAppHandsOverAreOpened() {
+        fun handed(name: String, read: suspend () -> ByteArray) = PickedFile(name, null, null, read)
+        val gltf = """{"asset":{"version":"2.0"},"buffers":[{"uri":"my%20box.bin","byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+            "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}]}"""
+        val model = model("heart.json")
+        val window = window(model)
+        // A model shared with its buffer is one entry, whichever of the two comes first.
+        model.openPicked(listOf(handed("my box.bin") { ByteArray(36) }, handed("box.gltf") { gltf.encodeToByteArray() }))
+        window.renderFrame()
+        assertNull(model.failure)
+        assertIs<ViewerContent.Model>(model.content)
+        assertEquals(listOf("box.gltf"), model.opened.map { it.name })
+        // A file its app no longer gives, and one that does not fit into memory.
+        model.openPicked(listOf(handed("gone.gif") { throw java.io.IOException("no grant") }))
+        window.renderFrame()
+        assertEquals("gone.gif could not be read: no grant", model.failure)
+        model.openPicked(listOf(handed("huge.glb") { throw OutOfMemoryError() }))
+        window.renderFrame()
+        assertEquals("huge.glb is too large to be shown", model.failure)
+        model.openPicked(listOf(handed("dots.gif") { File(samples, "dots.gif").readBytes() }))
+        window.renderFrame()
+        assertIs<ViewerContent.Frames>(model.content)
+    }
+
+    @Test
     fun aPackedLottieAndAZippedModelAreUnpacked() {
         fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
             val out = ByteArrayOutputStream()
@@ -229,6 +255,26 @@ class ViewerTest {
         window.renderFrame()
         assertEquals("sunset.json", model.selected?.name)
         assertIs<ViewerContent.Vector>(model.content)
+    }
+
+    @Test
+    fun filesHeldOverItAreToldWhatLettingGoDoes() {
+        val model = model("heart.json")
+        val window = window(model)
+        fun hint() = window.find { it.text == "Drop to open" }.isNotEmpty()
+        assertFalse(hint())
+        // The whole window takes files, so the hint comes wherever they are held over it.
+        window.dragFiles("play")
+        window.renderPng()
+        assertTrue(hint())
+        window.window.dragFilesExit()
+        window.renderPng()
+        assertFalse(hint())
+        window.dragFiles("stage")
+        window.dropFiles("stage", File(samples, "dots.gif").absolutePath)
+        window.renderPng()
+        assertFalse(hint())
+        assertEquals("dots.gif", model.selected?.name)
     }
 
     @Test
