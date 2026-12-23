@@ -1651,7 +1651,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     scale; the factor itself, `awtUnitsPerPixel`, is internal. The host's own `pickFiles` and
     the notes' export folder still open the small dialog. *Would help:* the host sizing its
     file dialog itself, a `PickFolderRequest` beside `PickFilesRequest` so that apps need no
-    Swing, and in the end a file dialog drawn by kpui.
+    Swing, and in the end a file dialog drawn by kpui. *Since then:* the host sizes its file
+    dialog, and `sizedForScreen` with `JFileChooser.fitScreen` is in `dev.kpui.desktop` for a
+    dialog of a program's own; the toolbox and the notes' export use it. The request for a
+    folder and the dialog drawn by kpui are still open.
 214. **A canvas that moves slowly needed a clock of its own (W5 scene).** The scene drifts at
     24 frames a second, and `nextFrame()` knows only "the next refresh", 120 a second on the
     S24. So the scene counted its time with a coroutine that ticked 24 times a second and set
@@ -1722,7 +1725,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (keys from a hardware keyboard arrived, so the field itself was fine). Tapped into, the same
     field works. *Would help:* `KpuiView` asking for the keyboard again in
     `onWindowFocusChanged(true)` when a field already has the focus, and a test of
-    `KpuiInputConnection` being live after that order of events.
+    `KpuiInputConnection` being live after that order of events. *Since then:* `KpuiView`
+    remembers a request it made without the window's focus and makes it again when the focus
+    comes; the typing check has the kind `kpui-auto` for that order of events.
 221. **A row of touch targets with gaps has places that are nobody's (W10).** `gap()` between
     keys belongs to no key, so a quarter of the keyboard took no touch; the keys became cells
     with the cap drawn inside, and a handler that wants the cap's place has to take its own
@@ -1745,3 +1750,10 @@ to press, and the `VirtualClock` let a test wait out the long press.
     joined both ways, and a tile that turns its back leaves its icon out, which takes two
     thirds of them away. *Would help:* a mesh with a picture on it (all four renderers can
     draw triangles from a bitmap).
+224. **No way to open a scroll on one of its rows (settings, SE3).** The ringtone list has a
+    hundred sounds on a Pixel and should open on the one set, as Android's does.
+    `Window.scrollIntoView` takes an `ElementId`, which a view does not have for a row it
+    names with `id("...")`. The workaround is `autoFocus()` on that row: focus scrolls it into
+    view, and no ring shows for focus that no key moved. *Would help:* a styling call such as
+    `revealOnShow()` (or `scrollIntoView` taking the string id), so that showing a row is not
+    borrowed from focus.

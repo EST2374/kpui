@@ -150,6 +150,14 @@ class CodeColors(
 private data class DocumentKey(val key: Any)
 
 /**
+ * A declaration the IDE knows without a language server ([CodeView.declared]): [here] with its
+ * [offset] when it is in the file asking, its [location] to open it, [where] it is in words
+ * ("class in KeyboardModel · src/main/Keys.kt") and what it says about itself ([doc], from
+ * [dev.kpui.editor.model.QuickDoc]).
+ */
+class Declared(val here: Boolean, val offset: Int, val location: LspLocation, val where: String, val doc: String)
+
+/**
  * The code text area of the editor: the text of a [Document] with line numbers and
  * highlighting, edited with the keyboard and the mouse (stage E1; touch follows in EM1). Only
  * the lines in view become elements (a [uniformList] with one monospace line per row), so a
@@ -236,6 +244,9 @@ class CodeView : View() {
      */
     var onUsages: ((name: String, usages: List<LspLocation>) -> Unit)? = null
 
+    /** Called after each change of the text, typed or not: a file that saves itself waits from here. */
+    var onTextChanged: (() -> Unit)? = null
+
     /**
      * Makes the edits of a rename or a code action, which may reach into other files; returns
      * whether it could. Without a handler only the edits of this file are made.
@@ -247,6 +258,21 @@ class CodeView : View() {
      * file in a tab; without a handler, or when it returns false, a note says where it is.
      */
     var onNavigate: ((LspLocation) -> Boolean)? = null
+
+    /**
+     * The declarations named [name] that are known without a language server, as the IDE reads
+     * them from the project's files ([dev.kpui.editor.model.ProjectSymbols]); the ones of this
+     * file first. Where no server runs for the file, Ctrl+B and Ctrl+click go to the first
+     * one, and Ctrl+Q and the pointer show what it says about itself. Without it they do
+     * nothing there.
+     */
+    var declared: (suspend (name: String) -> List<Declared>)? = null
+
+    /**
+     * Where the word [name] is written in the project's files: what Alt+F7 lists where no
+     * language server runs, which would know which of them mean the same thing.
+     */
+    var written: (suspend (name: String) -> List<LspLocation>)? = null
 
     // Where a popup hangs: at the row of the text it belongs to, [x] from the left of the code
     // area before any scrolling. A place in the document, not on screen: the popup follows
@@ -656,7 +682,10 @@ class CodeView : View() {
     }
 
     init {
-        document.onTextChange = { rope, fromLine -> highlighter.edited(rope, fromLine) }
+        document.onTextChange = { rope, fromLine ->
+            highlighter.edited(rope, fromLine)
+            onTextChanged?.invoke()
+        }
     }
 
     /** The height of a line, from the font size; rows are this tall. */
@@ -1170,7 +1199,7 @@ class CodeView : View() {
         hoverRange = range
         val problems = diagnosticsAt(offset)
         val blank = offset >= document.rope.length || document.rope[offset].let { it == ' ' || it == '\t' || it == '\n' }
-        if (problems.isEmpty() && (language == null || blank)) return
+        if (problems.isEmpty() && (language == null && declared == null || blank)) return
         val at = spotAt(from)
         hoverJob = launch {
             delay(HOVER_MILLIS)
@@ -1187,9 +1216,90 @@ class CodeView : View() {
         } catch (failure: Exception) {
             null
         }
+        // Without a server, what the project's own outline knows of the name.
+        val own = if (language == null) ownDocumentation(offset, asked = range == null) else null
         if (range != null && hoverRange != range) return
-        if (problems.isEmpty() && said == null) return
-        hoverCard = HoverCard(at, problems, said?.text)
+        if (problems.isEmpty() && said == null && own == null) return
+        hoverCard = HoverCard(at, problems, said?.text ?: own)
+    }
+
+    // The name at [offset], or null where there is none (an operator, a number, a blank).
+    private fun nameAt(offset: Int): String? {
+        val (start, end) = document.wordAt(offset)
+        if (end <= start) return null
+        val name = document.rope.substring(start, end)
+        return name.takeIf { it[0].isLetter() || it[0] == '_' }?.takeIf { it.all(::isNamePart) }
+    }
+
+    // What the declaration of the name at [offset] says about itself and where it is; [asked]
+    // (Ctrl+Q, not the pointer) gets a note when nothing is known.
+    private suspend fun ownDocumentation(offset: Int, asked: Boolean): String? {
+        val find = declared ?: return null
+        val name = nameAt(offset) ?: return null
+        if (name in tokenizer.keywords) return null
+        val found = try {
+            find(name)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            emptyList()
+        }
+        val first = found.firstOrNull() ?: return if (asked) "Nothing is known about $name: no language server runs for this file" else null
+        val more = if (found.size > 1) "\n${found.size - 1} more named $name: Ctrl+B goes through them" else ""
+        return first.doc + "\n\n" + first.where + more
+    }
+
+    // Ctrl+B without a server: to the declaration the project's outline has for the name, the
+    // next one when the caret is on one already.
+    private fun goToOwnDeclaration(offset: Int) {
+        val find = declared ?: return
+        val name = nameAt(offset)
+        if (name == null || name in tokenizer.keywords) {
+            note("Cannot find a declaration to go to", offset)
+            return
+        }
+        hideHover()
+        launch {
+            val found = try {
+                find(name)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            val start = document.wordAt(offset).first
+            val on = found.indexOfFirst { it.here && it.offset == start }
+            val target = if (found.isEmpty()) null else found[(on + 1) % found.size]
+            when {
+                target == null -> note("No declaration of $name in the project's files. A language server would look further", offset)
+                on >= 0 && found.size == 1 -> note("$name is declared here", offset)
+                target.here -> showOffset(target.offset)
+                onNavigate?.invoke(target.location) != true -> note("Declared in ${target.where}", offset)
+            }
+        }
+    }
+
+    // Alt+F7 without a server: every place the name is written in the project.
+    private fun findOwnUsages(offset: Int) {
+        val find = written ?: return
+        val show = onUsages ?: return
+        val name = nameAt(offset)
+        if (name == null) {
+            note("No name here to look for", offset)
+            return
+        }
+        hideHover()
+        closeCompletion()
+        launch {
+            val found = try {
+                find(name)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                emptyList()
+            }
+            if (found.isEmpty()) note("No usages of $name found", offset) else show(name, found)
+        }
     }
 
     /** Shows the card for the code at the primary caret, as Ctrl+Q does. */
@@ -1673,7 +1783,12 @@ class CodeView : View() {
      * name there, as Shift+F6 does; a note says why when it cannot.
      */
     fun startRename(offset: Int = document.primary.head) {
-        val lsp = language ?: return
+        val lsp = language
+        if (lsp == null) {
+            // Renaming needs to know which places mean the same thing; a search by name does not.
+            if (declared != null) note("Rename needs a language server, and none runs for this file", offset)
+            return
+        }
         if (readOnly) return
         hideHover()
         closeCompletion()
@@ -2277,7 +2392,7 @@ class CodeView : View() {
 
     /** Asks the server where the name at [offset] is used, as Alt+F7 does; see [onUsages]. */
     fun findUsages(offset: Int = document.primary.head) {
-        val lsp = language ?: return
+        val lsp = language ?: return findOwnUsages(offset)
         hideHover()
         closeCompletion()
         val (start, end) = document.wordAt(offset)
@@ -2326,7 +2441,7 @@ class CodeView : View() {
      * file the caret moves there, another file goes to [onNavigate].
      */
     fun goToDeclaration(offset: Int = document.primary.head) {
-        val lsp = language ?: return
+        val lsp = language ?: return goToOwnDeclaration(offset)
         hideHover()
         launch {
             val found = try {
@@ -2487,7 +2602,7 @@ class CodeView : View() {
             return
         }
         val offset = offsetAt(event)
-        if (event.modifiers.primary && event.clickCount == 1 && language != null) {
+        if (event.modifiers.primary && event.clickCount == 1 && (language != null || declared != null)) {
             // Ctrl+click goes to the declaration, as in IntelliJ.
             document.setCaret(offset)
             refresh()
@@ -2936,7 +3051,8 @@ class CodeView : View() {
                 jumpToBracket()
                 return
             }
-            (m.primary && event.key == "b" && !shift || event.key == "f12") && language != null -> {
+            // F12 alone: Ctrl+F12 is the file structure.
+            (m.primary && event.key == "b" && !shift || event.key == "f12" && !m.primary) && (language != null || declared != null) -> {
                 goToDeclaration()
                 return
             }
