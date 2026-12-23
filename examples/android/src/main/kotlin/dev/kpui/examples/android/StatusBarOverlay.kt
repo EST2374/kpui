@@ -700,6 +700,8 @@ internal class StatusBarOverlay private constructor(private val service: Accessi
 
     private fun appName(sbn: StatusBarNotification): String =
         sbn.notification.extras.getString(EXTRA_SUBSTITUTE_NAME)
+            // One of kpui's own apps, which share a package in the development build.
+            ?: sbn.notification.extras.getString(AppNotifications.EXTRA_APP).takeIf { sbn.packageName == service.packageName }
             ?: appInfo(sbn)?.let { quiet { service.packageManager.getApplicationLabel(it).toString() } }
             ?: sbn.packageName
 

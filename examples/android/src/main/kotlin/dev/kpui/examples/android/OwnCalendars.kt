@@ -153,7 +153,7 @@ class OwnCalendars private constructor(private val context: Context) {
         /** Shows the notifications of [events]. */
         fun notifyOf(context: Context, events: Collection<CalendarEvent>) {
             if (events.isEmpty()) return
-            val host = AndroidNotifications(context, smallIcon = R.mipmap.ic_calendar, open = { notification ->
+            val host = AppNotifications(context, CalendarActivity::class.java, smallIcon = R.mipmap.ic_calendar, open = { notification ->
                 CalendarActivity.event(context, notification.target.orEmpty().removePrefix(CalendarNotes.TARGET))
             })
             val today = WallTime.day(WallTime.of(System.currentTimeMillis(), TimeZone.getDefault()))
