@@ -3,7 +3,8 @@
 
 Each file shows a part of the format the way After Effects' exporter writes it: shapes with
 eased keyframes, a path that changes its shape, trim paths, a repeater, parents, a position on a
-curve, held keyframes, precompositions with their time moved, stretched and remapped.
+curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
+dashes, the ends and corners of strokes, masks and track mattes.
 
     python3 kpui-core/scripts/lottie_samples.py
 
@@ -201,13 +202,164 @@ def precomp():
     return comp("precomp", 200, 250, layers, assets=[asset])
 
 
+def gradient(kind, start, end, colors, opacities=(), o=100, **line):
+    """kind: gf or gs; colors: (offset, r, g, b); opacities: (offset, value)."""
+    flat = [v for stop in colors for v in stop] + [v for stop in opacities for v in stop]
+    return {"ty": kind, "o": fixed(o), "r": 1, "g": {"p": len(colors), "k": fixed(flat)},
+            "s": start, "e": end, "t": line.pop("t", 1), **line}
+
+
+def circle(x, y, d):
+    return {"ty": "el", "d": 1, "p": fixed(x, y), "s": fixed(d, d)}
+
+
+def box(x, y, w, h, r=0):
+    return {"ty": "rc", "d": 1, "p": fixed(x, y), "s": fixed(w, h), "r": fixed(r)}
+
+
+def polyline(*points, closed=False):
+    zero = [[0, 0]] * len(points)
+    return {"ty": "sh", "d": 1, "ks": fixed({"i": zero, "o": zero, "v": [list(p) for p in points], "c": closed})}
+
+
+SUNSET = ((0, 0.98, 0.78, 0.3), (0.5, 0.91, 0.34, 0.31), (1, 0.35, 0.2, 0.55))
+
+
+def gradients():
+    linear = group(
+        box(0, 0, 80, 60, 10),
+        gradient("gf", moving((0, [-40, -30]), (59, [40, -30])), fixed(40, 30), SUNSET),
+        tr=transform(p=(55, 45), r=20),
+    )
+    radial = group(
+        circle(0, 0, 80),
+        gradient("gf", fixed(-10, -10), fixed(35, 10), SUNSET, t=2),
+        tr={"ty": "tr", "p": fixed(150, 45), "a": fixed(0, 0), "s": moving((0, [100, 100]), (59, [110, 60])),
+            "r": fixed(30), "o": fixed(100)},
+    )
+    fading = group(
+        box(0, 0, 90, 60),
+        gradient("gf", fixed(-45, 0), fixed(45, 0), ((0, 0.25, 0.49, 0.84), (1, 0.31, 0.64, 0.48)),
+                 ((0, 1), (0.3, 0.2), (0.7, 1), (1, 0)), o=80),
+        tr=transform(p=(55, 145)),
+    )
+    ring = group(
+        circle(0, 0, 60),
+        gradient("gs", fixed(-30, -30), fixed(30, 30), ((0, 0.25, 0.49, 0.84), (0.49, 0.25, 0.49, 0.84), (0.51, 0.94, 0.71, 0.25), (1, 0.91, 0.34, 0.31)),
+                 w=fixed(12), lc=1, lj=1, ml=4),
+        {"ty": "tm", "s": fixed(0), "e": moving((0, 100), (59, 40)), "o": fixed(20), "m": 1},
+        tr=transform(p=(150, 145)),
+    )
+    layers = [shape_layer(1, "gradients", [linear, radial, fading, ring], layer_transform()), solid(2, "#f4f1ea", 200, 200)]
+    return comp("gradients", 200, 200, layers)
+
+
+def strokes():
+    def line(points, w, lc, lj, color, closed=False, **more):
+        return group(polyline(*points, closed=closed),
+                     {**stroke(*color, w), "lc": lc, "lj": lj, "ml": 4, **more})
+
+    def dashes(*lengths, offset=None):
+        names = ("d", "g") * len(lengths)
+        out = [{"n": n, "nm": "dash", "v": fixed(v)} for n, v in zip(names, lengths)]
+        return out + [{"n": "o", "nm": "offset", "v": offset or fixed(0)}]
+
+    blue, red, green = (0.25, 0.49, 0.84), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48)
+    zigzag = lambda y: [(20, y + 20), (45, y), (70, y + 20), (80, y - 8)]
+    parts = [
+        line(zigzag(20), 10, 1, 1, blue),
+        line(zigzag(65), 10, 3, 3, red),
+        line(zigzag(110), 10, 2, 2, green),
+        line([(20, 160), (75, 150), (60, 185)], 9, 1, 1, blue, closed=True),
+        line([(110, 20), (185, 20)], 8, 1, 1, red, d=dashes(14, 6, offset=moving((0, 0), (59, 40), ease=LINEAR))),
+        line([(110, 38), (185, 38)], 8, 2, 2, red, d=dashes(0, 12)),
+        line([(110, 56), (185, 56)], 6, 3, 1, red, d=dashes(10, 14, 2, 14)),
+        group(circle(148, 105, 60), {**stroke(*green, 7), "lc": 1, "lj": 1, "ml": 4,
+                                     "d": dashes(12, 8, 4, offset=moving((0, 0), (59, 60), ease=LINEAR))}),
+        group(box(148, 168, 70, 36, 8), {**stroke(*blue, 5), "lc": 1, "lj": 1, "ml": 4, "d": dashes(9, 5)}),
+    ]
+    layers = [shape_layer(1, "strokes", parts, layer_transform()), solid(2, "#ffffff", 200, 200)]
+    return comp("strokes", 200, 200, layers)
+
+
+def mask(mode, points, handles=None, inv=False, o=None):
+    """A mask along `points`; `handles` is how far a circle's vertices reach, None for straight sides."""
+    n = len(points)
+    if handles is None:
+        i = o_ = [[0, 0]] * n
+    else:
+        k = handles * 0.5523
+        o_ = [[k, 0], [0, k], [-k, 0], [0, -k]]
+        i = [[-k, 0], [0, -k], [k, 0], [0, k]]
+    return {"inv": inv, "mode": mode, "pt": fixed({"i": i, "o": o_, "v": [list(p) for p in points], "c": True}),
+            "o": o or fixed(100), "x": fixed(0), "nm": "Mask"}
+
+
+def round_mask(mode, x, y, r, **more):
+    return mask(mode, [(x, y - r), (x + r, y), (x, y + r), (x - r, y)], handles=r, **more)
+
+
+def masks():
+    stripes = [group(box(0, -40 + 16 * k, 100, 9), tr=transform(r=20)) for k in range(6)]
+
+    def tile(index, x, y, *cut, **more):
+        body = [group(*stripes, fill(0.91, 0.34, 0.31)), group(box(0, 0, 90, 90), fill(0.25, 0.49, 0.84))]
+        layer = shape_layer(index, f"tile {index}", body, layer_transform(p=(x, y), **more))
+        layer["hasMask"] = True
+        layer["masksProperties"] = list(cut)
+        return layer
+
+    square = [(-30, -30), (30, -30), (30, 30), (-30, 30)]
+    layers = [
+        tile(1, 50, 50, round_mask("a", 0, 0, 36), r=15),
+        tile(2, 150, 50, round_mask("a", -14, 0, 24), round_mask("a", 14, 0, 24)),
+        tile(3, 50, 150, mask("a", square), round_mask("s", 10, 10, 20)),
+        tile(4, 150, 150, mask("a", square), round_mask("i", 14, 0, 30)),
+        tile(5, 250, 50, round_mask("s", 0, 0, 24)),
+        tile(6, 250, 150, round_mask("a", 0, 0, 24, inv=True, o=moving((0, 100), (59, 30)))),
+        solid(7, "#ffffff", 300, 200),
+    ]
+    return comp("masks", 300, 200, layers)
+
+
+def mattes():
+    def pair(index, x, y, tt, matte_shapes, shown=None):
+        matte = shape_layer(index, "matte", matte_shapes, layer_transform(p=(x, y)))
+        matte["td"] = 1
+        shown = shown or [group(box(0, 0, 90, 90), gradient("gf", fixed(-45, -45), fixed(45, 45), SUNSET))]
+        layer = shape_layer(index + 1, "shown", shown, layer_transform(p=(x, y), r=10))
+        layer["tt"] = tt
+        return [matte, layer]
+
+    star = {"ty": "sr", "sy": 1, "d": 1, "pt": fixed(5), "p": fixed(0, 0), "r": moving((0, 0), (59, 72)),
+            "ir": fixed(18), "is": fixed(0), "or": fixed(42), "os": fixed(0)}
+    ring = {**stroke(0, 0, 0, 14), "lc": 1, "lj": 1, "ml": 4}
+    layers = [
+        *pair(1, 50, 50, 1, [group(star, fill(0, 0, 0))]),
+        *pair(3, 150, 50, 2, [group(star, fill(0, 0, 0))]),
+        *pair(5, 50, 150, 3, [group(circle(8, 0, 30), fill(0, 0, 0)), group(circle(0, 0, 80), fill(1, 1, 1))]),
+        *pair(7, 150, 150, 1, [group(circle(0, 0, 60), ring)],
+              [group(box(0, 0, 90, 90, 20), fill(0.31, 0.64, 0.48)), ]),
+        *pair(9, 250, 50, 4, [group(circle(0, 0, 60), fill(1, 1, 1))]),
+        solid(20, "#f4f1ea", 300, 200),
+    ]
+    # A precomposition as the matte of another, turned so that its edges are no upright box.
+    asset = {"id": "bars", "layers": [shape_layer(1, "bars", [
+        group(box(20 + 25 * k, 50, 15, 90), fill(0.2, 0.2, 0.25)) for k in range(4)], layer_transform())]}
+    bars = {"ddd": 0, "ty": 0, "refId": "bars", "sr": 1, "ao": 0, "w": 100, "h": 100, "ip": 0, "op": 600, "st": 0, "bm": 0}
+    matte = {**bars, "ind": 11, "nm": "matte", "td": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(80, 80), r=30)}
+    shown = {**bars, "ind": 12, "nm": "shown", "tt": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(90, 90), r=-45)}
+    return comp("mattes", 300, 200, [matte, shown] + layers, assets=[asset])
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))
             f.write("\n")
 
 
-main()
+if __name__ == "__main__":
+    main()
