@@ -2997,7 +2997,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             val palette = theme.palette
             val editor = activeEditor
             val path = files.activePath
-            val relative = path?.removePrefix(root)?.trimStart('/', '\\')
+            // A file from outside the project shows where it is, from the top.
+            val relative = path?.let { if (PathText.isInside(it, root)) it.removePrefix(root).trimStart('/', '\\') else it }
             val failure = editor?.error
             val size = settings
             serversChanged

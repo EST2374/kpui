@@ -334,6 +334,7 @@ class WorkbenchTest {
         window.type("~/notes.txt")
         window.key(Keys.Enter)
         assertEquals("/home/me/notes.txt", bench.ide!!.files.activePath, "a file from outside the project, in a tab")
+        assertTrue(window.shows("/home/me/notes.txt"), "the status bar has its whole path")
         assertTrue(window.shows("remember the milk"))
         // With the code focused, Alt+F opens the menu; Open recent hangs a menu of its own.
         window.clickText("remember the milk")
