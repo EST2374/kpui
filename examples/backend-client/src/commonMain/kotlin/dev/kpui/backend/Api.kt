@@ -193,6 +193,22 @@ data class Problem(val status: Int, val code: String, val title: String, val det
     }
 }
 
+/** Whether signing in to the account takes a code of an authenticator app, and how many recovery codes are left. */
+data class TotpStatus(val enabled: Boolean, val recoveryCodesLeft: Int) {
+    internal companion object {
+        fun of(m: Map<String, Any?>) = TotpStatus(m["enabled"] == true, m.long("recovery_codes_left")?.toInt() ?: 0)
+    }
+}
+
+/** What an authenticator app takes in: [uri] as a QR code, or [secret] by hand. The server shows it only this once. */
+data class TotpSetup(val secret: String, val uri: String) {
+    override fun toString() = "TotpSetup"
+
+    internal companion object {
+        fun of(m: Map<String, Any?>) = TotpSetup(m.need("secret"), m.need("otpauth_uri"))
+    }
+}
+
 /** An invite for one new account; the server shows [token] only this once. */
 data class Invite(val token: String, val expiresAt: String) {
     /** What to send to the one invited: the address of [server], unless that leads to this device only, and the token. */

@@ -315,9 +315,10 @@ class Backend(
         }
     }
 
-    private fun wordsFor(problem: Problem): String = when (val code = problem.code) {
+    internal fun wordsFor(problem: Problem): String = when (val code = problem.code) {
         "auth.invalid_credentials" -> "The username or the password is wrong."
         "auth.totp_invalid" -> CODE_REFUSED
+        "auth.password_mismatch" -> "This is not the password of your account."
         "auth.invite_invalid" -> "This invite was used already, or is too old. If you just made your account with it, sign in. " +
             "Otherwise ask the server's admin for a new one."
         "auth.username_taken" -> "Another account has this username. Choose a different one."
@@ -373,6 +374,45 @@ class Backend(
 
     /** Makes an invite for one new account on the server; only an admin may. */
     suspend fun invite(): Invite = authorized { api, token -> api.createInvite(token) }
+
+    /** Whether signing in to the account takes a code of an authenticator app, as last asked ([loadTotp]). */
+    var totp: TotpStatus? by state(null)
+        private set
+
+    /** Asks the server for [totp]; nothing when signed out or offline. */
+    suspend fun loadTotp() {
+        if (!signedIn) return
+        try {
+            totp = authorized { api, token -> api.totpStatus(token) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // What was known stays, as with the devices.
+        }
+    }
+
+    /** Changes the account's [password] to [new]; with [signOutOthers] this device alone stays signed in. */
+    suspend fun changePassword(password: String, new: String, signOutOthers: Boolean) {
+        authorized { api, token -> api.changePassword(token, password, new, signOutOthers) }
+        if (signOutOthers) loadDevices()
+    }
+
+    /** Starts turning codes on: [confirmTotp] with the first one of the authenticator app ends it. */
+    suspend fun startTotp(password: String): TotpSetup = authorized { api, token -> api.startTotp(token, password) }
+
+    /** Turns codes on and answers the recovery codes, which nobody sees again. */
+    suspend fun confirmTotp(code: String): List<String> =
+        authorized { api, token -> api.confirmTotp(token, code.trim()) }.also { totp = TotpStatus(true, it.size) }
+
+    /** Makes new recovery codes; the earlier ones no longer work. */
+    suspend fun renewRecoveryCodes(password: String): List<String> =
+        authorized { api, token -> api.renewRecoveryCodes(token, password) }.also { totp = TotpStatus(true, it.size) }
+
+    /** Turns codes off, and the recovery codes with them. */
+    suspend fun disableTotp(password: String) {
+        authorized { api, token -> api.disableTotp(token, password) }
+        totp = TotpStatus(false, 0)
+    }
 
     /** Takes back what [signedOutBecause] said, once the user saw it. */
     fun dismissSignedOut() {
@@ -462,6 +502,7 @@ class Backend(
         account = null
         deviceId = null
         devices = emptyList()
+        totp = null
         if (reason != null && was) signedOutBecause = reason
         if (was) listeners.toList().forEach { it(false) }
     }
@@ -505,7 +546,6 @@ class Backend(
         internal fun problemOf(invite: String, username: String, displayName: String, password: String): String? {
             val name = username.trim()
             val strange = name.firstOrNull { it !in 'a'..'z' && it !in 'A'..'Z' && it !in '0'..'9' && it !in "._-" }
-            val missing = MIN_PASSWORD - password.length
             return when {
                 invite.isBlank() -> "Enter the invite that you got from the server's admin."
                 displayName.isBlank() -> "Enter your name, as people read it."
@@ -515,9 +555,14 @@ class Backend(
                 name.length < 2 -> "This username is too short. Use at least 2 characters."
                 name.length > 32 -> "This username is too long. Use at most 32 characters."
                 !name[0].isLetterOrDigit() -> "Start the username with a letter or a digit."
-                missing > 0 -> "This password is too short. Add at least $missing more ${if (missing == 1) "character" else "characters"}."
-                else -> null
+                else -> problemOf(password)
             }
+        }
+
+        /** What the server would refuse in a new [password], or `null`. */
+        internal fun problemOf(password: String): String? {
+            val missing = MIN_PASSWORD - password.length
+            return if (missing <= 0) null else "This password is too short. Add at least $missing more ${if (missing == 1) "character" else "characters"}."
         }
 
         /**

@@ -191,6 +191,31 @@ class BackendApi(
     /** `createInvite`: an invite for one member's account; only for an admin. */
     suspend fun createInvite(token: String): Invite = Invite.of(obj("POST", "/api/v1/invites", token = token))
 
+    /** `changePassword`: [new] in place of [password], and with [signOutOthers] the end of every other device's session. */
+    suspend fun changePassword(token: String, password: String, new: String, signOutOthers: Boolean) {
+        call("POST", "/api/v1/account/password", mapOf("password" to password, "new_password" to new, "sign_out_others" to signOutOthers), token)
+    }
+
+    /** `getTotpStatus`: whether signing in takes a code. */
+    suspend fun totpStatus(token: String): TotpStatus = TotpStatus.of(obj("GET", TOTP, token = token))
+
+    /** `startTotp`: a secret for an authenticator app, which counts once [confirmTotp] had a code of it. */
+    suspend fun startTotp(token: String, password: String): TotpSetup = TotpSetup.of(obj("POST", TOTP, mapOf("password" to password), token))
+
+    /** `confirmTotp`: turns codes on with the first one; answers the recovery codes, only this once. */
+    suspend fun confirmTotp(token: String, code: String): List<String> = codes(obj("POST", "$TOTP/confirm", mapOf("code" to code), token))
+
+    /** `renewRecoveryCodes`: new ones in place of those there were. */
+    suspend fun renewRecoveryCodes(token: String, password: String): List<String> =
+        codes(obj("POST", "$TOTP/recovery-codes", mapOf("password" to password), token))
+
+    /** `disableTotp`: signing in takes no code from now on. */
+    suspend fun disableTotp(token: String, password: String) {
+        call("DELETE", TOTP, mapOf("password" to password), token)
+    }
+
+    private fun codes(answer: Map<String, Any?>): List<String> = answer.list("codes").map { it as String }
+
     /** `refreshSession`: new tokens for the refresh token, which this uses up. */
     suspend fun refresh(refreshToken: String): Session =
         Session.of(obj("POST", "/api/v1/auth/refresh", mapOf("refresh_token" to refreshToken)))
@@ -247,4 +272,8 @@ class BackendApi(
     }
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    private companion object {
+        const val TOTP = "/api/v1/account/totp"
+    }
 }

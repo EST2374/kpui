@@ -1799,3 +1799,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     line breaks go with nothing in their place, so the address ends in the next line's first word.
     Workaround: `Invite.read` expects that. *Would help:* a space for each line break, as address
     bars do it, or the pasted text as it was in a hook before the field cleans it.
+237. **kpui reads QR codes and cannot show one (account).** The camera app knows what a code says; for
+    the key of an authenticator app the account page needed the other direction, some 250 lines in
+    `QrCode.kt` that have nothing to do with accounts. An invite, a Wi-Fi password or a contact on
+    the screen want the same. *Would help:* `qrCode(text)` in the components, which draws modules
+    on whole device pixels and keeps the white edge in dark themes.

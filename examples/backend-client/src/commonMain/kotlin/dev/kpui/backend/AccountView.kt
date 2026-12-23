@@ -31,6 +31,9 @@ class AccountView(
     private var passwordShown by state(false)
     private val codeField = FocusHandle()
 
+    // Made anew for every account, so that nothing one of them typed is left for the next.
+    private var security = SecurityView(backend)
+
     // The device to sign out, while the question about it shows.
     private var revoking: Device? by state(null)
     private var revokeError: String? by state(null)
@@ -53,6 +56,8 @@ class AccountView(
         own(backend.onAccountChange { signedIn ->
             made = null
             inviteError = null
+            security.release()
+            security = SecurityView(backend)
             if (signedIn) launch { backend.loadDevices() }
         })
     }
@@ -319,6 +324,7 @@ class AccountView(
             for (device in backend.devices.sortedWith(compareByDescending<Device> { it.current }.thenBy { it.name })) deviceRow(device)
             revokeError?.let { text(it) { size(13.px); color(palette.danger) } }
         }
+        child(security)
         if (backend.isAdmin) otherPeople()
     }
 
@@ -434,6 +440,11 @@ class AccountView(
         "macos" -> "macOS"
         "web" -> "Browser"
         else -> "Other"
+    }
+
+    override fun release() {
+        security.release()
+        super.release()
     }
 
     private companion object {

@@ -13,7 +13,7 @@ import java.net.URLDecoder
  * make it a server of another age than the app.
  */
 class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
-    private class User(val account: Account, val password: String, var code: String? = null)
+    private class User(val account: Account, var password: String, var code: String? = null, var pending: Boolean = false, val recovery: MutableList<String> = ArrayList())
     private class DeviceSession(val device: Device, val account: Account, var access: String, var refresh: String, var revoked: Boolean = false)
     private class Stored(val entity: ServerEntity)
 
@@ -133,6 +133,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
                             target.revoked = true
                             HttpResponse(204, "")
                         }
+                        path.startsWith("/api/v1/account/") -> security(session, request.method, path.removePrefix("/api/v1/account/"), body)
                         path == "/api/v1/invites" ->
                             if (session.account.role != "admin") problem(403, "auth.admin_required", "Only an admin may invite")
                             else ok(mapOf("token" to invite(), "expires_at" to Iso.format(now() + 7L * 86_400_000)), 201)
@@ -168,7 +169,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         if (user == null || user.password != body.str("password")) return problem(401, "auth.invalid_credentials", "Wrong name or password")
         user.code?.let { code ->
             val given = body.str("totp_code")?.filter { it != ' ' && it != '-' } ?: return problem(401, "auth.totp_required", "A code is needed")
-            if (given != code || !usedCodes.add(given)) return problem(401, "auth.totp_invalid", "The code is wrong")
+            if (!user.recovery.remove(body.str("totp_code")) && (given != code || !usedCodes.add(given))) return problem(401, "auth.totp_invalid", "The code is wrong")
         }
         return newSession(user, body)
     }
@@ -180,6 +181,39 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         invites -= body.str("invite_token")!!
         addUser(username, body.str("password")!!, body.str("display_name")!!)
         return newSession(users.getValue(username), body)
+    }
+
+    /** The code that an authenticator app shows for every account here, once it is turned on. */
+    val authenticatorCode = "246810"
+
+    private fun security(session: DeviceSession, method: String, what: String, body: Map<String, Any?>): HttpResponse {
+        val user = users.getValue(session.account.username)
+        fun newCodes() = ok(mapOf("codes" to List(10) { "code-$it-${counter++}" }.also { user.recovery.clear(); user.recovery += it }))
+        if (method == "GET") return ok(mapOf("enabled" to (user.code != null), "recovery_codes_left" to user.recovery.size))
+        if (what == "totp/confirm") {
+            if (!user.pending) return problem(404, "not_found", "Nothing to confirm")
+            if (body.str("code") != authenticatorCode) return problem(403, "auth.totp_invalid", "The code is wrong")
+            user.code = authenticatorCode
+            user.pending = false
+            return newCodes()
+        }
+        if (body.str("password") != user.password) return problem(403, "auth.password_mismatch", "Wrong password")
+        return when (what) {
+            "password" -> {
+                user.password = body.str("new_password")!!
+                if (body["sign_out_others"] == true) sessions.filter { it !== session && it.account.id == session.account.id }.forEach { it.revoked = true }
+                HttpResponse(204, "")
+            }
+            "totp" -> if (method == "DELETE") {
+                user.code = null
+                user.recovery.clear()
+                HttpResponse(204, "")
+            } else {
+                user.pending = true
+                ok(mapOf("secret" to "JBSWY3DPEHPK3PXP", "otpauth_uri" to "otpauth://totp/kpui%3A${session.account.username}?secret=JBSWY3DPEHPK3PXP&issuer=kpui"), 201)
+            }
+            else -> newCodes()
+        }
     }
 
     private fun newSession(user: User, body: Map<String, Any?>): HttpResponse {
