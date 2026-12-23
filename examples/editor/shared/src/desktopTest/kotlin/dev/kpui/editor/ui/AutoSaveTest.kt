@@ -2,8 +2,11 @@ package dev.kpui.editor.ui
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.TestDisk
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,9 +31,9 @@ class AutoSaveTest {
     private val text = "fun twice(x: Int) = 2 * x\n"
     private val fs = TestDisk(util to text, "/work/kpui/README.md" to "# kpui\n")
 
-    private fun open(theme: Theme = Theme.light(), scale: Float = 1f): Pair<IdeView, HeadlessWindow> {
+    private fun open(theme: Theme = Theme.light(), scale: Float = 1f, width: Int = 1100): Pair<IdeView, HeadlessWindow> {
         val ide = IdeView(fs, "/work/kpui")
-        val window = HeadlessWindow(1100, 700, scale = scale, clock = clock) { Themed(theme, ide) }
+        val window = HeadlessWindow(width, 700, scale = scale, clock = clock) { Themed(theme, ide) }
         host = window
         pass(window, 100)
         ide.open(util)
@@ -98,6 +101,21 @@ class AutoSaveTest {
     }
 
     @Test
+    fun inANarrowWindowTheMessageGivesWayToTheShortFacts() {
+        val (ide, window) = open(width = 620)
+        fs.contents[util] = "// from another program\n$text"
+        type(ide, window, "a")
+        pass(window, AUTO_SAVE_DELAY + 50)
+        until(window, "the refusal") { ide.activeEditor!!.changedOnDisk }
+        // The bar is the window's last line.
+        for (fact in listOf("Ln 1, Col 2 · 2 lines", "4 spaces", "UTF-8", "Keep mine", "Load from disk")) {
+            val line = window.find { it.text == fact }.singleOrNull()
+            assertTrue(line != null, "$fact is on one line")
+            assertTrue(line.bounds.right <= 620f && line.bounds.bottom <= 700f, "$fact is inside: ${line.bounds}")
+        }
+    }
+
+    @Test
     fun aFileThatChangedOnDiskIsNotWrittenOver() {
         val (ide, window) = open()
         val editor = ide.activeEditor!!
@@ -148,6 +166,136 @@ class AutoSaveTest {
         editor.save()
         until(window, "the save that was asked for") { !editor.isModified }
         assertEquals("agr\uFFFDn\n", fs.contents[util])
+    }
+
+    // What another program writes shows by itself.
+    private fun write(window: HeadlessWindow, editor: EditorView, text: String) {
+        fs.writeElsewhere(util, text)
+        pass(window, 200)
+        until(window, "the disk's text") { editor.code.document.rope.toString() == text }
+    }
+
+    @Test
+    fun whatAnotherProgramWritesIsTakenOver() {
+        val (ide, window) = open()
+        val editor = ide.activeEditor!!
+        val document = editor.code.document
+        document.setCaret(text.indexOf("Int"))
+        write(window, editor, "// from another program\n$text\n// and its end\n")
+        assertFalse(editor.isModified)
+        assertEquals("// from another program\nfun twice(x: ".length, document.primary.head, "the caret stays with its text")
+        assertTrue(window.shows("Ln 2, Col 14 · 5 lines"))
+        assertEquals(-1, document.lastEditOffset, "no edit of the user's")
+        // Typing goes on from there, and is saved on top of it.
+        type(ide, window, "Big")
+        pass(window, AUTO_SAVE_DELAY + 50)
+        until(window, "the save") { !editor.isModified }
+        assertEquals("// from another program\n${text.replace("Int", "BigInt")}\n// and its end\n", fs.contents[util])
+        // Undo takes back the typing first, then what the other program did.
+        document.undo()
+        document.undo()
+        assertEquals(text, document.rope.toString())
+    }
+
+    @Test
+    fun theLinesInSightStayInSight() {
+        val long = (1..300).joinToString("") { "// line $it\n" }
+        fs.contents[util] = long
+        val (ide, window) = open()
+        val editor = ide.activeEditor!!
+        editor.revealOffset(long.indexOf("// line 200\n"))
+        pass(window, 50)
+        fun top() = window.find { it.text == "200" }.single().bounds.top
+        val before = top()
+        fs.writeElsewhere(util, "// new\n".repeat(50) + long)
+        pass(window, 200)
+        until(window, "the disk's text") { editor.code.document.rope.lineCount == 351 }
+        pass(window, 50)
+        assertEquals(before, window.find { it.text == "250" }.single().bounds.top, "line 200 is 250 now, in the same place")
+    }
+
+    @Test
+    fun changesOnBothSidesAreAskedAbout() {
+        val (ide, window) = open()
+        val editor = ide.activeEditor!!
+        ide.changeSettings(ide.settings.copy(autoSave = false))
+        type(ide, window, "a")
+        fs.writeElsewhere(util, "// from another program\n")
+        pass(window, 200)
+        until(window, "the question") { editor.changedOnDisk }
+        assertTrue(window.shows("Keep mine") && window.shows("Load from disk"))
+        assertEquals("a$text", editor.code.document.rope.toString())
+        // The other program takes it back: nothing left to ask.
+        fs.writeElsewhere(util, text)
+        pass(window, 200)
+        until(window, "the answer") { !editor.changedOnDisk }
+        assertTrue(editor.isModified && editor.error == null)
+        // Or it writes what is here: that is as good as saved.
+        write(window, editor, "a$text")
+        until(window, "the mark") { !editor.isModified }
+    }
+
+    @Test
+    fun aFileThatIsGoneStaysOpenAndAWordBeingComposedIsFinishedFirst() {
+        val (ide, window) = open()
+        val editor = ide.activeEditor!!
+        val document = editor.code.document
+        fs.writeElsewhere(util, null)
+        pass(window, 300)
+        assertEquals(text, document.rope.toString())
+        assertEquals(null, editor.error)
+        // As git does when it switches branches: gone, then there again with another text.
+        write(window, editor, "// main\n")
+        document.setComposition("Tas")
+        editor.code.refresh()
+        window.renderFrame()
+        pass(window, AUTO_SAVE_DELAY + 50)
+        until(window, "the save") { !editor.isModified }
+        fs.writeElsewhere(util, "// both\n")
+        pass(window, 300)
+        assertTrue(document.isComposing)
+        document.commitComposition("Tas")
+        pass(window, 300)
+        until(window, "the disk's text") { document.rope.toString() == "// both\n" }
+    }
+
+    @Test
+    fun aRealDiskTellsOfAFilePutInTheOldOnesPlace() {
+        val folder = Files.createTempDirectory("kpui-follow").toFile()
+        try {
+            val file = File(folder, "Notes.md").apply { writeText("# Notes\n") }
+            val ide = IdeView(NioProjectFs, folder.path)
+            val window = HeadlessWindow(1100, 700, clock = clock) { Themed(Theme.light(), ide) }
+            host = window
+            ide.open(file.path)
+            val editor = ide.activeEditor!!
+            until(window, "the file") { !editor.loading }
+            // As most programs save: beside it first, then over it.
+            val beside = File(folder, "Notes.md.tmp").apply { writeText("# Notes\n\nMore\n") }
+            Files.move(beside.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            until(window, "the new text") { editor.code.document.rope.toString() == "# Notes\n\nMore\n" }
+            // And as others do, into the file itself.
+            file.writeText("# Notes\n")
+            until(window, "the old text") { editor.code.document.rope.toString() == "# Notes\n" }
+            assertFalse(editor.isModified)
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun onlyTheFoldersOfOpenFilesAreWatched() {
+        fs.contents["/work/other/Notes.md"] = "# Notes\n"
+        val (ide, window) = open()
+        ide.open("/work/other/Notes.md")
+        pass(window, 50)
+        assertTrue("/work/other" in fs.watched)
+        fs.writeElsewhere("/work/other/Notes.md", "# Notes\n\nMore\n")
+        pass(window, 200)
+        until(window, "the disk's text") { ide.activeEditor!!.code.document.rope.lineCount == 4 }
+        ide.close(1)
+        assertFalse("/work/other" in fs.watched)
+        assertTrue("/work/kpui" in fs.watched)
     }
 
     @Test
