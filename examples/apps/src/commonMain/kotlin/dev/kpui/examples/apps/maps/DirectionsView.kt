@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.drop
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /** The directions' icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object RouteIcons {
@@ -14,6 +15,8 @@ internal object RouteIcons {
     const val Bike = "M5.5 13.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM18.5 13.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM5.5 17l4-7.5h6l3 7.5M9.5 9.5 8 6.5H5.5M15.5 9.5 14 5.5h2.5M12 17l3.5-7.5"
     const val Car = "M4.5 16.5v-4l2-5.5h11l2 5.5v4zM4.5 16.5V19M19.5 16.5V19M4.5 12.5h15M7.5 14.5h.01M16.5 14.5h.01"
     const val Start = "M12 7a5 5 0 1 1 0 10 5 5 0 0 1 0-10z"
+    const val Save = "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"
+    const val Saved = "M4.5 12.5l5 5L19.5 7"
     const val Go = "M12 3.5 19 20l-7-3.8L5 20z"
 }
 
@@ -497,6 +500,14 @@ internal class DirectionsPanels(val model: MapsModel) {
             val changes = if (route.direct) "" else if (route.transfers == 0) " · no change" else if (route.transfers == 1) " · 1 change" else " · ${route.transfers} changes"
             text(Directions.duration(route.duration) + changes) { size(12.px); color(palette.textMuted) }
         }
+        // The map along it, saved for where there is no connection.
+        val offline = model.offline
+        if (offline.available && offline.state != OfflineState.Unknown) {
+            val kept = offline.state == OfflineState.Kept
+            iconTap("route-save", if (kept) RouteIcons.Saved else RouteIcons.Save, if (kept) "Map saved for offline" else "Save the map for offline") {
+                if (!drag.wasDrag) offline.save()
+            }
+        }
         // Travelling it: the map follows the phone along the route, a leg at a time.
         button(variant = ButtonVariant.Primary) {
             id("route-start"); flexNone(); pl(10.px); pr(14.px)
@@ -511,6 +522,7 @@ internal class DirectionsPanels(val model: MapsModel) {
     private fun Div.details(route: Itinerary) = div {
         val palette = theme.palette
         id("route-details"); col(); flex1(); minH(0.px)
+        if (model.offline.told) offlineMap()
         div {
             id("route-legs"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); py(10.px)
             for ((index, leg) in route.legs.withIndex()) {
@@ -532,6 +544,26 @@ internal class DirectionsPanels(val model: MapsModel) {
             }
             if (route.realTime) text("Times with live data from the operators.") { pt(10.px); size(11.px); color(palette.textMuted) }
             credit()
+        }
+    }
+
+    // What becomes of saving the map along the route, once the button in the header was pressed.
+    private fun Div.offlineMap() = div {
+        val palette = theme.palette
+        val offline = model.offline
+        val saving = offline.state == OfflineState.Saving
+        val trouble = offline.trouble
+        id("route-offline"); row(); itemsCenter(); gap(10.px); flexNone(); pl(16.px); pr(8.px); minH(44.px); borderB(1.px); borderColor(palette.border)
+        animate(1f, PANEL_IN, from = 0f) { t -> opacity(t) }
+        val words = when {
+            saving -> "Saving the map · ${(offline.share * 100).roundToInt()} % · ${OfflineMap.size(offline.bytes)}"
+            trouble != null -> trouble
+            else -> "Map saved for offline · ${OfflineMap.size(offline.bytes)}"
+        }
+        text(words) { size(13.px); flex1(); minW(0.px); ellipsis(); color(if (trouble != null) palette.danger else palette.textMuted) }
+        when {
+            saving -> button("Stop", ButtonVariant.Ghost) { id("route-offline-stop"); flexNone(); onClick { offline.stop() } }
+            trouble != null -> button("Try again", ButtonVariant.Ghost) { id("route-offline-again"); flexNone(); onClick { offline.save() } }
         }
     }
 

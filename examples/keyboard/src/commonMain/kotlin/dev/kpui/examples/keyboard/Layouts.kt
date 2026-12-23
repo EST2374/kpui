@@ -86,7 +86,7 @@ private val accents = mapOf(
     "i" to listOf("í", "ì", "î", "ï"),
     "o" to listOf("ó", "ò", "ô", "õ", "ø", "œ", "ö"),
     "u" to listOf("ú", "ù", "û", "ü"),
-    "s" to listOf("ß", "ś", "š"),
+    "s" to listOf("ś", "š", "ß"),
     "c" to listOf("ç", "ć", "č"),
     "n" to listOf("ñ", "ń"),
     "y" to listOf("ý", "ÿ"),
@@ -145,11 +145,14 @@ private fun firstRow(row: String, numberRow: Boolean): List<Key> = row.mapIndexe
     Key(KeyKind.Char, letter, alternates = if (numberRow || i >= 10) own else own + ((i + 1) % 10).toString())
 }
 
+private fun firstTwo(first: List<Key>, second: List<Key>, low: Boolean): Rows = if (low) listOf(first + second) else listOf(first, second)
+
 /**
  * The rows of [layer] in [language] for [field]; the letters with the digits in a row above
- * them, or without it when [numberRow] is off.
+ * them, or without it when [numberRow] is off. [low] is for a phone held sideways, with much
+ * room beside each other and little above: the signs' first two rows stand in one.
  */
-fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField, numberRow: Boolean = true): Rows = when (layer) {
+fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField, numberRow: Boolean = true, low: Boolean = false): Rows = when (layer) {
     Layer.Letters -> listOfNotNull(
         digits.takeIf { numberRow },
         firstRow(if (language == KeyboardLanguage.German) "qwertzuiopü" else "qwertyuiop", numberRow),
@@ -158,16 +161,12 @@ fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField, numb
             Key(KeyKind.Backspace, width = 1.5f),
         bottomRow(field, letters = true),
     )
-    Layer.Symbols -> listOf(
-        digits,
-        chars("@#€_&-+()/"),
+    Layer.Symbols -> firstTwo(digits, chars("@#€_&-+()/"), low) + listOf(
         chars("*\"':;!?%"),
         listOf(Key(KeyKind.Layer, label = "=\\<", layer = Layer.MoreSymbols, width = 1.5f)) + chars("$<>[]=") + Key(KeyKind.Backspace, width = 1.5f),
         bottomRow(field, letters = false),
     )
-    Layer.MoreSymbols -> listOf(
-        chars("~`|•√π÷×¶∆"),
-        chars("£¥¢^°{}\\§"),
+    Layer.MoreSymbols -> firstTwo(chars("~`|•√π÷×¶∆"), chars("£¥¢^°{}\\§"), low) + listOf(
         chars("©®™✓«»„“"),
         listOf(Key(KeyKind.Layer, label = "?123", layer = Layer.Symbols, width = 1.5f)) + chars("…·–—¿¡") + Key(KeyKind.Backspace, width = 1.5f),
         bottomRow(field, letters = false),
