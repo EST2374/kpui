@@ -22,12 +22,13 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     private val entities = LinkedHashMap<String, MutableMap<Pair<String, String>, Stored>>()
     private val sequences = HashMap<String, Long>()
     private val results = HashMap<Pair<String, String>, MutationResult>()
+    private var epoch = 1
     private var counter = 0
 
     /** Which devices (by the name they signed in with) cannot reach the server. */
     val offline = HashSet<String>()
 
-    /** Which devices get no answer: the server does what they asked, and the answer is lost. */
+    /** Which devices get no answer to what they push: the server does it, and the answer is lost. */
     val loseAnswers = HashSet<String>()
 
     /** The contract it serves, which every answer names; `null` for a server from before that. */
@@ -74,6 +75,27 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
             .filter { it.collection == collection && !it.deleted }
             .associate { it.id to (it.payload ?: emptyMap()) }
 
+    /**
+     * Keeps what the server holds now, and answers with what puts it back there: a restored backup.
+     * Whether the devices are still signed in then is the test's to say ([signOutAll]).
+     */
+    fun backup(): () -> Unit {
+        val kept = entities.mapValues { LinkedHashMap(it.value) }
+        val numbers = HashMap(sequences)
+        return {
+            entities.clear()
+            kept.forEach { (space, items) -> entities[space] = LinkedHashMap(items) }
+            sequences.putAll(numbers)
+            results.clear()
+            epoch++
+        }
+    }
+
+    /** Ends every session, as for devices whose sign-in a restored backup does not know. */
+    fun signOutAll() {
+        for (s in sessions) s.revoked = true
+    }
+
     /** The devices signed in to [account] and not revoked, by name. */
     fun devices(account: Account): List<String> = sessions.filter { it.account.id == account.id && !it.revoked }.map { it.device.name }
 
@@ -82,7 +104,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         override suspend fun send(request: HttpRequest): HttpResponse {
             if (device in offline) throw IOException("$device is offline")
             val response = synchronized(this@FakeServer) { if (outdated(app(), request)) tooOld() else serve(request) }
-            if (device in loseAnswers) throw IOException("The answer to $device was lost")
+            if (device in loseAnswers && request.path == "/api/v1/sync/push") throw IOException("The answer to $device was lost")
             return HttpResponse(response.status, response.body, contract)
         }
 
@@ -239,11 +261,13 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
         "account" to s.account.json(), "device" to s.device.json(),
     )
 
-    // The token is the space's last sequence the device has: "v1:<seq>".
+    // The token is the space's last sequence the device has, and before which restore: "v1:<epoch>:<seq>".
     private fun pull(session: DeviceSession, query: Map<String, String>): HttpResponse {
         val space = session.account.personalSpaceId
         val token = query["token"]
-        val since = token?.removePrefix("v1:")?.toLongOrNull()
+        val from = token?.split(':').orEmpty()
+        val restored = from.size == 3 && from[1] != "$epoch"
+        val since = from.getOrNull(2)?.toLongOrNull()?.takeUnless { restored }
         val reset = token != null && since == null
         val limit = query["limit"]?.toIntOrNull() ?: 500
         val wanted = query["collections"]?.split(',')?.toSet()
@@ -254,7 +278,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
             .sortedBy { it.rev }
         val page = all.take(limit)
         val last = if (all.size > limit) page.last().rev else sequences[space] ?: 0
-        return ok(mapOf("changes" to page.map { it.json() }, "token" to "v1:$last", "has_more" to (all.size > limit), "reset" to reset))
+        return ok(mapOf("changes" to page.map { it.json() }, "token" to "v1:$epoch:$last", "has_more" to (all.size > limit), "reset" to reset, "restored" to restored))
     }
 
     private fun push(session: DeviceSession, body: Map<String, Any?>): HttpResponse {

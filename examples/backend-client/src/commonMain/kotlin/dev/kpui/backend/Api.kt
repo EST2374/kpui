@@ -108,8 +108,11 @@ data class ServerEntity(
     }
 }
 
-/** A pull's answer: the [changes], the [token] to send next, whether [hasMore] follow, and whether it is a [reset]. */
-data class ChangeBatch(val changes: List<ServerEntity>, val token: String, val hasMore: Boolean, val reset: Boolean)
+/**
+ * A pull's answer: the [changes], the [token] to send next, whether [hasMore] follow, and whether it is a [reset].
+ * [restored] says why: the server went back to a backup, and may lack what it once took.
+ */
+data class ChangeBatch(val changes: List<ServerEntity>, val token: String, val hasMore: Boolean, val reset: Boolean, val restored: Boolean = false)
 
 /** What a [Mutation] does. */
 enum class Op(internal val wire: String) { Put("put"), Delete("delete") }

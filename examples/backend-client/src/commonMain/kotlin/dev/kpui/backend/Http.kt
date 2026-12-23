@@ -256,7 +256,7 @@ class BackendApi(
         val m = obj("GET", "/api/v1/sync/changes?$query", token = token)
         @Suppress("UNCHECKED_CAST")
         val changes = m.list("changes").map { ServerEntity.of(it as Map<String, Any?>) }
-        return ChangeBatch(changes, m.need("token"), m["has_more"] == true, m["reset"] == true)
+        return ChangeBatch(changes, m.need("token"), m["has_more"] == true, m["reset"] == true, m["restored"] == true)
     }
 
     /** `pushChanges`: one result per mutation, in their order. */
