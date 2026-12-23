@@ -5,9 +5,16 @@ import dev.kpui.Kpui
 import dev.kpui.SettingsStore
 import dev.kpui.Subscription
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.channels.OverlappingFileLockException
 
 /**
  * Where the tokens are kept: [Kpui.secrets] in the apps ([SecretsVault]), a map in the tests.
@@ -117,6 +124,13 @@ class Backend(
 
     /** Whether an account is signed in. */
     val signedIn: Boolean get() = account != null
+
+    /**
+     * A file that this device's programs with the same account and vault take turns with to renew
+     * its tokens, on a computer where each app is a program of its own. After an hour's sleep all of
+     * them want new ones at once, and a refresh token used twice ends the session of them all.
+     */
+    var turns: File? = null
 
     private val listeners = ArrayList<(Boolean) -> Unit>()
     private val refreshing = Mutex()
@@ -357,20 +371,49 @@ class Backend(
     private suspend fun renew(stale: String?): String = refreshing.withLock {
         val current = access
         if (current != null && current != stale) return@withLock current
-        // Another app of the same account keeps its tokens in the same vault, and may have been first.
-        val kept = tokens.read(ACCESS)
-        if (kept != null && kept != stale) {
-            access = kept
-            return@withLock kept
+        inTurn {
+            // Another app of the same account keeps its tokens in the same vault, and may have been first.
+            val kept = tokens.read(ACCESS)
+            if (kept != null && kept != stale) {
+                access = kept
+                return@inTurn kept
+            }
+            val refresh = tokens.read(REFRESH) ?: ended()
+            val session = try {
+                api.refresh(refresh)
+            } catch (e: ProblemException) {
+                if (e.problem.status == 401) ended() else throw e
+            }
+            keep(session)
+            session.accessToken
         }
-        val refresh = tokens.read(REFRESH) ?: ended()
-        val session = try {
-            api.refresh(refresh)
-        } catch (e: ProblemException) {
-            if (e.problem.status == 401) ended() else throw e
+    }
+
+    // Runs [block] while no other program does ([turns]). One that hangs is waited for half a minute.
+    private suspend fun <T> inTurn(block: suspend () -> T): T {
+        val channel = turns?.let { file ->
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    file.absoluteFile.parentFile.mkdirs()
+                    RandomAccessFile(file, "rw").channel
+                }.getOrNull()
+            }
+        } ?: return block()
+        return channel.use {
+            withTimeoutOrNull(30_000L) {
+                while (true) {
+                    val lock = try {
+                        channel.tryLock()
+                    } catch (e: OverlappingFileLockException) {
+                        // Held in this very program.
+                        null
+                    }
+                    if (lock != null) break
+                    delay(50)
+                }
+            }
+            block()
         }
-        keep(session)
-        session.accessToken
     }
 
     private suspend fun keep(session: Session) {

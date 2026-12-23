@@ -48,7 +48,8 @@ private fun Div.applySurface() {
  * The themed root of a window: fills it with the window colour and sets the default text
  * colour, size and font for everything inside. Use it as the outermost element of `render()`.
  * Its padding is the system's safe area, so content stays clear of status bars and the keyboard
- * on Android; add your own padding on an inner element.
+ * on Android; add your own padding on an inner element. The background of an element that ends at
+ * one of the bars, a header or a [navigationBar], goes on behind it.
  */
 fun surface(block: Div.() -> Unit = {}): Div {
     val root = Div()
@@ -80,7 +81,7 @@ fun card(block: Div.() -> Unit = {}): Div {
     val card = Div()
     card.bg(current.palette.surface)
     card.border(current.metrics.borderWidth, current.palette.border)
-    card.rounded(current.metrics.radius + 2.px)
+    card.corners(current.metrics.radius + 2.px)
     card.p(16.px)
     current.styles.apply(card, "card")
     card.block()
@@ -170,7 +171,7 @@ fun button(
     button.apply {
         row(); center(); gap(6.px); flexNone()
         h(metrics.controlHeight); px(12.px)
-        rounded(metrics.radius)
+        buttonCorners(metrics)
         medium()
         cursorPointer()
         focusable()
@@ -343,7 +344,7 @@ private fun buildChip(
     chip.apply {
         row(); center(); gap(6.px); flexNone()
         h(metrics.controlHeight); px(12.px)
-        roundedFull()
+        pillCorners(metrics)
         textSize((metrics.fontSize.value - 1f).px); medium()
         cursorPointer()
         focusable()
@@ -508,6 +509,7 @@ fun switch(
             shadowSm()
             animate(target, 140) { progress -> left(Px(2f + 16f * progress)) }
             current.styles.apply(this, "switch.thumb")
+            if (checked) current.styles.apply(this, "switch.thumb.on")
         }
         style()
     }
@@ -611,8 +613,9 @@ fun slider(
         }
         if (showThumb) div {
             // `left` positions the thumb's edge along the full width; the negative margin
-            // shifts it back so it stays inside the track at both ends.
-            absolute(); top(((height - thumb) / 2f).px); left(Fraction(fraction)); ml(Px(-fraction * thumb))
+            // shifts it back so it stays inside the track at both ends. It does the same from the
+            // middle of the height, which a style may have made larger for a finger.
+            absolute(); top(Fraction(0.5f)); mt(Px(-thumb / 2f)); left(Fraction(fraction)); ml(Px(-fraction * thumb))
             size(thumb.px)
             roundedFull()
             bg(Color.White)
@@ -715,7 +718,7 @@ fun textArea(
 private fun TextInput.fieldLook(current: Theme, placeholder: String, enabled: Boolean) {
     val palette = current.palette
     val metrics = current.metrics
-    rounded(metrics.radius)
+    corners(metrics.radius)
     bg(palette.surface)
     border(metrics.borderWidth, palette.border)
     textColor(palette.text)
@@ -815,7 +818,7 @@ private fun Div.textToolbar(current: Theme, actions: List<TextAction>) {
     row(); p(4.px)
     bg(palette.surface)
     border(metrics.borderWidth, palette.border)
-    rounded((metrics.radius.value + 2f).px)
+    corners((metrics.radius.value + 2f).px)
     textColor(palette.text)
     shadow(Color.Black.withAlpha(if (current.isDark) 0.45f else 0.16f), offsetY = 8.px, blur = 24.px)
     current.styles.apply(this, "textfield.toolbar")
@@ -827,7 +830,7 @@ private fun Div.textToolbar(current: Theme, actions: List<TextAction>) {
             keepFocus()
             row(); itemsCenter()
             h((metrics.controlHeight.value + 8f).px); px(12.px)
-            rounded((metrics.radius.value - 2f).coerceAtLeast(0f).px)
+            corners((metrics.radius.value - 2f).coerceAtLeast(0f).px)
             cursorPointer()
             hover { bg(palette.surfaceHover) }
             active { bg(palette.surfacePressed) }
