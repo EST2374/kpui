@@ -1,0 +1,42 @@
+package dev.kpui.examples.apps.settings
+
+import dev.kpui.*
+import dev.kpui.examples.apps.FollowedLook
+import dev.kpui.examples.apps.drop
+
+/**
+ * The page "Shape and colour" as a screen of its own, for an app that is released alone and has
+ * no settings to put it in. [followed] says whether it looks as the other kpui apps do; without
+ * one, in the APK with all apps, the page is the one kpui Settings has.
+ */
+class LookView(
+    private val followed: FollowedLook? = null,
+    private val themes: Themes = settingsThemes(),
+    private val onClose: () -> Unit = {},
+) : View() {
+    override fun render(): Element = surface(themes) {
+        val palette = theme.palette
+        col(); bg(palette.window)
+        topBar("Shape and colour", onBack = onClose)
+        if (followed == null) {
+            div { lookPage() }
+            return@surface
+        }
+        if (followed.hasOthers) div {
+            id("look-follows"); row(); itemsCenter(); gap(12.px); mx(16.px); mt(4.px); mb(12.px); px(16.px); py(12.px); flexNone()
+            drop(20f); bg(palette.surface); cursorPointer(); active { bg(palette.surfacePressed) }
+            onClick { followed.follow(!followed.follows) }
+            div {
+                col(); flex1(); minW(0.px); gap(2.px)
+                text("Like the other kpui apps") { size(15.px) }
+                text("The shape and the colour picked in kpui Launcher or kpui Settings.") {
+                    size(12.px); color(palette.textMuted); lineHeight(1.35f)
+                }
+            }
+            switch(followed.follows, style = { id("look-follows-switch"); label("Like the other kpui apps") }) { followed.follow(it) }
+        }
+        if (followed.picksItself) div {
+            lookPage("For this app. It changes right away.", unpicked = "As designed", unpickedAbout = "The app's own colour")
+        }
+    }
+}

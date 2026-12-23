@@ -21,6 +21,7 @@ import dev.kpui.examples.apps.messages.messagesThemes
 import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.pdf.pdfThemes
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
+import dev.kpui.examples.apps.settings.LookView
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsScreen
 import dev.kpui.examples.apps.settings.SettingsView
@@ -250,5 +251,63 @@ class LookTest {
         open.advance(1000); open.renderFrame()
         val read = open.window.semantics().nodes.mapNotNull { it.label }
         for (name in listOf("Leaf", "Material 3", "Teal", "Hue")) assertTrue(name in read, "$name in $read")
+    }
+
+    private val leafRed = mapOf(AppLook.SHAPE to "Leaf", AppLook.COLOR to "d32f2f")
+
+    @Test
+    fun anAppReleasedAloneWearsWhatTheOthersSay() {
+        val store = SettingsStore.inMemory()
+        AppLook.keepIn(store)
+        val followed = FollowedLook(store)
+        assertTrue(followed.picksItself, "nobody has answered yet")
+        followed.heard(leafRed)
+        assertFalse(followed.picksItself)
+        assertEquals(AppShape.Leaf, AppLook.shape)
+        assertEquals(red, AppLook.color)
+        // Taken back there, it is taken back here.
+        followed.heard(mapOf(AppLook.SHAPE to "Leaf"))
+        assertNull(AppLook.color)
+        // The other app may be in the middle of its update.
+        followed.heard(null)
+        assertEquals(AppShape.Leaf, AppLook.shape)
+
+        // The next start shows it before anybody was asked.
+        AppLook.keepIn(SettingsStore.inMemory())
+        assertFalse(AppLook.isChanged)
+        AppLook.keepIn(store)
+        assertEquals(AppShape.Leaf, AppLook.shape)
+    }
+
+    @Test
+    fun anAppReleasedAloneMayHaveALookOfItsOwn() {
+        val store = SettingsStore.inMemory()
+        AppLook.keepIn(store)
+        val followed = FollowedLook(store)
+        var closed = false
+        val open = HeadlessWindow(390, 1100, clock = VirtualClock()) { LookView(followed, settingsThemes(ThemeMode.Light)) { closed = true } }
+        window = open
+        fun settle() { open.advance(1000); open.renderFrame() }
+        fun shown(id: String) = open.find { it.id?.toString()?.endsWith(id) == true }.isNotEmpty()
+        settle()
+        assertFalse(shown("look-follows"), "nobody to look like")
+        open.click("shape-Pill"); settle()
+        assertEquals(AppShape.Pill, AppLook.shape)
+
+        // The launcher is installed: from now on the app looks like it, until the user says no.
+        followed.heard(leafRed); settle()
+        assertEquals(AppShape.Leaf, AppLook.shape)
+        assertFalse(shown("shape-Pill"), "it is picked there")
+        open.click("look-follows-switch"); settle()
+        assertEquals(AppShape.Leaf, AppLook.shape, "it starts from what it wore")
+        open.click("shape-Square"); settle()
+        followed.heard(mapOf(AppLook.SHAPE to "Round"))
+        assertEquals(AppShape.Square, AppLook.shape)
+        assertFalse(FollowedLook(store).follows, "kept for the next start")
+
+        open.click("look-follows"); settle()
+        assertEquals(AppShape.Round, AppLook.shape)
+        open.click("back")
+        assertTrue(closed)
     }
 }

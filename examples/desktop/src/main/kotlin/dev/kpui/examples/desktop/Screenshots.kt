@@ -1519,6 +1519,13 @@ private fun appShots(shot: Shot) {
     look.choose(dev.kpui.examples.apps.AppShape.Leaf)
     look.choose(dev.kpui.examples.apps.AppColor.named.first { it.first == "Red" }.second)
     settings("settings-look-red-dark", ThemeMode.Dark, height = 1000, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Look)
+    // The same page in an app that is released alone: it looks as the others do, and with that off.
+    for ((name, alone) in listOf("look-follows" to false, "look-alone" to true)) {
+        val followed = dev.kpui.examples.apps.FollowedLook(SettingsStore.inMemory())
+        followed.heard(emptyMap())
+        followed.follow(!alone)
+        shot(name, 390, 844, ThemeMode.Light, { mode -> dev.kpui.examples.apps.settings.LookView(followed, dev.kpui.examples.apps.settings.settingsThemes(mode)) }) {}
+    }
     look.choose(dev.kpui.examples.apps.AppShape.Material)
     look.choose(dev.kpui.examples.apps.AppColor.named.first { it.first == "Blue" }.second)
     settings("settings-look-material", ThemeMode.Light, height = 1000, screen = dev.kpui.examples.apps.settings.SettingsScreen.Look)
