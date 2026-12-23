@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import dev.kpui.Kpui
+import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Feedback
 import dev.kpui.examples.apps.WhatsNew
 
@@ -19,6 +20,8 @@ import dev.kpui.examples.apps.WhatsNew
 class ExamplesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // The shape and the colour the user picked for all apps, before the first one shows.
+        AppLook.keepIn(Kpui.settings(AppLook.STORE))
         Feedback.platform = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.MODEL})"
         val named = runCatching { packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData }.getOrNull()
         // The development APK's versionName is kpui's version (examples/android/build.gradle.kts).

@@ -18,8 +18,8 @@ internal class BubbleActions(
 )
 
 /**
- * One message as a bubble. Three corners are round and one is nearly square, at the top on the
- * side of who wrote it, on the [first] of a run. The time stands at the end of the last line
+ * One message as a bubble, cut by [bubbleCorners]: the [first] of a run points at who wrote it.
+ * The time stands at the end of the last line
  * where it fits, and below it where it does not.
  */
 internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message, first: Boolean, actions: BubbleActions?): Div = div {
@@ -29,8 +29,7 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
     val meta = if (mine) colors.mineMeta else palette.textMuted
     id(message.id)
     relative(); col(); minW(0.px)
-    val sharp = if (first) theme.metrics.dropCorner else ROUND.px
-    if (mine) rounded(ROUND.px, sharp, ROUND.px, ROUND.px) else rounded(sharp, ROUND.px, ROUND.px, ROUND.px)
+    bubbleCorners(mine, first, BUBBLE_ROUND.toFloat())
     bg(if (mine) colors.mine else palette.surface)
     if (actions != null) {
         if (actions.found == message.id) shadow(palette.accent, blur = 0.px, spread = 2.px)
@@ -75,7 +74,7 @@ internal fun ParentElement.bubble(model: ChatModel, chat: Chat, message: Message
 
 /** The message this one answers, small and above it. */
 private fun Div.quote(chat: Chat, quoted: Message, fill: Color, actions: BubbleActions?) = div {
-    id("quote"); col(); gap(1.px); mx(5.px); mt(5.px); px(10.px); py(7.px); rounded((ROUND - 5).px); bg(fill)
+    id("quote"); col(); gap(1.px); mx(5.px); mt(5.px); px(10.px); py(7.px); inside(BUBBLE_ROUND - 5f); bg(fill)
     if (actions != null) {
         role(Role.Button); cursorPointer(); keepFocus()
         onClick { actions.jump(quoted.id, it.window) }
@@ -125,11 +124,9 @@ private fun Div.time(message: Message, meta: Color) {
 }
 
 private fun Div.pictureBody(message: Message, picture: SamplePicture, meta: Color, headed: Boolean, first: Boolean, actions: BubbleActions?) {
-    val inner = (ROUND - 4).px
-    val corner = if (headed || first) 3.px else inner
     div {
         id("picture"); relative(); m(4.px); w(PICTURE_WIDTH.px); maxW(Fraction(1f)); h((PICTURE_WIDTH * 0.6f).px); overflowHidden()
-        if (message.mine) rounded(inner, corner, inner, inner) else rounded(corner, inner, inner, inner)
+        bubbleCorners(message.mine, first || headed, BUBBLE_ROUND.toFloat(), inset = 4f)
         role(Role.Image); label(picture.label)
         if (actions != null) {
             cursorPointer(); keepFocus()
@@ -234,7 +231,7 @@ internal fun ParentElement.reactions(model: ChatModel, chat: Chat, message: Mess
     }
 }
 
-private const val ROUND = 18
+internal const val BUBBLE_ROUND = 18
 private const val PAD = 13
 private const val PICTURE_WIDTH = 268
 private const val WAVE_BARS = 32

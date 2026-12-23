@@ -2,65 +2,129 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.AppShape
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.withAppNavigation
 
 /**
  * The messenger's light and dark theme, starting in [mode]: the suite's off-white or near-black
- * pages and its green (docs/LOOK.md), with buttons, chips, fields and menus in the drop shape.
+ * pages and its green (docs/LOOK.md), with buttons, chips, fields and menus cut as the user
+ * wants them in every app ([AppLook]), which is a drop until they pick something else.
  */
 fun chatThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true) { it.withAppNavigation().withChatControls() }
+
+/** Whether the components bring Material's colours and small corners, which stay as they are. */
+private val isMaterial: Boolean get() = AppLook.shape == AppShape.Material
 
 private fun Theme.withChatControls(): Theme = copy(
     // Everything a finger presses is as tall as it needs; a switch that is off is a grey that shows.
     metrics = metrics.copy(controlHeight = CONTROL.px),
     palette = palette.copy(track = if (isDark) rgb(0x6A6A6A) else rgb(0x8A8D88)),
+    // Sizes hold for every look; what follows an `if (!isMaterial)` is the suite's own.
     styles = styles.extend {
         rule("button") {
-            px(18.px); drop(16f); border(0.px, Color.Transparent); textSize(15.px)
-            val quiet = ChatColors.of(theme).quiet
-            bg(quiet); hover { bg(quiet.towardsText()) }; active { bg(quiet.towardsText(0.12f)) }
+            px(18.px); control(16f); border(0.px, Color.Transparent); textSize(15.px)
+            if (!isMaterial) {
+                val quiet = ChatColors.of(theme).quiet
+                bg(quiet); hover { bg(quiet.towardsText()) }; active { bg(quiet.towardsText(0.12f)) }
+            }
         }
         rule("button.primary") {
-            val accent = theme.palette.accent
-            bg(accent); hover { bg(accent.towardsText()) }; active { bg(accent.towardsText(0.16f)) }
+            if (!isMaterial) {
+                val accent = theme.palette.accent
+                bg(accent); hover { bg(accent.towardsText()) }; active { bg(accent.towardsText(0.16f)) }
+            }
             whenDisabled { bg(ChatColors.of(theme).quiet); textColor(theme.palette.textMuted) }
         }
         rule("button.danger") {
-            val danger = theme.palette.danger
-            bg(danger); hover { bg(danger.towardsText()) }; active { bg(danger.towardsText(0.16f)) }
+            if (!isMaterial) {
+                val danger = theme.palette.danger
+                bg(danger); hover { bg(danger.towardsText()) }; active { bg(danger.towardsText(0.16f)) }
+            }
         }
         rule("button.ghost") {
             bg(Color.Transparent); textColor(theme.palette.accent)
             hover { bg(theme.palette.accent.withAlpha(0.08f)) }; active { bg(theme.palette.accent.withAlpha(0.16f)) }
         }
         rule("chip") {
-            h(40.px); px(16.px); drop(14f); border(0.px, Color.Transparent); textSize(14.px); medium()
-            val quiet = ChatColors.of(theme).quiet
-            bg(quiet); textColor(theme.palette.text); hover { bg(quiet.towardsText()) }
+            h(40.px); px(16.px); textSize(14.px); medium()
+            if (!isMaterial) {
+                val quiet = ChatColors.of(theme).quiet
+                control(14f); border(0.px, Color.Transparent)
+                bg(quiet); textColor(theme.palette.text); hover { bg(quiet.towardsText()) }
+            }
         }
         // The chosen one in the text's colour, not the accent: green is for what is sent and new.
         rule("chip.selected") {
-            bg(theme.palette.text); textColor(theme.palette.window); hover { bg(theme.palette.text) }
+            if (!isMaterial) {
+                bg(theme.palette.text); textColor(theme.palette.window); hover { bg(theme.palette.text) }
+            }
         }
-        rule("textfield") { drop(16f); borderColor(Color.Transparent); textSize(15.px) }
-        rule("searchfield.input") { drop(16f); pl(48.px); bg(theme.palette.surface); borderColor(Color.Transparent) }
+        rule("textfield") {
+            textSize(15.px)
+            if (!isMaterial) { control(16f); borderColor(Color.Transparent) }
+        }
+        rule("searchfield.input") {
+            pl(48.px); control(16f); borderColor(Color.Transparent)
+            if (!isMaterial) bg(theme.palette.surface)
+        }
         rule("iconbutton") {
             hover { bg(theme.palette.text.withAlpha(0.05f)) }; active { bg(theme.palette.text.withAlpha(0.10f)) }
         }
         rule("navigationitem") { hover { bg(theme.palette.text.withAlpha(0.04f)) } }
         rule("navigationitem.selected") { hover { bg(theme.palette.surface) } }
-        rule("menu") { drop(18f); p(8.px); minW(200.px); shadowNone(); border(1.px, theme.palette.text.withAlpha(0.12f)) }
+        rule("menu") {
+            p(8.px); minW(200.px); shadowNone(); border(1.px, theme.palette.text.withAlpha(0.12f))
+            if (!isMaterial) drop(18f)
+        }
         rule("menu.item") {
             hover { bg(theme.palette.text.withAlpha(0.05f)) }; focusVisible { bg(theme.palette.text.withAlpha(0.05f)) }
-            px(14.px); rounded(12.px); textSize(15.px)
+            px(14.px); inside(12f); textSize(15.px)
         }
-        rule("dialog") { drop(22f); p(24.px); shadowNone(); border(0.px, Color.Transparent) }
+        rule("dialog") {
+            p(24.px); shadowNone(); border(0.px, Color.Transparent)
+            if (!isMaterial) drop(22f)
+        }
         rule("switch") { w(48.px); h(28.px) }
         rule("switch.thumb") { size(24.px) }
     },
 )
+
+/**
+ * The corners of what is pressed or written in: the apps' [drop], and round at both ends where
+ * the user wants pills. At most half of [CONTROL], so that a field that grows to several lines
+ * keeps its corners.
+ */
+internal fun <S : Styled> S.control(radius: Float): S =
+    if (AppLook.shape.corners == CornerStyle.Pill) rounded((CONTROL / 2).px) else drop(radius)
+
+/** The corners of what lies in a rounded box, a menu's row or a chosen emoji: never a drop in a drop. */
+internal fun <S : Styled> S.inside(radius: Float): S =
+    corners(radius.px, if (AppLook.shape.corners == CornerStyle.Square) CornerStyle.Square else CornerStyle.Round)
+
+/**
+ * The corners of a bubble, or of what lies in one with [inset] of it around: round by [radius],
+ * and cut in the user's shape towards who wrote it. As designed that is a drop whose square
+ * corner is at the top on the writer's side, on the [first] of a run only.
+ */
+internal fun <S : Styled> S.bubbleCorners(mine: Boolean, first: Boolean, radius: Float, inset: Float = 0f): S {
+    val round = (radius - inset).px
+    val sharp = maxOf(2f, theme.metrics.dropCorner.value - inset).px
+    return when (AppLook.shape.corners) {
+        CornerStyle.Round -> rounded(round)
+        CornerStyle.Pill -> rounded((radius * 1.25f - inset).px)
+        CornerStyle.Square -> rounded(3.px)
+        CornerStyle.Drop -> when {
+            !first -> rounded(round)
+            mine -> rounded(round, sharp, round, round)
+            else -> rounded(sharp, round, round, round)
+        }
+        // The leaf points at its writer at the top and away from them at the bottom.
+        CornerStyle.Leaf -> if (mine) rounded(round, sharp, round, sharp) else rounded(sharp, round, sharp, round)
+    }
+}
 
 /** A little closer to the text's colour, which is how a control answers the pointer in light and dark. */
 private fun Color.towardsText(amount: Float = 0.06f): Color = mix(theme.palette.text, amount)
@@ -86,7 +150,7 @@ internal class ChatColors(
     val dark: Boolean,
 ) {
     /** A name in a group in its person's colour, dark or light enough to read on a bubble. */
-    fun name(hue: Float): Color = hsla(hue, 0.50f, if (dark) 0.74f else 0.31f)
+    fun name(hue: Float): Color = hsla(hue, 0.50f, if (dark) 0.76f else 0.28f)
 
     companion object {
         /**
@@ -95,6 +159,16 @@ internal class ChatColors(
          */
         fun of(theme: Theme): ChatColors {
             val palette = theme.palette
+            // Material's greys carry a little of its colour, and so do the ones beside them.
+            if (isMaterial) {
+                return ChatColors(
+                    quiet = palette.surfacePressed,
+                    mine = palette.window.mix(palette.accent, if (theme.isDark) 0.28f else 0.17f),
+                    mineQuote = palette.window.mix(palette.accent, if (theme.isDark) 0.40f else 0.27f),
+                    mineMeta = palette.text.mix(palette.accent, 0.45f), mineWave = palette.window.mix(palette.accent, 0.55f),
+                    theirsQuote = palette.surfacePressed, theirsWave = palette.borderStrong, dark = theme.isDark,
+                )
+            }
             return if (theme.isDark) {
                 ChatColors(
                     quiet = rgb(0x2B2B2B),

@@ -1,6 +1,9 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.AppLook
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
@@ -19,7 +22,10 @@ import kotlinx.coroutines.delay
  */
 internal object LauncherColors {
     /** The light blue accent: the selected choice, primary buttons, notices that ask for access. */
-    val Accent = rgb(0x8AB4F8)
+    val Accent: Color get() = AppLook.color?.dark ?: OwnAccent
+
+    /** The accent as designed, where the user picked no colour for all apps ([AppLook]). */
+    val OwnAccent = rgb(0x8AB4F8)
 
     /** Sheets, dialogs and the kids mode's set-up page (white text on it, 16:1). */
     val Sheet = rgb(0x202027)
@@ -36,8 +42,8 @@ internal object LauncherColors {
 
 /** The launcher's look: dark, because it sits on a wallpaper, with a light blue accent. */
 fun launcherThemes(): Themes {
-    val dark = Theme.dark().withAccent(LauncherColors.Accent, onAccent = Color.Black)
-    return Themes(light = dark, dark = dark, mode = ThemeMode.Dark)
+    val dark = Theme.dark().withAccent(LauncherColors.OwnAccent, onAccent = Color.Black)
+    return AppThemes(light = dark, dark = dark, mode = ThemeMode.Dark, follows = Follows.ShapeAndColour)
 }
 
 /** The narrowest a settings row's choices get, the same in every row. */

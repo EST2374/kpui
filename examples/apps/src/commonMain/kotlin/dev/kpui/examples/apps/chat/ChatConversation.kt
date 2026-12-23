@@ -194,7 +194,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun ParentElement.newMessages(count: Int) = div {
         row(); center(); pt(10.px); pb(4.px); flexNone()
         div {
-            px(14.px); py(5.px); drop(12f); bg(ChatColors.of(theme).quiet)
+            px(14.px); py(5.px); control(12f); bg(ChatColors.of(theme).quiet)
             text(if (count == 1) "1 new message" else "$count new messages") { size(13.px); weight(FontWeight.Medium) }
         }
     }
@@ -246,7 +246,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             row(); itemsEnd(); gap(8.px)
             div {
                 id("composer-field")
-                row(); itemsEnd(); flex1(); minW(0.px); minH(CONTROL_HEIGHT.px); px(2.px); drop(18f); bg(palette.surface)
+                row(); itemsEnd(); flex1(); minW(0.px); minH(CONTROL_HEIGHT.px); px(2.px); control(18f); bg(palette.surface)
                 if (editing == null) {
                     val attach = tool(AppIcons.Plus, "Send something else", "attach") { attachOpen = !attachOpen }.my(3.px)
                     attach.popover(attachOpen, onClose = { attachOpen = false }, placement = Placement.AboveStart, gap = 10f) { attachments(chat) }
@@ -276,7 +276,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             div {
                 id(if (records) "record" else "send")
                 role(Role.Button); label(if (records) "Record a voice message" else if (editing != null) "Save the change" else "Send")
-                size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); drop(18f); bg(palette.accent)
+                size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
                 // The field keeps the focus, and with it the keyboard and the word being typed.
                 keepFocus()
                 hover { bg(palette.accent.mix(palette.text, 0.08f)) }
@@ -293,7 +293,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
 
     /** What the next message is about: the one it answers or changes, with a cross to stop that. */
     private fun Div.aboutBar(title: String, line: String, stop: String, onStop: () -> Unit) = div {
-        id("about-bar"); row(); itemsCenter(); gap(8.px); pl(16.px); pr(4.px); py(6.px); rounded(16.px); bg(ChatColors.of(theme).quiet)
+        id("about-bar"); row(); itemsCenter(); gap(8.px); pl(16.px); pr(4.px); py(6.px); drop(16f); bg(ChatColors.of(theme).quiet)
         div {
             col(); flex1(); minW(0.px); gap(1.px)
             text(title) { size(13.px); weight(FontWeight.Medium) }
@@ -306,7 +306,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         val palette = theme.palette
         id("recording"); row(); itemsCenter(); gap(8.px)
         div {
-            row(); itemsCenter(); gap(10.px); flex1(); minW(0.px); h(CONTROL_HEIGHT.px); pl(4.px); pr(16.px); drop(18f); bg(palette.surface)
+            row(); itemsCenter(); gap(10.px); flex1(); minW(0.px); h(CONTROL_HEIGHT.px); pl(4.px); pr(16.px); control(18f); bg(palette.surface)
             tool(ChatIcons.Trash, "Throw the recording away", "cancel-recording") { model.cancelRecording() }
             div { size(10.px); roundedFull(); flexNone(); bg(palette.danger) }
             text(clock(model.recordedSeconds)) { size(15.px); weight(FontWeight.Medium); flexNone() }
@@ -314,7 +314,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
         }
         div {
             id("send-recording"); role(Role.Button); label("Send the recording")
-            size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); drop(18f); bg(palette.accent)
+            size(CONTROL_HEIGHT.px); row(); center(); flexNone(); cursorPointer(); control(18f); bg(palette.accent)
             active { bg(palette.accent.mix(palette.text, 0.18f)) }
             onClick {
                 model.sendRecording(chat.id)
@@ -345,7 +345,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
             }
         }
         div {
-            id("new-poll"); row(); itemsCenter(); gap(12.px); h(CONTROL.px); px(8.px); rounded(12.px); cursorPointer(); focusable(); role(Role.Button)
+            id("new-poll"); row(); itemsCenter(); gap(12.px); h(CONTROL.px); px(8.px); inside(12f); cursorPointer(); focusable(); role(Role.Button)
             hover { bg(theme.palette.text.withAlpha(0.05f)) }
             active { bg(theme.palette.text.withAlpha(0.10f)) }
             onClick {
@@ -431,14 +431,14 @@ internal class ConversationView(private val model: ChatModel) : View() {
                 absolute(); top(y.px); col(); gap(GAP.px)
                 if (message.mine) { right((left + width - bounds.right).px); itemsEnd() } else { left((bounds.x - left).px); itemsStart() }
                 div {
-                    row(); itemsCenter(); h(EMOJI_BAR.px); px(6.px); flexNone(); drop(18f); bg(palette.surface)
+                    row(); itemsCenter(); h(EMOJI_BAR.px); px(6.px); flexNone(); control(18f); bg(palette.surface)
                     onClick { }
                     val mine = message.reactions.firstOrNull { it.mine }?.emoji
                     for (emoji in QUICK_EMOJI) emojiButton(emoji, chosen = emoji == mine) { react(chat, message, emoji) }
                     tool(AppIcons.Plus, "More emoji", "all-emoji") { allEmoji = !allEmoji }
                 }
                 div {
-                    w(bounds.width.px); h(shown.px); flexNone(); overflowHidden(); rounded(18.px)
+                    w(bounds.width.px); h(shown.px); flexNone(); overflowHidden(); bubbleCorners(message.mine, first = true, BUBBLE_ROUND.toFloat())
                     bubble(model, chat, message, first = true, actions = null).minH(bounds.height.px)
                 }
                 div {
@@ -466,7 +466,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     private fun Div.menuEntry(entry: Entry) = div {
         val palette = theme.palette
         val color = if (entry.danger) palette.danger else palette.text
-        id(entry.key); row(); itemsCenter(); gap(14.px); h(CONTROL.px); minW(200.px); px(12.px); rounded(12.px)
+        id(entry.key); row(); itemsCenter(); gap(14.px); h(CONTROL.px); minW(200.px); px(12.px); inside(12f)
         role(Role.MenuItem); cursorPointer(); focusable()
         hover { bg(palette.text.withAlpha(0.05f)) }
         focusVisible { bg(palette.text.withAlpha(0.05f)) }
@@ -485,7 +485,7 @@ internal class ConversationView(private val model: ChatModel) : View() {
     }
 
     private fun Div.emojiButton(emoji: String, chosen: Boolean = false, pick: () -> Unit) = div {
-        id("emoji-$emoji"); size(44.px); row(); center(); flexNone(); rounded(14.px); role(Role.Button); label(emoji); cursorPointer(); focusable(); keepFocus()
+        id("emoji-$emoji"); size(44.px); row(); center(); flexNone(); inside(14f); role(Role.Button); label(emoji); cursorPointer(); focusable(); keepFocus()
         if (chosen) bg(ChatColors.of(theme).mine)
         hover { bg(theme.palette.text.withAlpha(0.06f)) }
         active { bg(theme.palette.text.withAlpha(0.12f)) }

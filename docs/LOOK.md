@@ -56,6 +56,23 @@ What people are used to, not a brand colour:
 - The chosen tab is a neutral raised block in the drop shape, not a coloured one.
 - Red only for what is wrong or missed (`palette.danger`).
 
+### The user's own shape and colour
+
+That is the look as designed, and what everybody gets who changes nothing. Whoever wants another
+picks it once for all apps, in the settings app under "Shape and colour": the shape (drop, round,
+pill, square, leaf, or Material 3, which brings its own surfaces along) and one colour (nine by
+name, or any hue). `AppLook` in the apps' `Look.kt` holds both; open apps change right away.
+
+For an app that means:
+
+- Cut surfaces with `drop(radius)`, never with a drop written out, and fill with
+  `theme.palette.accent`, never with a colour of the file's own. Then it follows by itself.
+- Make its themes with `kpuiThemes` or `AppThemes`, not `Themes`; `Follows` says how much of the
+  look they take (a page over a picture or a wallpaper keeps its surfaces).
+- A colour that means something stays: calling is green and hanging up red whatever the accent.
+- Every shade passes 4.5:1 on both windows (`AppColor.of`, `LookTest`). So a yellow is ochre on
+  a light page and a red is a light one on a dark page.
+
 ### Later: a glow in the colour of what heads a screen
 
 Issue #174.
@@ -179,9 +196,8 @@ local helper `drop(fill, radius)` in `PhoneView.kt`, the colours above in `phone
 
 ## Next steps
 
-1. A metric in `Metrics` for the shape (the radius and which corner stays square), so the
-   drop is a theme value rather than a call in each app.
-2. The components (`button`, `textField`, cards, tabs, switches) take it from the theme.
+1. Done: `Metrics.cornerStyle` is the shape of a theme, the drop one of five.
+2. Done: buttons, fields, cards, menus and dialogs take it from there.
 3. One shared theme for the default apps with the colours above; each app keeps only its
    accent.
 4. Move the apps over one by one, the launcher last; check each on the phone, light and dark.

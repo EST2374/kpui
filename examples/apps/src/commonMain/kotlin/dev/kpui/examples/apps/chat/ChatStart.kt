@@ -71,11 +71,11 @@ internal class StartView(private val model: ChatModel) : View() {
             div { w(second.px); h(10.px); roundedFull(); bg(color) }
         }
         div {
-            absolute(); left(0.px); top(0.px); w(182.px); h(114.px); rounded(6.px, 30.px, 30.px, 30.px); bg(palette.surface)
+            absolute(); left(0.px); top(0.px); w(182.px); h(114.px); bubbleCorners(mine = false, first = true, 30f); bg(palette.surface)
             lines(palette.text.withAlpha(0.12f), 110f, 76f)
         }
         div {
-            absolute(); right(0.px); bottom(0.px); w(184.px); h(128.px); rounded(30.px, 6.px, 30.px, 30.px); bg(palette.accent)
+            absolute(); right(0.px); bottom(0.px); w(184.px); h(128.px); bubbleCorners(mine = true, first = true, 30f); bg(palette.accent)
             // Around it the page's colour, where it lies over the other one.
             shadow(palette.window, blur = 0.px, spread = 6.px)
             lines(palette.onAccent.withAlpha(0.85f), 124f, 96f)

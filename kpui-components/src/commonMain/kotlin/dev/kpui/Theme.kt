@@ -51,6 +51,8 @@ data class Metrics(
     val dropCorner: Px = 4.px,
     /** `null` uses the platform's UI font. */
     val fontFamily: String? = null,
+    /** How the corners of buttons, fields, cards, menus and dialogs are cut. */
+    val cornerStyle: CornerStyle = CornerStyle.Round,
 )
 
 /**
@@ -178,7 +180,7 @@ data class Theme(
  *
  * Selectors are plain names. Built-in ones: `button`, `button.primary`, `button.ghost`,
  * `button.danger`, `checkbox`, `checkbox.indicator`, `checkbox.indicator.checked`, `radio`,
- * `radio.indicator`, `radio.indicator.selected`, `switch`, `switch.on`, `switch.thumb`,
+ * `radio.indicator`, `radio.indicator.selected`, `switch`, `switch.on`, `switch.thumb`, `switch.thumb.on`,
  * `slider`, `slider.track`, `slider.fill`, `slider.thumb`, `textfield`, `progress`,
  * `progress.fill`, `card`, `divider`, `menu`, `menu.item`, `menu.item.danger`, `menu.separator`,
  * `tooltip`, `dialog`, `sheet`, `sheet.handle`, `snackbar`, `snackbar.action`, `iconbutton`,
@@ -203,6 +205,14 @@ class StyleSheet internal constructor(private val rules: Map<String, List<Div.()
         if (builder.rules.isEmpty()) return this
         val merged = HashMap<String, List<Div.() -> Unit>>(rules)
         for ((selector, added) in builder.rules) merged[selector] = (merged[selector] ?: emptyList()) + added
+        return StyleSheet(merged)
+    }
+
+    /** The rules of both: [other]'s run after these, so they win where the two disagree. */
+    operator fun plus(other: StyleSheet): StyleSheet {
+        if (other.rules.isEmpty()) return this
+        val merged = HashMap<String, List<Div.() -> Unit>>(rules)
+        for ((selector, added) in other.rules) merged[selector] = (merged[selector] ?: emptyList()) + added
         return StyleSheet(merged)
     }
 
@@ -270,8 +280,13 @@ open class Themes(
     /** [ThemeMode.System] follows the operating system's light/dark setting. */
     var mode: ThemeMode by state(mode)
 
-    /** The theme that applies now: [light] or [dark], as [mode] says. */
-    val current: Theme
+    /**
+     * The theme that applies now: [light] or [dark], as [mode] says. A subclass can put
+     * something of its own on top, a colour the user picked for instance: what it reads from
+     * `state` renders the views again when it changes. This is read for every component, so
+     * give the same theme object back as long as nothing changed.
+     */
+    open val current: Theme
         get() = when (mode) {
             ThemeMode.Light -> light
             ThemeMode.Dark -> dark

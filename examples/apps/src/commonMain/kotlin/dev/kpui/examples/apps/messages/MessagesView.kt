@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
@@ -11,7 +12,7 @@ import dev.kpui.examples.apps.avatar
 private val messagesAccent = rgb(0x3367D6)
 
 /** The messages app's light and dark theme, starting in [mode]. */
-fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(messagesAccent),
     dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)),
     mode = mode,

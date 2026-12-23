@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.tickCorners
 
 /** The people to write to: who is here already, and the contacts who could be invited. */
 internal class PeopleView(private val model: ChatModel) : View() {
@@ -83,14 +84,14 @@ internal class PeopleView(private val model: ChatModel) : View() {
             for (person in model.peopleHere("")) {
                 val chosen = person in members
                 div {
-                    id("member-${person.address}"); row(); itemsCenter(); gap(12.px); h(52.px); pl(8.px); pr(20.px); flexNone(); rounded(14.px)
+                    id("member-${person.address}"); row(); itemsCenter(); gap(12.px); h(52.px); pl(8.px); pr(20.px); flexNone(); inside(14f)
                     role(Role.Checkbox); label(person.name); checked(chosen); cursorPointer(); focusable()
                     hover { bg(theme.palette.text.withAlpha(0.04f)) }
                     onClick { members = if (chosen) members - person else members + person }
                     avatar(person.name, person.hue, 36.px)
                     text(person.name) { size(15.px); flex1(); ellipsis() }
                     div {
-                        size(24.px); roundedFull(); row(); center(); flexNone()
+                        size(24.px); tickCorners(24f); row(); center(); flexNone()
                         if (chosen) {
                             bg(theme.palette.accent)
                             icon(AppIcons.Check) { size(16.px); stroke(2.2f); color(theme.palette.onAccent) }
