@@ -7,6 +7,7 @@ import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.FollowedLook
 import dev.kpui.examples.apps.files.formatSize
 
 /** The settings' accent: a slate blue. */
@@ -120,9 +121,10 @@ private fun iconOf(switch: AppSwitch): String = when (switch.store) {
  * under their headings, each with its state, then the roles the kpui apps can hold and the
  * apps' own switches. A tap on a setting opens kpui's own page for it where there is one
  * (SETTINGS-ROADMAP.md), with what can be changed there, and otherwise the system's page,
- * which the row's arrow announces.
+ * which the row's arrow announces. With [shell], on a desktop with kpui's shell, the page of the
+ * apps' look says that they have the shell's, and can turn that off.
  */
-class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes()) : View() {
+class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes(), private val shell: FollowedLook? = null) : View() {
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Settings")
 
@@ -138,7 +140,8 @@ class SettingsView(val model: SettingsModel, val themes: Themes = settingsThemes
                 is SettingsScreen.Tones -> tonesPage(screen.kind)
                 SettingsScreen.Look -> {
                     header("Shape and colour")
-                    div { lookPage() }
+                    shell?.let { followSwitch(it, "Like the desktop", "The shape and the colour picked in the settings of kpui's shell.") }
+                    if (shell == null || shell.picksItself) div { lookPage() }
                 }
             }
         }

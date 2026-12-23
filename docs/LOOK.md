@@ -76,6 +76,9 @@ For an app that means:
   and colour" (`LookView`), where the user can also turn that off, is in the menu of the app's icon and
   behind "Additional settings in the app" on Android's page about the app. A new one needs
   only `LookActivity` in its manifest.
+- On a desktop with kpui's shell (`examples/shell`) the apps of `examples/desktop` have the shape
+  and the accent picked in its settings (`ShellLook`), until the page "Shape and colour" in the
+  settings app says otherwise.
 - A colour that means something stays: calling is green and hanging up red whatever the accent.
 - Every shade passes 4.5:1 on both windows (`AppColor.of`, `LookTest`). So a yellow is ochre on
   a light page and a red is a light one on a dark page.

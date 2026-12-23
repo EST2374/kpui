@@ -280,6 +280,41 @@ class LookTest {
     }
 
     @Test
+    fun theAppsReadTheLookOfTheDesktopsShell() {
+        // Picked nothing there yet: the apps keep what was picked in them.
+        assertNull(lookOfShell("mode=Dark\nscheme=Nord\nwallpaper=/a/shape=Leaf.png"))
+        assertNull(lookOfShell(""))
+        assertEquals(leafRed, lookOfShell("mode=Dark\nshape=Leaf\nappColor=#D32F2F\ndock=true"))
+        // As designed is no entry, as in the apps' own store.
+        assertEquals(emptyMap(), lookOfShell("shape=Drop\nappColor="))
+        assertEquals(emptyMap(), lookOfShell("shape=Star\nappColor=#red"))
+        for (shape in AppShape.entries) if (shape != AppShape.Drop) assertEquals(shape.name, lookOfShell("shape=$shape")!![AppLook.SHAPE])
+    }
+
+    @Test
+    fun theSettingsSayThatTheAppsLookLikeTheDesktop() {
+        val store = SettingsStore.inMemory()
+        AppLook.keepIn(store)
+        val shell = FollowedLook(store)
+        val model = SettingsModel(SamplePhoneSettings(), Nobody)
+        model.nav.push(SettingsScreen.Look)
+        val open = HeadlessWindow(390, 1100, clock = VirtualClock()) { SettingsView(model, settingsThemes(ThemeMode.Light), shell) }
+        window = open
+        fun settle() { open.advance(1000); open.renderFrame() }
+        fun shown(id: String) = open.find { it.id?.toString()?.endsWith(id) == true }.isNotEmpty()
+        settle()
+        assertTrue(shown("shape-Pill") && !shown("look-follows"), "the shell has nothing picked")
+        shell.heard(leafRed); settle()
+        assertEquals(AppShape.Leaf, AppLook.shape)
+        assertFalse(shown("shape-Pill"))
+        open.click("look-follows-switch"); settle()
+        open.click("shape-Pill"); settle()
+        shell.heard(mapOf(AppLook.SHAPE to "Square"))
+        assertEquals(AppShape.Pill, AppLook.shape)
+        model.release()
+    }
+
+    @Test
     fun anAppReleasedAloneMayHaveALookOfItsOwn() {
         val store = SettingsStore.inMemory()
         AppLook.keepIn(store)

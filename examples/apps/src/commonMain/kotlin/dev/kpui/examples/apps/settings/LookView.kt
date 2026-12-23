@@ -22,21 +22,26 @@ class LookView(
             div { lookPage() }
             return@surface
         }
-        if (followed.hasOthers) div {
-            id("look-follows"); row(); itemsCenter(); gap(12.px); mx(16.px); mt(4.px); mb(12.px); px(16.px); py(12.px); flexNone()
-            drop(20f); bg(palette.surface); cursorPointer(); active { bg(palette.surfacePressed) }
-            onClick { followed.follow(!followed.follows) }
-            div {
-                col(); flex1(); minW(0.px); gap(2.px)
-                text("Like the other kpui apps") { size(15.px) }
-                text("The shape and the colour picked in kpui Launcher or kpui Settings.") {
-                    size(12.px); color(palette.textMuted); lineHeight(1.35f)
-                }
-            }
-            switch(followed.follows, style = { id("look-follows-switch"); label("Like the other kpui apps") }) { followed.follow(it) }
-        }
+        followSwitch(followed, "Like the other kpui apps", "The shape and the colour picked in kpui Launcher or kpui Settings.")
         if (followed.picksItself) div {
             lookPage("For this app. It changes right away.", unpicked = "As designed", unpickedAbout = "The app's own colour")
         }
+    }
+}
+
+/** The row that turns [FollowedLook.follows] on and off, where there is somebody to look like. */
+internal fun Div.followSwitch(followed: FollowedLook, name: String, about: String) {
+    if (!followed.hasOthers) return
+    div {
+        val palette = theme.palette
+        id("look-follows"); row(); itemsCenter(); gap(12.px); mx(16.px); mt(4.px); mb(12.px); px(16.px); py(12.px); flexNone()
+        drop(20f); bg(palette.surface); cursorPointer(); active { bg(palette.surfacePressed) }
+        onClick { followed.follow(!followed.follows) }
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            text(name) { size(15.px) }
+            text(about) { size(12.px); color(palette.textMuted); lineHeight(1.35f) }
+        }
+        switch(followed.follows, style = { id("look-follows-switch"); label(name) }) { followed.follow(it) }
     }
 }
