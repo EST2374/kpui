@@ -264,7 +264,7 @@ internal class DirectionsPanels(val model: MapsModel) {
     private fun Div.endField(end: RouteEnd) {
         val palette = theme.palette
         val start = end == RouteEnd.From
-        val text = if (start) directions.fromText else directions.toText
+        val empty = directions.unnamed(end)?.name ?: if (start) "Choose start" else "Choose destination"
         div {
             row(); itemsCenter(); gap(8.px)
             // A ring for the start, a dot for the end, as on the map.
@@ -272,7 +272,7 @@ internal class DirectionsPanels(val model: MapsModel) {
                 size(12.px); flexNone(); roundedFull()
                 if (start) border(3.px, palette.textMuted) else bg(palette.text)
             }
-            textField(text, placeholder = if (start) "Choose start" else "Choose destination", style = {
+            textField(directions.words(end), placeholder = empty, style = {
                 id(if (start) "route-from" else "route-to"); trackFocus(if (start) fromFocus else toFocus); flex1(); minW(0.px); h(42.px); px(12.px)
                 onSubmit { directions.submit(end) }
                 onFocusChange { focused -> if (focused) directions.edit(end) }

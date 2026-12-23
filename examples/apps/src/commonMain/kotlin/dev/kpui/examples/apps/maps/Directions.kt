@@ -210,10 +210,21 @@ class Directions internal constructor(
         searching = false
     }
 
+    /**
+     * The words [end]'s field shows. A place that nobody finds by its name ("Your location", a
+     * point on the map) leaves its field empty while that is typed in, so that what is typed
+     * takes its place instead of being added to it; until then the place stays chosen.
+     */
+    fun words(end: RouteEnd): String = if (editing == end && unnamed(end) != null) "" else if (end == RouteEnd.From) fromText else toText
+
+    /** The place that stays [end] while its field is empty, for the field to say so; `null` for none. */
+    fun unnamed(end: RouteEnd): MapPlace? =
+        (if (end == RouteEnd.From) from else to)?.takeIf { it.kind == PlaceKind.Here || it.kind == PlaceKind.Pin }
+
     /** The words of [end]'s field changed to [text]; the place chosen there goes when they no longer name it. */
     fun type(end: RouteEnd, text: String) {
         // A keyboard that lets go of a word reports the text as it was: nobody typed.
-        if (text == (if (end == RouteEnd.From) fromText else toText)) return
+        if (text == words(end)) return
         val place = if (end == RouteEnd.From) from else to
         if (end == RouteEnd.From) fromText = text else toText = text
         if (place != null && text != place.name) {
@@ -228,7 +239,7 @@ class Directions internal constructor(
 
     /** Searches for what [end]'s field says, as the map's search does: only when sent off. */
     fun submit(end: RouteEnd) {
-        val words = (if (end == RouteEnd.From) fromText else toText).trim()
+        val words = words(end).trim()
         if (words.isEmpty()) return
         editing = end
         GeoLink.parse("geo:$words")?.point?.let { point ->

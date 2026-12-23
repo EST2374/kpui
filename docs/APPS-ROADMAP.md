@@ -2082,8 +2082,14 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   Without the leave to show notifications a journey rests while the app is away, as before. Four
   cases in `MapsJourneyTest`, one in `StatusBarTest`; tried on an Android 16 emulator with a
   made-up ride: screen off, the app swiped away, a missed tram, "End", and the arrival, after
-  which nothing asks for the place any more. Left: a real ride on the S24, with its battery use;
-  Samsung's Now Bar.
+  which nothing asks for the place any more. On the S24 (23 December) a
+  journey ran on behind another app and with the screen off, for 0.1 s of CPU in two minutes at
+  rest. Its status bar shows the notification's icon and not the letters. Developers of other
+  apps report why: Samsung promotes the notifications of the apps on a list of its own, and of
+  others only with "Live notifications for all apps" on in the developer options (not tried here
+  yet). An undocumented extra is said to get round the list; it is not used, since any update may
+  end it. Left: a real ride on the S24, with its battery use; "End" and the letters in kpui's own
+  bar there.
 - **Time to get off.** Once the stop before the exit is behind and the exit near (700 metres, or two
   minutes by the timetable), the journey's card says "Get off at the next stop" and the phone
   buzzes twice; with another app on screen or the screen off it is a notification of its own,

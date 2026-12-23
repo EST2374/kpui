@@ -1595,6 +1595,12 @@ private fun appShots(shot: Shot) {
         route(model, window)
         model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.To)
     }
+    // The phone's place stays the start, and its field is empty for what is typed instead.
+    maps("maps-route-here", ThemeMode.Light) { model, window ->
+        route(model, window)
+        model.directions.useHere(dev.kpui.examples.apps.maps.RouteEnd.From)
+        model.directions.edit(dev.kpui.examples.apps.maps.RouteEnd.From)
+    }
     maps("maps-route-wide", ThemeMode.Light, width = 1100, height = 700, zoom = 14f) { model, window -> route(model, window) }
     maps("maps-far", ThemeMode.Light, zoom = 5f)
     // The same at a Galaxy S24 Ultra's size (384 × 832 at its density, the status bar and the

@@ -624,6 +624,71 @@ class RoutesTest {
         assertEquals(PlaceKind.Here, directions.to?.kind)
     }
 
+    @Test
+    fun whatIsTypedReplacesThePhonesPlaceAndAPointOnTheMap() {
+        val opened = open(Phone(SampleTown.point(-1200.0, 300.0)))
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        val directions = model.directions
+        window.click("directions-open")
+        window.settle()
+        model.dropPin(40f, 60f)
+        window.settle()
+        opened.phone!!.report()
+        window.answered()
+        assertEquals(1, server.plansAsked.size)
+
+        // A tap alone changes nothing: the field says what stays chosen, and the way back has it again.
+        window.click("route-from")
+        window.settle()
+        assertEquals("", directions.words(RouteEnd.From))
+        assertEquals("Your location", directions.unnamed(RouteEnd.From)?.name)
+        window.window.keyDown(Keys.Enter)
+        window.answered()
+        assertFalse(directions.searching)
+        assertNull(directions.results, "nobody typed anything to search for")
+        window.click("route-to")
+        window.settle()
+        assertEquals("Your location", directions.words(RouteEnd.From))
+        assertEquals("", directions.words(RouteEnd.To))
+        assertEquals(PlaceKind.Here, directions.from?.kind)
+
+        // Words typed there are all the field holds, also while a keyboard still composes them.
+        window.click("route-from")
+        window.settle()
+        assertTrue(window.window.setComposition("Canvas"))
+        window.settle()
+        window.window.finishComposition()
+        window.settle()
+        assertEquals("Canvas", directions.fromText)
+        assertNull(directions.from)
+        window.click("route-to")
+        window.settle()
+        window.window.textInput("Museum")
+        window.settle()
+        assertEquals("Museum", directions.toText)
+        assertNull(directions.to)
+    }
+
+    @Test
+    fun aKeyboardThatLetsGoOfNothingKeepsThePhonesPlace() {
+        val opened = open(Phone(SampleTown.point(-1200.0, 300.0)))
+        val (window, model) = opened.window to opened.model
+        val directions = model.directions
+        window.click("directions-open")
+        window.settle()
+        window.click("route-from")
+        window.settle()
+        assertTrue(window.window.setComposition("x"))
+        window.settle()
+        window.window.setComposition("")
+        window.window.finishComposition()
+        window.settle()
+        assertEquals(PlaceKind.Here, directions.from?.kind)
+        window.click("route-to")
+        window.settle()
+        assertEquals("Your location", directions.words(RouteEnd.From))
+    }
+
     // Holds a finger on the window at [x], [y] until it is a long press, and lifts it.
     private fun HeadlessWindow.hold(x: Float, y: Float) {
         window.touchDown(0, x, y, 10_000_000_000L)
