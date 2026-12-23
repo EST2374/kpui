@@ -2084,7 +2084,15 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   cases in `MapsJourneyTest`, one in `StatusBarTest`; tried on an Android 16 emulator with a
   made-up ride: screen off, the app swiped away, a missed tram, "End", and the arrival, after
   which nothing asks for the place any more. Left: a real ride on the S24, with its battery use;
-  Samsung's Now Bar; a buzz before the stop to get off at.
+  Samsung's Now Bar.
+- **Time to get off.** Once the stop before the exit is behind and the exit near (700 metres, or two
+  minutes by the timetable), the journey's card says "Get off at the next stop" and the phone
+  buzzes twice; with another app on screen or the screen off it is a notification of its own,
+  felt and not heard unless the user gives its channel a sound. The phone's place decides where
+  it is fresh, so that a late tram whose operator says nothing is not left too early; underground,
+  where no place comes and the phone may sleep, an alarm at the timetable's time wakes it
+  (`MapsPlatform.wakeAt`). Three cases in `MapsJourneyTest`. Left: whether 700 metres and two
+  minutes are right on a tram, an underground and a train, on the S24.
 
 ### W9 · Settings (maybe)
 

@@ -13,6 +13,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
 import dev.kpui.Kpui
 import dev.kpui.PlatformRequest
 import dev.kpui.examples.apps.PlatformAsker
@@ -89,9 +92,14 @@ internal object MapsHolder {
 internal object JourneyNotes {
     private const val ONGOING = "maps-journey"
     private const val TROUBLE = "maps-trouble"
+    private const val EXIT = "maps-get-off"
     const val ID = 0x6d61_7001
     private const val TROUBLE_ID = ID + 1
     private const val ARRIVED_ID = ID + 2
+    private const val EXIT_ID = ID + 3
+
+    // Twice, and longer than a message's: to be felt through a coat.
+    private val BUZZ = longArrayOf(0, 400, 200, 400)
 
     /** Where Android keeps a notification's few letters for the status bar (`setShortCriticalText`). */
     const val EXTRA_SHORT_TEXT = "android.shortCriticalText"
@@ -121,6 +129,7 @@ internal object JourneyNotes {
         }
         val before = this.glance
         this.glance = glance
+        if (!glance.getsOff) manager.cancel(EXIT_ID) else if (before?.getsOff != true) callOut(context, manager, glance)
         manager.cancel(ARRIVED_ID)
         if (service != null) {
             manager.notify(ID, build(context, glance))
@@ -146,12 +155,14 @@ internal object JourneyNotes {
     fun looked(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.cancel(TROUBLE_ID)
+        manager.cancel(EXIT_ID)
         manager.cancel(ARRIVED_ID)
     }
 
     private fun stop(manager: NotificationManager) {
         glance = null
         manager.cancel(TROUBLE_ID)
+        manager.cancel(EXIT_ID)
         service?.finish()
         service = null
     }
@@ -206,6 +217,29 @@ internal object JourneyNotes {
         return builder.build()
     }
 
+    // Time to get up: on the map the card says it, and the phone only has to be felt.
+    private fun callOut(context: Context, manager: NotificationManager, glance: JourneyGlance) {
+        if (!seen) {
+            val note = builder(context, EXIT, glance).setContentText(glance.text).setCategory(Notification.CATEGORY_REMINDER).setAutoCancel(true)
+            if (Build.VERSION.SDK_INT < 26) {
+                @Suppress("DEPRECATION")
+                note.setPriority(Notification.PRIORITY_HIGH).setVibrate(BUZZ)
+            }
+            manager.notify(EXIT_ID, note.build())
+            return
+        }
+        @Suppress("DEPRECATION") // VibratorManager is Android 12's name for the same.
+        val vibrator = context.getSystemService(Vibrator::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= 33) {
+            vibrator.vibrate(VibrationEffect.createWaveform(BUZZ, -1), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION))
+        } else if (Build.VERSION.SDK_INT >= 26) {
+            vibrator.vibrate(VibrationEffect.createWaveform(BUZZ, -1))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(BUZZ, -1)
+        }
+    }
+
     private fun trouble(context: Context, glance: JourneyGlance): Notification = builder(context, TROUBLE, glance)
         .setContentTitle(glance.trouble)
         .setContentText("Tap to find another way")
@@ -223,6 +257,14 @@ internal object JourneyNotes {
             // Made anew each time, as Android asks for: one that is there stays as the user set it.
             manager.createNotificationChannel(NotificationChannel(ONGOING, "Journey", NotificationManager.IMPORTANCE_LOW))
             manager.createNotificationChannel(NotificationChannel(TROUBLE, "Trouble on a journey", NotificationManager.IMPORTANCE_DEFAULT))
+            manager.createNotificationChannel(
+                NotificationChannel(EXIT, "Time to get off", NotificationManager.IMPORTANCE_HIGH).apply {
+                    // Felt, not heard, unless the user gives it a sound: the whole carriage would.
+                    setSound(null, null)
+                    enableVibration(true)
+                    vibrationPattern = BUZZ
+                },
+            )
             Notification.Builder(context, channel)
         } else {
             @Suppress("DEPRECATION")

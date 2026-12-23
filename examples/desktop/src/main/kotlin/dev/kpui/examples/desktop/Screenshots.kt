@@ -1665,6 +1665,21 @@ private fun appShots(shot: Shot) {
         "maps-journey-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24,
         here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(345.0, 200.0), 8f, 195f),
     ) { model, window -> journey(model, window) }
+    // On the tram, the stop before the exit left behind.
+    maps(
+        "maps-journey-exit", ThemeMode.Light, width = 384, height = 832, safe = s24,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(170.0, 0.0), 8f, 270f),
+    ) { model, window ->
+        journey(model, window)
+        model.journey.next()
+        mapsLater = model.journey.current!!.start - java.time.Instant.parse("2026-12-21T07:45:00Z").toEpochMilli() + 30_000L
+        window.advance(dev.kpui.examples.apps.maps.Journey.TICK_MILLIS)
+        repeat(3) {
+            window.advance(dev.kpui.examples.apps.maps.MapsModel.TURN_MILLIS)
+            window.renderFrame()
+        }
+        check(model.journey.getsOff) { "not told to get off" }
+    }
     maps("maps-journey-wide", ThemeMode.Light, width = 1100, height = 700) { model, window -> journey(model, window) }
     // The island's operator has notices, and on the way a bus is cancelled.
     fun noticing() = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile).also { it.notices = true }

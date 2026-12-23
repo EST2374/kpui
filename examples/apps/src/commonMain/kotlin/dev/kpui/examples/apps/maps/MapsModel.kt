@@ -82,6 +82,12 @@ interface MapsPlatform {
      */
     fun followUnseen(everyMillis: Long, onFix: (MapFix) -> Unit): AutoCloseable = follow(onFix)
 
+    /**
+     * Calls [onWake] at [atMillis] by the clock, also when the phone sleeps by then: underground
+     * no new place wakes it. `null` where that cannot be; closing it calls it off.
+     */
+    fun wakeAt(atMillis: Long, onWake: () -> Unit): AutoCloseable? = null
+
     /** Opens [link] (a `geo:` link or a web page) in whatever app the system has for it; `false` when none took it. */
     fun open(link: String): Boolean
 
@@ -372,6 +378,10 @@ class MapsModel(
 
     // How often the phone is asked where it is while nobody looks; 0 while somebody does.
     private var unseenPace = 0L
+
+    // The alarm for the exit of a ride nobody looks at, and when it goes off; 0 without one.
+    private var alarm: AutoCloseable? = null
+    private var alarmAt = 0L
 
     // The compass, while it is listened to, and what it says made steady.
     private var compass: AutoCloseable? = null
@@ -855,7 +865,7 @@ class MapsModel(
             accompanied = platform.accompany(glance)
         }
         // Over, or no longer kept running, with nobody looking: the phone has its rest.
-        if (!seen && (!accompanied || glance == null || glance.arrived)) fallAsleep()
+        if (!seen && (!accompanied || glance == null || glance.arrived)) fallAsleep() else pace()
     }
 
     /** The platform no longer keeps the app running for the journey: it rests until somebody looks. */
@@ -867,6 +877,7 @@ class MapsModel(
     // The journey goes on unseen: the phone tells where it is only as often as that needs.
     internal fun pace() {
         if (seen || !accompanied) return
+        setAlarm(journey.wakeAt ?: 0L)
         val pace = journey.pace
         if (pace == unseenPace && updates != null) return
         unseenPace = pace
@@ -1195,6 +1206,7 @@ class MapsModel(
     /** The app is on screen: shows the phone's place again if it did when the app was left. */
     fun resume() {
         seen = true
+        setAlarm(0L)
         if (unseenPace > 0L) {
             // It was asked seldom; now it is looked at.
             unseenPace = 0L
@@ -1235,11 +1247,23 @@ class MapsModel(
         if (journey.active && !journey.arrived && accompanied) pace() else fallAsleep()
     }
 
+    private fun setAlarm(at: Long) {
+        if (at == alarmAt) return
+        alarm?.close()
+        alarmAt = at
+        alarm = if (at == 0L) null else platform?.wakeAt(at) {
+            alarm = null
+            alarmAt = 0L
+            journey.wake()
+        }
+    }
+
     // Nothing goes on while nobody looks.
     private fun fallAsleep() {
         updates?.close()
         updates = null
         unseenPace = 0L
+        setAlarm(0L)
         journey.pause()
         locating = false
     }
@@ -1405,6 +1429,7 @@ class MapsModel(
         departures.release()
         updates?.close()
         updates = null
+        setAlarm(0L)
         hushCompass()
         super.release()
     }

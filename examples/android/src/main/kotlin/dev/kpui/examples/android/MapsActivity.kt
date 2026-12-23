@@ -2,6 +2,7 @@ package dev.kpui.examples.android
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -103,6 +104,19 @@ internal class AndroidMaps(private val context: Context, private val activity: (
 
     // Whether the phone moved or not: a new place is also what wakes the app to look for delays.
     override fun followUnseen(everyMillis: Long, onFix: (MapFix) -> Unit): AutoCloseable = listen(everyMillis, 0f, onFix)
+
+    // Without a place of its own on the ride the phone may sleep past the exit. This kind of alarm
+    // needs no leave from the user, and none of the process's own once the app is gone.
+    override fun wakeAt(atMillis: Long, onWake: () -> Unit): AutoCloseable? {
+        val alarms = context.getSystemService(AlarmManager::class.java) ?: return null
+        val listener = AlarmManager.OnAlarmListener { onWake() }
+        return try {
+            alarms.setExact(AlarmManager.RTC_WAKEUP, atMillis, "kpui-maps-exit", listener, null)
+            AutoCloseable { alarms.cancel(listener) }
+        } catch (e: RuntimeException) {
+            null
+        }
+    }
 
     override fun accompany(glance: JourneyGlance?): Boolean = JourneyNotes.show(context, glance)
 

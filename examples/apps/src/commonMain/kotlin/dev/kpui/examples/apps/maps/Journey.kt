@@ -85,6 +85,13 @@ class Journey internal constructor(
     var glance: JourneyGlance? by state(null)
         private set
 
+    /**
+     * Whether the next stop is the one to get off at, and near enough to get up for. Once true
+     * it stays so until the next step.
+     */
+    var getsOff: Boolean by state(false)
+        private set
+
     // A later connection took the place of one that was missed: said until the next step.
     private var switched: JourneyTrouble? = null
 
@@ -104,6 +111,9 @@ class Journey internal constructor(
     private var ticker: Job? = null
     private var lastRefresh = 0L
     private var ticked = 0L
+
+    // When the phone last said where it is: underground it may not for a while.
+    private var fixedAt = Long.MIN_VALUE
 
     /** Whether a route is being travelled. */
     val active: Boolean get() = route != null
@@ -131,6 +141,7 @@ class Journey internal constructor(
         arrived = false
         left = null
         switched = null
+        getsOff = false
         sheetOpen = true
         showsDone = false
         lastRefresh = clock()
@@ -285,6 +296,7 @@ class Journey internal constructor(
         place = null
         trouble = null
         switched = null
+        getsOff = false
         glance = null
         forget()
         maps.accompany()
@@ -305,6 +317,7 @@ class Journey internal constructor(
      * is no way at all).
      */
     internal fun moved(fix: MapFix) {
+        fixedAt = clock()
         val route = route ?: return
         if (arrived) return
         var moved = false
@@ -328,6 +341,7 @@ class Journey internal constructor(
             atStop = 0
             showsDone = false
             switched = null
+            getsOff = false
         }
         keepProgress()
     }
@@ -577,10 +591,35 @@ class Journey internal constructor(
                 JourneyPlace(whereabouts(leg, maps.fix), behind, aboard = leg.mode.transit && (behind > 0 || clock() >= leg.start), seen = maps.fix != null)
             }
         }
+        if (!getsOff) getsOff = nearsExit()
         val before = glance
         glance = glimpse()
         if (glance != before && before != null) maps.accompany()
     }
+
+    // Whether it is time to get up. The phone's place says so best: past the stop before, and not
+    // far from the exit. Where it says nothing (underground), the timetable has the word.
+    private fun nearsExit(): Boolean {
+        val ride = current ?: return false
+        if (arrived || !ride.mode.transit || ride.cancelled || clock() < ride.start) return false
+        if (passed(ride) < ride.stops.size) return false
+        val soon = ride.end - clock() <= EXIT_MILLIS
+        val fix = maps.fix?.takeIf { clock() - fixedAt < FRESH_MILLIS } ?: return soon
+        val metres = fix.point.metresTo(ride.to.point)
+        // A line that is late without saying so has passed its stops by the timetable only.
+        val stretch = (ride.stops.lastOrNull() ?: ride.from).point.metresTo(ride.to.point)
+        if (metres > stretch - min(RIDE_REACH, stretch / 4)) return false
+        return metres <= EXIT_METRES || (soon && metres <= EXIT_FAR)
+    }
+
+    /** When to wake the phone, asleep in a pocket, to say that the exit is near; `null` for never. */
+    internal val wakeAt: Long?
+        get() {
+            val ride = current?.takeIf { !arrived && !getsOff && it.mode.transit } ?: return null
+            // Not before the last stop ahead of the exit is behind, as [nearsExit] has it.
+            val last = ride.stops.lastOrNull()?.let { it.departure ?: it.arrival } ?: ride.start
+            return max(ride.end - EXIT_MILLIS, last + 1L).takeIf { it > clock() }
+        }
 
     // The card in two lines and a word: what the line's badge says there is written out.
     private fun glimpse(): JourneyGlance? {
@@ -589,6 +628,11 @@ class Journey internal constructor(
         val clock = maps.directions::clockTime
         fun late(ride: RouteLeg) = if (ride.delayMinutes > 0) " +${ride.delayMinutes}" else ""
         val ride = nextRide
+        if (getsOff) {
+            val next = route!!.legs.drop(this.leg + 1).firstOrNull { it.mode.transit }
+            val words = listOfNotNull(leg.to.name, "arrives ${clock(leg.end)}", next?.let { "then ${rideName(it)} at ${clock(it.start)}${late(it)}" })
+            return JourneyGlance("Get off at the next stop", words.joinToString(" · "), "Get off", leg.color, trouble?.words, getsOff = true)
+        }
         val waits = leg.mode.transit && now < leg.start
         val title = if (leg.mode.transit) "${rideName(leg)} $headline" else headline
         val text = when {
@@ -616,6 +660,13 @@ class Journey internal constructor(
             val near = min(abs(leg.end - now), abs(leg.start - now))
             return if (!leg.mode.transit || near < PACE_NEAR) PACE_MILLIS else PACE_REST
         }
+
+    /** The alarm of [wakeAt] went off. The words change before the phone may sleep again. */
+    internal fun wake() {
+        if (route == null) return
+        look()
+        beat()
+    }
 
     // The phone sleeps while nobody looks, and [ticker] with it; a new place wakes it, and what
     // the ticker would have done meanwhile is done then.
@@ -692,6 +743,16 @@ class Journey internal constructor(
         // How long before and after a ride's ends the place is asked for often.
         private const val PACE_NEAR = 5 * 60_000L
 
+        /** How long before a ride's end one is told to get off, and how close to it the phone is then. */
+        const val EXIT_MILLIS = 2 * 60_000L
+        const val EXIT_METRES = 700.0
+
+        // Farther away than this, the timetable's two minutes are not to be believed.
+        private const val EXIT_FAR = 5_000.0
+
+        // For how long the phone's last place says something about where a line is.
+        private const val FRESH_MILLIS = 60_000L
+
         /** How long after its route's arrival a journey is still taken up again: a train may be that late. */
         const val KEEP_MILLIS = 60 * 60_000L
 
@@ -712,7 +773,8 @@ data class JourneyPlace(val words: String, val stops: Int, val aboard: Boolean, 
  * Where a journey stands, for outside the app ([MapsPlatform.accompany]): what to do now in
  * [title] and [text], the one thing to keep an eye on in [short] (when the line leaves, how many
  * stops are left), few enough letters for a status bar, and the line's [color]. [trouble] says
- * why the journey will not go as planned ([JourneyTrouble]).
+ * why the journey will not go as planned ([JourneyTrouble]); with [getsOff] the next stop is the
+ * one to get off at, which the user wants to feel and not only to read.
  */
 data class JourneyGlance(
     val title: String,
@@ -721,6 +783,7 @@ data class JourneyGlance(
     val color: Color,
     val trouble: String? = null,
     val arrived: Boolean = false,
+    val getsOff: Boolean = false,
 )
 
 /** A journey that was left on the way, as it was: at leg [leg] of [route], [atStop] stops into it. */

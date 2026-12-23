@@ -112,6 +112,14 @@ class MapsJourneyTest {
         /** How often the phone is asked for its place unseen, each time that changed. */
         val paces = ArrayList<Long>()
 
+        /** The alarms set, by when they go off. */
+        val alarms = LinkedHashMap<Long, () -> Unit>()
+
+        override fun wakeAt(atMillis: Long, onWake: () -> Unit): AutoCloseable {
+            alarms[atMillis] = onWake
+            return AutoCloseable { alarms.remove(atMillis) }
+        }
+
         override fun accompany(glance: JourneyGlance?): Boolean {
             said.add(glance)
             return accompanies && glance != null && !glance.arrived
@@ -596,6 +604,90 @@ class MapsJourneyTest {
         model.accompanyLost()
         assertNull(phone.onFix)
         assertTrue(model.journey.active, "it is still there to come back to")
+    }
+
+    @Test
+    fun beforeTheExitTheJourneySaysSo() {
+        val phone = Phone().also { it.accompanies = true }
+        val opened = open(phone)
+        val (window, model) = opened.window to opened.model
+        opened.travel()
+        val journey = model.journey
+        val tram = journey.route!!.legs[1]
+        phone.at(tram.from.point)
+        window.settle()
+        now = tram.start + 5_000L
+        window.advance(Journey.TICK_MILLIS)
+        window.settle()
+        assertEquals(1, journey.leg)
+        assertFalse(journey.getsOff, "stops lie before it")
+        // At the stop before, the doors are still open.
+        phone.at(tram.stops.last().point)
+        window.settle()
+        assertFalse(journey.getsOff)
+        val last = tram.stops.last().point
+        phone.at(GeoPoint(last.latitude + (tram.to.point.latitude - last.latitude) * 0.4, last.longitude + (tram.to.point.longitude - last.longitude) * 0.4))
+        window.settle()
+        assertTrue(journey.getsOff)
+        assertTrue(window.shows("Get off at the next stop"), window.text())
+        val said = phone.said.last()!!
+        assertTrue(said.getsOff)
+        assertEquals("Get off", said.short)
+        assertTrue(said.text.startsWith("${tram.to.name} · arrives ") && " · then Bus 7 at " in said.text, said.text)
+        // Said once: the next step begins without it.
+        phone.at(tram.to.point)
+        window.settle()
+        assertFalse(journey.getsOff)
+        assertFalse(window.shows("Get off at the next stop"))
+        assertFalse(phone.said.last()!!.getsOff)
+    }
+
+    @Test
+    fun undergroundAnAlarmWakesThePhoneForTheExit() {
+        val phone = Phone().also { it.accompanies = true }
+        val opened = open(phone)
+        val (window, model) = opened.window to opened.model
+        opened.travel()
+        val journey = model.journey
+        journey.next()
+        journey.next()
+        journey.next()
+        val bus = journey.route!!.legs[3]
+        assertEquals(3, journey.leg)
+        phone.at(bus.from.point)
+        window.settle()
+        assertTrue(phone.alarms.isEmpty(), "whoever looks needs none")
+        model.pause()
+        // Once the last stop before the exit is behind: it is less than two minutes from there.
+        val at = bus.stops.last().let { it.departure ?: it.arrival!! } + 1L
+        assertEquals(listOf(at), phone.alarms.keys.toList())
+
+        // No place comes any more, and the app's own clock sleeps: only the alarm goes off.
+        now = at
+        assertFalse(phone.said.last()!!.getsOff)
+        phone.alarms.remove(at)!!.invoke()
+        assertTrue(phone.said.last()!!.getsOff, "${phone.said.last()}")
+        assertTrue(phone.alarms.isEmpty())
+        // With the journey over there is nothing left to wake for.
+        journey.end()
+        assertTrue(phone.alarms.isEmpty())
+    }
+
+    @Test
+    fun aLineThatIsLateWithoutSayingSoIsNotLeftTooEarly() {
+        val phone = Phone().also { it.accompanies = true }
+        val opened = open(phone)
+        val (window, model) = opened.window to opened.model
+        opened.travel()
+        val journey = model.journey
+        repeat(3) { journey.next() }
+        val bus = journey.route!!.legs[3]
+        // By the timetable it is at the last stop before the exit; the phone is at the first.
+        now = bus.end - 10_000L
+        phone.at(bus.stops.first().point)
+        window.advance(Journey.TICK_MILLIS)
+        window.settle()
+        assertFalse(journey.getsOff)
     }
 
     @Test

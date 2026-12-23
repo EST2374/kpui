@@ -164,6 +164,12 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         }
         journey.boarding?.let { text(it) { size(14.px); color(palette.textMuted) } }
         journey.stopsLeft?.let { text(it) { size(13.px); color(palette.textMuted) } }
+        if (journey.getsOff) {
+            div {
+                id("journey-exit"); px(10.px); py(8.px); rounded(10.px); bg(palette.accent.withAlpha(0.14f))
+                text("Get off at the next stop") { size(15.px); weight(FontWeight.Medium); color(palette.accent) }
+            }
+        }
         val trouble = journey.trouble
         val notice = journey.notice
         if (trouble != null) {
