@@ -407,7 +407,6 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             rounded(theme.metrics.radius)
             bg(theme.palette.window)
             border(1.px, theme.palette.border)
-            textColor(theme.palette.text)
             text("themed(…)") { flex1() }
             button("Button") {}
             switch(true) {}
@@ -614,6 +613,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
                 shadows = CastShadows(softness = 0.3f),
             )
             scene3d(camera, lighting) {
+                smoothEdges = true
                 ground(Village.lawn)
                 mesh(Village.house, housePlace.reset().rotateY(degrees), castsShadow = true)
                 // On the wall: sorted by their middles, the wall's large triangles could come out
