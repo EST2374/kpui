@@ -77,6 +77,19 @@ then renders when a resize crosses a breakpoint, not on every pixel. The update 
 for a frame of its own, as the frame it happens in renders those views already. Outside a
 frame (a test calling `render()`) the answers are those of a window of no size.
 
+### Whether the window is in front
+
+A host tells its window when it gets or loses the system's keyboard focus
+(`Window.setWindowActive`: AWT's window focus, SDL's focus events, Android's
+`onWindowFocusChanged`, the page's `focus` and `blur`). `Window.isWindowActive` is `true` until
+a host says otherwise, so a host that cannot tell, a test's and a window that never has the
+focus (an input method's) behave as before. In a window that is not active, a text field with
+the focus paints no caret and a terminal the hollow cursor, and neither asks for the frames a
+blink needs: a field left focused in a window behind another one cost two frames a second for
+as long as its program ran. The change paints the view of the focused element again and nothing
+else. A view that looks different behind another window reads `windowActive()` in `render`;
+that is a third entity of `WindowInfo`, so only such views render when it changes.
+
 ### Passing data to a child view
 
 A constructor argument or a plain field of a child view is read once: when the parent renders
@@ -619,6 +632,17 @@ element used (no handler consumed it, no binding took it) is back as well, every
 the popover on top or goes to the `onBack` painted last, while a field that has a meaning for
 Escape catches it first.
 
+A desktop's window that the user closes asks its views first: the host calls
+`Window.closeRequested()` and closes only on `true`. Every `onCloseRequest { }` hears of it,
+the element painted last first, until one calls `keepOpen()` on the event, to ask about
+unsaved work for instance; it closes the window itself with `Window.close()` once that is
+settled, which goes to the host (`WindowHost.closeWindow`) and asks nobody. The AWT window
+answers through its frame's close operation, so a program's own window listeners still hear
+of every request; the SDL window closes on SDL's request only after asking, and SDL no longer
+ends the program for the last window's request. Android and the browser never ask: there the
+window is not kpui's to close, and back has `onBack`. In a test `window.closeRequested()` is
+the user's request, and `HeadlessWindow.isClosed` says whether a view closed the window.
+
 Android 14's predictive back shows the gesture before it completes. There `KpuiView` registers
 an `OnBackAnimationCallback` and passes the gesture on as `Window.backStarted`,
 `backProgressed` and `backCancelled`; `back` completes it. The window picks the element that
@@ -965,13 +989,19 @@ each frame in `Window.draw`, which asks the host for the next frame itself. A dr
 the same speed, within the fling's limits, as `MouseEvent.velocityX/velocityY` of its
 `mouseUp`, so an element that follows the finger (a drawer, a sheet, a card swiped away)
 decides by speed as well as distance; a tap, a mouse and a finger that stopped before lifting
-give 0. A finger that stays
+give 0. The element hands that speed to `animate` with a `Spring`, which goes on with it: a
+critically damped spring, solved exactly for the time since the last frame (`SpringGlide`), so
+the way does not depend on the frame rate. Such a spring still passes its target when the
+finger was faster than its pace times the distance left; it then takes the pace at which it
+comes in without. `Window.animate` counts from the frame before the one in which the finger let
+go (`movingSince`), or the value would stand still for a frame. Sheets, drawers and pagers step
+a `SpringGlide` of their own. A finger that stays
 on an element with `onLongPress` fires it when the window draws after the long press time
 (the host's `requestFrameAfter`, no thread); the press is held then, so it drags and its lift
 makes no click, and the window plays `Haptic.LongPress` through the host
 (`Window.performHaptic`, K4; `View.performHapticFeedback` on Android, nothing elsewhere). Two taps close in time and place give the second its `clickCount` of 2 and
 `onDoubleTap`; a second finger over an element with `onPinch` starts a pinch (`PinchEvent`,
-steps of zoom and pan) and ends the first finger's press. A finger that comes down on an
+steps of zoom, pan and turn) and ends the first finger's press. A finger that comes down on an
 element with `onTouch` is that element's alone (K15): it gets the finger's every step as a
 `TouchEvent` at once, several fingers at a time, and the gestures never see it, so a soft
 keyboard's next key can go down before the last is up. Android's `KpuiView` only translates

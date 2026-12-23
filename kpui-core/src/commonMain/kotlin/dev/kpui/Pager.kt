@@ -44,10 +44,13 @@ internal class PagerMemory {
     /** The window's [Window.pressEpoch] as the press that [dragX] belongs to began. */
     var pressEpoch = 0
 
-    var settleFrom = 0f
-    var settleTo = 0f
-    var settleStart = 0L
-    var settleMillis = 0f
+    /** Takes [position] to the page a release decided on. */
+    val settle = SpringGlide(0f)
+
+    /** Ends a settle where it is. */
+    fun stay() {
+        settle.rest(position, 0L)
+    }
 }
 
 /**
@@ -68,7 +71,7 @@ internal class PagerMemory {
  * first and the last page it stops at the edge. On release the pager snaps to a page: a flick
  * ([TouchSettings.minFlingVelocity] and faster) turns one page in the direction of the flick, a
  * slow release keeps the page the position is more than half into, and the glide to where it
- * goes takes as long as the finger's speed suggests, within [MAX_SETTLE_MILLIS]. The page it
+ * goes starts at the finger's speed and slows into place on a [Spring]. The page it
  * lands on is reported through [onPageChange] when the release decides it; a caller that does
  * not take the report sees the pages go back. A `page` set from outside jumps there at once.
  *
@@ -121,19 +124,14 @@ class Pager internal constructor(
             mem.followedPage = asked
             mem.position = asked.toFloat()
             mem.dragging = false
-            mem.settleMillis = 0f
+            mem.stay()
         }
         // A settle in course advances by the time since the frame before; the next frame is
         // asked of the host as the pager is painted, below.
-        if (mem.settleMillis > 0f) {
-            val t = ((cx.nowNanos() - mem.settleStart) / 1e6f) / mem.settleMillis
-            if (t >= 1f) {
-                mem.position = mem.settleTo
-                mem.settleMillis = 0f
-            } else {
-                val ease = 1f - (1f - t) * (1f - t) * (1f - t)
-                mem.position = mem.settleFrom + (mem.settleTo - mem.settleFrom) * ease
-            }
+        if (mem.settle.moving) {
+            mem.settle.step(cx.nowNanos())
+            // A finger that was moving away from its page can have it go on past the last one.
+            mem.position = mem.settle.value.coerceIn(0f, max(0, n - 1).toFloat())
         }
         if (n == 0) {
             mem.from = 0
@@ -209,7 +207,7 @@ class Pager internal constructor(
         mem.dragPosition = mem.position
         mem.pressEpoch = event.window.pressEpoch
         // A finger down takes over from a settle, wherever it was.
-        mem.settleMillis = 0f
+        mem.stay()
     }
 
     private fun drag(event: MouseEvent) {
@@ -225,7 +223,7 @@ class Pager internal constructor(
             mem.dragging = true
             mem.dragX = event.position.x
             mem.dragPosition = mem.position
-            mem.settleMillis = 0f
+            mem.stay()
         }
         if (!mem.dragging) return
         val width = mem.pageWidth
@@ -255,18 +253,9 @@ class Pager internal constructor(
             if (onPageChange != null) mem.followedPage = target
         }
         if (target.toFloat() != mem.position) {
-            mem.settleFrom = mem.position
-            mem.settleTo = target.toFloat()
-            mem.settleStart = event.window.nowNanos()
-            val distance = abs(mem.settleTo - mem.settleFrom) * width
-            val speed = abs(event.velocityX)
-            mem.settleMillis = if (speed > 1f) {
-                // As fast as the finger, eased out from three times its mean speed, as the
-                // launcher's drawer glides; never longer than an unhurried settle.
-                (3_000f * distance / speed).coerceIn(MIN_SETTLE_MILLIS, MAX_SETTLE_MILLIS)
-            } else {
-                (MAX_SETTLE_MILLIS * abs(mem.settleTo - mem.settleFrom)).coerceIn(MIN_SETTLE_MILLIS, MAX_SETTLE_MILLIS)
-            }
+            // At the finger's speed, which counts to the right where the position counts to the left.
+            mem.settle.rest(mem.position, event.window.nowNanos())
+            mem.settle.go(target.toFloat(), SETTLE, -event.velocityX / width, event.window.nowNanos())
             event.window.invalidate(elementId)
         }
     }
@@ -296,17 +285,14 @@ class Pager internal constructor(
         mem.pageWidth = inner
         // The settle's next step is a layout away, and so is a page width other than the one
         // the pages were built at: both ask for the pager to be laid out again.
-        if (previous.isNaN() || previous != inner || mem.settleMillis > 0f) cx.invalidate(elementId)
+        if (previous.isNaN() || previous != inner || mem.settle.moving) cx.invalidate(elementId)
     }
 
     private companion object {
         const val MEMORY = "kpui.pager"
 
-        /** How long an unhurried settle takes, at the most; a short one is quicker. */
-        const val MAX_SETTLE_MILLIS = 280f
-
-        /** The shortest a settle takes, so that a flick's turn is seen. */
-        const val MIN_SETTLE_MILLIS = 100f
+        /** Takes the pages to where a release left them going. */
+        val SETTLE = Spring(360)
     }
 }
 

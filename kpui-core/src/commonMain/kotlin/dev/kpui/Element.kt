@@ -382,6 +382,10 @@ private class AnimatedStyle(
     val easing: Easing,
     val from: Float,
     val apply: StyleScope.(Float) -> Unit,
+    /** Set for a value on a spring, which takes no notice of [durationMillis] and [easing]. */
+    val spring: Spring? = null,
+    val held: Boolean = false,
+    val velocity: Float = 0f,
 )
 
 /**
@@ -464,6 +468,7 @@ open class Div : Element(), Styled, ParentElement {
     internal var backProgressHandler: ((BackGestureEvent) -> Unit)? = null
     internal var contextMenuHandler: ((MouseEvent) -> Unit)? = null
     internal var fileDropHandler: ((FileDropEvent) -> Unit)? = null
+    internal var closeRequestHandler: ((CloseRequestEvent) -> Unit)? = null
     internal var longPressHandler: ((MouseEvent) -> Unit)? = null
     internal var doubleTapHandler: ((MouseEvent) -> Unit)? = null
     internal var pinchHandler: ((PinchEvent) -> Unit)? = null
@@ -570,7 +575,7 @@ open class Div : Element(), Styled, ParentElement {
         describeRefinement("focus", focusStyle, into)
         describeRefinement("focusVisible", focusVisibleStyle, into)
         describeRefinement("disabled", disabledStyle, into)
-        animations?.forEach { into.add("animate(target=${it.target}, ${it.durationMillis} ms)") }
+        animations?.forEach { into.add("animate(target=${it.target}, ${it.spring ?: "${it.durationMillis} ms"})") }
         if (shortcuts.isNotEmpty()) into.add("shortcuts=${shortcuts.size}")
         accessKeys?.let { into.add("accessKeys=${it.size}") }
         if (showsPopoverOnHover) into.add("popoverOnHover")
@@ -586,6 +591,7 @@ open class Div : Element(), Styled, ParentElement {
             "imeEditable" to imeEditableValue,
             "onFocus" to focusHandler, "onBack" to backHandler, "onBackProgress" to backProgressHandler,
             "onContextMenu" to contextMenuHandler, "onFileDrop" to fileDropHandler,
+            "onCloseRequest" to closeRequestHandler,
             "onLongPress" to longPressHandler, "onDoubleTap" to doubleTapHandler, "onPinch" to pinchHandler,
             "onTouch" to touchHandler,
         )
@@ -720,6 +726,35 @@ open class Div : Element(), Styled, ParentElement {
     ): Div {
         val list = animations ?: ArrayList<AnimatedStyle>().also { animations = it }
         list.add(AnimatedStyle(target, durationMillis, easing, from, apply))
+        return this
+    }
+
+    /**
+     * Like [animate], but [spring] takes the value to its [target]: for what a finger drags and
+     * lets go of. While a finger has it ([held]), the value is at [target] at once; let go of, it
+     * goes on at [velocity], in the value's units a second, as [MouseEvent.velocityX] and
+     * [MouseEvent.velocityY] say it for pixels:
+     *
+     * ```
+     * onMouseUp { event -> dragging = false; speed = event.velocityY }
+     * animate(if (dragging) pull else 0f, Spring(), held = dragging, velocity = speed) { y -> translate(0.px, y.px) }
+     * ```
+     *
+     * [velocity] counts once, as the finger lets go. A [target] that changes later on finds the
+     * value at rest, or on its way at a speed of its own, which it keeps.
+     *
+     * An element that appears starts at [from].
+     */
+    fun animate(
+        target: Float,
+        spring: Spring,
+        held: Boolean = false,
+        velocity: Float = 0f,
+        from: Float = target,
+        apply: StyleScope.(Float) -> Unit,
+    ): Div {
+        val list = animations ?: ArrayList<AnimatedStyle>().also { animations = it }
+        list.add(AnimatedStyle(target, 0, Easing.Linear, from, apply, spring, held, velocity))
         return this
     }
 
@@ -906,6 +941,16 @@ open class Div : Element(), Styled, ParentElement {
      * ([Window.acceptsFiles]). The desktop hosts send it; Android and the browser do not.
      */
     fun onFileDrop(handler: (FileDropEvent) -> Unit): Div = apply { fileDropHandler = handler }
+
+    /**
+     * Hears that the user asked for the window to close (its close button, Alt+F4), while the
+     * element is shown. The window closes afterwards unless the handler calls
+     * [CloseRequestEvent.keepOpen]: one that has to ask first ("Save changes?") keeps it open
+     * and closes it itself with [Window.close] once that is settled. Where several elements
+     * listen, the one painted last hears first, and the ones before it only if it let the
+     * window go. Only a desktop's window is closed this way; a phone has [onBack].
+     */
+    fun onCloseRequest(handler: (CloseRequestEvent) -> Unit): Div = apply { closeRequestHandler = handler }
 
     // --- Semantics: what a screen reader is told (see Semantics.kt) --------------------------
 
@@ -1098,7 +1143,7 @@ open class Div : Element(), Styled, ParentElement {
             mouseMoveHandler != null || hoverHandler != null || scrollHandler != null ||
             keyDownHandler != null || keyUpHandler != null || textInputHandler != null || compositionHandler != null ||
             focusHandler != null || backHandler != null || shortcuts.isNotEmpty() || accessKeys != null || focusable || occluding || !enabled ||
-            contextMenuHandler != null || fileDropHandler != null || showsPopoverOnHover ||
+            contextMenuHandler != null || fileDropHandler != null || closeRequestHandler != null || showsPopoverOnHover ||
             longPressHandler != null || doubleTapHandler != null || pinchHandler != null || excludesSystemGestures ||
             keepsScreenOn ||
             touchHandler != null || isInputMethodArea ||
@@ -1159,7 +1204,12 @@ open class Div : Element(), Styled, ParentElement {
                     disabledStyle?.invoke(scope)
                 }
                 animated?.forEachIndexed { index, animation ->
-                    val value = cx.animate(elementId, index, animation.target, animation.durationMillis, animation.easing, from = animation.from)
+                    val spring = animation.spring
+                    val value = if (spring != null) {
+                        cx.animate(elementId, index, animation.target, spring, animation.held, animation.velocity, animation.from)
+                    } else {
+                        cx.animate(elementId, index, animation.target, animation.durationMillis, animation.easing, from = animation.from)
+                    }
                     animation.apply(scope, value)
                 }
             }

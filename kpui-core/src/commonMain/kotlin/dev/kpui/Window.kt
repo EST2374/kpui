@@ -62,6 +62,13 @@ interface WindowHost {
     fun setKeepScreenOn(on: Boolean) {}
 
     /**
+     * Closes the window, without asking anyone ([Window.close]). The desktop's hosts do; a
+     * host whose window is not its own to close (an Android view, a browser's canvas, the
+     * tests) ignores it.
+     */
+    fun closeWindow() {}
+
+    /**
      * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
      * to `View.performHapticFeedback`; the desktop and the tests have none and ignore it.
      */
@@ -258,6 +265,12 @@ private class Animation(var value: Float) {
 
     /** When the target last changed with a glide (a duration above 0); [Long.MIN_VALUE] for none. */
     var glidedAtNanos = Long.MIN_VALUE
+
+    /** The value on a [Spring], once one moves it; [value] and [to] follow it. */
+    var spring: SpringGlide? = null
+
+    /** Whether a finger had the value in the last frame, see [Window.animate] with a [Spring]. */
+    var held = false
 }
 
 /**
@@ -413,6 +426,19 @@ class Window(private val host: WindowHost, private val root: View) {
     private var cursor = Cursor.Default
 
     var focused: ElementId? = null
+        private set
+
+    /**
+     * Whether this is the window the user works in: the one that has the system's keyboard
+     * focus. In a window that is not, nothing is typed, so a text field shows no caret, a
+     * terminal's cursor is the hollow box of one without the focus, and neither wakes the
+     * window twice a second to blink. Which element has the focus stays as it is, and so does
+     * a selection.
+     *
+     * `true` until the host says otherwise with [setWindowActive]; views read it with
+     * [windowActive].
+     */
+    var isWindowActive = true
         private set
 
     // Whether the focus should be shown, as a browser's `:focus-visible`: it came by keyboard or
@@ -1549,7 +1575,49 @@ class Window(private val host: WindowHost, private val root: View) {
                 else animation.from + (animation.to - animation.from) * easing.transform(t)
             if (animation.value != animation.to) requestAnimationFrame()
         }
+        // A spring that moved it before starts over from here, and from rest.
+        animation.spring?.rest(animation.value, frameTimeNanos)
+        animation.held = false
         return animation.value
+    }
+
+    /**
+     * Moves a value to [target] on [spring] and returns where it is in this frame. Where a
+     * finger has the value ([held]) it is at [target] at once; when the finger lets go, it goes
+     * on at [velocity], in the value's units a second. A target that changes while the value is
+     * on its way keeps the value's own speed, whatever [velocity] says: that is the finger's,
+     * and counts once.
+     *
+     * The first call for a given [id] and [key] starts at [from]. When the system asks for no
+     * motion at all ([MotionPreference.None]), the value is at its target at once.
+     */
+    fun animate(
+        id: ElementId,
+        key: Any,
+        target: Float,
+        spring: Spring,
+        held: Boolean = false,
+        velocity: Float = 0f,
+        from: Float = target,
+    ): Float {
+        val animation = state(id).slot(key) { Animation(from) }
+        val glide = animation.spring ?: SpringGlide(animation.value).also { animation.spring = it }
+        if (held || SystemAppearance.motion == MotionPreference.None) {
+            glide.rest(target, frameTimeNanos)
+        } else {
+            if (glide.target != target || (animation.held && glide.value != target)) {
+                val since = movingSince(glide)
+                glide.step(since)
+                glide.go(target, spring, if (animation.held) velocity else glide.speed, since)
+            }
+            glide.step(frameTimeNanos)
+            if (glide.moving) requestAnimationFrame()
+        }
+        animation.held = held
+        animation.value = glide.value
+        animation.from = glide.value
+        animation.to = glide.target
+        return glide.value
     }
 
     // -----------------------------------------------------------------------------------------
@@ -2411,6 +2479,18 @@ class Window(private val host: WindowHost, private val root: View) {
         requestFrame()
     }
 
+    /**
+     * For hosts: the window got ([active]) or lost the system's keyboard focus, see
+     * [isWindowActive]. A host that cannot tell never calls it, and its window counts as active.
+     */
+    fun setWindowActive(active: Boolean) {
+        if (active == isWindowActive) return
+        isWindowActive = active
+        info.update(active)
+        // The caret is part of what the view of the focused element painted.
+        focused?.let { invalidate(it) }
+    }
+
     /** Moves focus to the next focusable element, as Tab does; inside an open popover, to the next one in it. */
     fun focusNext() = moveFocus(forward = true)
 
@@ -2689,8 +2769,8 @@ class Window(private val host: WindowHost, private val root: View) {
         transition.kind = kind
         transition.distance = motion.distance
         transition.from = motion.from
-        transition.fling = 0f
-        transition.rate = 1f
+        transition.letGo = false
+        transition.glide.rest(0f, frameTimeNanos)
         return transition
     }
 
@@ -2777,17 +2857,6 @@ class Window(private val host: WindowHost, private val root: View) {
                 forgetPopover(transition)
                 continue
             }
-            // A sheet that a finger pulled away goes on from where the finger had it, and no
-            // slower than the finger was.
-            val away = abs(transition.awayX) + abs(transition.awayY)
-            if (transition.kind == PopoverMotion.SLIDE && away > 0f) {
-                val gone = ((abs(transition.shiftX) + abs(transition.shiftY)) / away).coerceIn(0f, 1f)
-                transition.progress = 1f - cbrt(gone)
-                val left = 1f - transition.progress
-                val own = 3f * left * left / transition.outMillis
-                val finger = transition.fling / 1000f
-                transition.rate = if (finger > own) min(MAX_FLING_RATE, finger / max(own, 1e-6f)) else 1f
-            }
             transition.leaving = true
             // Its way out starts when it was closed, not when it was last painted open: a window
             // draws nothing while a popover rests (on a phone, under a mouse that keeps still),
@@ -2798,6 +2867,17 @@ class Window(private val host: WindowHost, private val root: View) {
                 transition.lastNanos,
                 if (closed in 1L..frameTimeNanos) closed else frameTimeNanos - FIRST_FRAME_NANOS,
             )
+            // A sheet that a finger pulled away goes on from where the finger had it, and as
+            // fast as the finger was, on a spring that looks as quick as its own way out.
+            val away = abs(transition.awayX) + abs(transition.awayY)
+            if (transition.kind == PopoverMotion.SLIDE && away > 0f) {
+                val gone = ((abs(transition.shiftX) + abs(transition.shiftY)) / away).coerceIn(0f, 1f)
+                transition.progress = 1f - cbrt(gone)
+                if (transition.letGo) {
+                    transition.glide.rest(gone, transition.lastNanos)
+                    transition.glide.go(1f, Spring(transition.outMillis * 4 / 3), transition.speed, transition.lastNanos)
+                }
+            }
             leaving.add(transition)
         }
         if (leaving.isEmpty()) return
@@ -2807,7 +2887,12 @@ class Window(private val host: WindowHost, private val root: View) {
             val transition = leaving[k]
             val elapsed = (frameTimeNanos - transition.lastNanos) / 1_000_000f
             transition.lastNanos = frameTimeNanos
-            transition.progress -= elapsed / transition.outMillis * transition.rate
+            if (transition.glide.moving) {
+                transition.glide.step(frameTimeNanos)
+                transition.progress = 1f - cbrt(max(0f, transition.glide.value))
+            } else {
+                transition.progress -= elapsed / transition.outMillis
+            }
             if (transition.progress <= 0f) {
                 leaving.removeAt(k)
                 forgetPopover(transition)
@@ -2874,11 +2959,20 @@ class Window(private val host: WindowHost, private val root: View) {
 
     /**
      * Called when a finger lets go of a sheet to close it, at [speed] in the sheet's own sizes a
-     * second: its way out starts where the finger had it, and is no slower than the finger was.
+     * second: its way out starts where the finger had it, and as fast as the finger was.
      */
     internal fun popoverLetGo(id: ElementId, speed: Float) {
-        transitions[id]?.fling = max(0f, speed)
+        val transition = transitions[id] ?: return
+        transition.letGo = true
+        transition.speed = speed
     }
+
+    /**
+     * Since when what sets out in this frame is on its way: since the last frame that moved
+     * [glide], or it would stand still for one as the finger lifts. While nothing moves there may
+     * have been none for long; then a frame's time counts.
+     */
+    internal fun movingSince(glide: SpringGlide): Long = max(glide.nanos, frameTimeNanos - FIRST_FRAME_NANOS)
 
     /**
      * After a frame: focus moves into popovers that opened and returns from those that closed,
@@ -3323,6 +3417,33 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /** Index of the hitbox of the [Div.onBack] painted last, or -1. */
+    /**
+     * The user asked for the window to close, sent by the host before it closes it: every
+     * [Div.onCloseRequest] hears of it, the one painted last first, until one keeps the window
+     * open. Returns whether the window may close; a host that gets `false` leaves it open.
+     */
+    fun closeRequested(): Boolean {
+        if (disposed) return true
+        val event = CloseRequestEvent()
+        event.window = this
+        for (i in hitboxes.size - 1 downTo 0) {
+            val handler = hitboxes.elements[i]?.closeRequestHandler ?: continue
+            event.bounds = hitboxes.hitbox(i).bounds
+            handler(event)
+            if (event.isKeptOpen) return false
+        }
+        return true
+    }
+
+    /**
+     * Closes the window, as its close button does but without asking [Div.onCloseRequest]:
+     * what a handler that kept the window open calls once it may go. Where the window is not
+     * the host's to close (Android, the browser) nothing happens.
+     */
+    fun close() {
+        if (!disposed) host.closeWindow()
+    }
+
     private fun lastBackHandler(): Int {
         if (hitboxes.backHandlers == 0) return -1
         for (i in hitboxes.size - 1 downTo 0) if (hitboxes.elements[i]?.backHandler != null) return i
@@ -3422,7 +3543,8 @@ class Window(private val host: WindowHost, private val root: View) {
         // with [revealInside] the target scrolls its own content too.
         var current = if (inside) index else hitboxes.parents[index]
         while (current >= 0) {
-            val style = hitboxes.elements[current]!!.node.style
+            val element = hitboxes.elements[current]!!
+            val style = element.node.style
             val scrollsX = style.overflowX == Overflow.Scroll
             val scrollsY = style.overflowY == Overflow.Scroll
             val containerId = hitboxes.ids[current]!!
@@ -3441,6 +3563,9 @@ class Window(private val host: WindowHost, private val root: View) {
                     scrolled = true
                 }
             }
+            // A popover is painted over the window, not in the containers around its anchor:
+            // scrolling those would move the anchor, and the popover with it, out of view.
+            if (element.endsPointerChain) break
             current = hitboxes.parents[current]
         }
         return scrolled
@@ -4875,9 +5000,6 @@ class Window(private val host: WindowHost, private val root: View) {
         /** How far on its way a popover is in the frame it opens or closes in: the time of a frame at 60 Hz. */
         const val FIRST_FRAME_MILLIS = 16f
         private const val FIRST_FRAME_NANOS = (FIRST_FRAME_MILLIS * 1_000_000f).toLong()
-
-        /** How many times quicker than its own way out a flicked sheet leaves at most. */
-        const val MAX_FLING_RATE = 4f
 
         /** How long a key sequence ("ctrl-k ctrl-s") waits for its next key, as in GPUI. */
         const val KEY_SEQUENCE_TIMEOUT_MILLIS = 1000L

@@ -1,6 +1,8 @@
 package dev.kpui
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.sqrt
@@ -12,9 +14,10 @@ enum class PointerKind { Mouse, Touch, Pen }
 enum class GesturePhase { Start, Move, End }
 
 /**
- * Two fingers moving on the screen, for [Div.onPinch]: zoom and pan in one. Each event is the
- * step since the last one, so a handler multiplies its zoom by [scale] and moves by [panX] and
- * [panY]. [position] is the point between the fingers, about which the content zooms.
+ * Two fingers moving on the screen, for [Div.onPinch]: zoom, pan and turn in one. Each event is
+ * the step since the last one, so a handler multiplies its zoom by [scale], moves by [panX] and
+ * [panY] and, if it can, turns by [turn]. [position] is the point between the fingers, about
+ * which the content zooms and turns.
  */
 class PinchEvent(
     position: Point,
@@ -23,6 +26,12 @@ class PinchEvent(
     panX: Float,
     panY: Float,
     val phase: GesturePhase,
+    /**
+     * How far the line between the fingers turned since the last event, in degrees, clockwise.
+     * Two fingers that only zoom turn a little too: what turns its content waits for a dozen
+     * degrees in all first, so that a zoom leaves it upright.
+     */
+    val turn: Float = 0f,
 ) : InputEvent() {
     /** The point between the fingers; for an element painted turned ([rotate]), where it is before the turn. */
     var position: Point = position
@@ -133,6 +142,7 @@ internal class TouchRecognizer(private val window: Window) {
     private var secondX = 0f
     private var secondY = 0f
     private var pinchSpan = 0f
+    private var pinchAngle = 0f
     private var pinchX = 0f
     private var pinchY = 0f
     private var pinchChain: List<Hitbox> = emptyList()
@@ -328,6 +338,7 @@ internal class TouchRecognizer(private val window: Window) {
         secondX = x; secondY = y
         pinchChain = chain
         pinchSpan = hypot(x - lastX, y - lastY)
+        pinchAngle = pinchDegrees()
         pinchX = fx; pinchY = fy
         mode = Mode.Pinch
         window.dispatchPinch(pinchChain, PinchEvent(Point(fx, fy), 1f, 0f, 0f, GesturePhase.Start))
@@ -338,11 +349,21 @@ internal class TouchRecognizer(private val window: Window) {
         val fy = (lastY + secondY) / 2
         val span = hypot(secondX - lastX, secondY - lastY)
         val scale = if (phase == GesturePhase.Move && pinchSpan > 0f && span > 0f) span / pinchSpan else 1f
-        val event = PinchEvent(Point(fx, fy), scale, if (phase == GesturePhase.Move) fx - pinchX else 0f, if (phase == GesturePhase.Move) fy - pinchY else 0f, phase)
+        val moved = phase == GesturePhase.Move
+        // Two fingers on one point have no direction: the one of before stands.
+        val angle = if (span > 0f) pinchDegrees() else pinchAngle
+        // The nearer way round: from 179 to -179 degrees are two.
+        var turn = if (moved) angle - pinchAngle else 0f
+        if (turn > 180f) turn -= 360f else if (turn < -180f) turn += 360f
+        val event = PinchEvent(Point(fx, fy), scale, if (moved) fx - pinchX else 0f, if (moved) fy - pinchY else 0f, phase, turn)
         if (span > 0f) pinchSpan = span
+        pinchAngle = angle
         pinchX = fx; pinchY = fy
         window.dispatchPinch(pinchChain, event)
     }
+
+    // Which way the second finger lies from the first, in degrees, clockwise from the right.
+    private fun pinchDegrees(): Float = atan2(secondY - lastY, secondX - lastX) * (180f / PI.toFloat())
 
     private fun sample(time: Long, x: Float, y: Float) {
         sampleT[sampleNext] = time
