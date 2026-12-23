@@ -130,6 +130,16 @@ class SkiaTextTest {
     private val referenceFonts = System.getProperty("os.name").startsWith("Linux")
 
     @Test
+    fun aNumberThatCountsKeepsItsWidthInRealFonts() {
+        for (style in styles) {
+            val even = style.copy(tabularNums = true)
+            val widths = listOf("11:11.1", "08:47.0", "77:77.7").map { shaped(it, even).width }
+            assertClose(widths[0], widths[1], "$style")
+            assertClose(widths[0], widths[2], "$style")
+        }
+    }
+
+    @Test
     fun textTakesTheRoomItTookAsASkiaParagraph() {
         for (style in styles) for (text in texts) for (width in widths) {
             val what = "'$text' at ${style.fontSize} px, weight ${style.fontWeight.value}, in $width"

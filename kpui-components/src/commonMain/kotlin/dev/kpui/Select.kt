@@ -80,7 +80,7 @@ private fun <T> buildSelect(
     field.apply {
         row(); itemsCenter(); gap(8.px); flexNone()
         h(metrics.controlHeight); minW(160.px); pl(12.px); pr(8.px)
-        rounded(metrics.radius)
+        corners(metrics.radius)
         bg(palette.surface)
         border(metrics.borderWidth, if (open) palette.accent else palette.border)
         textColor(palette.text)
