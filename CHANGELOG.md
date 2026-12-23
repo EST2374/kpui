@@ -45,6 +45,20 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (`WindowHost.closeWindow`). Hosts call `Window.closeRequested()`; the AWT and the SDL window
   do. `DesktopWindow.close()` closes without asking, as before; `HeadlessWindow.isClosed`
   says in a test whether a view closed the window.
+- `kpui-core`: a `scene3d` whose lamps flicker or whose things move costs less. A lamp that
+  changes has only the meshes it reaches lit again, a mesh wholly outside the view is left out
+  before its vertices are moved, and the shadow a mesh casts is kept apart from the mesh.
+  `Scene3DScope.castShadow(mesh, transform)` casts a shadow alone, so that a simpler mesh can
+  cast it, or the same one in coarser steps: the soft shadow of a small moving thing costs
+  more than the thing.
+- `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
+  keeps the state of everything that was ever inside it after it shows again. A field there
+  that asks for the focus when it appears (`autoFocus()`) got it only the first time.
+- `kpui-web`: `BrowserWindow.backButton`. With it the browser's back button, and a phone's
+  back gesture, is the window's back action while there is somewhere to go back to (an open
+  dialog, a page with `onBack`), instead of leaving the page. `BrowserStorage.install(app)`
+  keeps `Kpui.settings` in the browser's `localStorage` (`LocalStorageSettingsHost`), so a
+  page's settings are there again on the next visit.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
@@ -63,14 +77,6 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   picture. `PaintScope.inSight` says whether any of the canvas shows; out of sight `nextFrame`
   asks for no frame any more, so a spinner or a scene scrolled away no longer keeps the window
   drawing, and it moves on when the next frame finds it in sight.
-- `kpui-core`: an element that was hidden once (`hidden()`, a page that slides in) no longer
-  keeps the state of everything that was ever inside it after it shows again. A field there
-  that asks for the focus when it appears (`autoFocus()`) got it only the first time.
-- `kpui-web`: `BrowserWindow.backButton`. With it the browser's back button, and a phone's
-  back gesture, is the window's back action while there is somewhere to go back to (an open
-  dialog, a page with `onBack`), instead of leaving the page. `BrowserStorage.install(app)`
-  keeps `Kpui.settings` in the browser's `localStorage` (`LocalStorageSettingsHost`), so a
-  page's settings are there again on the next visit.
 - `kpui-core`: `Div.liveRegion(mode)` with `LiveRegion.Polite` and `Assertive`: a screen reader
   says what the element shows when it changes, without the user going there.
   `SemanticsNode.liveRegion`, `SemanticsTree.spokenText` and `SemanticsUpdate.live`; Android

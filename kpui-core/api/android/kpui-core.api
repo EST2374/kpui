@@ -2119,6 +2119,8 @@ public final class dev/kpui/Scene3DScope {
 	public static final field Companion Ldev/kpui/Scene3DScope$Companion;
 	public static final field GROUND_LAYER I
 	public static final field SHADOW_LAYER I
+	public final fun castShadow (Ldev/kpui/Mesh;Ldev/kpui/Transform3D;)V
+	public static synthetic fun castShadow$default (Ldev/kpui/Scene3DScope;Ldev/kpui/Mesh;Ldev/kpui/Transform3D;ILjava/lang/Object;)V
 	public final fun getCamera ()Ldev/kpui/Camera;
 	public final fun getHeight ()F
 	public final fun getLighting ()Ldev/kpui/Lighting;
