@@ -3289,6 +3289,7 @@ public final class dev/kpui/Window {
 	public final fun isFocused (Ldev/kpui/ElementId;)Z
 	public final fun isHovered (Ldev/kpui/ElementId;)Z
 	public final fun isTouchScrolling ()Z
+	public final fun isWindowActive ()Z
 	public final fun keepState (Ljava/lang/String;Ldev/kpui/StateSaver;)V
 	public final fun keyBindingsFor (Ldev/kpui/Action;)Ljava/util/List;
 	public final fun keyBindingsFor (Ldev/kpui/Action;Ldev/kpui/ElementId;)Ljava/util/List;
@@ -3338,6 +3339,7 @@ public final class dev/kpui/Window {
 	public final fun setOnSemanticsChanged (Lkotlin/jvm/functions/Function1;)V
 	public final fun setTextFromAccessibility (ILjava/lang/String;)Z
 	public final fun setTextSelectionFromAccessibility (III)Z
+	public final fun setWindowActive (Z)V
 	public final fun showAccessibilityNode (I)Z
 	public final fun snap (F)F
 	public final fun snap (FFFF)Ldev/kpui/Rect;
@@ -3383,9 +3385,11 @@ public final class dev/kpui/WindowHost$DefaultImpls {
 public final class dev/kpui/WindowInfo {
 	public final fun getSize ()Ldev/kpui/Size;
 	public final fun getSizeClass ()Ldev/kpui/SizeClass;
+	public final fun isActive ()Z
 }
 
 public final class dev/kpui/WindowInfoKt {
+	public static final fun windowActive ()Z
 	public static final fun windowSize ()Ldev/kpui/Size;
 	public static final fun windowSizeClass ()Ldev/kpui/SizeClass;
 }
@@ -3606,5 +3610,10 @@ public final class dev/kpui/desktop/SkiaTextSystem : dev/kpui/TextSystem {
 	public fun <init> ()V
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;FIZ)Ldev/kpui/TextLayout;
 	public fun layout (Ljava/lang/String;Ldev/kpui/TextStyle;Ljava/util/List;FIZ)Ldev/kpui/TextLayout;
+}
+
+public final class dev/kpui/desktop/SwingDialogsKt {
+	public static final fun fitScreen (Ljavax/swing/JFileChooser;F)V
+	public static final fun sizedForScreen (Ljava/awt/Component;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
 }
 

@@ -2057,6 +2057,13 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
 - **Usage access** (2026-12-21, SE3): once granted on Android's page, all apps can be ordered by
   size or screen time, each app's page shows its app, data and cache and its screen time, and
   the storage page its biggest apps.
+- **Sounds, storage and font size** (2026-12-22, SE2/SE3): the ringtone, notification and alarm
+  sounds chosen from the phone's lists with a preview, the storage's parts by kind, and the
+  font size, all in kpui.
+- **Data, battery, network and caches** (2026-12-22, SE2/SE3): each app's mobile data and Wi-Fi
+  in the last 30 days, the apps that used the most mobile data, the apps longest on the screen
+  on the battery page, the details of the Wi-Fi network the phone is on, and Android's dialog
+  that empties the apps' caches in shared storage.
 
 ### W10 · Keyboard
 
@@ -2342,6 +2349,60 @@ among what replaces Samsung's apps; this builds it.
   rows of digits and of code keys is as tall as the screen; the languages of a held space bar
   are picked by where the finger is sideways even when it has left the keyboard upwards; a
   kpui field that has the focus before its window never hears the keyboard (FEEDBACK 220).
+- **Corrections by where the finger landed** (2026-12-22, sprint 5, on "How typing feels"). A
+  letter hit at the edge of its key was more likely meant as the one beside it than a letter
+  hit in its middle, and the keyboard now weighs a correction by that: each letter of the word
+  being typed keeps its place in the key's cell (`Landing`), and a neighbour's letter costs from
+  0.28 on the edge between the two to 0.55 from the middle of the key (0.7 at most), by how much
+  likelier a thumb that scatters by 10 px lands there; before it was 0.45 wherever the finger
+  was. Two mistakes in how the keys were compared went with it. `KeyNeighbours` had the
+  letters staggered as on a typewriter (`y` beside `a` and `s`), while the keyboard shows the
+  last row behind its wide shift key (`y` under `s` and `d`, `v` under `h`): the places come from
+  the layout itself now. And a letter too many cost the same whatever it was, so a name was
+  shortened into a word (`Torben` to `Toren`, `Beisl` to `Beil`): a letter that no key beside it
+  explains is offered to be left out, and no longer left out by a space. Simulated with the real
+  German list, a phone 390 px wide and thumbs that scatter around the key they aim at: of 3,000
+  words 32 come out wrong instead of 57 where the thumbs scatter by 9 px (every third word has
+  a slip then), 214 instead of 289 at 11 px, and 5 as before at 7 px; of 33 names and words the
+  list lacks, typed 1,500 times at 7 px, 189 that were typed right are changed instead of 435.
+  Left: a name one neighbour away from a listed one (`Selin` to `Selim`) is still changed until
+  it is kept once. `LandingTest`. Not checked on a phone: how far real thumbs scatter there.
+- **Keys that are held** (2026-12-22, sprint 5, on the above). A shift held under one thumb
+  makes capitals of everything the other thumb types until it lifts (`USB`; it was `Usb`), and
+  the keys show capitals as long. One that is only slow to lift behind its capital does not: a
+  second letter within 200 ms of the shift coming down is small. A long press on `s` chooses `ß`
+  first and hints it on the key, as this file and the code said; it was `š`. The code row's
+  arrows are sent as a soft keyboard's (`FLAG_KEEP_TOUCH_MODE`), as the space bar's were: from a
+  hardware keyboard an arrow ends the app's touch mode, and may move its focus instead of the
+  caret. And the text the keyboard keeps before the caret is asked for again once an app reports
+  Enter late, since it may have answered before it broke the line. Three tests more.
+  Typed through on an emulator (Android 17), which found two mistakes more, older than this
+  sprint. The space bar's arrows went out before the app had got to the last one: a quick drag
+  past the first or last line, or any drag in a busy app, sent one too many, and the app moved
+  its focus to the next field. The next arrows now wait for the field's report (`CaretKeys`).
+  And Enter is a key, which an app gets to later than to text written after it: in a field of
+  several lines without automatic capitals the next line's first letter stood before the line
+  break (at nearly each of 22 line breaks typed fast), and in a busy app with capitals the line
+  began small. The keyboard now waits for one answer of the app after Enter, and knows by itself
+  that a line begins. `CaretKeysTest`, `OwnEditsTest`. Not checked on a phone.
+- **Held sideways** (2026-12-22, sprint 5, on the above). The keyboard was as tall as a phone's
+  screen in landscape, and Android showed a field of its own instead of the app
+  (`onEvaluateFullscreenMode`, off now). It takes at most 0.6 of the screen's height, the
+  system's bar included, upright too, where only a short phone with the tallest keys notices.
+  On a low screen (under 480 px, wider than tall) the digits are a long press on the first row,
+  as with the setting, the signs' first two rows stand in one of twenty, the strip is 32 px
+  instead of 40 and the emoji are sixteen in a row; every layer is as tall as the letters. On a
+  screen of 780 × 360 px the keys take 216 px instead of 332 and are 40 px apart in height. The
+  keys keep clear of a camera or a system bar at a side. The service says how large the
+  screen is (`KeyboardModel.screen`). `SidewaysTest`, pictures `sideways-*`. Not checked on a
+  phone: how the turn itself looks, and what the insets are there.
+- **How strongly a key ticks** (2026-12-22, sprint 5, on the above). The settings' switch for the
+  tick is a choice of Off, Light, Normal and Strong, felt as it is chosen. They are the phone's
+  own feedback for a light click, a key and a long press (`CONTEXT_CLICK`, `KEYBOARD_TAP`,
+  `LONG_PRESS`), which its maker tuned to its motor. A strength in numbers would need
+  `VibrationEffect` and with it the VIBRATE permission, and this app asks for none at all. All
+  of them follow the phone's setting for touch feedback. Who had switched the tick off keeps it
+  off. Not checked on a phone: how far apart the three feel on the S24.
 
 ### W11 · Log viewer and database client
 
