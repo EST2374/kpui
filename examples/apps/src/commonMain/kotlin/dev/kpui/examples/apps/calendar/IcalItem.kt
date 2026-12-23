@@ -27,6 +27,9 @@ internal class IcalItem(val text: String, private val device: TimeZone) {
     /** What makes the event the same one everywhere, whatever a server calls the item. */
     val uid: String? = events.firstOrNull()?.line("UID")?.value?.trim()
 
+    /** Whether it takes whole days, or `null` when it is no event. */
+    val allDay: Boolean? get() = (first ?: changed.firstOrNull()?.second)?.allDay
+
     /** Whether it comes more than once. */
     private val repeats: Boolean = master != null && (master.line(RULE) != null || master.line(DATES) != null)
 

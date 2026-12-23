@@ -116,6 +116,12 @@ object CalendarWords {
     /** The leads the editor offers for an event with a time, and for one that takes whole days. */
     val leads: List<Int> = listOf(0, 5, 10, 15, 30, 60, 120, 1440, 10080)
     val dayLeads: List<Int> = listOf(-540, 360, 900, 9540)
+
+    /** What there is to choose from for an event, "not at all" first and [set], what it has now, among them. */
+    fun choices(set: Int?, allDay: Boolean): List<Int?> {
+        val usual = if (allDay) dayLeads else leads
+        return listOf<Int?>(null) + if (set == null || set in usual) usual else (usual + set).sorted()
+    }
 }
 
 /** The notifications that remind of events. */

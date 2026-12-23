@@ -247,15 +247,10 @@ class EventEditorModel(
     // -----------------------------------------------------------------------------------------
 
     /** The notification's leads the editor offers, the one set among them. */
-    val leads: List<Int?> get() = choices(draft.notify.firstOrNull())
+    val leads: List<Int?> get() = CalendarWords.choices(draft.notify.firstOrNull(), draft.allDay)
 
     /** The alarm's leads the editor offers. */
-    val ringLeads: List<Int?> get() = choices(ring)
-
-    private fun choices(set: Int?): List<Int?> {
-        val usual = if (draft.allDay) CalendarWords.dayLeads else CalendarWords.leads
-        return listOf<Int?>(null) + if (set == null || set in usual) usual else (usual + set).sorted()
-    }
+    val ringLeads: List<Int?> get() = CalendarWords.choices(ring, draft.allDay)
 
     /** Notifies [minutes] before the start, or not at all; further notifications the event has stay. */
     fun notifyBefore(minutes: Int?) {

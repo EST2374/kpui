@@ -2450,7 +2450,10 @@ that "remind me on that day to do this" rings.
   answers with something that is no calendar, the events stay and the list says since when
   it was not updated. Such an address can be the key to a private calendar, so messages name only
   its server. No permission is needed, here as with the app's own calendars. The publisher's
-  reminders are left out, and a subscription belongs to the device it was made on.
+  reminders are left out, and a subscription belongs to the device it was made on. The user says
+  for the whole calendar when it reminds, such as at 18:00 on the day before the bins are
+  emptied (`CalendarLeads`), and one event of it, or of any other calendar that cannot be
+  written to, can ring in the clock.
 - Left out on purpose: invitations and guests, attachments, time zones of single events in the
   editor, and writing `.ics` files. Of the
   sync: tasks are kept but not shown, the desktop does not remind, and which events ring in the

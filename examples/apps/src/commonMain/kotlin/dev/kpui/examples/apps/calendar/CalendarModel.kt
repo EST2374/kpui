@@ -250,6 +250,17 @@ class CalendarModel(
         }
     }
 
+    /** Reminds of the events of the calendar [id], one from the web, as [leads] says. */
+    fun remindOf(id: String, leads: CalendarLeads) {
+        val web = subscriptions ?: return
+        val subscription = JoinedCalendars.subscription(id) ?: return
+        launch {
+            if (leads.any) allowNotifications()
+            if (!web.remind(subscription, leads)) problem = "The calendar could not be saved."
+            load()
+        }
+    }
+
     /** Deletes the calendar [id] with every event in it. */
     fun deleteCalendar(id: String) {
         launch {
@@ -534,6 +545,20 @@ class CalendarModel(
 
     /** Whether the event whose page is open can be changed. */
     val canEditOpened: Boolean get() = opened?.let { calendar(it.calendar)?.writable } == true
+
+    /** Whether the event whose page is open can get an alarm there: one that cannot be changed has no editor to set it in. */
+    val canRingOpened: Boolean get() = platform.canRing && opened != null && !canEditOpened
+
+    /** Lets the event whose page is open ring [minutes] before its start, or not at all. The calendar it is in never hears of it. */
+    fun ringOpened(minutes: Int?) {
+        val id = opened?.id ?: return
+        rings.set(id, minutes)
+        openedRing = minutes
+        launch {
+            if (minutes != null) allowNotifications()
+            planRings()
+        }
+    }
 
     private fun edit(draft: EventDraft, ring: Int?) {
         editor?.release()

@@ -77,5 +77,8 @@ class JoinedCalendars(
 
         /** The id a calendar of the subscriptions has among the others. */
         internal fun subscribed(id: String): String = WEB + id
+
+        /** The id the calendar [id] has among the subscriptions, or `null` when it is none of them. */
+        internal fun subscription(id: String): String? = if (id.startsWith(WEB)) id.drop(WEB.length) else null
     }
 }

@@ -4,7 +4,9 @@ import com.sun.net.httpserver.HttpServer
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.calendar.CalendarFetch
+import dev.kpui.examples.apps.calendar.CalendarLeads
 import dev.kpui.examples.apps.calendar.CalendarModel
+import dev.kpui.examples.apps.calendar.CalendarReminders
 import dev.kpui.examples.apps.calendar.CalendarView
 import dev.kpui.examples.apps.calendar.FetchedCalendar
 import dev.kpui.examples.apps.calendar.JoinedCalendars
@@ -209,6 +211,100 @@ class SubscribedCalendarsTest {
             }
         } finally {
             server.stop(0)
+        }
+    }
+
+    private fun bins(title: String, day: Int) = "BEGIN:VEVENT\r\nUID:$title-$day\r\nSUMMARY:$title\r\nDTSTART;VALUE=DATE:202612${day.toString().padStart(2, '0')}\r\nEND:VEVENT\r\n"
+
+    @Test
+    fun itsEventsRemindWhenTheReaderAsksForIt() = runBlocking {
+        val address = "https://city.example.org/bins.ics"
+        web[address] = timetable(bins("Paper", 2), bins("Glass", 4), lesson("Repair café", "18"), name = "Bins")
+        val source = open()
+        val id = source.subscribe(address)
+        val today = tuesday * WallTime.DAY
+        fun due(of: SubscribedCalendars = source) = runBlocking { CalendarReminders.between(of, today, today + 7 * WallTime.DAY).map { "${it.event.title} ${(it.at - today) / 60}" } }
+        assertTrue(source.calendars().single().from!!.let { it.timed && it.wholeDays && !it.leads.any })
+        assertFalse(source.reminds())
+        assertEquals(emptyList(), due())
+
+        // At 18:00 on the day before; the café, which has a time, an hour before it.
+        var changes = 0
+        source.observe { changes++ }
+        assertTrue(source.remind(id, CalendarLeads(wholeDays = 360)))
+        assertEquals(1, changes)
+        assertEquals(listOf("Paper 18", "Glass 66"), due())
+        assertTrue(source.remind(id, CalendarLeads(60, 360)))
+        assertEquals(listOf("Repair café 17", "Paper 18", "Glass 66"), due())
+        assertEquals(listOf(360), source.events(tuesday + 1, tuesday + 1).single().let { source.draft(it.id, it.start) }!!.notify)
+
+        // It is kept when the calendar changes, gets another name, and after a restart.
+        web[address] = timetable(bins("Paper", 3), name = "Bins")
+        source.refresh()
+        source.saveCalendar(id, "Our bins", 0x3367D6)
+        assertEquals(listOf("Paper 42"), due())
+        val again = open()
+        assertTrue(again.reminds())
+        assertEquals(CalendarLeads(60, 360), again.calendars().single().from!!.leads)
+        assertFalse(again.calendars().single().from!!.timed)
+        assertEquals(listOf("Paper 42"), due(again))
+        assertTrue(again.remind(id, CalendarLeads()))
+        assertFalse(open().reminds())
+        assertFalse(again.remind("gone", CalendarLeads(60)))
+    }
+
+    @Test
+    fun remindingAndRingingInTheApp() {
+        web["https://city.example.org/bins.ics"] = timetable(bins("Paper", 2), bins("Glass", 4), name = "Bins")
+        val source = open()
+        runBlocking { source.subscribe("https://city.example.org/bins.ics") }
+        val platform = RecordedCalendarPlatform()
+        val asker = object : PlatformAsker {
+            @Suppress("UNCHECKED_CAST")
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = PermissionAnswer((request as PermissionRequest).permissions.associateWith { PermissionState.Granted }) as A
+            override suspend fun openSettings() {}
+        }
+        val model = CalendarModel(
+            JoinedCalendars.withSubscriptions(MemoryCalendars(emptyList()), source), asker, SetClockTime(now, zone), SettingsStore.inMemory(), platform, subscriptions = source,
+        )
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { CalendarView(model, calendarThemes(ThemeMode.Light)) }
+        fun tap(id: String) { window.click(id); window.advance(400) }
+        fun choose(words: String) { window.clickText(words); window.advance(400) }
+        fun picture(name: String) = window.screenshot(File("build/$name.png").apply { parentFile.mkdirs() })
+        try {
+            window.advance(0)
+            model.resume()
+            window.advance(0)
+            tap("more"); tap("menu-calendars")
+            val id = model.calendars.single().id
+            tap("name-$id")
+            // Only whole days are in it, so there is one question.
+            assertTrue(window.find { it.key == "edit-remind-timed" }.isEmpty())
+            tap("edit-remind-days")
+            picture("calendar-web-remind-choices")
+            choose("The day before at 18:00")
+            picture("calendar-web-remind")
+            tap("calendar-save")
+            assertEquals(CalendarLeads(wholeDays = 360), model.calendars.single().from!!.leads)
+
+            // The page of an event says it, and has an alarm to set, though nothing of the event can be changed.
+            val paper = model.on(tuesday + 1).single()
+            model.open(paper)
+            window.advance(600)
+            assertTrue(window.shows("The day before at 18:00"))
+            assertTrue(window.find { it.key == "event-edit" }.isEmpty())
+            tap("edit-ring")
+            choose("On the day at 9:00")
+            picture("calendar-web-ring")
+            val alarm = platform.rings.single()
+            assertEquals("Paper" to tuesday + 1, alarm.label to alarm.date)
+            assertEquals(9, alarm.hour)
+            tap("edit-ring")
+            choose("Off")
+            assertEquals(emptyList(), platform.rings)
+        } finally {
+            window.dispose()
+            model.release()
         }
     }
 

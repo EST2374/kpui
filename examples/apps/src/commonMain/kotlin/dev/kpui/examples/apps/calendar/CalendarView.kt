@@ -77,7 +77,8 @@ class CalendarView(
 
     private var menuOpen by state(false)
 
-    // The editor's list that is open: "repeat", "month", "end", "notify", "ring", "calendar".
+    // The list that is open: the editor's "repeat", "month", "end", "notify", "ring", "calendar", the
+    // event's "ring", and a calendar's "remind-timed" and "remind-days".
     internal var openSelect: String? by state(null)
 
     override fun render(): Element = surface(themes) {

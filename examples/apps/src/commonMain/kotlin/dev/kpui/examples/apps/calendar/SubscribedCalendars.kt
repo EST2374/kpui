@@ -95,7 +95,7 @@ class SubscribedCalendars(
     private val now: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : CalendarSource {
-    private class Kept(
+    private data class Kept(
         val key: String,
         val address: String,
         val name: String,
@@ -107,7 +107,11 @@ class SubscribedCalendars(
         val items: Map<String, IcalItem>,
         /** Whether the last try to fetch it failed. */
         val failed: Boolean = false,
-    )
+        val leads: CalendarLeads = CalendarLeads(),
+    ) {
+        val timed: Boolean = items.values.any { it.allDay == false }
+        val wholeDays: Boolean = items.values.any { it.allDay == true }
+    }
 
     private var kept: Map<String, Kept> = emptyMap()
     private var read = false
@@ -126,7 +130,7 @@ class SubscribedCalendars(
         val found = withContext(io) {
             if (read) {
                 // On a journey: the same events by another clock.
-                before.values.map { Kept(it.key, it.address, it.name, it.color, it.mark, it.at, it.text, items(it.text, zone).orEmpty(), it.failed) }
+                before.values.map { it.copy(items = items(it.text, zone).orEmpty()) }
             } else {
                 folder.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.sortedBy { it.name }.mapNotNull { dir ->
                     try {
@@ -134,7 +138,7 @@ class SubscribedCalendars(
                         val address = File(dir, ADDRESS).readText().trim()
                         Kept(
                             dir.name, address, line(dir, NAME) ?: host(address), StoredCalendars.color(line(dir, COLOR)) ?: StoredCalendars.colorFor(dir.name),
-                            line(dir, MARK), File(dir, FILE).lastModified(), text, items(text, zone).orEmpty(),
+                            line(dir, MARK), File(dir, FILE).lastModified(), text, items(text, zone).orEmpty(), leads = leads(dir),
                         )
                     } catch (e: IOException) {
                         // Half made when the app went away: it is not there.
@@ -149,6 +153,12 @@ class SubscribedCalendars(
     }
 
     private fun line(dir: File, name: String): String? = File(dir, name).takeIf(File::isFile)?.readText()?.trim()?.ifEmpty { null }
+
+    // A line for the events with a time and one for whole days, each empty where nothing reminds.
+    private fun leads(dir: File): CalendarLeads {
+        val lines = File(dir, LEADS).takeIf(File::isFile)?.readLines().orEmpty()
+        return CalendarLeads(lines.getOrNull(0)?.trim()?.toIntOrNull(), lines.getOrNull(1)?.trim()?.toIntOrNull())
+    }
 
     private fun items(text: String, zone: TimeZone): Map<String, IcalItem>? = CalendarFile.items(text, zone)?.associateBy { hash(it.uid.orEmpty()) }
 
@@ -218,6 +228,31 @@ class SubscribedCalendars(
         if (calendar.mark == null) File(dir, MARK).delete() else File(dir, MARK).writeText(calendar.mark)
     }
 
+    /** Whether any of them reminds of its events. */
+    suspend fun reminds(): Boolean {
+        load()
+        return kept.values.any { it.leads.any }
+    }
+
+    /** Reminds of the events of the calendar [id] as [leads] says, on this device; answers whether that could be kept. */
+    suspend fun remind(id: String, leads: CalendarLeads): Boolean {
+        load()
+        val old = kept[id] ?: return false
+        if (old.leads == leads) return true
+        val written = withContext(io) {
+            try {
+                File(folder, "$id/$LEADS").writeText("${leads.timed ?: ""}\n${leads.wholeDays ?: ""}\n")
+                true
+            } catch (e: IOException) {
+                false
+            }
+        }
+        if (!written) return false
+        kept = kept + (id to (kept[id] ?: return false).copy(leads = leads))
+        changed()
+        return true
+    }
+
     /** Fetches every calendar that was not fetched in the last [age] milliseconds; one that cannot be reached stays as it was. */
     suspend fun refresh(age: Long = 0L) {
         load()
@@ -233,18 +268,18 @@ class SubscribedCalendars(
             val text = answer.bytes?.let(CalendarFile::text) ?: was.text
             // A page that asks to sign in, or an error, does not take the events away.
             val items = if (text == was.text) was.items else withContext(io) { items(text, zone) } ?: throw IOException("not a calendar")
-            Kept(was.key, was.address, was.name, was.color, answer.mark, now(), text, items).also { withContext(io) { write(it) } }
+            was.copy(mark = answer.mark, at = now(), text = text, items = items, failed = false).also { withContext(io) { write(it) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            Kept(was.key, was.address, was.name, was.color, was.mark, was.at, was.text, was.items, failed = true)
+            was.copy(failed = true)
         }
         val named = kept[was.key] ?: run {
             // Unsubscribed meanwhile.
             withContext(io) { File(folder, was.key).deleteRecursively() }
             return@withLock
         }
-        kept = kept + (was.key to Kept(next.key, next.address, named.name, named.color, next.mark, next.at, next.text, next.items, next.failed))
+        kept = kept + (was.key to next.copy(name = named.name, color = named.color, leads = named.leads))
         if (next.text != was.text || next.failed != was.failed) changed()
     }
 
@@ -255,7 +290,7 @@ class SubscribedCalendars(
     override suspend fun calendars(): List<CalendarInfo> {
         load()
         return kept.values.sortedBy { it.name.lowercase() }.map {
-            CalendarInfo(it.key, it.name, it.color, ACCOUNT, writable = false, own = true, from = CalendarOrigin(host(it.address), WallTime.of(it.at, zone()), it.failed))
+            CalendarInfo(it.key, it.name, it.color, ACCOUNT, writable = false, own = true, from = CalendarOrigin(host(it.address), WallTime.of(it.at, zone()), it.failed, it.leads, it.timed, it.wholeDays))
         }
     }
 
@@ -272,8 +307,9 @@ class SubscribedCalendars(
         load()
         val whole = id.substringBefore('/')
         val calendar = kept[whole.substringBefore('.')] ?: return null
-        // The publisher's reminders are for the publisher: nothing here reminds of them, so none are shown.
-        return calendar.items[whole.substringAfter('.')]?.draft(whole, calendar.key, id.substringAfter('/', "").ifEmpty { null }, start)?.copy(notify = emptyList())
+        val draft = calendar.items[whole.substringAfter('.')]?.draft(whole, calendar.key, id.substringAfter('/', "").ifEmpty { null }, start) ?: return null
+        // The publisher's reminders are left out: when to be reminded is the reader's to say, for the whole calendar.
+        return draft.copy(notify = listOfNotNull(if (draft.allDay) calendar.leads.wholeDays else calendar.leads.timed))
     }
 
     override suspend fun save(draft: EventDraft, scope: EditScope): String? = null
@@ -292,7 +328,7 @@ class SubscribedCalendars(
             }
         }?.also {
             val latest = kept[id] ?: old
-            kept = kept + (id to Kept(id, latest.address, name, color, latest.mark, latest.at, latest.text, latest.items, latest.failed))
+            kept = kept + (id to latest.copy(name = name, color = color))
             changed()
         }
     }
@@ -327,6 +363,7 @@ class SubscribedCalendars(
         private const val NAME = "displayname"
         private const val COLOR = "color"
         private const val MARK = "etag"
+        private const val LEADS = "remind"
 
         /**
          * The web address that [text] means, as the user pasted it or a link had it: `webcal:` is how

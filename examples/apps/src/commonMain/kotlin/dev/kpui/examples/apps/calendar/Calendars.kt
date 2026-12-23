@@ -24,8 +24,29 @@ data class CalendarInfo(
     val from: CalendarOrigin? = null,
 )
 
-/** The [server] a calendar is published on, the minute it was [fetched] last, and whether the last try [failed]. */
-data class CalendarOrigin(val server: String, val fetched: Long, val failed: Boolean = false)
+/**
+ * The [server] a calendar is published on, the minute it was [fetched] last, and whether the last
+ * try [failed]. [timed] and [wholeDays] say which kinds of events are in it, and [leads] when this
+ * device reminds of them.
+ */
+data class CalendarOrigin(
+    val server: String,
+    val fetched: Long,
+    val failed: Boolean = false,
+    val leads: CalendarLeads = CalendarLeads(),
+    val timed: Boolean = true,
+    val wholeDays: Boolean = true,
+)
+
+/**
+ * How many minutes before its start each event of a calendar reminds that nobody here can write
+ * to: one with a time ([timed]) and one that takes whole days ([wholeDays], before its midnight as
+ * in [EventDraft.notify]). `null` is not at all.
+ */
+data class CalendarLeads(val timed: Int? = null, val wholeDays: Int? = null) {
+    /** Whether anything reminds. */
+    val any: Boolean get() = timed != null || wholeDays != null
+}
 
 /**
  * One time an event takes place: an event that repeats comes as one of these for each time.

@@ -56,7 +56,7 @@ class OwnCalendars private constructor(private val context: Context) {
     /** The sync, for the calendar's account screen. */
     val sync = CalendarSync(stored, phoneBackend(), FileSyncStore(File(folder, ".kpui-sync.json")))
 
-    /** The calendars that others publish on the web. They only show, and remind of nothing. */
+    /** The calendars that others publish on the web. They only show, and remind where the user asked for it. */
     val web = SubscribedCalendars(File(folder, SubscribedCalendars.FOLDER))
 
     /** Whether there are calendars of the app's own: with an account, or left from one. */
@@ -74,22 +74,25 @@ class OwnCalendars private constructor(private val context: Context) {
     private var planning: Job? = null
 
     init {
-        stored.observe {
-            // A sync writes many events, one after the other.
-            planning?.cancel()
-            planning = scope.launch {
-                delay(1_000L)
-                if (CalendarRings(CalendarAlarms.settings).any) CalendarAlarms.plan(context)
-                CalendarWidgets.update(context)
-                remind()
-            }
-        }
+        stored.observe(::changed)
         // Only the calendar's screen listens to the server all the time.
         sync.pause()
         phoneBackend().onAccountChange { CalendarSyncJob.plan(context, it || web.any) }
         web.observe {
-            CalendarWidgets.update(context)
+            changed()
             CalendarSyncJob.plan(context, fetches)
+        }
+    }
+
+    // What rings and reminds, and the widgets, after a change here or elsewhere.
+    private fun changed() {
+        // A sync writes many events, one after the other.
+        planning?.cancel()
+        planning = scope.launch {
+            delay(1_000L)
+            if (CalendarRings(CalendarAlarms.settings).any) CalendarAlarms.plan(context)
+            CalendarWidgets.update(context)
+            remind()
         }
     }
 
@@ -98,13 +101,13 @@ class OwnCalendars private constructor(private val context: Context) {
      * a phone was off for long, what was due more than half a day ago is not worth a word.
      */
     suspend fun remind() {
-        if (!any) return
+        if (!showsAny || !any && !web.reminds()) return
         val settings = CalendarAlarms.settings
         val zone = TimeZone.getDefault()
         val now = WallTime.of(System.currentTimeMillis(), zone)
         val hidden = settings.lines("calendars").filter { it.startsWith("-") }.mapTo(HashSet()) { it.drop(1) }
         val last = settings[REMINDED]?.toLongOrNull()?.takeIf { it <= now } ?: now
-        val own = JoinedCalendars(NoCalendars, stored)
+        val own = JoinedCalendars.withSubscriptions(JoinedCalendars(NoCalendars, stored), web)
         val due = CalendarReminders.between(own, maxOf(last, now - WallTime.DAY / 2), now + DAYS * WallTime.DAY, hidden)
         settings[REMINDED] = now.toString()
         notifyOf(context, due.filter { it.at <= now }.map { it.event })
@@ -179,7 +182,7 @@ class OwnCalendars private constructor(private val context: Context) {
     }
 }
 
-/** Woken when an event of the app's own calendars is due. */
+/** Woken when an event of the app's own calendars, or of one from the web, is due. */
 class OwnReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()

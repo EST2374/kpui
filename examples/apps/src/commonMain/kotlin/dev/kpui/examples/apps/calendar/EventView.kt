@@ -69,11 +69,19 @@ internal fun Div.eventPage(view: CalendarView) {
         if (event.repeats) line(AppIcons.Repeat, event.repeat?.text(first) ?: "Repeats by a rule of its own", key = "event-repeat")
         if (event.location.isNotBlank()) line(CalendarIcons.Place, event.location, key = "event-place", onTap = model.platform.openPlace?.let { open -> { open(event.location) } })
         for (lead in event.notify.sorted()) line(CalendarIcons.Bell, CalendarWords.lead(lead, event.allDay, model.is24Hour))
-        model.openedRing?.let { line(CalendarIcons.Alarm, "Alarm: " + CalendarWords.lead(it, event.allDay, model.is24Hour).replaceFirstChar(Char::lowercase), key = "event-ring") }
+        if (!model.canRingOpened) model.openedRing?.let { line(CalendarIcons.Alarm, "Alarm: " + CalendarWords.lead(it, event.allDay, model.is24Hour).replaceFirstChar(Char::lowercase), key = "event-ring") }
         model.calendar(event.calendar)?.let { info ->
             line(CalendarIcons.Month, info.name + if (info.account.isBlank()) "" else " · ${info.account}")
         }
         if (event.notes.isNotBlank()) line(CalendarIcons.Notes, event.notes.trim())
+        if (model.canRingOpened) div {
+            col(); pt(12.px)
+            group {
+                val ring = model.openedRing
+                chooser(view, "ring", "Alarm", CalendarWords.choices(ring, event.allDay), ring, { CalendarWords.lead(it, event.allDay, model.is24Hour) }) { model.ringOpened(it) }
+                text(if (event.repeats) "The clock app rings each time, until you stop it." else "The clock app rings until you stop it.") { size(13.px); color(palette.textMuted); pb(8.px) }
+            }
+        }
     }
 }
 
@@ -220,7 +228,7 @@ internal fun <T> ParentElement.chooser(view: CalendarView, key: String, words: S
     // The options by their number: "Off" is null, which a select takes for nothing chosen.
     select(
         options.indices.toList(), options.indexOf(selected).takeIf { it >= 0 }, view.openSelect == key, { view.openSelect = if (it) key else null },
-        label = { label(options[it]) }, name = words, style = { id("edit-$key"); h(44.px); maxW(190.px) },
+        label = { label(options[it]) }, name = words, style = { id("edit-$key"); h(44.px); maxW(216.px) },
     ) {
         view.openSelect = null
         onChange(options[it])
@@ -315,6 +323,7 @@ internal fun Div.searchPage(view: CalendarView) {
 internal class CalendarNaming(val calendar: CalendarInfo?) : Entity() {
     var name: String by state(calendar?.name.orEmpty())
     var color: Int by state(calendar?.color ?: COLORS.first())
+    var leads: CalendarLeads by state(calendar?.from?.leads ?: CalendarLeads())
 
     companion object {
         val COLORS = listOf(0x3367D6, 0x2E8B57, 0xD9822B, 0xB3475E, 0x8E44AD, 0x00838F, 0x6D4C41)
@@ -323,7 +332,10 @@ internal class CalendarNaming(val calendar: CalendarInfo?) : Entity() {
 
 internal fun ParentElement.namingDialog(view: CalendarView) {
     val naming = view.naming
-    val close = { view.naming = null }
+    val close = {
+        view.openSelect = null
+        view.naming = null
+    }
     dialog(naming != null, onClose = close, title = if (naming?.calendar == null) "New calendar" else "Calendar") {
         if (naming == null) return@dialog
         val palette = theme.palette
@@ -331,6 +343,7 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
             if (naming.name.isBlank()) return
             close()
             view.model.saveCalendar(naming.calendar?.id, naming.name, naming.color)
+            naming.calendar?.let { old -> if (old.from != null && old.from.leads != naming.leads) view.model.remindOf(old.id, naming.leads) }
         }
         textField(naming.name, placeholder = "Name", style = { includeComposition(); id("calendar-name"); h(44.px); autoFocus(); onSubmit { save() } }) { naming.name = it.take(200) }
         div {
@@ -343,6 +356,18 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
                 if (chosen) border(2.px, palette.text)
                 onClick { naming.color = color }
                 div { size(28.px); roundedFull(); bg(eventColor(color)) }
+            }
+        }
+        val from = naming.calendar?.from
+        if (from != null && view.model.platform.canNotify) {
+            val leads = naming.leads
+            val words = { lead: Int?, allDay: Boolean -> CalendarWords.lead(lead, allDay, view.model.is24Hour) }
+            // Bins are emptied on a day, lessons begin at an hour: only a calendar with both asks for both.
+            if (from.timed) chooser(view, "remind-timed", "Remind", CalendarWords.choices(leads.timed, false), leads.timed, { words(it, false) }) {
+                naming.leads = leads.copy(timed = it)
+            }
+            if (from.wholeDays) chooser(view, "remind-days", if (from.timed) "Whole days" else "Remind", CalendarWords.choices(leads.wholeDays, true), leads.wholeDays, { words(it, true) }) {
+                naming.leads = leads.copy(wholeDays = it)
             }
         }
         div {
