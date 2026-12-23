@@ -1,0 +1,491 @@
+package dev.kpui.shell
+
+import dev.kpui.*
+
+/** Everything about the machine on eleven pages, with their icons along the left edge. */
+class ControlCenter(private val model: ShellModel, private val look: Themes) : View() {
+    /** The Wi-Fi a password is being typed for. */
+    private var asking by state<String?>(null)
+    private var password by state("")
+    private var openField by state<String?>(null)
+    private var place by state("")
+    private var hourly by state(false)
+
+    /** Months away from the current one. */
+    private var offset by state(0)
+
+    init {
+        observe(model) {
+            if (it.panel != Panel.Control) {
+                if (offset != 0) offset = 0
+                if (asking != null) { asking = null; password = "" }
+                if (openField != null) openField = null
+            } else if (it.page == Page.Notifications) it.looked()
+        }
+    }
+
+    override fun render(): Element = div {
+        val palette = theme.palette
+        // Takes the keyboard itself, or the first icon would look chosen.
+        row(); w(640.px); h(476.px); autoFocus()
+        div {
+            id("pages"); col(); gap(2.px); p(8.px); bg(palette.surface); flexNone()
+            for (page in Page.entries) {
+                if (page == Page.Bluetooth && model.bluetooth == null || page == Page.Power && model.battery == null && model.profiles.isEmpty()) continue
+                iconButton(pageIcon(page), page.title, selected = page == model.page) {
+                    id("page-${page.name}"); size(38.px); p(10.px); drop(12f)
+                    if (page == model.page) { bg(palette.accent); textColor(palette.onAccent) }
+                    onClick { model.turnTo(page) }
+                }
+            }
+        }
+        div {
+            id("page-of-${model.page.name}"); col(); gap(10.px); p(14.px); flex1(); minW(0.px); overflowYScroll()
+            when (model.page) {
+                Page.Home -> home()
+                Page.Media -> media()
+                Page.Audio -> audio()
+                Page.Display -> display()
+                Page.System -> system()
+                Page.Power -> power()
+                Page.Network -> network()
+                Page.Bluetooth -> bluetooth()
+                Page.Weather -> weather()
+                Page.Calendar -> calendar()
+                Page.Notifications -> notifications()
+            }
+        }
+    }
+
+    private fun pageIcon(page: Page): String = when (page) {
+        Page.Home -> ShellIcons.Home
+        Page.Media -> ShellIcons.Disc
+        Page.Audio -> ShellIcons.Volume
+        Page.Display -> ShellIcons.Sun
+        Page.System -> ShellIcons.Pulse
+        Page.Power -> ShellIcons.Battery
+        Page.Network -> ShellIcons.Wifi
+        Page.Bluetooth -> ShellIcons.Bluetooth
+        Page.Weather -> ShellIcons.Cloud
+        Page.Calendar -> ShellIcons.Calendar
+        Page.Notifications -> ShellIcons.Bell
+    }
+
+    private fun Div.home() {
+        val palette = theme.palette
+        val now = model.clock
+        title("Home") {
+            iconButton(if (theme.isDark) ShellIcons.Moon else ShellIcons.Sun, "Light or dark") {
+                id("appearance")
+                onClick { val dark = look.mode == ThemeMode.Dark || look.mode == ThemeMode.System && SystemAppearance.isDark; look.mode = if (dark) ThemeMode.Light else ThemeMode.Dark; model.system.save("mode", look.mode.name) }
+            }
+            iconButton(ShellIcons.Power, "Session") { id("to session"); onClick { model.open(Panel.Session) } }
+        }
+        div {
+            row(); gap(10.px)
+            box {
+                flex1(); row(); itemsCenter(); gap(14.px)
+                div {
+                    size(52.px); flexNone(); row(); center(); drop(17f); bg(palette.accent); textColor(palette.onAccent)
+                    text(model.facts.user.take(1).uppercase()) { size(24.px); weight(FontWeight.Medium) }
+                }
+                div {
+                    col(); gap(1.px); minW(0.px)
+                    text(model.facts.user) { size(16.px); weight(FontWeight.Medium); ellipsis() }
+                    muted("${model.facts.user}@${model.facts.host}") { ellipsis() }
+                    muted("Up ${model.facts.uptime}")
+                }
+            }
+            box {
+                flex1(); cursorPointer(); hover { bg(palette.surfaceHover) }
+                text(now.time) { size(30.px); weight(FontWeight.Light); lineHeight(1.1f) }
+                muted("${WEEKDAYS[now.weekday]}, ${now.day} ${MONTHS[now.month - 1]}")
+                model.weather?.let { muted("${it.temperature} °C · ${weatherText(it.code)}") }
+                onClick { model.turnTo(Page.Calendar) }
+            }
+        }
+        div {
+            row(); gap(8.px)
+            model.wifiOn?.let { toggle("toggle-wifi", ShellIcons.Wifi, "Wi-Fi", it) { model.toggleWifi() } }
+            model.bluetooth?.let { toggle("toggle-bluetooth", ShellIcons.Bluetooth, "Bluetooth", it.on) { model.toggleBluetooth() } }
+            toggle("caffeine", ShellIcons.Coffee, "Caffeine", model.caffeine) { model.toggleCaffeine() }
+            toggle("night light", ShellIcons.Moon, "Night light", model.nightLight) { model.toggleNightLight() }
+            toggle("quiet", ShellIcons.Quiet, "Do not disturb", model.quiet) { model.toggleQuiet() }
+            if (model.profiles.isNotEmpty()) toggle("profile", ShellIcons.Gauge, profileName(model.profile), model.profile != "balanced") { model.nextProfile() }
+        }
+        box {
+            volumeLevel()
+            model.brightness?.let { level(ShellIcons.Sun, "Brightness", it, onChange = model::changeBrightness) }
+        }
+        box { player(small = true) }
+    }
+
+    private fun ParentElement.volumeLevel() {
+        model.volume?.let { level(if (model.muted) ShellIcons.Muted else ShellIcons.Volume, "Volume", it, onIcon = model::toggleMuted, onChange = model::changeVolume) }
+    }
+
+    private fun Div.player(small: Boolean) {
+        val palette = theme.palette
+        val media = model.media
+        if (media == null) {
+            if (!small) return run { nothing(ShellIcons.Disc, "Nothing playing") }
+            div { row(); itemsCenter(); gap(12.px); icon(ShellIcons.Disc) { size(22.px); stroke(1.6f); color(palette.textMuted) }; muted("Nothing playing") }
+            return
+        }
+        val side = if (small) 48f else 190f
+        div {
+            if (small) { row(); itemsCenter(); gap(12.px) } else { col(); itemsCenter(); gap(14.px) }
+            val art = if (media.art.isEmpty()) null else model.system.picture(media.art)
+            if (art != null) img(art) { size(side.px); flexNone(); drop(side / 5f); overflowHidden(); bg(palette.surfaceHover) }
+            else div { size(side.px); flexNone(); row(); center(); drop(side / 5f); bg(palette.surfaceHover); icon(ShellIcons.Disc) { size((side / 2.4f).px); stroke(1.3f); color(palette.textMuted) } }
+            div {
+                col(); minW(0.px); if (small) flex1() else { itemsCenter(); wFull() }
+                text(media.title) { ellipsis(); weight(FontWeight.Medium); if (!small) size(16.px) }
+                muted(listOf(media.artist, media.album).filter { it.isNotEmpty() }.joinToString(" · ")) { ellipsis() }
+            }
+            if (!small && media.length > 0f) div {
+                row(); itemsCenter(); gap(8.px); wFull()
+                muted(songTime(media.position)) { w(40.px); textEnd() }
+                slider(media.position.coerceIn(0f, media.length), 0f..media.length, style = { id("position"); flex1(); label("Position") }) { model.seek(it) }
+                muted(songTime(media.length)) { w(40.px) }
+            }
+            div {
+                row(); itemsCenter(); gap(4.px); flexNone()
+                if (!small) iconButton(ShellIcons.Shuffle, "Shuffle", selected = media.shuffle) { id("shuffle"); onClick { model.toggleShuffle() } }
+                iconButton(ShellIcons.Previous, "Previous", filled = true) { id("previous song"); onClick { model.media(MediaCommand.Previous) } }
+                iconButton(if (media.playing) ShellIcons.Pause else ShellIcons.Play, if (media.playing) "Pause" else "Play", filled = true) {
+                    id("play or pause"); if (!small) { size(48.px); p(14.px); drop(16f); bg(palette.accent); textColor(palette.onAccent) }
+                    onClick { model.media(MediaCommand.PlayPause) }
+                }
+                iconButton(ShellIcons.Next, "Next", filled = true) { id("next song"); onClick { model.media(MediaCommand.Next) } }
+                if (!small) iconButton(ShellIcons.Loop, "Repeat", selected = media.loop != Media.Loop.None) { id("loop"); onClick { model.nextLoop() } }
+            }
+            if (!small && media.loop == Media.Loop.Track) muted("Repeats this title")
+        }
+    }
+
+    private fun Div.media() {
+        title("Media")
+        box { flex1(); justifyCenter(); p(20.px); player(small = false) }
+    }
+
+    private fun Div.audio() {
+        val audio = model.audio
+        title("Audio")
+        box("Output") {
+            volumeLevel()
+            device("output", audio.outputs, audio.output, model::chooseOutput)
+        }
+        box("Input") {
+            model.microphone?.let { level(if (model.microphoneMuted) ShellIcons.MicrophoneOff else ShellIcons.Microphone, "Microphone", it, onIcon = model::toggleMicrophone, onChange = model::changeMicrophone) }
+            device("input", audio.inputs, audio.input, model::chooseInput)
+        }
+        box("Applications") {
+            if (audio.streams.isEmpty()) muted("No application plays anything")
+            for (stream in audio.streams) div {
+                id("stream-${stream.id}"); col(); gap(2.px)
+                text(stream.app) { size(12.px); ellipsis() }
+                level(if (stream.muted) ShellIcons.Muted else ShellIcons.Volume, stream.app, stream.volume, onIcon = { model.toggleStream(stream.id) }) { model.changeStream(stream.id, it) }
+            }
+        }
+    }
+
+    private fun Div.device(field: String, all: List<AudioDevice>, chosen: String, onChoose: (String) -> Unit) {
+        if (all.isEmpty()) return
+        select(all, all.find { it.id == chosen }, open = openField == field, onOpenChange = { openField = if (it) field else null }, label = { it.name }, name = field, style = { wFull() }) { onChoose(it.id) }
+    }
+
+    private fun Div.display() {
+        title("Display")
+        box("Brightness") {
+            model.brightness?.let { level(ShellIcons.Sun, "Brightness", it, onChange = model::changeBrightness) }
+            model.keyLight?.let { level(ShellIcons.Keyboard, "Keyboard light", it, onChange = model::changeKeyLight) }
+            if (model.brightness == null && model.keyLight == null) muted("Nothing here has a brightness to set")
+        }
+        box {
+            switchRow("night", "Night light", model.nightLight) { model.toggleNightLight() }
+            muted("Takes blue out of the picture, so it is warmer in the evening.")
+            switchRow("awake", "Caffeine", model.caffeine) { model.toggleCaffeine() }
+            muted("The machine does not go to sleep by itself.")
+        }
+        box {
+            row(); itemsCenter()
+            text("Resolution, scale and position") { flex1() }
+            button("Monitors") { id("to monitors"); onClick { model.open(Panel.Monitors) } }
+        }
+    }
+
+    private fun Div.system() {
+        val palette = theme.palette
+        title("System")
+        div {
+            row(); gap(10.px)
+            box {
+                flex1()
+                fact("Processor", listOfNotNull(percent(model.cpu.lastOrNull() ?: 0f), model.temperature?.let { "$it °C" }).joinToString(" · "))
+                sparkline(model.cpu, 44f, palette.accent)
+            }
+            box {
+                flex1()
+                fact("Memory", percent(model.memory.lastOrNull() ?: 0f))
+                sparkline(model.memory, 44f, palette.accent)
+            }
+        }
+        box {
+            fact("Network", "↓ ${speed(model.download.lastOrNull() ?: 0f)}   ↑ ${speed(model.upload.lastOrNull() ?: 0f)}")
+            // Against the fastest shown, but not so that a few bytes look like a storm.
+            val most = maxOf(100_000f, (model.download + model.upload).maxOrNull() ?: 0f)
+            sparkline(model.download, 44f, palette.accent, most, second = model.upload)
+        }
+        div {
+            row(); gap(10.px); itemsStart()
+            box { flex1(); for ((name, value) in model.facts.system) fact(name, value) }
+            box { flex1(); for ((name, value) in model.facts.resources) fact(name, value) }
+        }
+    }
+
+    private fun Div.power() {
+        title("Power")
+        model.battery?.let { battery ->
+            box("Battery") {
+                val state = when {
+                    battery.charging && battery.seconds > 0 -> "full in ${duration(battery.seconds)}"
+                    battery.charging -> "plugged in"
+                    battery.seconds > 0 -> "${duration(battery.seconds)} left"
+                    else -> "discharging"
+                }
+                div { row(); itemsBaseline(); gap(8.px); text("${battery.percent}%") { size(26.px); weight(FontWeight.Light) }; muted(state) }
+                progressBar(battery.percent / 100f)
+                if (battery.watts > 0f) fact(if (battery.charging) "Charging with" else "Drawing", "${(battery.watts * 10).toInt() / 10f} W")
+                battery.health?.let { fact("Health", percent(it)) }
+                if (battery.cycles > 0) fact("Charge cycles", "${battery.cycles}")
+            }
+        }
+        if (model.profiles.isNotEmpty()) box("Power profile") {
+            segmentedButton(model.profiles, model.profile, label = ::profileName, style = { wFull() }) { model.chooseProfile(it) }
+        }
+        model.battery?.limited?.let { limited ->
+            box {
+                switchRow("charge limit", "Spare the battery", limited) { model.toggleChargeLimit() }
+                muted("Stops charging before it is full, which makes the battery last longer.")
+            }
+        }
+    }
+
+    private fun profileName(name: String): String = when (name) {
+        "power-saver" -> "Power saver"
+        else -> name.replaceFirstChar { it.uppercase() }
+    }
+
+    private fun Div.network() {
+        val palette = theme.palette
+        val now = model.network
+        title("Network")
+        box {
+            row(); itemsCenter(); gap(12.px)
+            icon(networkIcon(now)) { size(20.px); stroke(1.8f); color(if (now.kind == Network.Kind.Offline) palette.textMuted else palette.accent) }
+            div {
+                col(); flex1(); minW(0.px)
+                text(now.name.ifEmpty { "Not connected" }) { weight(FontWeight.Medium); ellipsis() }
+                if (now.address.isNotEmpty()) muted("${now.address} · ${now.device}")
+            }
+            if (now.kind != Network.Kind.Offline) button("Disconnect") { id("disconnect"); onClick { model.system.disconnect(now) } }
+        }
+        trouble()
+        val on = model.wifiOn ?: return
+        box {
+            div {
+                row(); itemsCenter(); gap(8.px)
+                text("Wi-Fi") { weight(FontWeight.Medium); flex1() }
+                if (model.scanning) muted("Searching…")
+                iconButton(ShellIcons.Restart, "Search", enabled = on && !model.scanning) { id("scan"); onClick { model.system.scanWifi() } }
+                switch(on, style = { id("wifi"); label("Wi-Fi") }) { model.toggleWifi() }
+            }
+            if (on && model.wifis.isEmpty()) muted("No Wi-Fi in reach")
+            for (wifi in model.wifis) wifi(wifi)
+        }
+    }
+
+    private fun Div.trouble() {
+        if (model.trouble.isNotEmpty()) text(model.trouble) { size(12.px); color(theme.palette.danger); maxLines(3) }
+    }
+
+    private fun Div.wifi(wifi: Wifi) = div {
+        val palette = theme.palette
+        id("wifi-${wifi.name}"); col(); gap(6.px); py(4.px)
+        div {
+            row(); itemsCenter(); gap(8.px)
+            icon(ShellIcons.Wifi) { size(16.px); stroke(1.8f); opacity(0.35f + wifi.strength / 100f * 0.65f); if (wifi.active) color(palette.accent) }
+            div {
+                col(); flex1(); minW(0.px)
+                text(wifi.name) { ellipsis() }
+                muted(listOfNotNull(if (wifi.active) "Connected" else if (wifi.saved != null) "Saved" else null, "${wifi.strength}%").joinToString(" · ")) { size(11.px) }
+            }
+            if (wifi.secured) icon(ShellIcons.Lock) { size(13.px); stroke(1.8f); color(palette.textMuted) }
+            if (wifi.saved != null) iconButton(ShellIcons.Trash, "Forget") { id("forget wifi"); onClick { model.system.forget(wifi) } }
+            when {
+                model.connecting == wifi.name -> muted("Connecting…")
+                wifi.active -> button("Disconnect") { id("leave"); onClick { model.system.disconnect(model.network) } }
+                else -> button("Connect") {
+                    id("connect")
+                    onClick { if (wifi.secured && wifi.saved == null) { password = ""; asking = if (asking == wifi.name) null else wifi.name } else model.connect(wifi) }
+                }
+            }
+        }
+        if (asking == wifi.name) div {
+            row(); gap(8.px)
+            val send = { if (password.length >= 8) { model.connect(wifi, password); asking = null; password = "" } }
+            textField(password, placeholder = "Password", style = { id("password"); flex1(); password(); autoFocus(); onSubmit { send() } }) { password = it }
+            button("Join", ButtonVariant.Primary, enabled = password.length >= 8) { id("join"); onClick { send() } }
+        }
+    }
+
+    private fun Div.bluetooth() {
+        val bluetooth = model.bluetooth ?: return
+        title("Bluetooth")
+        box {
+            switchRow("bluetooth on", "Bluetooth", bluetooth.on) { model.toggleBluetooth() }
+            if (bluetooth.on) switchRow("discoverable", "Others can find this machine", bluetooth.discoverable) { model.system.setDiscoverable(!bluetooth.discoverable) }
+        }
+        trouble()
+        if (!bluetooth.on) return
+        box("My devices") {
+            val paired = bluetooth.devices.filter { it.paired }
+            if (paired.isEmpty()) muted("None yet")
+            for (device in paired) device(device)
+        }
+        box {
+            div {
+                row(); itemsCenter()
+                text("In reach") { weight(FontWeight.Medium); flex1() }
+                button(if (bluetooth.searching) "Stop" else "Search") { id("search bluetooth"); onClick { model.system.searchBluetooth(!bluetooth.searching) } }
+            }
+            val others = bluetooth.devices.filter { !it.paired }
+            if (others.isEmpty()) muted(if (bluetooth.searching) "Searching…" else "Search to find new devices")
+            for (device in others) device(device)
+        }
+    }
+
+    private fun Div.device(device: BluetoothDevice) = div {
+        id(device.path); row(); itemsCenter(); gap(10.px)
+        icon(if (device.kind.startsWith("audio")) ShellIcons.Headset else ShellIcons.Bluetooth) { size(17.px); stroke(1.8f); if (device.connected) color(theme.palette.accent) }
+        div {
+            col(); flex1(); minW(0.px)
+            text(device.name) { ellipsis() }
+            if (device.connected) muted(listOfNotNull("Connected", device.battery?.let { "$it% battery" }).joinToString(" · ")) { size(11.px) }
+        }
+        if (device.paired) iconButton(ShellIcons.Trash, "Forget") { id("forget device"); onClick { model.system.forget(device) } }
+        if (model.connecting == device.path) muted("Connecting…")
+        else button(if (!device.paired) "Pair" else if (device.connected) "Disconnect" else "Connect") { id("connect device"); onClick { model.connect(device) } }
+    }
+
+    private fun Div.weather() {
+        val palette = theme.palette
+        title("Weather")
+        div {
+            row(); gap(8.px)
+            val send = { if (place.isNotBlank()) { model.system.findPlace(place.trim()); place = "" } }
+            textField(place, placeholder = "Another place", style = { id("place"); flex1(); onSubmit { send() } }) { place = it }
+            button("Show", enabled = place.isNotBlank()) { id("show place"); onClick { send() } }
+        }
+        if (model.weatherTrouble.isNotEmpty()) text(model.weatherTrouble) { size(12.px); color(palette.danger) }
+        val weather = model.weather ?: return run { nothing(ShellIcons.Cloud, "No weather yet") }
+        div {
+            row(); gap(10.px)
+            div {
+                col(); gap(10.px); flex1(); minW(0.px)
+                box {
+                    row(); itemsCenter(); gap(16.px)
+                    icon(weatherIcon(weather.code, weather.day)) { size(54.px); stroke(1.3f); color(palette.accent) }
+                    div {
+                        col(); minW(0.px)
+                        text("${weather.temperature} °C") { size(28.px); weight(FontWeight.Light); lineHeight(1.1f) }
+                        text(weatherText(weather.code))
+                        muted(weather.place) { ellipsis() }
+                    }
+                }
+                box {
+                    fact("Feels like", "${weather.feels} °C")
+                    weather.days.firstOrNull()?.let { fact("Low and high", "${it.low} / ${it.high} °C") }
+                    fact("Wind", "${weather.wind} km/h ${compass(weather.windFrom)}")
+                    fact("Sunrise", weather.sunrise)
+                    fact("Sunset", weather.sunset)
+                    fact("UV index", "${weather.uv}")
+                    fact("Elevation", "${weather.elevation} m")
+                }
+            }
+            box {
+                w(216.px); flexNone()
+                segmentedButton(listOf("Daily", "Hourly"), if (hourly) "Hourly" else "Daily", style = { wFull() }) { hourly = it == "Hourly" }
+                div {
+                    id(if (hourly) "hours" else "days"); col(); gap(6.px); h(250.px); overflowYScroll()
+                    if (hourly) for (hour in weather.hours) forecast(hour.time, hour.code, "${hour.temperature}°")
+                    else for (day in weather.days) forecast(WEEKDAYS[day.weekday].take(2), day.code, "${day.low}° / ${day.high}°")
+                }
+            }
+        }
+    }
+
+    private fun Div.forecast(time: String, code: Int, value: String) = div {
+        row(); itemsCenter(); gap(8.px); flexNone(); h(30.px)
+        text(time) { w(40.px); size(12.px) }
+        icon(weatherIcon(code)) { size(18.px); stroke(1.6f); color(theme.palette.accent) }
+        text(value) { size(12.px); flex1(); textEnd() }
+    }
+
+    private fun Div.calendar() {
+        val now = model.clock
+        val palette = theme.palette
+        val months = now.year * 12 + now.month - 1 + offset
+        val year = months.floorDiv(12)
+        val month = months.mod(12) + 1
+        div {
+            col()
+            text(now.time) { size(44.px); weight(FontWeight.Light); lineHeight(1.1f) }
+            text("${WEEKDAYS[now.weekday]}, ${now.day} ${MONTHS[now.month - 1]} ${now.year}") { color(palette.textMuted) }
+        }
+        box {
+            div {
+                row(); itemsCenter()
+                text("${MONTHS[month - 1]} $year") { size(14.px); weight(FontWeight.Medium); flex1() }
+                if (offset != 0) button("Today") { id("today"); h(26.px); onClick { offset = 0 } }
+                iconButton(ShellIcons.Back, "Previous month") { id("previous"); onClick { offset-- } }
+                iconButton(ShellIcons.Forward, "Next month") { id("next"); onClick { offset++ } }
+            }
+            div {
+                grid(); gridCols(8); gapY(2.px)
+                onScrollWheel { offset += if (it.deltaY > 0f) 1 else -1 }
+                fun cell(content: String, color: Color, today: Boolean = false) = div {
+                    h(32.px); row(); center(); drop(10f)
+                    if (today) bg(palette.accent)
+                    text(content) { size(12.px); color(if (today) palette.onAccent else color) }
+                }
+                cell("", palette.textMuted)
+                for (day in WEEKDAYS) cell(day.take(2), palette.textMuted)
+                val first = weekdayOf(year, month, 1)
+                val days = daysIn(year, month)
+                // Always six weeks, so the panel keeps its height from month to month.
+                for (week in 0 until 6) {
+                    val monday = week * 7 + 1 - first
+                    val shown = monday <= days
+                    cell(if (shown) "${isoWeek(year, month, monday.coerceAtLeast(1))}" else "", palette.textMuted.withAlpha(0.5f))
+                    for (day in monday until monday + 7) {
+                        cell(if (day in 1..days) "$day" else "", palette.text, today = offset == 0 && day == now.day)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Div.notifications() {
+        title("Notifications") {
+            iconButton(if (model.quiet) ShellIcons.Quiet else ShellIcons.Bell, "Do not disturb", selected = model.quiet) { id("quiet"); onClick { model.toggleQuiet() } }
+            if (model.history.isNotEmpty()) iconButton(ShellIcons.Trash, "Clear") { id("clear notifications"); onClick { model.clearNotices() } }
+        }
+        if (model.history.isEmpty()) nothing(ShellIcons.Bell, if (model.quiet) "Nothing, and nothing will disturb you" else "No notifications")
+        for (notice in model.history) box {
+            id("notice-${notice.id}"); p(0.px); flexNone()
+            noticeRow(model, notice) { model.forget(notice) }
+        }
+    }
+}

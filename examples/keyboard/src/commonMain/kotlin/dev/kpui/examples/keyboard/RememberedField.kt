@@ -96,6 +96,13 @@ internal class RememberedField(private val target: TextTarget, private val capit
         return if (answer.length <= length) answer else answer.substring(answer.length - length)
     }
 
+    override fun takeUp(word: String): Boolean {
+        if (!target.takeUp(word)) return false
+        composing = word.length
+        collapsed = true
+        return true
+    }
+
     override fun capitalHere(): Boolean {
         if (before == null) textBefore(KEPT)
         return capitalAfter(before ?: return target.capitalHere(), whole, capitals) ?: target.capitalHere()
@@ -114,6 +121,15 @@ internal class RememberedField(private val target: TextTarget, private val capit
     override fun perform(action: ActionKey) {
         target.perform(action)
         forget()
+        if (action != ActionKey.Enter) return
+        // Enter is a key, which an app gets to later than to text written after it: the next
+        // line's first letter would stand before the line break. The answer to a question comes
+        // once the key is on its way through the app, so one is waited for.
+        target.textBefore(1)
+        // It may still be about the line before, and the next one began small. That a line
+        // begins here is known without it, and a field that Enter emptied (a message sent)
+        // begins with a capital as well.
+        before = StringBuilder("\n")
     }
 
     override fun press(key: EditKey, control: Boolean) {

@@ -1,0 +1,5 @@
+Ein Taschenrechner, der sofort da ist und rechnet.
+
+Er fragt nach keiner Berechtigung und hat keinen Internetzugriff, keine Werbung und kein Tracking.
+
+Die Oberfläche ist zurzeit auf Englisch.

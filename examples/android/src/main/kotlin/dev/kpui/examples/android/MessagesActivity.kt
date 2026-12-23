@@ -1,13 +1,19 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import dev.kpui.ExperimentalKpuiApi
+import dev.kpui.Image
 import dev.kpui.android.AndroidNotifications
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.links.WebLinks
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 
@@ -17,7 +23,8 @@ import dev.kpui.examples.apps.messages.MessagesView
  * of other apps with the conversation, and the taps on its notifications. Backups go to and
  * come from the system's document pickers (S7, [AndroidMessageBackups]). Beside the phone's
  * own messages app it shows the RCS chats that [ChatNotificationListener] saw in that app's
- * notifications (S8).
+ * notifications (S8). Links in messages open in the browser, and [WebLinks] reads their
+ * previews when the user asks for one (S1).
  */
 @OptIn(ExperimentalKpuiApi::class)
 class MessagesActivity : Activity() {
@@ -33,7 +40,16 @@ class MessagesActivity : Activity() {
             backups = AndroidMessageBackups(this, asker),
             blocker = AndroidBlockedNumbers(this),
             chats = AndroidChatAccess(this),
+            links = WebLinks(decode = ::previewPicture, opener = ::openLink),
         )
+    }
+
+    private fun openLink(address: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, "No browser to open the link in", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,4 +99,16 @@ class MessagesActivity : Activity() {
         /** Opens the messages app, in its own task. */
         fun intent(context: Context): Intent = Intent(context, MessagesActivity::class.java)
     }
+}
+
+// The picture of a link's preview at the size it is shown, not at the one it was made in: a
+// page may name one of a hundred megapixels.
+private fun previewPicture(bytes: ByteArray): Image? {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    var sample = 1
+    while (maxOf(options.outWidth, options.outHeight) / (sample * 2) >= 800) sample *= 2
+    options.inJustDecodeBounds = false
+    options.inSampleSize = sample
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.let { Image(it.width, it.height, it) }
 }

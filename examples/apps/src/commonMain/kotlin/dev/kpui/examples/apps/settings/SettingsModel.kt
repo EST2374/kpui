@@ -73,11 +73,14 @@ sealed interface SettingsScreen {
 
     /** One of kpui's Do not disturb schedules, by its [QuietSchedule.id]; empty for a new one. */
     data class Schedule(val id: String) : SettingsScreen
+
+    /** The shape and the colour of the kpui apps ([dev.kpui.examples.apps.AppLook]). */
+    data object Look : SettingsScreen
 }
 
-/** What a search found: the system's settings, the roles and the apps' switches that match. */
-class SettingsMatches(val settings: List<PhoneSetting>, val roles: List<AppRole>, val switches: List<AppSwitch>) {
-    val isEmpty: Boolean get() = settings.isEmpty() && roles.isEmpty() && switches.isEmpty()
+/** What a search found: the system's settings, the roles, the apps' switches and their [look] that match. */
+class SettingsMatches(val settings: List<PhoneSetting>, val roles: List<AppRole>, val switches: List<AppSwitch>, val look: Boolean = false) {
+    val isEmpty: Boolean get() = !look && settings.isEmpty() && roles.isEmpty() && switches.isEmpty()
 }
 
 /**
@@ -715,6 +718,7 @@ class SettingsModel(
             PhoneSetting.entries.filter { found(it.title, it.words, it.group.title) },
             roles.filter { found(it.title, it.app, it.words) },
             switches.filter { found(it.title, it.app, it.detail) },
+            look = found("Shape and colour", "look theme design accent button color corners drop material kpui"),
         )
     }
 
@@ -737,11 +741,13 @@ class SettingsModel(
                 is SettingsScreen.App -> "app:${screen.id}"
                 is SettingsScreen.Tones -> "tones:${screen.kind.name}"
                 is SettingsScreen.Schedule -> "schedule:${screen.id}"
+                SettingsScreen.Look -> "look"
             }
         },
         decode = { text ->
             when {
                 text == "list" -> SettingsScreen.List
+                text == "look" -> SettingsScreen.Look
                 text.startsWith("page:") -> PhoneSetting.entries.firstOrNull { it.name == text.removePrefix("page:") }?.let { SettingsScreen.Page(it) }
                 text.startsWith("unlock:") -> Grant.entries.firstOrNull { it.name == text.removePrefix("unlock:") }?.let { SettingsScreen.Unlock(it) }
                 text.startsWith("app:") -> SettingsScreen.App(text.removePrefix("app:"))
