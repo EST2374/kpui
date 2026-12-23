@@ -6,6 +6,12 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a model from a glTF file shows its pictures (base colour textures) between its
+  vertices too, with Skia and on Android: a box with a picture on it, a painted face. They were
+  only looked at once per vertex, which the GPU renderer still goes by. `Scene.triangles` and
+  `SceneVisitor.triangles` take `TrianglePictures` for it, a `TrianglePicture` for each
+  triangle with its places in it; a renderer that does not override the new function draws the
+  triangles' own colours as before.
 - `kpui-core`: `PaintScope.image(image, bounds)` draws a picture on a canvas, a frame of an
   `AnimatedImage` for instance. `ModelPose.bounds(box)` says what room a model takes as it
   stands, for a camera that must see all of it, and `ModelAnimation.sharesNodesWith(other)`

@@ -732,9 +732,80 @@ class Model3DTest {
             ),
             null, ::decode,
         ).pose().mesh(0, 0)
-        assertEquals(12, mesh.vertexCount, "corners of their own for each triangle, and backs")
+        // Corners of their own for each triangle, then what halved their sides, and as many backs.
+        val back = mesh.vertexCount / 2
+        assertTrue(back > 6)
         assertEquals(listOf(red, green, blue, red, blue, green), (0 until 6).map { mesh.color(it).argb })
-        assertEquals(listOf(red, green, blue, red, blue, green), (6 until 12).map { mesh.color(it).argb })
+        assertEquals(listOf(red, green, blue, red, blue, green), (back until back + 6).map { mesh.color(it).argb })
+        // The back shows the same place of the picture as the front.
+        assertNotNull(mesh.picture)
+        for (i in 0 until back * 2) assertEquals(mesh.places[i], mesh.places[back * 2 + i])
+    }
+
+    /** A square of two triangles that shows [picture] from ([u0], [v0]) to ([u1], [v1]). */
+    private fun square(picture: ByteArray, u0: Float, v0: Float, u1: Float, v1: Float, texture: String = "", sampler: String = "{}", material: String = ""): Mesh {
+        val file = File()
+        val positions = file.floats("VEC3", 0f, 0f, 0f, 1f, 0f, 0f, 1f, 1f, 0f, 0f, 1f, 0f)
+        val normals = file.floats("VEC3", 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f)
+        val places = file.floats("VEC2", u0, v1, u1, v1, u1, v0, u0, v0)
+        val indices = file.ints(5121, "SCALAR", 0, 1, 2, 0, 2, 3)
+        val image = file.bytes(picture)
+        return Model3D.gltf(
+            file.glb(
+                """"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":$positions,"NORMAL":$normals,"TEXCOORD_0":$places},"indices":$indices,"material":0}]}],""" +
+                    """"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0$texture},"baseColorFactor":[1,0,1,0.5]}$material}],""" +
+                    """"textures":[{"source":0,"sampler":0}],"samplers":[$sampler],"images":[{"bufferView":$image}]""",
+            ),
+            null, ::decode,
+        ).pose().mesh(0, 0)
+    }
+
+    @Test
+    fun aMeshCarriesAPictureOnlyWhereItsVerticesDoNotSayItAll() {
+        // Every corner in one field of a colour sheet: the vertices have it all.
+        val plain = square(fields, 0.1f, 0.1f, 0.2f, 0.2f, sampler = """{"magFilter":9728}""")
+        assertNull(plain.picture)
+        assertEquals(4, plain.vertexCount)
+        // Across the fields they do not.
+        val painted = square(fields, 0f, 0f, 1f, 1f, texture = ""","extensions":{"KHR_texture_transform":{"offset":[0.5,0.25],"scale":[2,1]}}""", sampler = """{"magFilter":9728,"wrapS":33071,"wrapT":33648}""")
+        val picture = painted.picture!!
+        assertEquals(PictureRepeat.Clamp, picture.repeatX)
+        assertEquals(PictureRepeat.Mirror, picture.repeatY)
+        assertFalse(picture.smooth)
+        assertEquals(listOf(0.5f, 1.25f, 2.5f, 1.25f), painted.places.take(4), "moved and scaled as the material says")
+        // The material's colour without the picture's; opaque, as the material does not blend.
+        assertTrue(painted.plain.take(painted.vertexCount).all { it == 0xFFFF00FF.toInt() })
+        assertEquals(0x80FF00FF.toInt(), square(fields, 0f, 0f, 1f, 1f, material = ""","alphaMode":"BLEND"""").plain[0])
+        // Changed by hand, the mesh is what its colours say.
+        painted.recolor(Color.White)
+        assertNull(painted.picture)
+    }
+
+    @Test
+    fun aLargeTriangleWithAPictureIsCutIntoSmallOnesWithoutGaps() {
+        val mesh = square(fields, 0f, 0f, 1f, 1f)
+        assertTrue(mesh.triangleCount in 33..200, "${mesh.triangleCount}")
+        var area = 0f
+        for (t in 0 until mesh.triangleCount) {
+            val (a, b, c) = (0 until 3).map { mesh.position(mesh.corner(t, it)) }
+            for (side in listOf(b - a, c - b, a - c)) assertTrue(side.length <= 1.4143f / 6f)
+            val across = (b - a) cross (c - a)
+            assertTrue(across.z > 0f, "it faces the way it did")
+            area += across.z / 2f
+        }
+        assertNear(1f, area, "as large as before")
+        // Only the square's own outline is open.
+        val edges = mesh.edges()
+        for (e in 0 until mesh.edgeCount) {
+            if (edges[e * 4 + 3] >= 0) continue
+            val a = mesh.position(mesh.weldVertex(edges[e * 4])); val b = mesh.position(mesh.weldVertex(edges[e * 4 + 1]))
+            assertTrue((a.x == b.x && (a.x == 0f || a.x == 1f)) || (a.y == b.y && (a.y == 0f || a.y == 1f)), "a gap from $a to $b")
+        }
+        for (v in 0 until mesh.vertexCount) {
+            val p = mesh.position(v)
+            assertNear(p.x, mesh.places[v * 2])
+            assertNear(1f - p.y, mesh.places[v * 2 + 1])
+        }
     }
 
     @Test

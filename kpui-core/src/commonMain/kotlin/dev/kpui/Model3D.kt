@@ -31,10 +31,9 @@ class ModelFormatException(message: String, cause: Throwable? = null) : IllegalA
  * }
  * ```
  *
- * kpui draws triangles in the colours of their corners, lit per vertex ([Lighting]). So a
- * model looks as its materials' base colours and its vertex colours say; pictures laid on it
- * (textures), gloss and metal are left out. Low-poly models in plain colours come out as they
- * were made.
+ * kpui lights a model per vertex ([Lighting]) and draws it in its materials' base colours, with
+ * their pictures, times its vertices' own; gloss and metal are left out. Low-poly models in
+ * plain colours come out as they were made.
  */
 class Model3D internal constructor(
     /** The name the file gives its scene, or an empty string. */
@@ -99,9 +98,9 @@ class Model3D internal constructor(
          * Draco or meshopt, which are refused.
          *
          * A material's picture (its base colour texture) gives each vertex the colour at the
-         * place the vertex points to, since kpui's triangles carry a colour per corner and no
-         * picture: a sheet of colour fields comes out exactly, a painted skin as finely as the
-         * mesh is cut. The picture is in the file, or beside it and asked from [resource] like
+         * place it points to; one that shows more between them, a painted skin, is drawn on
+         * the triangles as well with Skia and on Android, while the GPU renderer shows it as
+         * finely as the mesh is cut. The picture is in the file, or beside it and asked from [resource] like
          * a buffer. PNG is read on every platform, JPEG and WebP with Skia and on Android; a
          * picture that is missing or cannot be read is left out and the material keeps its colour.
          *

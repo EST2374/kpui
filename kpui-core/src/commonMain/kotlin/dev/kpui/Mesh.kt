@@ -168,6 +168,19 @@ class Mesh {
     internal var colors = IntArray(16)
     internal var indices = IntArray(3 * 16)
 
+    /**
+     * A picture on the mesh, as a model's file brings one ([Model3D]), or none: [places] says
+     * where in it each vertex lies (two floats) and [plain] the vertex's colour apart from it;
+     * [colors] then has the picture's own colour there in it, for renderers that draw no
+     * pictures on triangles. Vertices added one by one know no place in it and end it.
+     */
+    internal var picture: TrianglePicture? = null
+        private set
+    internal var places = NO_PLACES
+        private set
+    internal var plain = NO_COLORS
+        private set
+
     /** How many vertices the mesh has. */
     var vertexCount = 0
         private set
@@ -210,8 +223,24 @@ class Mesh {
         val k = if (l > 0f) 1f / l else 0f
         normals[at] = nx * k; normals[at + 1] = ny * k; normals[at + 2] = nz * k
         colors[vertexCount] = color.argb
+        if (picture != null) unpaint()
         edition++
         return vertexCount++
+    }
+
+    /** Puts [picture] on the mesh as it is now; see [Mesh.picture]. */
+    internal fun paint(picture: TrianglePicture, places: FloatArray, plain: IntArray) {
+        require(places.size >= vertexCount * 2 && plain.size >= vertexCount)
+        this.picture = picture
+        this.places = places
+        this.plain = plain
+        edition++
+    }
+
+    private fun unpaint() {
+        picture = null
+        places = NO_PLACES
+        plain = NO_COLORS
     }
 
     /** [vertex] facing up, for a frame's own meshes: no normal to scale, no colour to box. */
@@ -249,6 +278,20 @@ class Mesh {
     /** Adds the vertices and triangles of [other], placed by [transform]. */
     fun add(other: Mesh, transform: Transform3D? = null): Mesh = apply {
         val base = vertexCount
+        val painted = other.picture
+        if (base == 0 && painted != null) {
+            paint(painted, other.places.copyOf(other.vertexCount * 2), other.plain.copyOf(other.vertexCount))
+        } else if (picture != null) {
+            // One mesh carries one picture; a second leaves the colours it has at the vertices.
+            if (painted === picture) {
+                paint(
+                    painted!!, places.copyOf(base * 2) + other.places.copyOf(other.vertexCount * 2),
+                    plain.copyOf(base) + other.plain.copyOf(other.vertexCount),
+                )
+            } else {
+                unpaint()
+            }
+        }
         grow(vertexCount + other.vertexCount, triangleCount + other.triangleCount)
         val m = transform?.m
         val n = if (m != null) normalMatrix(m, FloatArray(9)) else null
@@ -298,9 +341,10 @@ class Mesh {
         if (edgesKept) edgesEdition = edition
     }
 
-    /** Gives every vertex [color]; returns the mesh. */
+    /** Gives every vertex [color], in place of a model's picture too; returns the mesh. */
     fun recolor(color: Color): Mesh = apply {
         colors.fill(color.argb, 0, vertexCount)
+        if (picture != null) unpaint()
         edition++
     }
 
@@ -308,6 +352,7 @@ class Mesh {
     fun clear(): Mesh = apply {
         vertexCount = 0
         triangleCount = 0
+        if (picture != null) unpaint()
         edition++
     }
 
@@ -464,6 +509,9 @@ class Mesh {
     override fun toString(): String = "Mesh($vertexCount vertices, $triangleCount triangles)"
 
     companion object {
+        private val NO_PLACES = FloatArray(0)
+        private val NO_COLORS = IntArray(0)
+
         /**
          * A box [width] wide (x), [height] tall (y) and [depth] deep (z), standing on y = 0
          * with its middle on the y axis. Flat faces.

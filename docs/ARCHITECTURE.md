@@ -1412,16 +1412,32 @@ checks what it reads (lengths, indices within their arrays, counts that fit the 
 says what is wrong in a `ModelFormatException`; a model comes from an artist, a download or a
 user's folder.
 
-A material's picture is not drawn but read off: `Scene.triangles` carries a colour per corner
-and no picture, and giving it one would mean a textured pipeline in every renderer. So the
-reader looks the base colour texture up once per vertex, where the vertex's coordinates point
-(after the sampler's wrapping and `KHR_texture_transform`), in linear light, and multiplies it
-into the vertex's colour with the material's and the vertex's own. glTF cuts a mesh along the
-seams of its coordinates, so a vertex has one place in the picture and the lookup is exact at
+A material's picture (its base colour texture) is used twice. While the file is read it is
+looked up once per vertex, where the vertex's coordinates point (after the sampler's wrapping
+and `KHR_texture_transform`), in linear light, and multiplied into the vertex's colour with the
+material's and the vertex's own. glTF cuts a mesh along the seams of its coordinates, so a
+vertex has one place in the picture and the lookup is exact at
 every corner; between corners the renderers interpolate as they do any colour. The picture's
 bytes go through `decodeImage`, and `imagePixels` hands the colours back from what each
 platform keeps (a Skia image, a `Bitmap`, premultiplied bytes); tests pass a decoder of their
 own, since the common tests also run where nothing decodes.
+
+For a sheet of colour fields that is all there is to see. The reader compares the picture with
+what the corners say at the middle of every triangle and its sides (`finer`), and where they
+differ the mesh carries the picture as well (`Mesh.picture`, internal: a `TrianglePicture`, each
+vertex's place in it and its colour without it). `scene3d` then works out a second colour per
+vertex, the light without the picture's colour, and hands the scene both, with the picture and
+the places per triangle (`Scene.triangles` with `TrianglePictures`). Skia and Android draw runs of
+triangles with the same picture with one `drawVertices` that multiplies the two; a renderer
+that does not know pictures (the GPU renderer, so far) overrides nothing and draws the
+first colours, a blurred likeness. The kept calls and the kept order hold for pictures as for the
+rest, and a scene without any pays for none of it. Three things follow from drawing it in 2D.
+`drawVertices` lays a picture on evenly across a triangle, without the perspective, so a mesh's
+large triangles are cut until no side is longer than a sixth of the mesh (`Pieces`; both
+triangles at a side cut it at the same vertex, so that no gap opens), except where bones or
+morph targets hold the mesh. Light above white cannot brighten a picture, since a vertex colour
+ends at 1. And fog tints a picture with its colour rather than covering it. What the material makes of
+the picture's alpha (nothing, a cutoff, blending) is settled in the pixels once.
 
 ### Animated pictures (roadmap K17)
 

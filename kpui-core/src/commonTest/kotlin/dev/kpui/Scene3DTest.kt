@@ -24,6 +24,53 @@ class Scene3DTest {
         }
     }
 
+    /** Puts a picture on [mesh]: each vertex at a place of its own, in a colour of its own. */
+    private fun paint(mesh: Mesh) {
+        val n = mesh.vertexCount
+        mesh.paint(TrianglePicture(Image(1, 1, "a picture")), FloatArray(n * 2) { it * 0.01f }, IntArray(n) { 0xFF000000.toInt() or (it * 7919) })
+    }
+
+    private fun assertSamePictures(expected: DrawOp.Triangles, actual: DrawOp.Triangles, what: String = "") {
+        val b = expected.pictures
+        val a = actual.pictures
+        assertEquals(b == null, a == null, what)
+        if (a == null || b == null) return
+        for (t in 0 until expected.count) {
+            assertTrue(a.pictures[t] === b.pictures[t], what)
+            if (b.pictures[t] == null) continue
+            for (k in 0 until 6) assertEquals(b.places[t * 6 + k], a.places[t * 6 + k], what)
+            for (k in 0 until 3) assertEquals(b.light[t * 3 + k], a.light[t * 3 + k], what)
+        }
+    }
+
+    @Test
+    fun aPictureGoesWithItsTrianglesAndTakesTheLight() {
+        val sheet = Mesh()
+        // Facing the camera, one corner behind it: the cut takes its place in the picture too.
+        for ((x, y, z) in listOf(Triple(-1f, 0f, 0f), Triple(1f, 0f, 0f), Triple(0f, 1f, 0f))) sheet.vertex(x, y, z, 0f, 0f, 1f, rgb(0x102030))
+        sheet.triangle(0, 1, 2)
+        sheet.paint(TrianglePicture(Image(1, 1, "a picture")), floatArrayOf(0f, 1f, 1f, 1f, 0.5f, 0f), intArrayOf(-1, 0xFF808080.toInt(), 0x40FFFFFF))
+        val light = Lighting(direction = Point3D(0f, 0f, 1f), color = rgb(0x808080), ambient = rgb(0x000000))
+        val plain = Mesh.box(0.5f, 0.5f, 0.5f, rgb(0xD9603B))
+        val drawn = triangles(lighting = light) {
+            mesh(sheet)
+            mesh(plain, Transform3D().translate(0f, 0f, 1f))
+        }.single()
+        val pictures = drawn.pictures!!
+        assertTrue(pictures.pictures[0] === sheet.picture, "the sheet lies behind the box")
+        assertTrue((1 until drawn.count).all { pictures.pictures[it] == null })
+        assertEquals(listOf(0f, 1f, 1f, 1f, 0.5f, 0f), pictures.places.take(6))
+        assertEquals(listOf(0xFF808080.toInt(), 0xFF404040.toInt(), 0x40808080), pictures.light.take(3), "half of the light")
+        assertEquals(0xFF081018.toInt(), drawn.colors[0], "and the colour for who draws no pictures")
+        // Its shadow has none, and a scene without pictures says so.
+        val shadow = castShadows(ops(above, Lighting(direction = Point3D(0f, 1f, 0f))) { mesh(sheet, Transform3D().translate(0f, 1f, 0f).rotateX(-90f), castsShadow = true) })
+        assertNull(shadow.pictures)
+        assertNull(triangles { mesh(plain) }.single().pictures)
+        // Half of it behind the near plane.
+        val cut = triangles(Camera(Point3D(0f, 0f, 0.5f), fieldOfView = 90f, near = 0.5f), light) { mesh(sheet, Transform3D().rotateX(90f).translate(0f, 0f, 0f)) }
+        for (op in cut) for (i in 0 until op.count * 6) assertTrue(op.pictures!!.places[i] in 0f..1f)
+    }
+
     /** The triangles one frame of [draw] writes, with the window at 100 by 100. */
     private fun triangles(
         camera: Camera = Camera(Point3D(0f, 0f, 5f), fieldOfView = 90f),
@@ -259,6 +306,10 @@ class Scene3DTest {
             val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 6)
             val ball = Mesh.sphere(0.7f, rgb(0x3B7DD8), segments = 12, rings = 8)
             val box = Mesh.box(0.5f, 1.5f, 0.5f, rgb(0xD9603B))
+            // In every third scene some carry a picture: what stands, what moves, or the floor.
+            if (seed % 3 == 0) {
+                for (mesh in listOf(floor, ball, box)) if (random.nextBoolean()) paint(mesh)
+            }
             // Things that stand in the scene, some with a shadow, some on a layer of their own;
             // the figure is drawn after some of them and before the others.
             val things = List(8) { floatArrayOf(random.nextFloat() * 8 - 4, random.nextFloat(), random.nextFloat() * 8 - 5) }
@@ -299,6 +350,7 @@ class Scene3DTest {
                     assertContentEquals(b.xy, a.xy, "seed $seed, frame $frame")
                     assertContentEquals(b.colors, a.colors, "seed $seed, frame $frame")
                     assertContentEquals(b.depths, a.depths, "seed $seed, frame $frame")
+                    assertSamePictures(b, a, "seed $seed, frame $frame")
                 }
             }
         }

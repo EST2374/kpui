@@ -10,10 +10,14 @@ import dev.kpui.Path
 import dev.kpui.PathClip
 import dev.kpui.PathGradient
 import dev.kpui.PathPaint
+import dev.kpui.PictureRepeat
 import dev.kpui.Scene
 import dev.kpui.SceneRenderer
 import dev.kpui.SceneVisitor
 import dev.kpui.TextLayout
+import dev.kpui.TrianglePicture
+import dev.kpui.TrianglePictures
+import java.util.WeakHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -24,10 +28,13 @@ import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.ClipMode
 import org.jetbrains.skia.Color4f
 import org.jetbrains.skia.FilterBlurMode
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Gradient
 import org.jetbrains.skia.MaskFilter
 import org.jetbrains.skia.Matrix33
+import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.PaintStrokeCap
@@ -346,34 +353,75 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
 
     // Skia takes whole arrays, as many vertices as they hold: these are kept at a power of two
     // and padded with triangles of no area, so that a scene whose count changes from frame to
-    // frame (a mesh turning, faces culled) does not make new ones each time.
-    private val vertexPaint = Paint().apply { isAntiAlias = false; color = Color.White.argb }
-    private var positions = FloatArray(0)
-    private var vertexColors = IntArray(0)
-    private var used = 0
+    // frame (a mesh turning, faces culled) does not make new ones each time. One set for each
+    // power, since triangles with pictures come in runs of any length.
+    private class Vertices(size: Int) {
+        val positions = FloatArray(size * 2)
+        val colors = IntArray(size)
+        val places = FloatArray(size * 2)
+        var used = 0
+    }
 
-    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) {
-        if (count == 0) return
-        val vertices = count * 3
-        if (vertexColors.size < vertices) {
-            var size = 64
-            while (size < vertices) size *= 2
-            positions = FloatArray(size * 2)
-            vertexColors = IntArray(size)
-            used = 0
+    private val vertexPaint = Paint().apply { isAntiAlias = false; color = Color.White.argb }
+    private val vertexSets = arrayOfNulls<Vertices>(32)
+    private val pictureShaders = WeakHashMap<TrianglePicture, Shader>()
+
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float) =
+        triangles(xy, colors, 0, count, x, y, null)
+
+    override fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) {
+        if (pictures == null) return triangles(xy, colors, 0, count, x, y, null)
+        // Drawn in order, those that follow each other with the same picture at once.
+        var from = 0
+        while (from < count) {
+            val picture = pictures.pictures[from]
+            var to = from + 1
+            while (to < count && pictures.pictures[to] === picture) to++
+            if (picture == null) {
+                triangles(xy, colors, from, to, x, y, null)
+            } else {
+                vertexPaint.shader = pictureShaders.getOrPut(picture) { shaderOf(picture) }
+                triangles(xy, pictures.light, from, to, x, y, pictures.places)
+                vertexPaint.shader = null
+            }
+            from = to
         }
+    }
+
+    private fun triangles(xy: FloatArray, colors: IntArray, from: Int, to: Int, x: Float, y: Float, places: FloatArray?) {
+        val vertices = (to - from) * 3
+        if (vertices == 0) return
+        var power = 6
+        while (1 shl power < vertices) power++
+        val set = vertexSets[power] ?: Vertices(1 shl power).also { vertexSets[power] = it }
+        val positions = set.positions
+        val start = from * 6
         for (i in 0 until vertices) {
-            positions[2 * i] = xy[2 * i] + x
-            positions[2 * i + 1] = xy[2 * i + 1] + y
+            positions[2 * i] = xy[start + 2 * i] + x
+            positions[2 * i + 1] = xy[start + 2 * i + 1] + y
         }
-        colors.copyInto(vertexColors, 0, 0, vertices)
-        if (used > vertices) {
-            positions.fill(0f, 2 * vertices, 2 * used)
-            vertexColors.fill(0, vertices, used)
+        colors.copyInto(set.colors, 0, from * 3, to * 3)
+        places?.copyInto(set.places, 0, from * 6, to * 6)
+        if (set.used > vertices) {
+            positions.fill(0f, 2 * vertices, 2 * set.used)
+            set.colors.fill(0, vertices, set.used)
         }
-        used = vertices
-        // Without a shader the vertex colours are drawn as they are, times the white paint.
-        canvas.drawVertices(VertexMode.TRIANGLES, positions, vertexColors, null, null, BlendMode.MODULATE, vertexPaint)
+        set.used = vertices
+        // The vertex colours times the picture, or without a shader times the white paint.
+        canvas.drawVertices(VertexMode.TRIANGLES, positions, set.colors, if (places != null) set.places else null, null, BlendMode.MODULATE, vertexPaint)
+    }
+
+    /** [picture] one unit wide and high, as its places count, and smaller copies of it for when it is far away. */
+    private fun shaderOf(picture: TrianglePicture): Shader {
+        val image = picture.image.platformImage as SkiaImage
+        val sampling = FilterMipmap(if (picture.smooth) FilterMode.LINEAR else FilterMode.NEAREST, if (picture.smooth) MipmapMode.NEAREST else MipmapMode.NONE)
+        return image.makeShader(tileOf(picture.repeatX), tileOf(picture.repeatY), sampling, Matrix33.makeScale(1f / image.width, 1f / image.height))
+    }
+
+    private fun tileOf(repeat: PictureRepeat): FilterTileMode = when (repeat) {
+        PictureRepeat.Clamp -> FilterTileMode.CLAMP
+        PictureRepeat.Repeat -> FilterTileMode.REPEAT
+        PictureRepeat.Mirror -> FilterTileMode.MIRROR
     }
 
     private fun buildPath(source: Path): SkiaPath {

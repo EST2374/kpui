@@ -321,8 +321,20 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     *Acceptance:* the rules in `Model3DTest` with pictures of its own making, real PNG and
     JPEG files through Skia (`ModelTextureSkiaTest`), a model coloured from a sheet in
     Blender and Khronos' painted fox looked at as pictures. *Done.*
-  - *Not yet.* Drawing textured triangles, for pictures finer than the mesh: that needs every
-    renderer. JPEG on the native desktop and in the browser, whose decoders read PNG only.
+  - *Pictures on triangles* (added 2026-12-23). A painted skin on a coarse mesh came out as a
+    blur, and a box with a picture on it as a grey box, since its eight corners lie on the
+    picture's rim. Where a picture is finer than its mesh, the mesh now carries it and
+    `scene3d` hands it on with the triangles (`TrianglePictures`), multiplied by the light.
+    Large triangles are cut into smaller ones while the file is read, since a renderer's
+    triangles know no perspective.
+    *Acceptance:* a board of squares lies where the camera's own projection puts it, straight
+    ahead and turned by 50 degrees (`ModelTextureSkiaTest`); the kept order with pictures gives
+    what sorting afresh gives (`Scene3DTest`); Khronos' avocado, bottle, helmet, duck and walking
+    man looked at as pictures; the `scene3d` benchmark as fast as before. *Done* with Skia and on
+    Android.
+  - *Not yet.* Pictures on triangles with the GPU renderer (WebGPU, WebGL 2 and the CPU
+    reference), which colours by vertex still. JPEG on the native desktop and in the browser,
+    whose decoders read PNG only.
     Cameras and lights of a file and more than four bones per vertex are items of their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
     as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the

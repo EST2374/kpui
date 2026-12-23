@@ -264,6 +264,18 @@ final enum class dev.kpui/PermissionState : kotlin/Enum<dev.kpui/PermissionState
     final fun values(): kotlin/Array<dev.kpui/PermissionState> // dev.kpui/PermissionState.values|values#static(){}[0]
 }
 
+final enum class dev.kpui/PictureRepeat : kotlin/Enum<dev.kpui/PictureRepeat> { // dev.kpui/PictureRepeat|null[0]
+    enum entry Clamp // dev.kpui/PictureRepeat.Clamp|null[0]
+    enum entry Mirror // dev.kpui/PictureRepeat.Mirror|null[0]
+    enum entry Repeat // dev.kpui/PictureRepeat.Repeat|null[0]
+
+    final val entries // dev.kpui/PictureRepeat.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<dev.kpui/PictureRepeat> // dev.kpui/PictureRepeat.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): dev.kpui/PictureRepeat // dev.kpui/PictureRepeat.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<dev.kpui/PictureRepeat> // dev.kpui/PictureRepeat.values|values#static(){}[0]
+}
+
 final enum class dev.kpui/Placement : kotlin/Enum<dev.kpui/Placement> { // dev.kpui/Placement|null[0]
     enum entry AboveCenter // dev.kpui/Placement.AboveCenter|null[0]
     enum entry AboveEnd // dev.kpui/Placement.AboveEnd|null[0]
@@ -496,6 +508,7 @@ abstract interface dev.kpui/SceneVisitor { // dev.kpui/SceneVisitor|null[0]
     open fun pushLayer(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.pushLayer|pushLayer(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     open fun pushLayer(kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float) // dev.kpui/SceneVisitor.pushLayer|pushLayer(kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float){}[0]
     open fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?) // dev.kpui/SceneVisitor.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?){}[0]
+    open fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?, dev.kpui/TrianglePictures?) // dev.kpui/SceneVisitor.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?;dev.kpui.TrianglePictures?){}[0]
 }
 
 abstract interface dev.kpui/SecretsHost { // dev.kpui/SecretsHost|null[0]
@@ -701,6 +714,7 @@ sealed interface dev.kpui/DrawOp { // dev.kpui/DrawOp|null[0]
     final class Triangles : dev.kpui/DrawOp { // dev.kpui/DrawOp.Triangles|null[0]
         constructor <init>(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float) // dev.kpui/DrawOp.Triangles.<init>|<init>(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float){}[0]
         constructor <init>(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?) // dev.kpui/DrawOp.Triangles.<init>|<init>(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?){}[0]
+        constructor <init>(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?, dev.kpui/TrianglePictures?) // dev.kpui/DrawOp.Triangles.<init>|<init>(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?;dev.kpui.TrianglePictures?){}[0]
 
         final val colors // dev.kpui/DrawOp.Triangles.colors|{}colors[0]
             final fun <get-colors>(): kotlin/IntArray // dev.kpui/DrawOp.Triangles.colors.<get-colors>|<get-colors>(){}[0]
@@ -708,6 +722,8 @@ sealed interface dev.kpui/DrawOp { // dev.kpui/DrawOp|null[0]
             final fun <get-count>(): kotlin/Int // dev.kpui/DrawOp.Triangles.count.<get-count>|<get-count>(){}[0]
         final val depths // dev.kpui/DrawOp.Triangles.depths|{}depths[0]
             final fun <get-depths>(): kotlin/FloatArray? // dev.kpui/DrawOp.Triangles.depths.<get-depths>|<get-depths>(){}[0]
+        final val pictures // dev.kpui/DrawOp.Triangles.pictures|{}pictures[0]
+            final fun <get-pictures>(): dev.kpui/TrianglePictures? // dev.kpui/DrawOp.Triangles.pictures.<get-pictures>|<get-pictures>(){}[0]
         final val x // dev.kpui/DrawOp.Triangles.x|{}x[0]
             final fun <get-x>(): kotlin/Float // dev.kpui/DrawOp.Triangles.x.<get-x>|<get-x>(){}[0]
         final val xy // dev.kpui/DrawOp.Triangles.xy|{}xy[0]
@@ -2389,6 +2405,7 @@ final class dev.kpui/Scene { // dev.kpui/Scene|null[0]
     final fun text(dev.kpui/TextLayout, kotlin/Float, kotlin/Float) // dev.kpui/Scene.text|text(dev.kpui.TextLayout;kotlin.Float;kotlin.Float){}[0]
     final fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float) // dev.kpui/Scene.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float){}[0]
     final fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?) // dev.kpui/Scene.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?){}[0]
+    final fun triangles(kotlin/FloatArray, kotlin/IntArray, kotlin/Int, kotlin/Float, kotlin/Float, kotlin/FloatArray?, dev.kpui/TrianglePictures?) // dev.kpui/Scene.triangles|triangles(kotlin.FloatArray;kotlin.IntArray;kotlin.Int;kotlin.Float;kotlin.Float;kotlin.FloatArray?;dev.kpui.TrianglePictures?){}[0]
     final fun vector(dev.kpui/Path, kotlin/Float, kotlin/Float, kotlin/Float, kotlin/Float, dev.kpui/Color?, dev.kpui/Color?, kotlin/Float) // dev.kpui/Scene.vector|vector(dev.kpui.Path;kotlin.Float;kotlin.Float;kotlin.Float;kotlin.Float;dev.kpui.Color?;dev.kpui.Color?;kotlin.Float){}[0]
 }
 
@@ -3338,6 +3355,34 @@ final class dev.kpui/Transform3D { // dev.kpui/Transform3D|null[0]
     final fun set(dev.kpui/Transform3D): dev.kpui/Transform3D // dev.kpui/Transform3D.set|set(dev.kpui.Transform3D){}[0]
     final fun toString(): kotlin/String // dev.kpui/Transform3D.toString|toString(){}[0]
     final fun translate(kotlin/Float, kotlin/Float, kotlin/Float): dev.kpui/Transform3D // dev.kpui/Transform3D.translate|translate(kotlin.Float;kotlin.Float;kotlin.Float){}[0]
+}
+
+final class dev.kpui/TrianglePicture { // dev.kpui/TrianglePicture|null[0]
+    constructor <init>(dev.kpui/Image, dev.kpui/PictureRepeat = ..., dev.kpui/PictureRepeat = ..., kotlin/Boolean = ...) // dev.kpui/TrianglePicture.<init>|<init>(dev.kpui.Image;dev.kpui.PictureRepeat;dev.kpui.PictureRepeat;kotlin.Boolean){}[0]
+
+    final val image // dev.kpui/TrianglePicture.image|{}image[0]
+        final fun <get-image>(): dev.kpui/Image // dev.kpui/TrianglePicture.image.<get-image>|<get-image>(){}[0]
+    final val repeatX // dev.kpui/TrianglePicture.repeatX|{}repeatX[0]
+        final fun <get-repeatX>(): dev.kpui/PictureRepeat // dev.kpui/TrianglePicture.repeatX.<get-repeatX>|<get-repeatX>(){}[0]
+    final val repeatY // dev.kpui/TrianglePicture.repeatY|{}repeatY[0]
+        final fun <get-repeatY>(): dev.kpui/PictureRepeat // dev.kpui/TrianglePicture.repeatY.<get-repeatY>|<get-repeatY>(){}[0]
+    final val smooth // dev.kpui/TrianglePicture.smooth|{}smooth[0]
+        final fun <get-smooth>(): kotlin/Boolean // dev.kpui/TrianglePicture.smooth.<get-smooth>|<get-smooth>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/TrianglePicture.toString|toString(){}[0]
+}
+
+final class dev.kpui/TrianglePictures { // dev.kpui/TrianglePictures|null[0]
+    constructor <init>(kotlin/Int) // dev.kpui/TrianglePictures.<init>|<init>(kotlin.Int){}[0]
+
+    final var light // dev.kpui/TrianglePictures.light|{}light[0]
+        final fun <get-light>(): kotlin/IntArray // dev.kpui/TrianglePictures.light.<get-light>|<get-light>(){}[0]
+    final var pictures // dev.kpui/TrianglePictures.pictures|{}pictures[0]
+        final fun <get-pictures>(): kotlin/Array<dev.kpui/TrianglePicture?> // dev.kpui/TrianglePictures.pictures.<get-pictures>|<get-pictures>(){}[0]
+    final var places // dev.kpui/TrianglePictures.places|{}places[0]
+        final fun <get-places>(): kotlin/FloatArray // dev.kpui/TrianglePictures.places.<get-places>|<get-places>(){}[0]
+    final var room // dev.kpui/TrianglePictures.room|{}room[0]
+        final fun <get-room>(): kotlin/Int // dev.kpui/TrianglePictures.room.<get-room>|<get-room>(){}[0]
 }
 
 final class dev.kpui/UniformList : dev.kpui/Div { // dev.kpui/UniformList|null[0]
