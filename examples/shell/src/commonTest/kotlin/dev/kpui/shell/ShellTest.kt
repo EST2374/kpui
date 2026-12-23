@@ -496,6 +496,46 @@ class ShellTest {
     }
 
     @Test
+    fun onlyWhatChangedOfTheSoundIsAskedFor() {
+        assertEquals(SoundPart.Speakers, soundPart("Event 'change' on sink #54", emptySet()))
+        assertEquals(SoundPart.Streams, soundPart("Event 'new' on sink-input #186", emptySet()))
+        assertEquals(SoundPart.Server, soundPart("Event 'change' on server #4294967295", emptySet()))
+        // Asking makes these itself: an answer to them would never end.
+        assertEquals(null, soundPart("Event 'new' on client #191", emptySet()))
+        assertEquals(null, soundPart("Event 'change' on card #45", emptySet()))
+        // What records a speaker changes with it, a microphone does not.
+        assertEquals(null, soundPart("Event 'change' on source #54", setOf(54)))
+        assertEquals(SoundPart.Microphones, soundPart("Event 'change' on source #55", setOf(54)))
+    }
+
+    @Test
+    fun theSoundKeepsWhatIsNotAskedAnew() {
+        fun volume(percent: Int) = """"volume": {"front-left": {"value_percent": "$percent%"}}"""
+        val sound = Sound()
+        sound.take(SoundPart.Server, """{"default_sink_name": "speaker", "default_source_name": "mic"}""")
+        sound.take(SoundPart.Speakers, """[{"index": 54, "name": "speaker", "description": "Card Speaker", "mute": false, ${volume(65)}},
+            {"index": 60, "name": "hdmi", "description": "Card HDMI", "mute": true, ${volume(30)}}]""")
+        sound.take(SoundPart.Microphones, """[{"index": 54, "name": "speaker.monitor", "description": "Monitor", "mute": false, ${volume(100)}},
+            {"index": 55, "name": "mic", "description": "Microphone", "mute": true, ${volume(40)}}]""")
+        sound.show(model)
+        assertEquals(setOf(54), sound.monitors)
+        assertEquals(0.65f, model.volume)
+        assertEquals(false, model.muted)
+        assertEquals(0.4f, model.microphone)
+        assertEquals(true, model.microphoneMuted)
+        assertEquals(listOf("Speaker", "HDMI"), model.audio.outputs.map { it.name })
+        assertEquals(listOf("mic"), model.audio.inputs.map { it.id })
+
+        sound.take(SoundPart.Server, """{"default_sink_name": "hdmi", "default_source_name": "mic"}""")
+        sound.take(SoundPart.Streams, """[{"index": 7, "mute": false, ${volume(80)}, "properties": {"application.name": "Player"}}]""")
+        sound.show(model)
+        assertEquals(0.3f, model.volume)
+        assertEquals(true, model.muted)
+        assertEquals(0.4f, model.microphone)
+        assertEquals(listOf(AudioStream(7, "Player", 0.8f, false)), model.audio.streams)
+    }
+
+    @Test
     fun aProgramThatComesBackIsHeardSoon() {
         fun pauses(installed: Boolean) = generateSequence(pause(0, ran = 5, installed)) { pause(it, ran = 5, installed) }.take(12).toList()
         // The sound server is away: looked for every half a minute, however long that lasts.

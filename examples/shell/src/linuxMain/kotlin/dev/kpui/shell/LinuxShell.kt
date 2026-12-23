@@ -4,6 +4,8 @@ import dev.kpui.*
 import dev.kpui.shell.idle.*
 import dev.kpui.shell.nightlight.night_off
 import dev.kpui.shell.nightlight.night_on
+import kotlin.concurrent.AtomicInt
+import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
@@ -14,6 +16,8 @@ import platform.posix.*
  * The system behind [ShellModel]: Hyprland over its sockets, D-Bus for notifications, tray,
  * media, Bluetooth and power, /proc and /sys, and for the rest the tools a Wayland desktop has
  * (pactl, brightnessctl, nmcli, wl-clipboard). What a machine lacks is left out of the bar.
+ * Starting such a tool takes the processor for longer than all the bar does in several seconds, so
+ * one is started only when something changed that it alone can tell, never just to look.
  *
  * Nothing is asked again and again while nobody looks: the bar's own state follows what the
  * system tells (D-Bus signals, `pactl subscribe`, Hyprland's events, the kernel for the
@@ -94,7 +98,7 @@ internal class LinuxShell : ShellSystem {
     fun start(onCommand: (String) -> Unit) {
         scope = CoroutineScope(SupervisorJob() + Kpui.uiDispatcher)
         devices = Devices(model, machine, ::onUi)
-        connections = Connections(model, ::onUi)
+        connections = Connections(model, machine, ::onUi)
         followClock { model.followNight() }
         scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
         scope.launch { model.wallpapers = withContext(Threads.reads) { readWallpapers() } }
@@ -105,7 +109,7 @@ internal class LinuxShell : ShellSystem {
         readMedia = watcher { readPlayer() }
         readBluetooth = watcher { devices.readBluetooth() }
         readPower = watcher { devices.readPower() }
-        // One try to connect is a dozen changes within a tenth of a second, and each look starts nmcli three times.
+        // One try to connect is a dozen changes within a tenth of a second.
         val readNetwork = watcher(settle = 400) { connections.read() }
         val readLight = watcher { readLights() }
         whileShown(Page.System, millis = 1_000) { readLoad() }
@@ -119,17 +123,16 @@ internal class LinuxShell : ShellSystem {
         val changes = BusListener(
             system = true, names = emptyList(),
             rules = listOf(Devices.BLUEZ, Devices.UPOWER, Devices.PROFILES).map { "type='signal',sender='$it'" } +
-                "type='signal',sender='org.freedesktop.NetworkManager',path='/org/freedesktop/NetworkManager'",
+                "type='signal',sender='${Connections.MANAGER}',path='${Connections.MANAGER_PATH}'",
         ) {
             when {
                 it.path == "/" || it.path.startsWith("/org/bluez") -> readBluetooth()
                 it.path.startsWith("/org/freedesktop/UPower") -> readPower()
-                it.path.startsWith("/org/freedesktop/NetworkManager") -> readNetwork()
+                it.path.startsWith(Connections.MANAGER_PATH) -> readNetwork()
             }
         }
         Threads.forever("kpui-shell-system-bus") { changes.run() }
-        // Its own asking makes "client" events, which say nothing about the sound.
-        listenTo("pactl subscribe", '\n', { readAudio() }) { if ("client" !in it) readAudio() }
+        listenTo("pactl subscribe", '\n', { askAgain(SoundPart.entries) }, ::soundChanged)
         watchClipboard()
         // The kernel tells of the screen's light, and of a keyboard's where its own keys change it.
         Threads.forever("kpui-shell-backlight") {
@@ -172,8 +175,8 @@ internal class LinuxShell : ShellSystem {
         return { asked.trySend(Unit) }
     }
 
-    /** The control center's page that shows, null while it is closed. Only the UI thread touches it. */
-    private var looking: Page? = null
+    /** The control center's page that shows, null while it is closed. Only the UI thread changes it. */
+    @Volatile private var looking: Page? = null
     private val lookers = ArrayList<Channel<Unit>>()
 
     /** Runs [read] every [millis] while one of [pages] shows, and at once when one comes up. */
@@ -204,7 +207,7 @@ internal class LinuxShell : ShellSystem {
             while (true) {
                 val began = millis()
                 onStart()
-                val code = follow("exec setpriv --pdeathsig TERM $command", end.code.toByte()) { onPiece(it.decodeToString()) }
+                val code = follow("LC_ALL=C exec setpriv --pdeathsig TERM $command", end.code.toByte()) { onPiece(it.decodeToString()) }
                 seconds = pause(seconds, ran = millis() - began, installed = code != NOT_FOUND)
                 sleep(seconds.toUInt())
             }
@@ -212,6 +215,9 @@ internal class LinuxShell : ShellSystem {
     }
 
     private suspend fun onUi(block: () -> Unit) = withContext(Kpui.uiDispatcher) { block() }
+
+    /** A pause for what runs on one of the [Threads], which cannot wait themselves without waking all the time. */
+    private suspend fun rest(millis: Long) = withContext(Kpui.uiDispatcher) { delay(millis) }
 
     /** Does [action] soon, after what was asked for before it. */
     private fun later(action: suspend () -> Unit) {
@@ -436,35 +442,43 @@ internal class LinuxShell : ShellSystem {
     override fun setStream(id: Int, volume: Float) = set("stream $id", "pactl set-sink-input-volume $id ${percent(volume)}%")
     override fun muteStream(id: Int, muted: Boolean) = set("stream mute $id", "pactl set-sink-input-mute $id ${if (muted) 1 else 0}")
 
+    private val sound = Sound()
+    @Volatile private var monitors = emptySet<Int>()
+    /** 1 for each [SoundPart] that is not what was last read. */
+    private val stale = List(SoundPart.entries.size) { AtomicInt(0) }
+
+    /** A line of `pactl subscribe`; on the thread that follows it. */
+    private fun soundChanged(event: String) {
+        val part = soundPart(event, monitors) ?: return
+        stale[part.ordinal].value = 1
+        // An application that plays tells of itself all the time: nothing wakes for it unless it shows.
+        if (wanted(part)) readAudio()
+    }
+
+    private fun askAgain(parts: List<SoundPart>) {
+        for (part in parts) stale[part.ordinal].value = 1
+        readAudio()
+    }
+
+    private fun wanted(part: SoundPart) = part != SoundPart.Streams || looking == Page.Audio
+
+    /** Asks for what changed since the last time, which mostly is one thing. */
     private suspend fun readSound() {
-        val info = parseJson(output("LC_ALL=C pactl -f json info") ?: return)
-        val sinks = parseJson(output("LC_ALL=C pactl -f json list sinks") ?: return) as? List<*> ?: return
-        val sources = (parseJson(output("LC_ALL=C pactl -f json list sources") ?: return) as? List<*>).orEmpty()
-            .filter { !(it.at("name") as? String).orEmpty().endsWith(".monitor") }
-        val playing = (parseJson(output("LC_ALL=C pactl -f json list sink-inputs") ?: return) as? List<*>).orEmpty()
-        fun volume(of: Any?) = ((of.at("volume") as? Map<*, *>)?.values?.firstOrNull().at("value_percent") as? String)?.trim()?.removeSuffix("%")?.toFloatOrNull()?.div(100f)
-        // "Meteor Lake-P HD Audio Controller Speaker": what all of a card's names begin with says nothing.
-        fun devices(all: List<*>): List<AudioDevice> {
-            val names = all.map { it.at("description") as? String ?: "" }
-            val shared = if (names.size < 2) "" else names.reduce { a, b -> a.commonPrefixWith(b) }.substringBeforeLast(' ', "")
-            return all.mapIndexed { i, it -> AudioDevice(it.at("name") as? String ?: "", names[i].removePrefix(shared).trim().ifEmpty { names[i] }) }
+        // Not while a slider is dragged: what is read then is over already.
+        while (!settled) rest(300)
+        val answered = ArrayList<SoundPart>()
+        for (part in SoundPart.entries) {
+            if (!wanted(part) || stale[part.ordinal].getAndSet(0) == 0) continue
+            val answer = output("LC_ALL=C exec pactl -f json ${part.question}")
+            // No sound server: it is asked again once there is one, see [listenTo], or at the next look.
+            // The others would fail as well.
+            if (answer == null) { stale[part.ordinal].value = 1; break }
+            sound.take(part, answer)
+            answered.add(part)
         }
-        val output = info.at("default_sink_name") as? String ?: ""
-        val input = info.at("default_source_name") as? String ?: ""
-        val sink = sinks.find { it.at("name") == output }
-        val source = sources.find { it.at("name") == input }
-        val streams = playing.mapNotNull {
-            val name = it.at("properties", "application.name") ?: it.at("properties", "media.name")
-            AudioStream((it.at("index") as? Double)?.toInt() ?: return@mapNotNull null, name as? String ?: "Application", volume(it) ?: 0f, it.at("mute") == true)
-        }
-        if (!settled) { delay(1_000); readAudio(); return }
-        onUi {
-            model.volume = volume(sink)?.coerceIn(0f, 1f)
-            model.muted = sink.at("mute") == true
-            model.microphone = volume(source)?.coerceIn(0f, 1f)
-            model.microphoneMuted = source.at("mute") == true
-            model.audio = Audio(devices(sinks), devices(sources), output, input, streams)
-        }
+        if (answered.isEmpty()) return
+        monitors = sound.monitors
+        if (settled) onUi { sound.show(model) } else askAgain(answered)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -473,7 +487,7 @@ internal class LinuxShell : ShellSystem {
 
     override fun media(player: String, command: MediaCommand) = later {
         session.call(player, MPRIS_PATH, MPRIS_PLAYER, command.name)
-        delay(150)
+        rest(150)
         readMedia()
     }
 
@@ -688,7 +702,7 @@ internal class LinuxShell : ShellSystem {
         if (new == old) return@aside
         if (!writeText("$monitorFile.kpui-old", old) || !writeText(monitorFile, new)) return@aside onUi { model.monitorTrouble = "Could not write $monitorFile" }
         hyprland?.request("reload")
-        delay(800)
+        rest(800)
         readMonitors()
         scope.launch {
             confirming?.cancel()
@@ -707,7 +721,7 @@ internal class LinuxShell : ShellSystem {
         if (!keep) aside {
             rename("$monitorFile.kpui-old", monitorFile)
             hyprland?.request("reload")
-            delay(800)
+            rest(800)
             readMonitors()
         }
     }
@@ -751,6 +765,7 @@ internal class LinuxShell : ShellSystem {
             panel == Panel.Launcher -> scope.launch { model.apps = withContext(Threads.reads) { readApps() } }
             panel == Panel.Control && page == Page.Network -> aside { connections.readWifis(search = false); connections.readWifis(search = true) }
             panel == Panel.Control && page == Page.Bluetooth -> readBluetooth()
+            panel == Panel.Control && page == Page.Audio -> readAudio()
         }
     }
 
@@ -843,7 +858,7 @@ internal class LinuxShell : ShellSystem {
             return "${((all - left) * 10).roundToInt() / 10f} / ${(all * 10).roundToInt() / 10f} GiB"
         }
         val seconds = firstLine("/proc/uptime")?.substringBefore('.')?.toLongOrNull() ?: 0L
-        val disk = output("df -B1 --output=used,size /")?.lines()?.getOrNull(1)?.trim()?.split(Regex("\\s+"))?.mapNotNull { it.toDoubleOrNull() }
+        val disk = usedAndSize("/")
         val name = readText("/etc/os-release").orEmpty().lines().firstOrNull { it.startsWith("PRETTY_NAME=") }?.substringAfter('=')?.trim('"')
         val processor = readText("/proc/cpuinfo").orEmpty().lines().firstOrNull { it.startsWith("model name") }?.substringAfter(':')?.trim()?.replace(Regex("\\((R|TM)\\)"), "")
         val version = parseJson(hyprland?.request("j/version") ?: "").at("version") as? String
@@ -852,7 +867,7 @@ internal class LinuxShell : ShellSystem {
             listOfNotNull(name?.let { "System" to it }, "Kernel" to firstLine("/proc/sys/kernel/osrelease").orEmpty(), version?.let { "Hyprland" to it }, processor?.let { "Processor" to it }),
             listOfNotNull(
                 "Load" to firstLine("/proc/loadavg").orEmpty().split(' ').take(3).joinToString(" / "), "Memory" to used("MemTotal", "MemAvailable"),
-                "Swap" to used("SwapTotal", "SwapFree"), disk?.takeIf { it.size == 2 }?.let { "Disk" to "${(it[0] / 1e9).roundToInt()} / ${(it[1] / 1e9).roundToInt()} GB" },
+                "Swap" to used("SwapTotal", "SwapFree"), disk?.let { (used, size) -> "Disk" to "${(used / 1e9).roundToInt()} / ${(size / 1e9).roundToInt()} GB" },
             ),
         )
         onUi { model.facts = facts }
