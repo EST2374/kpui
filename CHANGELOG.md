@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a native program or a web page no longer ends with a
+  `ConcurrentModificationException` when the pictures of `img(request)` fill
+  `Kpui.images.maxBytes` (64 MB unless set) for the first time. The JVM and Android were not
+  affected.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.
