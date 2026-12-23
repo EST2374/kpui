@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: `tabularNums()` (`Style.tabularNums`, `TextStyle.tabularNums`), digits that are
+  all as wide as the widest, so that a number that counts does not shift: in every font, also in
+  one without such figures of its own.
+- `kpui-core`: `ellipsis()` keeps a `maxLines(...)` given before it. It set the text back to one
+  line, so only the other order cut off after several.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

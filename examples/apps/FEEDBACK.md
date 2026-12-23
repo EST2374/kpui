@@ -743,6 +743,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     OpenType `tnum`). Workaround: each character in its own box of a fixed width
     (`digits()` in `ClockView.kt`). *Would help:* a `tabularNumbers()` style that passes
     `tnum` to the shaper.
+    *Done:* `tabularNums()`, for every font. The clock's `digits()` is one text now.
 80. **A dial is mouse events by hand.** The alarm editor's dial follows the finger: down,
     move and up on a box, the angle from `event.position` and the box's bounds, and a canvas
     for the hand. It works, but every app that drags something round writes the same three
@@ -1120,6 +1121,7 @@ to press, and the `VirtualClock` let a test wait out the long press.
     looked like a layout problem (a text that would not wrap in a column) until `Elements.kt`
     was read. *Would help:* `ellipsis()` that keeps a line count already given, or
     `ellipsis(lines = 2)`.
+    *Done:* `ellipsis()` keeps a line count already given.
 140. **A test cannot ask whether a key is on screen (T7).** `find { }` hands out `Found.id` as
     an `ElementId`, a chain of keys, so "the new contact has no Delete row" was tested by its
     words (`!shows("Delete contact")`) instead of by `editor-delete`, the key the other

@@ -402,8 +402,8 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
                 div {
                     row(); itemsCenter(); h(44.px); borderB(1.px); borderColor(palette.border)
                     text("Lap $number") { w(80.px); size(15.px); color(palette.textMuted) }
-                    text(stopwatchText(end - start)) { flex1(); size(16.px) }
-                    text(stopwatchText(end)) { size(15.px); color(palette.textMuted) }
+                    text(stopwatchText(end - start)) { flex1(); size(16.px); tabularNums() }
+                    text(stopwatchText(end)) { size(15.px); color(palette.textMuted); tabularNums() }
                 }
             }
         } else {
@@ -552,7 +552,7 @@ private fun Div.ringingScreen(model: ClockModel, ringing: Ringing) {
             is Ringing.TimerEnds -> {
                 icon(ClockIcons.Hourglass) { size(40.px); stroke(1.6f); color(palette.accent) }
                 text("Time's up") { size(44.px); weight(FontWeight.Light) }
-                text("−" + durationText((model.now - ringing.at).coerceAtLeast(0L))) { size(22.px); color(palette.textMuted) }
+                text("−" + durationText((model.now - ringing.at).coerceAtLeast(0L))) { size(22.px); color(palette.textMuted); tabularNums() }
             }
         }
         div { flex1() }

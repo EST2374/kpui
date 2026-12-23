@@ -128,20 +128,12 @@ fun Div.drop(fill: Color, radius: Float = 14f) {
 }
 
 /**
- * [value] with each digit in a box of its own width, so that a timer, a stopwatch or a call's
- * length do not shift as they count: kpui's text has no tabular figures (FEEDBACK.md, apps 79).
- * [key] is its id; a screen reader hears the value whole.
+ * [value], a timer, a stopwatch or a call's length, in digits that do not shift as they count.
+ * [key] is its id.
  */
 fun ParentElement.digits(value: String, size: Float, key: String, weight: FontWeight = FontWeight.Light): Div = div {
-    id(key); row(); itemsBaseline()
-    label(value)
-    for (char in value) {
-        val width = if (char.isDigit()) size * 0.6f else size * 0.3f
-        div {
-            w(width.px); row(); justifyCenter()
-            text(char.toString()) { size(size.px); weight(weight) }
-        }
-    }
+    id(key)
+    text(value) { size(size.px); weight(weight); tabularNums() }
 }
 
 /** A round picture made of initials on a colour picked by [hue], for people without a photo. */

@@ -1261,7 +1261,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         override fun render(): Element = div {
             row(); itemsCenter(); gap(10.px); hFull(); px(12.px)
             roundButton("video-toggle", if (video.playing) AppIcons.Pause else AppIcons.Play, if (video.playing) "Pause" else "Play") { video.toggle() }
-            text(model.durationOf(video.position)) { size(13.px); color(White); flexNone() }
+            text(model.durationOf(video.position)) { size(13.px); color(White); tabularNums(); flexNone() }
             div {
                 // The exact frame once the finger lets go; the nearest key frame while it drags.
                 flex1(); minW(0.px)

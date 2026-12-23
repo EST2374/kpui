@@ -414,7 +414,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     div {
                         row(); itemsCenter(); gap(6.px)
                         div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
-                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.Medium); flexNone() }
+                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.Medium); tabularNums(); flexNone() }
                         // What still fits in the message, so that the stop at the end is no surprise.
                         text("/ " + clipTime(model.recordLimitMillis)) { size(13.px); color(palette.textMuted); flexNone() }
                     }
@@ -1180,7 +1180,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     duration > 0 -> "Voice message · ${clipTime(duration)}"
                     else -> "Voice message"
                 }
-                text(time) { size(12.px); color(if (failed) palette.danger else ink.withAlpha(0.7f)); ellipsis() }
+                text(time) { size(12.px); color(if (failed) palette.danger else ink.withAlpha(0.7f)); tabularNums(); ellipsis() }
             }
         }
     }
