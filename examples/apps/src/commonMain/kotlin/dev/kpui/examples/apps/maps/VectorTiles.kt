@@ -4,11 +4,18 @@ import dev.kpui.Image
 import dev.kpui.ImageRequest
 import dev.kpui.examples.apps.weather.Json
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import kotlin.math.roundToInt
 
 /**
@@ -87,7 +94,16 @@ class VectorTiles(
 
     // The vector tiles read last, the newest last; and those on their way, for the pictures that wait for the same one.
     private val read = LinkedHashMap<TileId, VectorTile>(16, 0.75f, true)
-    private val reading = HashMap<TileId, CompletableDeferred<VectorTile?>>()
+    private val reading = HashMap<TileId, Reading>()
+
+    // A vector tile on its way: fetched for all the pictures that need it and for none of them
+    // in particular, so that the one that asked first can leave the screen without the others
+    // going empty. With the last of them it is let go.
+    private class Reading(val tile: Deferred<VectorTile?>) {
+        var waiting = 0
+    }
+
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     // The names of the vector tiles seen, the ones looked at last kept.
     private val named = LinkedHashMap<TileId, List<MapLabel>>(64, 0.75f, true)
@@ -266,41 +282,82 @@ class VectorTiles(
 
     // The vector tile [id], read: from memory, or fetched and read once however many pictures wait for it.
     private suspend fun vectorTile(from: Source, id: TileId): VectorTile? {
-        val mine: CompletableDeferred<VectorTile?>
-        val theirs: CompletableDeferred<VectorTile?>?
-        synchronized(lock) {
+        val shared = synchronized(lock) {
             read[id]?.let { return it }
-            theirs = reading[id]
-            mine = CompletableDeferred()
-            if (theirs == null) reading[id] = mine
+            reading.getOrPut(id) { Reading(work.async(start = CoroutineStart.LAZY) { fetch(from, id) }) }.also { it.waiting++ }
         }
-        if (theirs != null) return theirs.await()
-        var tile: VectorTile? = null
         try {
-            val bytes = withContext(Dispatchers.IO) { from.tiles.bytes(id) }
-            if (bytes != null) {
-                tile = withContext(Dispatchers.Default) {
-                    val decoded = VectorTile.decode(bytes, MapStyle.LAYERS)
-                    val names = MapStyle.labels(decoded, id, language)
-                    synchronized(lock) {
-                        if (named.put(id, names) == null) namesCount++
-                        while (named.size > KEPT_NAMES) named.remove(named.keys.first())
-                    }
-                    decoded
-                }
-            }
-            return tile
+            return shared.tile.await()
         } finally {
             synchronized(lock) {
-                reading.remove(id)
-                if (tile != null) {
-                    read[id] = tile
-                    while (read.size > KEPT_TILES) read.remove(read.keys.first())
+                shared.waiting--
+                if (shared.waiting == 0) {
+                    if (reading[id] === shared) reading.remove(id)
+                    // Without effect on one that is done.
+                    shared.tile.cancel()
                 }
             }
-            // Whoever waited gets the tile, or nothing when this one was called off: its
-            // picture counts as failed and is asked for again when the map comes to rest.
-            mine.complete(tile)
+        }
+    }
+
+    private suspend fun fetch(from: Source, id: TileId): VectorTile? {
+        val bytes = withContext(Dispatchers.IO) { from.tiles.bytes(id) } ?: return null
+        val decoded = VectorTile.decode(bytes, MapStyle.LAYERS)
+        val names = MapStyle.labels(decoded, id, language)
+        synchronized(lock) {
+            if (named.put(id, names) == null) namesCount++
+            while (named.size > KEPT_NAMES) named.remove(named.keys.first())
+            read[id] = decoded
+            while (read.size > KEPT_TILES) read.remove(read.keys.first())
+        }
+        return decoded
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Kept before they are looked at
+    // ---------------------------------------------------------------------------------------------
+
+    /** The deepest level the server has tiles of. */
+    suspend fun deepestLevel(): Int = source()?.maxZoom ?: DEFAULT_MAX_ZOOM
+
+    /**
+     * How many bytes [ids] are in the store, which are vector tiles and not the map's; `null`
+     * when one is missing. Those after the first [most] bytes are not asked about.
+     */
+    suspend fun keptBytes(ids: List<TileId>, most: Long): Long? {
+        val from = source() ?: return null
+        return withContext(Dispatchers.IO) {
+            var sum = 0L
+            for (id in ids) {
+                if (sum >= most) break
+                sum += from.tiles.keptSize(id) ?: return@withContext null
+            }
+            sum
+        }
+    }
+
+    /**
+     * Fetches the vector tiles [ids] into the store, in their order, until [most] bytes have
+     * come. [onKept] hears how many are there and how large they are together, on the
+     * caller's thread, which has to be one (the UI's). Fails with an [IOException] in words
+     * for the user; what has come by then stays.
+     */
+    suspend fun save(ids: List<TileId>, most: Long, onKept: (Int, Long) -> Unit) = coroutineScope {
+        val from = source() ?: throw IOException(trouble ?: "No connection to the map server")
+        var next = 0
+        var count = 0
+        var bytes = 0L
+        repeat(WebTiles.PARALLEL) {
+            launch {
+                while (next < ids.size && bytes < most) {
+                    val id = ids[next++]
+                    // Not in one statement: the sum would be read before the wait and lose
+                    // what the other one adds meanwhile.
+                    val size = withContext(Dispatchers.IO) { from.tiles.keep(id) }
+                    bytes += size
+                    onKept(++count, bytes)
+                }
+            }
         }
     }
 
