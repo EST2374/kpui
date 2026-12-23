@@ -59,7 +59,7 @@ object ContactPermissions {
  * runs off the UI thread.
  */
 interface ContactSource {
-    /** Every contact that has a phone number, sorted by name. */
+    /** Every contact, also one without a phone number, sorted by name. */
     suspend fun contacts(): List<Contact>
 
     /**
@@ -85,9 +85,6 @@ interface ContactSource {
      * itself (T7). Where it does not, the app opens the platform's editor with [edit].
      */
     val writes: Boolean get() = false
-
-    /** Whether a contact has to have a number to be kept: a phone's lists show people by their numbers. */
-    val needsNumber: Boolean get() = true
 
     /** The labels a number can be given, the usual one first, in English ([ContactLabels]). */
     val numberLabels: List<String> get() = ContactLabels.numberLabels
@@ -190,10 +187,13 @@ object PhoneNumbers {
         val all = stored.removePrefix("+").removePrefix(if (stored.startsWith("00")) "00" else "")
         return when {
             typed in all -> true
-            // "0151" typed, "+49 151 …" saved: "151" after the country code.
-            !international && typed.startsWith("0") -> typed.length > 2 && typed.substring(1) in all
-            // "+49170" typed, "0170 …" saved: the country code is one to three digits.
-            international && storedNational -> (1..3).any { typed.length - it >= 2 && typed.substring(it) in all.substring(1) }
+            // "0151" typed, "+49 151 …" saved: "151" right after the country code, which is one
+            // to three digits. Typed with its 0 the number is typed from its start, so 151
+            // further on, in "+49 30 2151234", is no match.
+            !international && typed.startsWith("0") -> typed.length > 2 && !storedNational &&
+                (1..3).any { all.startsWith(typed.substring(1), it) }
+            // "+49170" typed, "0170 …" saved: the same, the other way round.
+            international && storedNational -> (1..3).any { typed.length - it >= 2 && all.startsWith(typed.substring(it), 1) }
             else -> false
         }
     }
@@ -203,6 +203,14 @@ object PhoneNumbers {
      * network. Android asks the SIM and the network instead (`TelephonyManager`).
      */
     val emergency: Set<String> = setOf("112", "911", "999", "000", "110", "118", "119", "08")
+
+    /**
+     * The country numbers are written for, as two upper-case letters: the first of [candidates]
+     * that names one (on Android the network's, the SIM's, then the language's). Empty when none
+     * does, a phone without a SIM in a language without a region: numbers then stay as typed.
+     */
+    fun country(vararg candidates: String?): String =
+        candidates.firstOrNull { it != null && it.length == 2 && it.all(Char::isLetter) }?.uppercase() ?: ""
 }
 
 /**
@@ -238,7 +246,7 @@ class SampleContacts(
     /** The contacts [delete] took away, oldest first. */
     val deleted = ArrayList<Long>()
 
-    // E-mail addresses by contact, since [Contact] carries only what the lists show.
+    // The e-mail addresses that were saved, by contact.
     private val emails = HashMap<Long, List<DraftEmail>>()
 
     /** The e-mail addresses contact [id] has. */
@@ -264,7 +272,7 @@ class SampleContacts(
         val id = draft.id ?: ((current.maxOfOrNull { it.id } ?: 0L) + 1L)
         val before = current.firstOrNull { it.id == id }
         if (draft.id != null && before == null) return null
-        val contact = Contact(id, draft.name.trim().ifEmpty { numbers.firstOrNull()?.number ?: "" }, numbers, draft.starred, before?.photo)
+        val contact = Contact(id, draft.name.trim().ifEmpty { numbers.firstOrNull()?.number ?: draft.emails.firstOrNull()?.address ?: "" }, numbers, draft.starred, before?.photo)
         current = current.filter { it.id != id } + contact
         emails[id] = draft.emails.filter { it.address.isNotBlank() }.map { DraftEmail(it.address.trim(), it.label) }
         for (listener in listeners) listener()
@@ -288,6 +296,7 @@ class SampleContacts(
     }
 
     override suspend fun contacts(): List<Contact> = current.sortedBy { it.name.lowercase() }
+        .map { contact -> emails[contact.id]?.let { all -> contact.copy(emails = all.map { PhoneNumber(it.address, it.label) }) } ?: contact }
 
     override suspend fun lookup(number: String): Contact? =
         current.firstOrNull { contact -> contact.numbers.any { PhoneNumbers.same(it.number, number) } }

@@ -3,55 +3,23 @@ package dev.kpui.editor.model
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * [ProjectFs] on Android's Storage Access Framework: paths are `content://` URIs, as the
- * system's file picker hands them out (`ACTION_OPEN_DOCUMENT` for a file,
- * `ACTION_OPEN_DOCUMENT_TREE` for a folder). An app keeps the right to read a URI only while the
- * activity that received it lives, unless it takes a persistable permission on it.
+ * [ProjectFs] for single files of Android's: a path is the `content://` URI of a file that
+ * another app handed over. Such a file comes without its folder; a folder that the user picked
+ * is a [DocumentProjectFs] over a [SafDocumentTree].
  */
 class SafProjectFs(private val resolver: ContentResolver) : ProjectFs {
-    override suspend fun list(path: String): List<FsEntry> = withContext(Dispatchers.IO) {
-        val uri = Uri.parse(path)
-        // A tree URI from the picker (`/tree/<id>`) names the folder chosen; a document URI built
-        // from it (`/tree/<id>/document/<id>`) names a folder below. Both carry the tree, which
-        // the children are asked through. (`DocumentsContract.isDocumentUri` would tell them
-        // apart too, but needs a Context for tree URIs and throws without one.)
-        val segments = uri.pathSegments
-        val parent = if (segments.size >= 4 && segments[2] == "document") DocumentsContract.getDocumentId(uri)
-        else DocumentsContract.getTreeDocumentId(uri)
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, parent)
-        val columns = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-        )
-        val entries = ArrayList<FsEntry>()
-        resolver.query(children, columns, null, null, null)?.use { rows ->
-            while (rows.moveToNext()) {
-                val id = rows.getString(0)
-                val isDirectory = rows.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
-                val child = DocumentsContract.buildDocumentUriUsingTree(uri, id)
-                entries += FsEntry(rows.getString(1) ?: id, child.toString(), isDirectory)
-            }
-        }
-        entries.sortedForListing()
-    }
+    override suspend fun list(path: String): List<FsEntry> = throw UnsupportedOperationException("No folder: $path")
 
-    override suspend fun read(path: String): String = withContext(Dispatchers.IO) {
-        val stream = resolver.openInputStream(Uri.parse(path)) ?: error("Cannot open $path")
-        stream.use { it.readBytes().decodeToString() }
-    }
+    override suspend fun read(path: String): String = withContext(Dispatchers.IO) { resolver.readText(Uri.parse(path)) }
 
     override suspend fun write(path: String, text: String) {
-        withContext(Dispatchers.IO) {
-            // "wt" truncates; plain "w" leaves the old end of a longer file behind on some providers.
-            val stream = resolver.openOutputStream(Uri.parse(path), "wt") ?: error("Cannot write $path")
-            stream.use { it.write(text.encodeToByteArray()) }
-        }
+        withContext(Dispatchers.IO) { resolver.writeText(Uri.parse(path), text) }
     }
 
     /** What the document's provider calls it, else the URI's last part. */
@@ -64,4 +32,72 @@ class SafProjectFs(private val resolver: ContentResolver) : ProjectFs {
         }.getOrNull()
         named ?: (uri.lastPathSegment ?: path).substringAfterLast('/').substringAfterLast(':')
     }
+}
+
+/**
+ * The folder that the system's picker (`ACTION_OPEN_DOCUMENT_TREE`) returned as [uri], for a
+ * [DocumentProjectFs]. An app keeps the right to it only while the activity that received it
+ * lives, unless it takes a persistable permission.
+ */
+class SafDocumentTree(private val resolver: ContentResolver, private val uri: Uri) : DocumentTree {
+    override val rootId: String = DocumentsContract.getTreeDocumentId(uri)
+
+    private fun uriOf(id: String): Uri = DocumentsContract.buildDocumentUriUsingTree(uri, id)
+
+    override suspend fun name(id: String): String? = withContext(Dispatchers.IO) {
+        runCatching { entry(uriOf(id)).name }.getOrNull()
+    }
+
+    override suspend fun children(id: String): List<DocumentEntry> = withContext(Dispatchers.IO) {
+        val rows = resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(uri, id), COLUMNS, null, null, null)
+            ?: error("The folder cannot be listed")
+        rows.use {
+            val entries = ArrayList<DocumentEntry>(it.count)
+            while (it.moveToNext()) entries += DocumentEntry(it.getString(0), it.getString(1) ?: it.getString(0), it.getString(2) == Document.MIME_TYPE_DIR)
+            entries
+        }
+    }
+
+    override suspend fun read(id: String): String = withContext(Dispatchers.IO) { resolver.readText(uriOf(id)) }
+
+    override suspend fun write(id: String, text: String) {
+        withContext(Dispatchers.IO) { resolver.writeText(uriOf(id), text) }
+    }
+
+    override suspend fun create(parent: String, name: String, isFolder: Boolean): DocumentEntry = withContext(Dispatchers.IO) {
+        // A file of a type that Android knows gets that type's ending added when its name has
+        // another; this type has none, so the name stays as it was typed.
+        val type = if (isFolder) Document.MIME_TYPE_DIR else "application/octet-stream"
+        entry(DocumentsContract.createDocument(resolver, uriOf(parent), type, name) ?: error("$name could not be made in this folder"))
+    }
+
+    override suspend fun rename(id: String, name: String): DocumentEntry = withContext(Dispatchers.IO) {
+        entry(DocumentsContract.renameDocument(resolver, uriOf(id), name) ?: error("This folder's files cannot be renamed"))
+    }
+
+    override suspend fun delete(id: String) {
+        withContext(Dispatchers.IO) {
+            if (!DocumentsContract.deleteDocument(resolver, uriOf(id))) error("This folder's files cannot be deleted")
+        }
+    }
+
+    private fun entry(document: Uri): DocumentEntry =
+        resolver.query(document, COLUMNS, null, null, null)?.use {
+            if (it.moveToFirst()) DocumentEntry(it.getString(0), it.getString(1) ?: it.getString(0), it.getString(2) == Document.MIME_TYPE_DIR) else null
+        } ?: error("The file is not there")
+
+    private companion object {
+        val COLUMNS = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+    }
+}
+
+private fun ContentResolver.readText(uri: Uri): String {
+    val stream = openInputStream(uri) ?: error("Cannot open $uri")
+    return stream.use { it.readBytes().decodeToString() }
+}
+
+private fun ContentResolver.writeText(uri: Uri, text: String) {
+    // "wt" truncates; plain "w" leaves the old end of a longer file behind on some providers.
+    val stream = openOutputStream(uri, "wt") ?: error("Cannot write $uri")
+    stream.use { it.write(text.encodeToByteArray()) }
 }

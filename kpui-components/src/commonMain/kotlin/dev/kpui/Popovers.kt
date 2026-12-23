@@ -19,7 +19,7 @@ internal fun Div.raised(radius: Float) {
     val palette = current.palette
     bg(palette.surface)
     border(current.metrics.borderWidth, palette.border)
-    rounded(radius.px)
+    corners(radius.px)
     textColor(palette.text)
     shadow(Color.Black.withAlpha(if (current.isDark) 0.45f else 0.16f), offsetY = 8.px, blur = 24.px)
 }
@@ -60,7 +60,7 @@ class MenuScope internal constructor(
         entry.apply {
             row(); itemsCenter(); gap(24.px)
             h(metrics.controlHeight); px(10.px)
-            rounded((metrics.radius.value - 2f).coerceAtLeast(0f).px)
+            corners((metrics.radius.value - 2f).coerceAtLeast(0f).px)
             cursorPointer()
             focusable()
             enabled(enabled)
@@ -349,7 +349,7 @@ fun Div.tooltip(label: String, delayMillis: Long = 500, placement: Placement = P
         bg(palette.text)
         textColor(palette.surface)
         px(8.px); py(4.px)
-        rounded(current.metrics.radius)
+        corners(current.metrics.radius)
         maxW(280.px)
         textSize((current.metrics.fontSize.value - 1f).px)
         text(label)
@@ -433,7 +433,7 @@ fun sheet(
     val corner = (current.metrics.radius.value * 3f).px
     raised(corner.value)
     // Square where it meets the window's edge.
-    rounded(corner, corner, 0.px, 0.px)
+    current.metrics.radii(corner.value).let { rounded(it.topLeft.px, it.topRight.px, 0.px, 0.px) }
     div {
         w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone()
         bg(palette.borderStrong)
@@ -481,7 +481,7 @@ fun drawer(
     val corner = (current.metrics.radius.value * 3f).px
     raised(corner.value)
     // Square where it meets the window's edge.
-    rounded(0.px, corner, corner, 0.px)
+    current.metrics.radii(corner.value).let { rounded(0.px, it.topRight.px, it.bottomRight.px, 0.px) }
     current.styles.apply(this, "drawer")
     style()
     content()
@@ -579,7 +579,7 @@ class MenuBarScope internal constructor(
             id(title)
             row(); itemsCenter()
             h((metrics.controlHeight.value - 4f).px); px(10.px)
-            rounded((metrics.radius.value - 2f).coerceAtLeast(0f).px)
+            corners((metrics.radius.value - 2f).coerceAtLeast(0f).px)
             cursorPointer()
             // Its commands are for what has focus, so a press here does not take it.
             keepFocus()

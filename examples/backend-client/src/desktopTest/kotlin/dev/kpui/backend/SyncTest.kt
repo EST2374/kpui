@@ -3,7 +3,11 @@ package dev.kpui.backend
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
 import java.io.IOException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -176,6 +180,30 @@ class SyncTest {
         server.expireAccessTokens()
         assertEquals(1, calendar.authorized { api, token -> api.devices(token) }.size)
         assertTrue(calendar.signedIn && notes.signedIn)
+    }
+
+    @Test
+    fun twoProgramsRenewTheirTokensOneAfterTheOther() = runBlocking {
+        server.addUser("anna", "secret-password")
+        val vault = MemoryVault()
+        val settings = SettingsStore.inMemory()
+        val turns = File.createTempFile("kpui-backend", ".lock").apply { deleteOnExit() }
+        // The answer of a server far away: long enough for the other program to ask too.
+        fun program() = Backend(settings, DeviceInfo("Computer", "linux"), vault) {
+            val near = server.transport("Computer")
+            object : HttpTransport by near {
+                override suspend fun send(request: HttpRequest): HttpResponse = near.send(request).also { delay(100) }
+            }
+        }.also { it.turns = turns }
+        val notes = program()
+        assertTrue(notes.signIn("localhost:8080", "anna", "secret-password"))
+        val calendar = program()
+        calendar.authorized { api, token -> api.devices(token) }
+        repeat(3) {
+            server.expireAccessTokens()
+            listOf(notes, calendar).map { program -> async { program.authorized { api, token -> api.devices(token) } } }.awaitAll()
+            assertTrue(calendar.signedIn && notes.signedIn)
+        }
     }
 
     @Test
@@ -374,6 +402,10 @@ class SyncTest {
         fun near(address: String) = HomeNetwork.isNear(java.net.InetAddress.getByName(address))
         for (home in listOf("10.0.2.2", "172.20.0.1", "192.168.178.20", "169.254.3.4", "100.64.0.9", "fd00::5", "fe80::1")) assertTrue(near(home), home)
         for (away in listOf("127.0.0.1", "::1", "8.8.8.8", "100.128.0.1", "172.32.0.1", "2001:db8::1")) assertFalse(near(away), away)
+        // The editor asks for a computer's name and no web address (EditorActivity).
+        for ((server, home) in listOf("tcp://192.168.1.5" to true, "tcp://127.0.0.1" to false, "tcp://[fd00::5]" to true, "tcp://pc.local" to true, "tcp://not a name" to false)) {
+            assertEquals(home, runBlocking { HomeNetwork.has(server) }, server)
+        }
         fun bytes(address: String) = java.net.InetAddress.getByName(address).address
         assertTrue(HomeNetwork.covers(bytes("2001:db8:1:2::7"), 64, bytes("2001:db8:1:2:ffff::1")))
         assertFalse(HomeNetwork.covers(bytes("2001:db8:1:2::7"), 64, bytes("2001:db8:1:3::7")))
