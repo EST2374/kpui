@@ -6,6 +6,8 @@ import dev.kpui.ImageRequest
 import dev.kpui.decodeImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -289,6 +291,12 @@ object DarkMap {
  * (`If-None-Match`, `If-Modified-Since`), so that an unchanged tile costs an answer without a
  * picture. Without a connection the kept tile shows, however old. Two requests run at a time,
  * and after a refusal (403, 429, a server error) none for [PAUSE_MILLIS].
+ *
+ * Every request costs a phone's radio, which is most of what a map costs its battery. So a
+ * level's tiles are asked for only once the map has stayed on it for [LEVEL_REST_MILLIS]: two
+ * fingers that zoom out by five levels pass four that nobody looks at. And a request that is
+ * on its way when its tile leaves the screen is read to its end and kept, instead of being
+ * paid for and thrown away.
  */
 class WebTiles(
     private val template: String,
@@ -382,11 +390,33 @@ class WebTiles(
         if (gzip) headers["Accept-Encoding"] = "gzip"
         if (kept?.etag != null) headers["If-None-Match"] = kept.etag
         if (kept?.lastModified != null) headers["If-Modified-Since"] = kept.lastModified
-        val answer = try {
-            gate.withPermit {
-                requests++
-                http.get(url(tile, twice), headers)
+        stay(tile.level)
+        // Up to here a tile nobody waits for any more is let go; from here on it is kept.
+        return gate.withPermit { withContext(NonCancellable) { ask(tile, twice, name, kept, headers) } }
+    }
+
+    // The level asked for last, and since when, in nanoseconds.
+    private var level = -1
+    private var levelSince = 0L
+
+    // Waits until the map has stayed on [level] for a moment.
+    private suspend fun stay(level: Int) {
+        val now = System.nanoTime()
+        val waited = synchronized(gate) {
+            if (level != this.level) {
+                // The first level is where the map opens: nobody passes through it.
+                levelSince = if (this.level < 0) now - LEVEL_REST_MILLIS * 1_000_000 else now
+                this.level = level
             }
+            (now - levelSince) / 1_000_000
+        }
+        if (waited < LEVEL_REST_MILLIS) delay(LEVEL_REST_MILLIS - waited)
+    }
+
+    private suspend fun ask(tile: TileId, twice: Boolean, name: String, kept: StoredTile?, headers: Map<String, String>): ByteArray? {
+        val answer = try {
+            requests++
+            http.get(url(tile, twice), headers)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -430,6 +460,9 @@ class WebTiles(
 
         /** How long no tile is asked for after the server refused one. */
         const val PAUSE_MILLIS = 60_000L
+
+        /** How long the map has to stay on a level before its tiles are asked for. */
+        const val LEVEL_REST_MILLIS = 150L
 
         /** How many tiles are fetched at a time. */
         const val PARALLEL = 2

@@ -2,10 +2,12 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.maps.HttpAnswer
 import dev.kpui.examples.apps.maps.LabelKind
 import dev.kpui.examples.apps.maps.MapCamera
 import dev.kpui.examples.apps.maps.MapDefaults
 import dev.kpui.examples.apps.maps.MapFix
+import dev.kpui.examples.apps.maps.MapHttp
 import dev.kpui.examples.apps.maps.MapLabel
 import dev.kpui.examples.apps.maps.MapPalette
 import dev.kpui.examples.apps.maps.MapStyle
@@ -22,6 +24,10 @@ import dev.kpui.examples.apps.maps.VectorTile
 import dev.kpui.examples.apps.maps.VectorTileWriter
 import dev.kpui.examples.apps.maps.VectorTiles
 import dev.kpui.examples.apps.maps.mapsThemes
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -427,6 +433,31 @@ class VectorMapTest {
         assertNotNull(direct.picture(middle, false, 256f).load(256, 256))
         assertEquals(3, server.describesAsked.size)
         assertEquals("https://tiles.example/v/14/8192/8192.pbf", server.asked.last())
+    }
+
+    @Test
+    fun theFirstPictureCalledOffLeavesTheVectorTileToTheOthers() = runBlocking {
+        val server = SampleMapServer()
+        val sent = CompletableDeferred<Unit>()
+        val slow = CompletableDeferred<Unit>()
+        val http = object : MapHttp {
+            override suspend fun get(url: String, headers: Map<String, String>): HttpAnswer {
+                if (url.endsWith(".pbf")) {
+                    sent.complete(Unit)
+                    slow.await()
+                }
+                return server.get(url, headers)
+            }
+        }
+        val tiles = VectorTiles(MapDefaults.VECTOR_TILES, http, null, Drawn()::draw, clock = { now })
+        // Two tiles drawn from the same vector tile; the one that asked for it leaves the screen.
+        val first = async { tiles.picture(TileId(15, 16384, 16384), false, 256f).load(256, 256) }
+        sent.await()
+        val second = async(start = CoroutineStart.UNDISPATCHED) { tiles.picture(TileId(15, 16385, 16384), false, 256f).load(256, 256) }
+        first.cancelAndJoin()
+        slow.complete(Unit)
+        assertNotNull(second.await(), "the other one is drawn")
+        assertEquals(1, server.tilesAsked.size, "from the one request")
     }
 
     @Test

@@ -36,8 +36,8 @@ import kotlin.test.assertTrue
  * Travelling a route in the maps app (W8, "Start" on a route's details): a fake phone reports
  * places along the island's route from the Central Station to the harbour, and the journey's
  * card follows it leg by leg; "Next" moves on by hand, "End" and the back key leave; the screen
- * stays on meanwhile; a route with live data is asked for again once a minute. And the map's
- * buttons on a phone's short screen, which must not lie under the directions' card.
+ * stays on meanwhile; a route with live data is asked for again, once a minute when something is
+ * near. And the map's buttons on a phone's short screen, which must not lie under the directions' card.
  */
 class MapsJourneyTest {
     private val staleReads = ArrayList<StaleRead>()
@@ -279,6 +279,10 @@ class MapsJourneyTest {
         val (window, model, server) = Triple(opened.window, opened.model, opened.server)
         opened.travel()
         assertEquals(3, model.journey.route!!.legs[1].delayMinutes)
+        // Four minutes before the tram leaves: soon enough for every minute to count.
+        now = model.journey.route!!.legs[1].start - 4 * 60_000L
+        window.advance(Journey.TICK_MILLIS)
+        window.answered()
         val asked = server.plansAsked.size
         server.tramDelay = 5
         // Within the minute, nothing is asked.
@@ -299,6 +303,46 @@ class MapsJourneyTest {
         window.advance(120_000L)
         window.answered()
         assertEquals(asked + 1, server.plansAsked.size)
+    }
+
+    @Test
+    fun whileNothingIsNearLiveDataIsAskedForSeldomAndNeverInTheBackground() {
+        val opened = open(null)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        opened.travel()
+        // The same route, set out on forty minutes before its tram leaves.
+        model.journey.end()
+        window.settle()
+        val leaves = model.directions.options[0].legs[1].start
+        now = leaves - 40 * 60_000L
+        window.clickText("Start")
+        window.settle()
+        fun asksIn(minutes: Int): Int {
+            val before = server.plansAsked.size
+            repeat(minutes * 4) {
+                now += Journey.TICK_MILLIS
+                window.advance(Journey.TICK_MILLIS)
+            }
+            window.answered()
+            return server.plansAsked.size - before
+        }
+        assertEquals(4, asksIn(20), "every five minutes, where it was twenty requests")
+        val nearer = asksIn(15)
+        assertTrue(nearer in 5..9, "more and more often towards the departure: $nearer")
+        assertEquals(4, asksIn(4), "and once a minute before it")
+        // It should have left, and has not: its delay is what counts now.
+        assertEquals(5, asksIn(5))
+
+        // Nobody looks at an app that is not on screen.
+        model.pause()
+        val asked = server.plansAsked.size
+        now += 30 * 60_000L
+        window.advance(30 * 60_000L)
+        assertEquals(asked, server.plansAsked.size)
+        server.tramDelay = 7
+        model.resume()
+        window.answered()
+        assertEquals(7, model.journey.route!!.legs[1].delayMinutes, "back on screen, the delay is there at once")
     }
 
     @Test

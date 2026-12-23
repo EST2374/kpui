@@ -28,6 +28,11 @@ import dev.kpui.examples.apps.maps.TileStore
 import dev.kpui.examples.apps.maps.UrlHttp
 import dev.kpui.examples.apps.maps.WebTiles
 import dev.kpui.examples.apps.maps.mapsThemes
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.net.InetSocketAddress
@@ -467,6 +472,42 @@ class MapsTest {
         val holes = WebTiles(MapDefaults.TILES, SampleMapServer { null }, null, clock = { now })
         assertNull(holes.bytes(tile))
         assertNull(holes.trouble)
+    }
+
+    @Test
+    fun aLevelPassedThroughIsNotAskedForAndATileOnItsWayIsKept() = runBlocking {
+        val server = SampleMapServer { pixel }
+        val sent = CompletableDeferred<Unit>()
+        val slow = CompletableDeferred<Unit>()
+        val http = object : MapHttp {
+            override suspend fun get(url: String, headers: Map<String, String>): HttpAnswer {
+                if ("/11/" in url) {
+                    sent.complete(Unit)
+                    slow.await()
+                }
+                return server.get(url, headers)
+            }
+        }
+        val tiles = WebTiles(MapDefaults.TILES, http, TileStore(folder()), clock = { now })
+        // Where the map opens nothing waits.
+        assertNotNull(tiles.bytes(TileId(15, 1, 1)))
+        // Two fingers zoom out: each level's tile leaves the screen before the next one's comes.
+        for (level in 14 downTo 12) {
+            val passed = launch(Dispatchers.IO) { tiles.bytes(TileId(level, 1, 1)) }
+            delay(WebTiles.LEVEL_REST_MILLIS / 10)
+            passed.cancelAndJoin()
+        }
+        assertEquals(1, tiles.requests, "nobody saw those levels")
+        // The level it stays on is asked for; a tile whose request is out when it leaves the
+        // screen is there when the map comes back to it.
+        val left = launch(Dispatchers.IO) { tiles.bytes(TileId(11, 1, 1)) }
+        sent.await()
+        left.cancel()
+        slow.complete(Unit)
+        left.join()
+        assertEquals(2, tiles.requests)
+        assertContentEquals(pixel, tiles.bytes(TileId(11, 1, 1)))
+        assertEquals(2, tiles.requests, "paid for once")
     }
 
     @Test
