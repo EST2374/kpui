@@ -1805,3 +1805,17 @@ to press, and the `VirtualClock` let a test wait out the long press.
     and the apps gave names to the icon buttons that had none. *Would help:* a check in tests
     that names every button without words. And what lies behind an open folder or a dialog is
     still read: nothing says that a page is covered for now.
+236. **A swipe built every page again for every frame, and nothing showed it (launcher).** EST felt
+    that turning the home screen's pages is a little jerky. The finger's place was a state of
+    the view that holds all pages, so each move rendered, laid out and painted every icon of
+    every page and the dock (343 KB of garbage a frame at the desk), and letting go changed the
+    launcher's model, which rendered everything once more in the first frame of the glide. The
+    motion itself was uneven too: the page jumped by the 10 pixels that tell a swipe from a
+    tap, a second swipe during the glide jumped to where the first one was going, the glide
+    took 280 ms however fast the finger was, and it began with a frame that stood still.
+    *Done:* the strip of pages, each page and the dots are views of their own and the page that
+    shows an entity of its own, for the home screen and the drawer; a frame of a swipe renders
+    one view and allocates 5 KB. The strip is taken hold of where it is and goes on at the
+    finger's speed, and a short flick turns the page. *Would help:* `animate` always starts from
+    rest, so whatever a finger lets go of (the drawer, a sheet) stands still for one frame. And
+    the inspector could say which views render in every frame of a gesture.

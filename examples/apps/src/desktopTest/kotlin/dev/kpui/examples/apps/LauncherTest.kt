@@ -1436,6 +1436,162 @@ class LauncherTest {
         assertEquals(0, model.page)
     }
 
+    // Three pages with one app each in the same column, by whose places a test sees where the
+    // pages are; the finger moves 8 ms a step, as on a phone with 120 Hz.
+    private fun threePages() {
+        val three = "kpui-launcher 2\ndock sample.phone\npage - sample.mail\npage - sample.notes\npage - sample.maps\n"
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(three))
+        host.dispose()
+        host = HeadlessWindow(390, 800, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+    }
+
+    /** Where the strip of pages is, as the last frame drew it: 0 for the first page, -390 for the second. */
+    private fun stripLeft(): Float {
+        val shown = listOf("Mail", "Notes", "Maps").withIndex().first { (_, name) -> window.shows(name) }
+        val icon = window.boundsOf("sample." + shown.value.lowercase())
+        return icon.x + icon.width / 2 - 1.5f * 390f / LauncherModel.COLUMNS - shown.index * 390f
+    }
+
+    /** Moves the finger from [from] to [to] in [steps] frames of 8 ms and gives the strip's place in each. */
+    private fun swipeFrames(from: Float, to: Float, steps: Int, y: Float = 600f): List<Float> = (1..steps).map { step ->
+        host.advance(8)
+        fingerMove(from + (to - from) * step / steps, y)
+        host.renderFrame()
+        stripLeft()
+    }
+
+    @OptIn(InternalKpuiApi::class)
+    @Test
+    fun aSwipeBuildsNoPageAgain() {
+        threePages()
+        val rendered = ArrayList<Int>()
+        window.onFrameStats = { rendered.add(it.viewsRendered) }
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 100f, steps = 10)
+        assertEquals(10, rendered.size)
+        assertTrue(rendered.all { it == 1 }, "only the strip renders while the finger moves it: $rendered")
+
+        rendered.clear()
+        fingerUp(100f, 600f)
+        settle()
+        assertEquals(1, model.page)
+        assertTrue(rendered.max() <= 2, "turning the page renders the strip and the dots: $rendered")
+
+        // The drawer's pages are the same: the page that comes within reach is built, no other.
+        model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" })
+        host.dispose()
+        host = HeadlessWindow(390, 480, clock = VirtualClock()) { LauncherView(model) }
+        host.renderPng()
+        model.openDrawer()
+        settle()
+        rendered.clear()
+        window.onFrameStats = { rendered.add(it.viewsRendered) }
+        fingerDown(300f, 250f)
+        for (step in 1..10) {
+            host.advance(8)
+            fingerMove(300f - step * 20f, 250f)
+            host.renderFrame()
+        }
+        assertTrue(rendered.all { it == 1 }, "only the drawer's strip renders: $rendered")
+        rendered.clear()
+        fingerUp(100f, 250f)
+        settle()
+        assertEquals(1, model.drawerPage)
+        assertTrue(rendered.max() <= 3, "the strip, the dots and the page that came near: $rendered")
+    }
+
+    @Test
+    fun aSwipeStartsWithoutAJumpAndGoesOnFromWhereThePagesAre() {
+        threePages()
+        assertEquals(0f, stripLeft(), 0.5f)
+        // The pages wait until the finger has moved far enough to be a swipe, and start from there.
+        fingerDown(300f, 600f)
+        val first = swipeFrames(300f, 200f, steps = 20)
+        for ((a, b) in (listOf(0f) + first).zipWithNext()) {
+            assertTrue(a - b in -0.5f..5.5f, "5 pixels a frame at most, as the finger: $first")
+        }
+        assertEquals(-90f, first.last(), 0.5f)
+        fingerUp(200f, 600f)
+        assertEquals(1, model.page)
+
+        // A second swipe while they still glide takes hold of them where they are.
+        repeat(6) {
+            host.advance(8)
+            host.renderFrame()
+        }
+        val gliding = stripLeft()
+        assertTrue(gliding in -380f..-100f, "still on the way to page 1: $gliding")
+        fingerDown(300f, 600f)
+        host.renderFrame()
+        val held = stripLeft()
+        fingerMove(289f, 600f)
+        host.renderFrame()
+        assertEquals(held - 1f, stripLeft(), 0.5f)
+        fingerMove(150f, 600f)
+        fingerUp(150f, 600f)
+        settle()
+        assertEquals(2, model.page)
+        assertEquals(-780f, stripLeft(), 0.5f)
+    }
+
+    @Test
+    fun aFlickTurnsThePageHoweverShortAndOneBackDoesNot() {
+        threePages()
+        // 45 pixels, less than the 15 % of the width a slow finger needs, but fast.
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 255f, steps = 4)
+        fingerUp(255f, 600f)
+        settle()
+        assertEquals(1, model.page)
+
+        // The same way slowly stays.
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 255f, steps = 60)
+        fingerUp(255f, 600f)
+        settle()
+        assertEquals(1, model.page)
+
+        // Far to the left, then flicked back to the right: the finger thought better of it.
+        fingerDown(300f, 600f)
+        swipeFrames(300f, 100f, steps = 10)
+        swipeFrames(100f, 200f, steps = 14)
+        fingerUp(200f, 600f)
+        settle()
+        assertEquals(1, model.page)
+        assertEquals(-390f, stripLeft(), 0.5f)
+    }
+
+    @Test
+    fun aFastSwipeGlidesOnAsFastAsTheFinger() {
+        threePages()
+        fingerDown(330f, 600f)
+        val swiped = swipeFrames(330f, 90f, steps = 10)
+        fingerUp(90f, 600f)
+        val glide = ArrayList<Float>()
+        glide.add(swiped.last())
+        repeat(40) {
+            host.advance(8)
+            host.renderFrame()
+            glide.add(stripLeft())
+        }
+        // 24 pixels a frame by finger; a glide of 280 ms would have begun with half of that.
+        // Nor do the pages stand still for a frame as the finger lifts.
+        val steps = glide.zipWithNext { a, b -> a - b }
+        assertTrue(steps[0] in 16f..30f && steps[1] in 16f..30f, "the glide begins at the finger's speed: $steps")
+        assertEquals(-390f, glide.last(), 0.5f)
+        // Past the last page the strip follows a third of the way and comes back.
+        model.showPage(2)
+        settle()
+        fingerDown(300f, 600f)
+        val past = swipeFrames(300f, 100f, steps = 20)
+        assertEquals(-780f - 190f / 3f, past.last(), 0.5f)
+        fingerUp(100f, 600f)
+        settle()
+        assertEquals(2, model.page)
+        assertEquals(-780f, stripLeft(), 0.5f)
+    }
+
     @Test
     fun aLongPressOnAFreePlaceStartsTheEditModeAndATapThereEndsIt() {
         fingerDown(300f, 600f)
