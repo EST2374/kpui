@@ -114,6 +114,13 @@ class Lighting(
  * the GPU renderer, shows the nearest at each pixel, so that meshes that cut through each
  * other (an arm through a sleeve, a chair under a table) meet where they cross there. Layers
  * keep their order on it too: a higher one is drawn over a lower one wherever they are.
+ *
+ * What a call of [mesh], [ground] or [softShadow] works out (its vertices moved and lit, its
+ * triangles kept and cut) is kept until the next frame: when the camera and the light are as
+ * they were and the same call comes again in the same place, with the same mesh, unchanged
+ * since, and the same transform, it is copied instead. So in a scene where a person moves
+ * through a room, only the person costs a frame its light. Make meshes once, outside the
+ * block: one made anew in every frame is a new mesh and is always worked out again.
  */
 class Scene3DScope internal constructor() {
     /** The camera of the scene being drawn. */
@@ -236,6 +243,20 @@ class Scene3DScope internal constructor() {
 
     private val shadowTransform = Transform3D()
 
+    // What each call of the last frames added, by its place among the frame's calls; see the
+    // class's KDoc. The frame's camera and light as numbers (what begin works out), and a turn
+    // that changes with them, so that every kept call is stale at once.
+    private val kept = ArrayList<Kept>()
+    private var call = 0
+    private var frameKey = FloatArray(64)
+    private var frameKeySize = -1
+    private var turn = 0
+    // The call being drawn, when it is to be kept once done, and where its vertices and
+    // triangles begin.
+    private var keeping: Kept? = null
+    private var keepVertices = 0
+    private var keepTriangles = 0
+
     /**
      * Draws [mesh], placed by [transform] (none: as it is). [lit] shades it by [lighting];
      * without, it shows its own colours, faded by the fog. A lower [layer] (from -64 to 63) is
@@ -244,16 +265,24 @@ class Scene3DScope internal constructor() {
      * that costs about as much again as the mesh itself.
      */
     fun mesh(mesh: Mesh, transform: Transform3D? = null, lit: Boolean = true, layer: Int = 0, castsShadow: Boolean = false) {
-        add(mesh, transform?.m, lit, levelOf(layer), 0xFFFFFFFF.toInt(), shadow = false)
+        val model = transform?.m
+        val level = levelOf(layer)
+        if (reuse(mesh, model, lit, level, WHITE, castsShadow)) return
+        add(mesh, model, lit, level, WHITE, shadow = false)
         if (castsShadow && shadowOpacity > 0f) {
-            add(mesh, transform?.m, false, CAST_LEVEL, 0, shadow = true)
-            if (shadowSoftness > 0f) addRim(mesh, transform?.m)
+            add(mesh, model, false, CAST_LEVEL, 0, shadow = true)
+            if (shadowSoftness > 0f) addRim(mesh, model)
         }
+        kept()
     }
 
     /** Draws [mesh] under everything else in the scene, [GROUND_LAYER]: a floor, a road, a lawn. */
     fun ground(mesh: Mesh, transform: Transform3D? = null, lit: Boolean = true) {
-        add(mesh, transform?.m, lit, levelOf(GROUND_LAYER), 0xFFFFFFFF.toInt(), shadow = false)
+        val model = transform?.m
+        val level = levelOf(GROUND_LAYER)
+        if (reuse(mesh, model, lit, level, WHITE, false)) return
+        add(mesh, model, lit, level, WHITE, shadow = false)
+        kept()
     }
 
     /**
@@ -271,7 +300,10 @@ class Scene3DScope internal constructor() {
     ) {
         // A hair above the ground, so that it is not cut by the plane it lies on.
         shadowTransform.reset().translate(x, y + 0.001f, z).scale(radius, 1f, radiusZ)
-        add(Mesh.softDisc, shadowTransform.m, false, levelOf(SHADOW_LAYER), color.argb, shadow = false)
+        val level = levelOf(SHADOW_LAYER)
+        if (reuse(Mesh.softDisc, shadowTransform.m, false, level, color.argb, false)) return
+        add(Mesh.softDisc, shadowTransform.m, false, level, color.argb, shadow = false)
+        kept()
     }
 
     /**
@@ -389,6 +421,189 @@ class Scene3DScope internal constructor() {
             fogR = fog.color.red / 255f
             fogG = fog.color.green / 255f
             fogB = fog.color.blue / 255f
+        }
+        call = 0
+        copiedCalls = 0
+        if (!sameFrameKey()) turn++
+    }
+
+    /**
+     * Whether everything a call's vertices and triangles depend on, besides the call itself, is
+     * as it was in the last frame: the view, the near and far planes, the lights, the fog and
+     * the shadows. Keeps this frame's for the next.
+     */
+    private fun sameFrameKey(): Boolean {
+        val size = 12 + 3 + 6 + 7 * pointCount + 6 + 9 + 2
+        if (frameKey.size < size) frameKey = FloatArray(max(size, frameKey.size * 2))
+        keySame = size == frameKeySize
+        keyAt = 0
+        for (i in 0 until 12) put(view[i])
+        put(light[0]); put(light[1]); put(light[2])
+        put(lightR); put(lightG); put(lightB); put(ambientR); put(ambientG); put(ambientB)
+        for (i in 0 until 7 * pointCount) put(points[i])
+        put(if (hasFog) 1f else 0f); put(fogStart); put(fogEnd); put(fogR); put(fogG); put(fogB)
+        put(shadowOpacity); put(shadowX); put(shadowZ); put(shadowY)
+        put(shadowR); put(shadowG); put(shadowB); put(shadowSoftness); put(pointCount.toFloat())
+        put(near); put(far)
+        frameKeySize = size
+        return keySame
+    }
+
+    private var keyAt = 0
+    private var keySame = false
+
+    private fun put(value: Float) {
+        if (frameKey[keyAt] != value) { keySame = false; frameKey[keyAt] = value }
+        keyAt++
+    }
+
+    /**
+     * Copies what the same call added in the last frame, if it is the same as this one and
+     * the frame's camera and light are too, and answers whether it did. If not, this call is
+     * marked to be kept once it is done ([kept]), when it repeated its last frame's.
+     */
+    private fun reuse(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, casts: Boolean): Boolean {
+        val index = call++
+        if (kept.size == index) kept.add(Kept())
+        val entry = kept[index]
+        val same = entry.matches(mesh, model, lit, level, tint, casts)
+        if (same && entry.turn == turn && entry.filled) {
+            paste(entry)
+            copiedCalls++
+            return true
+        }
+        // Filled when the call comes again as it was, so that one that changes every frame
+        // (a moving arm) costs no copying.
+        val repeated = same && entry.turn == turn
+        if (!same) entry.set(mesh, model, lit, level, tint, casts)
+        entry.turn = turn
+        entry.filled = false
+        keeping = if (repeated) entry else null
+        keepVertices = vertices
+        keepTriangles = triangles
+        return false
+    }
+
+    /** Ends a call that [reuse] did not copy: keeps what it added, if it is to be kept. */
+    private fun kept() {
+        val entry = keeping ?: return
+        keeping = null
+        entry.fill(keepVertices, vertices, keepTriangles, triangles)
+    }
+
+    /** Adds [entry]'s vertices and triangles to the frame's. */
+    private fun paste(entry: Kept) {
+        val base = vertices
+        val nv = entry.vertexCount
+        ensureVertices(base + nv)
+        entry.vx.copyInto(vx, base, 0, nv)
+        entry.vy.copyInto(vy, base, 0, nv)
+        entry.vz.copyInto(vz, base, 0, nv)
+        entry.vc.copyInto(vc, base, 0, nv)
+        entry.used.copyInto(used, base, 0, nv)
+        vertices += nv
+        val nt = entry.triangleCount
+        if (nt == 0) return
+        ensureTriangles(triangles + nt)
+        val corners = corners
+        val from = entry.corners
+        val at = triangles * 3
+        for (i in 0 until nt * 3) corners[at + i] = from[i] + base
+        entry.levels.copyInto(levels, triangles, 0, nt)
+        entry.depths.copyInto(depths, triangles, 0, nt)
+        if (triangles == 0) {
+            nearest = entry.nearest; furthest = entry.furthest
+        } else {
+            if (entry.nearest < nearest) nearest = entry.nearest
+            if (entry.furthest > furthest) furthest = entry.furthest
+        }
+        triangles += nt
+        castTriangles += entry.castCount
+    }
+
+    /** What one call of [mesh], [ground] or [softShadow] added to a frame, kept for the next. */
+    private inner class Kept {
+        var mesh: Mesh? = null
+        var edition = -1
+        val model = FloatArray(16)
+        var hasModel = false
+        var lit = false
+        var level = 0
+        var tint = 0
+        var casts = false
+        var turn = -1
+        var filled = false
+
+        var vertexCount = 0
+        var vx = EMPTY_FLOATS
+        var vy = EMPTY_FLOATS
+        var vz = EMPTY_FLOATS
+        var vc = EMPTY_INTS
+        var used = BooleanArray(0)
+        var triangleCount = 0
+        var corners = EMPTY_INTS
+        var levels = EMPTY_INTS
+        var depths = EMPTY_FLOATS
+        var nearest = 0f
+        var furthest = 0f
+        var castCount = 0
+
+        fun matches(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, casts: Boolean): Boolean {
+            if (this.mesh !== mesh || edition != mesh.edition || this.lit != lit || this.level != level ||
+                this.tint != tint || this.casts != casts || hasModel != (model != null)
+            ) return false
+            if (model != null) for (i in 0 until 16) if (this.model[i] != model[i]) return false
+            return true
+        }
+
+        fun set(mesh: Mesh, model: FloatArray?, lit: Boolean, level: Int, tint: Int, casts: Boolean) {
+            this.mesh = mesh
+            edition = mesh.edition
+            hasModel = model != null
+            model?.copyInto(this.model)
+            this.lit = lit
+            this.level = level
+            this.tint = tint
+            this.casts = casts
+        }
+
+        /** Keeps the frame's vertices from [v0] to [v1] and triangles from [t0] to [t1]. */
+        fun fill(v0: Int, v1: Int, t0: Int, t1: Int) {
+            val nv = v1 - v0
+            if (vx.size < nv) {
+                val size = max(nv, vx.size * 2)
+                vx = FloatArray(size); vy = FloatArray(size); vz = FloatArray(size)
+                vc = IntArray(size); used = BooleanArray(size)
+            }
+            this@Scene3DScope.vx.copyInto(vx, 0, v0, v1)
+            this@Scene3DScope.vy.copyInto(vy, 0, v0, v1)
+            this@Scene3DScope.vz.copyInto(vz, 0, v0, v1)
+            this@Scene3DScope.vc.copyInto(vc, 0, v0, v1)
+            this@Scene3DScope.used.copyInto(used, 0, v0, v1)
+            vertexCount = nv
+            val nt = t1 - t0
+            if (levels.size < nt) {
+                val size = max(nt, levels.size * 2)
+                corners = IntArray(size * 3); levels = IntArray(size); depths = FloatArray(size)
+            }
+            val from = this@Scene3DScope.corners
+            for (i in 0 until nt * 3) corners[i] = from[t0 * 3 + i] - v0
+            this@Scene3DScope.levels.copyInto(levels, 0, t0, t1)
+            this@Scene3DScope.depths.copyInto(depths, 0, t0, t1)
+            triangleCount = nt
+            var near = Float.MAX_VALUE
+            var far = -Float.MAX_VALUE
+            var cast = 0
+            for (t in 0 until nt) {
+                val d = depths[t]
+                if (d < near) near = d
+                if (d > far) far = d
+                if (levels[t] == CAST_LEVEL) cast++
+            }
+            nearest = near
+            furthest = far
+            castCount = cast
+            filled = true
         }
     }
 
@@ -817,12 +1032,15 @@ class Scene3DScope internal constructor() {
         return k
     }
 
+    private fun ensureTriangles(count: Int) {
+        if (count <= levels.size) return
+        val size = max(count, levels.size * 2)
+        levels = levels.copyOf(size); depths = depths.copyOf(size); corners = corners.copyOf(size * 3)
+        sortKeys = IntArray(size); order = IntArray(size); spare = IntArray(size)
+    }
+
     private fun keep(a: Int, b: Int, c: Int, level: Int) {
-        if (triangles == levels.size) {
-            val size = triangles * 2
-            levels = levels.copyOf(size); depths = depths.copyOf(size); corners = corners.copyOf(size * 3)
-            sortKeys = IntArray(size); order = IntArray(size); spare = IntArray(size)
-        }
+        ensureTriangles(triangles + 1)
         val at = triangles * 3
         corners[at] = a; corners[at + 1] = b; corners[at + 2] = c
         val distance = -(vz[a] + vz[b] + vz[c]) / 3f
@@ -878,9 +1096,36 @@ class Scene3DScope internal constructor() {
         spare = to
     }
 
+    // What the last frame that was written out consisted of, and how many triangles it gave
+    // the scene: a frame like it leaves [xy] and its siblings as they are.
+    private var writtenCalls = -1
+    private var writtenTriangles = 0
+    private var writtenWidth = 0f
+    private var writtenHeight = 0f
+    private var writtenFocalX = 0f
+    private var writtenFocalY = 0f
+    private var writtenGround = 0
+    private var writtenShadows = 0
+    private var writtenRest = 0
+
+    /** How many frames in a row gave the scene what was written before, without sorting; for tests. */
+    internal var unchangedFrames = 0
+        private set
+
     /** Projects, sorts and writes what was drawn into [scene], at ([x], [y]) on it. */
     internal fun finish(scene: Scene, x: Float, y: Float) {
         if (triangles == 0) return
+        // Nothing moved: every call copied what it added to the frame before (so the camera and
+        // the light are that frame's too), and the canvas is as large. Projected and sorted,
+        // this would come out as it did then, and that is still in the arrays.
+        if (copiedCalls == call && call == writtenCalls && triangles == writtenTriangles &&
+            width == writtenWidth && height == writtenHeight && focalX == writtenFocalX && focalY == writtenFocalY
+        ) {
+            unchangedFrames++
+            emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
+            return
+        }
+        unchangedFrames = 0
         val halfW = width / 2f
         val halfH = height / 2f
         val scaleX = halfW * focalX
@@ -935,6 +1180,20 @@ class Scene3DScope internal constructor() {
         // Flat on the ground, the shadows have no use for depths.
         val shadows = if (cast > 0) write(under, under + cast, shadowXy, shadowColors, null) else 0
         val rest = write(under + cast, triangles, xy, colors, depthsOut)
+        writtenCalls = call
+        writtenTriangles = triangles
+        writtenWidth = width
+        writtenHeight = height
+        writtenFocalX = focalX
+        writtenFocalY = focalY
+        writtenGround = ground
+        writtenShadows = shadows
+        writtenRest = rest
+        emit(scene, x, y, ground, shadows, rest)
+    }
+
+    /** Gives [scene] the triangles written for the ground, the shadows cast and the rest, at ([x], [y]). */
+    private fun emit(scene: Scene, x: Float, y: Float, ground: Int, shadows: Int, rest: Int) {
         if (ground + shadows + rest == 0) return
         scene.pushClip(x, y, width, height)
         if (ground > 0) scene.trianglesWithin(groundXy, groundColors, ground, x, y, 0f, 0f, width, height, groundDepths)
@@ -984,6 +1243,10 @@ class Scene3DScope internal constructor() {
         return out
     }
 
+    /** How many calls the last frame copied from the frame before; for tests. */
+    internal var copiedCalls = 0
+        private set
+
     /** How many triangles the last frame kept after culling and clipping; for tests. */
     internal val keptTriangles: Int get() = triangles
 
@@ -1003,6 +1266,9 @@ class Scene3DScope internal constructor() {
         const val SHADOW_LAYER = -1
 
         private val DEFAULT_SHADOW = Color(0x40000000)
+
+        // A tint that leaves a mesh's colours as they are.
+        private const val WHITE = 0xFFFFFFFF.toInt()
 
         // Layers become levels that leave a place for the shadows cast: between the ground's
         // and the soft shadows', where no layer can go. Odd for layers, so the sort's byte holds
