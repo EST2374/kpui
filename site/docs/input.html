@@ -74,7 +74,8 @@ pressed on, which is what lets a slider be dragged past its ends. Touches scroll
 a touch that turns into a scroll is not a click.</p>
 <p>On the desktop <code>onFileDrop { it.paths }</code> hears of files and folders that are
 dragged out of a file manager and let go over the element. It bubbles like a click, so a
-handler on a window's root takes whatever no pane inside it asks for.</p>
+handler on a window's root takes whatever no pane inside it asks for. While they hover, the
+element that would take them has its <code>filesOver { }</code> style.</p>
 
 <h2 id="focus">Focus and keys</h2>
 <p><code>focusable()</code> makes an element take focus by click and by Tab. Focus rings show

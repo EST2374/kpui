@@ -48,6 +48,7 @@ class SdlWindowTest {
                 onScrollWheel { log.add("scroll ${it.deltaX} ${it.deltaY}") }
                 onBack { log.add("back") }
                 onFileDrop { log.add("drop ${it.paths} ${it.localPosition.x} ${it.localPosition.y}") }
+                onFilesOver { log.add("files $it") }
             }
         }
     }
@@ -155,6 +156,18 @@ class SdlWindowTest {
             drop("/tmp/ä.kt", x = 60f)
         }
         assertEquals(listOf("drop [/tmp/a file.txt, /tmp/ordner] 40.0 50.0", "drop [/tmp/ä.kt] 60.0 50.0"), probe.log)
+    }
+
+    @Test
+    fun filesDraggedOverTheWindowAreShownUntilTheyLeave() {
+        send(SDL_EVENT_DROP_BEGIN) { }
+        send(SDL_EVENT_DROP_POSITION) { drop.x = 40f; drop.y = 50f }
+        send(SDL_EVENT_DROP_POSITION) { drop.x = 45f; drop.y = 50f }
+        send(SDL_EVENT_DROP_POSITION) { drop.x = 150f; drop.y = 50f }
+        send(SDL_EVENT_DROP_POSITION) { drop.x = 40f; drop.y = 50f }
+        // Out of the window again, nothing was let go.
+        send(SDL_EVENT_DROP_COMPLETE) { drop.x = 40f; drop.y = 50f }
+        assertEquals(listOf("files true", "files false", "files true", "files false"), probe.log)
     }
 
     @Test

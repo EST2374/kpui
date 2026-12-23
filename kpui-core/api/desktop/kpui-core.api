@@ -327,6 +327,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	protected final fun clearChildren ()V
 	public final fun enabled (Z)Ldev/kpui/Div;
 	public final fun expanded (Z)Ldev/kpui/Div;
+	public final fun filesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focus (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusVisible (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun focusable (Z)Ldev/kpui/Div;
@@ -361,6 +362,7 @@ public class dev/kpui/Div : dev/kpui/Element, dev/kpui/ParentElement, dev/kpui/S
 	public final fun onContextMenu (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onDoubleTap (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onFileDrop (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
+	public final fun onFilesOver (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public fun onFocusChange (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onHover (Lkotlin/jvm/functions/Function1;)Ldev/kpui/Div;
 	public final fun onKey (Ljava/lang/String;Lkotlin/jvm/functions/Function0;)Ldev/kpui/Div;
@@ -1218,6 +1220,7 @@ public final class dev/kpui/LookupKt {
 	public static final fun click (Ldev/kpui/Window;Ldev/kpui/Found;)V
 	public static final fun click (Ldev/kpui/Window;Ljava/lang/Object;)V
 	public static final fun clickText (Ldev/kpui/Window;Ljava/lang/String;)V
+	public static final fun dragFiles (Ldev/kpui/Window;Ljava/lang/Object;)Z
 	public static final fun dropFiles (Ldev/kpui/Window;Ljava/lang/Object;[Ljava/lang/String;)Z
 	public static final fun find (Ldev/kpui/Window;Lkotlin/jvm/functions/Function1;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/Window;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;
@@ -3251,6 +3254,8 @@ public final class dev/kpui/Window {
 	public final fun dispatch (Ldev/kpui/Action;)Z
 	public final fun dispatch (Ldev/kpui/Action;Ldev/kpui/ElementId;)Z
 	public final fun dispose ()V
+	public final fun dragFiles (FF)Z
+	public final fun dragFilesExit ()V
 	public final fun draw (FFFJ)Ldev/kpui/Scene;
 	public static synthetic fun draw$default (Ldev/kpui/Window;FFFJILjava/lang/Object;)Ldev/kpui/Scene;
 	public final fun dropFiles (FFLjava/util/List;Ldev/kpui/Modifiers;)Z
@@ -3298,6 +3303,7 @@ public final class dev/kpui/Window {
 	public final fun isActionAvailable (Ldev/kpui/Action;)Z
 	public final fun isActionAvailable (Ldev/kpui/Action;Ldev/kpui/ElementId;)Z
 	public final fun isActive (Ldev/kpui/ElementId;)Z
+	public final fun isFilesOver (Ldev/kpui/ElementId;)Z
 	public final fun isFlinging ()Z
 	public final fun isFocusVisible (Ldev/kpui/ElementId;)Z
 	public final fun isFocused (Ldev/kpui/ElementId;)Z
@@ -3516,6 +3522,7 @@ public final class dev/kpui/desktop/HeadlessWindow : dev/kpui/WindowHost {
 	public final fun drag (Ljava/lang/Object;FFJJ)V
 	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;FFFFJIJILjava/lang/Object;)V
 	public static synthetic fun drag$default (Ldev/kpui/desktop/HeadlessWindow;Ljava/lang/Object;FFJJILjava/lang/Object;)V
+	public final fun dragFiles (Ljava/lang/Object;)V
 	public final fun dropFiles (Ljava/lang/Object;[Ljava/lang/String;)V
 	public final fun find (Lkotlin/jvm/functions/Function1;)Ljava/util/List;
 	public static synthetic fun find$default (Ldev/kpui/desktop/HeadlessWindow;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/util/List;

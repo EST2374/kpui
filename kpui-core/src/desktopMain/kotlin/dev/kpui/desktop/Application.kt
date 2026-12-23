@@ -26,6 +26,7 @@ import java.awt.dnd.DropTarget
 import java.awt.dnd.DropTargetAdapter
 import java.awt.dnd.DropTargetDragEvent
 import java.awt.dnd.DropTargetDropEvent
+import java.awt.dnd.DropTargetEvent
 import java.awt.event.InputEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
@@ -443,7 +444,8 @@ class DesktopWindow internal constructor(
 
     /**
      * Files dragged out of another program: the pointer says that they would be taken only
-     * over an element that asked for them, and what is let go there goes to the window.
+     * over an element that asked for them, which can show it too, and what is let go there goes
+     * to the window.
      */
     private fun installFileDrops() {
         val drops = object : DropTargetAdapter() {
@@ -453,9 +455,11 @@ class DesktopWindow internal constructor(
             private fun answer(e: DropTargetDragEvent) {
                 val at = SwingUtilities.convertPoint(e.dropTargetContext.component, e.location, layer)
                 val taken = e.isDataFlavorSupported(DataFlavor.javaFileListFlavor) &&
-                    window.acceptsFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel())
+                    window.dragFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel())
                 if (taken) e.acceptDrag(DnDConstants.ACTION_COPY) else e.rejectDrag()
             }
+
+            override fun dragExit(e: DropTargetEvent) = window.dragFilesExit()
 
             override fun drop(e: DropTargetDropEvent) {
                 if (!e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return e.rejectDrop()
