@@ -7,7 +7,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import dev.kpui.Kpui
 import dev.kpui.examples.apps.Feedback
+import dev.kpui.examples.apps.WhatsNew
 
 /**
  * The examples' process: what every app shares is set once here, before any activity starts.
@@ -27,6 +29,8 @@ class ExamplesApplication : Application() {
         // Where a build names the project's feedback service (the manifest's meta-data, from
         // -Pkpui.feedbackServer=...); without one the reports go by mail.
         Feedback.server = named?.getString("dev.kpui.feedback.server")?.takeIf { it.isNotBlank() }
+        // A released app carries its version's changelog (examples/released-apps/build.gradle.kts).
+        if (kpui != null) startWhatsNew()
         Feedback.open = { address ->
             val view = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
@@ -49,5 +53,13 @@ class ExamplesApplication : Application() {
                 false
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startWhatsNew() {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+        val changelog = runCatching { assets.open("whats-new.txt").bufferedReader().use { it.readText() } }.getOrNull()
+        WhatsNew.start(code, changelog, Kpui.settings("updates"))
     }
 }

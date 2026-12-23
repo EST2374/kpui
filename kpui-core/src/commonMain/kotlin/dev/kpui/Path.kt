@@ -27,6 +27,22 @@ class Path {
     private var verbArray = Array(8) { Verb.Close }
     private var coordinateArray = FloatArray(16)
 
+    /** Whether ([x], [y]) is within the box around this path, drawn at ([left], [top]) and scaled. */
+    internal fun spans(x: Float, y: Float, left: Float, top: Float, scaleX: Float, scaleY: Float): Boolean {
+        var before = false
+        var after = false
+        var above = false
+        var below = false
+        var i = 0
+        while (i + 1 < coordinateCount) {
+            if (left + coordinateArray[i] * scaleX <= x) before = true else after = true
+            if (top + coordinateArray[i + 1] * scaleY <= y) above = true else below = true
+            if (before && after && above && below) return true
+            i += 2
+        }
+        return false
+    }
+
     /** How many verbs the path has. */
     var verbCount = 0
         private set

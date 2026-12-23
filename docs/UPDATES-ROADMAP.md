@@ -224,6 +224,17 @@ These cannot be changed once a build is out, so they are made before the first o
   with no code of their own.
 - Android 14 and later remember which installer owns an app's updates; installing from another
   source asks the user once. The page says so.
+- **Built** (2026-12-22): `examples/released-apps/scripts/fdroid_repo.py` makes `/fdroid/repo` and
+  the page `/apps/` (link, QR code, F-Droid, Droid-ify, Neo Store, Obtainium), and `pages.yml`
+  runs it each time the site is published; a release starts that. It keeps nothing between runs:
+  the last five versions of each app come from the GitHub Releases, the texts and icons from
+  `src/<app>/fastlane`, the dates from the releases. An APK with another certificate than the
+  release key's stops it, and so does one that `fdroid` left out of the index.
+  - Checked with a key made for it: the index has the four apps with their texts in both
+    languages, changelogs and icons, and the page works at phone and desktop width. Without a
+    release the site stays as it is, with neither page nor repository.
+- Left: the repository's key (docs/RELEASING.md), the first release, then adding the repository in
+  F-Droid's client on a phone and the link from the site's front page.
 
 ### R4 · From the test APK to the released apps
 
@@ -259,25 +270,41 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
   version or an unreadable one; `ChatCapture` writes its file afresh only when it is of its own
   version and otherwise only adds to it. `FormatsTest` loads the fixtures in
   `examples/apps/src/desktopTest/resources/formats/` (the launcher's version 1 and 2, the latter
-  with every kind of line). Left: the other apps' files as they get version lines, "What's
-  new", the receivers.
+  with every kind of line). Left: the other apps' files as they get version lines.
+- **"What's new" built** (2026-12-22): `WhatsNew.kt` in `examples/apps`, one line for the
+  calculator, the clock (over the alarms), the photos and the launcher's settings. The text is the
+  English changelog of F-Droid's texts; `examples/released-apps` puts the one of its versionCode into
+  the APK (`assets/whats-new.txt`), so there is one text to write per release. It shows after an
+  update until it is closed, never after an install, and never in the development APK, whose
+  version is kpui's. The receiver the clock needs is there since W1 (`MY_PACKAGE_REPLACED` in
+  `ClockAndroid.kt`); launcher, calculator and photos arm nothing.
 - On the phone, once per app with a role: update during an incoming SMS and MMS (nothing lost),
   update of the launcher while it is the home app (One UI starts it again, the layout is there),
   update of the phone app (never during a call when R8 or F-Droid install; checked by hand).
 
 ### R6 · Upgrade checks
 
-- `examples/android/scripts/upgrade_check.py`, beside `phone_check.py`: installs the previous
+- `examples/released-apps/scripts/upgrade_check.py`, built on `phone_check.py`: installs the previous
   release of an app from GitHub Releases on an emulator, fills it with data through its UI, installs
   the new build over it with `adb install -r`, and checks the data, the roles and the alarms.
 - Run before every tag; part of the release checklist in RELEASING.md, which gets a section for
   the apps.
+- **Built** (2026-12-22) and part of RELEASING.md. It signs both APKs afresh with a key of the
+  run, so it needs no release key and works before the new version is signed. Checked on an
+  Android 11 emulator with two trial versions of each app (0.1.0 and 0.1.1): the calculator's
+  history, the clock's alarm (armed before anyone opens the app), the access to the photos, the
+  launcher's settings, dock and place as the home app all outlive the update, and "What's new"
+  shows until it is closed. The first real run comes with the second release of an app; the messages and
+  phone apps get their part when they are released (an SMS during the update, R5).
 
 ### R7 · A beta channel
 
 - A second repository, `/fdroid/beta`, with the versions `-beta.N` (last digit of the
   `versionCode`). Testers add both; F-Droid offers the newer one. The stable repository never
   lists a beta.
+- To weigh first (seen 2026-12-22 while building R3): `fdroid` marks every version above an app's
+  `CurrentVersionCode` as belonging to the channel "Beta", which the client offers only to
+  someone who turned beta versions on for that app. That would do it with one repository.
 
 ### R8 · An update check in the launcher (maybe)
 
@@ -311,6 +338,9 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
   `AllowedAPKSigningKeys` set to the release certificate, so F-Droid builds from source,
   compares with the project's APK and ships the project's signature (rule 7).
 - Requires X4's audit (no proprietary libraries, no tracking) and R2's reproducible builds.
+- Its scan finds fastlane texts only at a repository's root or under a root-level `src/<flavor>`, not
+  in `examples/released-apps/src/<app>`; the texts have to be copied into `fdroiddata`
+  (`metadata/dev.kpui.<app>/<locale>/`) or linked from where it looks.
 - When it is in, X1's checkbox is ticked.
 
 ### R11 · Google's developer verification

@@ -3,7 +3,7 @@ package dev.kpui.examples.apps.contacts
 import dev.kpui.Image
 import dev.kpui.Subscription
 
-/** One of a contact's numbers, with the label the phone gives it ("Mobile", "Work"). */
+/** One of a contact's numbers, or e-mail addresses, with the label the phone gives it ("Mobile", "Work"). */
 data class PhoneNumber(val number: String, val label: String = "")
 
 /**
@@ -16,6 +16,8 @@ data class Contact(
     val numbers: List<PhoneNumber>,
     val starred: Boolean = false,
     val photo: Image? = null,
+    /** The e-mail addresses with their labels, where the source lists them with the contact. */
+    val emails: List<PhoneNumber> = emptyList(),
 ) {
     /** A colour for the initials that stays the same for the same name. */
     val hue: Float get() = ((name.hashCode() % 360 + 360) % 360).toFloat()
@@ -83,6 +85,9 @@ interface ContactSource {
      * itself (T7). Where it does not, the app opens the platform's editor with [edit].
      */
     val writes: Boolean get() = false
+
+    /** Whether a contact has to have a number to be kept: a phone's lists show people by their numbers. */
+    val needsNumber: Boolean get() = true
 
     /** The labels a number can be given, the usual one first, in English ([ContactLabels]). */
     val numberLabels: List<String> get() = ContactLabels.numberLabels
@@ -213,14 +218,15 @@ object PhoneNumbers {
 
 /**
  * Whether this contact matches what was typed in a search: words of its name that start with
- * [query] (`"an"` finds "Anna Berg" and "Jonas Anders"), or one of its numbers
- * ([PhoneNumbers.contains]).
+ * [query] (`"an"` finds "Anna Berg" and "Jonas Anders"), the start of an e-mail address, or one
+ * of its numbers ([PhoneNumbers.contains]).
  */
 fun Contact.matches(query: String): Boolean {
     val q = query.trim()
     if (q.isEmpty()) return true
     val lower = q.lowercase()
     if (name.lowercase().split(' ', '-').any { it.startsWith(lower) }) return true
+    if (emails.any { it.number.startsWith(q, ignoreCase = true) }) return true
     if (q.any { it.isLetter() }) return false
     return numbers.any { PhoneNumbers.contains(it.number, q) }
 }
