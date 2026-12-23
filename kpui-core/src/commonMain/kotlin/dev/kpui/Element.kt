@@ -1288,10 +1288,14 @@ open class Div : Element(), Styled, ParentElement {
 
         val radii = sides.radii.clampTo(bounds.width, bounds.height)
         val shadows = s.shadows
-        for (i in shadows.indices) cx.scene.shadow(bounds, radii, shadows[i])
+        val clips = s.overflowX != Overflow.Visible || s.overflowY != Overflow.Visible
+        // What it fills goes on behind the system's bars where it ends at one; what it is, the
+        // box that is laid out, pressed and scrolled, does not.
+        val filled = if (s.background != null || clips || shadows.isNotEmpty()) cx.intoBars(bounds, radii, sides.borderWidths) else bounds
+        for (i in shadows.indices) cx.scene.shadow(filled, radii, shadows[i])
         val hasBorder = !sides.borderWidths.isZero && !s.borderColor.isTransparent
         if (s.background != null || hasBorder) {
-            cx.scene.quad(bounds, radii, s.background, sides.borderWidths, s.borderColor)
+            cx.scene.quad(filled, radii, s.background, sides.borderWidths, s.borderColor)
         }
 
         val interactive = isInteractive
@@ -1299,7 +1303,6 @@ open class Div : Element(), Styled, ParentElement {
 
         val scrollsX = s.overflowX == Overflow.Scroll
         val scrollsY = s.overflowY == Overflow.Scroll
-        val clips = s.overflowX != Overflow.Visible || s.overflowY != Overflow.Visible
         var scrollX = 0f
         var scrollY = 0f
         var state: ElementState? = null
@@ -1320,7 +1323,18 @@ open class Div : Element(), Styled, ParentElement {
             scrollX = cx.snap(state.scrollX)
             scrollY = cx.snap(state.scrollY)
         }
-        if (clips) cx.pushClip(bounds.inset(sides.borderWidths), radii.shrink(sides.borderWidths))
+        // Scrolled content goes on behind the bar at the foot, and ends at the others; what is in
+        // a box that does not scroll may fill the place behind all of them.
+        val foot = if (scrollsY) cx.scrolledBottom(bounds, filled) else bounds.bottom
+        val underBar = foot > bounds.bottom
+        var ground = Color.Transparent
+        if (underBar) {
+            ground = cx.scene.colorAt(bounds.x + bounds.width / 2f, (bounds.bottom + foot) / 2f)
+            val inner = bounds.inset(sides.borderWidths)
+            cx.pushScrolledClip(Rect(inner.x, inner.y, inner.width, foot - inner.y))
+        } else if (clips) {
+            cx.pushClip((if (scrollsX || scrollsY) bounds else filled).inset(sides.borderWidths), radii.shrink(sides.borderWidths))
+        }
 
         // The children start where the layout put them, untransformed: each of them makes its
         // own box painted from this, so a chain of containers applies a transform once.
@@ -1337,6 +1351,7 @@ open class Div : Element(), Styled, ParentElement {
         if (transformed) cx.popPaintTransform()
         paintOverlay(bounds, cx)
         if (values != null) cx.inherited = outerValues
+        if (underBar && scrollY < state!!.maxScrollY) cx.fadeUnderBar(ground, bounds.x, bounds.bottom, bounds.width)
 
         if (clips) cx.popClip()
         // What is painted is what a press can grab: a scrollbar nobody sees takes no input.

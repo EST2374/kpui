@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
+  the app behind them. The background of an element that ends at a bar (a header, a
+  `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and
+  fades out there, the system's scrim is gone, and each bar gets light or dark signs by the
+  colour drawn behind it. `setKpuiContent` draws edge to edge before Android 15 as well; an
+  activity that makes its `KpuiView` itself calls the new `Activity.drawBehindSystemBars()`.
+  Nothing to do for an app that uses `surface { }`.
 - `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
   does not ask for it) keeps clear of the system bars once, not twice. When its window got the
   focus, `KpuiView` took the insets that the window's frame had already used up.

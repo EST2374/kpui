@@ -1820,6 +1820,34 @@ goes to the window being drawn (`reportContentBehindBars`), not to process-wide 
 windows or activities with different themes would otherwise overwrite each other's in every
 frame, each write rendering every view of both again.
 
+### Behind the system's bars
+
+On a phone the window reaches behind the status bar and the navigation bar, and
+`SystemAppearance.safeArea` says how far they cover it. `surface` pads its content by it. What
+is behind the bars then is the business of the paint, not of each app:
+
+- A box whose side ends where a bar begins fills on behind the bar with its background, its
+  shadow and its clip (`Window.intoBars`, called by `Div.paint`): an app's header colours the
+  status bar and its tabs the place of the three buttons. The box that is laid out and pressed
+  stays as it is. A side with a border or a round corner, a line thinner than 8 pixels and
+  what a clip keeps out of the bar do not.
+- What scrolls (`overflowYScroll`, `list`, `uniformList`) and ends at the bar at the foot is
+  drawn on behind it and fades there into the colour under it; it scrolls as if it ended at the
+  bar, so its last item comes clear of the buttons. The clip that is known inside ends a
+  quarter of a pixel above the window's edge, which is how `intoBars` and `replayView` tell
+  scrolled rows: they fill no bar, and their pictures move without a new paint. The keyboard
+  is part of the safe area, and nothing is drawn behind it.
+- A kept picture is no longer right when its view moves along a bar outside of a scroll
+  container, or when the window's size or the bars change; both paint it again
+  (`movedAlongBars`, `barsMoved`).
+- The Android host turns off the system's scrim behind the buttons and gives each bar light or
+  dark signs by the colour the scene has there (`Scene.colorAt`). Where that does not say, over
+  a picture, a 3D scene or the wallpaper, or is of middling brightness, `reportContentBehindBars`
+  decides.
+
+A window that is not the activity's own, as a status bar of kpui's own, has no bars
+(`KpuiView.isOverlay`, `Window.hasSystemBars`).
+
 ## Threading
 
 Everything runs on the platform's UI thread (the AWT event thread, Android's main thread).

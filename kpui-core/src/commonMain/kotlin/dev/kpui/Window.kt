@@ -267,6 +267,16 @@ private class Animation(var value: Float) {
     var glidedAtNanos = Long.MIN_VALUE
 }
 
+// How wide and high a box is at least whose background goes on behind a system bar, in logical
+// pixels: a divider or a thin progress bar next to it does not colour the bar.
+private const val BAR_NEIGHBOUR = 8f
+
+// Below the first luminance a bar's signs are light whatever the app said, above the second dark.
+// White and black signs are equally legible at 0.18; white ones look right on a strong colour
+// up to about the second, a blue sky for one, so there the app's word counts.
+private const val DARK_BELOW = 0.18f
+private const val LIGHT_ABOVE = 0.45f
+
 /**
  * A target that changes again this soon after its last glide is taken at once: a value that
  * something drives continuously, as a dragged slider does, is followed, not chased.
@@ -482,6 +492,21 @@ class Window(private val host: WindowHost, private val root: View) {
     // What the focused element last asked to have in view, to bring back when the window shrinks.
     private var focusRevealRect: Rect? = null
     private var lastSafeArea = Edges.Zero
+
+    // Where the system's bars begin in the frame being drawn, on device pixels ([intoBars]), and
+    // whether they, or the window's edges, are elsewhere than in the frame before: what was
+    // painted up to them is painted again then.
+    private var barTop = 0f
+    private var barRight = 0f
+    private var barBottom = 0f
+    private var barLeft = 0f
+    private var barsMoved = false
+
+    /**
+     * Whether [SystemAppearance.safeArea] is about this window. Not so for a host's window over
+     * an activity (a status bar of kpui's own): it lies elsewhere than the edges it names.
+     */
+    internal var hasSystemBars = true
 
     // The scroll container one of whose scrollbars is pressed, along which axis, whether the
     // press is on the thumb (else on the track) and where on the thumb it landed.
@@ -1114,6 +1139,8 @@ class Window(private val host: WindowHost, private val root: View) {
         if (revealId == null && (width < this.width || height < this.height || covers(area, lastSafeArea))) {
             revealFocused()
         }
+        val hadBars = lastSafeArea != Edges.Zero
+        barsMoved = area != lastSafeArea || resized && hadBars
         lastSafeArea = area
         val fontScale = SystemAppearance.fontScale
         if (fontScale != text.fontScale) {
@@ -1134,6 +1161,10 @@ class Window(private val host: WindowHost, private val root: View) {
         this.height = height
         this.scale = scale
         layoutEngine.pixel = 1f / scale
+        barTop = snap(area.top)
+        barRight = snap(width - area.right)
+        barBottom = snap(height - area.bottom)
+        barLeft = snap(area.left)
         frameTimeNanos = timeNanos
         changedNanos = askedNanos
         askedNanos = 0L
@@ -1414,6 +1445,145 @@ class Window(private val host: WindowHost, private val root: View) {
 
     internal fun bumpPressEpoch() {
         pressEpoch++
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Behind the system's bars
+    // -----------------------------------------------------------------------------------------
+
+    /**
+     * The box that an element with its box at [bounds] fills with its background: a side that
+     * ends where a system bar begins ([SystemAppearance.safeArea]) goes on behind the bar, to
+     * the edge of the window. The bars so look like what is next to them, an app's header or
+     * the tabs at its foot, without any of them knowing of the bars.
+     *
+     * Not a side with a border or a round corner, which is drawn to be seen as an edge; not a
+     * line (a divider, a thin progress bar), whose colour is not that of the place; and not
+     * what a clip keeps out of the bar, or what scrolls: a row that comes by the edge would
+     * otherwise fill the bar for a moment ([pushScrolledClip]).
+     */
+    internal fun intoBars(bounds: Rect, radii: Corners, borders: Edges): Rect {
+        val area = lastSafeArea
+        if (area === Edges.Zero || !hasSystemBars || turnDepth > 0) return bounds
+        if (bounds.width < BAR_NEIGHBOUR || bounds.height < BAR_NEIGHBOUR) return bounds
+        val clip = currentClip
+        val near = 0.5f / scale
+        var left = bounds.left
+        var top = bounds.top
+        var right = bounds.right
+        var bottom = bounds.bottom
+        var changed = false
+        if (area.top > 0f && abs(top - barTop) < near && borders.top == 0f && radii.topLeft == 0f && radii.topRight == 0f && (clip == null || clip.top < barTop - near)) {
+            top = 0f
+            changed = true
+        }
+        if (area.bottom > 0f && abs(bottom - barBottom) < near && borders.bottom == 0f && radii.bottomLeft == 0f && radii.bottomRight == 0f && (clip == null || reachesFoot(clip))) {
+            bottom = height
+            changed = true
+        }
+        if (area.left > 0f && abs(left - barLeft) < near && borders.left == 0f && radii.topLeft == 0f && radii.bottomLeft == 0f && (clip == null || clip.left < barLeft - near)) {
+            left = 0f
+            changed = true
+        }
+        if (area.right > 0f && abs(right - barRight) < near && borders.right == 0f && radii.topRight == 0f && radii.bottomRight == 0f && (clip == null || clip.right > barRight + near)) {
+            right = width
+            changed = true
+        }
+        return if (changed) Rect(left, top, right - left, bottom - top) else bounds
+    }
+
+    // Whether the place behind a bar at the window's foot is open to what [clip] holds; the clip
+    // of scrolled content ends a hair above it (pushScrolledClip).
+    private fun reachesFoot(clip: Rect): Boolean = clip.bottom > height - 0.125f / scale
+
+    /**
+     * How far down a list with its box at [bounds] shows what it scrolls, where its background
+     * reaches down to [filled]: behind the bar at the window's foot, so that nothing is cut off
+     * above the system's buttons. It still scrolls as if it ended at the bar, which leaves its
+     * last item clear of them. Not behind the keyboard, which covers everything there.
+     */
+    internal fun scrolledBottom(bounds: Rect, filled: Rect): Float =
+        if (filled.bottom > bounds.bottom && filled.bottom == height && roomUnderBar > 0f) height else bounds.bottom
+
+    /**
+     * How much more of its rows than its own box holds a list that ends at the bar at the
+     * window's foot shows ([scrolledBottom]); lists that build only what is seen build as much.
+     */
+    internal val roomUnderBar: Float
+        get() = if (hasSystemBars && SystemAppearance.keyboardHeight == 0f) lastSafeArea.bottom else 0f
+
+    /**
+     * The clip of scrolled content that goes on behind the bar at the window's foot. What is
+     * drawn is cut at [bounds]; the clip that is known inside ends a quarter of a pixel
+     * earlier, which tells [intoBars] and [replayView] that this is scrolled: rows draw no
+     * background into the bar and keep their pictures as they move.
+     */
+    internal fun pushScrolledClip(bounds: Rect) {
+        scene.pushClip(bounds)
+        val known = Rect(bounds.x, bounds.y, bounds.width, bounds.height - 0.25f / scale)
+        val clip = currentClip?.intersect(known) ?: known
+        clips.add(clip)
+        currentClip = clip
+    }
+
+    /**
+     * Lets scrolled content fade out into [ground], the colour behind it, from [top], where the
+     * system's buttons begin, down to the window's edge: they stay legible over it.
+     */
+    internal fun fadeUnderBar(ground: Color, x: Float, top: Float, width: Float) {
+        if (ground.alpha < 0xFF) return
+        scene.quad(
+            Rect(x, top, width, height - top), Corners.Zero,
+            linearGradient(90f, 0f to ground.withAlpha(0f), 0.35f to ground.withAlpha(0.82f), 1f to ground.withAlpha(0.97f)),
+        )
+    }
+
+    /**
+     * Whether a picture kept of a view may be wrong now that the view is ([dx], [dy]) from
+     * where it was painted: something in it may have come to a system bar or left it
+     * ([intoBars]). What a clip keeps out of the bars, a list's rows above all, never does.
+     */
+    private fun movedAlongBars(dx: Float, dy: Float, newClip: Boolean): Boolean {
+        val area = lastSafeArea
+        if (area === Edges.Zero || !hasSystemBars) return false
+        if (dx == 0f && dy == 0f && !newClip) return false
+        val clip = currentClip ?: return newClip || dy != 0f && area.vertical > 0f || dx != 0f && area.horizontal > 0f
+        val near = 0.5f / scale
+        if ((dy != 0f || newClip) && area.vertical > 0f && (clip.top < barTop - near || reachesFoot(clip))) return true
+        return (dx != 0f || newClip) && area.horizontal > 0f && (clip.left < barLeft - near || clip.right > barRight + near)
+    }
+
+    /**
+     * Whether what the last frame drew behind the status bar is dark, so that its signs should
+     * be light: from the colours in the scene, and where those do not say (a picture, a 3D
+     * scene, the wallpaper) or lie in the middle, from [contentIsDark]. `null` if nobody said.
+     */
+    internal fun isDarkBehindStatusBar(): Boolean? {
+        val y = barTop / 2f
+        if (barTop <= 0f) return contentIsDark ?: SystemAppearance.contentIsDark
+        return isDarkAt(width * 0.12f, y, width * 0.88f, y)
+    }
+
+    /** [isDarkBehindStatusBar] for the bar with the system's buttons, at the foot or at a side. */
+    internal fun isDarkBehindNavigationBar(): Boolean? = when {
+        // The keyboard is part of the safe area; the bar is at the foot of it.
+        barBottom < height -> (height - min((height - barBottom) / 2f, 12f)).let { isDarkAt(width * 0.2f, it, width * 0.8f, it) }
+        barRight < width -> ((barRight + width) / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f) }
+        barLeft > 0f -> (barLeft / 2f).let { isDarkAt(it, height * 0.2f, it, height * 0.8f) }
+        else -> contentIsDark ?: SystemAppearance.contentIsDark
+    }
+
+    private fun isDarkAt(x0: Float, y0: Float, x1: Float, y1: Float): Boolean? {
+        val said = contentIsDark ?: SystemAppearance.contentIsDark
+        val first = scene.colorAt(x0, y0)
+        val second = scene.colorAt(x1, y1)
+        if (first.alpha < 0xFF || second.alpha < 0xFF) return said
+        val light = (first.luminance() + second.luminance()) / 2f
+        return when {
+            light < DARK_BELOW -> true
+            light > LIGHT_ABOVE -> false
+            else -> said ?: (light < (DARK_BELOW + LIGHT_ABOVE) / 2f)
+        }
     }
 
     fun pushClip(bounds: Rect, radii: Corners = Corners.Zero) {
@@ -2048,6 +2218,7 @@ class Window(private val host: WindowHost, private val root: View) {
 
     private fun repaintAround(cache: ViewCache, x: Float, y: Float, s: RepaintScratch): Boolean {
         val count = cache.dirtyCount
+        if (barsMoved) return false
         if (!cache.canRepaintAround || count == 0 || cache.pictureLoose) return false
         // The inspector learns where boxes are from their paint, as in replayView.
         if (inspector != null) return false
@@ -2203,7 +2374,7 @@ class Window(private val host: WindowHost, private val root: View) {
     internal fun replayView(cache: ViewCache, x: Float, y: Float): Boolean {
         // The inspector learns where boxes are from their paint.
         if (inspector != null) return false
-        if (!cache.painted || cache.paintedPass != cache.node?.layoutPass) return false
+        if (barsMoved || !cache.painted || cache.paintedPass != cache.node?.layoutPass) return false
         val opsDx = x - cache.opsX
         val opsDy = y - cache.opsY
         val boxDx = x - cache.hitboxX
@@ -2212,6 +2383,7 @@ class Window(private val host: WindowHost, private val root: View) {
         // the same pixels only if it moves by whole pixels.
         if (!wholePixels(opsDx) || !wholePixels(opsDy) || !wholePixels(boxDx) || !wholePixels(boxDy)) return false
         val clip = currentClip
+        if (movedAlongBars(opsDx, opsDy, clip != cache.clip)) return false
         val boxes = cache.hitboxes
         val boxesMoved = boxDx != 0f || boxDy != 0f || clip != cache.clip
         // What a clip of the view's own leaves visible of a hitbox cannot be worked out here.
