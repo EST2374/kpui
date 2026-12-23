@@ -154,7 +154,8 @@ object Markdown {
                 val marked = quoted.firstOrNull()?.let { callout.find(it) }
                 val kind = marked?.groupValues?.get(1)?.let { name -> MdCallout.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
                 out += if (kind == null) MdBlock.Quote(at, parseLines(quoted, at))
-                else MdBlock.Callout(at, kind, marked!!.groupValues[2].trim(), parseLines(quoted.drop(1), at))
+                // The marker has a line of its own: what follows starts on the next.
+                else MdBlock.Callout(at, kind, marked!!.groupValues[2].trim(), parseLines(quoted.drop(1), at + 1))
                 i = j
                 continue
             }
@@ -243,13 +244,14 @@ object Markdown {
     }
 
     /**
-     * [text] with the checklist item on [line] ticked or unticked; any other line is returned as
-     * it was, and so is the text when [line] holds no item.
+     * [text] with the checklist item on [line] ticked or unticked, also one in a quote or a
+     * callout (`> - [ ] text`); any other line is returned as it was, and so is the text when
+     * [line] holds no item.
      */
     fun toggleItem(text: String, line: Int): String {
         val lines = text.split('\n').toMutableList()
         val target = lines.getOrNull(line) ?: return text
-        val match = Regex("^(\\s*[-*+]\\s+\\[)([ xX])(].*)$").find(target) ?: return text
+        val match = Regex("^((?:\\s*>\\s?)*\\s*[-*+]\\s+\\[)([ xX])(].*)$").find(target) ?: return text
         val mark = if (match.groupValues[2] == " ") "x" else " "
         lines[line] = match.groupValues[1] + mark + match.groupValues[3]
         return lines.joinToString("\n")

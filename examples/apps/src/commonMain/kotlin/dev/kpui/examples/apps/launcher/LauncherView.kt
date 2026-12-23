@@ -93,8 +93,9 @@ private const val FOLDER_COLUMNS = 4
 private const val FOLDER_ROWS = 4
 // An app with its label (78) and the gap below it (16), in the folder's panel.
 private const val FOLDER_ROW_HEIGHT = 94
-// How much of a fifth row shows below four, so that a fuller folder looks like it scrolls.
-private const val FOLDER_PEEK = 28
+// Room above the folder's first row inside what scrolls: a badge stands over its icon's corner,
+// and the edge of the scrolling would cut it off.
+private const val FOLDER_TOP = 6
 
 /** How long a page takes to settle after a swipe. */
 private const val SETTLE_MILLIS = 280
@@ -200,6 +201,8 @@ class LauncherView(
     private var hoveredSlot: DropSlot? = null
     private var hoveredIcon: DropSlot.Folder? = null
     private var reorderJob: Job? = null
+    // Where the open folder's apps are scrolled to, for the mark beside them.
+    private val folderScroll = ScrollHandle()
     // Each app's cell on its page as last shown, and the cell it came from, so that an app the
     // others push aside glides there instead of jumping. Keyed by app id: cells are keyed by place.
     // One map per place an icon can glide in: the home screen's pages, the dock, the drawer.
@@ -275,7 +278,7 @@ class LauncherView(
         val drawerShown = model.drawerOpen || model.drawerMoving || pull >= 0f
         // The drawer darkens the wallpaper, so it always has light text; the home screen
         // follows the wallpaper.
-        val darkInk = lightWallpaper && !model.drawerOpen
+        val darkInk = model.darkSigns
         if (systemWallpaper) {
             bg(Color.Transparent)
             // The wallpaper is behind the bars too: their icons follow it, as the text does.
@@ -303,6 +306,7 @@ class LauncherView(
                 model.drag != null || model.widgetDrag != null -> model.cancelDrag()
                 model.drawerOpen -> model.closeDrawer()
                 model.editing -> model.stopEditing()
+                else -> model.guide.back()
             }
         }
         // Every press ends here, after the app or control it started on has said what it is:
@@ -332,6 +336,7 @@ class LauncherView(
         model.openFolder?.let { id -> model.folders[id]?.let { folderSheet(it) } }
         model.drag?.let { dragged(it) }
         model.widgetDrag?.let { draggedWidget(it) }
+        if (model.guide.step != null) firstGuide(drawerShown)
         settingsSheet()
         if (model.widgetPickerOpen) widgetPicker()
         if (model.lockHintShown) lockHint()
@@ -1609,9 +1614,40 @@ class LauncherView(
                 text("Only an accessibility service may lock the screen. Turn on kpui Launcher's, or off and on again after an update…") { size(13.px); flex1() }
             }
         }
+        model.statusBar?.let { on ->
+            settingRow("kpui status bar") {
+                choice("status-bar-on", "On", on) { model.chooseStatusBar(true) }
+                choice("status-bar-off", "Off", !on) { model.chooseStatusBar(false) }
+            }
+            if (on && !model.lockAccess) {
+                div {
+                    id("allow-status-bar")
+                    row(); itemsCenter(); gap(10.px); p(12.px, 14.px); drop(16f); cursorPointer(); flexNone()
+                    bg(LauncherColors.Accent.withAlpha(0.18f)); active { opacity(0.6f) }
+                    onClick { model.requestLockAccess() }
+                    text("Only an accessibility service may draw over the phone's bar. Turn on kpui Launcher's, or off and on again after an update…") { size(13.px); flex1() }
+                }
+            }
+        }
         settingRow("Kids mode") {
             choice("kids-setup-open", "Set up…", false) { model.openKidsSetup() }
         }
+        settingRow("Guide") {
+            choice("guide-again", "Show again", false) { model.startGuide() }
+        }
+    }
+
+    /**
+     * The first start's guide, where the home screen is at rest: whatever the user opened from
+     * it has the screen to itself, but the drawer, which its step still has a word about.
+     */
+    private fun ParentElement.firstGuide(drawerShown: Boolean) {
+        val resting = model.menu == null && model.openFolder == null && model.drag == null && model.widgetDrag == null &&
+            !model.editing && !model.kids.setupOpen && model.kids.pad == PinPad.Closed
+        val visible = resting && (!drawerShown || model.guide.step == GuideStep.AllApps)
+        // Over the dock, whose apps are there to be held, and "All apps".
+        val bottom = SystemAppearance.safeArea.bottom + if (landscape) 12f else 160f
+        guideCard(model, visible, bottom) { control() }
     }
 
     /**
@@ -1886,11 +1922,9 @@ class LauncherView(
         col(); itemsCenter(); px(20.px)
         // With the keyboard up (its name being edited) the panel goes to the top of the room
         // above it, so the name and the first apps stay in sight; else it sits in the middle.
-        if (SystemAppearance.keyboardHeight > 0f) {
-            justifyStart(); pt((12f + SystemAppearance.safeArea.top).px)
-        } else {
-            justifyCenter()
-        }
+        if (SystemAppearance.keyboardHeight > 0f) justifyStart() else justifyCenter()
+        // The safe area's bottom counts the keyboard in.
+        pt((12f + SystemAppearance.safeArea.top).px); pb((12f + SystemAppearance.safeArea.bottom).px)
         bg(Color.Black.withAlpha(0.45f)); textColor(Color.White)
         // A swipe here turns no page and pulls no drawer.
         control()
@@ -1898,26 +1932,49 @@ class LauncherView(
         val apps = model.appsOf(folder)
         div {
             id("folder-panel")
-            col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px)
+            // On a phone on its side, or above the keyboard, it is as high as there is room.
+            col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px); minH(0.px)
             rounded(28.px); bg(LauncherColors.Folder.withAlpha(0.96f))
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             animate(1f, 180, Easing.EaseOut, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
             onClick {}
             textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
-                id("folder-name"); h(44.px); px(16.px); rounded(14.px)
+                id("folder-name"); h(44.px); flexNone(); px(16.px); rounded(14.px)
                 bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)
                 textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
                 textSize(18.px); fontWeight(FontWeight.Medium)
             }) { model.renameFolder(folder.id, it) }
-            // Four rows in sight and the top of a fifth; a folder filled before there was a
-            // limit scrolls.
+            // A folder holds as many apps as one puts in, and its panel never grows past four
+            // rows: the rest is reached by scrolling, and a mark at the side says where one is.
             div {
-                id("folder-apps")
-                col(); gap(16.px); minH(0.px); maxH((FOLDER_ROWS * FOLDER_ROW_HEIGHT - 16 + FOLDER_PEEK).px); overflowYScroll()
-                for (row in apps.chunked(FOLDER_COLUMNS)) div {
-                    row(); flexNone()
-                    for (app in row) appIcon(app, DragSource.Folder, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
+                relative(); col(); minH(0.px); mt((-FOLDER_TOP).px)
+                // Larger icons (the setting) make taller rows, not a taller panel.
+                val rowHeight = maxOf(FOLDER_ROW_HEIGHT - 16f, iconSide(true).value + 22f)
+                div {
+                    id("folder-apps")
+                    col(); gap(16.px); pt(FOLDER_TOP.px); minH(0.px); overflowYScroll()
+                    maxH((FOLDER_ROWS * FOLDER_ROW_HEIGHT - 16 + FOLDER_TOP).px)
+                    scrollbars(false); trackScroll(folderScroll)
+                    for (row in apps.chunked(FOLDER_COLUMNS)) div {
+                        // Of one height whatever the font gives the names, so that four rows
+                        // are exactly what fits and a folder of sixteen has nothing to scroll.
+                        row(); flexNone(); h(rowHeight.px)
+                        for (app in row) appIcon(app, DragSource.Folder, label = true).w(Fraction(1f / FOLDER_COLUMNS)).px(4.px)
+                    }
+                }
+                // Painted after the apps, so it reads where this frame has scrolled them to.
+                // Nothing to scroll, nothing drawn: that depends on the room, not on how many apps.
+                div {
+                    id("folder-scroll"); absolute(); top(FOLDER_TOP.px); bottom(0.px); right((-13).px); w(4.px)
+                    canvas({ sizeFull() }) {
+                        val most = folderScroll.maxScrollY
+                        if (most <= 0f) return@canvas
+                        val long = (height * height / (height + most)).coerceAtLeast(28f)
+                        val at = (height - long) * (folderScroll.scrollY / most).coerceIn(0f, 1f)
+                        quad(Rect(0f, 0f, width, height), Color.White.withAlpha(0.08f), radius = width / 2f)
+                        quad(Rect(0f, at, width, long), Color.White.withAlpha(0.55f), radius = width / 2f)
+                    }
                 }
             }
         }

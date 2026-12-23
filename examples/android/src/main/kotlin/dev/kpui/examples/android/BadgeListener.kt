@@ -1,6 +1,7 @@
 package dev.kpui.examples.android
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.Person
 import android.content.ComponentName
 import android.content.Context
@@ -27,11 +28,15 @@ class BadgeListener : NotificationListenerService() {
         if (connected === this) connected = null
         counts = emptyMap()
         onChange?.invoke(counts)
+        onPosted?.invoke()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = publish()
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) = publish()
+
+    /** The user muted a channel or turned its badges off, which posts nothing by itself. */
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap) = publish()
 
     private fun publish() {
         val active = try {
@@ -45,22 +50,26 @@ class BadgeListener : NotificationListenerService() {
         val posted = active.map { sbn ->
             val notification = sbn.notification
             val extras = notification.extras
+            val ranked = rankings?.getRanking(sbn.key, ranking) == true
             PostedNotification(
                 packageName = sbn.packageName,
-                ongoing = sbn.isOngoing,
+                ongoing = sbn.isOngoing || notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0,
                 groupSummary = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
                 // A paused player is no longer ongoing but keeps its controls in the shade.
                 media = extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
                     extras.getString(Notification.EXTRA_TEMPLATE)?.endsWith("MediaStyle") == true,
                 category = notification.category,
-                canShowBadge = Build.VERSION.SDK_INT < 26 || rankings?.getRanking(sbn.key, ranking) != true ||
-                    ranking.canShowBadge(),
+                silent = ranked && ranking.importance <= NotificationManager.IMPORTANCE_LOW,
+                empty = extras.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank() &&
+                    extras.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank(),
+                canShowBadge = Build.VERSION.SDK_INT < 26 || !ranked || ranking.canShowBadge(),
                 number = notification.number,
                 messages = messagesFromOthers(extras),
             )
         }
         counts = countBadges(posted)
         onChange?.invoke(counts)
+        onPosted?.invoke()
     }
 
     /**
@@ -94,6 +103,31 @@ class BadgeListener : NotificationListenerService() {
         var onChange: ((Map<String, Int>) -> Unit)? = null
 
         private var connected: BadgeListener? = null
+
+        /** Told that the notifications changed, on the main thread: the status bar reads them with [posted]. */
+        var onPosted: (() -> Unit)? = null
+
+        /** What is posted now, in the order the system ranks it; empty without the user's leave. */
+        fun posted(): List<StatusBarNotification> {
+            val listener = connected ?: return emptyList()
+            return try {
+                val order = listener.currentRanking.orderedKeys
+                val rank = HashMap<String, Int>(order.size)
+                order.forEachIndexed { i, key -> rank[key] = i }
+                listener.activeNotifications.orEmpty().sortedBy { rank[it.key] ?: Int.MAX_VALUE }
+            } catch (e: SecurityException) {
+                emptyList()
+            }
+        }
+
+        /** Takes the notification [key] away, as a swipe in the system's shade does. */
+        fun dismiss(key: String) {
+            try {
+                connected?.cancelNotification(key)
+            } catch (e: SecurityException) {
+                // Access was taken back a moment ago.
+            }
+        }
 
         /** Whether the user allowed this listener in the system's settings. */
         fun isAllowed(context: Context): Boolean {

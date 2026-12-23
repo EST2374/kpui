@@ -27,6 +27,8 @@ new contributors.
 | The common tests as Windows programs under Wine (Windows and macOS: `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :kpui-core:linkDebugTestMingwX64`, then `wine kpui-core/build/bin/mingwX64/debugTest/test.exe` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
+| Serve Isle and the example apps that run in a browser as a web page (`?sample` makes up the weather) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
+| Its tests in a headless Chrome (the apps' decimals in the browser against the JVM's) | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -37,6 +39,10 @@ new contributors.
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
 | Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
+| Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
+| The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
+| The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
+| Put the toolbox into the desktop's application menu (Linux; `uninstallToolbox` takes it out) | `./gradlew :examples:desktop:installToolbox` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
@@ -45,7 +51,7 @@ new contributors.
 | Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Regression check on an attached phone or emulator (build, install, launcher, every activity) | `python3 examples/android/scripts/phone_check.py` |
-| Tests of the keyboard (W10: model, keys, word lists, settings) | `./gradlew :examples:keyboard:desktopTest` |
+| Tests of the keyboard (W10: model, keys, word lists, settings; pictures in `examples/keyboard/build/keyboard/`) | `./gradlew :examples:keyboard:desktopTest` |
 | Build the keyboard's own APK (`dev.kpui.keyboard`, no permissions; the build fails if its manifest asks for one) | `./gradlew :examples:keyboard-android:assembleRelease` (or `assembleDebug`) |
 | Install and turn on the keyboard on a phone or emulator | `adb install -r examples/keyboard-android/build/outputs/apk/release/keyboard-android-release.apk`, then `adb shell ime enable dev.kpui.keyboard/dev.kpui.examples.keyboard.android.KeyboardService` and `adb shell ime set ...` with the same name |
 | API reference with Dokka (HTML in `build/dokka/html/`, published under `/api/` on the site) | `./gradlew :dokkaGenerate` |
@@ -90,6 +96,8 @@ examples/keyboard-android/  the keyboard as an Android app of its own (`dev.kpui
                    from the gallery APK so that it can go without any permission, INTERNET above all
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
+examples/isle-web/ Isle and the example apps that run in a browser, as a web page (Kotlin/Wasm); it
+                   compiles those of examples/apps' sources that its build file lists
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
                    native/ (Kotlin/Native program);
                    on Android it is EditorActivity in examples/android

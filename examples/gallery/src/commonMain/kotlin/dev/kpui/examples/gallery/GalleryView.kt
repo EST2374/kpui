@@ -125,6 +125,16 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
     private var turn by state(35f)
     private val housePlace = Transform3D()
 
+    // The figure that walks past the house: how far along its way it is, whether it walks by
+    // itself, and its pose, made in the frame after the first so that the gallery's start does
+    // not wait for the model to be read.
+    private var walked by state(0.55f)
+    private var walking by state(false)
+    private var walker: ModelPose? = null
+    private var walkerAsked = false
+    private var walkingSince = 0L
+    private val walkerPlace = Transform3D()
+
     init {
         GalleryKeys.install()
     }
@@ -162,7 +172,7 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             470 to { todoSection() },
             590 to { listSection() },
             480 to { chartSection() },
-            650 to { threeDSection() },
+            700 to { threeDSection() },
             670 to { textSection() },
             520 to { overlaySection() },
             540 to { commandSection() },
@@ -578,10 +588,24 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
     private fun ParentElement.threeDSection() = div {
         col(); gap(12.px)
         heading("3D", level = 2)
-        caption("Meshes in a canvas, lit, sorted back to front and casting shadows; the slider turns the house.")
+        caption("Meshes in a canvas, lit, sorted back to front and casting shadows. The house turns; the figure was made in Blender and walks and waves as its file says.")
         val degrees = turn
         val air = theme.palette.surface
+        val along = walked
+        val byItself = walking
         canvas({ h(180.px) }) {
+            if (walker == null) {
+                if (walkerAsked) walker = WalkerModel.model.pose() else { walkerAsked = true; nextFrame() }
+            }
+            var way = along
+            if (byItself) {
+                // From where the slider stands, once along the way every eight seconds.
+                if (walkingSince == 0L) walkingSince = frameTimeNanos
+                way = (along + (frameTimeNanos - walkingSince) / 8e9f) % 1f
+                nextFrame()
+            } else {
+                walkingSince = 0L
+            }
             val camera = Camera(Point3D(0.3f, 1.9f, 5f), target = Point3D(0.5f, 0.75f, 0f), fieldOfView = 34f)
             val lighting = Lighting(
                 direction = Point3D(-0.6f, 1f, 0.5f),
@@ -597,6 +621,21 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
                 // when it turns away.
                 mesh(Village.doorAndWindows, housePlace, layer = 1)
                 mesh(Village.tree, housePlace.reset().translate(1.9f, 0f, -0.6f), castsShadow = true)
+                walker?.let { pose ->
+                    val model = pose.model
+                    val walk = model.animation("Walk") ?: return@let
+                    // A walk cycle is two steps, which take the figure this far at its size.
+                    val distance = way * WALK_WAY
+                    pose.rest().animate(walk, distance / WALK_CYCLE * walk.duration)
+                    // Passing the house it waves: the action moves only an arm and the head,
+                    // and comes in and goes out over the walk's own swing of that arm.
+                    val wave = model.animation("Wave")
+                    val waving = (way - 0.3f) / 0.5f
+                    if (wave != null && waving > 0f && waving < 1f) {
+                        pose.animate(wave, waving * wave.duration, loop = false, weight = minOf(1f, waving * 8f, (1f - waving) * 8f))
+                    }
+                    model(pose, walkerPlace.reset().translate(-1.3f + distance, 0f, 1.3f).rotateY(90f).scale(WALKER_SIZE), castsShadow = true)
+                }
             }
         }
         div {
@@ -604,6 +643,20 @@ class GalleryView(rightToLeft: Boolean = false) : View() {
             slider(turn, range = 0f..360f, style = { flex1(); label("Turn") }) { turn = it }
             text("${turn.roundToInt()}°") { minW(48.px) }
         }
+        div {
+            row(); itemsCenter(); gap(12.px)
+            slider(walked, range = 0f..1f, style = { id("walk"); flex1(); label("Walk") }) { walked = it }
+            switch(walking, style = { id("walk-by-itself"); label("By itself") }) { walking = it }
+        }
+    }
+
+    private companion object {
+        // The figure is 1.8 high as Blender has it; beside the house it is a third of that.
+        const val WALKER_SIZE = 0.42f
+
+        // How far it walks past the house, and how far one cycle of its walk takes it.
+        const val WALK_WAY = 3.5f
+        const val WALK_CYCLE = 0.7f
     }
 }
 
