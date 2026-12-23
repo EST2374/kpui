@@ -77,6 +77,19 @@ then renders when a resize crosses a breakpoint, not on every pixel. The update 
 for a frame of its own, as the frame it happens in renders those views already. Outside a
 frame (a test calling `render()`) the answers are those of a window of no size.
 
+### Whether the window is in front
+
+A host tells its window when it gets or loses the system's keyboard focus
+(`Window.setWindowActive`: AWT's window focus, SDL's focus events, Android's
+`onWindowFocusChanged`, the page's `focus` and `blur`). `Window.isWindowActive` is `true` until
+a host says otherwise, so a host that cannot tell, a test's and a window that never has the
+focus (an input method's) behave as before. In a window that is not active, a text field with
+the focus paints no caret and a terminal the hollow cursor, and neither asks for the frames a
+blink needs: a field left focused in a window behind another one cost two frames a second for
+as long as its program ran. The change paints the view of the focused element again and nothing
+else. A view that looks different behind another window reads `windowActive()` in `render`;
+that is a third entity of `WindowInfo`, so only such views render when it changes.
+
 ### Passing data to a child view
 
 A constructor argument or a plain field of a child view is read once: when the parent renders

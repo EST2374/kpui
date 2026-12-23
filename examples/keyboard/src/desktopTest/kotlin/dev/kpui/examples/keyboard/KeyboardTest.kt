@@ -101,7 +101,12 @@ class FakeField(initial: String = "") : TextTarget {
         if (action == ActionKey.Enter) commit("\n")
     }
 
-    override fun keyFeedback() { ticks++ }
+    var lastTick = KeyTick.Off
+
+    override fun keyFeedback(tick: KeyTick) {
+        ticks++
+        lastTick = tick
+    }
 
     /** Keys pressed whole, as a hardware keyboard sends them: "Tab", "Ctrl+Left", "Ctrl+s". */
     val pressed = ArrayList<String>()
@@ -1255,7 +1260,8 @@ class KeyboardTest {
         val settings = SettingsStore.inMemory()
         val keyboard = KeyboardModel(settings)
         keyboard.start(KeyboardField(capitals = Capitals.None), field)
-        val host = HeadlessWindow(390, 900, clock = clock) { KeyboardSettingsView(keyboard) }
+        val played = ArrayList<KeyTick>()
+        val host = HeadlessWindow(390, 900, clock = clock) { KeyboardSettingsView(keyboard, onTick = { played += it }) }
         host.renderFrame()
         assertEquals(5, keyboard.rows.size)
         host.click("keyboard-digits")
@@ -1269,15 +1275,26 @@ class KeyboardTest {
         keyboard.up(0)
         assertEquals("3", field.value, "a long press types it")
         assertEquals(1, field.ticks)
-        host.click("keyboard-ticks-switch")
+        assertEquals(KeyTick.Normal, field.lastTick)
+        host.clickText("Strong")
         host.renderFrame()
+        keyboard.tap(keyboard.rows[0].first { it.id == "key-r" }, 0)
+        assertEquals(KeyTick.Strong, field.lastTick)
+        assertEquals(2, field.ticks)
+        host.clickText("Off")
+        host.renderFrame()
+        assertEquals(listOf(KeyTick.Strong), played, "a strength is felt as it is chosen")
         keyboard.tap(keyboard.rows[0].first { it.id == "key-w" }, 0)
-        assertEquals(1, field.ticks, "no tick once switched off")
+        assertEquals(2, field.ticks, "no tick once switched off")
         host.click("keyboard-correct")
         host.click("keyboard-point")
         host.renderFrame()
-        assertTrue(!keyboard.autoCorrect && !keyboard.pointAfterSpaces && !keyboard.keyTicks && !keyboard.numberRow)
+        assertTrue(!keyboard.autoCorrect && !keyboard.pointAfterSpaces && keyboard.keyTick == KeyTick.Off && !keyboard.numberRow)
         assertTrue(!KeyboardModel(settings).numberRow, "a keyboard started later has it so too")
+        assertEquals(KeyTick.Off, KeyboardModel(settings).keyTick)
+        // The switch there was before the strengths.
+        val older = SettingsStore.inMemory().also { it["keyboard.keyTicks"] = "false" }
+        assertEquals(KeyTick.Off, KeyboardModel(older).keyTick, "who turned the ticks off keeps them off")
 
         val keys = HeadlessWindow(390, 400, clock = clock) { KeyboardView(keyboard) }
         keys.renderFrame()
