@@ -37,7 +37,7 @@ LAUNCHER = ACTIVITY_PREFIX + "LauncherActivity"
 # Started one after the other to see that they come up and stay up. CallActivity is left out:
 # it belongs to a call.
 ACTIVITIES = ["MainActivity", "ChatActivity", "MusicActivity", "PhoneActivity",
-              "MessagesActivity", "GalleryActivity", "NotesActivity"]
+              "MessagesActivity", "GalleryActivity", "NotesActivity", "CalendarActivity"]
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 
@@ -95,7 +95,8 @@ class Phone:
                 continue
             l, t, r, b = (int(v) for v in re.findall(r"\d+", node.get("bounds", "[0,0][0,0]")))
             result.append({"text": node.get("text", ""), "class": node.get("class", ""),
-                           "hint": node.get("hint", ""), "bounds": (l, t, r, b)})
+                           "hint": node.get("hint", ""), "bounds": (l, t, r, b),
+                           "selected": node.get("selected") == "true"})
         return result
 
     def tap_node(self, node):

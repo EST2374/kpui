@@ -235,6 +235,45 @@ class ClockModel(
         store()
     }
 
+    /**
+     * Takes over the alarms the calendar asks for, in place of those it asked for before: one
+     * that is still wanted keeps what the user did with it (turned off, snoozed), one that is
+     * not goes. An alarm whose time has passed is not taken again.
+     */
+    fun setLinked(wanted: List<LinkedAlarm>) {
+        tick()
+        val before = alarms.filter { it.link.isNotEmpty() }.associateBy { it.link }
+        var id = alarms.maxOfOrNull { it.id } ?: 0
+        val now = wanted.distinctBy { it.link }.mapNotNull { ask ->
+            val old = before[ask.link]?.takeIf { it.date == ask.date && it.hour == ask.hour && it.minute == ask.minute }
+            old?.copy(label = ask.label) ?: Alarm(++id, ask.hour, ask.minute, label = ask.label, date = ask.date, link = ask.link)
+                .takeIf { it.next(this.now, time.zone) != null }
+        }
+        // One that rings or is snoozed stays until the user has seen to it, whatever became of its
+        // event; and one that is due this moment, which the calendar counts as past already.
+        val busy = before.values.filter { old ->
+            val at = Alarm.moment(old.date!!, old.hour, old.minute, time.zone)
+            val due = old.on && at <= this.now && at > this.now - LATE && old.rungAt < at
+            now.none { it.id == old.id } && (due || old.snoozedUntil > this.now || (ringing as? Ringing.AlarmRings)?.alarm?.id == old.id)
+        }
+        val all = sorted(alarms.filter { it.link.isEmpty() } + now + busy)
+        if (all == alarms) return
+        alarms = all
+        store()
+    }
+
+    /** The clock's own alarms, without the calendar's. */
+    val ownAlarms: List<Alarm> get() = alarms.filter { it.link.isEmpty() }
+
+    /** The calendar's alarms that are still to come, the next one first, and one for each event. */
+    val linkedAlarms: List<Alarm>
+        get() = alarms.filter { it.link.isNotEmpty() && (it.snoozedUntil > now || Alarm.moment(it.date!!, it.hour, it.minute, time.zone) > now) }
+            .sortedWith(compareBy({ it.date }, { it.hour }, { it.minute }))
+            .distinctBy { it.link.substringBefore('@') }
+
+    /** Shows the event an alarm of the calendar rings for, by its [Alarm.link]; the host sets it where it has a calendar. */
+    var openLinked: ((String) -> Unit)? = null
+
     /** Takes the [draft] out of the list, if it was in it, and closes the editor. */
     fun deleteDraft() {
         val gone = draft ?: return
@@ -275,7 +314,7 @@ class ClockModel(
      */
     fun requestAlarm(hour: Int, minute: Int, days: Int = 0, label: String = "", vibrate: Boolean = true, skipUi: Boolean = false) {
         tab = ClockTab.Alarms
-        val same = alarms.firstOrNull { it.hour == hour && it.minute == minute && it.days == days && it.label == label }
+        val same = ownAlarms.firstOrNull { it.hour == hour && it.minute == minute && it.days == days && it.label == label }
         if (same != null && skipUi) {
             setOn(same, true)
             return
@@ -330,7 +369,9 @@ class ClockModel(
         when (val what = ringing) {
             is Ringing.AlarmRings -> {
                 val alarm = alarms.firstOrNull { it.id == what.alarm.id }
-                if (alarm != null) replace(alarm.copy(on = alarm.repeats, snoozedUntil = 0L))
+                // The calendar's alarm has done its work, and the calendar asks for the next one.
+                if (alarm?.link?.isNotEmpty() == true) alarms = alarms - alarm
+                else if (alarm != null) replace(alarm.copy(on = alarm.repeats, snoozedUntil = 0L))
             }
             is Ringing.TimerEnds -> {
                 timerEndsAt = null
@@ -345,7 +386,7 @@ class ClockModel(
     /** Ends a snooze of [alarm] before it rings again, from the snooze's notification. */
     fun dismissSnooze(alarm: Alarm) {
         val current = alarms.firstOrNull { it.id == alarm.id } ?: return
-        replace(current.copy(on = current.repeats, snoozedUntil = 0L))
+        if (current.link.isNotEmpty()) alarms = alarms - current else replace(current.copy(on = current.repeats, snoozedUntil = 0L))
         notifications.cancel(snoozedId(alarm.id))
         store()
     }
