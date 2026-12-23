@@ -101,9 +101,21 @@ class Nominatim(
                 val detail = if (full.startsWith(name)) full.substring(name.length).trimStart(',', ' ') else full
                 val corners = (place["boundingbox"] as? List<*>)?.mapNotNull(::number)
                 val box = if (corners != null && corners.size == 4) GeoBox(corners[0], corners[1], corners[2], corners[3]) else null
-                MapPlace(name, detail, GeoPoint(latitude, longitude), box)
+                val kind = if (stops(place["category"] as? String, place["type"] as? String)) PlaceKind.Stop else PlaceKind.Found
+                MapPlace(name, detail, GeoPoint(latitude, longitude), box, kind)
             }
         }
+
+        // What OpenStreetMap calls the places that lines stop at.
+        private fun stops(category: String?, type: String?): Boolean = when (category) {
+            "railway" -> type in RAIL_STOPS
+            "public_transport" -> type != "stop_area_group"
+            "highway" -> type == "bus_stop"
+            "amenity" -> type == "bus_station" || type == "ferry_terminal"
+            else -> false
+        }
+
+        private val RAIL_STOPS = setOf("station", "halt", "stop", "tram_stop", "subway_entrance")
 
         // Nominatim writes its numbers as text.
         private fun number(value: Any?): Double? = when (value) {
