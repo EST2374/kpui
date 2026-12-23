@@ -9,6 +9,8 @@ import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.moving
+import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
 import java.util.TimeZone
 import kotlin.math.PI
@@ -113,12 +115,15 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
     private fun Div.alarmsPage() {
         val palette = theme.palette
         header("Alarms", "alarm-new" to { model.newAlarm() })
+        whatsNew { mx(12.px); mb(12.px) }
+        moving { mx(12.px); mb(12.px) }
         val next = model.nextAlarm
         text(next?.let { untilText(model.now, it.second) } ?: "No alarm is on") {
             px(20.px); pb(12.px); size(14.px); color(palette.textMuted)
         }
-        val alarms = model.alarms
-        if (alarms.isEmpty()) {
+        val alarms = model.ownAlarms
+        val linked = model.linkedAlarms
+        if (alarms.isEmpty() && linked.isEmpty()) {
             div {
                 col(); flex1(); center(); gap(12.px); px(32.px)
                 icon(ClockIcons.Alarm) { size(48.px); stroke(1.5f); color(palette.textMuted) }
@@ -126,8 +131,21 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
             }
             return
         }
-        list(count = alarms.size, key = { alarms[it].id }, estimatedHeight = 92.px, block = { id("alarms"); flex1(); px(12.px) }) { index ->
-            alarmRow(alarms[index])
+        // The calendar's alarms under a heading of their own, after the clock's.
+        val heading = if (linked.isEmpty()) 0 else 1
+        list(
+            count = alarms.size + heading + linked.size,
+            key = { if (it < alarms.size) alarms[it].id else if (it == alarms.size) "linked" else linked[it - alarms.size - 1].id },
+            estimatedHeight = 92.px, block = { id("alarms"); flex1(); px(12.px) },
+        ) { index ->
+            when {
+                index < alarms.size -> alarmRow(alarms[index])
+                index == alarms.size -> {
+                    px(8.px); pt(12.px); pb(8.px)
+                    text("From the calendar") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+                }
+                else -> linkedRow(linked[index - alarms.size - 1])
+            }
         }
     }
 
@@ -148,6 +166,34 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
                     if (alarm.snoozedUntil > model.now) "Snoozed to " + model.timeText(model.hourOf(alarm.snoozedUntil), model.minuteOf(alarm.snoozedUntil)) else null,
                 ).joinToString(" · ")
                 text(under) { size(13.px); color(palette.textMuted); ellipsis() }
+            }
+            switch(alarm.on, style = { id("alarm-${alarm.id}-on"); label("On") }) { model.setOn(alarm, it) }
+        }
+    }
+
+    // An alarm the calendar asked for: its day and what for; a tap shows the event, where the host can.
+    private fun Div.linkedRow(alarm: Alarm) {
+        val palette = theme.palette
+        val open = model.openLinked
+        div {
+            id("alarm-${alarm.id}"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(12.px)
+            drop(palette.surface, 20f)
+            if (open != null) {
+                cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { open(alarm.link) }
+            }
+            div {
+                col(); flex1(); minW(0.px); gap(2.px)
+                text(alarm.label.ifEmpty { "Reminder" }) { size(17.px); color(if (alarm.on) palette.text else palette.textMuted); ellipsis() }
+                val at = Alarm.moment(alarm.date!!, alarm.hour, alarm.minute, model.time.zone)
+                val day = when (dayNumber(at) - dayNumber(model.now)) {
+                    0L -> "Today"
+                    1L -> "Tomorrow"
+                    else -> dayText(at, model.time.zone)
+                }
+                val snoozed = if (alarm.snoozedUntil > model.now) " · Snoozed to " + model.timeText(model.hourOf(alarm.snoozedUntil), model.minuteOf(alarm.snoozedUntil)) else ""
+                text("$day, ${model.timeText(alarm.hour, alarm.minute)}$snoozed") { size(13.px); color(palette.textMuted); ellipsis() }
             }
             switch(alarm.on, style = { id("alarm-${alarm.id}-on"); label("On") }) { model.setOn(alarm, it) }
         }
@@ -358,8 +404,8 @@ class ClockView(val model: ClockModel, val themes: Themes = clockThemes()) : Vie
                 div {
                     row(); itemsCenter(); h(44.px); borderB(1.px); borderColor(palette.border)
                     text("Lap $number") { w(80.px); size(15.px); color(palette.textMuted) }
-                    text(stopwatchText(end - start)) { flex1(); size(16.px) }
-                    text(stopwatchText(end)) { size(15.px); color(palette.textMuted) }
+                    text(stopwatchText(end - start)) { flex1(); size(16.px); tabularNums() }
+                    text(stopwatchText(end)) { size(15.px); color(palette.textMuted); tabularNums() }
                 }
             }
         } else {
@@ -502,13 +548,20 @@ private fun Div.ringingScreen(model: ClockModel, ringing: Ringing) {
         when (ringing) {
             is Ringing.AlarmRings -> {
                 icon(ClockIcons.Alarm) { size(40.px); stroke(1.6f); color(palette.accent) }
-                text(model.timeText(model.hourOf(model.now), model.minuteOf(model.now))) { size(88.px); weight(FontWeight.Thin) }
+                // "12:23 AM" in one size is wider than a phone; the hour is what a sleepy eye looks for.
+                val whole = model.timeText(model.hourOf(model.now), model.minuteOf(model.now))
+                val time = whole.split(' ')
+                div {
+                    id("ring-time"); label(whole); row(); itemsBaseline(); gap(8.px)
+                    text(time[0]) { size(84.px); weight(FontWeight.Thin); singleLine() }
+                    if (time.size > 1) text(time[1]) { size(28.px); weight(FontWeight.Light); singleLine() }
+                }
                 text(ringing.alarm.label.ifEmpty { "Alarm" }) { size(22.px); color(palette.textMuted) }
             }
             is Ringing.TimerEnds -> {
                 icon(ClockIcons.Hourglass) { size(40.px); stroke(1.6f); color(palette.accent) }
                 text("Time's up") { size(44.px); weight(FontWeight.Light) }
-                text("−" + durationText((model.now - ringing.at).coerceAtLeast(0L))) { size(22.px); color(palette.textMuted) }
+                text("−" + durationText((model.now - ringing.at).coerceAtLeast(0L))) { size(22.px); color(palette.textMuted); tabularNums() }
             }
         }
         div { flex1() }

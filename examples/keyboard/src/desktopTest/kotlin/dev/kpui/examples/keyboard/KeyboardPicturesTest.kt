@@ -59,6 +59,8 @@ class KeyboardPicturesTest {
         model.numberRow = true
         model.tap(model.rows.flatten().first { it.id == "key-layer-symbols" }, 0)
         picture("keys-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
+        model.tap(model.rows.flatten().first { it.id == "key-layer-moresymbols" }, 0)
+        picture("keys-more-symbols", 388, ThemeMode.Light) { KeyboardView(model, it) }
         model.tap(model.rows.flatten().first { it.id == "key-layer-letters" }, 0)
         // Two thumbs down: a letter with its preview, and the action key, which darkens too.
         for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
@@ -85,8 +87,59 @@ class KeyboardPicturesTest {
             }) { KeyboardView(model, it) }
             model.cancel(0)
         }
+        // A finger on its way over the letters, and the word it drew.
+        if (model.wordLists.isNotEmpty()) for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            model.start(KeyboardField(capitals = Capitals.None), FakeField())
+            fun draw(host: HeadlessWindow, word: String) {
+                var at = host.boundsOf("key-${word[0]}")
+                host.window.touchDown(0, at.x + at.width / 2, at.y + at.height / 2, 0)
+                for (c in word.drop(1)) {
+                    val to = host.boundsOf("key-$c")
+                    for (step in 1..12) host.window.touchMove(0, at.x + at.width / 2 + (to.x - at.x) * step / 12f, at.y + at.height / 2 + (to.y - at.y) * step / 12f, 8)
+                    at = to
+                }
+                host.renderFrame()
+            }
+            picture("swipe-${mode.name.lowercase()}", 388, mode, before = { draw(it, "freude") }) { KeyboardView(model, it) }
+            model.up(0)
+            picture("swiped-${mode.name.lowercase()}", 388, mode) { KeyboardView(model, it) }
+        }
         picture("settings-light", 900, ThemeMode.Light) { KeyboardSettingsView(model, it) }
         picture("settings-dark", 900, ThemeMode.Dark) { KeyboardSettingsView(model, it) }
+    }
+
+    @Test
+    fun theLooks() {
+        val model = KeyboardModel()
+        model.wordLists = words()
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        for (c in "haus") model.tap(model.rows.flatten().first { it.id == "key-$c" }, 0)
+        for ((shape, color) in listOf(KeyShape.Leaf to "Red", KeyShape.Pill to "Blue", KeyShape.Square to "Yellow", KeyShape.Material to "Purple")) {
+            model.look.choose(shape)
+            model.look.choose(KeyColor.named.first { it.first == color }.second)
+            for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+                picture("look-${shape.name.lowercase()}-${mode.name.lowercase()}", 388, mode) { KeyboardView(model, keyboardThemes(mode, model.look)) }
+            }
+        }
+        picture("settings-look", 1100, ThemeMode.Light) { KeyboardSettingsView(model, keyboardThemes(ThemeMode.Light, model.look)) }
+    }
+
+    @Test
+    fun theSlipsInTheSettings() {
+        val model = KeyboardModel()
+        model.wordLists = words()
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        val middle = Landing(4f, 6f, 35f, 56f)
+        // Typed, taken back and typed right, the first of them twice.
+        for (word in listOf("gbt<<ut ", "gbt<<ut ", "vlt<<ielleicht ", "nchit<<<<icht ", "morgen ", "zusammen ", "haus ", "kommen ")) for (c in word) {
+            val id = if (c == ' ') "key-space" else if (c == '<') "key-backspace" else "key-$c"
+            model.down(0, model.rows.flatten().first { it.id == id }, 0f, 0, landing = middle)
+            model.up(0)
+            clock.advance(100)
+        }
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            picture("settings-slips-${mode.name.lowercase()}", 900, mode, before = { it.drag("keyboard-settings", 0f, -2000f) }) { KeyboardSettingsView(model, it) }
+        }
     }
 
     @Test

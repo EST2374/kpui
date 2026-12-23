@@ -107,6 +107,24 @@ dependencies {
     implementation(project(":examples:android-shared"))
 }
 
+/** Puts the changelog of an app's version into its APK, where the app shows it once after an update (R5). */
+abstract class BundleChangelog : DefaultTask() {
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val changelog: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun bundle() {
+        val file = assets.file("whats-new.txt").get().asFile
+        // The next version has none until it is written; release.py wants one before a release.
+        if (changelog.isPresent) changelog.get().asFile.copyTo(file, overwrite = true) else file.delete()
+    }
+}
+
 /**
  * Compares the manifest that goes into an app's APK with the two it is written after:
  *
@@ -150,7 +168,9 @@ abstract class CheckReleasedManifest : DefaultTask() {
     private fun text(element: Element, top: Boolean = true): String {
         val attributes = List(element.attributes.length) { element.attributes.item(it) }
             .filter { it.namespaceURI == "http://schemas.android.com/apk/res/android" }
-            .filterNot { top && (it.localName == "name" || it.localName == "taskAffinity") }
+            // The process too: what keeps the photos apart from the home screen in the development
+            // APK has nothing to be apart from in an APK of its own.
+            .filterNot { top && it.localName in setOf("name", "taskAffinity", "process") }
             .map { "${it.localName}=${it.nodeValue}" }.sorted()
         val children = List(element.childNodes.length) { element.childNodes.item(it) }.filterIsInstance<Element>().map { text(it, top = false) }.sorted()
         return "<${element.tagName} ${attributes.joinToString(" ")}>${children.joinToString("")}"
@@ -187,6 +207,13 @@ androidComponents {
             development.set(rootProject.layout.projectDirectory.file("examples/android/src/main/AndroidManifest.xml"))
             report.set(layout.buildDirectory.file("permissions/${variant.name}.txt"))
         }
+        val changelog = tasks.register<BundleChangelog>("bundle${name}Changelog") {
+            // The apps speak English only so far; the German text is for F-Droid and GitHub.
+            val text = file("src/$app/fastlane/metadata/android/en-US/changelogs/${versionOf(app).second}.txt")
+            if (text.isFile) changelog.set(text)
+        }
+        variant.sources.assets!!.addGeneratedSourceDirectory(changelog, BundleChangelog::assets)
+
         // Every APK that is built is checked, and so is `check`.
         tasks.matching { it.name == "assemble$name" || it.name == "check" }.configureEach { dependsOn(check) }
     }

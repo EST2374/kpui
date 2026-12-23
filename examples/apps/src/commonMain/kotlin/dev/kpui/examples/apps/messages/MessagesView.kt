@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.messages
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
@@ -11,7 +12,7 @@ import dev.kpui.examples.apps.avatar
 private val messagesAccent = rgb(0x3367D6)
 
 /** The messages app's light and dark theme, starting in [mode]. */
-fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = Themes(
+fun messagesThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
     light = Theme.light().withAccent(messagesAccent),
     dark = Theme.dark().withAccent(rgb(0x8AB4F8), onAccent = rgb(0x0B1E3F)),
     mode = mode,
@@ -306,23 +307,11 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                 messagesHandle.scrollToItem(maxOf(0, at - 1))
             }
         }
-        if (rows.size <= SHORT_THREAD_ROWS && target == null) {
-            // A short conversation sits at the bottom, above the composer, as in Google's
-            // Messages, not under the header: a column at least as tall as the space puts its
-            // rows at its end. The list cannot (FEEDBACK.md, apps 160), so a short one is a
-            // plain column; a search's jump still needs the list's handle.
-            div {
-                id("messages"); flex1(); minH(0.px); overflowYScroll(); stickToBottom()
-                div {
-                    id("short-thread"); col(); justifyEnd(); minH(Fraction(1f)); py(8.px)
-                    for (index in rows.indices) div { messageRow(rows, index, conversation) }
-                }
-            }
-        } else {
-            list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
-                estimatedHeight = 56.px, handle = messagesHandle, block = { id("messages"); flex1(); py(8.px); stickToBottom() }) { index ->
-                messageRow(rows, index, conversation)
-            }
+        // A short conversation sits at the bottom, above the composer, as in Google's Messages.
+        list(count = rows.size, key = { rows[it].let { row -> if (row is Message) row.id else "day-$row" } },
+            estimatedHeight = 56.px, handle = messagesHandle,
+            block = { id("messages"); flex1(); py(8.px); fillFromBottom(); stickToBottom() }) { index ->
+            messageRow(rows, index, conversation)
         }
         // The list says something came later, but it is not here: an RCS chat.
         val last = messages.lastOrNull()
@@ -420,7 +409,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     div {
                         row(); itemsCenter(); gap(6.px)
                         div { size(10.px); roundedFull(); bg(palette.danger); flexNone() }
-                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.Medium); flexNone() }
+                        text(clipTime(model.recordedMillis)) { size(15.px); weight(FontWeight.Medium); tabularNums(); flexNone() }
                         // What still fits in the message, so that the stop at the end is no surprise.
                         text("/ " + clipTime(model.recordLimitMillis)) { size(13.px); color(palette.textMuted); flexNone() }
                     }
@@ -1252,7 +1241,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
                     duration > 0 -> "Voice message · ${clipTime(duration)}"
                     else -> "Voice message"
                 }
-                text(time) { size(12.px); color(if (failed) palette.danger else ink.withAlpha(0.7f)); ellipsis() }
+                text(time) { size(12.px); color(if (failed) palette.danger else ink.withAlpha(0.7f)); tabularNums(); ellipsis() }
             }
         }
     }
@@ -1271,7 +1260,10 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
             id("picture-${part.key}")
             w(width.px); h(height.px); rounded(14.px); flexNone(); cursorPointer()
             onClick { model.showPicture(part.key) }
-            if (image != null) {
+            val moving = model.moving(part)
+            if (image != null && moving != null) {
+                img(moving) { w(width.px); h(height.px); rounded(14.px); bg(theme.palette.surfacePressed); play() }
+            } else if (image != null) {
                 img(image) { w(width.px); h(height.px); rounded(14.px); fit(ObjectFit.Cover) }
             } else {
                 bg(theme.palette.surfacePressed)
@@ -1339,10 +1331,3 @@ private const val EXCERPT_LEAD = 24
 
 /** About how many characters of a hit's text its line shows on a phone. */
 private const val EXCERPT_SHOWN = 36
-
-/**
- * Up to this many rows (messages and day headers) a conversation is a plain column that sits at
- * the bottom while it is shorter than the screen; longer ones are a list that builds only what
- * is in view. Forty rows fill a phone several times, and a desktop window about twice.
- */
-private const val SHORT_THREAD_ROWS = 40

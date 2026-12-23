@@ -84,6 +84,8 @@ jobs:
     environment: apps-release
     permissions:
       contents: write
+      # To publish the site again, with the new version in the project's F-Droid repository.
+      actions: write
     env:
       APP: ${{ needs.build.outputs.app }}
       VERSION: ${{ needs.build.outputs.version }}
@@ -116,5 +118,11 @@ jobs:
           # Not "latest": that is the libraries' release.
           gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --verify-tag --latest=false \
             --title "$(cat "$texts/en-US/title.txt") $VERSION" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # A release made with the workflow's own token starts no other workflow by itself.
+      - name: Publish the site with the new version in the F-Droid repository
+        run: gh workflow run pages.yml --ref main
         env:
           GH_TOKEN: ${{ github.token }}
