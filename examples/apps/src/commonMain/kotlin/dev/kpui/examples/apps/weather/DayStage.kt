@@ -268,7 +268,8 @@ internal class DayStage {
         val hip = 0.92f
         leg(-0.11f, hip, legL, 5f, shadow)
         leg(0.11f, hip, legR, 5f, shadow)
-        mesh(Models.torso, joint.set(root).translate(0f, hip, 0f), castsShadow = shadow)
+        mesh(Models.torso, joint.set(root).translate(0f, hip, 0f))
+        if (shadow) castShadow(Models.torsoShadow, joint)
         arm(-0.28f, hip + 0.56f, armL, -sideL, 15f, shadow)
         arm(0.28f, hip + 0.56f, armR, -sideR, 15f, shadow)
         headOn(hip + 0.62f, shadow)
@@ -290,21 +291,26 @@ internal class DayStage {
 
     private fun Scene3DScope.leg(x: Float, hip: Float, forward: Float, bend: Float, shadow: Boolean) {
         joint.set(root).translate(x, hip, 0f).rotateX(-forward)
-        mesh(Models.thigh, part.set(joint).translate(0f, -Models.LEG, 0f), castsShadow = shadow)
+        mesh(Models.thigh, part.set(joint).translate(0f, -Models.LEG, 0f))
+        if (shadow) castShadow(Models.thighShadow, part)
         // The knee bends backwards, more as the leg swings back.
         val knee = bend + max(0f, -forward) * 0.8f
-        mesh(Models.shin, part.set(joint).translate(0f, -Models.LEG, 0f).rotateX(knee).translate(0f, -Models.LEG, 0f), castsShadow = shadow)
+        mesh(Models.shin, part.set(joint).translate(0f, -Models.LEG, 0f).rotateX(knee).translate(0f, -Models.LEG, 0f))
+        if (shadow) castShadow(Models.shinShadow, part)
     }
 
     private fun Scene3DScope.arm(x: Float, shoulder: Float, forward: Float, out: Float, elbow: Float, shadow: Boolean) {
         joint.set(root).translate(x, shoulder, 0f).rotateZ(if (x < 0f) -out else out).rotateX(-forward)
-        mesh(Models.upperArm, part.set(joint).translate(0f, -Models.ARM, 0f), castsShadow = shadow)
-        mesh(Models.forearm, part.set(joint).translate(0f, -Models.ARM, 0f).rotateX(-elbow).translate(0f, -Models.ARM, 0f), castsShadow = shadow)
+        mesh(Models.upperArm, part.set(joint).translate(0f, -Models.ARM, 0f))
+        if (shadow) castShadow(Models.upperArmShadow, part)
+        mesh(Models.forearm, part.set(joint).translate(0f, -Models.ARM, 0f).rotateX(-elbow).translate(0f, -Models.ARM, 0f))
+        if (shadow) castShadow(Models.forearmShadow, part)
     }
 
     private fun Scene3DScope.headOn(neck: Float, shadow: Boolean) {
         joint.set(root).translate(0f, neck + 0.2f, 0f)
-        mesh(Models.head, joint, castsShadow = shadow)
+        mesh(Models.head, joint)
+        if (shadow) castShadow(Models.headShadow, joint)
         mesh(Models.hair, part.set(joint).translate(0f, 0.03f, -0.05f))
     }
 
@@ -700,6 +706,28 @@ private object Models {
         Mesh().add(it, Transform3D().scale(1f, 1f, 0.85f))
             .add(Mesh.sphere(0.075f, Hair, segments = 12, rings = 8), at(0f, 0.1f, -0.12f))
     }
+
+    // What throws the person's shadow: the same shapes with a fraction of the corners. Each edge
+    // of a shadow's outline is given a soft rim, so on the ground the fine ones cost more than
+    // the person, and a soft shadow shows nothing of a button or a cuff.
+    val torsoShadow = Mesh.lathe(
+        listOf(Point(0f, 0f), Point(0.19f, 0.02f), Point(0.22f, 0.12f), Point(0.22f, 0.5f), Point(0.19f, 0.6f), Point(0.05f, 0.62f), Point(0.05f, 0.72f), Point(0f, 0.72f)),
+        Coat, segments = 8,
+    ).let { Mesh().add(it, Transform3D().scale(1f, 1f, 0.6f)) }
+    val thighShadow = pill(0.078f, -0.03f, LEG + 0.03f)
+    val shinShadow = pill(0.066f, -0.03f, LEG + 0.02f).add(Mesh.box(0.13f, 0.11f, 0.23f, Trim), at(0f, -0.05f, 0.05f))
+    val upperArmShadow = pill(0.058f, -0.02f, ARM + 0.03f)
+    val forearmShadow = pill(0.052f, -0.03f, ARM + 0.04f)
+    val headShadow = Mesh.sphere(0.14f, Skin, segments = 10, rings = 6)
+
+    /** A limb in a few corners, from [bottom] to [top], for its shadow. */
+    private fun pill(radius: Float, bottom: Float, top: Float) = Mesh.lathe(
+        listOf(
+            Point(0f, bottom), Point(radius * 0.7f, bottom + radius * 0.3f), Point(radius, bottom + radius),
+            Point(radius, top - radius), Point(radius * 0.7f, top - radius * 0.3f), Point(0f, top),
+        ),
+        Trousers, segments = 6,
+    )
 
     // The train, the track and the town.
     val track = Mesh().apply {
