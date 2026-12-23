@@ -123,7 +123,8 @@ docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-R
                    RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
                    apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
-site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
+site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images,
+                   examples/web as /gallery/ and examples/isle-web as /try/
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger
