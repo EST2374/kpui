@@ -989,6 +989,15 @@ class KpuiView @JvmOverloads constructor(
         inputConnection = connection
         return connection
     }
+
+    /** Android asked for a connection after [connection] and did not take it: [connection] is the one in use. */
+    internal fun keepConnection(connection: KpuiInputConnection, of: Window) {
+        // Not one of the content that was shown before.
+        if (window !== of || !of.acceptsTextInput) return
+        inputConnection?.active = false
+        connection.active = true
+        inputConnection = connection
+    }
 }
 
 /**

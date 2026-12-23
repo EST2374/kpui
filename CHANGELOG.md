@@ -10,6 +10,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   (`autoFocus()` in an activity that is just starting) asks for the keyboard again once the
   window has it. Android ignored the first request, and what a keyboard typed there never
   reached the field until it was tapped.
+- `kpui-core` (Android): a field hears its keyboard where Android asks for an input connection
+  while the window gets the focus and then goes on with the one before (Android 17 does).
+  kpui took the latest one for the live one, and everything typed was dropped.
 - `kpui-core`: a window knows whether it is the one the user works in: `Window.isWindowActive`,
   set by the hosts with `Window.setWindowActive` (AWT, SDL, Android, the browser), and
   `windowActive()` / `WindowInfo.isActive` as state for views. In a window behind another one a
