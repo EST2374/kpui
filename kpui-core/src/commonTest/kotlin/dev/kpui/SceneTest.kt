@@ -17,4 +17,52 @@ class SceneTest {
         }
         assertEquals(expected, scene.ops.filterIsInstance<DrawOp.PushLayer>().map { it.opacity })
     }
+
+    @Test
+    fun aLineAndACircleAreNumbersThatReadAsTheShapesTheyLookLike() {
+        val scene = Scene()
+        scene.line(1f, 2f, 30f, 40f, rgb(0x112233), 3f)
+        scene.circle(50f, 60f, 5f, rgb(0x445566))
+        assertEquals(0, scene.objectCount, "no object is kept for either")
+        val line = scene.ops[0] as DrawOp.Vector
+        assertEquals(listOf(1f, 2f, 30f, 40f), line.path.coordinates.take(4))
+        assertEquals(rgb(0x112233), line.stroke)
+        assertEquals(null, line.fill)
+        assertEquals(3f, line.strokeWidth)
+        val circle = scene.ops[1] as DrawOp.Quad
+        assertEquals(Rect(45f, 55f, 10f, 10f), circle.bounds)
+        assertEquals(Corners.all(5f), circle.radii)
+        assertEquals(rgb(0x445566), circle.fill)
+    }
+
+    @Test
+    fun aLineAndACircleMoveWithTheCornerTheyBelongTo() {
+        val moved = Scene()
+        moved.line(10f, 20f, 0.3f, 0.7f, 5.1f, 9.9f, Color.Black, 1f)
+        moved.circle(10f, 20f, 3.3f, 4.4f, 2f, Color.Black)
+        moved.translate(7f / 3f, 100f / 3f, 3f)
+        val anew = Scene()
+        anew.line(37f / 3f, 160f / 3f, 0.3f, 0.7f, 5.1f, 9.9f, Color.Black, 1f)
+        anew.circle(37f / 3f, 160f / 3f, 3.3f, 4.4f, 2f, Color.Black)
+        assertEquals(anew.floats.take(anew.floatCount), moved.floats.take(moved.floatCount))
+    }
+
+    @Test
+    fun aLineOrACircleOverAPlatformViewCoversIt() {
+        fun covered(draw: Scene.() -> Unit): Boolean {
+            val scene = Scene()
+            scene.platformView("map", Rect(10f, 10f, 20f, 20f))
+            scene.draw()
+            return scene.findPlatformViews(Rect(0f, 0f, 100f, 100f)).single().covered
+        }
+        assertEquals(true, covered { line(0f, 0f, 15f, 15f, Color.Black, 1f) })
+        assertEquals(true, covered { line(0f, 8f, 50f, 8f, Color.Black, 6f) }, "its width reaches in")
+        assertEquals(false, covered { line(0f, 8f, 50f, 8f, Color.Black, 2f) })
+        assertEquals(true, covered { circle(5f, 20f, 6f, Color.Black) })
+        val triangle = Path().moveTo(0f, 0f).lineTo(6f, 0f).lineTo(6f, 6f).close()
+        assertEquals(true, covered { path(triangle, 5f, 20f, PathPaint(Color.Black)) })
+        assertEquals(false, covered { path(triangle, 2f, 20f, PathPaint(Color.Black)) })
+        assertEquals(false, covered { circle(5f, 20f, 4f, Color.Black) })
+        assertEquals(false, covered { circle(20f, 20f, 4f, Color.Transparent) })
+    }
 }

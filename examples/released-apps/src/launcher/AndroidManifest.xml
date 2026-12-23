@@ -98,5 +98,13 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/lock_service" />
         </service>
+
+        <!-- The shape and the colour picked in the launcher's settings, for kpui's keyboard and the
+             apps that are released alone to follow: to read only, and nothing else is in it. -->
+        <provider
+            android:name="dev.kpui.examples.android.LookProvider"
+            android:authorities="${applicationId}.look"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>

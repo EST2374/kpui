@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.Entity
 import dev.kpui.Subscription
+import dev.kpui.examples.apps.sync.FolderStore
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -133,7 +134,7 @@ class SubscribedCalendars(
                         val text = File(dir, FILE).readText()
                         val address = File(dir, ADDRESS).readText().trim()
                         Kept(
-                            dir.name, address, line(dir, NAME) ?: host(address), StoredCalendars.color(line(dir, COLOR)) ?: StoredCalendars.colorFor(dir.name),
+                            dir.name, address, line(dir, NAME) ?: host(address), FolderStore.color(line(dir, COLOR)) ?: StoredCalendars.colorFor(dir.name),
                             line(dir, MARK), File(dir, FILE).lastModified(), text, items(text, zone).orEmpty(),
                         )
                     } catch (e: IOException) {
@@ -195,7 +196,7 @@ class SubscribedCalendars(
                 if (!dir.isDirectory && !dir.mkdirs()) throw IOException("${dir.name} cannot be made")
                 File(dir, ADDRESS).writeText(url)
                 File(dir, NAME).writeText(name)
-                File(dir, COLOR).writeText(StoredCalendars.hex(color))
+                File(dir, COLOR).writeText(FolderStore.hex(color))
                 write(made)
             } catch (e: IOException) {
                 File(folder, key).deleteRecursively()
@@ -285,7 +286,7 @@ class SubscribedCalendars(
         return withContext(io) {
             try {
                 File(folder, "$id/$NAME").writeText(name)
-                File(folder, "$id/$COLOR").writeText(StoredCalendars.hex(color))
+                File(folder, "$id/$COLOR").writeText(FolderStore.hex(color))
                 id
             } catch (e: IOException) {
                 null

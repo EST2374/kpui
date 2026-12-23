@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.Entity
+import dev.kpui.examples.apps.sync.FolderStore
 import java.util.TimeZone
 
 /**
@@ -61,7 +62,7 @@ object CalendarFile {
     fun name(text: String): String? = head(text, "NAME", "X-WR-CALNAME")
 
     /** The colour the calendar gives itself, `0xRRGGBB`, or `null`. */
-    fun color(text: String): Int? = StoredCalendars.color(head(text, "X-APPLE-CALENDAR-COLOR"))
+    fun color(text: String): Int? = FolderStore.color(head(text, "X-APPLE-CALENDAR-COLOR"))
 
     private fun head(text: String, vararg names: String): String? =
         roots(text)?.first()?.let { root -> names.firstNotNullOfOrNull { root.text(it).trim().ifEmpty { null } } }
