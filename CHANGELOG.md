@@ -759,6 +759,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `ArrayList`s, whose changes bypassed `revision` and `platformPath`, so renderers kept drawing
   the path as it was): code that added to them builds the path with `moveTo`, `lineTo` and the
   others instead.
+- `kpui-components`: a `slider` that is given a height (`style = { h(44.px) }`, a finger's size)
+  keeps its thumb on its bar. The bar went to the middle and the thumb stayed near the top.
 
 ## 0.1.0
 

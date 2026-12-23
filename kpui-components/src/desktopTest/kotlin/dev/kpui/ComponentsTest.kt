@@ -623,6 +623,26 @@ class ComponentsTest {
     }
 
     @Test
+    fun aSlidersThumbSitsOnItsBarAtAnyHeight() {
+        for (height in listOf(null, 14f, 20f, 44f)) {
+            val slider = object : View() {
+                override fun render() = div().sizeFull().col().itemsStart()
+                    .child(slider(0.5f, thumbSize = 16.px, style = { id("level"); w(200.px); if (height != null) h(height.px) }) {})
+            }
+            val window = HeadlessWindow(300, 100, clock = VirtualClock()) { slider }
+            val middle = window.boundsOf("level").center
+            val quads = window.renderFrame().ops.filterIsInstance<DrawOp.Quad>()
+            val thumb = quads.last { it.fill == Color.White && it.bounds.width == 16f }
+            val bar = quads.first { it.bounds.height == 4f }
+            assertEquals(height ?: 20f, window.boundsOf("level").height)
+            assertEquals(middle.y, bar.bounds.center.y, 0.01f, "the bar at $height")
+            assertEquals(middle.y, thumb.bounds.center.y, 0.01f, "the thumb at $height")
+            assertEquals(middle.x, thumb.bounds.center.x, 0.01f)
+            window.dispose()
+        }
+    }
+
+    @Test
     fun darkModeSwapsThePalette() {
         ThemeManager.mode = ThemeMode.Dark
         frame()

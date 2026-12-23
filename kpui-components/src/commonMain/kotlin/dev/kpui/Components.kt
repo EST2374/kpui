@@ -611,8 +611,9 @@ fun slider(
         }
         if (showThumb) div {
             // `left` positions the thumb's edge along the full width; the negative margin
-            // shifts it back so it stays inside the track at both ends.
-            absolute(); top(((height - thumb) / 2f).px); left(Fraction(fraction)); ml(Px(-fraction * thumb))
+            // shifts it back so it stays inside the track at both ends. It does the same from the
+            // middle of the height, which a style may have made larger for a finger.
+            absolute(); top(Fraction(0.5f)); mt(Px(-thumb / 2f)); left(Fraction(fraction)); ml(Px(-fraction * thumb))
             size(thumb.px)
             roundedFull()
             bg(Color.White)
