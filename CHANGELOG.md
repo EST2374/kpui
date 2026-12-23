@@ -14,6 +14,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-native`: `ApplicationScope.lockSession`, for a lock screen on Wayland compositors with
   ext-session-lock: a window on each screen, following those that come and go, and `SessionLock`
   to open the session again. A lock whose program ends stays locked.
+- `kpui-native`: `SdlWindow.onModifiers` tells when Control, Shift, Alt or Super goes down or up,
+  and `heldModifiers` which are held, for what lasts as long as a key is held.
 - `kpui-native`: a program no longer keeps the screen from going dark while it runs, which SDL
   does for games unless it is told otherwise.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A

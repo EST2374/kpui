@@ -108,6 +108,15 @@ class SdlWindow internal constructor(
     /** Called once the window is closed, by [close] or by the desktop, as when a [layer][LayerOptions]'s screen was unplugged. */
     var onClosed: (() -> Unit)? = null
 
+    /**
+     * Called when Control, Shift, Alt or Super went down or up, with those held now. They reach no
+     * element by themselves; this is for what lasts as long as one is held, as a window switcher.
+     */
+    var onModifiers: ((Modifiers) -> Unit)? = null
+
+    /** The modifier keys held now, as far as the desktop told this program. */
+    val heldModifiers: Modifiers get() = modifiers()
+
     /** The focused field's caret as SDL was last told, for input methods' candidate windows. */
     private var inputArea: dev.kpui.Rect? = null
 
@@ -547,11 +556,11 @@ class SdlWindow internal constructor(
                 window.touchCancel()
             }
             SDL_EVENT_KEY_DOWN -> {
-                val key = keyName(event.key.key) ?: return
+                val key = keyName(event.key.key) ?: return tellModifiers(event.key)
                 window.keyDown(key, modifiers(event.key.mod.toUInt()), event.key.repeat)
             }
             SDL_EVENT_KEY_UP -> {
-                val key = keyName(event.key.key) ?: return
+                val key = keyName(event.key.key) ?: return tellModifiers(event.key)
                 window.keyUp(key, modifiers(event.key.mod.toUInt()))
             }
             // While an input method composes, SDL sends what it shows; what it commits comes as
@@ -565,6 +574,12 @@ class SdlWindow internal constructor(
                 val start = event.edit.start
                 window.setComposition(text, if (start < 0) text.length else utf16Offset(text, start))
             }
+        }
+    }
+
+    private fun tellModifiers(event: SDL_KeyboardEvent) {
+        when (event.key) {
+            SDLK_LCTRL, SDLK_RCTRL, SDLK_LSHIFT, SDLK_RSHIFT, SDLK_LALT, SDLK_RALT, SDLK_LGUI, SDLK_RGUI -> onModifiers?.invoke(modifiers(event.mod.toUInt()))
         }
     }
 
