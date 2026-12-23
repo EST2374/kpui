@@ -352,7 +352,8 @@ class KeyboardModel(
         // What the key does as it lifts was done already, because another finger came down.
         var settled = false
 
-        // For a layer key: the layer it left, and whether a key was typed while it was held.
+        // For a layer key: the layer it left. For it and for the shift key: whether a character
+        // was typed while it was held.
         var layerBefore: Layer? = null
         var chorded = false
     }
@@ -432,6 +433,14 @@ class KeyboardModel(
     }
 
     /**
+     * The field told of a change of its own among the keyboard's (the line Enter began, say),
+     * which does not end the word being typed: what is before that word is the field's to say.
+     */
+    internal fun fieldChanged() {
+        remembered?.forget()
+    }
+
+    /**
      * A finger [pointer] came down on [key] at [x], [y] (window coordinates) at [timeMillis].
      * [landing] says where in the key that is, for the corrections.
      */
@@ -458,6 +467,11 @@ class KeyboardModel(
             updateAutoShift()
         }
         if (emojiTones != null) emojiTones = null
+        // A shift held on purpose makes capitals until it lifts; one that is only slow to lift
+        // behind its capital does not make a second one ("Ha", not "HA").
+        val slow = key.kind == KeyKind.Char && shift == ShiftState.Once &&
+            presses.values.any { it.key.kind == KeyKind.Shift && it.chorded && timeMillis - it.downAt < SHIFT_HOLD_MILLIS }
+        if (slow) shift = ShiftState.Off
         // Two thumbs overlap when typing fast: the space bar's is often still down as the next
         // letter's lands. What a held key does as it lifts is done now, so that the text keeps
         // the order the fingers came down in ("a b", not "ab ").
@@ -696,8 +710,17 @@ class KeyboardModel(
                 symbolTyped = false
                 if (layer == Layer.Letters) updateAutoShift()
             }
+            KeyKind.Shift -> endHeldShift(press)
             else -> Unit
         }
+    }
+
+    /** The shift key of [press] is let go: the capitals typed while it was held were all it was for. */
+    private fun endHeldShift(press: Press) {
+        if (!press.chorded || shift != ShiftState.Once) return
+        shift = ShiftState.Off
+        autoShift = false
+        updateAutoShift()
     }
 
     /**
@@ -799,6 +822,7 @@ class KeyboardModel(
         held = held - pointer
         if (alternates?.pointer == pointer) alternates = null
         if (press.caret) caretMode = false
+        if (press.key.kind == KeyKind.Shift) endHeldShift(press)
     }
 
     /**
@@ -884,7 +908,8 @@ class KeyboardModel(
         }
         if (layer == Layer.Symbols || layer == Layer.MoreSymbols) symbolTyped = true
         if (shift == ShiftState.Once) {
-            shift = ShiftState.Off
+            // Under a finger still on it the shift goes on: see [endHeldShift].
+            if (presses.values.none { it.key.kind == KeyKind.Shift }) shift = ShiftState.Off
             autoShift = false
         }
         if (!letter) updateAutoShift()
@@ -1295,6 +1320,8 @@ class KeyboardModel(
         const val CHARACTER_LOOKBACK = 32
         const val LONG_PRESS_MILLIS = 350L
         const val DOUBLE_TAP_MILLIS = 300L
+        // Held this long when the second letter comes, the shift is held on purpose.
+        const val SHIFT_HOLD_MILLIS = 200L
         const val REPEAT_START_MILLIS = 400L
         const val REPEAT_MILLIS = 60L
         const val WORDS_AFTER = 15

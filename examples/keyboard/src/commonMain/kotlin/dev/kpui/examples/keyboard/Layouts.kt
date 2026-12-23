@@ -86,7 +86,7 @@ private val accents = mapOf(
     "i" to listOf("í", "ì", "î", "ï"),
     "o" to listOf("ó", "ò", "ô", "õ", "ø", "œ", "ö"),
     "u" to listOf("ú", "ù", "û", "ü"),
-    "s" to listOf("ß", "ś", "š"),
+    "s" to listOf("ś", "š", "ß"),
     "c" to listOf("ç", "ć", "č"),
     "n" to listOf("ñ", "ń"),
     "y" to listOf("ý", "ÿ"),

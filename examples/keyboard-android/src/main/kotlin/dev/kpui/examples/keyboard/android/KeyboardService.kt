@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
 import android.view.HapticFeedbackConstants
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View as AndroidView
 import android.view.inputmethod.EditorInfo
@@ -16,6 +17,7 @@ import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.keyboard.ActionKey
 import dev.kpui.examples.keyboard.Capitals
+import dev.kpui.examples.keyboard.CaretKeys
 import dev.kpui.examples.keyboard.EditKey
 import dev.kpui.examples.keyboard.EmojiList
 import dev.kpui.examples.keyboard.FieldKind
@@ -49,6 +51,9 @@ class KeyboardService : InputMethodService() {
     // the reports, so that a backspace need not ask the app (and wait for it) every time.
     private var selected = false
 
+    // The field typed into, while the keyboard is up.
+    private var written: Target? = null
+
     override fun onCreateInputView(): AndroidView {
         val created = KpuiView(this)
         created.isInputMethod = true
@@ -69,10 +74,13 @@ class KeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         edits.start(if (info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1)
         selected = info.initialSelStart != info.initialSelEnd
-        model.start(fieldOf(info), Target(info))
+        val created = Target(info)
+        written = created
+        model.start(fieldOf(info), created)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        written = null
         model.finish()
         super.onFinishInputView(finishingInput)
     }
@@ -85,6 +93,7 @@ class KeyboardService : InputMethodService() {
         // Its own edits' reports are told from a caret the app or a tap moved, however late
         // they come (typing fast, a space's report comes after the next letter).
         model.fieldReported(edits, newSelStart, newSelEnd, candidatesStart, candidatesEnd, SystemClock.uptimeMillis())
+        written?.carets?.moved(newSelStart - oldSelStart, SystemClock.uptimeMillis())
     }
 
     // The model stays for the process (the settings share it), so it is not released here.
@@ -139,10 +148,23 @@ class KeyboardService : InputMethodService() {
 
     /** The focused field, through the connection the system gives the keyboard for it. */
     private inner class Target(private val info: EditorInfo) : TextTarget {
+        /** The space bar's arrows, which wait for the field's reports ([onUpdateSelection]). */
+        val carets = CaretKeys(object : CaretKeys.Field {
+            override fun before(length: Int): CharSequence? = currentInputConnection?.getTextBeforeCursor(length, 0)
+
+            override fun after(length: Int): CharSequence? = currentInputConnection?.getTextAfterCursor(length, 0)
+
+            override fun press(key: EditKey) {
+                sendDownUpKeyEvents(codeOf(key))
+                edits.lost()
+            }
+        })
+
         // When the finger came down on the key being handled, for the log.
         private var touchedAt = 0L
 
         override fun compose(text: String) {
+            carets.stop()
             currentInputConnection?.setComposingText(text, 1)
             edits.composed(text.length, SystemClock.uptimeMillis())
             measured()
@@ -154,12 +176,14 @@ class KeyboardService : InputMethodService() {
         }
 
         override fun commit(text: String) {
+            carets.stop()
             currentInputConnection?.commitText(text, 1)
             edits.committed(text.length, SystemClock.uptimeMillis())
             measured()
         }
 
         override fun deleteBefore(count: Int) {
+            carets.stop()
             val connection = currentInputConnection ?: return
             if (selected) {
                 connection.commitText("", 1)
@@ -176,33 +200,14 @@ class KeyboardService : InputMethodService() {
 
         override fun textBefore(length: Int): String = currentInputConnection?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
 
-        override fun moveCaret(steps: Int) {
-            val connection = currentInputConnection ?: return
-            // No further than the text goes: an arrow key at its end is the app's, which moves
-            // its focus to the next view with it.
-            val wanted = kotlin.math.abs(steps)
-            val room = if (steps < 0) connection.getTextBeforeCursor(wanted, 0) else connection.getTextAfterCursor(wanted, 0)
-            val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
-            repeat(if (room == null) wanted else minOf(wanted, room.length)) { sendDownUpKeyEvents(key) }
-            edits.lost()
-        }
+        override fun moveCaret(steps: Int) = carets.columns(steps, SystemClock.uptimeMillis())
 
-        override fun moveCaretLines(steps: Int) {
-            val key = if (steps < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN
-            repeat(kotlin.math.abs(steps)) {
-                val connection = currentInputConnection ?: return
-                // At the text's start an arrow up would leave the field (a field's first line
-                // takes the caret to its start first), and so would an arrow down at its end.
-                val room = if (steps < 0) connection.getTextBeforeCursor(1, 0) else connection.getTextAfterCursor(1, 0)
-                if (room != null && room.isEmpty()) return@repeat
-                sendDownUpKeyEvents(key)
-            }
-            edits.lost()
-        }
+        override fun moveCaretLines(steps: Int) = carets.lines(steps, SystemClock.uptimeMillis())
 
         override fun capitalHere(): Boolean = (currentInputConnection?.getCursorCapsMode(info.inputType) ?: 0) != 0
 
         override fun perform(action: ActionKey) {
+            carets.stop()
             // A new line, or a field left: the app says where the caret is then.
             edits.lost()
             if (action == ActionKey.Enter) {
@@ -213,31 +218,40 @@ class KeyboardService : InputMethodService() {
         }
 
         override fun press(key: EditKey, control: Boolean) {
-            val code = when (key) {
-                EditKey.Tab -> KeyEvent.KEYCODE_TAB
-                EditKey.Escape -> KeyEvent.KEYCODE_ESCAPE
-                EditKey.Left -> KeyEvent.KEYCODE_DPAD_LEFT
-                EditKey.Up -> KeyEvent.KEYCODE_DPAD_UP
-                EditKey.Down -> KeyEvent.KEYCODE_DPAD_DOWN
-                EditKey.Right -> KeyEvent.KEYCODE_DPAD_RIGHT
-            }
-            sendKey(code, if (control) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0)
+            carets.stop()
+            sendKey(codeOf(key), if (control) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else 0)
             edits.lost()
             measured()
         }
 
+        private fun codeOf(key: EditKey): Int = when (key) {
+            EditKey.Tab -> KeyEvent.KEYCODE_TAB
+            EditKey.Escape -> KeyEvent.KEYCODE_ESCAPE
+            EditKey.Left -> KeyEvent.KEYCODE_DPAD_LEFT
+            EditKey.Up -> KeyEvent.KEYCODE_DPAD_UP
+            EditKey.Down -> KeyEvent.KEYCODE_DPAD_DOWN
+            EditKey.Right -> KeyEvent.KEYCODE_DPAD_RIGHT
+        }
+
         override fun pressWithControl(letter: Char) {
             if (letter !in 'a'..'z') return
+            carets.stop()
             edits.lost()
             sendKey(KeyEvent.KEYCODE_A + (letter - 'a'), KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
         }
 
-        /** A key down and up with [meta] held, as a hardware keyboard sends it. */
+        /**
+         * A key down and up with [meta] held, as a hardware keyboard sends it, but said to come
+         * from a soft one, as [sendDownUpKeyEvents] does: an arrow from a hardware keyboard ends
+         * the app's touch mode, and some apps move their focus with that arrow instead of the caret.
+         */
         private fun sendKey(code: Int, meta: Int) {
             val connection = currentInputConnection ?: return
             val now = SystemClock.uptimeMillis()
-            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
-            connection.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+            val flags = KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE
+            for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                connection.sendKeyEvent(KeyEvent(now, now, action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, flags))
+            }
         }
 
         override fun openSettings() {

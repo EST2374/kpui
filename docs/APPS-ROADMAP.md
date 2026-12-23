@@ -2326,6 +2326,24 @@ among what replaces Samsung's apps; this builds it.
   list lacks, typed 1,500 times at 7 px, 189 that were typed right are changed instead of 435.
   Left: a name one neighbour away from a listed one (`Selin` to `Selim`) is still changed until
   it is kept once. `LandingTest`. Not checked on a phone: how far real thumbs scatter there.
+- **Keys that are held** (2026-12-22, sprint 5, on the above). A shift held under one thumb
+  makes capitals of everything the other thumb types until it lifts (`USB`; it was `Usb`), and
+  the keys show capitals as long. One that is only slow to lift behind its capital does not: a
+  second letter within 200 ms of the shift coming down is small. A long press on `s` chooses `ß`
+  first and hints it on the key, as this file and the code said; it was `š`. The code row's
+  arrows are sent as a soft keyboard's (`FLAG_KEEP_TOUCH_MODE`), as the space bar's were: from a
+  hardware keyboard an arrow ends the app's touch mode, and may move its focus instead of the
+  caret. And the text the keyboard keeps before the caret is asked for again once an app reports
+  Enter late, since it may have answered before it broke the line. Three tests more.
+  Typed through on an emulator (Android 17), which found two mistakes more, older than this
+  sprint. The space bar's arrows went out before the app had got to the last one: a quick drag
+  past the first or last line, or any drag in a busy app, sent one too many, and the app moved
+  its focus to the next field. The next arrows now wait for the field's report (`CaretKeys`).
+  And Enter is a key, which an app gets to later than to text written after it: in a field of
+  several lines without automatic capitals the next line's first letter stood before the line
+  break (at nearly each of 22 line breaks typed fast), and in a busy app with capitals the line
+  began small. The keyboard now waits for one answer of the app after Enter, and knows by itself
+  that a line begins. `CaretKeysTest`, `OwnEditsTest`. Not checked on a phone.
 
 ### W11 · Log viewer and database client
 
