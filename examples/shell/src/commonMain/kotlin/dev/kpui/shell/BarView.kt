@@ -236,7 +236,7 @@ class BarView(private val model: ShellModel, private val look: Themes, private v
         if (model.panel == null && windowSize().height > BAR_HEIGHT * 4) tooltip(name, placement = Placement.BelowCenter)
     }
 
-    /** A panel in the drop shape hanging from the island it is added to. */
+    /** A panel in the shell's shape hanging from the island it is added to. */
     private fun Div.panel(which: Panel, placement: Placement, content: View, here: Boolean = true) {
         popover(open == which && here, model::close, placement, gap = 8f) {
             val palette = theme.palette

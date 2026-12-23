@@ -219,6 +219,40 @@ class DesktopTest {
         window.dispose()
     }
 
+    @Test
+    fun aShapeIsForEverythingAndKept() {
+        val look = look()
+        model.toggle(Panel.Settings)
+        val window = HeadlessWindow(520, 860) { Framed(SettingsPanel(model, look), look) }
+        window.render()
+        assertEquals(CornerStyle.Drop, look.dark.metrics.cornerStyle)
+        for (shape in ShellShape.entries) {
+            window.click("shape-${shape.name}")
+            assertEquals(shape.name, system.saved["shape"])
+            // Both themes: the desktop may turn light later.
+            for (theme in listOf(look.dark, look.light)) assertEquals(shape.corners, theme.metrics.cornerStyle)
+            window.picture("shape-${shape.name.lowercase()}")
+        }
+        // The colours are the scheme's in every shape, and another scheme leaves the shape alone.
+        assertEquals(SCHEMES.first().dark.window, look.dark.palette.window)
+        assertEquals(SCHEMES.first().dark.accent, look.dark.palette.accent)
+        window.click("scheme-Nord")
+        assertEquals(CornerStyle.Pill, look.dark.metrics.cornerStyle)
+        assertEquals(rgb(0x2E3440), look.dark.palette.window)
+        // The apps, which know no schemes, are told its accent, and kpui's own is no colour at all.
+        assertEquals("#4C6E99", system.saved["appColor"])
+        window.picture("shape-material-nord")
+        // The thumb of a switch that is off is drawn with it.
+        for (theme in listOf(look.dark, look.light)) assertTrue(contrast(theme.palette.borderStrong, theme.palette.track) >= 2.0)
+        window.click("accent-Red")
+        assertEquals(CornerStyle.Pill, look.dark.metrics.cornerStyle)
+        assertEquals("#E5484D", system.saved["appColor"])
+        model.chooseAccent(null, look)
+        model.chooseScheme(SCHEMES.first(), look)
+        assertEquals("", system.saved["appColor"])
+        window.dispose()
+    }
+
     private class Framed(private val panel: SettingsPanel, private val look: Themes) : View() {
         override fun render() = themed(look) { sizeFull(); bg(theme.palette.window); textColor(theme.palette.text); textSize(13.px); child(panel) }
     }

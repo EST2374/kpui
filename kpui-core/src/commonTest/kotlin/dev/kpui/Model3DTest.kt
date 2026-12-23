@@ -333,6 +333,35 @@ class Model3DTest {
         assertFalse(model.nodes[3].drawn, "a node outside the scene is not drawn")
     }
 
+    @Test
+    fun aPoseTellsItsRoomAndAnimationsWhatTheyShare() {
+        val file = File()
+        val attributes = file.triangle()
+        val times = file.floats("SCALAR", 0f, 1f)
+        val places = file.floats("VEC3", 0f, 0f, 0f, 3f, 0f, 5f)
+        fun animation(name: String, node: Int) =
+            """{"name":"$name","channels":[{"sampler":0,"target":{"node":$node,"path":"translation"}}],"samplers":[{"input":$times,"output":$places}]}"""
+        val model = Model3D.gltf(
+            file.glb(
+                """"nodes":[{"mesh":0},{"mesh":0}],"meshes":[{"primitives":[{"attributes":{$attributes}}]}],"animations":[""" +
+                    animation("walk", 0) + "," + animation("run", 0) + "," + animation("door", 1) + "]",
+            ),
+        )
+        val pose = model.pose()
+        val box = FloatArray(6)
+        assertTrue(pose.bounds(box))
+        assertEquals(listOf(model.min.x, model.min.y, model.min.z, model.max.x, model.max.y, model.max.z), box.toList())
+        // One of the two triangles moves and the other stays: the room of both.
+        assertTrue(pose.animate(model.animation("walk")!!, 1f, loop = false).bounds(box))
+        assertEquals(listOf(model.min.x, model.min.y, model.min.z, model.max.x + 3f, model.max.y, model.max.z + 5f), box.toList())
+        assertFailsWith<IllegalArgumentException> { pose.bounds(FloatArray(3)) }
+
+        val (walk, run, door) = model.animations
+        assertTrue(walk.sharesNodesWith(run))
+        assertFalse(walk.sharesNodesWith(door))
+        assertFalse(door.sharesNodesWith(run))
+    }
+
     // A node "box" whose animations move it: "slide" straight, "jump" in steps, "glide" on a
     // spline, and "turn" a quarter about z.
     private fun moving(): Model3D {

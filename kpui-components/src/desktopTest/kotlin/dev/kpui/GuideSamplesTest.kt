@@ -238,6 +238,16 @@ fun brandThemes(): Themes {
     return Themes(light = brand)
 }
 
+fun leafThemes() = Themes(
+    light = Theme.light().withCorners(CornerStyle.Leaf, radius = 10.px),
+    dark = Theme.dark().withCorners(CornerStyle.Leaf, radius = 10.px),
+)
+
+fun materialThemes(color: Color) = Themes(
+    light = material3Theme(seed = color),
+    dark = material3Theme(seed = color, dark = true),
+)
+
 fun calmThemes(): Themes {
     val light = Theme.light()
     return Themes(light = light.copy(motion = light.motion.scaled(1.5f)))
@@ -1140,6 +1150,8 @@ class GuideSamplesTest {
         }
         toolbarAsChain(open = false) { }
         brandThemes()
+        assertEquals(CornerStyle.Leaf, leafThemes().dark.metrics.cornerStyle)
+        assertTrue(materialThemes(rgb(0x1DAA61)).dark.isDark)
         assertEquals(PopoverMotion.grow(300, 225, 0.96f), calmThemes().light.motion.dialog)
         assertEquals(2, editorKeys.bindings.size)
     }

@@ -8,7 +8,11 @@ import dev.kpui.Edges
 import dev.kpui.FontWeight
 import dev.kpui.Icons
 import dev.kpui.Image
+import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathClip
+import dev.kpui.PathGradient
+import dev.kpui.PathPaint
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextAlign
@@ -33,6 +37,8 @@ import org.jetbrains.skia.Surface
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -368,6 +374,86 @@ class PipelinesTest {
             // Wider than an atlas page at a scale of 2: drawn in pieces.
             vector(Path().moveTo(0f, 0f).lineTo(600f, 30f), 10f, 120f, 1f, 1f, null, rgb(0x2F6FEB), 4f)
         }
+    }
+
+    /**
+     * What a canvas draws hundreds of in a frame, without a path or an atlas mask for any. This
+     * picture is little but edges, on which the two smooth differently (Skia by how much of a
+     * pixel is covered in a few samples, the triangles by how far its centre is), so more of it
+     * may differ than of the others.
+     */
+    @Test
+    fun linesAndCircles() {
+        val frame = check("lines", 320, 200, mean = 0.4, share = 0.02) {
+            // Rain, as the weather app draws it: slanted, thin and half transparent.
+            for (i in 0 until 40) {
+                val x = 10f + i * 7.3f
+                val y = 8f + i * 13.7f % 50f
+                line(x, y, x + 3f + i * 0.1f, y + 12f + i * 0.4f, rgb(0x2F6FEB).withAlpha(0.2f + i * 0.02f), 0.6f + i * 0.03f)
+            }
+            // Level, upright and at every angle, thin and wide.
+            line(10f, 90.5f, 100f, 90.5f, rgb(0x6A707C), 1f)
+            line(110f, 85f, 110f, 110f, rgb(0xD63B30), 3f)
+            for (i in 0 until 12) {
+                val angle = i * 0.55f
+                line(180f, 130f, 180f + cos(angle) * 40f, 130f + sin(angle) * 40f, rgb(0x0F9D6E), 1f + i * 0.25f)
+            }
+            line(20f, 180f, 120f, 140f, rgb(0x7C3AED), 16f)
+            // A line of no length is a dot.
+            line(140f, 180f, 140f, 180f, rgb(0x1B1D21), 8f)
+            // Wide and see-through: nothing of it may be laid over itself.
+            line(240f, 100f, 300f, 170f, rgba(0xE0672B80), 24f)
+            for (i in 0 until 8) circle(20f + i * 13.3f, 120.4f, 0.8f + i * 0.7f, rgba(0x1B1D21AA))
+        }
+        assertEquals(0, frame.skipped)
+        assertEquals(0, frame.glyphs.count, "no line is a mask in the atlas")
+        assertTrue(frame.triangles.count < 40 * 30 + 14 * 100, "${frame.triangles.count} triangles")
+    }
+
+    /** Paths with a gradient or cut by others (Lottie): the atlas finishes their masks on the CPU. */
+    @Test
+    fun paintedPaths() {
+        fun disc(x: Float, y: Float, r: Float): Path {
+            val k = r * 0.5523f
+            return Path().moveTo(x, y - r).cubicTo(x + k, y - r, x + r, y - k, x + r, y).cubicTo(x + r, y + k, x + k, y + r, x, y + r)
+                .cubicTo(x - k, y + r, x - r, y + k, x - r, y).cubicTo(x - r, y - k, x - k, y - r, x, y - r).close()
+        }
+        fun box(x: Float, y: Float, w: Float, h: Float) =
+            Path().moveTo(x, y).lineTo(x + w, y).lineTo(x + w, y + h).lineTo(x, y + h).close()
+        val sunset = listOf(
+            LinearGradient.Stop(0f, rgb(0xFAC74D)), LinearGradient.Stop(0.5f, rgb(0xE8574F)), LinearGradient.Stop(1f, rgba(0x59338C40)),
+        )
+        val frame = check("painted-paths", 320, 200) {
+            path(box(10f, 10f, 80f, 60f), 0f, 0f, PathPaint(PathGradient.linear(10f, 10f, 90f, 70f, sunset)))
+            path(disc(0f, 0f, 35f), 140.3f, 45.6f, PathPaint(PathGradient.radial(-10f, -10f, 45f, sunset)))
+            // Squeezed and turned with its shape, and one that has no length to run over.
+            path(disc(230f, 45f, 35f), 0f, 0f, PathPaint(PathGradient.radial(0f, 0f, 1f, sunset).mapped(30f, 20f, -8f, 12f, 230f, 45f)))
+            path(box(280f, 10f, 30f, 60f), 0f, 0f, PathPaint(PathGradient.linear(5f, 5f, 5f, 5f, sunset)))
+            // Cut out, cut away, both, two of one kind, and cut to nothing.
+            val blue = rgb(0x2F6FEB)
+            path(box(10f, 90f, 60f, 60f), 0f, 0f, PathPaint(blue, clips = listOf(PathClip(listOf(disc(40f, 120f, 26f))))))
+            path(box(80f, 90f, 60f, 60f), 0f, 0f, PathPaint(blue, clips = listOf(PathClip(holes = listOf(disc(110f, 120f, 26f))))))
+            path(
+                box(150f, 90f, 60f, 60f), 0f, 0f,
+                PathPaint(blue, clips = listOf(PathClip(listOf(disc(170f, 120f, 18f), disc(195f, 120f, 18f))), PathClip(holes = listOf(box(175f, 80f, 8f, 90f))))),
+            )
+            path(
+                box(220f, 90f, 60f, 60f), 0f, 0f,
+                PathPaint(
+                    PathGradient.linear(220f, 90f, 280f, 150f, sunset),
+                    listOf(PathClip(listOf(disc(250f, 120f, 10f)), listOf(disc(250f, 120f, 24f)))),
+                ),
+            )
+            path(box(290f, 90f, 20f, 60f), 0f, 0f, PathPaint(blue, clips = listOf(PathClip(listOf(disc(40f, 120f, 26f))))))
+            // Faded as a group, and wholly within another's clip.
+            pushLayer(0.5f)
+            path(box(10f, 160f, 120f, 30f), 0f, 0f, PathPaint(PathGradient.linear(10f, 0f, 130f, 0f, sunset)))
+            popLayer()
+            pushClip(Rect(150f, 165f, 100f, 20f), Corners.all(10f))
+            path(box(140f, 160f, 120f, 30f), 0f, 0f, PathPaint(PathGradient.linear(140f, 0f, 260f, 0f, sunset)))
+            popClip()
+        }
+        assertEquals(0, frame.skipped)
     }
 
     @Test

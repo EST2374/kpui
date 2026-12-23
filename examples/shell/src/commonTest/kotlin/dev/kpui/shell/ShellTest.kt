@@ -92,6 +92,22 @@ class ShellTest {
         assertTrue(screenshot("build/shell/$name.png"))
     }
 
+    @Test
+    fun picturesOfTheShapes() {
+        val look = shellThemes(ThemeMode.Dark)
+        val window = HeadlessWindow(1536, 560) { Desktop(BarView(model, look), model, look) }
+        model.notify(notice(1))
+        model.toggle(Page.Home, "status")
+        for (shape in ShellShape.entries) {
+            model.chooseShape(shape, look)
+            look.dark = look.dark.copy(motion = Motion.None)
+            window.picture("home-${shape.name.lowercase()}")
+        }
+        model.open(Panel.Launcher)
+        window.picture("launcher-material")
+        window.dispose()
+    }
+
     private fun notice(id: Int, millis: Long = 0) = Notice(id, "Chat", "Anna", "Are you coming?", actions = listOf("default" to "Open", "reply" to "Reply"), millis = millis)
 
     @AfterTest
