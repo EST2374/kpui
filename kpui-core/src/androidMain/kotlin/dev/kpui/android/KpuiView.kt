@@ -23,6 +23,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
@@ -48,6 +49,8 @@ import dev.kpui.SystemAppearance
 import dev.kpui.TextSystem
 import dev.kpui.Window
 import dev.kpui.WindowHost
+import dev.kpui.steadyFrameRate
+import dev.kpui.steadyPixels
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 import android.view.View as AndroidView
@@ -105,11 +108,10 @@ class KpuiView @JvmOverloads constructor(
 
     private var window: Window? = null
     private val accessibility = KpuiAccessibility(this)
-    private var appliedDarkContent: Boolean? = null
+    private var appliedDarkStatus: Boolean? = null
+    private var appliedDarkButtons: Boolean? = null
     private var appliedWindowColor: Color? = null
-
-    /** The window's own contrast setting while translucent content has it switched off. */
-    private var themeContrastEnforced: Boolean? = null
+    private var scrimOff = false
 
     // Back: whether an element takes it (setHandlesBack), and from Android 13 on the callback
     // that says so to the system, with the dispatcher it is registered with. Typed `Any` so
@@ -350,6 +352,12 @@ class KpuiView @JvmOverloads constructor(
         // view behind another activity would otherwise leave its keyboard's room there.
         if (isOverlay) return insets
         val area = safeAreaOf(insets)
+        // With gestures the bar at the foot is a line that takes no taps.
+        SystemAppearance.barHasButtons = when {
+            Build.VERSION.SDK_INT >= 30 -> insets.getInsets(WindowInsets.Type.tappableElement()).bottom > 0
+            Build.VERSION.SDK_INT >= 29 -> @Suppress("DEPRECATION") (insets.tappableElementInsets.bottom > 0)
+            else -> true
+        }
         // An input method's window never has focus; it is the only view of its process.
         if (isInputMethod) claimSafeArea(area, 0f)
         else if (safeAreaOwner?.get().let { it == null || it === this } || hasWindowFocus()) claimSafeArea(area, keyboardOf(insets))
@@ -414,7 +422,10 @@ class KpuiView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         val current = window ?: return
+        // The safe area is the activity's; an overlay is a window elsewhere on the screen.
+        current.hasSystemBars = !isOverlay
         val scene = current.draw(width / density, height / density, density)
+        askForFrameRate(steadyFrameRate(current.paceNanos))
         renderer.inPlace = if (inPlaceViews.isEmpty()) null else inPlaceDrawer
         renderer.scale = density
         renderer.renderWindow(canvas, scene, width, height, current.frameTimeNanos)
@@ -426,46 +437,75 @@ class KpuiView @JvmOverloads constructor(
         inputConnection?.sync(external = true)
     }
 
-    /** Gives the system bars the colours the UI asks for. */
+    // The frames a second the system was last asked for, 0 for none.
+    private var askedFrameRate = 0
+
+    /**
+     * Tells the system how often the picture changes while only a canvas moves by itself, and
+     * slowly, so that the screen need not refresh several times for each of its frames: for a
+     * view as large as the window the system takes 60 Hz or the fastest the screen can, by the
+     * phone, however seldom it draws. With 0 that is so again. Android takes the wish with the
+     * frame being drawn, drops it a tenth of a second after the last frame that had one, and
+     * refreshes fast for a touch whatever was asked for.
+     */
+    private fun askForFrameRate(rate: Int) {
+        if (rate == askedFrameRate || Build.VERSION.SDK_INT < 35) return
+        askedFrameRate = rate
+        requestedFrameRate = if (rate == 0) REQUESTED_FRAME_RATE_CATEGORY_DEFAULT else rate.toFloat()
+    }
+
+    /**
+     * Lets the UI show through the system bars, and gives their signs the shade that is legible
+     * on what it draws there.
+     */
     private fun applySystemBars(window: Window) {
         val activity = context as? Activity ?: return
+        // From Android 15 on, apps draw behind the navigation bar, and with three buttons the
+        // system lays a scrim over that in the colour of the window's background: a strip of
+        // another colour under an app's own bar. The content goes on behind the buttons
+        // (Window.intoBars) and their shade is chosen for it, so the scrim goes, also for content
+        // that reports no colour. This runs after the decor is built, which reads the theme's
+        // value and would overwrite an earlier one.
+        if (!scrimOff) {
+            scrimOff = true
+            if (Build.VERSION.SDK_INT >= 29) activity.window.isNavigationBarContrastEnforced = false
+            // There the system also forces dark buttons on every window with a light background,
+            // over what the app says about them, until the app names a colour for the bar.
+            @Suppress("DEPRECATION")
+            if (activity.barsAreClear) activity.window.navigationBarColor = 0
+        }
         val color = window.contentColor ?: SystemAppearance.windowColor
         if (color != null && color != appliedWindowColor) {
             appliedWindowColor = color
-            // From Android 15 on, apps draw behind the navigation bar. With three buttons the
-            // system puts a scrim behind them in the colour of the window's background, and
-            // forces dark icons if that is light; the theme's background would be what it uses.
+            // What shows until a frame reaches the window's edges, as while it is resized.
             activity.window.setBackgroundDrawable(ColorDrawable(color.argb))
-            if (Build.VERSION.SDK_INT >= 29) {
-                // Content that lets something show through (a launcher over the wallpaper) would
-                // otherwise get a contrast scrim behind three buttons; the content chose the
-                // icons' colour for what is behind them. This runs after the decor is built,
-                // which reads the theme's value and would overwrite an earlier one.
-                val translucent = color.alpha < 0xFF
-                if (translucent && themeContrastEnforced == null) {
-                    themeContrastEnforced = activity.window.isNavigationBarContrastEnforced
-                    activity.window.isNavigationBarContrastEnforced = false
-                } else if (!translucent) {
-                    themeContrastEnforced?.let { activity.window.isNavigationBarContrastEnforced = it }
-                    themeContrastEnforced = null
-                }
-            }
         }
-        val dark = window.contentIsDark ?: SystemAppearance.contentIsDark ?: return
-        if (dark == appliedDarkContent) return
-        appliedDarkContent = dark
+        val status = window.isDarkBehindStatusBar()
+        val buttons = window.isDarkBehindNavigationBar()
+        if (status == appliedDarkStatus && buttons == appliedDarkButtons) return
+        appliedDarkStatus = status
+        appliedDarkButtons = buttons
         if (Build.VERSION.SDK_INT >= 30) {
-            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            activity.window.insetsController?.setSystemBarsAppearance(if (dark) 0 else mask, mask)
+            var mask = 0
+            var light = 0
+            if (status != null) {
+                mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                if (!status) light = mask
+            }
+            if (buttons != null) {
+                mask = mask or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                if (!buttons) light = light or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            }
+            activity.window.insetsController?.setSystemBarsAppearance(light, mask)
         } else {
             @Suppress("DEPRECATION")
             run {
-                var flags = systemUiVisibility and SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
-                if (Build.VERSION.SDK_INT >= 26) flags = flags and SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
-                if (!dark) {
-                    flags = flags or SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                    if (Build.VERSION.SDK_INT >= 26) flags = flags or SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                var flags = systemUiVisibility
+                if (status != null) {
+                    flags = if (status) flags and SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv() else flags or SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                }
+                if (buttons != null && Build.VERSION.SDK_INT >= 26) {
+                    flags = if (buttons) flags and SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv() else flags or SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
                 }
                 systemUiVisibility = flags
             }
@@ -535,17 +575,15 @@ class KpuiView @JvmOverloads constructor(
         val b = box.bounds
         val left = (b.x * density).roundToInt()
         val top = (b.y * density).roundToInt()
-        val right = (b.right * density).roundToInt()
-        val bottom = (b.bottom * density).roundToInt()
-        val width = right - left
-        val height = bottom - top
+        val width = steadyPixels(view.measuredWidth, (b.right * density).roundToInt() - left)
+        val height = steadyPixels(view.measuredHeight, (b.bottom * density).roundToInt() - top)
         if (view.isLayoutRequested || view.measuredWidth != width || view.measuredHeight != height) {
             view.measure(
                 MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
             )
         }
-        view.layout(left, top, right, bottom)
+        view.layout(left, top, left + width, top + height)
         val v = box.visible
         // Drawn in place, the scene's clips and layers apply to it as to any element.
         val clip = if (v == b || inPlace) {
@@ -954,6 +992,13 @@ class KpuiView @JvmOverloads constructor(
         }
     }
 
+    /** The character [event] types, or null for a key that types none (an accent waits for its letter) or is part of a shortcut. */
+    private fun typedBy(event: KeyEvent): String? {
+        val char = event.unicodeChar
+        val none = char == 0 || char and KeyCharacterMap.COMBINING_ACCENT != 0 || Character.isISOControl(char)
+        return if (none || event.isCtrlPressed || event.isMetaPressed) null else String(Character.toChars(char))
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val current = window ?: return super.onKeyDown(keyCode, event)
         // Back below Android 13, or from apps not opted in to predictive back: taken on the
@@ -964,7 +1009,7 @@ class KpuiView @JvmOverloads constructor(
             return true
         }
         var handled = false
-        keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0) }
+        keyName(keyCode, event)?.let { handled = current.keyDown(it, modifiers(event), event.repeatCount > 0, typedBy(event)) }
         val char = event.unicodeChar
         if (char != 0 && !event.isCtrlPressed && !event.isMetaPressed) {
             val typed = typedText(char)
@@ -1058,5 +1103,41 @@ fun Activity.setKpuiContent(root: () -> KpuiRootView): KpuiView {
     view.id = CONTENT_VIEW_ID
     view.setContent(root())
     setContentView(view)
+    drawBehindSystemBars()
     return view
+}
+
+// Whether the system itself draws this activity's content behind clear bars.
+private val Activity.barsAreClear: Boolean
+    get() = Build.VERSION.SDK_INT >= 35 && applicationInfo.targetSdkVersion >= 35
+
+/**
+ * Lets this activity's content fill the window behind the status bar and the navigation bar, and
+ * makes the bars clear, so that they look like the app: [setKpuiContent] calls it. An activity
+ * that makes its [KpuiView] itself and shows nothing beside it calls it after `setContentView`.
+ * The UI keeps its content out of the bars with the safe area ([SystemAppearance.safeArea]),
+ * and backgrounds that end at a bar go on behind it.
+ *
+ * From Android 15 on the system does this for every app that targets it. Before Android 8 the
+ * navigation bar stays black: its buttons are always white there.
+ */
+@Suppress("DEPRECATION")
+fun Activity.drawBehindSystemBars() {
+    if (barsAreClear) return
+    val window = window
+    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+    window.clearFlags(
+        WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION,
+    )
+    window.statusBarColor = 0
+    val clearButtons = Build.VERSION.SDK_INT >= 26
+    if (clearButtons) window.navigationBarColor = 0
+    if (Build.VERSION.SDK_INT >= 30) {
+        window.setDecorFitsSystemWindows(false)
+    } else {
+        var flags = window.decorView.systemUiVisibility or
+            AndroidView.SYSTEM_UI_FLAG_LAYOUT_STABLE or AndroidView.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        if (clearButtons) flags = flags or AndroidView.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        window.decorView.systemUiVisibility = flags
+    }
 }

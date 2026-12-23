@@ -220,3 +220,95 @@ data class WifiDetails(
         }
     }
 }
+
+/**
+ * A time of Do not disturb that kpui keeps on its own: from [start] to [end] (minutes after
+ * midnight; an [end] at or before [start] is on the next day) on [days], a bit per day from
+ * Monday (bit 0) to Sunday (bit 6), letting through what [quiet] says. Android keeps it as one
+ * of kpui's automatic rules, so its own Do not disturb page lists it too. A new one has an
+ * empty [id] until it is saved.
+ */
+data class QuietSchedule(
+    val id: String = "",
+    val name: String = "Quiet hours",
+    val days: Int = EVERY_DAY,
+    val start: Int = 22 * 60,
+    val end: Int = 7 * 60,
+    val quiet: Quiet = Quiet.Priority,
+    val enabled: Boolean = true,
+) {
+    init {
+        require(days in 0..EVERY_DAY) { "Days are seven bits: $days" }
+        require(start in 0 until DAY_MINUTES && end in 0 until DAY_MINUTES) { "Times are minutes of a day: $start, $end" }
+        require(quiet != Quiet.Off) { "A schedule is a kind of quiet" }
+    }
+
+    /** Whether it is on during [day], 0 for Monday to 6 for Sunday. */
+    fun on(day: Int): Boolean = days and (1 shl day) != 0
+
+    /** Whether it ends on the day after it starts; one that ends when it starts lasts a whole day. */
+    val overnight: Boolean get() = end <= start
+
+    /**
+     * Whether it is quiet at [minute] of [day] (0 for Monday to 6 for Sunday): it started that
+     * day and is not over, or started the day before and runs past midnight. Off when it is
+     * not [enabled].
+     */
+    fun activeAt(day: Int, minute: Int): Boolean {
+        if (!enabled) return false
+        if (!overnight) return on(day) && minute >= start && minute < end
+        val before = (day + 6) % 7
+        return (on(day) && minute >= start) || (on(before) && minute < end)
+    }
+
+    /**
+     * Minutes from [minute] of [day] until it next starts or ends, `null` when it never does
+     * (switched off, or on no day). The platform wakes then to switch it.
+     */
+    fun minutesToChange(day: Int, minute: Int): Int? {
+        if (!enabled || days == 0) return null
+        var soonest: Int? = null
+        // A week and a day ahead covers every start and every end that follows one.
+        for (ahead in 0..7) {
+            if (!on((day + ahead) % 7)) continue
+            val starts = ahead * DAY_MINUTES + start - minute
+            val ends = ahead * DAY_MINUTES + end + (if (overnight) DAY_MINUTES else 0) - minute
+            for (change in intArrayOf(starts, ends)) {
+                if (change > 0 && (soonest == null || change < soonest)) soonest = change
+            }
+        }
+        return soonest
+    }
+
+    /** The days in words: "Every day", "Weekdays", "Mon, Wed, Fri", "No day". */
+    val daysText: String get() = when (days) {
+        0 -> "No day"
+        EVERY_DAY -> "Every day"
+        WEEKDAYS -> "Weekdays"
+        WEEKEND -> "Weekends"
+        else -> (0..6).filter(::on).joinToString(", ") { WEEKDAY_NAMES[it] }
+    }
+
+    /** When it is on, in a line: "Every day · 22:00 to 07:00 the next day". */
+    val summary: String get() = "$daysText · ${clockTime(start)} to ${clockTime(end)}${if (overnight) " the next day" else ""}"
+
+    companion object {
+        const val WEEKDAYS = 0b0011111
+        const val WEEKEND = 0b1100000
+        const val EVERY_DAY = 0b1111111
+        const val DAY_MINUTES = 24 * 60
+
+        /** Monday to Sunday, short. The clock has the same, but this file is also built for the browser. */
+        val WEEKDAY_NAMES = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+        /** Monday to Sunday, one letter each, as the day buttons show them. */
+        val WEEKDAY_LETTERS = listOf("M", "T", "W", "T", "F", "S", "S")
+
+        /** [minutes] after midnight as a 24-hour clock shows it: "07:05". */
+        fun clockTime(minutes: Int): String {
+            val hour = minutes / 60
+            val minute = minutes % 60
+            return "${if (hour < 10) "0" else ""}$hour:${if (minute < 10) "0" else ""}$minute"
+        }
+    }
+}

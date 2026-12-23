@@ -56,6 +56,13 @@ private class LateField(
         report()
     }
 
+    override fun takeUp(word: String): Boolean {
+        if (!inner.takeUp(word)) return false
+        edits.takenUp(word.length, inner.caret, now)
+        report()
+        return true
+    }
+
     override fun moveCaret(steps: Int) {
         inner.moveCaret(steps)
         edits.lost()
@@ -316,5 +323,73 @@ class OwnEditsTest {
         assertEquals(0, field.moves, "every late report is the keyboard's own")
         assertEquals("elf", model.composing)
         assertEquals("eins zwei drei vier acht zehn elf", field.value)
+    }
+
+    @Test
+    fun theReportOfAWordTakenUpIsNoMovedCaret() {
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("tisch" to 150, "tischlerei" to 90, "leere" to 160)))
+        val field = started()
+        type("tisch ")
+        field.deliver()
+        val backspace = model.rows.flatten().first { it.id == "key-backspace" }
+        model.down(0, backspace, 0f, 0); model.up(0)
+        clock.advance(100)
+        assertEquals("tisch", model.composing)
+        // The field answers for the space's deletion, and then for the word shown as typed again.
+        field.deliver()
+        assertEquals(0, field.moves)
+        assertEquals("tisch", model.composing)
+        type("ler")
+        field.deliver()
+        type("ei ")
+        field.deliver()
+        assertEquals(0, field.moves)
+        assertEquals("tischlerei ", field.value)
+    }
+
+    @Test
+    fun aTapBehindAWordTakesItUpOnceAndATapElsewhereLetsItGo() {
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("das" to 150, "haus" to 90)))
+        val field = started()
+        type("das haus ist ")
+        field.deliver()
+        field.tapAt(8)
+        repeat(5) {
+            field.deliver()
+            clock.advance(100)
+        }
+        assertEquals(1, field.moves, "the tap; showing the word as typed again is the keyboard's doing")
+        assertEquals("haus", model.composing)
+        field.tapAt(3)
+        repeat(5) {
+            field.deliver()
+            clock.advance(100)
+        }
+        assertEquals(2, field.moves)
+        assertEquals("das", model.composing)
+        type("s")
+        assertEquals("dass haus ist ", field.value)
+    }
+
+    @Test
+    fun aWordIsTakenUpWhereTheFieldSaysItIs() {
+        val field = started()
+        type("eins zwei")
+        field.deliver()
+        // An arrow, whose report is still on its way as the field is asked for the word.
+        val space = model.rows.flatten().first { it.id == "key-space" }
+        model.down(0, space, 100f, 0)
+        clock.advance(400)
+        model.move(0, 100f - 5 * 14f, 0f)
+        model.up(0)
+        clock.advance(100)
+        assertEquals("eins", model.composing)
+        assertEquals(4, edits.expectedCaret)
+        repeat(3) {
+            field.deliver()
+            clock.advance(100)
+        }
+        type("x")
+        assertEquals("einsx zwei", field.value)
     }
 }

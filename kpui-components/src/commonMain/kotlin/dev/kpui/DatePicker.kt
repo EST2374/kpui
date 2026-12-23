@@ -277,7 +277,7 @@ private fun buildDatePicker(
     days.apply {
         id("days")
         gridCols(7)
-        rounded(current.metrics.radius)
+        corners(current.metrics.radius)
         focusable()
         enabled(enabled)
         onKeyDown { event ->
