@@ -1663,6 +1663,14 @@ private fun appShots(shot: Shot) {
         here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(345.0, 200.0), 8f, 195f),
     ) { model, window -> journey(model, window) }
     maps("maps-journey-wide", ThemeMode.Light, width = 1100, height = 700) { model, window -> journey(model, window) }
+    // Back from it leads to the routes, where the journey can be gone on with.
+    maps(
+        "maps-journey-left", ThemeMode.Light, width = 384, height = 832, safe = s24,
+        here = dev.kpui.examples.apps.maps.MapFix(dev.kpui.examples.apps.maps.SampleTown.point(305.0, 12.0), 8f, 270f),
+    ) { model, window ->
+        journey(model, window)
+        model.back()
+    }
 
     // The weather's widgets on a home screen's pink, at noon, at dusk and at night: the
     // forecast (4×2), the small one (2×1) and the clock (4×2).

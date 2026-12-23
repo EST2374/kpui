@@ -2038,6 +2038,15 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   ends the typing first, so that the suggestions no longer come back over the route. Found in
   the test of sprint 5 on the S24; two cases in `RoutesTest` press the window's back and hold a
   finger, where the tests before called the model.
+- **A journey says where one is, and back leads to the routes** (from EST's notes, 23 December).
+  The bar along the bottom of a journey is a sheet now: under the arrival it marks the
+  traveller's place on the route ("At Town Hall", "Between Town Hall and Harbour", "180 m from
+  Town Hall"; by the timetable while the phone says nothing) and lists the steps still ahead with
+  platforms, delays and the stops of the line one is on. What lies behind is folded away. A drag
+  or a tap on the map lowers it to its header. Back during a journey goes to the list of routes
+  instead of the route's details, asked for anew when it is older than five minutes, and the
+  journey left stays on top of the list with "Go on". Four cases in `MapsJourneyTest`,
+  `maps-journey*` screenshots. Left: the look at it on the S24.
 
 ### W9 · Settings (maybe)
 

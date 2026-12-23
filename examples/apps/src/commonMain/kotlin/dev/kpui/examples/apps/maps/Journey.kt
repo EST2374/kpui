@@ -12,6 +12,7 @@ import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -20,8 +21,10 @@ import kotlin.math.sqrt
  * follows the phone, close in, and a card says what to do now: walk to a stop, ride a line
  * towards its end and get off at a stop, how many stops are left, when the next line leaves
  * and how late it is. The journey moves on to the next leg by itself once the phone is at the
- * end of the one it is on ([moved]), or with [next] by hand; [end] leaves it. The screen
- * stays on while its panels show ([keepScreenOn]).
+ * end of the one it is on ([moved]), or with [next] by hand; [end] leaves it. A sheet below
+ * says where on the route the traveller is ([place]) and what is still ahead ([sheetOpen]).
+ * Back leads to the routes there are to choose from and keeps the journey at hand ([leave],
+ * [goOn]). The screen stays on while its panels show ([keepScreenOn]).
  *
  * While a line ahead has live data, the route is asked for again with the question it came
  * from, so that its delays stay current: once a minute ([REFRESH_MILLIS]) when a departure or
@@ -58,6 +61,22 @@ class Journey internal constructor(
     var destination: String by state("")
         private set
 
+    /** Whether the sheet with the route's steps is up; down, only the arrival and the buttons show. */
+    var sheetOpen: Boolean by state(true)
+        private set
+
+    /** Whether the sheet lists the steps already done as well. */
+    var showsDone: Boolean by state(false)
+        private set
+
+    /** Where on the route the traveller is; `null` without a journey. Changes only when the words for it do. */
+    var place: JourneyPlace? by state(null)
+        private set
+
+    /** The journey that back has left for the list of routes, to be taken up again with [goOn]. */
+    var left: LeftJourney? by state(null)
+        private set
+
     // The stops of the current ride the phone has been at, counted from the first one after
     // where it got on; never fewer than before, so that a stop passed stays passed.
     private var atStop: Int by state(0)
@@ -84,19 +103,66 @@ class Journey internal constructor(
      * found with, to ask for its live data again.
      */
     fun start(route: Itinerary, destination: String, question: RouteRequest?) {
-        this.route = route
-        this.destination = destination
-        this.question = question
-        leg = 0
-        atStop = 0
+        begin(LeftJourney(route, destination, question, 0, 0))
+    }
+
+    private fun begin(journey: LeftJourney) {
+        route = journey.route
+        destination = journey.destination
+        question = journey.question
+        leg = journey.leg
+        atStop = journey.atStop
         arrived = false
+        left = null
+        sheetOpen = true
+        showsDone = false
         lastRefresh = clock()
         keepRoute()
         keepProgress()
         watch()
+        look()
         maps.journeyStarted()
         // The phone may already be past the first leg's end: at the stop, say.
         maps.fix?.let(::moved)
+    }
+
+    /**
+     * Back from the journey to the routes there are to choose from. The journey stops, and
+     * [left] keeps it as it was: whoever pressed back by mistake goes on with it ([goOn]).
+     */
+    fun leave() {
+        val route = route ?: return
+        val kept = if (arrived) null else LeftJourney(route, destination, question, leg, atStop)
+        end()
+        left = kept
+        maps.directions.choices()
+    }
+
+    /** Takes up the journey that [leave] left, where it was. */
+    fun goOn() {
+        val kept = left ?: return
+        maps.directions.show(kept)
+        begin(kept)
+    }
+
+    /** Lets go of the journey that was [left]: the directions close, or another one starts. */
+    internal fun forgetLeft() {
+        left = null
+    }
+
+    /** Raises the sheet with the route's steps. */
+    fun raise() {
+        sheetOpen = true
+    }
+
+    /** Lowers it to the arrival and the buttons, so that the map shows past it. */
+    fun lower() {
+        sheetOpen = false
+    }
+
+    /** Shows or hides the steps already done. */
+    fun toggleDone() {
+        showsDone = !showsDone
     }
 
     /**
@@ -122,6 +188,7 @@ class Journey internal constructor(
         lastRefresh = clock() - REFRESH_MILLIS
         maps.directions.restore(saved)
         watch()
+        look()
         maps.journeyRestored()
     }
 
@@ -171,6 +238,7 @@ class Journey internal constructor(
         route = null
         arrived = false
         question = null
+        place = null
         forget()
         maps.journeyEnded()
     }
@@ -179,6 +247,7 @@ class Journey internal constructor(
     fun next() {
         if (route == null || arrived) return
         advance()
+        look()
         maps.journeyMoved()
     }
 
@@ -198,6 +267,7 @@ class Journey internal constructor(
             advance()
             moved = true
         }
+        look()
         if (moved) maps.journeyMoved()
     }
 
@@ -208,6 +278,7 @@ class Journey internal constructor(
         } else {
             leg++
             atStop = 0
+            showsDone = false
         }
         keepProgress()
     }
@@ -232,6 +303,7 @@ class Journey internal constructor(
             lastRefresh = clock()
             refresh()
         }
+        look()
     }
 
     // How long the live data of before is good enough: a fifth of the time to the nearest
@@ -335,9 +407,7 @@ class Journey internal constructor(
         get() {
             val leg = current ?: return null
             if (arrived || !leg.mode.transit) return null
-            // By the phone's place, or by the timetable where that says more.
-            val byTime = leg.stops.count { stop -> (stop.departure ?: stop.arrival)?.let { it < now } == true }
-            val left = leg.stops.size + 1 - max(atStop, byTime)
+            val left = leg.stops.size + 1 - passed(leg)
             val stops = if (left == 1) "1 stop left" else "$left stops left"
             return "$stops · arrives ${maps.directions.clockTime(leg.end)}"
         }
@@ -363,6 +433,49 @@ class Journey internal constructor(
             val time = if (left <= 30_000L) "due now" else "${Directions.duration(left)} left"
             return "$time · step ${leg + 1} of ${route.legs.size}"
         }
+
+    // How many of [ride]'s stops lie behind: by the phone's place, or by the timetable where
+    // that says more.
+    private fun passed(ride: RouteLeg): Int {
+        val byTime = ride.stops.count { stop -> (stop.departure ?: stop.arrival)?.let { it < now } == true }
+        return max(atStop, byTime)
+    }
+
+    // Works out where the traveller is, in words. Kept as a state of its own instead of being
+    // worked out by the view from every fix: walking on by a few metres renders nothing.
+    private fun look() {
+        val leg = current
+        place = when {
+            leg == null -> null
+            arrived -> JourneyPlace("At $destination", 0, aboard = false, seen = maps.fix != null)
+            else -> {
+                val behind = if (leg.mode.transit) passed(leg) else 0
+                JourneyPlace(whereabouts(leg, maps.fix), behind, aboard = leg.mode.transit && (behind > 0 || clock() >= leg.start), seen = maps.fix != null)
+            }
+        }
+    }
+
+    private fun whereabouts(leg: RouteLeg, fix: MapFix?): String {
+        if (!leg.mode.transit) {
+            val end = endName(this.leg)
+            return if (fix == null) "On the way to $end" else "${away(fix, leg.to.point)} from $end"
+        }
+        val behind = passed(leg)
+        if (now < leg.start && behind == 0) {
+            return if (fix == null || near(fix, leg.from.point)) "At ${leg.from.name}" else "${away(fix, leg.from.point)} from ${leg.from.name}"
+        }
+        val last = if (behind == 0) leg.from else leg.stops[behind - 1]
+        if (fix != null && near(fix, last.point)) return "At ${last.name}"
+        val next = leg.stops.getOrNull(behind) ?: leg.to
+        return "Between ${last.name} and ${next.name}"
+    }
+
+    private fun near(fix: MapFix, point: GeoPoint) =
+        fix.point.metresTo(point) <= RIDE_REACH + min(fix.accuracy.toDouble(), MAX_DOUBT)
+
+    // As the crow flies, to the next ten metres: finer than a phone knows, and calm enough to read.
+    private fun away(fix: MapFix, point: GeoPoint): String =
+        Directions.distance((fix.point.metresTo(point) / 10.0).roundToInt().coerceAtLeast(1) * 10.0)
 
     private fun verb(mode: LegMode): String = when (mode) {
         LegMode.Bike -> "Ride"
@@ -408,6 +521,23 @@ class Journey internal constructor(
         private const val PROGRESS = "journey-at"
     }
 }
+
+/**
+ * Where on a journey's route the traveller is: [words] ("Between Town Hall and Harbour",
+ * "180 m from Town Hall"), how many [stops] of the current ride lie behind, and whether it has
+ * left with them ([aboard]). [seen] says that the phone said so; else it is what the timetable
+ * has.
+ */
+data class JourneyPlace(val words: String, val stops: Int, val aboard: Boolean, val seen: Boolean)
+
+/** A journey that was left on the way, as it was: at leg [leg] of [route], [atStop] stops into it. */
+class LeftJourney internal constructor(
+    val route: Itinerary,
+    val destination: String,
+    internal val question: RouteRequest?,
+    internal val leg: Int,
+    internal val atStop: Int,
+)
 
 /** How far [other] is, in metres, along the earth's surface. */
 internal fun GeoPoint.metresTo(other: GeoPoint): Double {

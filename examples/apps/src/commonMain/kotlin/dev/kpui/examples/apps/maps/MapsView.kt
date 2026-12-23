@@ -16,7 +16,7 @@ import kotlin.math.sin
 private val mapsAccent = rgb(0x1F7A4D)
 
 /** The blue of the dot that says "you are here". */
-private val hereBlue = rgb(0x2F6FED)
+internal val hereBlue = rgb(0x2F6FED)
 
 /** What shows where no tile has come yet: the grey of OpenStreetMap's land. */
 private val ground = rgb(0xE6E4DF)
@@ -225,7 +225,7 @@ internal class MapSurface(val model: MapsModel) : View() {
             left = if ((routing || journeying) && desk) DirectionsPanels.PANEL_WIDTH + 36f else 12f,
             bottom = when {
                 desk -> 10f
-                journeying -> JourneyPanels.BAR + 10f
+                journeying -> JourneyPanels.shownSheet(size.height, model.journey.sheetOpen) + 10f
                 routing && model.directions.editing == null -> DirectionsPanels.shownSheet(size.height, model.directions.collapsed) + 10f
                 else -> 10f
             },
@@ -410,6 +410,7 @@ internal class MapSurface(val model: MapsModel) : View() {
                 val searched = model.searchOpen
                 model.closeSearch()
                 model.directions.collapse()
+                if (model.journey.active) model.journey.lower()
                 // On a stop it asks what leaves there, unless it was to put the search away.
                 if (!searched) model.tapStop(focusX(event.position, event.bounds), focusY(event.position, event.bounds))
             }
@@ -468,7 +469,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private val searchFocus = FocusHandle()
     private val compass = MapCompass(model)
     private val panels = DirectionsPanels(model)
-    private val travel = JourneyPanels(model)
+    private val travel = JourneyPanels(model, panels)
 
     // The place the card last showed: it stays on the card while the card fades away.
     private var carded: MapPlace? = null
@@ -525,7 +526,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         // The buttons and the credit make room for the card or the routes' sheet instead of
         // lying under it.
         val lift = when {
-            journeying -> travel.lift(size.width)
+            journeying -> travel.lift(size.width, size.height)
             routing -> panels.lift(size.width, size.height)
             open -> cardHeight(model.place, size.height)
             else -> 0f
@@ -550,7 +551,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         if (journeying) {
             // The screen stays on while the journey's panels show (FEEDBACK 192).
             keepScreenOn()
-            with(travel) { panels(size.width) }
+            with(travel) { panels(size.width, size.height) }
         } else if (routing) {
             with(panels) { panels(size.width, size.height) }
         } else {

@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.maps.Compass
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.HeadingFilter
 import dev.kpui.examples.apps.maps.Journey
+import dev.kpui.examples.apps.maps.JourneyPanels
 import dev.kpui.examples.apps.maps.MapCamera
 import dev.kpui.examples.apps.maps.MapFix
 import dev.kpui.examples.apps.maps.MapsModel
@@ -30,6 +31,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -195,7 +198,8 @@ class MapsJourneyTest {
         window.settle()
         assertEquals(MapsModel.JOURNEY_ZOOM, model.camera.zoom)
         assertTrue(abs(model.camera.screenX(start)) < 1f, "x ${model.camera.screenX(start)} y ${model.camera.screenY(start)} following ${model.following} fix ${model.fix?.point} locating ${model.locating}")
-        assertTrue(model.camera.screenY(start) > 0f, "below the middle, under the card: ${model.camera.screenY(start)} following ${model.following} fix ${model.fix}")
+        val dot = 400f + model.camera.screenY(start)
+        assertTrue(dot > JourneyPanels.CARD + 40f && dot < window.boundsOf("journey-sheet-top").y - 40f, "between the card and the sheet: $dot")
         assertEquals(180f, model.fix?.bearing, "the way the phone is going, drawn as a wedge on its dot")
         assertEquals(180f, model.camera.bearing, "and the way that is up on the map")
 
@@ -265,12 +269,164 @@ class MapsJourneyTest {
         assertTrue(window.shows("towards Lighthouse"), window.text())
         val tram = journey.route!!.legs[1]
         assertTrue(abs(model.camera.offsetX(tram.from.point)) < 195f && abs(model.camera.offsetX(tram.to.point)) < 195f, "the tram's leg in view")
-        // The back key leaves the journey before anything else.
+        // The back key leaves the journey before anything else, for the routes to choose from.
         assertTrue(window.window.back())
         window.settle()
         assertFalse(journey.active)
         assertTrue(model.directions.open)
+        assertNull(model.directions.chosen)
+        assertTrue(window.shows("2 routes"), window.text())
+    }
+
+    @Test
+    fun backLeadsToTheRoutesAndTheJourneyCanBeGoneOnWith() {
+        val settings = settings()
+        val opened = open(null, settings = settings)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        val journey = model.journey
+        opened.travel()
+        window.click("journey-next")
+        window.settle()
+        val asked = server.plansAsked.size
+        assertTrue(window.window.back())
+        window.settle()
+        assertTrue(window.shows("On the way to Harbour"), window.text())
+        assertEquals(asked, server.plansAsked.size, "the list is a fresh one: nobody is asked")
+        assertTrue(open(null, settings = settings).model.journey.route == null, "a journey that was left is not taken up after a restart")
+    }
+
+    @Test
+    fun aJourneyLeftByMistakeGoesOnWhereItWas() {
+        val opened = open(null)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        val journey = model.journey
+        opened.travel()
+        val route = journey.route
+        window.click("journey-next")
+        window.settle()
+        assertTrue(window.window.back())
+        window.settle()
+        window.click("journey-go-on")
+        window.settle()
+        assertTrue(journey.active)
+        assertEquals(1, journey.leg)
+        assertSame(route, journey.route)
+        assertNull(journey.left)
+        // Its end leads to its details, as without the way round.
+        window.click("journey-end")
+        window.settle()
         assertEquals(0, model.directions.chosen)
+
+        // Another route chosen instead, or the directions closed: the one left is let go.
+        window.clickText("Start")
+        window.settle()
+        window.window.back()
+        window.settle()
+        window.click("route-1")
+        window.settle()
+        assertNotNull(journey.left)
+        window.clickText("Start")
+        window.settle()
+        assertNull(journey.left)
+        window.window.back()
+        window.settle()
+        window.window.back()
+        window.settle()
+        assertFalse(model.directions.open)
+        assertNull(journey.left)
+
+        // Left after a long while, the list is asked for anew: what has left is no choice.
+        opened.travel()
+        val asked = server.plansAsked.size
+        now += 6 * 60_000L
+        window.window.back()
+        window.answered()
+        assertEquals(asked + 1, server.plansAsked.size)
+        assertTrue(window.shows("On the way to Harbour"), window.text())
+        window.click("journey-go-on")
+        window.settle()
+        assertTrue(journey.active)
+    }
+
+    @Test
+    fun theSheetSaysWhereOnTheRouteOneIs() {
+        val phone = Phone()
+        val opened = open(phone)
+        val (window, model) = opened.window to opened.model
+        opened.travel()
+        val journey = model.journey
+        val route = journey.route!!
+        val walk = route.legs[0]
+        val tram = route.legs[1]
+        // Before the phone says anything, the timetable has to do.
+        assertTrue(window.shows("By the timetable you are here"), window.text())
+        assertTrue(window.shows("On the way to ${walk.to.name}"), window.text())
+        // What is ahead: the tram, the bus and the harbour, with their platforms.
+        assertTrue(window.shows("Platform 1"), window.text())
+        window.window.scroll(195f, 700f, 0f, 600f)
+        window.settle()
+        assertTrue(window.shows("Harbour"))
+        window.window.scroll(195f, 700f, 0f, -600f)
+
+        phone.at(walk.to.point.let { GeoPoint(it.latitude + 0.002, it.longitude) })
+        window.settle()
+        assertTrue(window.shows("You are here"), window.text())
+        assertEquals("220 m from ${walk.to.name}", journey.place?.words)
+
+        phone.at(walk.to.point)
+        window.settle()
+        assertEquals("At ${tram.from.name}", journey.place?.words)
+        assertFalse(journey.place!!.aboard)
+        // What lies behind is folded away until it is asked for.
+        assertTrue(window.shows("1 step done"), window.text())
+        assertFalse(window.shows("Central Station"), window.text())
+        window.click("journey-done")
+        window.settle()
+        assertTrue(window.shows("Central Station"), window.text())
+        window.click("journey-done")
+        window.settle()
+
+        // Aboard: past a stop, then between two; the stops still to come are listed.
+        now = tram.start + 30_000L
+        phone.at(tram.stops[0].point)
+        window.advance(Journey.TICK_MILLIS)
+        window.settle()
+        assertEquals("At ${tram.stops[0].name}", journey.place?.words)
+        assertEquals(1, journey.place?.stops)
+        assertTrue(journey.place!!.aboard)
+        assertTrue(window.find { it.text == "You are here" }.single().isVisible, "in view without scrolling")
+        val next = tram.stops.getOrNull(1) ?: tram.to
+        phone.at(GeoPoint((tram.stops[0].point.latitude + next.point.latitude) / 2, (tram.stops[0].point.longitude + next.point.longitude) / 2))
+        window.settle()
+        assertEquals("Between ${tram.stops[0].name} and ${next.name}", journey.place?.words)
+    }
+
+    @Test
+    fun theJourneysSheetGoesDownToItsHeaderAndUpAgain() {
+        val opened = open(null)
+        val (window, model) = opened.window to opened.model
+        opened.travel()
+        val journey = model.journey
+        assertTrue(journey.sheetOpen, "it shows the route's steps from the start")
+        val up = window.boundsOf("journey-sheet-top").y
+        window.swipe("journey-sheet-top", 0f, 160f)
+        window.settle()
+        assertFalse(journey.sheetOpen)
+        assertTrue(journey.active, "a drag never ends the journey")
+        val down = window.boundsOf("journey-sheet-top")
+        assertEquals(800f - JourneyPanels.BAR, down.y, 1f)
+        assertTrue(window.shows("Arrive ${clock(journey.route!!.end)}"))
+        // The buttons on the map come down with it.
+        assertTrue(window.boundsOf("credit").let { it.y + it.height } <= down.y)
+        window.click("journey-sheet-top")
+        window.settle()
+        assertTrue(journey.sheetOpen)
+        assertEquals(up, window.boundsOf("journey-sheet-top").y, 1f)
+        // A tap on the map lowers it as well.
+        window.window.mouseDown(60f, 260f)
+        window.window.mouseUp(60f, 260f)
+        window.settle()
+        assertFalse(journey.sheetOpen)
     }
 
     @Test

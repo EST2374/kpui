@@ -403,6 +403,7 @@ internal class DirectionsPanels(val model: MapsModel) {
     private fun Div.list() = div {
         val palette = theme.palette
         id("route-list"); col(); flex1(); minH(0.px); overflowYScroll()
+        model.journey.left?.let { leftJourney(it) }
         val note = directions.note
         val kept = directions.keptAt
         when {
@@ -428,6 +429,15 @@ internal class DirectionsPanels(val model: MapsModel) {
         }
         for ((index, route) in directions.options.withIndex()) routeRow(index, route)
         if (directions.options.isNotEmpty()) credit()
+    }
+
+    // The journey back was pressed on, to be gone on with instead of choosing another route.
+    private fun Div.leftJourney(left: LeftJourney) = div {
+        val palette = theme.palette
+        id("journey-left"); row(); itemsCenter(); gap(10.px); pl(16.px); pr(8.px); py(8.px); flexNone()
+        bg(palette.accent.withAlpha(0.1f)); borderB(1.px); borderColor(palette.border)
+        text("On the way to ${left.destination}") { flex1(); minW(0.px); size(14.px); weight(FontWeight.Medium); ellipsis() }
+        button("Go on", ButtonVariant.Primary) { id("journey-go-on"); flexNone(); onClick { model.journey.goOn() } }
     }
 
     // Earlier or later connections: one request a tap, the button busy while it is on its way.
@@ -538,26 +548,38 @@ internal class DirectionsPanels(val model: MapsModel) {
         if (model.offline.told) offlineMap()
         div {
             id("route-legs"); col(); flex1(); minH(0.px); overflowYScroll(); px(12.px); py(10.px)
-            for ((index, leg) in route.legs.withIndex()) {
-                val name = when (index) {
-                    0 -> directions.from?.name?.takeIf { directions.from?.kind != PlaceKind.Here } ?: leg.from.name.endName("Start")
-                    else -> leg.from.name
-                }
-                if (leg.mode.transit) {
-                    ride(index, leg, name)
-                } else {
-                    // A walk starts where the leg before ended, which is already shown.
-                    if (index == 0) stopRow(directions.clockTime(leg.start), 0, name, null, LegMode.Walk.color, filled = false)
-                    way(leg)
-                }
-                if (index == route.legs.size - 1) {
-                    val end = directions.to?.name?.takeIf { directions.to?.kind != PlaceKind.Here } ?: leg.to.name.endName("Destination")
-                    stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, end, null, palette.text, filled = true)
-                }
-            }
+            for (index in route.legs.indices) step(route, index)
             if (route.realTime) text("Times with live data from the operators.") { pt(10.px); size(11.px); color(palette.textMuted) }
             credit()
         }
+    }
+
+    /**
+     * Leg [index] of [route] with the stops it leads between, and the end after the last one. On
+     * a journey's current leg, [at] says how far along it the traveller is, and [here] draws
+     * the sign there.
+     */
+    internal fun Div.step(route: Itinerary, index: Int, at: JourneyPlace? = null, here: Div.() -> Unit = {}) {
+        val leg = route.legs[index]
+        val name = when (index) {
+            0 -> directions.from?.name?.takeIf { directions.from?.kind != PlaceKind.Here } ?: leg.from.name.endName("Start")
+            else -> leg.from.name
+        }
+        if (leg.mode.transit) {
+            ride(index, leg, name, at, here)
+        } else {
+            // A walk starts where the leg before ended, which is already shown.
+            if (index == 0) stopRow(directions.clockTime(leg.start), 0, name, null, LegMode.Walk.color, filled = false)
+            way(leg)
+            if (at != null) here()
+        }
+        if (index == route.legs.size - 1) end(leg)
+    }
+
+    /** Where the route ends, after its last [leg]. */
+    internal fun Div.end(leg: RouteLeg) {
+        val name = directions.to?.name?.takeIf { directions.to?.kind != PlaceKind.Here } ?: leg.to.name.endName("Destination")
+        stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, name, null, theme.palette.text, filled = true)
     }
 
     // What becomes of saving the map along the route, once the button in the header was pressed.
@@ -583,8 +605,10 @@ internal class DirectionsPanels(val model: MapsModel) {
     // MOTIS calls the ends of a route "START" and "END".
     private fun String.endName(instead: String) = if (isEmpty() || this == "START" || this == "END") instead else this
 
-    private fun Div.ride(index: Int, leg: RouteLeg, name: String) {
+    private fun Div.ride(index: Int, leg: RouteLeg, name: String, at: JourneyPlace?, here: Div.() -> Unit) {
         val palette = theme.palette
+        // Not left yet: the traveller is before the stop it leaves from.
+        if (at != null && !at.aboard) here()
         stopRow(directions.clockTime(leg.start), leg.delayMinutes, name, leg.from, leg.color, filled = false, scheduled = leg.scheduledStart.takeIf { leg.delayMinutes > 0 })
         div {
             id("leg-$index"); row(); gap(10.px)
@@ -601,7 +625,14 @@ internal class DirectionsPanels(val model: MapsModel) {
                 if (leg.cancelled) text("Cancelled") { size(13.px); color(palette.danger); weight(FontWeight.Medium) }
                 val count = leg.stops.size + 1
                 val label = "${if (count == 1) "1 stop" else "$count stops"} · ${Directions.duration(leg.duration)}"
-                if (leg.stops.isEmpty()) {
+                if (at != null && at.aboard) {
+                    // Aboard, every stop still to come is of interest, and the last one passed.
+                    if (at.stops == 0) here()
+                    for (stop in (at.stops - 1).coerceAtLeast(0) until leg.stops.size) {
+                        stopBetween(leg.stops[stop], passed = stop < at.stops)
+                        if (stop == at.stops - 1) here()
+                    }
+                } else if (leg.stops.isEmpty()) {
                     text(label) { size(12.px); color(palette.textMuted) }
                 } else {
                     val open = index in directions.expanded
@@ -613,19 +644,19 @@ internal class DirectionsPanels(val model: MapsModel) {
                         text(if (open) "▴" else "▾") { size(12.px); color(palette.accent) }
                     }
                     if (open) {
-                        for (stop in leg.stops) {
-                            div {
-                                row(); gap(8.px); py(2.px)
-                                val at = stop.departure ?: stop.arrival
-                                text(at?.let(directions::clockTime) ?: "") { w(40.px); size(12.px); color(palette.textMuted) }
-                                text(stop.name) { size(12.px); flex1(); minW(0.px); ellipsis(); if (stop.cancelled) lineThrough() }
-                            }
-                        }
+                        for (stop in leg.stops) stopBetween(stop)
                     }
                 }
             }
         }
         stopRow(directions.clockTime(leg.end), leg.arrivalDelayMinutes, leg.to.name, leg.to, leg.color, filled = false, scheduled = leg.scheduledEnd.takeIf { leg.arrivalDelayMinutes > 0 })
+    }
+
+    private fun Div.stopBetween(stop: RouteStop, passed: Boolean = false) = div {
+        row(); gap(8.px); py(2.px); if (passed) opacity(PASSED)
+        val at = stop.departure ?: stop.arrival
+        text(at?.let(directions::clockTime) ?: "") { w(40.px); size(12.px); color(theme.palette.textMuted) }
+        text(stop.name) { size(12.px); flex1(); minW(0.px); ellipsis(); if (stop.cancelled) lineThrough() }
     }
 
     private fun Div.way(leg: RouteLeg) = div {
@@ -720,11 +751,11 @@ internal class DirectionsPanels(val model: MapsModel) {
 
         /**
          * How far below its place a sheet [full] pixels tall is drawn when a finger has it [at]
-         * pixels down: with the finger down to its header, then less and less of the way, and
+         * pixels down: with the finger down to its header ([peek] tall), then less and less of the way, and
          * never more than [GIVE] past it, so that its header stays on the map.
          */
-        fun sheetOffset(full: Float, at: Float): Float {
-            val lowest = full - PEEK
+        fun sheetOffset(full: Float, at: Float, peek: Float = PEEK): Float {
+            val lowest = full - peek
             if (at <= lowest) return at.coerceAtLeast(0f)
             val past = at - lowest
             return lowest + GIVE * past / (past + 3f * GIVE)
@@ -741,6 +772,10 @@ internal class DirectionsPanels(val model: MapsModel) {
 
         private const val PANEL_IN = 200
         private const val SNAP = 220
-        private const val TIME_WIDTH = 44f
+        /** How much of what lies behind the traveller still shows. */
+        const val PASSED = 0.5f
+
+        /** How wide the column with the times is. */
+        const val TIME_WIDTH = 44f
     }
 }

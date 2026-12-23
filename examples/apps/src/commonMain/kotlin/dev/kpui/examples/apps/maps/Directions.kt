@@ -176,6 +176,7 @@ class Directions internal constructor(
 
     /** Closes the directions; the ends stay for the next time. */
     fun close() {
+        maps.journey.forgetLeft()
         open = false
         collapsed = false
         editing = null
@@ -532,6 +533,26 @@ class Directions internal constructor(
         maps.offline.look(saved.route)
     }
 
+    /**
+     * The list of routes after a journey was left ([Journey.leave]). It is asked for anew when
+     * there is nothing to choose from, after a restart of the app say, or when it is an old
+     * one: what left while the traveller was on the way is no choice any more.
+     */
+    internal fun choices() {
+        chosen = null
+        collapsed = false
+        shown?.box?.let(maps::fitRoute)
+        if (options.size <= 1 || clock() - answeredAt > OLD_MILLIS) plan()
+    }
+
+    /** Puts the route of [journey] back into its details, where the journey's end leads to. */
+    internal fun show(journey: LeftJourney) {
+        planJob?.cancel()
+        planning = false
+        val known = options.indexOfFirst { sameness(it) == sameness(journey.route) }
+        if (known >= 0) choose(known) else restore(SavedJourney(journey.route, journey.destination, journey.question, from, to))
+    }
+
     /** Lowers the sheet of routes to its header; only while it shows, not while an end is typed. */
     fun collapse() {
         if (open && editing == null && !maps.journey.active) collapsed = true
@@ -572,6 +593,9 @@ class Directions internal constructor(
     companion object {
         /** The start or end that is wherever the phone is. */
         val HERE = MapPlace("Your location", "", GeoPoint(0.0, 0.0), kind = PlaceKind.Here)
+
+        /** How old the list of routes may be when a journey is left for it. */
+        const val OLD_MILLIS = 5 * 60_000L
 
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 

@@ -1189,11 +1189,11 @@ class MapsModel(
     val closesOnBack: Boolean
         get() = nav.top == MapsScreen.Map && (journey.active || directions.open || searchOpen || place != null)
 
-    /** One step back: the directions' steps, the search's panel, then the place's card, then the screen; `false` at the map itself. */
+    /** One step back: from a journey to the choice of routes, the directions' steps, the search's panel, then the place's card, then the screen; `false` at the map itself. */
     fun back(): Boolean {
         if (nav.top == MapsScreen.Map) {
             if (journey.active) {
-                journey.end()
+                journey.leave()
                 return true
             }
             if (directions.back()) return true
