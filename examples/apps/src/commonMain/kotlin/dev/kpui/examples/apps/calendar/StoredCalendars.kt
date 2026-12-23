@@ -1,0 +1,149 @@
+package dev.kpui.examples.apps.calendar
+
+import dev.kpui.Subscription
+import dev.kpui.backend.Sync
+import dev.kpui.examples.apps.sync.FolderStore
+import java.io.File
+import java.util.TimeZone
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Calendars in a folder of this device's (APPS-ROADMAP.md, W12): a folder for each calendar and
+ * in it a file for each event, in iCalendar's format ([FolderStore]). [CalendarSync] keeps them
+ * in step with kpui-backend.
+ *
+ * An event keeps everything another program wrote into it, also what this app does not know.
+ * The calls and the changes are the UI thread's.
+ */
+class StoredCalendars(
+    folder: File,
+    private val zone: () -> TimeZone = TimeZone::getDefault,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** The calendar that is there from the start, for a device that has no other place for events. */
+    starting: CalendarInfo? = null,
+    /** What the app calls the place where these calendars are kept. */
+    private val account: () -> String = { "This device" },
+) : CalendarSource {
+    /** The files: the shelves are the calendars, and an item is an event or a task. */
+    internal val store = FolderStore(
+        folder, ".ics", io, starting?.let { FolderStore.Shelf(FolderStore.FIRST, it.name, it.color) },
+    ) { IcalItem(it, zone()) }
+
+    // What the events were read by.
+    private var readZone = zone().id
+
+    private suspend fun ready(): Boolean {
+        if (!store.ready()) return false
+        val zone = zone().id
+        // On a journey: the same events by another clock.
+        if (zone != readZone) store.readAgain()
+        readZone = zone
+        return true
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The calendars
+    // -----------------------------------------------------------------------------------------
+
+    override val makesCalendars: Boolean get() = true
+
+    override suspend fun calendars(): List<CalendarInfo> {
+        if (!ready()) return emptyList()
+        return store.sorted.map { CalendarInfo(it.key, it.name, it.color ?: colorFor(it.key), account(), own = true) }
+    }
+
+    override suspend fun saveCalendar(id: String?, name: String, color: Int): String? {
+        if (!ready()) return null
+        val key = id ?: Sync.uuid7(now())
+        val old = store.shelf(key)
+        if (id != null && old == null) return null
+        return store.writing { store.write(FolderStore.Shelf(key, name, color, old?.order)); key }?.also { store.changedHere() }
+    }
+
+    override suspend fun deleteCalendar(id: String): Boolean {
+        if (!ready() || store.shelf(id) == null) return false
+        return store.writing {
+            for (kept in store.items.filter { it.shelf == id }) store.remove(kept.key)
+            store.removeShelf(id)
+            true
+        }.also { store.changedHere() } == true
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The events
+    // -----------------------------------------------------------------------------------------
+
+    override suspend fun events(from: Long, to: Long): List<CalendarEvent> {
+        if (!ready()) return emptyList()
+        val all = store.items
+        val places = places()
+        // A series may go back years, and there may be thousands of events.
+        return withContext(io) {
+            all.flatMap { it.item.events(it.key, places[it.shelf] ?: places[""] ?: it.shelf, from, to) }.sortedWith(compareBy({ it.start }, { it.id }))
+        }
+    }
+
+    // Where events show: in their calendar, or in the first one when theirs is gone.
+    private fun places(): Map<String, String> = store.shelves.associate { it.key to it.key } + ("" to (store.sorted.firstOrNull()?.key ?: ""))
+
+    override suspend fun next(id: String, from: Long, count: Int): List<CalendarEvent> {
+        if (!ready()) return emptyList()
+        val kept = store.item(id.substringBefore('/')) ?: return emptyList()
+        val calendar = places()[kept.shelf] ?: kept.shelf
+        return withContext(io) {
+            // What comes yearly is looked for further ahead than what comes weekly.
+            for (days in intArrayOf(60, 800, 3000)) {
+                val found = kept.item.events(kept.key, calendar, from, from + days).filter { it.id == id && it.firstDay >= from }.sortedBy { it.start }
+                if (found.size >= count || days == 3000) return@withContext found.take(count)
+            }
+            emptyList()
+        }
+    }
+
+    override suspend fun draft(id: String, start: Long): EventDraft? {
+        if (!ready()) return null
+        val kept = store.item(id.substringBefore('/')) ?: return null
+        return kept.item.draft(kept.key, places()[kept.shelf] ?: places().getValue(""), id.substringAfter('/', "").ifEmpty { null }, start)
+    }
+
+    override suspend fun save(draft: EventDraft, scope: EditScope): String? {
+        if (!ready()) return null
+        val id = draft.id
+        if (id == null) {
+            if (store.shelf(draft.calendar) == null) return null
+            val key = Sync.uuid7(now())
+            return store.writing { store.write(key, draft.calendar, IcalItem.create(draft, key, zone(), now())); key }?.also { store.changedHere() }
+        }
+        val kept = store.item(id.substringBefore('/')) ?: return null
+        val added = Sync.uuid7(now())
+        val change = kept.item.save(draft, id.substringAfter('/', "").ifEmpty { null }, scope, now(), added) ?: return null
+        return store.writing {
+            // The new series first: should the second write fail, some times show twice and none is lost.
+            change.added?.let { store.write(added, kept.shelf, it) }
+            store.write(kept.key, kept.shelf, change.text!!)
+            if (change.added != null) added else if (change.stamp != null) "${kept.key}/${change.stamp}" else kept.key
+        }.also { store.changedHere() }
+    }
+
+    override suspend fun delete(id: String, start: Long, scope: EditScope): Boolean {
+        if (!ready()) return false
+        val kept = store.item(id.substringBefore('/')) ?: return false
+        val change = kept.item.delete(start, id.substringAfter('/', "").ifEmpty { null }, scope, now()) ?: return false
+        return store.writing {
+            if (change.text == null) store.remove(kept.key) else store.write(kept.key, kept.shelf, change.text)
+            true
+        }.also { store.changedHere() } == true
+    }
+
+    override fun observe(onChange: () -> Unit): Subscription = store.observe(onChange)
+
+    private companion object {
+        private val COLORS = intArrayOf(0x3367D6, 0xD9822B, 0x8E44AD, 0xB3475E, 0x2E8B57, 0x00838F)
+
+        // One that names no colour always gets the same.
+        fun colorFor(key: String): Int = COLORS[key.hashCode().mod(COLORS.size)]
+    }
+}

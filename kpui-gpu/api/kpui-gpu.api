@@ -12,6 +12,22 @@ public final class dev/kpui/gpu/CpuRenderer {
 	public final fun render (Ldev/kpui/gpu/GpuFrame;[I)V
 }
 
+public final class dev/kpui/gpu/FinishTriangleInstance {
+	public static final field CORNERS_IN_SPACE I
+	public static final field FACES I
+	public static final field GLOW I
+	public static final field HOW I
+	public static final field INSTANCE Ldev/kpui/gpu/FinishTriangleInstance;
+	public static final field LIGHT I
+	public static final field METALLIC I
+	public static final field NORMAL_SCALE I
+	public static final field PARTS I
+	public static final field PICTURES I
+	public static final field PLACES I
+	public static final field ROUGHNESS I
+	public static final field SIZE I
+}
+
 public final class dev/kpui/gpu/GlyphAtlas {
 	public fun <init> (Ldev/kpui/gpu/GlyphRasterizer;IILdev/kpui/gpu/PathRasterizer;)V
 	public synthetic fun <init> (Ldev/kpui/gpu/GlyphRasterizer;IILdev/kpui/gpu/PathRasterizer;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -21,7 +37,8 @@ public final class dev/kpui/gpu/GlyphAtlas {
 	public final fun getPageSize ()I
 	public final fun getPages ()Ljava/util/List;
 	public final fun markUploaded ()V
-	public final fun mask (Ldev/kpui/Path;FFIIZF)[I
+	public final fun mask (Ldev/kpui/Path;FFIIZFLdev/kpui/PathPaint;)[I
+	public static synthetic fun mask$default (Ldev/kpui/gpu/GlyphAtlas;Ldev/kpui/Path;FFIIZFLdev/kpui/PathPaint;ILjava/lang/Object;)[I
 	public final fun shadowTile-bSRTx1g (IIFF)I
 	public final fun tile-8YjrGFs (IIFII)I
 	public final fun tileHeight (I)I
@@ -79,9 +96,13 @@ public abstract interface class dev/kpui/gpu/GlyphRasterizer {
 public final class dev/kpui/gpu/GpuFrame {
 	public static final field BEGIN_LAYER I
 	public static final field Companion Ldev/kpui/gpu/GpuFrame$Companion;
+	public static final field DRAW_DEPTH_FINISH_TRIANGLES I
+	public static final field DRAW_DEPTH_PICTURE_TRIANGLES I
 	public static final field DRAW_DEPTH_TRIANGLES I
+	public static final field DRAW_FINISH_TRIANGLES I
 	public static final field DRAW_GLYPHS I
 	public static final field DRAW_IMAGES I
+	public static final field DRAW_PICTURE_TRIANGLES I
 	public static final field DRAW_QUADS I
 	public static final field DRAW_SHADOWS I
 	public static final field DRAW_TRIANGLES I
@@ -89,12 +110,16 @@ public final class dev/kpui/gpu/GpuFrame {
 	public static final field LAYER_FLOATS I
 	public fun <init> ()V
 	public final fun count (I)I
+	public final fun drawsDepth (I)Z
+	public final fun drawsImage (I)Z
 	public final fun first (I)I
 	public final fun getCommandCount ()I
 	public final fun getDrawCalls ()I
+	public final fun getFinishTriangles ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getGlyphs ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getHeight ()I
 	public final fun getImages ()Ldev/kpui/gpu/InstanceBuffer;
+	public final fun getPictureTriangles ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getQuads ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getShadows ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getSkipped ()I
@@ -107,6 +132,7 @@ public final class dev/kpui/gpu/GpuFrame {
 	public final fun layerRotation (I)F
 	public final fun layerScale (I)F
 	public final fun opacity (I)F
+	public final fun sharesDepth (I)Z
 	public final fun texture (I)I
 }
 
@@ -147,6 +173,19 @@ public abstract interface class dev/kpui/gpu/PathRasterizer {
 	public abstract fun rasterize (Ldev/kpui/Path;FFFFZFLdev/kpui/gpu/GlyphBitmap;)Z
 }
 
+public final class dev/kpui/gpu/PictureTriangleInstance {
+	public static final field CLAMP I
+	public static final field INSTANCE Ldev/kpui/gpu/PictureTriangleInstance;
+	public static final field MIRROR I
+	public static final field PART I
+	public static final field PLACES I
+	public static final field REPEAT I
+	public static final field REPEATS I
+	public static final field SIZE I
+	public static final field SMOOTH I
+	public static final field THIRD_PLACE I
+}
+
 public final class dev/kpui/gpu/QuadInstance {
 	public static final field BORDER_COLOR I
 	public static final field BORDER_WIDTHS I
@@ -173,6 +212,8 @@ public final class dev/kpui/gpu/Shaders {
 	public static final field COLOR_GLYPH_FRAGMENT Ljava/lang/String;
 	public static final field DEPTH_FORMAT_NAME Ljava/lang/String;
 	public static final field DEPTH_TRIANGLE_FRAGMENT Ljava/lang/String;
+	public static final field FINISH_TRIANGLE_FRAGMENT Ljava/lang/String;
+	public static final field FINISH_TRIANGLE_VERTEX Ljava/lang/String;
 	public static final field GLYPH_FRAGMENT Ljava/lang/String;
 	public static final field GLYPH_VERTEX Ljava/lang/String;
 	public static final field IMAGE_FRAGMENT Ljava/lang/String;
@@ -180,6 +221,8 @@ public final class dev/kpui/gpu/Shaders {
 	public static final field INSTANCE Ldev/kpui/gpu/Shaders;
 	public static final field LAYER_FRAGMENT Ljava/lang/String;
 	public static final field LAYER_VERTEX Ljava/lang/String;
+	public static final field PICTURE_TRIANGLE_FRAGMENT Ljava/lang/String;
+	public static final field PICTURE_TRIANGLE_VERTEX Ljava/lang/String;
 	public static final field QUAD_FRAGMENT Ljava/lang/String;
 	public static final field QUAD_VERTEX Ljava/lang/String;
 	public static final field SHADOW_FRAGMENT Ljava/lang/String;
