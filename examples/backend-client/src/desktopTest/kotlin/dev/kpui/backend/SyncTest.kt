@@ -2,7 +2,11 @@ package dev.kpui.backend
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -175,6 +179,30 @@ class SyncTest {
         server.expireAccessTokens()
         assertEquals(1, calendar.authorized { api, token -> api.devices(token) }.size)
         assertTrue(calendar.signedIn && notes.signedIn)
+    }
+
+    @Test
+    fun twoProgramsRenewTheirTokensOneAfterTheOther() = runBlocking {
+        server.addUser("anna", "secret-password")
+        val vault = MemoryVault()
+        val settings = SettingsStore.inMemory()
+        val turns = File.createTempFile("kpui-backend", ".lock").apply { deleteOnExit() }
+        // The answer of a server far away: long enough for the other program to ask too.
+        fun program() = Backend(settings, DeviceInfo("Computer", "linux"), vault) {
+            val near = server.transport("Computer")
+            object : HttpTransport by near {
+                override suspend fun send(request: HttpRequest): HttpResponse = near.send(request).also { delay(100) }
+            }
+        }.also { it.turns = turns }
+        val notes = program()
+        assertTrue(notes.signIn("localhost:8080", "anna", "secret-password"))
+        val calendar = program()
+        calendar.authorized { api, token -> api.devices(token) }
+        repeat(3) {
+            server.expireAccessTokens()
+            listOf(notes, calendar).map { program -> async { program.authorized { api, token -> api.devices(token) } } }.awaitAll()
+            assertTrue(calendar.signedIn && notes.signedIn)
+        }
     }
 
     @Test

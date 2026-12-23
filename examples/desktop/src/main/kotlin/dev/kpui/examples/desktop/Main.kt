@@ -495,9 +495,10 @@ private fun reportAndExit() {
     exitProcess(0)
 }
 
-/** This computer's account on kpui-backend, one for the notes and the calendar. */
+/** This computer's account on kpui-backend, one for the notes and the calendar, which may be programs of their own. */
 private fun backend(): dev.kpui.backend.Backend =
     dev.kpui.backend.Backend.shared { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
+        .also { it.turns = File(DesktopStorage.configFolder("kpui-examples"), "kpui-backend.lock") }
 
 /** What this computer is called, for the list of devices on kpui-backend. */
 private fun computerName(): String =
