@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.Subscription
 import dev.kpui.View
+import dev.kpui.backend.Sync
 
 /**
  * What the calendar's pages name of its sync with kpui-backend, which needs the JVM's files and
@@ -13,6 +14,7 @@ class CalendarSync private constructor() {
     }
 
     val backend = Account()
+    val sync: Sync get() = throw UnsupportedOperationException("No sync in the browser")
     val signedIn: Boolean get() = false
 
     fun view(onBack: () -> Unit): View = throw UnsupportedOperationException("No sync in the browser")

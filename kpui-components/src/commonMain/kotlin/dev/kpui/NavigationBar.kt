@@ -93,7 +93,7 @@ private fun buildNavigationItem(
         // Equal shares of the bar whatever the labels' lengths: grow from nothing, not from the
         // label's width.
         flex1(); minW(0.px); col(); center(); gap(4.px)
-        rounded(metrics.radius)
+        corners(metrics.radius)
         // The icon takes the text colour, so one colour of a rule or of the block turns both.
         textColor(if (on) palette.accent else palette.textMuted)
         textSize((metrics.fontSize.value - 3f).px); medium()

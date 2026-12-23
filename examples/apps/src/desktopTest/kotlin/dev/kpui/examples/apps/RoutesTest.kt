@@ -12,6 +12,7 @@ import dev.kpui.examples.apps.maps.MapHttp
 import dev.kpui.examples.apps.maps.MapPlace
 import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
+import dev.kpui.examples.apps.maps.MapsScreen
 import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.maps.PlaceKind
 import dev.kpui.examples.apps.maps.Polyline
@@ -20,9 +21,11 @@ import dev.kpui.examples.apps.maps.RouteException
 import dev.kpui.examples.apps.maps.RouteRequest
 import dev.kpui.examples.apps.maps.SampleMapServer
 import dev.kpui.examples.apps.maps.SampleTown
+import dev.kpui.examples.apps.maps.ServiceAlert
 import dev.kpui.examples.apps.maps.TimeMode
 import dev.kpui.examples.apps.maps.Transitous
 import dev.kpui.examples.apps.maps.TravelMode
+import dev.kpui.examples.apps.weather.Json
 import dev.kpui.examples.apps.maps.mapsThemes
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
@@ -140,6 +143,31 @@ class RoutesTest {
         assertEquals("Schulzentrum St. Peter", coach.rides[0].headsign)
         assertEquals("Graz Jakominiplatz", coach.rides[0].to.name)
         assertTrue(coach.walkMinutes > 0)
+    }
+
+    @Test
+    fun theOperatorsNoticesInParisAreRead() {
+        val route = Transitous.read(recorded("paris-alerts.json")).transit.single()
+        val rer = route.rides.first { it.line == "A" }
+        val loud = rer.notices.loud
+        assertEquals("RER A : trafic perturbé sur toute la ligne", loud.first().title)
+        // The web page's markup is gone, and its codes are letters.
+        assertTrue(loud.first().text!!.startsWith("Le trafic est perturbé sur l'ensemble de la ligne.\nPour plus d'informations"), loud.first().text)
+        assertTrue(rer.notices.quiet.any { "ascenseur" in it.title }, "a lift out of order is at hand, not in the way")
+        assertTrue(loud.none { "ascenseur" in it.title })
+        assertTrue(rer.trip!!.isNotEmpty())
+        // A notice counts while its time covers the ride's.
+        val alert = loud.first()
+        assertTrue(alert.during(rer.start, rer.end))
+        assertFalse(alert.during(rer.start + 86_400_000L, rer.end + 86_400_000L))
+        // An end in 1970 is none at all.
+        val lift = rer.notices.quiet.first { "ascenseur" in it.title }
+        assertTrue(lift.during(rer.start + 86_400_000L, rer.end + 86_400_000L))
+        // A kept journey keeps them.
+        val again = Transitous.itinerary(Json.parse(Json.write(Transitous.write(route))))!!
+        assertEquals(loud.map { it.title to it.text }, again.rides.first { it.line == "A" }.notices.loud.map { it.title to it.text })
+        assertTrue(again.rides.first { it.line == "A" }.notices.quiet.first { it.title == lift.title }.during(rer.end + 86_400_000L, rer.end + 86_400_000L))
+        assertEquals("a < b & c\n» done &nosuch;", ServiceAlert.plain("<p>a &lt; b &amp;&nbsp; c</p><b>&#187; done</b> &nosuch;"))
     }
 
     @Test
@@ -597,6 +625,185 @@ class RoutesTest {
     }
 
     @Test
+    fun whatIsTypedReplacesThePhonesPlaceAndAPointOnTheMap() {
+        val opened = open(Phone(SampleTown.point(-1200.0, 300.0)))
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        val directions = model.directions
+        window.click("directions-open")
+        window.settle()
+        model.dropPin(40f, 60f)
+        window.settle()
+        opened.phone!!.report()
+        window.answered()
+        assertEquals(1, server.plansAsked.size)
+
+        // A tap alone changes nothing: the field says what stays chosen, and the way back has it again.
+        window.click("route-from")
+        window.settle()
+        assertEquals("", directions.words(RouteEnd.From))
+        assertEquals("Your location", directions.unnamed(RouteEnd.From)?.name)
+        window.window.keyDown(Keys.Enter)
+        window.answered()
+        assertFalse(directions.searching)
+        assertNull(directions.results, "nobody typed anything to search for")
+        window.click("route-to")
+        window.settle()
+        assertEquals("Your location", directions.words(RouteEnd.From))
+        assertEquals("", directions.words(RouteEnd.To))
+        assertEquals(PlaceKind.Here, directions.from?.kind)
+
+        // Words typed there are all the field holds, also while a keyboard still composes them.
+        window.click("route-from")
+        window.settle()
+        assertTrue(window.window.setComposition("Canvas"))
+        window.settle()
+        window.window.finishComposition()
+        window.settle()
+        assertEquals("Canvas", directions.fromText)
+        assertNull(directions.from)
+        window.click("route-to")
+        window.settle()
+        window.window.textInput("Museum")
+        window.settle()
+        assertEquals("Museum", directions.toText)
+        assertNull(directions.to)
+    }
+
+    @Test
+    fun aKeyboardThatLetsGoOfNothingKeepsThePhonesPlace() {
+        val opened = open(Phone(SampleTown.point(-1200.0, 300.0)))
+        val (window, model) = opened.window to opened.model
+        val directions = model.directions
+        window.click("directions-open")
+        window.settle()
+        window.click("route-from")
+        window.settle()
+        assertTrue(window.window.setComposition("x"))
+        window.settle()
+        window.window.setComposition("")
+        window.window.finishComposition()
+        window.settle()
+        assertEquals(PlaceKind.Here, directions.from?.kind)
+        window.click("route-to")
+        window.settle()
+        assertEquals("Your location", directions.words(RouteEnd.From))
+    }
+
+    // Holds a finger on the window at [x], [y] until it is a long press, and lifts it.
+    private fun HeadlessWindow.hold(x: Float, y: Float) {
+        window.touchDown(0, x, y, 10_000_000_000L)
+        advance(600)
+        renderFrame()
+        window.touchUp(0, x, y, 10_600_000_000L)
+        settle()
+    }
+
+    @Test
+    fun aPointHeldOnTheMapWhileAWordIsComposedIsTheDestination() {
+        val opened = open(Phone(SampleTown.point(-1200.0, 300.0)))
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        val directions = model.directions
+        window.click("directions-open")
+        window.settle()
+        window.click("route-to")
+        window.settle()
+        // The keyboard still composes the word when the finger goes to the map instead.
+        assertTrue(window.window.setComposition("Mus"))
+        window.settle()
+        window.hold(200f, 700f)
+        assertFalse(window.window.setCompositionRange(0, 3), "the keyboard has no field any more")
+        opened.phone!!.report()
+        window.answered()
+        assertEquals("Point on the map", directions.to?.name)
+        assertEquals("Point on the map", directions.toText)
+        assertNull(directions.editing)
+        assertTrue(window.find { it.key == "route-suggestions" }.isEmpty(), "the suggestions would cover the route")
+        assertEquals(1, server.plansAsked.size)
+
+        // Swapping the ends ends the typing too: the next tap into the field starts it again.
+        window.click("route-to")
+        window.window.setComposition("x")
+        window.settle()
+        assertTrue(window.find { it.key == "route-suggestions" }.isNotEmpty())
+        window.click("route-swap")
+        window.window.finishComposition()
+        window.answered()
+        assertEquals("Your location", directions.toText)
+        assertNull(directions.editing)
+        assertTrue(window.find { it.key == "route-suggestions" }.isEmpty())
+        window.click("route-to")
+        window.settle()
+        assertEquals(RouteEnd.To, directions.editing)
+    }
+
+    @Test
+    fun theSystemsBackClosesWhatLiesOverTheMap() {
+        val (window, model) = open().let { it.window to it.model }
+        val directions = model.directions
+        fun back() {
+            assertTrue(window.window.handlesBack, "Android asks before it calls")
+            assertTrue(window.window.back())
+            window.settle()
+        }
+        // The map alone leaves back to the system: Android goes home.
+        assertFalse(window.window.handlesBack)
+        assertFalse(window.window.back())
+
+        // The search with a word still composed, which must not open its panel again.
+        window.click("search-field")
+        window.window.setComposition("Mus")
+        window.settle()
+        assertTrue(model.searchOpen)
+        back()
+        assertFalse(model.searchOpen)
+        window.window.finishComposition()
+        window.settle()
+        assertFalse(model.searchOpen)
+        assertFalse(window.window.handlesBack)
+        // A tap into the field opens the panel again.
+        window.click("search-field")
+        window.settle()
+        assertTrue(model.searchOpen)
+        back()
+
+        // A place's card.
+        model.choose(harbour)
+        window.settle()
+        back()
+        assertNull(model.place)
+
+        // A route's details, the list of routes, and the map.
+        model.directionsTo(harbour)
+        directions.pick(RouteEnd.From, museum)
+        window.answered()
+        window.click("route-0")
+        window.settle()
+        assertEquals(0, directions.chosen)
+        back()
+        assertNull(directions.chosen)
+        assertTrue(directions.open)
+        window.click("route-to")
+        window.settle()
+        back()
+        assertNull(directions.editing)
+        assertTrue(directions.open)
+        back()
+        assertFalse(directions.open)
+        assertFalse(window.window.handlesBack)
+
+        // The settings lie over the map with its card: back is theirs first.
+        model.choose(harbour)
+        model.nav.push(MapsScreen.Settings)
+        window.settle()
+        back()
+        assertEquals(MapsScreen.Map, model.nav.top)
+        assertEquals("Harbour", model.place?.name)
+        back()
+        assertNull(model.place)
+        assertFalse(window.window.back())
+    }
+
+    @Test
     fun theSourcesAreCreditedAndTheServerIsASetting() {
         val opened = open(Phone())
         val (window, model, server) = Triple(opened.window, opened.model, opened.server)
@@ -761,6 +968,23 @@ class RoutesTest {
         window.drag("place-card", 90f)
         assertNull(model.place)
         assertTrue(window.find { it.key == "marker" }.isEmpty())
+    }
+
+    /** The panels know the card's own height, not a guess of it. */
+    @Test
+    fun theCardIsMeasured() {
+        val model = MapsModel(SampleMapServer { pixel }, null, SettingsStore.inMemory(), null, null, clock = { now }, language = "en", zone = vienna)
+        val panels = DirectionsPanels(model)
+        val window = HeadlessWindow(390, 800, clock = VirtualClock()) {
+            object : View() {
+                override fun render() = div { sizeFull(); relative(); with(panels) { panels(390f, 800f) } }
+            }
+        }
+        host = window
+        model.directionsTo(harbour)
+        window.settle()
+        // From 12 below the top to the padding of 10 under its last line.
+        assertEquals(window.boundsOf("route-time").bottom + 10f - 12f, panels.cardHeight, 0.01f)
     }
 
     @Test

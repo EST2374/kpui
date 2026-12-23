@@ -3,6 +3,7 @@ package dev.kpui.examples.isle.web
 import dev.kpui.Kpui
 import dev.kpui.ToggleInspector
 import dev.kpui.View
+import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.toolbox.ToolboxApp
 import dev.kpui.examples.apps.toolbox.ToolboxGroup
 import dev.kpui.examples.apps.toolbox.ToolboxIcons
@@ -43,6 +44,7 @@ fun main() {
             for (i in 0 until length(list)) fonts.load(base + fontUrl(list, i), fontIndex(list, i))
             Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
             BrowserStorage.install("kpui-isle")
+            AppLook.keepIn(Kpui.settings(AppLook.STORE))
             lateinit var page: RunningApp
             // Behind the launcher's sky and sea while a frame is late, not a white flash.
             window = BrowserWindow.open("kpui-isle", fonts, background = rgb(0x0B1220)) { shown.start().also { page = it }.view }

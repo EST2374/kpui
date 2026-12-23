@@ -2,15 +2,19 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.calendar.CalendarInfo
 import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarPage
 import dev.kpui.examples.apps.calendar.CalendarRings
 import dev.kpui.examples.apps.calendar.CalendarScreen
+import dev.kpui.examples.apps.calendar.CalendarSource
 import dev.kpui.examples.apps.calendar.CalendarView
 import dev.kpui.examples.apps.calendar.EventDraft
+import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.MemoryCalendars
 import dev.kpui.examples.apps.calendar.RecordedCalendarPlatform
 import dev.kpui.examples.apps.calendar.WallTime
+import dev.kpui.examples.apps.calendar.calendarThemes
 import dev.kpui.examples.apps.clock.ClockModel
 import dev.kpui.examples.apps.clock.ClockView
 import dev.kpui.examples.apps.clock.RecordedClockPlatform
@@ -24,6 +28,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /** W12 of APPS-ROADMAP.md: the calendar, driven through what it shows. */
 class CalendarViewTest {
@@ -37,6 +42,7 @@ class CalendarViewTest {
     private val platform = RecordedCalendarPlatform()
     private val settings = SettingsStore.inMemory()
     private var granted = true
+    private var picks = emptyList<PickedFile>()
 
     private val asker = object : PlatformAsker {
         @Suppress("UNCHECKED_CAST")
@@ -45,6 +51,7 @@ class CalendarViewTest {
                 if (request.ask) granted = true
                 PermissionAnswer(request.permissions.associateWith { if (granted) PermissionState.Granted else PermissionState.Denied }) as A
             }
+            is PickFilesRequest -> PickFilesAnswer(picks) as A
             else -> error("not asked for in the calendar")
         }
         override suspend fun openSettings() {}
@@ -290,5 +297,94 @@ class CalendarViewTest {
         window.advance(0)
         assertTrue(model.loaded)
         assertTrue(window.shows("Databases"))
+    }
+
+    @Test
+    fun withoutThePhonesCalendarsItSaysSo() {
+        granted = false
+        // As Android's: nothing to read and nobody to tell of changes until it is allowed.
+        val phone = object : CalendarSource by source {
+            override suspend fun calendars() = if (granted) source.calendars() else emptyList()
+            override suspend fun events(from: Long, to: Long) = if (granted) source.events(from, to) else emptyList()
+            override fun observe(onChange: () -> Unit) = if (granted) source.observe(onChange) else Subscription {}
+        }
+        val own = MemoryCalendars(listOf(CalendarInfo("server", "Mine", 0x2E8B57, "anna on example.org")))
+        fun open() = CalendarModel(JoinedCalendars(phone, own), asker, time, settings, platform, hasOwn = { true })
+        var app = open()
+        fun show() = HeadlessWindow(390, 800, clock = VirtualClock()) { CalendarView(app, calendarThemes(ThemeMode.Light)) }.also {
+            host?.dispose(); host = it
+            it.advance(0); app.resume(); it.advance(0)
+        }
+        fun HeadlessWindow.picture(name: String) = screenshot(java.io.File("build/$name.png").apply { parentFile.mkdirs() })
+        var window = show()
+        assertEquals(1, window.find { it.key == "phone-missing-close" }.size)
+        window.picture("calendar-phone-missing")
+
+        // Closed it stays closed, but the list of calendars still says it.
+        window.tap("phone-missing-close")
+        assertTrue(window.find { it.key == "phone-missing-close" }.isEmpty())
+        app.release(); app = open(); window = show()
+        assertTrue(window.find { it.key == "phone-missing-close" }.isEmpty())
+        window.tap("more"); window.tap("menu-calendars")
+        window.slide()
+        window.picture("calendar-phone-missing-list")
+        window.tap("allow-phone")
+        window.advance(0)
+        assertTrue(window.find { it.key == "allow-phone" }.isEmpty())
+        assertTrue(app.calendars.any { it.name == "Personal" } && app.calendars.any { it.name == "Mine" })
+
+        // From now on it follows the phone's calendars, not only from the next start.
+        runBlocking { source.save(EventDraft(null, "personal", "By another app", today * WallTime.DAY + 600, today * WallTime.DAY + 660)) }
+        window.advance(0)
+        assertTrue(app.on(today).any { it.title == "By another app" })
+
+        // Taken away later, it is said again.
+        granted = false
+        app.pause(); app.resume()
+        window.advance(400)
+        assertTrue(app.noticesPhone)
+        app.release()
+    }
+
+    @Test
+    fun aFileIsAddedToACalendar() {
+        fun event(uid: String, title: String, day: Int) =
+            "BEGIN:VEVENT\r\nUID:$uid\r\nSUMMARY:$title\r\nDTSTART:202612${day}T080000Z\r\nDTEND:202612${day}T090000Z\r\nEND:VEVENT\r\n"
+        fun file(name: String, events: String) = PickedFile(name, null) { "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events}END:VCALENDAR\r\n".encodeToByteArray() }
+        val window = window()
+        fun pick(file: PickedFile) {
+            picks = listOf(file)
+            window.click("more")
+            window.advance(300)
+            window.click("menu-file")
+            // The file is read on a thread of its own.
+            for (i in 0..200) if (model.importing?.there == null && model.problem == null) { Thread.sleep(5); window.advance(0) }
+            window.slide()
+        }
+
+        pick(file("exams.ics", event("a", "Maths exam", 10) + event("b", "Physics exam", 11)))
+        assertTrue(window.shows("Maths exam") && window.shows("Physics exam"))
+        window.clickText("Add 2")
+        window.slide()
+        assertEquals(listOf(CalendarScreen.Pages), model.nav.stack)
+        assertEquals(CalendarDate(2026, 12, 10).epochDay, model.day)
+        assertTrue(window.shows("Maths exam"), "the day of the first one")
+        assertEquals("2 events were added to Personal.", model.problem)
+        window.advance(5_500)
+        assertNull(model.problem)
+
+        // The same file with one more: only that one is new.
+        pick(file("exams.ics", event("a", "Maths exam", 10) + event("b", "Physics exam", 11) + event("c", "Art exam", 14)))
+        assertEquals(listOf("Art exam"), model.importing!!.new.map { it.event.title })
+        window.clickText("Add")
+        window.slide()
+        assertEquals(1, model.on(CalendarDate(2026, 12, 10).epochDay).count { it.title == "Maths exam" })
+        assertEquals("The event was added to Personal.", model.problem)
+        model.problem = null
+        window.advance(500)
+
+        model.importFile("page.html") { "<html>".encodeToByteArray() }
+        for (i in 0..200) if (model.problem == null) { Thread.sleep(5); window.advance(0) }
+        assertEquals("page.html is not a calendar file.", model.problem)
     }
 }
