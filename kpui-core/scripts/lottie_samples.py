@@ -4,7 +4,8 @@
 Each file shows a part of the format the way After Effects' exporter writes it: shapes with
 eased keyframes, a path that changes its shape, trim paths, a repeater, parents, a position on a
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
-dashes, the ends and corners of strokes, masks and track mattes.
+dashes, the ends and corners of strokes, masks, track mattes and layers that start elsewhere than
+at frame 0.
 
     python3 kpui-core/scripts/lottie_samples.py
 
@@ -317,9 +318,11 @@ def masks():
         tile(4, 150, 150, mask("a", square), round_mask("i", 14, 0, 30)),
         tile(5, 250, 50, round_mask("s", 0, 0, 24)),
         tile(6, 250, 150, round_mask("a", 0, 0, 24, inv=True, o=moving((0, 100), (59, 30)))),
-        solid(7, "#ffffff", 300, 200),
+        tile(7, 350, 50, round_mask("f", 0, 0, 30)),
+        tile(8, 350, 150, round_mask("f", -20, 0, 18), round_mask("f", 20, 0, 18)),
+        solid(9, "#ffffff", 400, 200),
     ]
-    return comp("masks", 300, 200, layers)
+    return comp("masks", 400, 200, layers)
 
 
 def mattes():
@@ -341,20 +344,48 @@ def mattes():
         *pair(7, 150, 150, 1, [group(circle(0, 0, 60), ring)],
               [group(box(0, 0, 90, 90, 20), fill(0.31, 0.64, 0.48)), ]),
         *pair(9, 250, 50, 4, [group(circle(0, 0, 60), fill(1, 1, 1))]),
-        solid(20, "#f4f1ea", 300, 200),
+        solid(20, "#f4f1ea", 400, 200),
     ]
+    # An inverted matte that is a whole solid cut by its own masks, and one that is masked twice.
+    cut = [*pair(12, 350, 50, 2, [group(box(0, 0, 300, 300), fill(1, 1, 1))]),
+           *pair(14, 350, 150, 2, [group(box(0, 0, 300, 300), fill(1, 1, 1))])]
+    cut[0].update(hasMask=True, masksProperties=[round_mask("a", -12, 0, 18), round_mask("a", 12, 0, 18)])
+    cut[2].update(hasMask=True, masksProperties=[round_mask("a", 0, 0, 30), round_mask("s", 0, 0, 15)])
+    layers = cut + layers
     # A precomposition as the matte of another, turned so that its edges are no upright box.
     asset = {"id": "bars", "layers": [shape_layer(1, "bars", [
         group(box(20 + 25 * k, 50, 15, 90), fill(0.2, 0.2, 0.25)) for k in range(4)], layer_transform())]}
     bars = {"ddd": 0, "ty": 0, "refId": "bars", "sr": 1, "ao": 0, "w": 100, "h": 100, "ip": 0, "op": 600, "st": 0, "bm": 0}
-    matte = {**bars, "ind": 11, "nm": "matte", "td": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(80, 80), r=30)}
-    shown = {**bars, "ind": 12, "nm": "shown", "tt": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(90, 90), r=-45)}
-    return comp("mattes", 300, 200, [matte, shown] + layers, assets=[asset])
+    matte = {**bars, "ind": 16, "nm": "matte", "td": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(80, 80), r=30)}
+    shown = {**bars, "ind": 17, "nm": "shown", "tt": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(90, 90), r=-45)}
+    return comp("mattes", 400, 200, [matte, shown] + layers, assets=[asset])
+
+
+def starts():
+    """Layers whose start is not 0, as cutting and moving them in After Effects leaves them."""
+    body = [group(circle(0, 0, 40), fill(0.91, 0.34, 0.31)), group(box(0, 0, 60, 60), fill(0.25, 0.49, 0.84))]
+    slide = {**layer_transform(), "p": moving((0, [40, 40]), (59, [160, 40])), "r": moving((0, 0), (59, 90))}
+    early = shape_layer(1, "early", body, slide, st=-180)
+    trimmed = shape_layer(2, "late", [group({"ty": "el", "d": 1, "p": fixed(0, 0), "s": moving((0, [20, 20]), (59, [70, 70]))},
+                                            {"ty": "tm", "s": fixed(0), "e": moving((0, 10), (50, 100)), "o": fixed(0), "m": 1},
+                                            stroke(0.2, 0.2, 0.25, 8))],
+                          layer_transform(p=(50, 120)), st=25)
+    cut = shape_layer(3, "cut", body, {**layer_transform(p=(150, 120)), "o": moving((0, 100), (59, 30))}, st=-40)
+    cut["hasMask"] = True
+    cut["masksProperties"] = [round_mask("a", 0, 0, 26, o=moving((0, 100), (59, 40)))]
+    child = shape_layer(4, "child", [group(circle(0, 45, 14), fill(0.31, 0.64, 0.48))], layer_transform(), parent=1, st=12)
+    # Its own keyframes stand in the outer time, what is inside it begins with its start.
+    ball = shape_layer(1, "ball", [group(circle(0, 0, 24), fill(0.94, 0.71, 0.25))],
+                       {**layer_transform(), "p": moving((0, [15, 20]), (30, [85, 20]))}, st=-7)
+    inside = {"ddd": 0, "ind": 5, "ty": 0, "nm": "inside", "refId": "ball", "sr": 1, "ao": 0, "w": 100, "h": 40,
+              "ks": {**layer_transform(), "p": moving((0, [0, 160]), (59, [100, 160]))}, "ip": 0, "op": 600, "st": 15, "bm": 0}
+    return comp("starts", 200, 200, [early, trimmed, cut, child, inside, solid(6, "#ffffff", 200, 200)],
+                assets=[{"id": "ball", "layers": [ball]}])
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

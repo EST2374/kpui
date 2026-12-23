@@ -451,7 +451,12 @@ fn wrap(i: i32, size: i32, repeat: i32) -> i32 {
         return clamp(i, 0, size - 1);
     }
     let period = size * repeat;
-    let m = ((i % period) + period) % period;
+    // Not i % period: the remainder of a negative number is undefined in Vulkan, and NVIDIA's
+    // driver takes it as unsigned.
+    var m = i - (i / period) * period;
+    if (m < 0) {
+        m += period;
+    }
     return select(2 * size - 1 - m, m, m < size);
 }
 
