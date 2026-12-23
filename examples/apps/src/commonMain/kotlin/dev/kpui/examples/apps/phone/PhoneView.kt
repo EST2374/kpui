@@ -118,8 +118,8 @@ class PhoneView(
                 text(title) { flex1(); size(24.px); weight(FontWeight.Medium) }
                 child(feedback)
                 if (model.tab == PhoneTab.Contacts && model.showsContacts) {
-                    if (account != null) roundIcon("contacts-sync", AppIcons.Repeat) { showAccount() }
-                    roundIcon("contact-new", AppIcons.Plus) { model.edit(null) }
+                    if (account != null) roundIcon("contacts-sync", AppIcons.Repeat, "Sync contacts") { showAccount() }
+                    roundIcon("contact-new", AppIcons.Plus, "New contact") { model.edit(null) }
                 }
             }
         }
@@ -362,6 +362,7 @@ class PhoneView(
             div {
                 id("call-${contact.id}"); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
                 active { bg(palette.surfacePressed) }
+                label("Call ${contact.name}")
                 onClick { model.dial.call(first.number) }
                 icon(AppIcons.Call) { size(22.px); color(callGreen) }
             }
@@ -414,9 +415,9 @@ class PhoneView(
             onBack { copied = null; model.closeContact() }
             div {
                 row(); itemsCenter(); h(60.px); px(8.px); flexNone()
-                roundIcon("contact-back", AppIcons.Back) { copied = null; model.closeContact() }
+                roundIcon("contact-back", AppIcons.Back, "Back") { copied = null; model.closeContact() }
                 div { flex1() }
-                roundIcon("contact-edit", AppIcons.Edit) { model.edit(contact) }
+                roundIcon("contact-edit", AppIcons.Edit, "Edit") { model.edit(contact) }
             }
             val calls = model.callsWith(contact)
             // Rows of one list: the head, each number, a header and the calls.
@@ -476,7 +477,7 @@ class PhoneView(
             onBack { leave() }
             div {
                 row(); itemsCenter(); gap(4.px); h(60.px); pl(8.px); pr(12.px); flexNone()
-                roundIcon("editor-close", AppIcons.Close) { leave() }
+                roundIcon("editor-close", AppIcons.Close, "Close") { leave() }
                 text(if (editor.id == null) "New contact" else "Edit contact") { flex1(); size(20.px); weight(FontWeight.Medium); ellipsis() }
                 // keepFocus: a tap on Save leaves the keyboard and the word being typed alone.
                 button(if (editor.saving) "Saving…" else "Save", ButtonVariant.Primary, enabled = editor.canSave) {
@@ -594,7 +595,7 @@ class PhoneView(
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == email.key) autoFocus()
             }) { editor.setEmail(email.key, it) }
-            roundIcon("editor-remove-email-${email.key}", AppIcons.Close) { editor.removeEmail(email.key) }
+            roundIcon("editor-remove-email-${email.key}", AppIcons.Close, "Remove this address") { editor.removeEmail(email.key) }
         }
         div {
             row(); wrap(); gap(6.px); px(4.px); pb(2.px)
@@ -633,7 +634,7 @@ class PhoneView(
                 bg(palette.window); border(0.px, palette.window)
                 if (editor.added == number.key) autoFocus()
             }) { editor.setNumber(number.key, it) }
-            roundIcon("editor-remove-${number.key}", AppIcons.Close) { editor.removeNumber(number.key) }
+            roundIcon("editor-remove-${number.key}", AppIcons.Close, "Remove this number") { editor.removeNumber(number.key) }
         }
         div {
             row(); wrap(); gap(6.px); px(4.px); pb(2.px)
@@ -682,7 +683,7 @@ class PhoneView(
                 text(model.contacts.format(number.number)) { size(16.px); ellipsis() }
                 if (number.label.isNotEmpty()) text(number.label) { size(13.px); color(palette.textMuted) }
             }
-            roundIcon("message-${number.number}", AppIcons.Chat) { model.message(number.number) }
+            roundIcon("message-${number.number}", AppIcons.Chat, "Write a message") { model.message(number.number) }
             div {
                 w(44.px); h(44.px); flexNone(); row(); center()
                 icon(AppIcons.Call) { size(22.px); color(callGreen) }
@@ -720,9 +721,9 @@ class PhoneView(
     }
 
     /** A round icon button of a top bar. */
-    private fun ParentElement.roundIcon(key: String, path: String, onTap: () -> Unit) = div {
+    private fun ParentElement.roundIcon(key: String, path: String, name: String, onTap: () -> Unit) = div {
         val palette = theme.palette
-        id(key); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
+        id(key); label(name); w(44.px); h(44.px); flexNone(); row(); center(); roundedFull(); cursorPointer()
         active { bg(palette.surfacePressed) }
         onClick { onTap() }
         icon(path) { size(22.px); stroke(2f); color(palette.text) }
