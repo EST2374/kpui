@@ -125,6 +125,11 @@ kotlin {
             packageName("dev.kpui.native.sdl")
             compilerOpts(headers(target, listOf("sdl3"), local = true))
         }
+        // Windows that are part of the desktop, a bar or a wallpaper: wlr-layer-shell (LayerWindow.kt).
+        compilations.getByName("main").cinterops.create("layershell") {
+            definitionFile.set(project.file("src/nativeInterop/cinterop/layershell.def"))
+            packageName("dev.kpui.native.layershell")
+        }
         // Screen readers: AccessKit's Unix adapter, which speaks AT-SPI (roadmap M8, part 2).
         compilations.getByName("main").cinterops.create("accesskit") {
             definitionFile.set(project.file("src/nativeInterop/cinterop/accesskit.def"))

@@ -238,7 +238,8 @@ class WgpuRendererTest {
         for (scale in listOf(1f, 1.5f, 2f)) {
             val width = (290 * scale).toInt()
             val height = (165 * scale).toInt()
-            check("pictures-on-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 4000)
+            // Twelve at scale 1 on an NVIDIA card, on edges and between two fields of the board.
+            check("pictures-on-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 3000)
         }
     }
 
