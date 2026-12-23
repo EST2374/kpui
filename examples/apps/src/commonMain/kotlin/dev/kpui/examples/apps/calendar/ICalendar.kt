@@ -77,7 +77,10 @@ data class IcalComponent(val name: String, val lines: List<IcalLine>, val childr
 /** Reading and writing iCalendar text, the format in which kpui-backend and every CalDAV server keep events. */
 object ICalendar {
     /** The one `VCALENDAR` in [text], or `null` when it is not that. */
-    fun parse(text: String): IcalComponent? {
+    fun parse(text: String): IcalComponent? = read(text)?.takeIf { it.name == "VCALENDAR" }
+
+    /** The one component in [text], of whatever name: vCards are written in the same lines. */
+    fun read(text: String): IcalComponent? {
         class Open(val name: String) {
             val lines = ArrayList<IcalLine>()
             val children = ArrayList<IcalComponent>()
@@ -98,7 +101,7 @@ object ICalendar {
                 else -> (open.lastOrNull() ?: return null).lines += line
             }
         }
-        return root?.takeIf { it.name == "VCALENDAR" }
+        return root
     }
 
     private fun unfold(text: String): List<String> {

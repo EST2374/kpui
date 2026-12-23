@@ -32,6 +32,14 @@ dependencies {
     runtimeOnly(project(":kpui-wgpu"))
 }
 
+// What the animation viewer (`--app=viewer`) shows without a file; the scripts that made them lie beside them.
+tasks.processResources {
+    from("viewer-samples") {
+        into("viewer-samples")
+        exclude("*.py")
+    }
+}
+
 application {
     mainClass.set("dev.kpui.examples.desktop.MainKt")
     // What the WebGPU renderer needs: calls into wgpu-native, and the native window behind the
@@ -47,9 +55,9 @@ application {
     )
 }
 
-// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runClock`, `runCalendar`, `runPhone`, `runMessages`, `runLogs` or `runDatabase`;
+// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runClock`, `runCalendar`, `runPhone`, `runMessages`, `runLogs`, `runDatabase` or `runViewer`;
 // `runToolbox` shows them all on one page and opens each from there.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runCalendar" to "calendar", "runPhone" to "phone", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runToolbox" to "toolbox")) {
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runCalendar" to "calendar", "runPhone" to "phone", "runContacts" to "contacts", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runViewer" to "viewer", "runToolbox" to "toolbox")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."
@@ -108,64 +116,99 @@ tasks.register<JavaExec>("logsBench") {
     maxHeapSize = "2g"
 }
 
-// The toolbox in the desktop's application menu (Linux). `installToolbox` copies the program to
+// Programs in the desktop's application menu (Linux). `installToolbox` copies the program to
 // ~/.local/share/kpui-toolbox (or under XDG_DATA_HOME), where it outlives `clean` and a change
 // of branch, and writes the entry that starts it with the JDK this build compiles with: the
-// program needs Java 22 or later, which `java` on the path need not be. Run it again after a
-// change; `uninstallToolbox` removes them. The calendar and the notes get entries of their own, on
-// the user's calendars and notes in ~/.local/share/kpui: those are theirs and stay when the
-// programs go.
-val toolboxDataHome = providers.environmentVariable("XDG_DATA_HOME")
+// program needs Java 22 or later, which `java` on the path need not be. `installViewer` does the
+// same for the animation viewer, which file managers then open models with. Run
+// them again after a change; `uninstallToolbox` and `uninstallViewer` remove what they installed.
+// The calendar, the contacts and the notes come with the toolbox and get entries of their own, on the user's
+// files in ~/.local/share/kpui: those are theirs and stay when the programs go.
+val dataHome = providers.environmentVariable("XDG_DATA_HOME")
     .orElse(providers.systemProperty("user.home").map { "$it/.local/share" })
-val toolboxHome = toolboxDataHome.map { "$it/kpui-toolbox" }
-val toolboxData = toolboxDataHome.map { "$it/kpui" }
-val toolboxEntries = toolboxDataHome.map { "$it/applications" }
 
-val installToolboxFiles = tasks.register<Sync>("installToolboxFiles") {
-    from(tasks.named("installDist"))
-    from("src/main/desktop") { include("kpui-toolbox.png", "kpui-calendar.svg", "kpui-notes.svg") }
-    into(toolboxHome)
-}
-
-tasks.register("installToolbox") {
-    group = "application"
-    description = "Installs the toolbox of the example apps and adds it, the calendar and the notes to the desktop's application menu (Linux)."
-    dependsOn(installToolboxFiles)
-    val home = toolboxHome
-    val data = toolboxData
-    val entries = toolboxEntries
-    val javaHome = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile.absolutePath }
-    doLast {
-        // A value of the entry in quotes, as the Desktop Entry Specification wants one with spaces written.
-        fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`") + "\""
-        fun entry(app: String, name: String, comment: String, icon: String, categories: String, folder: String?, opens: String? = null) {
-            val file = File(entries.get(), "kpui-$app.desktop")
-            file.parentFile.mkdirs()
-            val arguments = "--app=$app" + (if (folder == null) "" else " " + quoted("--folder=" + data.get() + "/" + folder)) + (if (opens == null) "" else " %f")
-            file.writeText(
-                """
-                [Desktop Entry]
-                Type=Application
-                Name=$name
-                Comment=$comment
-                Exec=env ${quoted("JAVA_HOME=" + javaHome.get())} ${quoted(home.get() + "/bin/desktop")} $arguments
-                Icon=${home.get()}/$icon
-                Terminal=false
-                Categories=$categories
-                StartupWMClass=dev-kpui-examples-desktop-MainKt
-                """.trimIndent() + "\n" + if (opens == null) "" else "MimeType=$opens;\n",
-            )
-            println("$name is in the application menu: ${file.path}")
+/**
+ * Registers `install[task]` and `uninstall[task]` for the example app [app]: its entry is called
+ * `kpui-[app].desktop`, and says [title] and [comment]; [more] are further lines of it, and
+ * [arguments] what the program is started with after the app's name. An app that comes with
+ * another one's [program] adds only its entry and the [icon]; [folder] is where it keeps what is
+ * the user's, which nothing here removes.
+ */
+fun menuEntry(
+    task: String,
+    app: String,
+    title: String,
+    comment: String,
+    categories: String,
+    arguments: String = "",
+    more: List<String> = emptyList(),
+    program: String = app,
+    icon: String = "kpui-$app.png",
+    folder: String? = null,
+) {
+    val home = dataHome.map { "$it/kpui-$program" }
+    val data = dataHome.map { "$it/kpui" }
+    val entry = dataHome.map { "$it/applications/kpui-$app.desktop" }
+    val filesTask = "install${program.replaceFirstChar { it.uppercase() }}Files"
+    if (program == app) {
+        tasks.register<Sync>(filesTask) {
+            from(tasks.named("installDist"))
+            into(home)
         }
-        entry("toolbox", "kpui Toolbox", "Every kpui example app and tool on one page", "kpui-toolbox.png", "Utility;", null)
-        entry("calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "kpui-calendar.svg", "Office;Calendar;", "calendar", "text/calendar")
-        entry("notes", "kpui Notes", "Your notes, the same on every device with your kpui server", "kpui-notes.svg", "Office;", "notes")
+    }
+    tasks.named<Sync>(filesTask) { from("src/main/desktop") { include(icon) } }
+    tasks.register("install$task") {
+        group = "application"
+        description = "Installs $title and adds it to the desktop's application menu (Linux)."
+        dependsOn(filesTask)
+        val javaHome = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile.absolutePath }
+        doLast {
+            // A value of the entry in quotes, as the Desktop Entry Specification wants one with spaces written.
+            fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`") + "\""
+            val file = File(entry.get())
+            file.parentFile.mkdirs()
+            val own = if (folder == null) "" else " " + quoted("--folder=" + data.get() + "/" + folder)
+            val lines = listOf(
+                "[Desktop Entry]",
+                "Type=Application",
+                "Name=$title",
+                "Comment=$comment",
+                "Exec=env ${quoted("JAVA_HOME=" + javaHome.get())} ${quoted(home.get() + "/bin/desktop")} --app=$app$own$arguments",
+                "Icon=${home.get()}/$icon",
+                "Terminal=false",
+                "Categories=$categories",
+                "StartupWMClass=dev-kpui-examples-desktop-MainKt",
+            ) + more
+            file.writeText(lines.joinToString("\n", postfix = "\n"))
+            println("$title is in the application menu: ${file.path}")
+        }
+    }
+    tasks.register<Delete>("uninstall$task") {
+        group = "application"
+        description = "Removes what install$task installed."
+        if (program == app) delete(home)
+        delete(entry)
     }
 }
 
-tasks.register<Delete>("uninstallToolbox") {
-    group = "application"
-    description = "Removes what installToolbox installed; the calendars and notes stay."
-    delete(toolboxHome)
-    for (app in listOf("toolbox", "calendar", "notes")) delete(toolboxEntries.map { "$it/kpui-$app.desktop" })
-}
+menuEntry("Toolbox", "toolbox", "kpui Toolbox", "Every kpui example app and tool on one page", "Utility;")
+menuEntry(
+    "Calendar", "calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "Office;Calendar;", arguments = " %f",
+    more = listOf("MimeType=text/calendar;"), program = "toolbox", icon = "kpui-calendar.svg", folder = "calendar",
+)
+menuEntry(
+    "Contacts", "contacts", "kpui Contacts", "Your contacts, the same on every device with your kpui server", "Office;ContactManagement;",
+    program = "toolbox", icon = "kpui-contacts.svg", folder = "contacts",
+)
+menuEntry(
+    "Notes", "notes", "kpui Notes", "Your notes, the same on every device with your kpui server", "Office;",
+    program = "toolbox", icon = "kpui-notes.svg", folder = "notes",
+)
+tasks.named("installToolbox") { dependsOn("installCalendar", "installContacts", "installNotes") }
+tasks.named("uninstallToolbox") { dependsOn("uninstallCalendar", "uninstallContacts", "uninstallNotes") }
+// Models only: on a desktop without a program chosen for a type, an entry that names it becomes its
+// default, and GIF, WebP and JSON files belong to other programs.
+menuEntry(
+    "Viewer", "viewer", "kpui Animation Viewer", "Models from Blender, Lottie, GIF and WebP", "Graphics;Viewer;", arguments = " %F",
+    more = listOf("MimeType=model/gltf-binary;model/gltf+json;"),
+)

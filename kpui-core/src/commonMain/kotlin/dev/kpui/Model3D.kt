@@ -31,10 +31,10 @@ class ModelFormatException(message: String, cause: Throwable? = null) : IllegalA
  * }
  * ```
  *
- * kpui draws triangles in the colours of their corners, lit per vertex ([Lighting]). So a
- * model looks as its materials' base colours and its vertex colours say; pictures laid on it
- * (textures), gloss and metal are left out. Low-poly models in plain colours come out as they
- * were made.
+ * kpui draws a model in its materials' base colours, with their pictures, times its vertices'
+ * own, and lights it per vertex ([Lighting]). A material that is not matt, or that has relief or
+ * glowing parts, gives its mesh a [Finish] and is lit at each pixel. Low-poly models in plain
+ * colours come out as they were made.
  */
 class Model3D internal constructor(
     /** The name the file gives its scene, or an empty string. */
@@ -99,10 +99,9 @@ class Model3D internal constructor(
          * Draco or meshopt, which are refused.
          *
          * A material's picture (its base colour texture) gives each vertex the colour at the
-         * place the vertex points to, since kpui's triangles carry a colour per corner and no
-         * picture: a sheet of colour fields comes out exactly, a painted skin as finely as the
-         * mesh is cut. The picture is in the file, or beside it and asked from [resource] like
-         * a buffer. PNG is read on every platform, JPEG and WebP with Skia and on Android; a
+         * place it points to; one that shows more between them, a painted skin, is drawn on
+         * the triangles as well. The picture is in the file, or beside it and asked from
+         * [resource] like a buffer. PNG, JPEG and WebP are read on every platform; a
          * picture that is missing or cannot be read is left out and the material keeps its colour.
          *
          * @throws ModelFormatException when the file is not glTF 2.0 or is broken
@@ -122,6 +121,14 @@ class ModelAnimation internal constructor(
     internal val channels: Array<ModelChannel>,
 ) {
     internal var owner: Model3D? = null
+
+    /**
+     * Whether this animation and [other], of the same model, move a node in common. Blender
+     * writes one animation for each object's action: where none of them share a node they are
+     * the parts of one scene and belong together, each `animate`d in turn on the same pose;
+     * where they do (a walk and a jump of one figure) they are for playing one at a time.
+     */
+    fun sharesNodesWith(other: ModelAnimation): Boolean = channels.any { mine -> other.channels.any { it.node == mine.node } }
 
     override fun toString(): String = "ModelAnimation($name, $duration s)"
 }
@@ -362,8 +369,14 @@ class ModelPose internal constructor(
         }
     }
 
-    /** The box around the pose into [box] (the smallest corner, then the largest); false if nothing is drawn. */
-    internal fun bounds(box: FloatArray): Boolean {
+    /**
+     * Writes the box around the model as it stands into the first six numbers of [box]: the
+     * corner with the smallest x, y and z, then the one with the largest. `false`, and [box] as
+     * it was, when the model draws nothing. It looks at every vertex: a camera that must see all
+     * of an animation asks at some moments of it once, not in every frame.
+     */
+    fun bounds(box: FloatArray): Boolean {
+        require(box.size >= 6) { "A box takes 6 numbers, not ${box.size}" }
         update()
         var any = false
         for (n in nodes.indices) {
