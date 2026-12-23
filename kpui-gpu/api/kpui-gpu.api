@@ -21,7 +21,8 @@ public final class dev/kpui/gpu/GlyphAtlas {
 	public final fun getPageSize ()I
 	public final fun getPages ()Ljava/util/List;
 	public final fun markUploaded ()V
-	public final fun mask (Ldev/kpui/Path;FFIIZF)[I
+	public final fun mask (Ldev/kpui/Path;FFIIZFLdev/kpui/PathPaint;)[I
+	public static synthetic fun mask$default (Ldev/kpui/gpu/GlyphAtlas;Ldev/kpui/Path;FFIIZFLdev/kpui/PathPaint;ILjava/lang/Object;)[I
 	public final fun shadowTile-bSRTx1g (IIFF)I
 	public final fun tile-8YjrGFs (IIFII)I
 	public final fun tileHeight (I)I

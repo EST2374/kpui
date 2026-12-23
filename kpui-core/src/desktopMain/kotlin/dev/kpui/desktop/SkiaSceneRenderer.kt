@@ -7,6 +7,9 @@ import dev.kpui.GlyphRun
 import dev.kpui.Image
 import dev.kpui.LinearGradient
 import dev.kpui.Path
+import dev.kpui.PathClip
+import dev.kpui.PathGradient
+import dev.kpui.PathPaint
 import dev.kpui.Scene
 import dev.kpui.SceneRenderer
 import dev.kpui.SceneVisitor
@@ -24,11 +27,13 @@ import org.jetbrains.skia.FilterBlurMode
 import org.jetbrains.skia.FilterTileMode
 import org.jetbrains.skia.Gradient
 import org.jetbrains.skia.MaskFilter
+import org.jetbrains.skia.Matrix33
 import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.PaintStrokeCap
 import org.jetbrains.skia.PaintStrokeJoin
 import org.jetbrains.skia.PathBuilder
+import org.jetbrains.skia.PathOp
 import org.jetbrains.skia.RRect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Shader
@@ -207,7 +212,7 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
     ) {
-        val native = path.platformPath as? SkiaPath ?: buildPath(path).also { path.platformPath = it }
+        val native = native(path)
         canvas.save()
         canvas.translate(x, y)
         canvas.scale(scaleX, scaleY)
@@ -226,6 +231,76 @@ class SkiaSceneRenderer(private val canvas: Canvas) : SceneRenderer, SceneVisito
             canvas.drawPath(native, paint)
         }
         canvas.restore()
+    }
+
+    override fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+        val gradient = paint.gradient
+        if (gradient == null && paint.color.isTransparent) return
+        canvas.save()
+        canvas.translate(x, y)
+        for (clip in paint.clips) {
+            val native = clip.platformClip as? NativeClip ?: nativeClip(clip).also { clip.platformClip = it }
+            canvas.clipPath(native.path, if (native.outside) ClipMode.DIFFERENCE else ClipMode.INTERSECT, true)
+        }
+        resetPaint()
+        if (gradient == null || !gradient.hasExtent) {
+            this.paint.color = (if (gradient == null) paint.color else gradient.stops.last().color).argb
+        } else {
+            this.paint.color = 0xFF000000.toInt()
+            this.paint.shader = shader(gradient)
+        }
+        canvas.drawPath(native(path), this.paint)
+        canvas.restore()
+    }
+
+    private fun shader(gradient: PathGradient): Shader {
+        val stops = gradient.stops
+        val colors = Gradient(
+            Gradient.Colors(
+                Array(stops.size) { Color4f(stops[it].color.argb) },
+                FloatArray(stops.size) { stops[it].position },
+                FilterTileMode.CLAMP,
+            ),
+            Gradient.Interpolation(inPremul = Gradient.Interpolation.InPremul.YES),
+        )
+        val map = Matrix33(gradient.a, gradient.c, gradient.tx, gradient.b, gradient.d, gradient.ty, 0f, 0f, 1f)
+        return if (gradient.isRadial) {
+            Shader.makeRadialGradient(0f, 0f, 1f, colors, map)
+        } else {
+            Shader.makeLinearGradient(0f, 0f, 1f, 0f, colors, map)
+        }
+    }
+
+    /** What a [PathClip] lets through: the inside of [path], or what is [outside] it. */
+    private class NativeClip(val path: SkiaPath, val outside: Boolean)
+
+    private fun nativeClip(clip: PathClip): NativeClip {
+        fun combined(paths: List<Path>, op: PathOp): SkiaPath =
+            paths.map { native(it) }.reduceOrNull { all, next -> SkiaPath.makeCombining(all, next, op) ?: all } ?: PathBuilder().detach()
+        val inside = combined(clip.shapes, PathOp.UNION)
+        if (clip.holes.isEmpty()) return NativeClip(inside, false)
+        // Outside any of the holes is outside of what they share; what is in a shape shows as well.
+        val shared = combined(clip.holes, PathOp.INTERSECT)
+        return NativeClip(if (clip.shapes.isEmpty()) shared else SkiaPath.makeCombining(shared, inside, PathOp.DIFFERENCE) ?: shared, true)
+    }
+
+    private fun native(path: Path): SkiaPath = path.platformPath as? SkiaPath ?: buildPath(path).also { path.platformPath = it }
+
+    override fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        paint.mode = PaintMode.STROKE
+        paint.strokeWidth = width
+        paint.strokeCap = PaintStrokeCap.ROUND
+        canvas.drawLine(x0, y0, x1, y1, paint)
+    }
+
+    override fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) {
+        if (color.isTransparent) return
+        resetPaint()
+        paint.color = color.argb
+        canvas.drawCircle(centerX, centerY, radius, paint)
     }
 
     override fun pushClip(

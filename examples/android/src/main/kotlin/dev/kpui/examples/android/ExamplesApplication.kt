@@ -7,7 +7,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import dev.kpui.Kpui
+import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Feedback
+import dev.kpui.examples.apps.WhatsNew
 
 /**
  * The examples' process: what every app shares is set once here, before any activity starts.
@@ -17,14 +20,20 @@ import dev.kpui.examples.apps.Feedback
 class ExamplesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // The shape and the colour the user picked for all apps, before the first one shows.
+        AppLook.keepIn(Kpui.settings(AppLook.STORE))
         Feedback.platform = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}, ${Build.MODEL})"
-        // The APK's versionName is kpui's version (examples/android/build.gradle.kts).
-        packageManager.getPackageInfo(packageName, 0).versionName?.let { Feedback.version = it }
+        val named = runCatching { packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData }.getOrNull()
+        // The development APK's versionName is kpui's version (examples/android/build.gradle.kts).
+        // A released app has a version of its own and names the kpui in it beside that.
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        val kpui = named?.getString("dev.kpui.version")
+        if (kpui != null) Feedback.version = "$kpui ($packageName $version)" else if (version != null) Feedback.version = version
         // Where a build names the project's feedback service (the manifest's meta-data, from
         // -Pkpui.feedbackServer=...); without one the reports go by mail.
-        Feedback.server = runCatching {
-            packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData?.getString("dev.kpui.feedback.server")
-        }.getOrNull()?.takeIf { it.isNotBlank() }
+        Feedback.server = named?.getString("dev.kpui.feedback.server")?.takeIf { it.isNotBlank() }
+        // A released app carries its version's changelog (examples/released-apps/build.gradle.kts).
+        if (kpui != null) startWhatsNew()
         Feedback.open = { address ->
             val view = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
@@ -47,5 +56,13 @@ class ExamplesApplication : Application() {
                 false
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startWhatsNew() {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+        val changelog = runCatching { assets.open("whats-new.txt").bufferedReader().use { it.readText() } }.getOrNull()
+        WhatsNew.start(code, changelog, Kpui.settings("updates"))
     }
 }

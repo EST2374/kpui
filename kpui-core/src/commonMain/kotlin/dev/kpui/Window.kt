@@ -62,6 +62,13 @@ interface WindowHost {
     fun setKeepScreenOn(on: Boolean) {}
 
     /**
+     * Closes the window, without asking anyone ([Window.close]). The desktop's hosts do; a
+     * host whose window is not its own to close (an Android view, a browser's canvas, the
+     * tests) ignores it.
+     */
+    fun closeWindow() {}
+
+    /**
      * Plays [kind] as the platform's touch feedback ([Window.performHaptic]). Android maps it
      * to `View.performHapticFeedback`; the desktop and the tests have none and ignore it.
      */
@@ -3348,6 +3355,33 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     /** Index of the hitbox of the [Div.onBack] painted last, or -1. */
+    /**
+     * The user asked for the window to close, sent by the host before it closes it: every
+     * [Div.onCloseRequest] hears of it, the one painted last first, until one keeps the window
+     * open. Returns whether the window may close; a host that gets `false` leaves it open.
+     */
+    fun closeRequested(): Boolean {
+        if (disposed) return true
+        val event = CloseRequestEvent()
+        event.window = this
+        for (i in hitboxes.size - 1 downTo 0) {
+            val handler = hitboxes.elements[i]?.closeRequestHandler ?: continue
+            event.bounds = hitboxes.hitbox(i).bounds
+            handler(event)
+            if (event.isKeptOpen) return false
+        }
+        return true
+    }
+
+    /**
+     * Closes the window, as its close button does but without asking [Div.onCloseRequest]:
+     * what a handler that kept the window open calls once it may go. Where the window is not
+     * the host's to close (Android, the browser) nothing happens.
+     */
+    fun close() {
+        if (!disposed) host.closeWindow()
+    }
+
     private fun lastBackHandler(): Int {
         if (hitboxes.backHandlers == 0) return -1
         for (i in hitboxes.size - 1 downTo 0) if (hitboxes.elements[i]?.backHandler != null) return i
@@ -3447,7 +3481,8 @@ class Window(private val host: WindowHost, private val root: View) {
         // with [revealInside] the target scrolls its own content too.
         var current = if (inside) index else hitboxes.parents[index]
         while (current >= 0) {
-            val style = hitboxes.elements[current]!!.node.style
+            val element = hitboxes.elements[current]!!
+            val style = element.node.style
             val scrollsX = style.overflowX == Overflow.Scroll
             val scrollsY = style.overflowY == Overflow.Scroll
             val containerId = hitboxes.ids[current]!!
@@ -3466,6 +3501,9 @@ class Window(private val host: WindowHost, private val root: View) {
                     scrolled = true
                 }
             }
+            // A popover is painted over the window, not in the containers around its anchor:
+            // scrolling those would move the anchor, and the popover with it, out of view.
+            if (element.endsPointerChain) break
             current = hitboxes.parents[current]
         }
         return scrolled
@@ -4079,6 +4117,31 @@ class Window(private val host: WindowHost, private val root: View) {
 
     internal fun dispatchPinch(chain: List<Hitbox>, event: PinchEvent) {
         bubble(chain, event) { it.pinchHandler }
+    }
+
+    /**
+     * Whether files let go at this point would find an element with [Div.onFileDrop]: what a
+     * host asks while something is dragged over the window, to show the pointer that says so.
+     */
+    fun acceptsFiles(x: Float, y: Float): Boolean {
+        for (hitbox in chainAt(Point(x, y))) {
+            if (!hitbox.element.enabled) return false
+            if (hitbox.element.fileDropHandler != null) return true
+        }
+        return false
+    }
+
+    /**
+     * Files and folders, dragged out of another program, were let go at this point: the
+     * innermost element there with [Div.onFileDrop] hears of them. Returns `false` if none
+     * took them, and for an empty list. [paths] are absolute paths of the machine's files.
+     */
+    fun dropFiles(x: Float, y: Float, paths: List<String>, modifiers: Modifiers = Modifiers.None): Boolean {
+        if (paths.isEmpty()) return false
+        val point = Point(x, y)
+        // The pointer was the other program's while it dragged; from here on it is ours again.
+        mouseMove(x, y, modifiers)
+        return bubble(chainAt(point), FileDropEvent(point, paths.toList(), modifiers)) { it.fileDropHandler }
     }
 
     /**

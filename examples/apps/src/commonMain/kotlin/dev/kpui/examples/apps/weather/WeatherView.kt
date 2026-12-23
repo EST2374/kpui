@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.weather
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Follows
+import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.confirmDialog
@@ -32,13 +34,16 @@ private const val HOURS_AREA = 180
 private const val CARD_GAP = 12
 
 // One hour's column on the card.
+/** How high the bar of the heaviest rain is. */
+private const val RAIN_BAR = 44
+
 private const val HOUR_W = 60
 
 /**
  * The home page's look over [sky]: white type, cards of frosted glass over the sky's deep tone,
- * whatever the window's light or dark theme.
+ * whatever the window's light or dark theme, with the user's colour and shape ([AppLook]).
  */
-internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
+internal fun sceneTheme(sky: Sky): Theme = AppLook.on(Theme.dark().withAccent(KpuiGreen.Dark, onAccent = KpuiGreen.OnDark).let {
     it.copy(
         palette = it.palette.copy(
             window = sky.base,
@@ -52,7 +57,7 @@ internal fun sceneTheme(sky: Sky): Theme = Theme.dark().withAccent(KpuiGreen.Dar
             track = Color.White.withAlpha(0.18f),
         ),
     )
-}
+}, Follows.ShapeAndColour)
 
 /**
  * A card of the page over the sky: the apps' drop shape as a pane of glass. kpui has no backdrop
@@ -195,7 +200,8 @@ class WeatherView(
             val at = model.clockNow()
             val sky = forecast.skyAt(at, model.sceneEffect.kind ?: forecast.now.kind)
             themed(sceneTheme(sky)) {
-                col(); flex1(); minH(0.px); bg(sky.base)
+                // The type's colour comes from the window's theme until it is set: dark in light mode.
+                col(); flex1(); minH(0.px); bg(sky.base); textColor(theme.palette.text)
                 div {
                     row(); itemsCenter(); h(56.px); px(8.px); flexNone(); bg(sky.top.mix(Color.Black, 0.16f))
                     button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() }
@@ -209,6 +215,7 @@ class WeatherView(
                     warningsCard(model.warningsFor(place), forecast, model.now, model.warningService.credit, openWarnings) { key ->
                         openWarnings = if (key in openWarnings) openWarnings - key else openWarnings + key
                     }
+                    rain(forecast, at)
                     days(forecast)
                     details(forecast)
                     text(model.service.credit) { size(12.px); color(theme.palette.textMuted); textCenter(); mt(8.px); px(16.px) }
@@ -381,6 +388,39 @@ class WeatherView(
             id(key); col(); mx(12.px); mb(CARD_GAP.px); py(12.px); flexNone(); glass()
             text(title) { size(13.px); color(palette.textMuted); px(16.px); pb(8.px) }
             block()
+        }
+    }
+
+    /** Rain or snow in the next two hours, a bar for each quarter; no card while it stays dry. */
+    private fun Div.rain(forecast: Forecast, at: Long) {
+        val steps = forecast.rainSoon(at)
+        if (steps.isEmpty()) return
+        card("rain", "Next two hours") {
+            val line = forecast.rainLine(steps)
+            text(line) { size(18.px); weight(FontWeight.Light); px(16.px); pb(10.px) }
+            // A drizzle stays low: the bars reach the top at a millimetre in a quarter of an
+            // hour, which is heavy, or at the most there is.
+            val most = maxOf(1.0, steps.maxOf { it.amount })
+            div {
+                row(); itemsEnd(); gap(6.px); px(16.px); h(RAIN_BAR.px); flexNone()
+                for (step in steps) {
+                    div {
+                        flex1(); rounded(4.px)
+                        h((if (step.wet) maxOf(6.0, step.amount / most * RAIN_BAR) else 3.0).toFloat().px)
+                        bg(Color.White.withAlpha(if (step.wet) 0.85f else 0.3f))
+                    }
+                }
+            }
+            div {
+                row(); gap(6.px); px(16.px); pt(6.px)
+                steps.forEachIndexed { index, step ->
+                    div {
+                        flex1(); minW(0.px)
+                        // Every other one: a time is wider than its bar.
+                        if (index % 2 == 0) text(if (index == 0) "Now" else forecast.clock(step.time)) { size(12.px); color(theme.palette.textMuted) }
+                    }
+                }
+            }
         }
     }
 

@@ -14,6 +14,7 @@ import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
 import dev.kpui.knownExtensionsOf
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.InternalKpuiApi
 import dev.kpui.filterNameOf
 import dev.kpui.onReadThread
@@ -21,6 +22,11 @@ import java.awt.Dimension
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
+import java.awt.dnd.DnDConstants
+import java.awt.dnd.DropTarget
+import java.awt.dnd.DropTargetAdapter
+import java.awt.dnd.DropTargetDragEvent
+import java.awt.dnd.DropTargetDropEvent
 import java.awt.event.InputEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
@@ -81,10 +87,22 @@ class ApplicationScope internal constructor() {
         openWindows++
         return DesktopWindow(title, width, height, resizable, background, root()) {
             openWindows--
-            if (openWindows == 0) exitProcess(0)
+            if (openWindows == 0) exitSoon()
         }
     }
+
+    // Once a window takes drops, AWT's X11 thread looks at the windows around a window that is
+    // going: the window manager's frame, which is gone by then. A process that ends in that
+    // moment stops the thread while it holds the X display's lock, and waits for the lock
+    // itself in Mesa's exit handler: it hangs for good. So the end waits until the window
+    // manager has let go of the window, which nobody sees any more.
+    private fun exitSoon() {
+        Timer(EXIT_DELAY_MILLIS) { if (openWindows == 0) exitProcess(0) }.apply { isRepeats = false }.start()
+    }
 }
+
+/** How long after the last window the program ends, see `ApplicationScope.exitSoon`. */
+private const val EXIT_DELAY_MILLIS = 250
 
 /**
  * Where a [DesktopWindow] draws its frames: an AWT component that shows them and takes the
@@ -239,6 +257,15 @@ class DesktopWindow internal constructor(
         surface.accessibleContext = AwtAccessibility(window, focusTarget(layer), unitsPerPixel = ::unitsPerPixel).root
 
         frame.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+        // The frame acts on its close operation after every listener heard of the request, so
+        // the answer of the views goes there, and a program's own listeners still hear of it.
+        frame.addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(event: WindowEvent) {
+                val goes = closingUnasked || window.closeRequested()
+                closingUnasked = false
+                frame.defaultCloseOperation = if (goes) WindowConstants.DISPOSE_ON_CLOSE else WindowConstants.DO_NOTHING_ON_CLOSE
+            }
+        })
         frame.isResizable = resizable
         val units = unitsPerPixel()
         frame.contentPane.preferredSize = Dimension((width * units).roundToInt(), (height * units).roundToInt())
@@ -268,9 +295,16 @@ class DesktopWindow internal constructor(
         surface.requestFrame()
     }
 
+    // Set while [close] closes the window: the views are not asked about that.
+    private var closingUnasked = false
+
+    /** Closes the window without asking its views ([dev.kpui.Div.onCloseRequest]), as [Window.close] does. */
     fun close() {
+        closingUnasked = true
         frame.dispatchEvent(WindowEvent(frame, WindowEvent.WINDOW_CLOSING))
     }
+
+    override fun closeWindow() = close()
 
     // -----------------------------------------------------------------------------------------
     // WindowHost
@@ -341,10 +375,11 @@ class DesktopWindow internal constructor(
     /**
      * Opens Swing's file dialog and answers with the files chosen, none when the user
      * cancelled. The dialog runs on the AWT event thread, where `ask` is called; a modal dialog
-     * pumps events while it waits, so the windows keep drawing behind it.
+     * pumps events while it waits, so the windows keep drawing behind it. It is as large as
+     * the window draws ([sizedForScreen]).
      */
-    @OptIn(InternalKpuiApi::class)
-    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) {
+    @OptIn(InternalKpuiApi::class, ExperimentalKpuiApi::class)
+    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) = sizedForScreen(frame) { units ->
         val chooser = JFileChooser().apply {
             fileSelectionMode = JFileChooser.FILES_ONLY
             isMultiSelectionEnabled = request.multiple
@@ -363,6 +398,7 @@ class DesktopWindow internal constructor(
                 isAcceptAllFileFilterUsed = false
             }
         }
+        chooser.fitScreen(units)
         val chosen = if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) chosenFiles(chooser) else emptyList()
         answer(PickFilesAnswer(chosen.map { file ->
             PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {
@@ -376,6 +412,7 @@ class DesktopWindow internal constructor(
     // -----------------------------------------------------------------------------------------
 
     private fun installInput() {
+        installFileDrops()
         layer.focusTraversalKeysEnabled = false
         surface.inputMethodRequests = inputMethod
         layer.addInputMethodListener(inputMethod)
@@ -428,6 +465,34 @@ class DesktopWindow internal constructor(
                 window.textInput(char.toString())
             }
         })
+    }
+
+    /**
+     * Files dragged out of another program: the pointer says that they would be taken only
+     * over an element that asked for them, and what is let go there goes to the window.
+     */
+    private fun installFileDrops() {
+        val drops = object : DropTargetAdapter() {
+            override fun dragEnter(e: DropTargetDragEvent) = answer(e)
+            override fun dragOver(e: DropTargetDragEvent) = answer(e)
+
+            private fun answer(e: DropTargetDragEvent) {
+                val at = SwingUtilities.convertPoint(e.dropTargetContext.component, e.location, layer)
+                val taken = e.isDataFlavorSupported(DataFlavor.javaFileListFlavor) &&
+                    window.acceptsFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel())
+                if (taken) e.acceptDrag(DnDConstants.ACTION_COPY) else e.rejectDrag()
+            }
+
+            override fun drop(e: DropTargetDropEvent) {
+                if (!e.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return e.rejectDrop()
+                e.acceptDrop(DnDConstants.ACTION_COPY)
+                // The other program may be gone, or hand over something else than it promised.
+                val paths = runCatching { droppedPaths(e.transferable.getTransferData(DataFlavor.javaFileListFlavor)) }.getOrDefault(emptyList())
+                val at = SwingUtilities.convertPoint(e.dropTargetContext.component, e.location, layer)
+                e.dropComplete(window.dropFiles(at.x / unitsPerPixel(), at.y / unitsPerPixel(), paths))
+            }
+        }
+        layer.dropTarget = DropTarget(layer, DnDConstants.ACTION_COPY, drops, true)
     }
 
     private fun x(e: MouseEvent): Float = e.x / unitsPerPixel()
@@ -563,3 +628,7 @@ private fun probe(command: List<String>): String? = try {
  */
 internal fun chosenFiles(chooser: JFileChooser): List<File> =
     if (chooser.isMultiSelectionEnabled) chooser.selectedFiles.toList() else listOfNotNull(chooser.selectedFile)
+
+/** The paths of a drag's file list ([DataFlavor.javaFileListFlavor]); what is no file in it is left out. */
+internal fun droppedPaths(data: Any?): List<String> =
+    (data as? List<*>).orEmpty().mapNotNull { (it as? File)?.absolutePath }
