@@ -1385,6 +1385,11 @@ class KeyboardModel(
             if (own != null) offer(own.meant)
             if (split != null && best == null) offer(split.words)
             if (!known) corrections.forEach { offer(it.word) }
+            // A word that is one, but may be another's slip, is offered that one.
+            if (known && best == null && !open) list.nearest(typed, corrections)?.let {
+                offer(typed, isTyped = true)
+                offer(it.word)
+            }
         }
         if (offered.isEmpty()) offer(typed, isTyped = true)
         if (untouched && typed.length >= 2) {

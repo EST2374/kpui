@@ -6,9 +6,13 @@ LatinIME's `dictionaries/<lang>_wordlist.combined.gz` are under the Apache Licen
 `src/main/assets/keyboard/<lang>.txt`, which `KeyboardService` loads. They are sorted by the
 lowercase word, as the keyboard's `WordList` keeps them, which also packs best in the APK.
 
-Words LatinIME marks as offensive or as non-words get the frequency 0: the keyboard knows them, so
-it changes none that is typed, and offers none. LatinIME marks a word for one of its meanings, and
+Words LatinIME marks as offensive get the frequency 0: the keyboard knows them, so it changes none
+that is typed, and offers none. LatinIME marks a word for one of its meanings, and
 so some of the most usual ones ("kommen", "extrem", "gonna"): those in HARMLESS stay as they are.
+
+LatinIME has the frequency 0 for two other kinds as well. Slips it knows ("amd", "os" for "is") are
+no words and left out here, or they would be kept as they were typed. Words it would not offer, being
+short or strange ("co", "admin"), count as rare ones: at most RARE where they are written small.
 
 All of them are kept, the rare ones too: a word the keyboard does not know is changed into one
 it knows, and of 50,000 German words "Minute", "Butter" and "wunderschön" are none.
@@ -25,10 +29,12 @@ import gzip
 import pathlib
 import sys
 
+RARE = 60
+
 HARMLESS = set(
     "kommen gekommen extrem weißer dreier böse eindringen offensive offensiven offensiver offensives "
     "Gegenoffensive Gegenoffensiven reif ausgezogen jüdisch verdammt sinnlich schmutzig dreckig geblasen "
-    "blasen rasiert besoffen lecken "
+    "blasen rasiert besoffen lecken dumm Dummkopf "
     "naked offensive offensives inoffensive seminal screw screws screwed kW kinda gonna wanna gotta gimme "
     "lemme dunno sorta gotcha ain't ma'am y'all what'd so's baton batons ids serials insertions fetus fetuses "
     "morphine supremacy placenta uterus urine urinary stripping nasty naughty harem penthouse config dev asap "
@@ -48,7 +54,16 @@ def words(path):
             marked = "offensive" in flags or "nonword" in flags or fields.get("possibly_offensive") == "true"
             if not word or any(c.isspace() for c in word):
                 continue
-            yield word, 0 if marked and word not in HARMLESS else int(fields["f"])
+            if fields.get("not_a_word") == "true":
+                continue
+            frequency = int(fields["f"])
+            if marked and word not in HARMLESS or word == "KKK":
+                frequency = 0
+            elif frequency == 0:
+                frequency = int(fields.get("originalFreq", 0)) or RARE
+                if word.islower() and word not in HARMLESS:
+                    frequency = min(frequency, RARE)
+            yield word, frequency
 
 
 def main():

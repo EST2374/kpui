@@ -39515,7 +39515,7 @@ Dumbledore	68
 Dumfries	64
 Dumitrescu	56
 Dumitru	58
-dumm	0
+dumm	87
 dumme	77
 dummen	77
 dummer	63
@@ -39523,7 +39523,7 @@ dummerweise	53
 dummes	56
 Dummheit	70
 Dummheiten	46
-Dummkopf	0
+Dummkopf	57
 dummy	34
 Dummys	47
 Dumont	77

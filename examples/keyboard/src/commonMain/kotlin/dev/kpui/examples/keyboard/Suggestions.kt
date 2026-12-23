@@ -261,27 +261,40 @@ class WordList private constructor(words: Packed) {
      * word that reads like one is changed only where the finger was all but on another key: one
      * the list has, but hardly ever sees ("ind" for "und"), one that differs from the
      * correction in its ending alone ("tierischem" is not "tierischen"), and one made of two
-     * others ("Schneeregen").
+     * others ("Schneeregen"). A usual word is changed only into one of the hundred that are in every
+     * other sentence, where the finger was all but on another key ("det" for "der", "yo" for "to"),
+     * and never one that is common itself ("mir" for "mit").
      */
     fun correction(typed: String, corrections: List<Correction>): Correction? {
         // An abbreviation typed small is hardly it: "sas" was meant as "das".
         val index = find(typed.lowercase())
         val own = if (index < 0) -1 else if (isAbbreviation(index) && typed == typed.lowercase()) min(frequencyAt(index), USUAL - 1) else frequencyAt(index)
         // One that is never offered (a frequency of 0) was meant so by whoever typed it.
-        if (own >= USUAL || own == 0) return null
+        if (own == 0 || own >= COMMON) return null
         // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
         // "Heu" for "hsu", is no likelier than the frequent one two slips away).
         val candidates = if (typed.length <= 3) corrections.take(1) else corrections
         val compound = own < 0 && isCompound(typed)
         return candidates.firstOrNull {
             val most = when {
+                own >= USUAL -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - FAR_MORE_USUAL) * PER_FREQUENCY, USUAL_MOST)
                 own >= 0 -> min(KeyNeighbours.AT_EDGE + (it.frequency - own - MORE_USUAL) * PER_FREQUENCY, SLIPPED_MOST)
                 compound || onlyEnding(typed, it.word) -> SLIPPED
-                else -> mostCorrected(typed.length)
+                else -> mostCorrected(typed.length, it.frequency)
             }
             // An abbreviation in capitals ("NSU") is offered, never put in by a space.
-            it.cost <= most && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
+            // And no finger tells whether the dots of a usual word were left out ("schon").
+            it.cost <= most && (own < USUAL || it.cost > KeyNeighbours.MARK_ONLY && it.frequency >= FAR_COMMONER) && it.frequency >= leastCorrected(typed.length) && !(it.word.length > 1 && it.word.none { c -> c.isLowerCase() })
         }
+    }
+
+    /**
+     * The word to offer beside [typed], which is a word itself and stays: one that only has dots
+     * more ("schön" for "schon"), or a more usual one where the finger was all but on its key.
+     */
+    fun nearest(typed: String, corrections: List<Correction>): Correction? {
+        val own = frequency(typed)
+        return corrections.firstOrNull { if (it.cost <= KeyNeighbours.MARK_ONLY) it.frequency >= USUAL else it.cost <= USUAL_MOST && it.frequency > own }
     }
 
     /**
@@ -447,13 +460,18 @@ class WordList private constructor(words: Packed) {
          * list lacks ("wifu" was meant as "wifi", not "with"): one slip up to four letters, two
          * neighbours' slips from five, any one letter from six. A letter too many that no key
          * beside it explains is offered only: nobody hits `b` by accident in "Torben".
+         *
+         * Unless the word is one of those every other sentence has (its [frequency]): "thr" is
+         * hardly ever anything but "the", wherever on the `r` the finger was.
          */
-        fun mostCorrected(length: Int): Float = when {
-            length <= 3 -> 0.5f
-            length == 4 -> 0.6f
+        fun mostCorrected(length: Int, frequency: Int = 0): Float = when {
+            length <= 3 -> 0.5f + everywhere(frequency)
+            length == 4 -> 0.6f + everywhere(frequency)
             length == 5 -> 0.9f
             else -> KeyNeighbours.OTHER
         }
+
+        private fun everywhere(frequency: Int): Float = ((frequency - EVERYWHERE) / 200f).coerceIn(0f, 0.3f)
 
         /**
          * How frequent a word must be for a space to put it in place of one of [length] letters.
@@ -498,6 +516,16 @@ class WordList private constructor(words: Packed) {
         private const val MORE_USUAL = 30
         private const val PER_FREQUENCY = 1f / 300f
         private const val SLIPPED_MOST = 0.55f
+
+        // The same for a usual word: only as near to the other key as the user's own places tell,
+        // so never where it is not known where the finger was (0.45 for a neighbour).
+        private const val COMMON = 110
+        private const val FAR_COMMONER = 165
+        private const val FAR_MORE_USUAL = 40
+        private const val USUAL_MOST = 0.44f
+
+        // How frequent the few hundred words are that make up half of all that is written.
+        private const val EVERYWHERE = 140
 
         // The parts of a compound: how long and how usual, and what may stand between them.
         private const val PART = 4
@@ -987,6 +1015,7 @@ internal fun wordBeforeSpace(before: String): String? {
  */
 object EverydayWords {
     private const val FREQUENCY = 120
+    private const val EVERY_MESSAGE = 175
 
     // Names and abbreviations, written the same in both languages.
     private val names = listOf("WhatsApp", "Signal", "WiFi", "USB", "PDF", "QR", "Bluetooth")
@@ -1039,6 +1068,7 @@ object EverydayWords {
             "überlege überlegst überleg verliere verlierst gewinne gewinnst öffne öffnest schließe schließt schließ lache lachst " +
             "weine weinst ziehe ziehst zieh setze setzt setz stelle stellst stell lege legst leg hänge hängst häng wasche wäschst " +
             "wasch putze putzt putz räume räumst räum vergesse vergisst vergiss verlasse verlässt ausschlafen ausgeschlafen " +
+            "drin such ka VPN feine feiner feinen feines weinen hetzt schob " +
             "heimgehen heimfahren heimkommen quatschen gequatscht chatten gechattet googeln gegoogelt liken gelikt streamen " +
             "gestreamt runterladen deinstallieren zocken gezockt kuschelig dreckig schmutzig unpünktlich spiegelglatt " +
             "krankgeschrieben Schoko Gefrierschrank Geschirrspüler Klopapier Rasierer Pulli Sneaker Geldtasche Kassa Bankomat " +
@@ -1046,12 +1076,21 @@ object EverydayWords {
             "ziele Butter Minute Mütze"
         ).split(' ')
 
+    // What nearly every message has in it. An encyclopedia has "mit" far more often than
+    // "mir", and "sich" than "dich": as it counts, half of these would be slips of other words.
+    private val germanEveryMessage = (
+        "ich du wir mir dir mich dich uns euch ihr mein meine meinen meinem meiner dein deine deinen deinem deiner " +
+            "ja nein nicht hab habe hast bin bist kann kannst will willst muss musst mal was wo wer wann warum wie doch " +
+            "schon noch jetzt gleich gerade heute morgen gut hier da so tu tut geht gibt danke bitte"
+        ).split(' ')
+
     private val englishTalk = (
         "lol haha yep nope gonna wanna gotta kinda hmm grandma grandpa omg idk tbh thx pls brb btw yay ugh oops " +
-            "selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
+            "info PR ate hid hut hood hack vet tear tears ant dine selfie livestream dunno lemme gimme nah ain't y'all wfh lmao lmk bff covid uber"
         ).split(' ')
 
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
-        (if (language == KeyboardLanguage.German) german + germanTalk else english + englishTalk).map { it to FREQUENCY }
+        if (language == KeyboardLanguage.German) germanEveryMessage.map { it to EVERY_MESSAGE } + (german + germanTalk).map { it to FREQUENCY }
+        else (english + englishTalk).map { it to FREQUENCY }
 }

@@ -2542,6 +2542,18 @@ among what replaces Samsung's apps; this builds it.
   stay as designed. In the keyboard's settings "As in kpui's apps" can be turned off, and the keys
   then get a shape and a colour of their own.
   `KeyboardLookTest`, pictures of four looks in light and dark.
+- **Short words put right** (2026-12-23, sprint 6, on the above). Simulated typing showed what was
+  left wrong: nearly all of it two and three letters long. Slips LatinIME lists as such ("amd",
+  "im" for "I'm") had become known words with the list of the usual words that were missing; they
+  are out again, and "dumm" and "config" are offered. A slip of one of the commonest words is put
+  right wherever on the key the finger was ("thr" for "the"). And a usual word itself gives way to
+  one of the commonest where the finger was all but on that one's key ("det" for "der"), unless
+  it is common too. The German list, made from an encyclopedia, has "mir" and "dich" as rarer than
+  they are in a message, so those 60 words are raised (`EverydayWords`). What only may be a slip is
+  offered beside the word: "schön" for "schon". Of 12,000 words typed with thumbs that scatter by
+  10 px, 453 come out wrong instead of 837 in German and 136 instead of 271 in English, each drawn
+  as often as the list says it is used; a word typed right was never changed there. Tests in
+  `WordListTest`. Not tried by a person yet.
 
 ### W11 · Log viewer and database client
 

@@ -64,7 +64,7 @@ class LandingTest {
     fun theKeysTellTheModelWhereTheFingerLanded() {
         val model = KeyboardModel()
         // Three letters: in so short a word only a cheap slip is corrected.
-        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("das" to 200)))
+        model.wordLists = mapOf(KeyboardLanguage.German to WordList(listOf("das" to 130)))
         val host = HeadlessWindow(390, 400, clock = clock) { KeyboardView(model) }
         host.renderFrame()
 
