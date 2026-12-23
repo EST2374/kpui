@@ -17,14 +17,32 @@ enum class GesturePhase { Start, Move, End }
  * [panY]. [position] is the point between the fingers, about which the content zooms.
  */
 class PinchEvent(
-    val position: Point,
+    position: Point,
     /** The fingers' distance now over their distance at the last event; 1 for [GesturePhase.Start] and [GesturePhase.End]. */
     val scale: Float,
-    /** How far the point between the fingers moved since the last event, in logical pixels. */
-    val panX: Float,
-    val panY: Float,
+    panX: Float,
+    panY: Float,
     val phase: GesturePhase,
-) : InputEvent()
+) : InputEvent() {
+    /** The point between the fingers; for an element painted turned ([rotate]), where it is before the turn. */
+    var position: Point = position
+        internal set
+
+    /**
+     * How far the point between the fingers moved since the last event, in logical pixels; for
+     * an element painted turned ([rotate]), along the element's own axes.
+     */
+    var panX: Float = panX
+        internal set
+
+    /** See [panX]. */
+    var panY: Float = panY
+        internal set
+
+    override var point: Point?
+        get() = position
+        set(value) { if (value != null) position = value }
+}
 
 /** Where a finger is in its touch, for [Div.onTouch]. */
 enum class TouchPhase {
@@ -48,12 +66,19 @@ enum class TouchPhase {
  */
 class TouchEvent(
     val pointerId: Int,
-    /** Where the finger is, in window coordinates. */
-    val position: Point,
+    position: Point,
     val phase: TouchPhase,
     /** When, on the host's clock for touches (see [Window.touchDown]). */
     val timeMillis: Long,
 ) : InputEvent() {
+    /** Where the finger is, in window coordinates; for an element painted turned ([rotate]), where it is before the turn. */
+    var position: Point = position
+        internal set
+
+    override var point: Point?
+        get() = position
+        set(value) { if (value != null) position = value }
+
     /** The finger's position relative to the top-left corner of the handling element. */
     val localPosition: Point get() = Point(position.x - bounds.x, position.y - bounds.y)
 }

@@ -29,6 +29,8 @@ import kotlin.test.assertTrue
  * up to [EDGES] pixels may differ by more: the edges of the 3D section's triangles, which are not
  * anti-aliased, so that a pixel whose middle lies on an edge is wholly in or out, and Skia, which
  * places vertices on sixteenths of a pixel, and the GPU, which does not, can decide it apart.
+ * [EDGES] was 64 until the section got its walking figure (K17), whose 1400 small triangles
+ * add a few such pixels (8 in the browser's scrolled shot).
  *
  * On Windows the JVM's glyphs are DirectWrite's, hinted the Windows way, while the native ones
  * stay FreeType's: the same glyphs in the same places, with other edges (a crossbar snapped a
@@ -126,7 +128,7 @@ class GalleryTest {
         const val MEAN = 0.32
         const val SHARE = 0.01
         const val WORST = 112
-        const val EDGES = 64
+        const val EDGES = 96
         const val WINDOWS_MEAN = 0.6
         const val WINDOWS_SHARE = 0.015
     }

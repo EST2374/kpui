@@ -56,5 +56,12 @@ Test with `./gradlew :kpui-web:wasmJsBrowserTest` (pictures in `build/web-galler
   window's focus handling. An element is never moved in the page once it is where it belongs,
   since a moved element loses the page's focus. Check a change in Chromium's accessibility tree
   (`Accessibility.getFullAXTree` through the DevTools protocol), not only in the DOM.
+- `BrowserWindow.backButton` makes the browser's back button the window's back action: one
+  entry in the page's history while `Window.handlesBack`, pushed and taken out in
+  `syncHistory` after each frame. The browser reports the window's own `history.back()` like
+  the user's (`popstate`, later), so those are counted and skipped. Off by default: the site's
+  pages hold several canvases and a history of their own.
+- `BrowserStorage.install(app)` keeps `Kpui.settings` in `localStorage` under `app/store/key`;
+  without it settings last as long as the page.
 - `./gradlew :kpui-web:bench` measures a gallery frame in a browser window (`GalleryBenchTest`,
   which returns at once in the ordinary run); a headless Chrome for Testing gets SwiftShader.

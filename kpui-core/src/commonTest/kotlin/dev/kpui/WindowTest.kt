@@ -5,6 +5,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Runnable
@@ -51,8 +53,11 @@ internal class FakeHost : WindowHost {
     var inputMethodResets = 0
     var backTaken = false
 
+    /** The delays the window asked for a later frame with, oldest first. */
+    val laterFrames = ArrayList<Long>()
+
     override fun requestFrame() { frames++ }
-    override fun requestFrameAfter(delayMillis: Long) {}
+    override fun requestFrameAfter(delayMillis: Long) { laterFrames.add(delayMillis) }
     override fun setCursor(cursor: Cursor) { lastCursor = cursor }
     override fun setTextInputActive(active: Boolean) { imeActive = active }
     override fun resetInputMethod() { inputMethodResets++ }
@@ -68,6 +73,14 @@ internal class FakeHost : WindowHost {
     override fun setSystemGestureExclusion(areas: List<Rect>) {
         gestureExclusions = areas
         gestureExclusionReports++
+    }
+
+    /** What the window last said of the screen, and how often it said so. */
+    var screenOn = false
+    var screenOnReports = 0
+    override fun setKeepScreenOn(on: Boolean) {
+        screenOn = on
+        screenOnReports++
     }
 
     /** What placePlatformViews said last, and how often it was called. */
@@ -986,6 +999,37 @@ class WindowTest {
     // -----------------------------------------------------------------------------------------
     // Popovers
     // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun tabInAMenuDoesNotScrollTheListItsAnchorIsIn() {
+        // The menu is painted above the window, not inside the list: an entry below the list's
+        // visible part is in view, and scrolling the list for it moved the menu's anchor out
+        // of view, which closed the menu and lost focus.
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div {
+                    id("list"); h(60.px); overflowYScroll()
+                    div {
+                        id("anchor"); h(20.px); onClick {}
+                        popover(open = true, onClose = {}) {
+                            for (i in 0 until 3) div { id("entry$i"); w(80.px); h(30.px); focusable() }
+                        }
+                    }
+                    div { h(200.px) }
+                }
+            }
+        }
+        window.redraw()
+        assertEquals("entry0", window.focused?.key)
+        val top = window.boundsOf("anchor").y
+        repeat(2) {
+            window.keyDown(Keys.Tab)
+            window.redraw()
+        }
+        assertEquals("entry2", window.focused?.key)
+        assertEquals(top, window.boundsOf("anchor").y, "the list stays where it was")
+    }
 
     @Test
     fun aPopoverIsPaintedAboveEverythingAndTakesInputFirstWithoutTakingRoom() {
@@ -2044,6 +2088,19 @@ class WindowTest {
         window.setImeSelection(1, 1)
         window.deleteSurroundingText(Int.MAX_VALUE, Int.MAX_VALUE, codePoints = true)
         assertEquals("", view.text)
+    }
+
+    @Test
+    fun theTextAroundTheSelectionIsReadEvenWhenAllOfItIsAskedFor() {
+        // Android's input methods read around the caret with getTextAfterCursor and its kin; one
+        // that asked for everything (Int.MAX_VALUE) made the end wrap around, which threw.
+        val field = ImeText("hello world", 5, 6)
+        assertEquals("world", field.textAfter(Int.MAX_VALUE))
+        assertEquals("hello", field.textBefore(Int.MAX_VALUE))
+        assertEquals("wo", field.textAfter(2))
+        assertEquals("lo", field.textBefore(2))
+        assertEquals("", field.textAfter(-1))
+        assertEquals("", ImeText("", 0, 0).textAfter(Int.MAX_VALUE))
     }
 
     @Test
@@ -3580,6 +3637,196 @@ class WindowTest {
     }
 
     // -----------------------------------------------------------------------------------------
+    // Canvases that move by themselves
+    // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun aCanvasThatAsksForALaterFrameIsPaintedThenAndNotBefore() {
+        var paints = 0
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(40)
+            }
+        }
+        val host = FakeHost()
+        val window = Window(host, CountingView { div { child(clouds) } })
+        fun frame(millis: Long): Scene {
+            window.testNanos = millis * 1_000_000L
+            return window.draw(200f, 200f, timeNanos = millis * 1_000_000L)
+        }
+        frame(1000)
+        assertEquals(1, paints)
+        // Asked of the host once, a little early, since a frame comes with the next refresh.
+        assertEquals(listOf(36L), host.laterFrames)
+        val asked = host.frames
+        // A frame that comes sooner, for something else, shows the canvas as it was painted.
+        assertEquals(rgb(1), frame(1016).quads().single().fill)
+        assertEquals(1, paints)
+        assertEquals(listOf(36L), host.laterFrames, "the frame is asked for already")
+        assertEquals(asked, host.frames, "and no frame at once")
+        // The frame it waited for paints it again, and it asks for the one after.
+        assertEquals(rgb(2), frame(1040).quads().single().fill)
+        assertEquals(2, paints)
+        assertEquals(listOf(36L, 36L), host.laterFrames)
+        assertEquals(1, clouds.renders, "painted again, not rendered")
+        window.dispose()
+    }
+
+    @Test
+    fun aLaterFrameThatComesAMomentEarlyStillPaintsTheCanvas() {
+        var paints = 0
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(33)
+            }
+        }
+        val host = FakeHost()
+        val window = Window(host, CountingView { div { child(clouds) } })
+        // A frame at a time, and how long it took until the window asks for the next.
+        fun frame(micros: Long, took: Long = 0) {
+            window.testNanos = (micros + took) * 1_000L
+            window.draw(200f, 200f, timeNanos = micros * 1_000L)
+        }
+        frame(1_000_000)
+        assertEquals(listOf(29L), host.laterFrames)
+        // A timer counts whole milliseconds and a browser's may fire a little before its time:
+        // the frame it brings is the one that was asked for, 0.3 ms early or not. Were it
+        // taken as too early, no other would be asked for and the canvas would stand still.
+        frame(1_028_700, took = 400)
+        assertEquals(2, paints)
+        // 28.6 ms are left then, and all of them are waited for: 29, not 28.
+        assertEquals(listOf(29L, 29L), host.laterFrames)
+        // A frame well before its time shows the canvas as it was, and the one asked for still comes.
+        frame(1_045_000)
+        assertEquals(2, paints)
+        assertEquals(2, host.laterFrames.size)
+        frame(1_057_700)
+        assertEquals(3, paints)
+        window.dispose()
+    }
+
+    @Test
+    fun aCanvasOutOfSightAsksForNoFrameAndMovesOnOnceItIsSeen() {
+        var paints = 0
+        var seen = false
+        // One that moves with every frame, and one that moves slowly.
+        for (delay in listOf(0L, 40L)) {
+            paints = 0
+            val spinner = CountingView {
+                canvas({ h(20.px) }) {
+                    paints++
+                    seen = inSight
+                    quad(Rect(0f, 0f, 20f, 20f), rgb(0xAA0000))
+                    if (delay == 0L) nextFrame() else nextFrame(delay)
+                }
+            }
+            val host = FakeHost()
+            val root = CountingView {
+                div {
+                    div {
+                        size(100.px); overflowYScroll()
+                        div { h(300.px); flexNone() }
+                        child(spinner)
+                    }
+                }
+            }
+            val window = Window(host, root)
+            var now = 0L
+            fun frame(): Scene {
+                now += 16
+                window.testNanos = now * 1_000_000L
+                return window.draw(200f, 200f, timeNanos = now * 1_000_000L)
+            }
+            frame()
+            assertFalse(seen, "300 px down in a box of 100")
+            assertEquals(1, paints)
+            val asked = host.frames
+            frame()
+            assertEquals(asked, host.frames, "no frame for what nobody sees")
+            assertEquals(emptyList<Long>(), host.laterFrames)
+            // A frame that comes anyway looks at it again: scrolled to, it is in sight and moves.
+            assertTrue(window.scroll(10f, 10f, 0f, 300f))
+            val scene = frame()
+            assertTrue(seen)
+            assertEquals(Rect(0f, 80f, 20f, 20f), scene.quad(rgb(0xAA0000)).bounds)
+            if (delay == 0L) assertTrue(host.frames > asked, "it asks for the next frame")
+            else assertEquals(listOf(36L), host.laterFrames)
+            // Scrolled away again, it rests, the slow one after the frame it had asked for.
+            assertTrue(window.scroll(10f, 10f, 0f, -300f))
+            repeat(3) { frame() }
+            assertFalse(seen)
+            val resting = host.frames
+            val later = host.laterFrames.size
+            frame()
+            assertEquals(resting, host.frames)
+            assertEquals(later, host.laterFrames.size)
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun aCanvasThatMovesByItselfDoesNotHaveTheSemanticsBuiltAgain() {
+        // A screen reader is told about the frame after each one while a host listens. A sky of
+        // drifting clouds paints 24 frames a second in which nothing it could be told changes.
+        var paints = 0
+        val clouds = CountingView {
+            canvas({ size(20.px) }) {
+                paints++
+                quad(Rect(0f, 0f, 20f, 20f), rgb(paints))
+                nextFrame(40)
+            }
+        }
+        val root = CountingView {
+            div {
+                div { h(20.px); w(100.px); focusable(); label("Day $value") }
+                child(clouds)
+            }
+        }
+        val window = Window(FakeHost(), root)
+        val updates = ArrayList<SemanticsUpdate>()
+        window.onSemanticsChanged = { updates.add(it) }
+        var now = 1000L
+        fun frame(after: Long) {
+            now += after
+            window.testNanos = now * 1_000_000L
+            window.draw(200f, 200f, timeNanos = now * 1_000_000L)
+        }
+        frame(0)
+        val first = window.semantics()
+        assertEquals("Day 0", first.nodes.single { it.focusable }.label)
+        assertEquals(1, updates.size, "the first tree is news")
+        // The canvas's own frames: painted anew, and the tree is the one that was built.
+        repeat(5) { frame(40) }
+        assertEquals(6, paints)
+        assertSame(first, window.semantics())
+        assertEquals(1, updates.size)
+        // Something a screen reader is told about changes, in a frame of the canvas or between two.
+        root.value = 1
+        frame(40)
+        val second = window.semantics()
+        assertEquals("Day 1", second.nodes.single { it.focusable }.label)
+        assertEquals(2, updates.size)
+        frame(40)
+        assertSame(second, window.semantics())
+        root.value = 2
+        frame(16)
+        assertEquals("Day 2", window.semantics().nodes.single { it.focusable }.label)
+        assertEquals(3, updates.size)
+        // A new size moves what it tells of, whatever else the frame did.
+        frame(40)
+        val before = window.semantics()
+        now += 40
+        window.testNanos = now * 1_000_000L
+        window.draw(300f, 200f, timeNanos = now * 1_000_000L)
+        assertNotSame(before, window.semantics())
+        window.dispose()
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Scrolling into view and scrollbars (roadmap I2)
     // -----------------------------------------------------------------------------------------
 
@@ -3950,6 +4197,28 @@ class WindowTest {
         repeat(4) { window.redraw() }
         view.count = 0
         assertEquals(0f, firstRowY(), "gone rather than hidden, it starts afresh")
+    }
+
+    @Test
+    fun anElementThatWasHiddenOnceLetsGoOfWhatLeavesIt() {
+        // The page keeps state of its own (it scrolls), so it outlives being hidden and shown.
+        val (window, view, _) = window {
+            div {
+                id("page"); size(100.px); overflowYScroll()
+                if (count == 0) hidden()
+                if (count == 1 || count == 3) div { id("field"); size(20.px); autoFocus() }
+            }
+        }
+        view.count = 1
+        window.redraw()
+        val field = window.focused
+        assertEquals("field", field?.key)
+        view.count = 2
+        repeat(4) { window.redraw() }
+        assertEquals(null, window.focused)
+        view.count = 3
+        window.redraw()
+        assertEquals(field, window.focused, "it appears anew, and asks for the focus as the first time")
     }
 
     @Test
