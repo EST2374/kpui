@@ -6,6 +6,15 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: metal, gloss, relief and glow in `scene3d`. `mesh.finish = Finish(metallic,
+  roughness, glow, ...)` has the mesh lit at each pixel: round highlights, a reflection of the
+  `Lighting.surroundings` (a sky and a ground as bright as the light, unless given), and
+  pictures that say where it is rough, metal, uneven or glowing. A model from a glTF file brings
+  all of that with its materials, so shiny ones look different now, and cost the graphics card
+  more; `Lighting(finishes = false)` draws them as before. With Skia on the desktop and on
+  Android from version 13; elsewhere they are lit at their vertices as before.
+  `TrianglePictures` hands a renderer what it needs for it (`finishes`, `faces`, `tints`,
+  `finishLight`).
 - `kpui-core`: `decodeImage` reads JPEG on the native desktop and in the browser, too, baseline
   and progressive, turned the way up its EXIF orientation says: photos, and the pictures of
   most glTF models. The pixels are those Skia gives, and there is no library to link and no

@@ -342,6 +342,17 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     *Acceptance:* the very pixels of libjpeg-turbo for eleven files of every kind on every
     platform (`JpegTest`), and Skia's on the JVM (`JpegSkiaTest`); damaged files give a picture
     or an `IllegalArgumentException`. *Done.* Colour profiles are not looked at.
+  - *Metal, gloss, relief and glow* (added 2026-12-23). Everything looked like painted plaster: a
+    helmet of metal and glass came out grey. A material that is not matt gives its mesh a
+    `Finish`, which is lit at each pixel: metallic and rough shares, normal maps, creases
+    (occlusion) and glowing parts, with a sky and a ground to mirror. `mesh.finish = ...` does
+    the same for a mesh made in Kotlin.
+    *Acceptance:* a matt finish looks as none does, metal mirrors what is above and below it,
+    highlights are where the lamp says, normal maps lean the right way and glow is seen in the
+    dark (`FinishSkiaTest`); kept and sorted calls give what drawing afresh gives
+    (`Scene3DTest`); Khronos' helmet, bottle and avocado looked at as pictures. *Done* with Skia
+    on the desktop and written for Android 13 and up; looking at it on a phone, with its frame
+    times and battery, and the GPU renderers are still open.
   - *Not yet.* Cameras and lights of a file and more than four bones per vertex are items of
     their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes

@@ -1439,6 +1439,37 @@ morph targets hold the mesh. Light above white cannot brighten a picture, since 
 ends at 1. And fog tints a picture with its colour rather than covering it. What the material makes of
 the picture's alpha (nothing, a cutoff, blending) is settled in the pixels once.
 
+### Finishes: light at each pixel (roadmap K17)
+
+A highlight is smaller than a triangle, and what metal shows is a picture of what is around it,
+so neither can be blended from corner to corner. A mesh that is shiny, uneven or glows in parts
+has a `Finish` (`Finish.kt`; `Gltf.kt` makes one of a material that is not matt), and for its
+triangles `scene3d` hands the scene, beside the two colours above, what a renderer needs to light
+them itself (`TrianglePictures`): where each corner is and the way it faces, as the camera sees
+them, its colour without light, and once per operation the light (`FinishLight`, 16 rows of four
+floats, ready for a shader). All of it is kept, copied and sorted with the triangles. A renderer
+that does not look at it draws the colours lit at the vertices, which are always there; an even
+glow is in them.
+
+Skia has no shader for a triangle, only `drawVertices` with one colour and one place in a picture
+per corner. `FinishShader.kt` holds a program in its shading language that makes do with the
+place: each triangle gets a cell of a grid, so the place says which triangle a pixel is in and,
+by its share of the corners, where. What the program needs to know about the corners it reads
+from a picture of half floats, eleven texels a triangle (`FinishCorners`), written anew when the
+triangles are. Knowing the corners in space it blends them with their distances, so the pictures
+of a finish lie on a large triangle in perspective, which a plain picture does not. The desktop
+(`SkiaTriangles`) and Android from 13 (`RuntimeShader`, on hardware canvases) run the same
+program. Triangles are drawn from back to front, so meshes with different finishes take turns; what
+differs between finishes without pictures is in the corners' picture too, and all of them are
+one draw call.
+
+The light is that of glTF's materials (GGX, Smith, Schlick) with one compromise: `scene3d` lights
+colours as they are shown, not as linear light, and a mesh must not change its brightness when it
+gets a finish. So the matt part keeps that sum, and shine, reflection and glow are added in
+linear light, with a square and a root for the curve. What a surface mirrors is not the scene but
+three colours (`Surroundings`), blended the wider the rougher it is; the way the picture of a
+normal map lies on a triangle is worked out from its places, so files need no tangents.
+
 ### Animated pictures (roadmap K17)
 
 `AnimatedImage.gif(bytes)` reads an animated GIF in common code (`AnimatedImage.kt`), so that a

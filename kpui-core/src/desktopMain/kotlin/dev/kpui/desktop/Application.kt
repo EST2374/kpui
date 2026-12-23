@@ -157,6 +157,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
         override fun getInputMethodRequests(): InputMethodRequests? = this@SkiaDesktopSurface.inputMethodRequests
     }
     override val component: java.awt.Component get() = layer
+    private val triangles = SkiaTriangles()
 
     init {
         layer.renderDelegate = object : SkikoRenderDelegate {
@@ -167,7 +168,7 @@ class SkiaDesktopSurface(private val window: Window, private val background: Col
                 canvas.save()
                 canvas.scale(scale, scale)
                 val scene = window.draw(width / scale, height / scale, scale)
-                SkiaSceneRenderer(canvas).render(scene)
+                SkiaSceneRenderer(canvas, triangles).render(scene)
                 canvas.restore()
             }
         }

@@ -223,13 +223,27 @@ class Mesh {
         val k = if (l > 0f) 1f / l else 0f
         normals[at] = nx * k; normals[at + 1] = ny * k; normals[at + 2] = nz * k
         colors[vertexCount] = color.argb
-        if (picture != null) unpaint()
+        if (painted) unpaint()
         edition++
         return vertexCount++
     }
 
-    /** Puts [picture] on the mesh as it is now; see [Mesh.picture]. */
-    internal fun paint(picture: TrianglePicture, places: FloatArray, plain: IntArray) {
+    /**
+     * How the mesh's surface answers light: shiny, metal, glowing; `null`, matt, unless set.
+     * One mesh has one finish: what is [add]ed to it takes this one's.
+     */
+    var finish: Finish? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            edition++
+        }
+
+    /**
+     * Puts [picture] on the mesh as it is now; see [Mesh.picture]. `null` only says where the
+     * pictures of its [finish] lie.
+     */
+    internal fun paint(picture: TrianglePicture?, places: FloatArray, plain: IntArray) {
         require(places.size >= vertexCount * 2 && plain.size >= vertexCount)
         this.picture = picture
         this.places = places
@@ -237,8 +251,12 @@ class Mesh {
         edition++
     }
 
+    // Whether each vertex knows its place in the mesh's pictures.
+    internal val painted: Boolean get() = places !== NO_PLACES
+
     private fun unpaint() {
         picture = null
+        finish = finish?.plain()
         places = NO_PLACES
         plain = NO_COLORS
     }
@@ -278,14 +296,14 @@ class Mesh {
     /** Adds the vertices and triangles of [other], placed by [transform]. */
     fun add(other: Mesh, transform: Transform3D? = null): Mesh = apply {
         val base = vertexCount
-        val painted = other.picture
-        if (base == 0 && painted != null) {
-            paint(painted, other.places.copyOf(other.vertexCount * 2), other.plain.copyOf(other.vertexCount))
-        } else if (picture != null) {
+        if (base == 0 && finish == null) finish = other.finish
+        if (base == 0 && other.painted) {
+            paint(other.picture, other.places.copyOf(other.vertexCount * 2), other.plain.copyOf(other.vertexCount))
+        } else if (painted) {
             // One mesh carries one picture; a second leaves the colours it has at the vertices.
-            if (painted === picture) {
+            if (other.painted && other.picture === picture) {
                 paint(
-                    painted!!, places.copyOf(base * 2) + other.places.copyOf(other.vertexCount * 2),
+                    picture, places.copyOf(base * 2) + other.places.copyOf(other.vertexCount * 2),
                     plain.copyOf(base) + other.plain.copyOf(other.vertexCount),
                 )
             } else {
@@ -344,7 +362,7 @@ class Mesh {
     /** Gives every vertex [color], in place of a model's picture too; returns the mesh. */
     fun recolor(color: Color): Mesh = apply {
         colors.fill(color.argb, 0, vertexCount)
-        if (picture != null) unpaint()
+        if (painted) unpaint()
         edition++
     }
 
@@ -352,7 +370,7 @@ class Mesh {
     fun clear(): Mesh = apply {
         vertexCount = 0
         triangleCount = 0
-        if (picture != null) unpaint()
+        if (painted) unpaint()
         edition++
     }
 

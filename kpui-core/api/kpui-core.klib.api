@@ -1159,6 +1159,43 @@ final class dev.kpui/FileDropEvent : dev.kpui/InputEvent { // dev.kpui/FileDropE
         final fun <get-position>(): dev.kpui/Point // dev.kpui/FileDropEvent.position.<get-position>|<get-position>(){}[0]
 }
 
+final class dev.kpui/Finish { // dev.kpui/Finish|null[0]
+    constructor <init>(kotlin/Float = ..., kotlin/Float = ..., dev.kpui/Color = ..., kotlin/Float = ..., dev.kpui/TrianglePicture? = ..., dev.kpui/TrianglePicture? = ..., kotlin/Float = ..., dev.kpui/TrianglePicture? = ...) // dev.kpui/Finish.<init>|<init>(kotlin.Float;kotlin.Float;dev.kpui.Color;kotlin.Float;dev.kpui.TrianglePicture?;dev.kpui.TrianglePicture?;kotlin.Float;dev.kpui.TrianglePicture?){}[0]
+
+    final val glow // dev.kpui/Finish.glow|{}glow[0]
+        final fun <get-glow>(): dev.kpui/Color // dev.kpui/Finish.glow.<get-glow>|<get-glow>(){}[0]
+    final val glowPicture // dev.kpui/Finish.glowPicture|{}glowPicture[0]
+        final fun <get-glowPicture>(): dev.kpui/TrianglePicture? // dev.kpui/Finish.glowPicture.<get-glowPicture>|<get-glowPicture>(){}[0]
+    final val glowStrength // dev.kpui/Finish.glowStrength|{}glowStrength[0]
+        final fun <get-glowStrength>(): kotlin/Float // dev.kpui/Finish.glowStrength.<get-glowStrength>|<get-glowStrength>(){}[0]
+    final val metallic // dev.kpui/Finish.metallic|{}metallic[0]
+        final fun <get-metallic>(): kotlin/Float // dev.kpui/Finish.metallic.<get-metallic>|<get-metallic>(){}[0]
+    final val normalPicture // dev.kpui/Finish.normalPicture|{}normalPicture[0]
+        final fun <get-normalPicture>(): dev.kpui/TrianglePicture? // dev.kpui/Finish.normalPicture.<get-normalPicture>|<get-normalPicture>(){}[0]
+    final val normalScale // dev.kpui/Finish.normalScale|{}normalScale[0]
+        final fun <get-normalScale>(): kotlin/Float // dev.kpui/Finish.normalScale.<get-normalScale>|<get-normalScale>(){}[0]
+    final val roughMetalPicture // dev.kpui/Finish.roughMetalPicture|{}roughMetalPicture[0]
+        final fun <get-roughMetalPicture>(): dev.kpui/TrianglePicture? // dev.kpui/Finish.roughMetalPicture.<get-roughMetalPicture>|<get-roughMetalPicture>(){}[0]
+    final val roughness // dev.kpui/Finish.roughness|{}roughness[0]
+        final fun <get-roughness>(): kotlin/Float // dev.kpui/Finish.roughness.<get-roughness>|<get-roughness>(){}[0]
+
+    final fun toString(): kotlin/String // dev.kpui/Finish.toString|toString(){}[0]
+}
+
+final class dev.kpui/FinishLight { // dev.kpui/FinishLight|null[0]
+    constructor <init>() // dev.kpui/FinishLight.<init>|<init>(){}[0]
+
+    final val numbers // dev.kpui/FinishLight.numbers|{}numbers[0]
+        final fun <get-numbers>(): kotlin/FloatArray // dev.kpui/FinishLight.numbers.<get-numbers>|<get-numbers>(){}[0]
+
+    final object Companion { // dev.kpui/FinishLight.Companion|null[0]
+        final const val LAMPS // dev.kpui/FinishLight.Companion.LAMPS|{}LAMPS[0]
+            final fun <get-LAMPS>(): kotlin/Int // dev.kpui/FinishLight.Companion.LAMPS.<get-LAMPS>|<get-LAMPS>(){}[0]
+        final const val ROWS // dev.kpui/FinishLight.Companion.ROWS|{}ROWS[0]
+            final fun <get-ROWS>(): kotlin/Int // dev.kpui/FinishLight.Companion.ROWS.<get-ROWS>|<get-ROWS>(){}[0]
+    }
+}
+
 final class dev.kpui/FocusHandle { // dev.kpui/FocusHandle|null[0]
     constructor <init>() // dev.kpui/FocusHandle.<init>|<init>(){}[0]
 
@@ -1496,7 +1533,7 @@ final class dev.kpui/LayoutNode { // dev.kpui/LayoutNode|null[0]
 }
 
 final class dev.kpui/Lighting { // dev.kpui/Lighting|null[0]
-    constructor <init>(dev.kpui/Point3D = ..., dev.kpui/Color = ..., dev.kpui/Color = ..., kotlin.collections/List<dev.kpui/PointLight> = ..., dev.kpui/Fog? = ..., dev.kpui/CastShadows = ...) // dev.kpui/Lighting.<init>|<init>(dev.kpui.Point3D;dev.kpui.Color;dev.kpui.Color;kotlin.collections.List<dev.kpui.PointLight>;dev.kpui.Fog?;dev.kpui.CastShadows){}[0]
+    constructor <init>(dev.kpui/Point3D = ..., dev.kpui/Color = ..., dev.kpui/Color = ..., kotlin.collections/List<dev.kpui/PointLight> = ..., dev.kpui/Fog? = ..., dev.kpui/CastShadows = ..., dev.kpui/Surroundings? = ..., kotlin/Boolean = ...) // dev.kpui/Lighting.<init>|<init>(dev.kpui.Point3D;dev.kpui.Color;dev.kpui.Color;kotlin.collections.List<dev.kpui.PointLight>;dev.kpui.Fog?;dev.kpui.CastShadows;dev.kpui.Surroundings?;kotlin.Boolean){}[0]
 
     final val ambient // dev.kpui/Lighting.ambient|{}ambient[0]
         final fun <get-ambient>(): dev.kpui/Color // dev.kpui/Lighting.ambient.<get-ambient>|<get-ambient>(){}[0]
@@ -1504,12 +1541,16 @@ final class dev.kpui/Lighting { // dev.kpui/Lighting|null[0]
         final fun <get-color>(): dev.kpui/Color // dev.kpui/Lighting.color.<get-color>|<get-color>(){}[0]
     final val direction // dev.kpui/Lighting.direction|{}direction[0]
         final fun <get-direction>(): dev.kpui/Point3D // dev.kpui/Lighting.direction.<get-direction>|<get-direction>(){}[0]
+    final val finishes // dev.kpui/Lighting.finishes|{}finishes[0]
+        final fun <get-finishes>(): kotlin/Boolean // dev.kpui/Lighting.finishes.<get-finishes>|<get-finishes>(){}[0]
     final val fog // dev.kpui/Lighting.fog|{}fog[0]
         final fun <get-fog>(): dev.kpui/Fog? // dev.kpui/Lighting.fog.<get-fog>|<get-fog>(){}[0]
     final val points // dev.kpui/Lighting.points|{}points[0]
         final fun <get-points>(): kotlin.collections/List<dev.kpui/PointLight> // dev.kpui/Lighting.points.<get-points>|<get-points>(){}[0]
     final val shadows // dev.kpui/Lighting.shadows|{}shadows[0]
         final fun <get-shadows>(): dev.kpui/CastShadows // dev.kpui/Lighting.shadows.<get-shadows>|<get-shadows>(){}[0]
+    final val surroundings // dev.kpui/Lighting.surroundings|{}surroundings[0]
+        final fun <get-surroundings>(): dev.kpui/Surroundings? // dev.kpui/Lighting.surroundings.<get-surroundings>|<get-surroundings>(){}[0]
 
     final object Companion { // dev.kpui/Lighting.Companion|null[0]
         final val Default // dev.kpui/Lighting.Companion.Default|{}Default[0]
@@ -1626,6 +1667,9 @@ final class dev.kpui/MemorySettingsHost : dev.kpui/SettingsHost { // dev.kpui/Me
 final class dev.kpui/Mesh { // dev.kpui/Mesh|null[0]
     constructor <init>() // dev.kpui/Mesh.<init>|<init>(){}[0]
 
+    final var finish // dev.kpui/Mesh.finish|{}finish[0]
+        final fun <get-finish>(): dev.kpui/Finish? // dev.kpui/Mesh.finish.<get-finish>|<get-finish>(){}[0]
+        final fun <set-finish>(dev.kpui/Finish?) // dev.kpui/Mesh.finish.<set-finish>|<set-finish>(dev.kpui.Finish?){}[0]
     final var triangleCount // dev.kpui/Mesh.triangleCount|{}triangleCount[0]
         final fun <get-triangleCount>(): kotlin/Int // dev.kpui/Mesh.triangleCount.<get-triangleCount>|<get-triangleCount>(){}[0]
     final var vertexCount // dev.kpui/Mesh.vertexCount|{}vertexCount[0]
@@ -2993,6 +3037,17 @@ final class dev.kpui/StyleScope : dev.kpui/Styled { // dev.kpui/StyleScope|null[
         final fun <get-style>(): dev.kpui/Style // dev.kpui/StyleScope.style.<get-style>|<get-style>(){}[0]
 }
 
+final class dev.kpui/Surroundings { // dev.kpui/Surroundings|null[0]
+    constructor <init>(dev.kpui/Color, dev.kpui/Color, dev.kpui/Color) // dev.kpui/Surroundings.<init>|<init>(dev.kpui.Color;dev.kpui.Color;dev.kpui.Color){}[0]
+
+    final val above // dev.kpui/Surroundings.above|{}above[0]
+        final fun <get-above>(): dev.kpui/Color // dev.kpui/Surroundings.above.<get-above>|<get-above>(){}[0]
+    final val below // dev.kpui/Surroundings.below|{}below[0]
+        final fun <get-below>(): dev.kpui/Color // dev.kpui/Surroundings.below.<get-below>|<get-below>(){}[0]
+    final val horizon // dev.kpui/Surroundings.horizon|{}horizon[0]
+        final fun <get-horizon>(): dev.kpui/Color // dev.kpui/Surroundings.horizon.<get-horizon>|<get-horizon>(){}[0]
+}
+
 final class dev.kpui/Terminal : dev.kpui/Entity { // dev.kpui/Terminal|null[0]
     constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // dev.kpui/Terminal.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 
@@ -3375,6 +3430,15 @@ final class dev.kpui/TrianglePicture { // dev.kpui/TrianglePicture|null[0]
 final class dev.kpui/TrianglePictures { // dev.kpui/TrianglePictures|null[0]
     constructor <init>(kotlin/Int) // dev.kpui/TrianglePictures.<init>|<init>(kotlin.Int){}[0]
 
+    final var edition // dev.kpui/TrianglePictures.edition|{}edition[0]
+        final fun <get-edition>(): kotlin/Int // dev.kpui/TrianglePictures.edition.<get-edition>|<get-edition>(){}[0]
+        final fun <set-edition>(kotlin/Int) // dev.kpui/TrianglePictures.edition.<set-edition>|<set-edition>(kotlin.Int){}[0]
+    final var faces // dev.kpui/TrianglePictures.faces|{}faces[0]
+        final fun <get-faces>(): kotlin/FloatArray // dev.kpui/TrianglePictures.faces.<get-faces>|<get-faces>(){}[0]
+    final var finishLight // dev.kpui/TrianglePictures.finishLight|{}finishLight[0]
+        final fun <get-finishLight>(): dev.kpui/FinishLight? // dev.kpui/TrianglePictures.finishLight.<get-finishLight>|<get-finishLight>(){}[0]
+    final var finishes // dev.kpui/TrianglePictures.finishes|{}finishes[0]
+        final fun <get-finishes>(): kotlin/Array<dev.kpui/Finish?> // dev.kpui/TrianglePictures.finishes.<get-finishes>|<get-finishes>(){}[0]
     final var light // dev.kpui/TrianglePictures.light|{}light[0]
         final fun <get-light>(): kotlin/IntArray // dev.kpui/TrianglePictures.light.<get-light>|<get-light>(){}[0]
     final var pictures // dev.kpui/TrianglePictures.pictures|{}pictures[0]
@@ -3383,6 +3447,10 @@ final class dev.kpui/TrianglePictures { // dev.kpui/TrianglePictures|null[0]
         final fun <get-places>(): kotlin/FloatArray // dev.kpui/TrianglePictures.places.<get-places>|<get-places>(){}[0]
     final var room // dev.kpui/TrianglePictures.room|{}room[0]
         final fun <get-room>(): kotlin/Int // dev.kpui/TrianglePictures.room.<get-room>|<get-room>(){}[0]
+    final var tints // dev.kpui/TrianglePictures.tints|{}tints[0]
+        final fun <get-tints>(): kotlin/IntArray // dev.kpui/TrianglePictures.tints.<get-tints>|<get-tints>(){}[0]
+
+    final fun finish() // dev.kpui/TrianglePictures.finish|finish(){}[0]
 }
 
 final class dev.kpui/UniformList : dev.kpui/Div { // dev.kpui/UniformList|null[0]

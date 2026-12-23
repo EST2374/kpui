@@ -90,6 +90,10 @@ class Lighting(
     val points: List<PointLight> = emptyList(),
     val fog: Fog? = null,
     val shadows: CastShadows = CastShadows(),
+    /** What the shiny things in the scene ([Finish]) mirror; `null` for a sky and a ground as bright as the light is. */
+    val surroundings: Surroundings? = null,
+    /** Whether finishes are lit at each pixel; without, they cost and look what a matt mesh does, to spare a battery. */
+    val finishes: Boolean = true,
 ) {
     companion object {
         /** Light from above and in front, a little from the left, over a dim ambient. */
@@ -234,6 +238,14 @@ class Scene3DScope internal constructor() {
     private var vv = EMPTY_FLOATS
     private var picture: TrianglePicture? = null
     private var pictured = false
+
+    // The same for meshes with a finish that is lit at each pixel: the way their vertices face
+    // (three floats each, as the camera sees it) and their colour without light and picture.
+    private var vn = EMPTY_FLOATS
+    private var vo = EMPTY_INTS
+    private var finish: Finish? = null
+    private var finished = false
+    private val finishLight = FinishLight()
 
     // The mesh's triangles that cross the near plane, to cut once its vertices are lit.
     private var crossings = IntArray(3 * 16)
@@ -478,10 +490,66 @@ class Scene3DScope internal constructor() {
             fogG = fog.color.green / 255f
             fogB = fog.color.blue / 255f
         }
+        lightFinishes(lighting)
         call = 0
         copiedCalls = 0
         keptTriangles = 0
         if (!sameFrameKey()) turn++
+    }
+
+    /** Writes the light of this frame as finishes take it; its lamps come once it is known which count. */
+    private fun lightFinishes(lighting: Lighting) {
+        val to = finishLight
+        to.row(0, light[0], light[1], light[2], 0f)
+        to.row(1, lightR, lightG, lightB, if (hasFog) 1f else 0f)
+        to.row(2, ambientR, ambientG, ambientB, fogStart)
+        to.row(3, fogR, fogG, fogB, fogEnd)
+        to.row(4, view[1], view[4], view[7], 0f)
+        val given = lighting.surroundings
+        if (given != null) {
+            surround(5, given.above, 1f)
+            surround(6, given.horizon, 1f)
+            surround(7, given.below, 1f)
+            return
+        }
+        // As bright as the scene is: a night's metal must not shine as by day. In fog, its
+        // colour is what stands around.
+        val bright = 0.5f
+        val r = ambientR + bright * lightR
+        val g = ambientG + bright * lightG
+        val b = ambientB + bright * lightB
+        to.row(5, 0.86f * r, 0.93f * g, 1.02f * b, 0f)
+        if (hasFog) to.row(6, fogR, fogG, fogB, 0f) else to.row(6, 1.05f * r, 1.05f * g, 1.05f * b, 0f)
+        to.row(7, 0.5f * r, 0.47f * g, 0.44f * b, 0f)
+    }
+
+    private fun surround(row: Int, color: Color, strength: Float) =
+        finishLight.row(row, color.red / 255f * strength, color.green / 255f * strength, color.blue / 255f * strength, 0f)
+
+    /** Gives [finishLight] the first lamps that reach a mesh with a finish. */
+    private fun lampsOfFinishes() {
+        var count = 0
+        for (i in 0 until pointCount) {
+            if (count == FinishLight.LAMPS) break
+            val at = 7 * i
+            if (!lightsFinish(at)) continue
+            finishLight.row(8 + 2 * count, points[at], points[at + 1], points[at + 2], points[at + 6])
+            finishLight.row(9 + 2 * count, points[at + 3], points[at + 4], points[at + 5], 0f)
+            count++
+        }
+        finishLight.numbers[3] = count.toFloat()
+    }
+
+    /** Whether the lamp at [at] in [points] is among those that reach a mesh with a finish. */
+    private fun lightsFinish(at: Int): Boolean {
+        for (i in 0 until call) {
+            val entry = kept[i]
+            if (entry.finish == null) continue
+            for (k in 0 until entry.lampCount) {
+                if (entry.lamps[7 * k] == points[at] && entry.lamps[7 * k + 1] == points[at + 1] && entry.lamps[7 * k + 2] == points[at + 2]) return true
+            }
+        }
+        return false
     }
 
     /**
@@ -522,7 +590,7 @@ class Scene3DScope internal constructor() {
         if (kept.size == index) kept.add(Kept())
         val entry = kept[index]
         place(mesh, model, lit)
-        val same = entry.matches(mesh, model, lit, level, tint)
+        val same = entry.matches(mesh, model, lit, level, tint) && (entry.finish != null) == (lit && lighting.finishes && mesh.finish != null)
         if (same && entry.turn == turn && entry.filled) {
             // What it added is put among the frame's triangles by [finish], if that needs it.
             entry.copied = true
@@ -535,6 +603,8 @@ class Scene3DScope internal constructor() {
         entry.first = triangles
         picture = if (level == CAST_LEVEL) null else mesh.picture
         entry.picture = picture
+        finish = if (lit && lighting.finishes) mesh.finish else null
+        entry.finish = finish
         // Filled when the call comes again as it was, so that one that changes every frame
         // (a moving arm) costs no copying.
         val repeated = same && entry.turn == turn
@@ -636,11 +706,16 @@ class Scene3DScope internal constructor() {
         entry.vz.copyInto(vz, base, 0, nv)
         entry.vc.copyInto(vc, base, 0, nv)
         entry.used.copyInto(used, base, 0, nv)
-        if (entry.picture != null) {
+        if (entry.picture != null || entry.finish != null) {
             roomForPictures()
             entry.vl.copyInto(vl, base, 0, nv)
             entry.vu.copyInto(vu, base, 0, nv)
             entry.vv.copyInto(vv, base, 0, nv)
+        }
+        if (entry.finish != null) {
+            roomForFinishes()
+            entry.vn.copyInto(vn, base * 3, 0, nv * 3)
+            entry.vo.copyInto(vo, base, 0, nv)
         }
         vertices += nv
         val nt = entry.triangleCount
@@ -662,6 +737,7 @@ class Scene3DScope internal constructor() {
     private inner class Kept {
         var mesh: Mesh? = null
         var picture: TrianglePicture? = null
+        var finish: Finish? = null
         var edition = -1
         val model = FloatArray(16)
         var hasModel = false
@@ -691,6 +767,8 @@ class Scene3DScope internal constructor() {
         var vl = EMPTY_INTS
         var vu = EMPTY_FLOATS
         var vv = EMPTY_FLOATS
+        var vn = EMPTY_FLOATS
+        var vo = EMPTY_INTS
         var triangleCount = 0
         var corners = EMPTY_INTS
         var levels = EMPTY_INTS
@@ -735,7 +813,12 @@ class Scene3DScope internal constructor() {
             this@Scene3DScope.vz.copyInto(vz, 0, v0, v1)
             this@Scene3DScope.vc.copyInto(vc, 0, v0, v1)
             this@Scene3DScope.used.copyInto(used, 0, v0, v1)
-            if (picture != null) {
+            if (finish != null) {
+                if (vo.size < nv) { vo = IntArray(vx.size); vn = FloatArray(vx.size * 3) }
+                this@Scene3DScope.vn.copyInto(vn, 0, v0 * 3, v1 * 3)
+                this@Scene3DScope.vo.copyInto(vo, 0, v0, v1)
+            }
+            if (picture != null || finish != null) {
                 if (vl.size < nv) { vl = IntArray(vx.size); vu = FloatArray(vx.size); vv = FloatArray(vx.size) }
                 this@Scene3DScope.vl.copyInto(vl, 0, v0, v1)
                 this@Scene3DScope.vu.copyInto(vu, 0, v0, v1)
@@ -800,11 +883,12 @@ class Scene3DScope internal constructor() {
         ensureVertices(vertices + nv)
         val positions = mesh.positions
         val base = vertices
-        if (picture != null) {
+        if (picture != null || finish != null) {
             roomForPictures()
             val places = mesh.places
-            for (i in 0 until nv) { vu[base + i] = places[2 * i]; vv[base + i] = places[2 * i + 1] }
+            if (mesh.painted) for (i in 0 until nv) { vu[base + i] = places[2 * i]; vv[base + i] = places[2 * i + 1] }
         }
+        if (finish != null) roomForFinishes()
         val m0 = mv[0]; val m1 = mv[1]; val m2 = mv[2]
         val m4 = mv[4]; val m5 = mv[5]; val m6 = mv[6]
         val m8 = mv[8]; val m9 = mv[9]; val m10 = mv[10]
@@ -1107,6 +1191,13 @@ class Scene3DScope internal constructor() {
         val fogOver = 1f / (fogEnd - fogStart)
         val plain = if (picture != null) mesh.plain else null
         val vl = vl
+        val finish = finish
+        val vn = vn; val vo = vo
+        // An even glow is on top of the light, also where only vertices are lit.
+        val glow = if (lit) mesh.finish?.takeIf { it.glowPicture == null } else null
+        val glowR = if (glow != null) glow.glow.red / 255f * glow.glowStrength else 0f
+        val glowG = if (glow != null) glow.glow.green / 255f * glow.glowStrength else 0f
+        val glowB = if (glow != null) glow.glow.blue / 255f * glow.glowStrength else 0f
         for (i in 0 until mesh.vertexCount) {
             val k = base + i
             if (!used[k]) continue
@@ -1132,6 +1223,10 @@ class Scene3DScope internal constructor() {
                         nx *= inverse; ny *= inverse; nz *= inverse
                     }
                 }
+                if (finish != null) {
+                    vn[k * 3] = nx; vn[k * 3 + 1] = ny; vn[k * 3 + 2] = nz
+                    vo[k] = if (plain != null) plain[i] else argb
+                }
                 val sun = max(0f, nx * sunX + ny * sunY + nz * sunZ)
                 lr = ambientR + lightR * sun
                 lg = ambientG + lightG * sun
@@ -1153,9 +1248,9 @@ class Scene3DScope internal constructor() {
                     lg += points[p + 4] * strength
                     lb += points[p + 5] * strength
                 }
-                r = min(1f, r * lr)
-                g = min(1f, g * lg)
-                b = min(1f, b * lb)
+                r = min(1f, r * lr + glowR)
+                g = min(1f, g * lg + glowG)
+                b = min(1f, b * lb + glowB)
             }
             var t = 0f
             if (fog) {
@@ -1173,9 +1268,9 @@ class Scene3DScope internal constructor() {
             // a picture with that rather than laying itself over it: its light parts take the
             // fog's colour, its dark ones stay dark.
             val own = plain[i]
-            r = min(1f, ((own ushr 16) and 0xFF) * tr * lr)
-            g = min(1f, ((own ushr 8) and 0xFF) * tg * lg)
-            b = min(1f, (own and 0xFF) * tb * lb)
+            r = min(1f, ((own ushr 16) and 0xFF) * tr * lr + glowR)
+            g = min(1f, ((own ushr 8) and 0xFF) * tg * lg + glowG)
+            b = min(1f, (own and 0xFF) * tb * lb + glowB)
             vl[k] = argb(r + (fogR - r) * t, g + (fogG - g) * t, b + (fogB - b) * t, ((own ushr 24) and 0xFF) * ta)
         }
     }
@@ -1211,10 +1306,14 @@ class Scene3DScope internal constructor() {
         vy[k] = vy[from] + (vy[to] - vy[from]) * t
         vz[k] = plane
         vc[k] = mixArgb(vc[from], vc[to], t)
-        if (picture != null) {
+        if (picture != null || finish != null) {
             vl[k] = mixArgb(vl[from], vl[to], t)
             vu[k] = vu[from] + (vu[to] - vu[from]) * t
             vv[k] = vv[from] + (vv[to] - vv[from]) * t
+        }
+        if (finish != null) {
+            for (i in 0 until 3) vn[k * 3 + i] = vn[from * 3 + i] + (vn[to * 3 + i] - vn[from * 3 + i]) * t
+            vo[k] = mixArgb(vo[from], vo[to], t)
         }
         used[k] = true
         return k
@@ -1324,6 +1423,7 @@ class Scene3DScope internal constructor() {
     private var stillDepths = EMPTY_FLOATS
     private val stillPictures = TrianglePictures(0)
     private var stillPictured = false
+    private var stillFinished = false
     private var stillNear = 0f
     private var stillFar = 0f
     private val stillLevels = BooleanArray(256)
@@ -1347,9 +1447,11 @@ class Scene3DScope internal constructor() {
         var sameCalls = call == lastCalls
         lastCalls = call
         pictured = false
+        finished = false
         for (i in 0 until call) {
             val entry = kept[i]
             if (entry.picture != null) pictured = true
+            if (entry.finish != null) { pictured = true; finished = true }
             if (entry.copied != entry.copiedBefore) { sameCalls = false; entry.copiedBefore = entry.copied }
             if (!entry.copied || entry.triangleCount == 0) continue
             if (total == 0) {
@@ -1454,8 +1556,10 @@ class Scene3DScope internal constructor() {
             depthsOut = FloatArray(max(over * 3, depthsOut.size * 2))
         }
         if (pictured) {
-            pictures.ensure(over, keep = false)
-            if (cast > 0) groundPictures.ensure(under, keep = false)
+            pictures.ensure(over, keep = false, finished)
+            if (cast > 0) groundPictures.ensure(under, keep = false, finished)
+            pictures.edition++
+            groundPictures.edition++
         }
         if (cast > 0) {
             if (groundXy.size < under * 6) {
@@ -1477,6 +1581,7 @@ class Scene3DScope internal constructor() {
     private fun keepStill(movedVertices: Int) {
         var n = 0
         stillPictured = pictured
+        stillFinished = finished
         stillLevels.fill(false)
         stillLevelCount = 0
         for (k in 0 until triangles) {
@@ -1490,7 +1595,7 @@ class Scene3DScope internal constructor() {
                 stillKeys = stillKeys.copyOf(size); stillCalls = stillCalls.copyOf(size); stillXy = stillXy.copyOf(size * 6)
                 stillColors = stillColors.copyOf(size * 3); stillDepths = stillDepths.copyOf(size * 3)
             }
-            if (pictured) stillPictures.ensure(stillKeys.size, keep = true)
+            if (pictured) stillPictures.ensure(stillKeys.size, keep = true, finished)
             if (write(k, k + 1, stillXy, stillColors, stillDepths, stillPictures, n) == n) continue
             stillKeys[n] = sortKeys[t]
             stillCalls[n] = call
@@ -1525,7 +1630,7 @@ class Scene3DScope internal constructor() {
      */
     private fun merge(): Boolean {
         // Kept before anything had a picture on it.
-        if (pictured != stillPictured) return false
+        if (pictured != stillPictured || finished != stillFinished) return false
         project()
         wNear = max(wNear, stillOwnNear)
         wFar = min(wFar, stillOwnFar)
@@ -1602,6 +1707,11 @@ class Scene3DScope internal constructor() {
     /** Gives [scene] the triangles written for the ground, the shadows cast and the rest, at ([x], [y]). */
     private fun emit(scene: Scene, x: Float, y: Float, ground: Int, shadows: Int, rest: Int) {
         if (ground + shadows + rest == 0) return
+        if (finished) {
+            lampsOfFinishes()
+            pictures.finishLight?.copyFrom(finishLight)
+            groundPictures.finishLight?.copyFrom(finishLight)
+        }
         scene.pushClip(x, y, width, height)
         if (ground > 0) scene.trianglesWithin(groundXy, groundColors, ground, x, y, 0f, 0f, width, height, groundDepths, if (pictured) groundPictures else null)
         if (shadows > 0) {
@@ -1651,7 +1761,14 @@ class Scene3DScope internal constructor() {
             if (pictures != null && pictured) {
                 val picture = kept[callOf[t]].picture
                 pictures.pictures[out] = picture
-                if (picture != null) {
+                val finish = kept[callOf[t]].finish
+                if (pictures.finishLight != null) pictures.finishes[out] = finish
+                if (finish != null) {
+                    writeFace(pictures, out, 0, a)
+                    writeFace(pictures, out, 1, b)
+                    writeFace(pictures, out, 2, c)
+                }
+                if (picture != null || finish != null) {
                     val places = pictures.places
                     places[o] = vu[a]; places[o + 1] = vv[a]; places[o + 2] = vu[b]; places[o + 3] = vv[b]; places[o + 4] = vu[c]; places[o + 5] = vv[c]
                     val light = pictures.light
@@ -1661,6 +1778,15 @@ class Scene3DScope internal constructor() {
             out++
         }
         return out
+    }
+
+    /** Writes vertex [v] as corner [corner] of triangle [out], which has a finish. */
+    private fun writeFace(pictures: TrianglePictures, out: Int, corner: Int, v: Int) {
+        val faces = pictures.faces
+        val at = out * 18 + corner * 6
+        faces[at] = vx[v]; faces[at + 1] = vy[v]; faces[at + 2] = vz[v]
+        faces[at + 3] = vn[v * 3]; faces[at + 4] = vn[v * 3 + 1]; faces[at + 5] = vn[v * 3 + 2]
+        pictures.tints[out * 3 + corner] = vo[v]
     }
 
     /** How many calls the last frame copied from the frame before; for tests. */
@@ -1678,6 +1804,14 @@ class Scene3DScope internal constructor() {
         vc = vc.copyOf(size); px = px.copyOf(size); py = py.copyOf(size); pw = pw.copyOf(size)
         used = used.copyOf(size)
         if (vl.isNotEmpty()) roomForPictures()
+        if (vo.isNotEmpty()) roomForFinishes()
+    }
+
+    /** Makes the arrays for the vertices of meshes with a finish as large as the others. */
+    private fun roomForFinishes() {
+        val size = vx.size
+        if (vo.size >= size) return
+        vo = vo.copyOf(size); vn = vn.copyOf(size * 3)
     }
 
     /** Makes the arrays for the vertices of meshes with a picture as large as the others. */

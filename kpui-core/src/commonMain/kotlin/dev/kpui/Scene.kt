@@ -1222,8 +1222,13 @@ enum class PictureRepeat {
 }
 
 /**
- * The pictures on the triangles of one [Scene.triangles], for as many triangles as [room]. The
- * arrays are the caller's to fill, and belong to the scene afterwards as the others do.
+ * The pictures on the triangles of one [Scene.triangles], for as many triangles as [room], and
+ * their finishes ([Finish]) once [finish] was called. The arrays are the caller's to fill, and
+ * belong to the scene afterwards as the others do.
+ *
+ * A renderer that lights a finish at each pixel takes for its triangles [places], [faces],
+ * [tints] and [finishLight]; one that does not draws them by their picture and [light], or
+ * their plain colours, like the others.
  */
 class TrianglePictures(room: Int) {
     /** For how many triangles there is room. */
@@ -1246,9 +1251,48 @@ class TrianglePictures(room: Int) {
     var light: IntArray = IntArray(room * 3)
         private set
 
+    /** The finish of each triangle, or `null` for one without; empty until [finish]. */
+    var finishes: Array<Finish?> = arrayOfNulls(0)
+        private set
+
+    /**
+     * For a triangle with a finish, per corner (18 floats a triangle), where it is and the way
+     * its surface faces there (a length of 1), both as the camera sees them, which looks along
+     * -z from the origin; empty until [finish].
+     */
+    var faces: FloatArray = FloatArray(0)
+        private set
+
+    /** For a triangle with a finish, its own colour at each corner (three ARGB ints a triangle), without light or picture. */
+    var tints: IntArray = IntArray(0)
+        private set
+
+    /** The light on the triangles with a finish; `null` until [finish]. */
+    var finishLight: FinishLight? = null
+        private set
+
+    /**
+     * Another number whenever the arrays were written anew, for a renderer that keeps what it
+     * made of them; whoever fills them counts it up.
+     */
+    var edition: Int = 0
+
+    /** Makes the arrays for triangles with a [Finish], if they are not there. */
+    fun finish() {
+        if (finishLight == null) finishLight = FinishLight()
+        if (finishes.size >= room) return
+        finishes = finishes.copyOf(room)
+        faces = faces.copyOf(room * 18)
+        tints = tints.copyOf(room * 3)
+    }
+
     /** Makes the arrays large enough for [count] triangles; keeps what is in them if [keep]. */
-    internal fun ensure(count: Int, keep: Boolean) {
-        if (count <= room) return
+    internal fun ensure(count: Int, keep: Boolean, finished: Boolean = false) {
+        if (count > room) grow(count, keep)
+        if (finished || finishLight != null) finish()
+    }
+
+    private fun grow(count: Int, keep: Boolean) {
         room = maxOf(count, room * 2)
         pictures = if (keep) pictures.copyOf(room) else arrayOfNulls(room)
         places = if (keep) places.copyOf(room * 6) else FloatArray(room * 6)
@@ -1260,9 +1304,23 @@ class TrianglePictures(room: Int) {
         from.pictures.copyInto(pictures, at, start, end)
         from.places.copyInto(places, at * 6, start * 6, end * 6)
         from.light.copyInto(light, at * 3, start * 3, end * 3)
+        if (finishLight == null) return
+        if (from.finishLight == null) {
+            finishes.fill(null, at, at + end - start)
+            return
+        }
+        from.finishes.copyInto(finishes, at, start, end)
+        from.faces.copyInto(faces, at * 18, start * 18, end * 18)
+        from.tints.copyInto(tints, at * 3, start * 3, end * 3)
     }
 
-    internal fun copy(count: Int): TrianglePictures = TrianglePictures(count).also { it.copyFrom(this, 0, count, 0) }
+    internal fun copy(count: Int): TrianglePictures = TrianglePictures(count).also {
+        finishLight?.let { light ->
+            it.finish()
+            it.finishLight!!.copyFrom(light)
+        }
+        it.copyFrom(this, 0, count, 0)
+    }
 }
 
 /**

@@ -31,9 +31,10 @@ class ModelFormatException(message: String, cause: Throwable? = null) : IllegalA
  * }
  * ```
  *
- * kpui lights a model per vertex ([Lighting]) and draws it in its materials' base colours, with
- * their pictures, times its vertices' own; gloss and metal are left out. Low-poly models in
- * plain colours come out as they were made.
+ * kpui draws a model in its materials' base colours, with their pictures, times its vertices'
+ * own, and lights it per vertex ([Lighting]). A material that is not matt, or that has relief or
+ * glowing parts, gives its mesh a [Finish] and is lit at each pixel. Low-poly models in plain
+ * colours come out as they were made.
  */
 class Model3D internal constructor(
     /** The name the file gives its scene, or an empty string. */

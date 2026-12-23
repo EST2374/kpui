@@ -680,6 +680,32 @@ public final class dev/kpui/FilesKt {
 public abstract interface class dev/kpui/Fill {
 }
 
+public final class dev/kpui/Finish {
+	public fun <init> ()V
+	public synthetic fun <init> (FFIFLdev/kpui/TrianglePicture;Ldev/kpui/TrianglePicture;FLdev/kpui/TrianglePicture;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (FFIFLdev/kpui/TrianglePicture;Ldev/kpui/TrianglePicture;FLdev/kpui/TrianglePicture;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getGlow-YtzwoA8 ()I
+	public final fun getGlowPicture ()Ldev/kpui/TrianglePicture;
+	public final fun getGlowStrength ()F
+	public final fun getMetallic ()F
+	public final fun getNormalPicture ()Ldev/kpui/TrianglePicture;
+	public final fun getNormalScale ()F
+	public final fun getRoughMetalPicture ()Ldev/kpui/TrianglePicture;
+	public final fun getRoughness ()F
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class dev/kpui/FinishLight {
+	public static final field Companion Ldev/kpui/FinishLight$Companion;
+	public static final field LAMPS I
+	public static final field ROWS I
+	public fun <init> ()V
+	public final fun getNumbers ()[F
+}
+
+public final class dev/kpui/FinishLight$Companion {
+}
+
 public final class dev/kpui/FlexDirection : java/lang/Enum {
 	public static final field Column Ldev/kpui/FlexDirection;
 	public static final field Row Ldev/kpui/FlexDirection;
@@ -1148,14 +1174,16 @@ public abstract interface class dev/kpui/Length : dev/kpui/GridTrack {
 public final class dev/kpui/Lighting {
 	public static final field Companion Ldev/kpui/Lighting$Companion;
 	public fun <init> ()V
-	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;Ldev/kpui/Surroundings;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ldev/kpui/Point3D;IILjava/util/List;Ldev/kpui/Fog;Ldev/kpui/CastShadows;Ldev/kpui/Surroundings;ZLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAmbient-YtzwoA8 ()I
 	public final fun getColor-YtzwoA8 ()I
 	public final fun getDirection ()Ldev/kpui/Point3D;
+	public final fun getFinishes ()Z
 	public final fun getFog ()Ldev/kpui/Fog;
 	public final fun getPoints ()Ljava/util/List;
 	public final fun getShadows ()Ldev/kpui/CastShadows;
+	public final fun getSurroundings ()Ldev/kpui/Surroundings;
 }
 
 public final class dev/kpui/Lighting$Companion {
@@ -1291,11 +1319,13 @@ public final class dev/kpui/Mesh {
 	public final fun clear ()Ldev/kpui/Mesh;
 	public final fun color-77tOVko (I)I
 	public final fun corner (II)I
+	public final fun getFinish ()Ldev/kpui/Finish;
 	public final fun getTriangleCount ()I
 	public final fun getVertexCount ()I
 	public final fun normal (I)Ldev/kpui/Point3D;
 	public final fun position (I)Ldev/kpui/Point3D;
 	public final fun recolor-pUXEatA (I)Ldev/kpui/Mesh;
+	public final fun setFinish (Ldev/kpui/Finish;)V
 	public fun toString ()Ljava/lang/String;
 	public final fun triangle (III)Ldev/kpui/Mesh;
 	public final fun vertex-_Cbh7oU (FFFFFFI)I
@@ -2843,6 +2873,13 @@ public abstract interface class dev/kpui/Subscription {
 	public abstract fun cancel ()V
 }
 
+public final class dev/kpui/Surroundings {
+	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAbove-YtzwoA8 ()I
+	public final fun getBelow-YtzwoA8 ()I
+	public final fun getHorizon-YtzwoA8 ()I
+}
+
 public final class dev/kpui/SystemAppearance {
 	public static final field INSTANCE Ldev/kpui/SystemAppearance;
 	public final fun getContentIsDark ()Ljava/lang/Boolean;
@@ -3265,10 +3302,17 @@ public final class dev/kpui/TrianglePicture {
 
 public final class dev/kpui/TrianglePictures {
 	public fun <init> (I)V
+	public final fun finish ()V
+	public final fun getEdition ()I
+	public final fun getFaces ()[F
+	public final fun getFinishLight ()Ldev/kpui/FinishLight;
+	public final fun getFinishes ()[Ldev/kpui/Finish;
 	public final fun getLight ()[I
 	public final fun getPictures ()[Ldev/kpui/TrianglePicture;
 	public final fun getPlaces ()[F
 	public final fun getRoom ()I
+	public final fun getTints ()[I
+	public final fun setEdition (I)V
 }
 
 public final class dev/kpui/UniformList : dev/kpui/Div {
