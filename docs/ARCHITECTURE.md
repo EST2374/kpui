@@ -1007,7 +1007,9 @@ A press, a finger's or the mouse's, becomes a drag for an element with `onDrag` 
 moved past the slop. The window asks for that once a press, in `mouseMove`: the innermost
 pressed element whose `DragAxis` fits the direction gets the press for good (`claimPress`: no
 scroll, no click) and a `DragEvent` for its start, every step and its end, a cancelled one
-included. `canScroll` walks the same elements, so an element that drags wins over the lists
+included. The other elements that had the press hear `onPressCancel`, as when a list scrolls, so
+a pager around it does not take the release for a flick, and a finger's drag leaves focus where
+it is. `canScroll` walks the same elements, so an element that drags wins over the lists
 around it and a list over the draggable panel it is in. An `onMouseDown` further in that
 consumed the press keeps it from the elements around, as a slider in a draggable page does.
 

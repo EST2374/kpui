@@ -6,6 +6,13 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: once an element's `onDrag` has begun, the other elements that had the press hear
+  `onPressCancel` and not the release. A flick on an element in a `pager` turned the page as
+  well. A finger's drag also leaves focus, and with it the soft keyboard, where it is.
+- `kpui-core`: a pager whose press a list on its page takes over glides back onto its page. It
+  stayed the few pixels off that the finger had moved it before the list scrolled.
+- `kpui-core` (Android): a scroller of Android's around a `KpuiView` leaves a drag that an
+  element has taken with `onDrag` to it, as it does a scroll.
 - `kpui-core`: `Div.onDrag(axis) { }`, a drag as one gesture for a finger and the mouse: its
   start, every step and its end with how far it went (`DragEvent.deltaX`, `movedX`), the
   finger's speed when it lifted and whether it was cancelled. It begins once the pointer has

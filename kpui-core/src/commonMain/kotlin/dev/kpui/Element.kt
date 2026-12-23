@@ -737,9 +737,9 @@ open class Div : Element(), Styled, ParentElement {
 
     /**
      * Called when a press that started on the element ends without a release: the touch became a
-     * scroll or a pinch, a native view took it, or the system cancelled it (Android's
-     * `ACTION_CANCEL`, for example when a widget under the finger keeps the touch). No
-     * [onMouseUp] and no click follow. An element that follows a drag with [onMouseDown] and
+     * scroll, a pinch or the drag of another element ([onDrag]), a native view took it, or the
+     * system cancelled it (Android's `ACTION_CANCEL`, for example when a widget under the finger
+     * keeps the touch). No [onMouseUp] and no click follow. An element that follows a drag with [onMouseDown] and
      * [onMouseMove] puts its state back here, or it stays where the finger left it.
      */
     fun onPressCancel(handler: () -> Unit): Div = apply { pressCancelHandler = handler }
@@ -764,7 +764,9 @@ open class Div : Element(), Styled, ParentElement {
      * A press becomes a drag when the pointer has moved a little ([TouchSettings.slop] for a
      * finger) in the direction of [axis]; until then it can still be a click or a long press.
      * From there on it is this element's alone: nothing under the finger is clicked when it
-     * lifts, and no list scrolls. An element can therefore have [onClick] and [onDrag].
+     * lifts, no list scrolls, and focus stays where it is. The elements inside and around that
+     * had the press hear [onPressCancel] and no [onMouseUp]. An element can therefore have
+     * [onClick] and [onDrag].
      *
      * Of several elements around the press that could take it, the innermost does, and a list
      * counts as one of them: a dial in a list turns, a list in a panel that can be dragged

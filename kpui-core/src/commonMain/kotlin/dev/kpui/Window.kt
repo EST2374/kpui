@@ -3781,7 +3781,9 @@ class Window(private val host: WindowHost, private val root: View) {
                     dragX = pressX
                     dragY = pressY
                     claimPress()
-                    sendDrag(GesturePhase.Move, x, y, modifiers)
+                    leavePressTo(hitbox.id)
+                    // One that let go may have ended the press, as the handler may.
+                    if (dragging != null) sendDrag(GesturePhase.Move, x, y, modifiers)
                     return true
                 }
             }
@@ -3789,6 +3791,26 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         return false
     }
+
+    /**
+     * The press is the drag of [element] from here on, and of nothing else: the other elements
+     * that had it let go, as they do when a list scrolls. Otherwise a pager around the element
+     * would take the speed of its release for a flick of its own.
+     */
+    private fun leavePressTo(element: ElementId) {
+        // As a scroll does, a finger's drag leaves focus, and with it the soft keyboard, alone.
+        focusPending = false
+        pendingFocus = null
+        val others = pressed.filter { it != element }
+        pressed = listOf(element)
+        for (id in active) if (id != element && elementOf(id)?.activeStyle != null) invalidate(id)
+        active = setOf(element)
+        requestFrame()
+        for (id in others) elementOf(id)?.pressCancelHandler?.invoke()
+    }
+
+    /** `true` while an element's drag ([Div.onDrag]) has the press. */
+    internal val isDragging: Boolean get() = dragging != null
 
     /** Tells the element that is dragged about the pointer at ([x], [y]); nobody, if it is not shown any more. */
     private fun sendDrag(

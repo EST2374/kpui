@@ -294,4 +294,104 @@ class DragTest {
         window.click(20f, 20f)
         assertEquals(listOf("click"), log)
     }
+
+    // Everything a press can say to an element, into [log].
+    private fun Div.tells(name: String): Div {
+        onMouseDown { log += "$name down"; it.propagate() }
+        onMouseUp { log += "$name up"; it.propagate() }
+        return onPressCancel { log += "$name cancel" }
+    }
+
+    @Test
+    fun theOtherElementsLetGoOfThePressWhenTheDragBegins() {
+        val window = window {
+            div {
+                size(200.px); tells("around")
+                div { size(150.px); tells("card"); drags("card"); div { size(80.px); tells("inside") } }
+            }
+        }
+        window.swipe(20f, 20f, 60f, 0f)
+        assertEquals(
+            listOf(
+                "inside down", "card down", "around down",
+                "card Start", "inside cancel", "around cancel",
+                // Its own press ends with it.
+                "card Move", "card Move", "card End", "card up",
+            ),
+            log,
+        )
+    }
+
+    @Test
+    fun aDragTakenAwayIsToldOnceToEach() {
+        val window = window { div { size(200.px); tells("around"); div { size(150.px); drags("card") } } }
+        window.touchDown(0, 20f, 20f, 0)
+        window.touchMove(0, 60f, 20f, 20)
+        window.touchCancel()
+        assertEquals(listOf("around down", "card Start", "around cancel", "card Move", "card End cancelled"), log)
+    }
+
+    @Test
+    fun aDragLeavesFocusWhereItWas() {
+        val window = window {
+            div { textInput("", {}) { id("field"); h(30.px) }; div { size(100.px); drags("card") } }
+        }
+        window.click(10f, 10f)
+        val field = window.focused
+        assertTrue(field != null)
+        window.swipe(20f, 60f, 60f, 0f)
+        assertEquals("card End", log.last())
+        assertEquals(field, window.focused, "the soft keyboard stays, as while a list scrolls")
+        // A tap there takes it away, as before.
+        window.touchDown(0, 20f, 60f, 2000)
+        window.touchUp(0, 20f, 60f, 2020)
+        assertEquals(null, window.focused)
+    }
+
+    private fun Window.pageX(): Float =
+        draw(200f, 400f).ops.filterIsInstance<DrawOp.Text>().first { it.layout.text == "Page 0" }.x
+
+    @Test
+    fun aFlickOfAnElementOnAPageTurnsNoPage() {
+        val window = window {
+            div {
+                pager(count = 3, page = 0, onPageChange = { log += "page $it" }, block = { size(200.px) }) { index ->
+                    div { h(100.px); drags("card") }
+                    text("Page $index")
+                }
+            }
+        }
+        assertEquals(0f, window.pageX())
+        window.touchDown(0, 150f, 50f, 0)
+        // The pager follows as long as nobody knows whose the press is.
+        window.touchMove(0, 144f, 50f, 10)
+        assertEquals(-6f, window.pageX())
+        window.touchMove(0, 100f, 50f, 30)
+        window.touchUp(0, 60f, 50f, 50)
+        window.testNanos += 400L * 1_000_000L
+        window.draw(200f, 400f)
+        assertEquals(0f, window.pageX(), "back on its page")
+        assertEquals(listOf("card Start", "card Move", "card End"), log)
+    }
+
+    @Test
+    fun aPageGoesBackToItsPlaceWhenAListOnItScrolls() {
+        val window = window {
+            div {
+                pager(count = 3, page = 0, onPageChange = { log += "page $it" }, block = { size(200.px) }) { index ->
+                    text("Page $index")
+                    div { h(100.px); overflowYScroll(); for (i in 0 until 20) div { h(40.px); shrink0() } }
+                }
+            }
+        }
+        window.pageX()
+        window.touchDown(0, 150f, 90f, 0)
+        window.touchMove(0, 145f, 88f, 10)
+        assertEquals(-5f, window.pageX())
+        window.touchMove(0, 145f, 50f, 20)
+        assertTrue(window.isTouchScrolling)
+        window.testNanos += 400L * 1_000_000L
+        window.draw(200f, 400f)
+        assertEquals(0f, window.pageX())
+    }
 }
