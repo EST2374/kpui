@@ -62,6 +62,8 @@ class Backend(
     /** What this device calls itself when it signs in. */
     val deviceInfo: DeviceInfo,
     private val vault: TokenVault = SecretsVault,
+    /** Set where the platform guards the user's own network ([HomeNetwork]). */
+    private val homeNetwork: HomeNetwork? = null,
     private val transportFor: (server: String) -> HttpTransport = { UrlTransport(it) },
 ) : Entity() {
     /** The server's address, as last entered. */
@@ -92,6 +94,10 @@ class Backend(
     var signedOutBecause: String? by state(null)
         private set
 
+    /** The permission that the last call failed for want of ([permissionFor]), or `null`. */
+    var barredBy: String? by state(null)
+        private set
+
     /** Whether an account is signed in. */
     val signedIn: Boolean get() = account != null
 
@@ -106,6 +112,21 @@ class Backend(
     fun onAccountChange(listener: (signedIn: Boolean) -> Unit): Subscription {
         listeners += listener
         return Subscription { listeners -= listener }
+    }
+
+    /**
+     * The permission this app still lacks to reach [server], by its platform's name: that for the
+     * user's own network, when the server is there. `null` when nothing stands in the way.
+     */
+    suspend fun permissionFor(server: String = this.server): String? {
+        val guard = homeNetwork?.takeUnless { it.allowed } ?: return null
+        val address = normalize(server) ?: return null
+        return guard.permission.takeIf { HomeNetwork.has(address) }
+    }
+
+    /** Looks again whether [barredBy] still holds: the user may have answered, or been to the settings. */
+    fun checkBarred() {
+        if (homeNetwork?.allowed != false) barredBy = null
     }
 
     /**
@@ -126,6 +147,7 @@ class Backend(
             settings[SERVER] = address
             keep(session)
             signedOutBecause = null
+            barredBy = null
             listeners.toList().forEach { it(true) }
             return true
         } catch (e: CancellationException) {
@@ -138,7 +160,9 @@ class Backend(
             }
             return false
         } catch (e: IOException) {
-            signInError = "The server cannot be reached: ${e.message ?: e::class.simpleName}"
+            barredBy = permissionFor(address)
+            signInError = if (barredBy != null) "The server is in your own network, which this app may not reach."
+            else "The server cannot be reached: ${e.message ?: e::class.simpleName}"
             return false
         } catch (e: IllegalArgumentException) {
             signInError = "That does not look like a kpui server."
@@ -201,7 +225,10 @@ class Backend(
         var tries = 0
         while (true) {
             try {
-                return call(api, token)
+                return call(api, token).also { if (barredBy != null) barredBy = null }
+            } catch (e: IOException) {
+                barredBy = permissionFor()
+                throw e
             } catch (e: ProblemException) {
                 // What another app of this device's renewed may be out of date as well: then once more.
                 if (e.problem.status != 401 || ++tries > 2) throw e
@@ -277,8 +304,8 @@ class Backend(
          * The one of this process, made for [deviceInfo] the first time: the apps in it (the notes
          * and the calendar on the phone) are signed in and out together. It is never released.
          */
-        fun shared(deviceInfo: () -> DeviceInfo): Backend = synchronized(this) {
-            made ?: Backend(Kpui.settings("kpui-backend"), deviceInfo()).also { made = it }
+        fun shared(homeNetwork: HomeNetwork? = null, deviceInfo: () -> DeviceInfo): Backend = synchronized(this) {
+            made ?: Backend(Kpui.settings("kpui-backend"), deviceInfo(), homeNetwork = homeNetwork).also { made = it }
         }
 
         private const val SERVER = "server"
