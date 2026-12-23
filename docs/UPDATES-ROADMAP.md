@@ -284,11 +284,18 @@ released apps have other ids, so they start empty; nothing may be lost on the wa
 
 ### R6 · Upgrade checks
 
-- `examples/android/scripts/upgrade_check.py`, beside `phone_check.py`: installs the previous
+- `examples/released-apps/scripts/upgrade_check.py`, built on `phone_check.py`: installs the previous
   release of an app from GitHub Releases on an emulator, fills it with data through its UI, installs
   the new build over it with `adb install -r`, and checks the data, the roles and the alarms.
 - Run before every tag; part of the release checklist in RELEASING.md, which gets a section for
   the apps.
+- **Built** (2026-12-22) and part of RELEASING.md. It signs both APKs afresh with a key of the
+  run, so it needs no release key and works before the new version is signed. Checked on an
+  Android 11 emulator with two trial versions of each app (0.1.0 and 0.1.1): the calculator's
+  history, the clock's alarm (armed before anyone opens the app), the access to the photos, the
+  launcher's settings, dock and place as the home app all outlive the update, and "What's new"
+  shows until it is closed. The first real run comes with the second release of an app; the messages and
+  phone apps get their part when they are released (an SMS during the update, R5).
 
 ### R7 · A beta channel
 
@@ -331,6 +338,9 @@ Once notes and tasks sync (backend B4), an app and the server can be at differen
   `AllowedAPKSigningKeys` set to the release certificate, so F-Droid builds from source,
   compares with the project's APK and ships the project's signature (rule 7).
 - Requires X4's audit (no proprietary libraries, no tracking) and R2's reproducible builds.
+- Its scan finds fastlane texts only at a repository's root or under a root-level `src/<flavor>`, not
+  in `examples/released-apps/src/<app>`; the texts have to be copied into `fdroiddata`
+  (`metadata/dev.kpui.<app>/<locale>/`) or linked from where it looks.
 - When it is in, X1's checkbox is ticked.
 
 ### R11 · Google's developer verification
