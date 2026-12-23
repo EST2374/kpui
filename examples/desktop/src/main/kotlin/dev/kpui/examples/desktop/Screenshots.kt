@@ -1372,6 +1372,11 @@ private fun appShots(shot: Shot) {
                     window.advance(0)
                     model.nav.push(screen)
                 }
+                is dev.kpui.examples.apps.settings.SettingsScreen.Tones -> {
+                    model.tap(dev.kpui.examples.apps.settings.PhoneSetting.Sound)
+                    window.advance(0)
+                    model.openTones(screen.kind)
+                }
                 else -> model.nav.push(screen)
             }
             window.advance(0)
@@ -1400,7 +1405,7 @@ private fun appShots(shot: Shot) {
     settings("settings-unlock-dark", ThemeMode.Dark, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.SecureSettings))
     // The lists (SE2, SE3): the networks around, the devices paired and found, the kinds of
     // notification, the permissions, all apps and one of them.
-    settings("settings-wifi", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Wifi))
+    settings("settings-wifi", ThemeMode.Light, height = 1300, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Wifi))
     settings(
         "settings-bluetooth-dark", ThemeMode.Dark, dark = true,
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Bluetooth),
@@ -1420,9 +1425,27 @@ private fun appShots(shot: Shot) {
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.AllApps),
     ) { it.appOrder = dev.kpui.examples.apps.settings.AppOrder.Size }
     settings(
-        "settings-storage", ThemeMode.Light,
+        "settings-storage", ThemeMode.Light, height = 1400,
         granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Storage),
+    )
+    settings("settings-sound", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Sound))
+    settings(
+        "settings-tones-dark", ThemeMode.Dark,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.WriteSettings),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Tones(dev.kpui.examples.apps.settings.ToneKind.Ringtone),
+    )
+    // Usage access (SE3) once more: the apps that used the most mobile data, and the battery's
+    // apps by time on screen.
+    settings(
+        "settings-mobile-data-dark", ThemeMode.Dark, dark = true, height = 1200,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.MobileData),
+    )
+    settings(
+        "settings-battery", ThemeMode.Light, height = 1400,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Battery),
     )
     settings("settings-storage-usage-access", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.UsageAccess))
 

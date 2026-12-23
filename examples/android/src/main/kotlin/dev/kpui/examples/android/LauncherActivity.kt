@@ -127,7 +127,7 @@ class LauncherActivity : Activity() {
             model.wallpaperTone = tone
             readWallpaperTop()
         }
-        BadgeListener.onChange = { showBadges(it) }
+        BadgeListener.onChange = ::showBadges
         showBadges(BadgeListener.counts)
         // On the main thread, where the model's state is changed.
         getSystemService(LauncherApps::class.java).registerCallback(packages, Handler(Looper.getMainLooper()))
@@ -208,9 +208,9 @@ class LauncherActivity : Activity() {
     override fun onDestroy() {
         // A second launcher activity may have taken over already.
         if (StatusBarOverlay.onCurrent == ::placeStatusBar) StatusBarOverlay.onCurrent = null
+        if (BadgeListener.onChange == ::showBadges) BadgeListener.onChange = null
         signs.forEach { it.cancel() }
         wallpaper?.stop()
-        BadgeListener.onChange = null
         getSystemService(LauncherApps::class.java).unregisterCallback(packages)
         super.onDestroy()
     }
@@ -232,6 +232,8 @@ class LauncherActivity : Activity() {
             // The user may have allowed the badges in the system's settings meanwhile.
             model.checkNotificationAccess()
         }
+        // What was counted while another launcher activity had the listener never came here.
+        showBadges(BadgeListener.counts)
         // And the contacts, for the search.
         model.checkContactsAccess()
         model.tick()
