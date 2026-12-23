@@ -196,6 +196,7 @@ class Mesh {
     private var edgesEdition = -1
     private var edgeList = IntArray(0)
     private var edgeTotal = 0
+    private var edgeCorners = IntArray(0)
     private var weldVertices = IntArray(0)
     private var weldTotal = 0
     private var ballEdition = -1
@@ -223,13 +224,27 @@ class Mesh {
         val k = if (l > 0f) 1f / l else 0f
         normals[at] = nx * k; normals[at + 1] = ny * k; normals[at + 2] = nz * k
         colors[vertexCount] = color.argb
-        if (picture != null) unpaint()
+        if (painted) unpaint()
         edition++
         return vertexCount++
     }
 
-    /** Puts [picture] on the mesh as it is now; see [Mesh.picture]. */
-    internal fun paint(picture: TrianglePicture, places: FloatArray, plain: IntArray) {
+    /**
+     * How the mesh's surface answers light: shiny, metal, glowing; `null`, matt, unless set.
+     * One mesh has one finish: what is [add]ed to it takes this one's.
+     */
+    var finish: Finish? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            edition++
+        }
+
+    /**
+     * Puts [picture] on the mesh as it is now; see [Mesh.picture]. `null` only says where the
+     * pictures of its [finish] lie.
+     */
+    internal fun paint(picture: TrianglePicture?, places: FloatArray, plain: IntArray) {
         require(places.size >= vertexCount * 2 && plain.size >= vertexCount)
         this.picture = picture
         this.places = places
@@ -237,8 +252,12 @@ class Mesh {
         edition++
     }
 
+    // Whether each vertex knows its place in the mesh's pictures.
+    internal val painted: Boolean get() = places !== NO_PLACES
+
     private fun unpaint() {
         picture = null
+        finish = finish?.plain()
         places = NO_PLACES
         plain = NO_COLORS
     }
@@ -278,14 +297,14 @@ class Mesh {
     /** Adds the vertices and triangles of [other], placed by [transform]. */
     fun add(other: Mesh, transform: Transform3D? = null): Mesh = apply {
         val base = vertexCount
-        val painted = other.picture
-        if (base == 0 && painted != null) {
-            paint(painted, other.places.copyOf(other.vertexCount * 2), other.plain.copyOf(other.vertexCount))
-        } else if (picture != null) {
+        if (base == 0 && finish == null) finish = other.finish
+        if (base == 0 && other.painted) {
+            paint(other.picture, other.places.copyOf(other.vertexCount * 2), other.plain.copyOf(other.vertexCount))
+        } else if (painted) {
             // One mesh carries one picture; a second leaves the colours it has at the vertices.
-            if (painted === picture) {
+            if (other.painted && other.picture === picture) {
                 paint(
-                    painted!!, places.copyOf(base * 2) + other.places.copyOf(other.vertexCount * 2),
+                    picture, places.copyOf(base * 2) + other.places.copyOf(other.vertexCount * 2),
                     plain.copyOf(base) + other.plain.copyOf(other.vertexCount),
                 )
             } else {
@@ -344,7 +363,7 @@ class Mesh {
     /** Gives every vertex [color], in place of a model's picture too; returns the mesh. */
     fun recolor(color: Color): Mesh = apply {
         colors.fill(color.argb, 0, vertexCount)
-        if (picture != null) unpaint()
+        if (painted) unpaint()
         edition++
     }
 
@@ -352,7 +371,7 @@ class Mesh {
     fun clear(): Mesh = apply {
         vertexCount = 0
         triangleCount = 0
-        if (picture != null) unpaint()
+        if (painted) unpaint()
         edition++
     }
 
@@ -368,18 +387,24 @@ class Mesh {
         if (end == 0) { ballX = 0f; ballY = 0f; ballZ = 0f; ballRadius = 0f; return }
         var x0 = p[0]; var y0 = p[1]; var z0 = p[2]
         var x1 = x0; var y1 = y0; var z1 = z0
-        for (at in 3 until end step 3) {
+        // By hand, not `until end step 3`: that makes two objects each time, and a figure that
+        // moves has each of its meshes measured in every frame.
+        var at = 3
+        while (at < end) {
             val x = p[at]; val y = p[at + 1]; val z = p[at + 2]
             if (x < x0) x0 = x else if (x > x1) x1 = x
             if (y < y0) y0 = y else if (y > y1) y1 = y
             if (z < z0) z0 = z else if (z > z1) z1 = z
+            at += 3
         }
         val mx = (x0 + x1) / 2f; val my = (y0 + y1) / 2f; val mz = (z0 + z1) / 2f
         var most = 0f
-        for (at in 0 until end step 3) {
+        at = 0
+        while (at < end) {
             val dx = p[at] - mx; val dy = p[at + 1] - my; val dz = p[at + 2] - mz
             val squared = dx * dx + dy * dy + dz * dz
             if (squared > most) most = squared
+            at += 3
         }
         ballX = mx; ballY = my; ballZ = mz
         ballRadius = sqrt(most)
@@ -397,6 +422,12 @@ class Mesh {
         return edgeList
     }
 
+    /**
+     * At which corner of its first triangle edge [e] of [edges] begins, going round that one, or
+     * of its [second]: the edge goes on to the next corner.
+     */
+    internal fun edgeCorner(e: Int, second: Boolean): Int = edgeCorners[2 * e + (if (second) 1 else 0)]
+
     /** How many entries [edges] has. */
     internal val edgeCount: Int get() { edges(); return edgeTotal }
 
@@ -407,44 +438,79 @@ class Mesh {
     internal fun weldVertex(weld: Int): Int = weldVertices[weld]
 
     private fun findEdges() {
+        // Two hash tables of plain numbers, each at most half full: maps of objects would make
+        // several for every corner of a model of thousands.
         // Places to a ten-thousandth, so that corners computed along different faces meet.
-        val places = HashMap<Triple<Int, Int, Int>, Int>()
+        val grid = IntArray(vertexCount * 3) { (positions[it] * 1e4f).roundToInt() }
+        val places = IntArray(tableSize(vertexCount)) { -1 }
         val weldOf = IntArray(vertexCount)
         weldVertices = IntArray(vertexCount)
         weldTotal = 0
         for (v in 0 until vertexCount) {
-            val key = Triple(
-                (positions[v * 3] * 1e4f).roundToInt(),
-                (positions[v * 3 + 1] * 1e4f).roundToInt(),
-                (positions[v * 3 + 2] * 1e4f).roundToInt(),
-            )
-            val weld = places.getOrPut(key) { weldVertices[weldTotal] = v; weldTotal++ }
-            weldOf[v] = weld
+            val x = grid[v * 3]; val y = grid[v * 3 + 1]; val z = grid[v * 3 + 2]
+            var slot = slot((x * 31 + y) * 31 + z, places.size)
+            while (true) {
+                val weld = places[slot]
+                if (weld < 0) {
+                    places[slot] = weldTotal
+                    weldOf[v] = weldTotal
+                    weldVertices[weldTotal++] = v
+                    break
+                }
+                val at = weldVertices[weld] * 3
+                if (grid[at] == x && grid[at + 1] == y && grid[at + 2] == z) { weldOf[v] = weld; break }
+                slot = (slot + 1) and (places.size - 1)
+            }
         }
-        val byEnds = HashMap<Long, Int>()
+        val byEnds = IntArray(tableSize(3 * triangleCount)) { -1 }
         val list = IntArray(4 * 3 * triangleCount)
+        val begins = IntArray(2 * 3 * triangleCount)
         var count = 0
         for (t in 0 until triangleCount) {
             for (corner in 0 until 3) {
                 val a = weldOf[indices[t * 3 + corner]]
                 val b = weldOf[indices[t * 3 + (corner + 1) % 3]]
                 if (a == b) continue
-                val key = (min(a, b).toLong() shl 32) or max(a, b).toLong()
-                val known = byEnds[key]
-                if (known == null) {
-                    byEnds[key] = count
-                    list[count * 4] = a; list[count * 4 + 1] = b
-                    list[count * 4 + 2] = t; list[count * 4 + 3] = -1
-                    count++
-                } else if (list[known * 4 + 3] == -1 && list[known * 4 + 2] != t) {
-                    // A third triangle on one edge is left out: such a mesh is not closed anyway.
-                    list[known * 4 + 3] = t
+                var slot = slot(min(a, b) * 31 + max(a, b), byEnds.size)
+                while (true) {
+                    val known = byEnds[slot]
+                    if (known < 0) {
+                        byEnds[slot] = count
+                        list[count * 4] = a; list[count * 4 + 1] = b
+                        list[count * 4 + 2] = t; list[count * 4 + 3] = -1
+                        begins[count * 2] = corner
+                        count++
+                        break
+                    }
+                    val from = list[known * 4]; val to = list[known * 4 + 1]
+                    if ((from == a && to == b) || (from == b && to == a)) {
+                        // A third triangle on one edge is left out: such a mesh is not closed anyway.
+                        if (list[known * 4 + 3] == -1 && list[known * 4 + 2] != t) {
+                            list[known * 4 + 3] = t
+                            begins[known * 2 + 1] = corner
+                        }
+                        break
+                    }
+                    slot = (slot + 1) and (byEnds.size - 1)
                 }
             }
         }
         edgeList = list
+        edgeCorners = begins
         edgeTotal = count
         edgesEdition = edition
+    }
+
+    /** The next power of two that leaves half of a hash table of [entries] empty. */
+    private fun tableSize(entries: Int): Int {
+        var size = 16
+        while (size < 2 * entries) size *= 2
+        return size
+    }
+
+    private fun slot(hash: Int, size: Int): Int {
+        val spread = hash * 0x9E3779B1.toInt()
+        return (spread xor (spread ushr 15)) and (size - 1)
     }
 
     /** The position of vertex [index]. */

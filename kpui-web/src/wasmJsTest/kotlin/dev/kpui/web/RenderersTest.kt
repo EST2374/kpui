@@ -6,6 +6,7 @@ import dev.kpui.Edges
 import dev.kpui.Icons
 import dev.kpui.Image
 import dev.kpui.Path
+import dev.kpui.Finish
 import dev.kpui.PictureRepeat
 import dev.kpui.Rect
 import dev.kpui.Scene
@@ -423,6 +424,92 @@ class RenderersTest {
                 // SwiftShader places a corner less finely than the CPU, which also moves the place
                 // in the picture: enough to look at the next pixel of it at the edge of a field.
                 check(with, "pictures-on-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 300)
+            }
+        } finally {
+            with.close()
+        }
+    }
+
+    /**
+     * Triangles with a finish (K17), lit at each pixel: a sheet that leans away, of metal, of
+     * lacquer in the light of a lamp, with pictures of its colour, its shares, its relief and its
+     * glow, in fog, in a rounded clip and in a layer; then two with depths that cut through each
+     * other and through one without a finish.
+     */
+    private fun finishesOnTriangles(): Scene {
+        val board = checkerboard(48, 32)
+        val grid = checkerboard(32, 32, clear = true)
+        // The corners of the sheet as the camera sees them, and 60 pixels to a unit at a distance of 4.
+        val corners = arrayOf(floatArrayOf(-0.9f, 0.8f, -3.2f), floatArrayOf(1.1f, 0.7f, -4.4f), floatArrayOf(1f, -0.9f, -4f), floatArrayOf(-1f, -0.8f, -3.1f))
+        val places = arrayOf(floatArrayOf(0f, 0f), floatArrayOf(1.4f, 0f), floatArrayOf(1.4f, 1.2f), floatArrayOf(0f, 1.2f))
+        val order = intArrayOf(0, 1, 2, 0, 2, 3)
+        val plain = IntArray(6) { rgb(0x2F6FEB).argb }
+        fun xy(back: Float) = FloatArray(12) { i ->
+            val c = corners[order[i / 2]]
+            35f + 110f * (if (i % 2 == 0) c[0] else -c[1]) / (back - c[2])
+        }
+        fun lit(finish: Finish?, picture: TrianglePicture? = null, fog: Boolean = false, color: Int = rgb(0xD9A441).argb) = TrianglePictures(2).also {
+            it.finish()
+            val light = it.finishLight!!.numbers
+            floatArrayOf(
+                0.36f, 0.48f, 0.8f, 1f, 0.8f, 0.78f, 0.7f, if (fog) 1f else 0f, 0.3f, 0.32f, 0.36f, 3f, 0.6f, 0.7f, 0.8f, 6f, 0.1f, 0.98f, 0.17f, 0f,
+                0.5f, 0.6f, 0.9f, 0f, 0.8f, 0.8f, 0.8f, 0f, 0.3f, 0.25f, 0.2f, 0f, 0.6f, -0.3f, -2.6f, 3f, 1f, 0.5f, 0.2f, 0f,
+            ).copyInto(light)
+            for (t in 0 until 2) {
+                it.finishes[t] = finish
+                it.pictures[t] = picture
+                for (k in 0 until 3) {
+                    val corner = order[3 * t + k]
+                    corners[corner].copyInto(it.faces, 18 * t + 6 * k)
+                    // Bent a little, so that a highlight has somewhere to be.
+                    val x = corners[corner][0] * 0.4f - 0.2f
+                    val y = corners[corner][1] * 0.4f
+                    val z = kotlin.math.sqrt(1f - x * x - y * y)
+                    floatArrayOf(x, y, z).copyInto(it.faces, 18 * t + 6 * k + 3)
+                    places[corner].copyInto(it.places, 6 * t + 2 * k)
+                    it.tints[3 * t + k] = color
+                    it.light[3 * t + k] = -1
+                }
+            }
+        }
+        val picture = TrianglePicture(board)
+        val fence = TrianglePicture(grid, PictureRepeat.Mirror, PictureRepeat.Clamp, smooth = false)
+        val gold = Finish(metallic = 1f, roughness = 0.3f)
+        val lacquer = Finish(metallic = 0f, roughness = 0.2f, glow = rgb(0x300810))
+        val all = Finish(
+            metallic = 0.9f, roughness = 0.6f, glow = rgb(0x204060), glowStrength = 1.5f,
+            roughMetalPicture = picture, normalPicture = TrianglePicture(board, smooth = false), normalScale = 0.4f, glowPicture = fence,
+        )
+        val depths = FloatArray(6) { 0.5f }
+        val across = floatArrayOf(0.3f, 0.7f, 0.7f, 0.3f, 0.7f, 0.3f)
+        return Scene().apply {
+            triangles(xy(0f), plain, 2, 0f, 5f, null, lit(gold))
+            triangles(xy(0f), plain, 2, 70f, 5f, null, lit(lacquer, color = rgb(0xB03030).argb))
+            triangles(xy(0f), plain, 2, 140f, 5f, null, lit(all, picture, color = -1))
+            triangles(xy(0f), plain, 2, 210f, 5f, null, lit(all, fence, fog = true, color = rgba(0xFFFFFFC0).argb))
+            pushClip(Rect(10f, 85f, 50f, 50f), Corners.all(18f))
+            triangles(xy(0f), plain, 2, 0f, 75f, null, lit(gold, fence))
+            popClip()
+            triangles(xy(0f), plain, 2, 70f, 75f, depths, lit(gold, fence))
+            pushLayer(0.6f)
+            quad(Rect(150f, 100f, 60f, 30f), Corners.all(6f), rgb(0x1B1D21))
+            triangles(xy(0f), plain, 2, 140f, 75f, across, lit(lacquer, picture))
+            popLayer()
+            pushLayer(0.5f)
+            triangles(xy(1f), plain, 2, 215f, 80f, null, lit(all, fog = true))
+            popLayer()
+        }
+    }
+
+    @Test
+    fun finishesOnTrianglesAsTheCpuDrawsThem() = runTest(timeout = 5.minutes) {
+        val with = renderers()
+        try {
+            val scene = finishesOnTriangles()
+            for (scale in listOf(1f, 1.5f, 2f)) {
+                val width = (290 * scale).toInt()
+                val height = (150 * scale).toInt()
+                check(with, "finishes-on-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 300)
             }
         } finally {
             with.close()

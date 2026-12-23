@@ -1,5 +1,7 @@
 package dev.kpui.gpu
 
+import dev.kpui.FinishLight
+
 /**
  * The shaders of the GPU renderer, in WGSL: [CpuRenderer] line for line, so that what the tests
  * check on the CPU is what the GPU draws. Kept in common code, where any backend can reach it.
@@ -38,6 +40,10 @@ object Shaders {
     /** The shaders of [GpuFrame.DRAW_PICTURE_TRIANGLES] and, with a depth buffer, [GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES]. */
     const val PICTURE_TRIANGLE_VERTEX = "picture_triangle_vertex"
     const val PICTURE_TRIANGLE_FRAGMENT = "picture_triangle_fragment"
+
+    /** The shaders of [GpuFrame.DRAW_FINISH_TRIANGLES] and, with a depth buffer, [GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES]. */
+    const val FINISH_TRIANGLE_VERTEX = "finish_triangle_vertex"
+    const val FINISH_TRIANGLE_FRAGMENT = "finish_triangle_fragment"
 
     /** The depth buffer's format for [DEPTH_TRIANGLE_FRAGMENT]: 32-bit floats, which every WebGPU has. */
     const val DEPTH_FORMAT_NAME = "depth32float"
@@ -445,8 +451,31 @@ fn wrap(i: i32, size: i32, repeat: i32) -> i32 {
         return clamp(i, 0, size - 1);
     }
     let period = size * repeat;
-    let m = ((i % period) + period) % period;
+    // Not i % period: the remainder of a negative number is undefined in Vulkan, and NVIDIA's
+    // driver takes it as unsigned.
+    var m = i - (i / period) * period;
+    if (m < 0) {
+        m += period;
+    }
     return select(2 * size - 1 - m, m, m < size);
+}
+
+// What the picture in part of the texture shows at place, beyond its edges as repeats says.
+fn picture_at(place: vec2<f32>, part: vec4<i32>, repeats: i32, smoothness: f32) -> vec4<f32> {
+    let repeat_x = repeats % 3;
+    let repeat_y = repeats / 3;
+    // Bilinear by hand, as for images, or the texel the place is in.
+    let uv = place * vec2<f32>(part.zw) - vec2<f32>(0.5 * smoothness);
+    let f = floor(uv);
+    let w = (uv - f) * smoothness;
+    let i = vec2<i32>(f);
+    let x0 = part.x + wrap(i.x, part.z, repeat_x);
+    let x1 = part.x + wrap(i.x + 1, part.z, repeat_x);
+    let y0 = part.y + wrap(i.y, part.w, repeat_y);
+    let y1 = part.y + wrap(i.y + 1, part.w, repeat_y);
+    let top = mix(textureLoad(page, vec2<i32>(x0, y0), 0), textureLoad(page, vec2<i32>(x1, y0), 0), w.x);
+    let low = mix(textureLoad(page, vec2<i32>(x0, y1), 0), textureLoad(page, vec2<i32>(x1, y1), 0), w.x);
+    return mix(top, low, w.y);
 }
 
 @fragment
@@ -457,27 +486,170 @@ fn picture_triangle_fragment(input: PictureTriangleVaryings) -> @location(0) vec
         discard;
     }
     let how = instances[base + 9u];
-    let part = vec4<i32>(instances[base + 10u]);
-    let repeat_x = i32(how.z) % 3;
-    let repeat_y = i32(how.z) / 3;
-    // Bilinear by hand, as for images, or the texel the place is in.
-    let uv = input.place * vec2<f32>(part.zw) - vec2<f32>(0.5 * how.w);
-    let f = floor(uv);
-    let w = (uv - f) * how.w;
-    let i = vec2<i32>(f);
-    let x0 = part.x + wrap(i.x, part.z, repeat_x);
-    let x1 = part.x + wrap(i.x + 1, part.z, repeat_x);
-    let y0 = part.y + wrap(i.y, part.w, repeat_y);
-    let y1 = part.y + wrap(i.y + 1, part.w, repeat_y);
-    let top = mix(textureLoad(page, vec2<i32>(x0, y0), 0), textureLoad(page, vec2<i32>(x1, y0), 0), w.x);
-    let low = mix(textureLoad(page, vec2<i32>(x0, y1), 0), textureLoad(page, vec2<i32>(x1, y1), 0), w.x);
-    let seen = mix(top, low, w.y);
+    let seen = picture_at(input.place, vec4<i32>(instances[base + 10u]), i32(how.z), how.w);
     // Where the picture shows nothing there is no depth either; less than half a step of alpha
     // is nothing, however a GPU rounds.
     if (seen.a < 0.002) {
         discard;
     }
     return input.color * seen * clip;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Triangles with a finish, lit at each pixel: 22 vec4s, FinishTriangleInstance has them. The
+// lights are among the instances as well, 16 vec4s each (kpui-core's FinishLight), behind the
+// triangles. What is blended across a triangle is divided by how far each corner is and
+// multiplied by it again at the pixel, so that it lies as the camera sees it. What the light
+// is made of is explained in kpui-core's FinishShader.
+// ---------------------------------------------------------------------------------------------
+
+struct FinishTriangleVaryings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) instance: u32,
+    @location(1) color: vec4<f32>,
+    // The corner's place in space, x and y, its nearness, and nothing.
+    @location(2) at: vec4<f32>,
+    @location(3) face: vec4<f32>,
+    @location(4) place: vec2<f32>,
+}
+
+@vertex
+fn finish_triangle_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> FinishTriangleVaryings {
+    let base = i * 22u;
+    let k = select(v, 0u, v > 2u);
+    var p = instances[base + 1u].xy;
+    var place = instances[base + 15u].xy;
+    if (k == 0u) {
+        p = instances[base].xy;
+        place = instances[base + 14u].xy;
+    } else if (k == 1u) {
+        p = instances[base].zw;
+        place = instances[base + 14u].zw;
+    }
+    let z = instances[base + 7u][k];
+    let at = instances[base + 8u + k].xyz;
+    let near = 1.0 / at.z;
+    var out: FinishTriangleVaryings;
+    out.position = vec4<f32>(p.x / viewport.size.x * 2.0 - 1.0, 1.0 - p.y / viewport.size.y * 2.0, z, 1.0);
+    out.instance = i;
+    out.color = instances[base + 2u + k] * near;
+    out.at = vec4<f32>(at.xy * near, near, 0.0);
+    out.face = vec4<f32>(instances[base + 11u + k].xyz * near, 0.0);
+    out.place = place * near;
+    return out;
+}
+
+// What picture n of a triangle with a finish shows at place.
+fn finish_picture(base: u32, n: u32, place: vec2<f32>) -> vec4<f32> {
+    let how = i32(instances[base + 21u][n]);
+    return picture_at(place, vec4<i32>(instances[base + 17u + n]), how % 9, f32(how / 9));
+}
+
+// The highlight of a light from l on a surface that faces n, seen from v.
+fn shine(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, nv: f32, a: f32, f0: vec3<f32>) -> vec3<f32> {
+    let h = (l + v) / max(length(l + v), 1e-10);
+    let nl = max(dot(n, l), 0.0);
+    let nh = max(dot(n, h), 0.0);
+    let vh = clamp(dot(v, h), 0.0, 1.0);
+    let a2 = a * a;
+    let d = nh * nh * (a2 - 1.0) + 1.0;
+    let seen = 0.5 / max(nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2), 1e-4);
+    return (f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0)) * (a2 / (d * d) * seen * nl);
+}
+
+@fragment
+fn finish_triangle_fragment(input: FinishTriangleVaryings) -> @location(0) vec4<f32> {
+    let base = input.instance * 22u;
+    let clip = clip_coverage(input.position.xy, instances[base + 5u], instances[base + 6u]);
+    if (clip <= 0.0) {
+        discard;
+    }
+    let away = 1.0 / input.at.z;
+    let at = vec3<f32>(input.at.xy * away, away);
+    let place = input.place * away;
+    var color = input.color * away;
+    if (instances[base + 17u].z > 0.0) {
+        let seen = finish_picture(base, 0u, place);
+        if (seen.a < 0.002) {
+            discard;
+        }
+        color = vec4<f32>(color.rgb * seen.rgb / seen.a, color.a * seen.a);
+    }
+    var metal = instances[base + 8u].w;
+    var rough = instances[base + 9u].w;
+    var open = 1.0;
+    if (instances[base + 18u].z > 0.0) {
+        let seen = finish_picture(base, 1u, place);
+        open = seen.r;
+        rough *= seen.g;
+        metal *= seen.b;
+    }
+    var n = normalize(input.face.xyz * away);
+    if (instances[base + 19u].z > 0.0) {
+        let seen = finish_picture(base, 2u, place);
+        let e1 = instances[base + 9u].xyz - instances[base + 8u].xyz;
+        let e2 = instances[base + 10u].xyz - instances[base + 8u].xyz;
+        let u1 = instances[base + 14u].zw - instances[base + 14u].xy;
+        let u2 = instances[base + 15u].xy - instances[base + 14u].xy;
+        let turn = sign(u1.x * u2.y - u1.y * u2.x);
+        if (turn != 0.0) {
+            var along = (e1 * u2.y - e2 * u1.y) * turn;
+            var down = (e2 * u1.x - e1 * u2.x) * turn;
+            along -= n * dot(n, along);
+            down -= n * dot(n, down);
+            let lean = (seen.rg * 2.0 - vec2<f32>(1.0 + 1.0 / 255.0)) * instances[base + 1u].w;
+            let rest = sqrt(max(1.0 - dot(lean, lean), 0.02));
+            n = normalize(n * rest + along * (lean.x / sqrt(max(dot(along, along), 1e-20)))
+                - down * (lean.y / sqrt(max(dot(down, down), 1e-20))));
+        }
+    }
+    var glow = instances[base + 16u].rgb;
+    if (instances[base + 20u].z > 0.0) {
+        glow *= finish_picture(base, 3u, place).rgb;
+    }
+    var extra = glow * glow;
+
+    let light = u32(instances[base + 1u].z);
+    let away_from_eye = length(at);
+    let v = -at / away_from_eye;
+    let nv = max(dot(n, v), 0.02);
+    rough = clamp(rough, 0.05, 1.0);
+    let a = rough * rough;
+    let f0 = mix(vec3<f32>(0.04), color.rgb * color.rgb, metal);
+    let sun = instances[light];
+    let sun_color = instances[light + 1u];
+    var lit = instances[light + 2u].rgb * open + sun_color.rgb * max(dot(n, sun.xyz), 0.0);
+    extra += shine(n, v, sun.xyz, nv, a, f0) * sun_color.rgb * sun_color.rgb;
+    for (var i = 0u; i < min(u32(sun.w), ${FinishLight.LAMPS}u); i++) {
+        let lamp = instances[light + 8u + 2u * i];
+        let way = lamp.xyz - at;
+        let far = length(way);
+        if (far >= lamp.w || far == 0.0) {
+            continue;
+        }
+        let l = way / far;
+        let left = 1.0 - far / lamp.w;
+        let ray = instances[light + 9u + 2u * i].rgb * (left * left);
+        lit += ray * max(dot(n, l), 0.0);
+        extra += shine(n, v, l, nv, a, f0) * ray * ray;
+    }
+    let rx = 1.0 - rough;
+    let k = min(rx * rx, exp2(-9.28 * nv)) * rx + 0.0425 - 0.0275 * rough;
+    let mirrored = f0 * (-1.04 * k + 1.04 - 0.572 * rough) + vec3<f32>(1.04 * k - 0.04 + 0.022 * rough);
+    let up = dot(2.0 * dot(n, v) * n - v, instances[light + 4u].xyz);
+    let spread = 0.05 + 0.95 * rough;
+    let sky = mix(instances[light + 6u].rgb, instances[light + 5u].rgb, smoothstep(0.0, 0.6 + 0.4 * rough, up));
+    let around = mix(instances[light + 7u].rgb, sky, smoothstep(-spread, spread * 0.6, up));
+    extra += mirrored * around * around * open;
+
+    let plain = min(color.rgb * lit, vec3<f32>(1.0));
+    var shown = min(sqrt(plain * plain * (1.0 - metal) + extra), vec3<f32>(1.0));
+    if (sun_color.w > 0.0) {
+        let begins = instances[light + 2u].w;
+        let fog = instances[light + 3u];
+        shown = mix(shown, fog.rgb, clamp((away_from_eye - begins) / (fog.w - begins), 0.0, 1.0));
+    }
+    return vec4<f32>(shown * color.a, color.a) * clip;
 }
 
 // ---------------------------------------------------------------------------------------------

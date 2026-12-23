@@ -254,10 +254,15 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
     }
 
     /** Asks for files with [window]'s picker and opens them. */
-    fun pick(window: Window) {
+    fun pick(window: Window) = opening { window.pickFiles(multiple = true) }
+
+    /** Opens [files] another app handed over: a `.gltf` finds its buffer and pictures among them. */
+    fun openPicked(files: List<PickedFile>) = opening { files }
+
+    private fun opening(files: suspend () -> List<PickedFile>) {
         launch {
             try {
-                val picked = window.pickFiles(multiple = true)
+                val picked = files()
                 if (picked.isNotEmpty()) open(viewerFilesOf(picked))
             } catch (e: CancellationException) {
                 throw e
@@ -288,6 +293,9 @@ class ViewerModel(samples: List<ViewerFile> = emptyList(), private val work: Cor
                 failure = e.message
             } catch (e: Exception) {
                 failure = "${item.name} could not be read: ${e.message ?: e}"
+            } catch (e: OutOfMemoryError) {
+                // Of the file's bytes alone, which a phone gives an app far less room for than a desktop.
+                failure = "${item.name} is too large to be shown"
             }
         }
     }

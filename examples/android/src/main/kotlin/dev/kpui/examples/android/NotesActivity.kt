@@ -17,9 +17,8 @@ import dev.kpui.Kpui
 import dev.kpui.android.ActivityResultRequest
 import dev.kpui.android.ContentImage
 import dev.kpui.android.KpuiView
+import dev.kpui.android.drawBehindSystemBars
 import dev.kpui.android.setKpuiContent
-import dev.kpui.backend.Backend
-import dev.kpui.backend.DeviceInfo
 import dev.kpui.backend.FileSyncStore
 import dev.kpui.examples.apps.notes.DocumentTree
 import dev.kpui.examples.apps.notes.DocumentTreeFolder
@@ -113,6 +112,7 @@ class NotesActivity : Activity() {
                         @Suppress("DEPRECATION")
                         window.decorView.systemUiVisibility = if (!on) 0 else
                             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        if (!on) drawBehindSystemBars()
                     }
                 }
 
@@ -131,8 +131,7 @@ class NotesActivity : Activity() {
 
     // The notes on the user's kpui-backend, once an account is signed in from the menu (B4).
     private val sync by lazy {
-        val backend = Backend(Kpui.settings("kpui-backend"), DeviceInfo(Build.MODEL.take(64).ifBlank { "Android" }, "android"))
-        NotesSync(model, backend, FileSyncStore(File(filesDir, "notes-sync.json")))
+        NotesSync(model, phoneBackend(this), FileSyncStore(File(filesDir, "notes-sync.json")))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
