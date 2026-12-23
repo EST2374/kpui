@@ -180,6 +180,49 @@ class Scene {
         objects[objectCount++] = null
     }
 
+    /**
+     * A straight stroke of [width] with round ends from ([x0], [y0]) to ([x1], [y1]). Unlike a
+     * [vector] of a path it makes and keeps no object, so a frame can have hundreds. [ops] shows
+     * it as the [DrawOp.Vector] that looks the same.
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) =
+        line(0f, 0f, x0, y0, x1, y1, color, width)
+
+    /**
+     * [line] between two points given from the corner ([x], [y]) of what it belongs to. The
+     * corner is kept apart for the reason [glyphs] names: only it is on a device pixel.
+     */
+    internal fun line(x: Float, y: Float, x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) {
+        val at = begin(LINE)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = x0
+        f[at + 3] = y0
+        f[at + 4] = x1
+        f[at + 5] = y1
+        f[at + 6] = width
+        ints[intCount++] = color.argb
+    }
+
+    /**
+     * A filled circle around ([centerX], [centerY]), without an object as [line] is. [ops] shows
+     * it as the [DrawOp.Quad] that looks the same.
+     */
+    fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) = circle(0f, 0f, centerX, centerY, radius, color)
+
+    /** [circle] around a point given from the corner ([x], [y]) of what it belongs to, as for [line]. */
+    internal fun circle(x: Float, y: Float, centerX: Float, centerY: Float, radius: Float, color: Color) {
+        val at = begin(CIRCLE)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = centerX
+        f[at + 3] = centerY
+        f[at + 4] = radius
+        ints[intCount++] = color.argb
+    }
+
     /** The part [source] of [image], scaled into [bounds]. */
     fun picture(image: Image, bounds: Rect, source: Rect, radii: Corners) {
         val at = begin(PICTURE)
@@ -213,6 +256,18 @@ class Scene {
         ints[intCount++] = (fill ?: Color.Transparent).argb
         ints[intCount++] = (stroke ?: Color.Transparent).argb
         objects[objectCount++] = path
+    }
+
+    /**
+     * The inside of [path], moved to ([x], [y]), filled as [paint] says: with a gradient, or cut
+     * by other paths. [ops] shows it as a [DrawOp.Vector] in the paint's plain colour.
+     */
+    fun path(path: Path, x: Float, y: Float, paint: PathPaint) {
+        val at = begin(PATH)
+        floats[at] = x
+        floats[at + 1] = y
+        objects[objectCount++] = path
+        objects[objectCount++] = paint
     }
 
     /**
@@ -417,12 +472,19 @@ class Scene {
     // -----------------------------------------------------------------------------------------
 
     /** Calls [visitor] for every operation in order. Allocates nothing. */
-    fun replay(visitor: SceneVisitor) {
+    fun replay(visitor: SceneVisitor) = replay(visitor, 0, size, 0, 0, 0)
+
+    /**
+     * [replay] for the operations from [opFrom] to [opTo] alone, whose floats, ints and objects
+     * start at the given places. What clips and layers are open there is the caller's to know
+     * ([SceneParts]).
+     */
+    internal fun replay(visitor: SceneVisitor, opFrom: Int, opTo: Int, floatFrom: Int, intFrom: Int, objectFrom: Int) {
         val f = floats
-        var at = 0
-        var int = 0
-        var obj = 0
-        for (i in 0 until size) {
+        var at = floatFrom
+        var int = intFrom
+        var obj = objectFrom
+        for (i in opFrom until opTo) {
             val kind = kinds[i].toInt()
             when (kind) {
                 QUAD -> visitor.quad(
@@ -456,6 +518,12 @@ class Scene {
                     f[at], f[at + 1], f[at + 2], f[at + 3],
                     Color(ints[int]), Color(ints[int + 1]), f[at + 4],
                 )
+                LINE -> visitor.line(
+                    f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at] + f[at + 4], f[at + 1] + f[at + 5],
+                    Color(ints[int]), f[at + 6],
+                )
+                PATH -> visitor.path(objects[obj] as Path, f[at], f[at + 1], objects[obj + 1] as PathPaint)
+                CIRCLE -> visitor.circle(f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at + 4], Color(ints[int]))
                 PUSH_CLIP -> visitor.pushClip(
                     f[at], f[at + 1], f[at + 2], f[at + 3],
                     f[at + 4], f[at + 5], f[at + 6], f[at + 7],
@@ -692,6 +760,37 @@ class Scene {
                         j += 2
                     }
                 }
+                PATH -> {
+                    val path = objects[obj] as Path
+                    val points = path.coordinates
+                    val count = path.coordinateCount
+                    paints = true
+                    left = Float.POSITIVE_INFINITY; top = Float.POSITIVE_INFINITY
+                    right = Float.NEGATIVE_INFINITY; bottom = Float.NEGATIVE_INFINITY
+                    var j = 0
+                    while (j + 1 < count) {
+                        val x = f[at] + points[j]
+                        val y = f[at + 1] + points[j + 1]
+                        left = min(left, x); right = max(right, x)
+                        top = min(top, y); bottom = max(bottom, y)
+                        j += 2
+                    }
+                }
+                LINE -> {
+                    paints = Color(ints[int]).alpha != 0
+                    val reach = f[at + 6] / 2f
+                    left = f[at] + min(f[at + 2], f[at + 4]) - reach
+                    top = f[at + 1] + min(f[at + 3], f[at + 5]) - reach
+                    right = f[at] + max(f[at + 2], f[at + 4]) + reach
+                    bottom = f[at + 1] + max(f[at + 3], f[at + 5]) + reach
+                }
+                CIRCLE -> {
+                    paints = Color(ints[int]).alpha != 0
+                    val x = f[at] + f[at + 2]
+                    val y = f[at + 1] + f[at + 3]
+                    val r = f[at + 4]
+                    left = x - r; top = y - r; right = x + r; bottom = y + r
+                }
                 PUSH_CLIP -> {
                     if (clipDepth * 4 + 4 > clipStack.size) clipStack = clipStack.copyOf(clipStack.size * 2)
                     clipStack[clipDepth * 4] = clipL
@@ -830,6 +929,85 @@ class Scene {
         objectCount += objectsAdded
     }
 
+    /**
+     * The colour this scene shows at ([x], [y]), or one that is not opaque where its boxes do not
+     * tell: nothing opaque is there, or a picture, a path or a 3D scene lies on top. Text, lines
+     * and shadows are left out. For colours of large areas, not for reading pixels: round
+     * corners count as square, and a layer that grows into place as grown.
+     */
+    internal fun colorAt(x: Float, y: Float): Color {
+        val f = floats
+        var at = 0
+        var int = 0
+        var obj = 0
+        var red = 0f
+        var green = 0f
+        var blue = 0f
+        // How much of what is there is known; a picture makes it nothing again.
+        var known = 0f
+        var clips = 0
+        // The outermost open clip that keeps the point out, counted from 1, or 0.
+        var outside = 0
+        var layers = 0
+        var opacity = 1f
+        for (i in 0 until size) {
+            val kind = kinds[i].toInt()
+            when (kind) {
+                PUSH_CLIP -> {
+                    clips++
+                    if (outside == 0 && !within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) outside = clips
+                }
+                POP_CLIP -> {
+                    if (outside == clips) outside = 0
+                    clips--
+                }
+                PUSH_LAYER -> {
+                    var kept = opacities
+                    if (kept == null || layers == kept.size) kept = (kept?.copyOf(layers * 2) ?: FloatArray(8)).also { opacities = it }
+                    kept[layers++] = opacity
+                    // What is turned lies elsewhere than its numbers say.
+                    opacity *= if (f[at + 4] != 0f) 0f else f[at]
+                }
+                POP_LAYER -> opacity = opacities!![--layers]
+                else -> if (outside == 0 && opacity > 0f) when (kind) {
+                    QUAD -> if (within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) {
+                        val color = when (val fill = objects[obj] as Fill?) {
+                            is Color -> fill
+                            is LinearGradient -> fill.colorAt(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])
+                            null -> Color.Transparent
+                        }
+                        val alpha = color.alpha / 255f * opacity
+                        red += (color.red - red) * alpha
+                        green += (color.green - green) * alpha
+                        blue += (color.blue - blue) * alpha
+                        known += (1f - known) * alpha
+                    }
+                    PICTURE, PLATFORM_VIEW -> if (within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) known = 0f
+                    TRIANGLES -> if (within(x, y, f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at + 4] - f[at + 2], f[at + 5] - f[at + 3])) known = 0f
+                    CIRCLE -> {
+                        val dx = f[at] + f[at + 2] - x
+                        val dy = f[at + 1] + f[at + 3] - y
+                        if (dx * dx + dy * dy < f[at + 4] * f[at + 4]) known = 0f
+                    }
+                    VECTOR -> if (Color(ints[int]).alpha > 0 && (objects[obj] as Path).spans(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) known = 0f
+                    PATH -> if ((objects[obj] as Path).spans(x, y, f[at], f[at + 1], 1f, 1f)) known = 0f
+                }
+            }
+            at += FLOATS[kind]
+            int += INTS[kind]
+            obj += OBJECTS[kind]
+        }
+        // An opaque colour, not one a hair less by rounding.
+        val alpha = if (known > 0.99f) 1f else known.coerceAtMost(0.98f)
+        return rgba(round(red).toInt(), round(green).toInt(), round(blue).toInt(), alpha)
+    }
+
+    // The opacities around the open layers while [colorAt] walks them.
+    private var opacities: FloatArray? = null
+
+    private fun within(x: Float, y: Float, left: Float, top: Float, width: Float, height: Float): Boolean =
+        x >= left && y >= top && x < left + width && y < top + height
+
     /** Appends everything in [other]. */
     internal fun append(other: Scene) {
         if (other.size == 0) return
@@ -884,7 +1062,7 @@ class Scene {
                     if (right != x + width + dx) f[at + 2] = right - left
                     if (bottom != y + height + dy) f[at + 3] = bottom - top
                 }
-                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR, TRIANGLES -> {
+                TEXT, GLYPHS, GLYPH_SHADOW, VECTOR, TRIANGLES, LINE, CIRCLE, PATH -> {
                     f[at] = shifted(f[at], dx, scale)
                     f[at + 1] = shifted(f[at + 1], dy, scale)
                 }
@@ -919,11 +1097,14 @@ class Scene {
         const val PLATFORM_VIEW = 10
         const val GLYPH_SHADOW = 11
         const val TRIANGLES = 12
+        const val LINE = 13
+        const val CIRCLE = 14
+        const val PATH = 15
 
         /** How many floats, ints and objects an operation of each kind takes. */
-        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6)
-        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1)
-        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3)
+        val FLOATS = intArrayOf(12, 8, 2, 12, 5, 8, 0, 5, 0, 4, 4, 7, 6, 7, 5, 2)
+        val INTS = intArrayOf(1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 0)
+        val OBJECTS = intArrayOf(1, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 3, 0, 0, 2)
 
         private const val ON_PIXEL = 0.001f
 
@@ -992,6 +1173,30 @@ interface SceneVisitor {
         path: Path,
         x: Float, y: Float, scaleX: Float, scaleY: Float,
         fill: Color, stroke: Color, strokeWidth: Float,
+    )
+
+    /**
+     * The inside of [path], moved to ([x], [y]), filled as [paint] says. The default fills it
+     * with the paint's plain colour and leaves its clips out.
+     */
+    fun path(path: Path, x: Float, y: Float, paint: PathPaint) =
+        vector(path, x, y, 1f, 1f, paint.color, Color.Transparent, 0f)
+
+    /**
+     * A straight stroke of [width] with round ends from ([x0], [y0]) to ([x1], [y1]). A renderer
+     * that draws lines by themselves overrides this; the default makes a path of it, which is
+     * a new object each time.
+     */
+    fun line(x0: Float, y0: Float, x1: Float, y1: Float, color: Color, width: Float) =
+        vector(Path().moveTo(x0, y0).lineTo(x1, y1), 0f, 0f, 1f, 1f, Color.Transparent, color, width)
+
+    /**
+     * A filled circle around ([centerX], [centerY]). The default is a [quad] with round corners;
+     * a renderer overrides it to spare the object that [Color] becomes where a [Fill] is asked for.
+     */
+    fun circle(centerX: Float, centerY: Float, radius: Float, color: Color) = quad(
+        centerX - radius, centerY - radius, 2f * radius, 2f * radius,
+        radius, radius, radius, radius, color, 0f, 0f, 0f, 0f, Color.Transparent,
     )
 
     /** Restricts drawing to the box until the matching [popClip]. */
@@ -1090,11 +1295,13 @@ sealed interface DrawOp {
         val strokeWidth: Float,
     ) : DrawOp
 
-    /** Restricts drawing to [bounds] until the matching [PopClip]. */
     /** The shadow of the glyphs of [run], which starts at ([x], [y]) on its baseline. */
     class GlyphShadow(val run: GlyphRun, val x: Float, val y: Float, val shadow: TextShadow) : DrawOp
 
+    /** Restricts drawing to [bounds] until the matching [PopClip]. */
     class PushClip(val bounds: Rect, val radii: Corners) : DrawOp
+
+    /** Ends the clip of the matching [PushClip]. */
     data object PopClip : DrawOp
 
     /**

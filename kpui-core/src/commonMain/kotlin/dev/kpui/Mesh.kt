@@ -185,6 +185,17 @@ class Mesh {
     private var edgeTotal = 0
     private var weldVertices = IntArray(0)
     private var weldTotal = 0
+    private var ballEdition = -1
+
+    /** The middle of a ball around every vertex, and its radius, as [measure] last found them. */
+    internal var ballX = 0f
+        private set
+    internal var ballY = 0f
+        private set
+    internal var ballZ = 0f
+        private set
+    internal var ballRadius = 0f
+        private set
 
     /**
      * Adds a vertex at ([x], [y], [z]) whose surface faces ([nx], [ny], [nz]), in [color], and
@@ -298,6 +309,41 @@ class Mesh {
         vertexCount = 0
         triangleCount = 0
         edition++
+    }
+
+    /**
+     * Finds a ball that holds every vertex ([ballX] and its siblings), if the shape has changed
+     * since the last time: about the middle of the mesh's bounds, so not the smallest there is.
+     */
+    internal fun measure() {
+        if (ballEdition == edition) return
+        ballEdition = edition
+        val p = positions
+        val end = vertexCount * 3
+        if (end == 0) { ballX = 0f; ballY = 0f; ballZ = 0f; ballRadius = 0f; return }
+        var x0 = p[0]; var y0 = p[1]; var z0 = p[2]
+        var x1 = x0; var y1 = y0; var z1 = z0
+        // By hand, not `until end step 3`: that makes two objects each time, and a figure that
+        // moves has each of its meshes measured in every frame.
+        var at = 3
+        while (at < end) {
+            val x = p[at]; val y = p[at + 1]; val z = p[at + 2]
+            if (x < x0) x0 = x else if (x > x1) x1 = x
+            if (y < y0) y0 = y else if (y > y1) y1 = y
+            if (z < z0) z0 = z else if (z > z1) z1 = z
+            at += 3
+        }
+        val mx = (x0 + x1) / 2f; val my = (y0 + y1) / 2f; val mz = (z0 + z1) / 2f
+        var most = 0f
+        at = 0
+        while (at < end) {
+            val dx = p[at] - mx; val dy = p[at + 1] - my; val dz = p[at + 2] - mz
+            val squared = dx * dx + dy * dy + dz * dz
+            if (squared > most) most = squared
+            at += 3
+        }
+        ballX = mx; ballY = my; ballZ = mz
+        ballRadius = sqrt(most)
     }
 
     /**
