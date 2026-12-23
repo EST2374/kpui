@@ -3,7 +3,7 @@ package dev.kpui.examples.apps.contacts
 import dev.kpui.Image
 import dev.kpui.Subscription
 
-/** One of a contact's numbers, with the label the phone gives it ("Mobile", "Work"). */
+/** One of a contact's numbers, or e-mail addresses, with the label the phone gives it ("Mobile", "Work"). */
 data class PhoneNumber(val number: String, val label: String = "")
 
 /**
@@ -16,6 +16,8 @@ data class Contact(
     val numbers: List<PhoneNumber>,
     val starred: Boolean = false,
     val photo: Image? = null,
+    /** The e-mail addresses with their labels, where the source lists them with the contact. */
+    val emails: List<PhoneNumber> = emptyList(),
 ) {
     /** A colour for the initials that stays the same for the same name. */
     val hue: Float get() = ((name.hashCode() % 360 + 360) % 360).toFloat()
@@ -83,6 +85,9 @@ interface ContactSource {
      * itself (T7). Where it does not, the app opens the platform's editor with [edit].
      */
     val writes: Boolean get() = false
+
+    /** Whether a contact has to have a number to be kept: a phone's lists show people by their numbers. */
+    val needsNumber: Boolean get() = true
 
     /** The labels a number can be given, the usual one first, in English ([ContactLabels]). */
     val numberLabels: List<String> get() = ContactLabels.numberLabels
@@ -185,10 +190,13 @@ object PhoneNumbers {
         val all = stored.removePrefix("+").removePrefix(if (stored.startsWith("00")) "00" else "")
         return when {
             typed in all -> true
-            // "0151" typed, "+49 151 …" saved: "151" after the country code.
-            !international && typed.startsWith("0") -> typed.length > 2 && typed.substring(1) in all
-            // "+49170" typed, "0170 …" saved: the country code is one to three digits.
-            international && storedNational -> (1..3).any { typed.length - it >= 2 && typed.substring(it) in all.substring(1) }
+            // "0151" typed, "+49 151 …" saved: "151" right after the country code, which is one
+            // to three digits. Typed with its 0 the number is typed from its start, so 151
+            // further on, in "+49 30 2151234", is no match.
+            !international && typed.startsWith("0") -> typed.length > 2 && !storedNational &&
+                (1..3).any { all.startsWith(typed.substring(1), it) }
+            // "+49170" typed, "0170 …" saved: the same, the other way round.
+            international && storedNational -> (1..3).any { typed.length - it >= 2 && all.startsWith(typed.substring(it), 1) }
             else -> false
         }
     }
@@ -198,18 +206,27 @@ object PhoneNumbers {
      * network. Android asks the SIM and the network instead (`TelephonyManager`).
      */
     val emergency: Set<String> = setOf("112", "911", "999", "000", "110", "118", "119", "08")
+
+    /**
+     * The country numbers are written for, as two upper-case letters: the first of [candidates]
+     * that names one (on Android the network's, the SIM's, then the language's). Empty when none
+     * does, a phone without a SIM in a language without a region: numbers then stay as typed.
+     */
+    fun country(vararg candidates: String?): String =
+        candidates.firstOrNull { it != null && it.length == 2 && it.all(Char::isLetter) }?.uppercase() ?: ""
 }
 
 /**
  * Whether this contact matches what was typed in a search: words of its name that start with
- * [query] (`"an"` finds "Anna Berg" and "Jonas Anders"), or one of its numbers
- * ([PhoneNumbers.contains]).
+ * [query] (`"an"` finds "Anna Berg" and "Jonas Anders"), the start of an e-mail address, or one
+ * of its numbers ([PhoneNumbers.contains]).
  */
 fun Contact.matches(query: String): Boolean {
     val q = query.trim()
     if (q.isEmpty()) return true
     val lower = q.lowercase()
     if (name.lowercase().split(' ', '-').any { it.startsWith(lower) }) return true
+    if (emails.any { it.number.startsWith(q, ignoreCase = true) }) return true
     if (q.any { it.isLetter() }) return false
     return numbers.any { PhoneNumbers.contains(it.number, q) }
 }
