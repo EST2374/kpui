@@ -1,8 +1,8 @@
 package dev.kpui.examples.apps.gallery
 
 /**
- * An album of the gallery (APPS-ROADMAP.md, G4): all media, the favourites, or the media of one
- * folder ("Camera", "Screenshots", "Download"), newest first. A place (G8) is one too: the
+ * An album of the gallery (APPS-ROADMAP.md, G4): all media, the favourites, the media of one
+ * folder ("Camera", "Screenshots", "Download") or what the user put into an [OwnAlbum], newest first. A place (G8) is one too: the
  * photos taken in a town. [key] stays the same while the
  * album's media change, so an album that is open stays open when a new photo arrives.
  */
@@ -16,8 +16,11 @@ data class Album(val key: String, val name: String, val items: List<MediaItem>) 
     /** How many of [items] are videos. */
     val videos: Int get() = items.size - photos
 
-    /** Whether the user can pin and hide it: a folder's album, not those of all media and of the favourites. */
-    val arrangeable: Boolean get() = key.startsWith("bucket:")
+    /** Whether the user made it (an [OwnAlbum]) and can rename it, fill it and delete it. */
+    val own: Boolean get() = key.startsWith(OWN)
+
+    /** Whether the user can pin and hide it: a folder's album or an own one, not those of all media and of the favourites. */
+    val arrangeable: Boolean get() = own || key.startsWith("bucket:")
 
     companion object {
         /** The key of the album of all media. */
@@ -25,6 +28,9 @@ data class Album(val key: String, val name: String, val items: List<MediaItem>) 
 
         /** The key of the favourites. */
         const val FAVOURITES = "favourites"
+
+        /** What the key of an [OwnAlbum] starts with. */
+        const val OWN = "own:"
 
         /** The key of the album of the folder [bucket]. */
         fun folder(bucket: String): String = "bucket:$bucket"
@@ -40,10 +46,10 @@ private val firstFolders = listOf("Camera", "Screenshots")
 
 /**
  * The albums of [media] (newest first), as the phone's gallery lists them: all media, the
- * favourites (also when there are none yet, so that the user finds where they will be), then a
- * folder each: Camera and Screenshots first, the others by their newest photo.
+ * favourites (also when there are none yet, so that the user finds where they will be), the
+ * user's [own] ones in the order they were made (also while they are empty), then a folder each: Camera and Screenshots first, the others by their newest photo.
  */
-fun albumsOf(media: List<MediaItem>): List<Album> {
+fun albumsOf(media: List<MediaItem>, own: List<OwnAlbum> = emptyList()): List<Album> {
     val byFolder = LinkedHashMap<String, ArrayList<MediaItem>>()
     val favourites = ArrayList<MediaItem>()
     for (item in media) {
@@ -53,6 +59,7 @@ fun albumsOf(media: List<MediaItem>): List<Album> {
     val albums = ArrayList<Album>(byFolder.size + 2)
     albums += Album(Album.ALL, "Recent", media)
     albums += Album(Album.FAVOURITES, "Favourites", favourites)
+    for (album in own) albums += Album(album.key, album.name, album.items(media))
     for (name in firstFolders) byFolder.remove(name)?.let { albums += Album(Album.folder(name), name, it) }
     // Insertion order is the order of each folder's newest item, since the media are newest first.
     for ((name, items) in byFolder) albums += Album(Album.folder(name), name.ifEmpty { "Other" }, items)

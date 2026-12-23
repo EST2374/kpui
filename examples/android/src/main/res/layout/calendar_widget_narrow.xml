@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The calendar's widget where it is narrow: the date above the events (see calendar_widget.xml). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToOutline="true"
+    tools:ignore="UnusedAttribute">
+
+    <ImageView
+        android:id="@+id/calendar_widget_picture"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:contentDescription="@string/calendar_name" />
+
+    <FrameLayout
+        android:id="@+id/calendar_widget_add"
+        android:layout_width="60dp"
+        android:layout_height="50dp"
+        android:layout_gravity="top|end"
+        android:contentDescription="@string/calendar_widget_add" />
+
+    <LinearLayout
+        android:id="@+id/calendar_widget_lines"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="50dp"
+        android:orientation="vertical" />
+</FrameLayout>
