@@ -13,6 +13,7 @@ import dev.kpui.Path
 import dev.kpui.PathClip
 import dev.kpui.PathGradient
 import dev.kpui.PathPaint
+import dev.kpui.PictureRepeat
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextAlign
@@ -20,6 +21,8 @@ import dev.kpui.TextShadow
 import dev.kpui.TextStyle
 import dev.kpui.ThemeManager
 import dev.kpui.ThemeMode
+import dev.kpui.TrianglePicture
+import dev.kpui.TrianglePictures
 import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.desktop.SkiaSceneRenderer
 import dev.kpui.desktop.SkiaTextSystem
@@ -526,6 +529,63 @@ class PipelinesTest {
                 host.dispose()
             }
         }
+    }
+
+    /**
+     * Triangles that carry a picture (K17): larger and smaller than it is, repeated, mirrored
+     * and with its edge going on, in light of its own per corner, clear in places, clipped and
+     * in a layer. Pixels at the triangles' edges may differ fully, as for [triangles]. Where a
+     * triangle is smaller than its picture, Skia on the CPU does not take a smaller one by how
+     * large the triangle is, so that is not compared here ([picturesFromAfar]).
+     */
+    @Test
+    fun picturesOnTriangles() {
+        val board = testImage(32, 32)
+        val sides = floatArrayOf(0f, 0f, 90f, 6f, 0f, 80f, 90f, 6f, 84f, 88f, 0f, 80f)
+        fun carrying(picture: TrianglePicture, u: Float, v: Float, vararg light: Int) = TrianglePictures(2).also {
+            it.pictures.fill(picture)
+            floatArrayOf(0f, 0f, u, 0f, 0f, v, u, 0f, u, v, 0f, v).copyInto(it.places)
+            for (corner in 0 until 6) it.light[corner] = light[corner % light.size]
+        }
+        val plain = IntArray(6) { rgb(0xFF00FF).argb }
+        val white = -1
+        val dim = rgb(0x808890).argb
+        val faded = rgba(0xFFFFFF40).argb
+        val scene = Scene().apply {
+            triangles(sides, plain, 2, 10f, 10f, null, carrying(TrianglePicture(board), 1f, 1f, white))
+            triangles(sides, plain, 2, 110f, 10f, null, carrying(TrianglePicture(board, smooth = false), 1f, 1f, white, dim, faded))
+            triangles(sides, plain, 2, 210f, 10f, null, carrying(TrianglePicture(board, PictureRepeat.Mirror, PictureRepeat.Clamp), 1.7f, 1.4f, white, dim))
+            pushClip(Rect(15f, 115f, 70f, 70f), Corners.all(20f))
+            triangles(sides, plain, 2, 10f, 110f, null, carrying(TrianglePicture(board), -1.4f, 1.6f, white))
+            popClip()
+            pushLayer(0.5f)
+            triangles(sides, plain, 2, 110f, 110f, null, carrying(TrianglePicture(board), 1f, 1f, white, dim, dim))
+            popLayer()
+        }
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            val frame = GpuFrame()
+            assertSame(scene, ceil(310 * scale).toInt(), ceil(210 * scale).toInt(), scale, "pictures on triangles at $scale", frame, worst = 255)
+            assertEquals(10, frame.pictureTriangles.count)
+            assertEquals(0, frame.triangles.count)
+        }
+    }
+
+    /** A picture of fine columns, far smaller on the screen than it is: an even grey, not some of the columns. */
+    @Test
+    fun picturesFromAfar() {
+        val columns = Image(256, 256, ByteArray(0))
+        val store = ImageStore { ByteArray(256 * 256 * 4) { if (it % 4 == 3 || (it / 4) % 2 == 0) -1 else 0 } }
+        val pictures = TrianglePictures(2).also {
+            it.pictures.fill(TrianglePicture(columns))
+            floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 0f, 1f, 1f, 0f, 1f).copyInto(it.places)
+            it.light.fill(-1)
+        }
+        val scene = Scene().apply { triangles(floatArrayOf(0f, 0f, 37f, 0f, 0f, 41f, 37f, 0f, 37f, 41f, 0f, 41f), IntArray(6), 2, 0f, 0f, null, pictures) }
+        val frame = GpuFrame()
+        SceneBatcher(atlas, store).batch(scene, 1f, 37, 41, frame)
+        val pixels = IntArray(37 * 41)
+        CpuRenderer(atlas, store).render(frame, pixels)
+        for (pixel in pixels) assertTrue(((pixel ushr 16) and 0xFF) in 127..129, Integer.toHexString(pixel))
     }
 
     /**

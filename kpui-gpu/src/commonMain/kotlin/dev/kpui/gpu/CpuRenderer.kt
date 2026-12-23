@@ -45,12 +45,15 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
                     for (i in 0 until frame.count(c)) image(frame, frame.first(c) + i, store, id, current)
                 }
                 GpuFrame.DRAW_TRIANGLES -> for (i in 0 until frame.count(c)) triangle(frame, frame.first(c) + i, current, null)
-                GpuFrame.DRAW_DEPTH_TRIANGLES -> {
-                    // A depth buffer of their own, at the furthest before they begin.
+                GpuFrame.DRAW_PICTURE_TRIANGLES ->
+                    for (i in 0 until frame.count(c)) triangle(frame, frame.first(c) + i, current, null, frame.texture(c))
+                GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES -> {
+                    // A depth buffer of their operation's own, at the furthest before it begins.
                     val pixels = frame.width * frame.height
                     if (depths.size < pixels) depths = FloatArray(pixels)
-                    depths.fill(1f, 0, pixels)
-                    for (i in 0 until frame.count(c)) triangle(frame, frame.first(c) + i, current, depths)
+                    if (!frame.sharesDepth(c)) depths.fill(1f, 0, pixels)
+                    val picture = if (frame.drawsImage(c)) frame.texture(c) else -1
+                    for (i in 0 until frame.count(c)) triangle(frame, frame.first(c) + i, current, depths, picture)
                 }
                 GpuFrame.BEGIN_LAYER -> {
                     if (layers.size <= depth) layers.add(IntArray(frame.width * frame.height))
@@ -453,11 +456,13 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
      * that two triangles sharing an edge draw each pixel along it once. The colours of the
      * corners, premultiplied, are blended by where the centre lies between them. With a
      * [depth] buffer, so are the corners' depths, and a pixel is drawn only where its depth is
-     * no further than the buffer's, which then takes it (WebGPU's `less-equal`).
+     * no further than the buffer's, which then takes it (WebGPU's `less-equal`). With a
+     * [picture] of the store, the colours are multiplied by what it shows there, and a pixel
+     * where it shows nothing is left out, depth and all.
      */
-    private fun triangle(frame: GpuFrame, index: Int, target: IntArray, depth: FloatArray?) {
-        val d = frame.triangles.data
-        val at = index * TriangleInstance.SIZE
+    private fun triangle(frame: GpuFrame, index: Int, target: IntArray, depth: FloatArray?, picture: Int = -1) {
+        val d = if (picture < 0) frame.triangles.data else frame.pictureTriangles.data
+        val at = index * if (picture < 0) TriangleInstance.SIZE else PictureTriangleInstance.SIZE
         val x0 = d[at]
         val y0 = d[at + 1]
         var x1 = d[at + 2]
@@ -470,6 +475,10 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
         val z0 = d[at + TriangleInstance.DEPTHS]
         var z1 = d[at + TriangleInstance.DEPTHS + 1]
         var z2 = d[at + TriangleInstance.DEPTHS + 2]
+        // Where the corners' places in the picture are.
+        val p0 = at + PictureTriangleInstance.PLACES
+        var p1 = p0 + 2
+        var p2 = p0 + 4
         var area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
         if (area == 0f) return
         if (area < 0f) {
@@ -478,6 +487,7 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
             val ty = y1; y1 = y2; y2 = ty
             val tc = c1; c1 = c2; c2 = tc
             val tz = z1; z1 = z2; z2 = tz
+            val tp = p1; p1 = p2; p2 = tp
             area = -area
         }
         // With y downwards and the corners clockwise on screen, a top edge runs right along a
@@ -501,6 +511,14 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
             val l0 = w0 / area
             val l1 = w1 / area
             val l2 = w2 / area
+            if (picture >= 0) {
+                look(
+                    images!!, picture, d, at,
+                    d[p0] * l0 + d[p1] * l1 + d[p2] * l2, d[p0 + 1] * l0 + d[p1 + 1] * l1 + d[p2 + 1] * l2,
+                )
+                // Less than half a step of alpha is nothing, however a GPU rounds.
+                if (seen[3] < 0.002f) return@forPixels
+            }
             if (depth != null) {
                 val z = z0 * l0 + z1 * l1 + z2 * l2
                 if (z > depth[pixel]) return@forPixels
@@ -508,12 +526,51 @@ class CpuRenderer(private val atlas: GlyphAtlas, private val images: ImageStore?
             }
             blend(
                 target, pixel,
-                (r0 * l0 + r1 * l1 + r2 * l2) * clip,
-                (g0 * l0 + g1 * l1 + g2 * l2) * clip,
-                (b0 * l0 + b1 * l1 + b2 * l2) * clip,
-                (a0 * l0 + a1 * l1 + a2 * l2) * clip,
+                (r0 * l0 + r1 * l1 + r2 * l2) * clip * seen[0],
+                (g0 * l0 + g1 * l1 + g2 * l2) * clip * seen[1],
+                (b0 * l0 + b1 * l1 + b2 * l2) * clip * seen[2],
+                (a0 * l0 + a1 * l1 + a2 * l2) * clip * seen[3],
             )
         }
+        seen.fill(1f)
+    }
+
+    // What the picture of the triangle being drawn shows, premultiplied; all 1 without one.
+    private val seen = FloatArray(4) { 1f }
+
+    /** Puts into [seen] what picture [id] shows at ([x], [y]), as the instance at [at] of [d] has it. */
+    private fun look(store: ImageStore, id: Int, d: FloatArray, at: Int, x: Float, y: Float) {
+        val repeats = d[at + PictureTriangleInstance.REPEATS].toInt()
+        val left = d[at + PictureTriangleInstance.PART].toInt()
+        val top = d[at + PictureTriangleInstance.PART + 1].toInt()
+        val width = d[at + PictureTriangleInstance.PART + 2].toInt()
+        val height = d[at + PictureTriangleInstance.PART + 3].toInt()
+        val smooth = d[at + PictureTriangleInstance.SMOOTH] > 0f
+        // Bilinear: the four texels around the place, or the one it is in.
+        val u = x * width - if (smooth) 0.5f else 0f
+        val v = y * height - if (smooth) 0.5f else 0f
+        val fu = floor(u)
+        val fv = floor(v)
+        val wx = if (smooth) u - fu else 0f
+        val wy = if (smooth) v - fv else 0f
+        val x0 = left + wrap(fu.toInt(), width, repeats % 3)
+        val x1 = left + wrap(fu.toInt() + 1, width, repeats % 3)
+        val y0 = top + wrap(fv.toInt(), height, repeats / 3)
+        val y1 = top + wrap(fv.toInt() + 1, height, repeats / 3)
+        val pixels = store.pixels(id)
+        val row = store.width(id)
+        for (c in 0 until 4) {
+            val high = (pixels[4 * (y0 * row + x0) + c].toInt() and 0xFF) * (1f - wx) + (pixels[4 * (y0 * row + x1) + c].toInt() and 0xFF) * wx
+            val low = (pixels[4 * (y1 * row + x0) + c].toInt() and 0xFF) * (1f - wx) + (pixels[4 * (y1 * row + x1) + c].toInt() and 0xFF) * wx
+            seen[c] = (high * (1f - wy) + low * wy) / 255f
+        }
+    }
+
+    /** Which of [size] texels [i] is, beyond them as [repeat] says ([PictureTriangleInstance.CLAMP] and so on). */
+    private fun wrap(i: Int, size: Int, repeat: Int): Int = when (repeat) {
+        PictureTriangleInstance.REPEAT -> i.mod(size)
+        PictureTriangleInstance.MIRROR -> i.mod(2 * size).let { if (it < size) it else 2 * size - 1 - it }
+        else -> i.coerceIn(0, size - 1)
     }
 
     // -----------------------------------------------------------------------------------------

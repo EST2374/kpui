@@ -35,6 +35,10 @@ object Shaders {
      */
     const val DEPTH_TRIANGLE_FRAGMENT = "depth_triangle_fragment"
 
+    /** The shaders of [GpuFrame.DRAW_PICTURE_TRIANGLES] and, with a depth buffer, [GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES]. */
+    const val PICTURE_TRIANGLE_VERTEX = "picture_triangle_vertex"
+    const val PICTURE_TRIANGLE_FRAGMENT = "picture_triangle_fragment"
+
     /** The depth buffer's format for [DEPTH_TRIANGLE_FRAGMENT]: 32-bit floats, which every WebGPU has. */
     const val DEPTH_FORMAT_NAME = "depth32float"
 
@@ -397,6 +401,83 @@ fn depth_triangle_fragment(input: TriangleVaryings) -> @location(0) vec4<f32> {
         discard;
     }
     return input.color * clip;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Triangles with a picture: 11 vec4s. A triangle's eight, then the places of corners 0 and 1 in
+// the picture; the place of corner 2, how the picture repeats and whether it is smooth; and the
+// part of the texture that is the picture, in the size that fits.
+// ---------------------------------------------------------------------------------------------
+
+struct PictureTriangleVaryings {
+    @builtin(position) position: vec4<f32>,
+    @location(0) @interpolate(flat) instance: u32,
+    @location(1) color: vec4<f32>,
+    @location(2) place: vec2<f32>,
+}
+
+@vertex
+fn picture_triangle_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> PictureTriangleVaryings {
+    let base = i * 11u;
+    let k = select(v, 0u, v > 2u);
+    var p = instances[base + 1u].xy;
+    var at = instances[base + 9u].xy;
+    if (k == 0u) {
+        p = instances[base].xy;
+        at = instances[base + 8u].xy;
+    } else if (k == 1u) {
+        p = instances[base].zw;
+        at = instances[base + 8u].zw;
+    }
+    let c = instances[base + 2u + k];
+    let z = instances[base + 7u][k];
+    var out: PictureTriangleVaryings;
+    out.position = vec4<f32>(p.x / viewport.size.x * 2.0 - 1.0, 1.0 - p.y / viewport.size.y * 2.0, z, 1.0);
+    out.instance = i;
+    out.color = vec4<f32>(c.rgb * c.a, c.a);
+    out.place = at;
+    return out;
+}
+
+// Which of size texels i is, beyond them as repeat says: 0 the last one, 1 again, 2 mirrored.
+fn wrap(i: i32, size: i32, repeat: i32) -> i32 {
+    if (repeat == 0) {
+        return clamp(i, 0, size - 1);
+    }
+    let period = size * repeat;
+    let m = ((i % period) + period) % period;
+    return select(2 * size - 1 - m, m, m < size);
+}
+
+@fragment
+fn picture_triangle_fragment(input: PictureTriangleVaryings) -> @location(0) vec4<f32> {
+    let base = input.instance * 11u;
+    let clip = clip_coverage(input.position.xy, instances[base + 5u], instances[base + 6u]);
+    if (clip <= 0.0) {
+        discard;
+    }
+    let how = instances[base + 9u];
+    let part = vec4<i32>(instances[base + 10u]);
+    let repeat_x = i32(how.z) % 3;
+    let repeat_y = i32(how.z) / 3;
+    // Bilinear by hand, as for images, or the texel the place is in.
+    let uv = input.place * vec2<f32>(part.zw) - vec2<f32>(0.5 * how.w);
+    let f = floor(uv);
+    let w = (uv - f) * how.w;
+    let i = vec2<i32>(f);
+    let x0 = part.x + wrap(i.x, part.z, repeat_x);
+    let x1 = part.x + wrap(i.x + 1, part.z, repeat_x);
+    let y0 = part.y + wrap(i.y, part.w, repeat_y);
+    let y1 = part.y + wrap(i.y + 1, part.w, repeat_y);
+    let top = mix(textureLoad(page, vec2<i32>(x0, y0), 0), textureLoad(page, vec2<i32>(x1, y0), 0), w.x);
+    let low = mix(textureLoad(page, vec2<i32>(x0, y1), 0), textureLoad(page, vec2<i32>(x1, y1), 0), w.x);
+    let seen = mix(top, low, w.y);
+    // Where the picture shows nothing there is no depth either; less than half a step of alpha
+    // is nothing, however a GPU rounds.
+    if (seen.a < 0.002) {
+        discard;
+    }
+    return input.color * seen * clip;
 }
 
 // ---------------------------------------------------------------------------------------------

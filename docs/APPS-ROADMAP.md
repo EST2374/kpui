@@ -331,9 +331,10 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     ahead and turned by 50 degrees (`ModelTextureSkiaTest`); the kept order with pictures gives
     what sorting afresh gives (`Scene3DTest`); Khronos' avocado, bottle, helmet, duck and walking
     man looked at as pictures; the `scene3d` benchmark as fast as before. *Done* with Skia and on
-    Android.
-  - *Not yet.* Pictures on triangles with the GPU renderer (WebGPU, WebGL 2 and the CPU
-    reference), which colours by vertex still. JPEG on the native desktop and in the browser,
+    Android, and since with the GPU renderers (WebGPU on the JVM, natively and in the browser,
+    WebGL 2, the CPU reference), held against Skia by `PipelinesTest` and against the CPU
+    reference by each backend's tests.
+  - *Not yet.* JPEG on the native desktop and in the browser,
     whose decoders read PNG only.
     Cameras and lights of a file and more than four bones per vertex are items of their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes

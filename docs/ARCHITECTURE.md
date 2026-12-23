@@ -1428,9 +1428,9 @@ differ the mesh carries the picture as well (`Mesh.picture`, internal: a `Triang
 vertex's place in it and its colour without it). `scene3d` then works out a second colour per
 vertex, the light without the picture's colour, and hands the scene both, with the picture and
 the places per triangle (`Scene.triangles` with `TrianglePictures`). Skia and Android draw runs of
-triangles with the same picture with one `drawVertices` that multiplies the two; a renderer
-that does not know pictures (the GPU renderer, so far) overrides nothing and draws the
-first colours, a blurred likeness. The kept calls and the kept order hold for pictures as for the
+triangles with the same picture with one `drawVertices` that multiplies the two, the GPU
+renderers with a pipeline of its own (below); a renderer that does not know pictures overrides
+nothing and draws the first colours, a blurred likeness. The kept calls and the kept order hold for pictures as for the
 rest, and a scene without any pays for none of it. Three things follow from drawing it in 2D.
 `drawVertices` lays a picture on evenly across a triangle, without the perspective, so a mesh's
 large triangles are cut until no side is longer than a sixth of the mesh (`Pieces`; both
@@ -1534,6 +1534,22 @@ change it there and in the text above together.
   there the triangles go into a texture of the frame's size with a 24-bit depth buffer of its
   own, cleared for each operation, and that texture is laid onto the target as a layer of
   full opacity is.
+- **Triangles with a picture** are a kind of their own (`PictureTriangleInstance`: a triangle,
+  whose colours are the light, and the place in the picture of each corner), so that scenes
+  without pictures carry nothing more. A model whose materials have different pictures is
+  several commands of one operation, which must share one depth buffer: a depth command goes
+  on with the buffer of the one before when both are of the same operation
+  (`GpuFrame.sharesDepth`). Within an operation, opaque triangles with depths may be drawn in
+  any order, and the batcher does so once the operation has eight commands, or a model whose
+  sorted triangles alternate between two pictures would be a draw call per triangle. A pixel
+  where the picture shows nothing writes no depth.
+- **Pictures on triangles are kept in halves.** Seen from afar, many of a picture's pixels fall
+  on one of the screen's, and picking four of them flickers as the model turns. `ImageStore.sizes`
+  puts the picture and its halves down to one pixel side by side into one texture, half as large
+  again as the picture; the batcher picks the size for each triangle from the areas it covers in
+  the picture and on the screen, which is exact, since a triangle's picture lies on it evenly.
+  A picture larger than 4096 pixels a side starts at its half. The first frame pays for the
+  halves: some 100 ms on the JVM for one of 2048 by 2048.
 - **Batching.** An instance joins the last draw command of its kind and texture if nothing
   drawn after that command overlaps it: drawing it earlier changes nothing then. Where
   commands are is kept as up to eight boxes each, not one, or a heading's text would reach

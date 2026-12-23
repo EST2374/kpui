@@ -6,11 +6,14 @@ import dev.kpui.Edges
 import dev.kpui.Icons
 import dev.kpui.Image
 import dev.kpui.Path
+import dev.kpui.PictureRepeat
 import dev.kpui.Rect
 import dev.kpui.Scene
 import dev.kpui.TextStyle
 import dev.kpui.ThemeManager
 import dev.kpui.ThemeMode
+import dev.kpui.TrianglePicture
+import dev.kpui.TrianglePictures
 import dev.kpui.examples.gallery.GalleryView
 import dev.kpui.gpu.CpuRenderer
 import dev.kpui.gpu.GlyphAtlas
@@ -164,12 +167,15 @@ class WgpuRendererTest {
         }
     }
 
-    /** A checkerboard of eight pixels, its right quarter half transparent; RGBA, premultiplied. */
-    private fun checkerboard(width: Int, height: Int): Image {
+    /**
+     * A checkerboard of eight pixels, its right quarter half transparent, or with [clear] every
+     * other field gone; RGBA, premultiplied.
+     */
+    private fun checkerboard(width: Int, height: Int, clear: Boolean = false): Image {
         val pixels = ByteArray(width * height * 4)
         for (y in 0 until height) for (x in 0 until width) {
             val color = if ((x / 8 + y / 8) % 2 == 0) 0x2F6FEB else 0xE0672B
-            val alpha = if (x >= width * 3 / 4) 0x80 else 0xFF
+            val alpha = if (clear) { if ((x / 8 + y / 8) % 2 == 0) 0xFF else 0 } else if (x >= width * 3 / 4) 0x80 else 0xFF
             val at = 4 * (y * width + x)
             pixels[at] = ((color ushr 16 and 0xFF) * alpha / 255).toByte()
             pixels[at + 1] = ((color ushr 8 and 0xFF) * alpha / 255).toByte()
@@ -177,6 +183,63 @@ class WgpuRendererTest {
             pixels[at + 3] = alpha.toByte()
         }
         return Image(width, height, pixels)
+    }
+
+    /**
+     * Triangles that carry pictures (K17): repeated, mirrored and with their edge going on,
+     * smooth and not, large and far smaller than the picture, in a rounded clip and in a layer;
+     * then with depths, two pictures and plain triangles in one depth buffer, that cut through
+     * each other and let what is behind through where a picture is clear.
+     */
+    private fun picturesOnTriangles(): Scene {
+        val board = checkerboard(48, 32)
+        // Clear in every other field, for what is behind to show.
+        val grid = checkerboard(32, 32, clear = true)
+        val sides = floatArrayOf(0f, 0f, 70.3f, 5.4f, 0.2f, 60.7f, 70.3f, 5.4f, 66.1f, 67.9f, 0.2f, 60.7f)
+        val plain = intArrayOf(
+            rgb(0xD63B30).argb, rgb(0xE0672B).argb, rgb(0xD63B30).argb, rgb(0x2F6FEB).argb, rgb(0x2F6FEB).argb, rgb(0x0F9D6E).argb,
+        )
+        fun carrying(u: Float, v: Float, vararg pictures: TrianglePicture?) = TrianglePictures(pictures.size).also {
+            for ((t, picture) in pictures.withIndex()) {
+                it.pictures[t] = picture
+                val places = if (t % 2 == 0) floatArrayOf(0f, 0f, u, 0f, 0f, v) else floatArrayOf(u, 0f, u, v, 0f, v)
+                places.copyInto(it.places, 6 * t)
+                intArrayOf(-1, rgb(0x808890).argb, rgba(0xFFFFFFC0).argb).copyInto(it.light, 3 * t)
+            }
+        }
+        val smooth = TrianglePicture(board)
+        val pixels = TrianglePicture(board, smooth = false)
+        val mirrored = TrianglePicture(board, PictureRepeat.Mirror, PictureRepeat.Clamp)
+        val fence = TrianglePicture(grid)
+        val small = FloatArray(12) { sides[it] / 5f }
+        // One leaning back to the right, one to the left, then two upright ones across both.
+        val crossing = floatArrayOf(0f, 0f, 80f, 10f, 0f, 60f, 80f, 0f, 80f, 60f, 0f, 30f, 10f, 5f, 70f, 5f, 10f, 62f, 72f, 4f, 72f, 60f, 12f, 60f)
+        val depths = floatArrayOf(0.1f, 0.9f, 0.1f, 0.1f, 0.1f, 0.9f, 0.413f, 0.413f, 0.413f, 0.467f, 0.467f, 0.467f)
+        return Scene().apply {
+            triangles(sides, plain, 2, 10.3f, 10.6f, null, carrying(1f, 1f, smooth, smooth))
+            triangles(sides, plain, 2, 90f, 10f, null, carrying(-1.6f, 2.3f, pixels, pixels))
+            triangles(sides, plain, 2, 170f, 10f, null, carrying(1.7f, 1.4f, mirrored, null))
+            triangles(small, plain, 2, 250f, 10f, null, carrying(1f, 1f, smooth, fence))
+            triangles(small, plain, 2, 250f, 40f, null, carrying(8f, 8f, smooth, mirrored))
+            pushClip(Rect(12f, 90f, 60f, 60f), Corners.all(18f))
+            triangles(sides, plain, 2, 10f, 90f, null, carrying(1f, 1f, fence, smooth))
+            popClip()
+            triangles(crossing, plain + plain, 4, 90.3f, 90.6f, depths, carrying(1f, 1f, smooth, null, fence, pixels))
+            pushLayer(0.6f)
+            quad(Rect(190f, 100f, 60f, 40f), Corners.all(6f), rgb(0x1B1D21))
+            triangles(crossing, plain + plain, 4, 185f, 90f, depths, carrying(1f, 1f, null, fence, fence, null))
+            popLayer()
+        }
+    }
+
+    @Test
+    fun picturesOnTrianglesAsTheCpuDrawsThem() {
+        val scene = picturesOnTriangles()
+        for (scale in listOf(1f, 1.5f, 2f)) {
+            val width = (290 * scale).toInt()
+            val height = (165 * scale).toInt()
+            check("pictures-on-triangles-$scale", scene, width, height, scale, edgePixels = width * height / 4000)
+        }
     }
 
     /** The gallery as the screenshots show it, light and dark. */

@@ -299,7 +299,7 @@ class Scene {
      * [triangles] some of which carry a picture ([TrianglePictures]), kept as the other arrays
      * are. [colors] then holds for those triangles too what to draw without it, the picture's
      * own colour at each corner included: a renderer that does not draw pictures on triangles
-     * (the GPU renderer, for now) goes by them alone.
+     * goes by them alone.
      */
     fun triangles(xy: FloatArray, colors: IntArray, count: Int, x: Float, y: Float, depths: FloatArray?, pictures: TrianglePictures?) {
         require(count >= 0 && xy.size >= count * 6 && colors.size >= count * 3) {

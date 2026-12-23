@@ -124,6 +124,38 @@ object TriangleInstance {
     const val SIZE = 32
 }
 
+/**
+ * The layout of a triangle that carries a picture: a [TriangleInstance], whose colours are the
+ * light the picture is multiplied by, then where in the picture each corner lies, and which
+ * part of the texture is the picture. A texture holds a picture in several sizes, each half the
+ * one before ([ImageStore.sizes]); [SceneBatcher] picks the one that fits how large the
+ * triangle is on the screen, since that is the same all over a flat triangle.
+ */
+object PictureTriangleInstance {
+    /**
+     * The place of the first corner, then of the second, each x, y from 0 to 1 across the
+     * picture, and beyond that where it repeats.
+     */
+    const val PLACES = 32
+
+    /** The place of the third corner. */
+    const val THIRD_PLACE = 36
+
+    /** How the picture goes on beyond its edges: along x, plus three times along y ([CLAMP], [REPEAT], [MIRROR]). */
+    const val REPEATS = 38
+
+    /** 1 if a place between pixels mixes the four around it, 0 if it shows the nearest. */
+    const val SMOOTH = 39
+
+    /** x, y, width, height of the size of the picture to look at, in pixels of the texture. */
+    const val PART = 40
+    const val SIZE = 44
+
+    const val CLAMP = 0
+    const val REPEAT = 1
+    const val MIRROR = 2
+}
+
 /** A growing array of instances of [stride] floats each, kept from frame to frame. */
 class InstanceBuffer(val stride: Int) {
     /** The instances one after the other. Only the first [count] are valid. */
@@ -167,6 +199,7 @@ class GpuFrame {
     val glyphs = InstanceBuffer(GlyphInstance.SIZE)
     val images = InstanceBuffer(ImageInstance.SIZE)
     val triangles = InstanceBuffer(TriangleInstance.SIZE)
+    val pictureTriangles = InstanceBuffer(PictureTriangleInstance.SIZE)
 
     /**
      * Operations of the scene that could not be drawn: platform text layouts, and paths and
@@ -180,6 +213,7 @@ class GpuFrame {
     private var firsts = IntArray(64)
     private var counts = IntArray(64)
     private var opacities = FloatArray(64)
+    private var goesOn = BooleanArray(64)
     // For a layer, LAYER_DATA floats a command: how large it is drawn, around which point and
     // turned by how much, then the clip it is drawn through (left, top, right, bottom, radii).
     private var growths = FloatArray(LAYER_DATA * 64)
@@ -190,15 +224,27 @@ class GpuFrame {
 
     /**
      * What command [index] does: [DRAW_QUADS], [DRAW_SHADOWS], [DRAW_GLYPHS], [DRAW_IMAGES],
-     * [DRAW_TRIANGLES], [DRAW_DEPTH_TRIANGLES], [BEGIN_LAYER] or [END_LAYER].
+     * [DRAW_TRIANGLES], [DRAW_DEPTH_TRIANGLES], [DRAW_PICTURE_TRIANGLES],
+     * [DRAW_DEPTH_PICTURE_TRIANGLES], [BEGIN_LAYER] or [END_LAYER].
      */
     fun kind(index: Int): Int = kinds[index]
 
     /**
-     * For [DRAW_GLYPHS], the atlas page to sample ([GlyphAtlas.pages]); for [DRAW_IMAGES], the
-     * number of the image in the [ImageStore].
+     * For [DRAW_GLYPHS], the atlas page to sample ([GlyphAtlas.pages]); for [DRAW_IMAGES] and
+     * triangles with a picture, the number of the image in the [ImageStore].
      */
     fun texture(index: Int): Int = textures[index]
+
+    /** Whether command [index] samples an image of the [ImageStore], number [texture]. */
+    fun drawsImage(index: Int): Boolean =
+        kinds[index] == DRAW_IMAGES || kinds[index] == DRAW_PICTURE_TRIANGLES || kinds[index] == DRAW_DEPTH_PICTURE_TRIANGLES
+
+    /**
+     * For [DRAW_DEPTH_TRIANGLES] and [DRAW_DEPTH_PICTURE_TRIANGLES]: whether it belongs with the
+     * command right before it, which is one of the two as well, and is drawn with the same depth
+     * buffer as that left it. Otherwise it begins with one cleared to the furthest.
+     */
+    fun sharesDepth(index: Int): Boolean = index in 0 until commandCount && goesOn[index]
 
     /** The first instance a draw command draws, in the buffer of its kind. */
     fun first(index: Int): Int = firsts[index]
@@ -271,11 +317,12 @@ class GpuFrame {
         glyphs.clear()
         images.clear()
         triangles.clear()
+        pictureTriangles.clear()
         skipped = 0
         commandCount = 0
     }
 
-    internal fun addCommand(kind: Int, texture: Int, first: Int, count: Int, opacity: Float) {
+    internal fun addCommand(kind: Int, texture: Int, first: Int, count: Int, opacity: Float, sharesDepth: Boolean = false) {
         if (commandCount == kinds.size) {
             val size = commandCount * 2
             kinds = kinds.copyOf(size)
@@ -283,6 +330,7 @@ class GpuFrame {
             firsts = firsts.copyOf(size)
             counts = counts.copyOf(size)
             opacities = opacities.copyOf(size)
+            goesOn = goesOn.copyOf(size)
             growths = growths.copyOf(LAYER_DATA * size)
         }
         kinds[commandCount] = kind
@@ -290,6 +338,7 @@ class GpuFrame {
         firsts[commandCount] = first
         counts[commandCount] = count
         opacities[commandCount] = opacity
+        goesOn[commandCount] = sharesDepth
         commandCount++
     }
 
@@ -355,11 +404,18 @@ class GpuFrame {
          * Triangles with depths ([TriangleInstance.DEPTHS]), all from one `Scene.triangles`:
          * drawn with a depth buffer of their own, cleared to the furthest before them, so that
          * a pixel shows the nearest triangle there, the later one of two as near. What is
-         * already in the target stays under them.
+         * already in the target stays under them. Those of one operation take several commands
+         * if some carry pictures, which then share the depth buffer ([sharesDepth]).
          */
         const val DRAW_DEPTH_TRIANGLES = 7
 
+        /** Triangles that carry a picture ([PictureTriangleInstance]), all of them the same. */
+        const val DRAW_PICTURE_TRIANGLES = 8
+
+        /** [DRAW_PICTURE_TRIANGLES] with depths, as [DRAW_DEPTH_TRIANGLES] has them. */
+        const val DRAW_DEPTH_PICTURE_TRIANGLES = 9
+
         /** Whether a command of [kind] is a draw call, not the start or end of a layer. */
-        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES || kind == DRAW_TRIANGLES || kind == DRAW_DEPTH_TRIANGLES
+        fun isDraw(kind: Int): Boolean = kind in DRAW_QUADS..DRAW_IMAGES || kind in DRAW_TRIANGLES..DRAW_DEPTH_PICTURE_TRIANGLES
     }
 }

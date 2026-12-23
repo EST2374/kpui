@@ -430,6 +430,84 @@ void main() {
 """
 
     // -----------------------------------------------------------------------------------------
+    // Triangles with a picture: 11 vec4s. A triangle's eight, then the places of corners 0 and 1
+    // in the picture; the place of corner 2, how the picture repeats and whether it is smooth;
+    // and the part of the texture that is the picture, in the size that fits.
+    // -----------------------------------------------------------------------------------------
+
+    private const val PICTURE_TRIANGLE_MAIN = """
+out vec4 v_color;
+out vec2 v_place;
+
+void main() {
+    int i = gl_InstanceID + u_first;
+    int base = i * 11;
+    int k = gl_VertexID;
+    vec2 p = at(base + 1).xy;
+    vec2 place = at(base + 9).xy;
+    if (k == 0) {
+        p = at(base).xy;
+        place = at(base + 8).xy;
+    } else if (k == 1) {
+        p = at(base).zw;
+        place = at(base + 8).zw;
+    }
+    vec4 c = at(base + 2 + k);
+    gl_Position = clip_space(p);
+    if (DEPTH) gl_Position.z = (at(base + 7)[k] * 2.0 - 1.0) * 0.9999;
+    v_instance = i;
+    v_color = vec4(c.rgb * c.a, c.a);
+    v_place = place;
+}
+"""
+
+    const val PICTURE_TRIANGLE_VERTEX = VERTEX + "const bool DEPTH = false;\n" + PICTURE_TRIANGLE_MAIN
+    const val DEPTH_PICTURE_TRIANGLE_VERTEX = VERTEX + "const bool DEPTH = true;\n" + PICTURE_TRIANGLE_MAIN
+
+    const val PICTURE_TRIANGLE_FRAGMENT = FRAGMENT + """
+in vec4 v_color;
+in vec2 v_place;
+
+// Which of size texels i is, beyond them as repeat says: 0 the last one, 1 again, 2 mirrored.
+int wrap(int i, int size, int repeat) {
+    if (repeat == 0) {
+        return clamp(i, 0, size - 1);
+    }
+    int period = size * repeat;
+    // What % gives for a negative number is not defined here.
+    int m = i - period * int(floor(float(i) / float(period)));
+    m = clamp(m, 0, period - 1);
+    return m < size ? m : 2 * size - 1 - m;
+}
+
+void main() {
+    int base = v_instance * 11;
+    float clip = clip_coverage(pixel(), at(base + 5), at(base + 6));
+    if (clip <= 0.0) discard;
+    vec4 how = at(base + 9);
+    ivec4 part = ivec4(at(base + 10));
+    int repeat_x = int(how.z) % 3;
+    int repeat_y = int(how.z) / 3;
+    // Bilinear by hand, as for images, or the texel the place is in.
+    vec2 uv = v_place * vec2(part.zw) - vec2(0.5 * how.w);
+    vec2 f = floor(uv);
+    vec2 w = (uv - f) * how.w;
+    ivec2 i = ivec2(f);
+    int x0 = part.x + wrap(i.x, part.z, repeat_x);
+    int x1 = part.x + wrap(i.x + 1, part.z, repeat_x);
+    int y0 = part.y + wrap(i.y, part.w, repeat_y);
+    int y1 = part.y + wrap(i.y + 1, part.w, repeat_y);
+    vec4 top = mix(texelFetch(u_page, ivec2(x0, y0), 0), texelFetch(u_page, ivec2(x1, y0), 0), w.x);
+    vec4 low = mix(texelFetch(u_page, ivec2(x0, y1), 0), texelFetch(u_page, ivec2(x1, y1), 0), w.x);
+    vec4 seen = mix(top, low, w.y);
+    // Where the picture shows nothing there is no depth either; less than half a step of alpha
+    // is nothing, however a GPU rounds.
+    if (seen.a < 0.002) discard;
+    frag_color = v_color * seen * clip;
+}
+"""
+
+    // -----------------------------------------------------------------------------------------
     // Layers: a texture as large as the target, drawn onto it with an opacity, one vec4 per layer.
     // -----------------------------------------------------------------------------------------
 
