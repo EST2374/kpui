@@ -6,6 +6,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` on Android: a question to the system (`Window.ask`, `pickFiles`) that Android ends
+  without an answer is answered as refused. The Home key in a launcher built with kpui, or a
+  crash of the system's file picker, left it open for good, and since a window asks one thing at
+  a time, no later question was ever shown.
 - `kpui-core` on Android: a canvas that draws hundreds of small things a frame costs less. A
   single straight stroke (`PaintScope.line`, a streak of rain) is drawn as a pill turned
   into place and an evenly rounded box as one, without a path object of Android's each; and
