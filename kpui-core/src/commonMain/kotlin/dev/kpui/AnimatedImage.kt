@@ -279,8 +279,10 @@ internal class GifFrames(private val bytes: ByteArray) : AnimationFrames {
                         delay = u16(at + 2) * 10
                         clear = if (flags and 1 != 0) u8(at + 4) else -1
                     } else if (label == 0xFF && u8(at) == 11 && u8(at + 12) == 3 && u8(at + 13) == 1 && isLoopBlock(at + 1)) {
-                        // Without this block an animation plays once.
-                        loops = u16(at + 14)
+                        // Without this block an animation plays once. The number counts the
+                        // repeats after the first time, as browsers take it; 0 is for ever.
+                        val repeats = u16(at + 14)
+                        loops = if (repeats == 0) 0 else repeats + 1
                     }
                     at = skipBlocks(at)
                 }
