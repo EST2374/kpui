@@ -842,7 +842,7 @@ class PaintScope internal constructor(
     }
 
     internal fun paintLottie(animation: Lottie, frame: Float, x: Float, y: Float, width: Float, height: Float) {
-        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height)
+        animation.paint(cx.scene, frame, origin.x + x, origin.y + y, width, height, cx.text)
     }
 
     /** A straight stroke of [width] with round ends. */

@@ -359,9 +359,12 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     than 1 % of the pixels more than 48 of 255 apart (0.0 to 0.34 % now); reading, timing,
     easing and the player in common tests on every platform (`LottieTest`,
     `LottieSkottieTest`). A frame costs 10 to 40 µs on the desktop. *Done.*
-    *Not yet:* masks and track mattes (drawn whole), gradients (their middle colour), dashes,
-    stroke ends other than round, image and text layers, expressions; they need paths with
-    gradients and clips in the scene (FEEDBACK 209).
+    Since then: gradients, dashes, the ends and corners of strokes, masks, track mattes and
+    images that are in the file (FEEDBACK 209), and text layers with their animators, drawn with
+    the letters' shapes from the file or, where it has none, with a font of the system
+    (`LottieTextTest`; on the two text files 0.14 to 0.51 % of the pixels differ from Skottie's).
+    *Not yet:* text along a path, effects, blend modes, a mask's feather and expansion,
+    expressions.
 
 ## Shared groundwork
 

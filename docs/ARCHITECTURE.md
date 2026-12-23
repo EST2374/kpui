@@ -1471,6 +1471,15 @@ clip and shade natively and keep the native objects with the paint; the GPU rend
 the masks of the path and its clips on the CPU as the atlas makes the tile (`MaskPainter`), and
 puts a gradient into the tile's colours. Strokes stay out of it: `strokeOutline` turns one with
 dashes, flat or square ends, mitred or bevelled corners, a gradient or a clip into a path to fill.
+
+A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
+animator is kept with the text; for a frame each animator says how much it takes hold of each
+letter, by its selector, and the letters get a transform and colours of their own from that. A
+letter whose shape is in the file is then a path like all others, so masks and mattes cut it and
+text can be a matte itself; letters of the same paint that follow each other are one path. One
+that is not in the file is laid out by the window's text system, at its own size and not at the
+one the user reads at (`TextLayoutCache.layoutAtOwnSize`), and turned by a layer.
+
 `lottie(animation)` is a `LottiePlayer` that keeps its start time as `AnimatedImg` does and
 asks for the file's next frame as `PaintScope.nextFrame(afterMillis)` does, so a
 30-frames-a-second animation costs 30 frames a second on a screen of any rate. A frame of the

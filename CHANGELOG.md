@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: the text layers of a Lottie are drawn: set from the left, the right or the middle,
+  tracked, wrapped in a box, filled and stroked, changing at a keyframe, and with the animators
+  that move, turn, grow, fade and colour its letters, words or lines one after the other. The
+  letters are the shapes that the file brings with it; those it has none of come from the
+  system's fonts.
 - `kpui-core`: a playing Lottie draws each frame of its file once. The time of the next one was
   rounded down, so that a frame could come just before it and another right after.
 - Example animation viewer: a Lottie is drawn as often as its file has frames in a second, at
@@ -176,8 +181,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   drawn in common code on every platform: shape layers (paths, rectangles, ellipses, stars,
   groups, fills, strokes, trim paths, repeaters), solids, nulls and parents, precompositions,
   eased, held and curved keyframes, linear and radial gradients with their opacity, masks and
-  track mattes, dashes, the ends and corners of strokes, and images that are in the file. Text,
-  effects, blend modes and a mask's feather are not drawn yet.
+  track mattes, dashes, the ends and corners of strokes, and images that are in the file.
+  Effects, blend modes and a mask's feather are not drawn yet.
 - `kpui-core`: `PaintScope.path(path, PathPaint(...))` fills a path with a colour or a
   `PathGradient`, linear or radial, that lies where one says and not along the path's box, and
   cuts it by other paths (`PathClip`: inside any of some shapes, or outside of all of them;
