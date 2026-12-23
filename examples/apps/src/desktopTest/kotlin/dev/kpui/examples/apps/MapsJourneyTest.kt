@@ -6,6 +6,7 @@ import dev.kpui.examples.apps.maps.Compass
 import dev.kpui.examples.apps.maps.GeoPoint
 import dev.kpui.examples.apps.maps.HeadingFilter
 import dev.kpui.examples.apps.maps.Journey
+import dev.kpui.examples.apps.maps.JourneyGlance
 import dev.kpui.examples.apps.maps.JourneyPanels
 import dev.kpui.examples.apps.maps.JourneyTrouble
 import dev.kpui.examples.apps.maps.MapCamera
@@ -101,12 +102,36 @@ class MapsJourneyTest {
         }
 
         override fun open(link: String) = true
+
+        /** What a journey says outside the app, in order; `null` is "nothing any more". */
+        val said = ArrayList<JourneyGlance?>()
+
+        /** Whether this phone keeps the app running for a journey. */
+        var accompanies = false
+
+        /** How often the phone is asked for its place unseen, each time that changed. */
+        val paces = ArrayList<Long>()
+
+        override fun accompany(glance: JourneyGlance?): Boolean {
+            said.add(glance)
+            return accompanies && glance != null && !glance.arrived
+        }
+
+        override val accompanyPermission: String? get() = if (accompanies) "notes" else null
+
+        override fun followUnseen(everyMillis: Long, onFix: (MapFix) -> Unit): AutoCloseable {
+            paces.add(everyMillis)
+            return follow(onFix)
+        }
     }
 
     private class Allowing : PlatformAsker {
+        val asked = ArrayList<List<String>>()
+
         @Suppress("UNCHECKED_CAST")
         override suspend fun <A> ask(request: PlatformRequest<A>): A {
             request as PermissionRequest
+            asked.add(request.permissions)
             return PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
         }
 
@@ -461,6 +486,145 @@ class MapsJourneyTest {
         window.advance(120_000L)
         window.answered()
         assertEquals(asked + 1, server.plansAsked.size)
+    }
+
+    @Test
+    fun aJourneyGoesOnUnseenWhereThePhoneShowsIt() {
+        val phone = Phone().also { it.accompanies = true }
+        val opened = open(phone)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        opened.travel()
+        val journey = model.journey
+        val route = journey.route!!
+        val walk = route.legs[0]
+        val tram = route.legs[1]
+        val bus = route.legs[3]
+        val first = phone.said.last()!!
+        assertEquals("Walk to ${walk.to.name}", first.title)
+        assertTrue(first.text.endsWith("then Tram 1 at ${clock(tram.start)} +3"), first.text)
+        assertEquals(clock(tram.start), first.short)
+
+        // The app is left. The phone is still asked, and the journey moves on by its places.
+        model.pause()
+        assertEquals(listOf(Journey.PACE_MILLIS), phone.paces, "on foot, often")
+        val camera = model.camera
+        phone.at(walk.to.point)
+        window.advance(0)
+        assertEquals(1, journey.leg)
+        assertEquals("Tram 1 towards ${tram.headsign}", phone.said.last()!!.title)
+        assertTrue(phone.said.last()!!.text.startsWith("Leaves ${clock(tram.start)} +3 from ${tram.from.name}"), phone.said.last()!!.text)
+        now = tram.start + 1_000L
+        phone.at(tram.stops[0].point)
+        window.advance(0)
+        assertEquals("${tram.stops.size} stops", phone.said.last()!!.short)
+        assertTrue(phone.said.last()!!.text.startsWith("Get off at ${tram.to.name} · "), phone.said.last()!!.text)
+        assertEquals(camera, model.camera, "the map rests")
+
+        // The delays stay current: a new place does what the sleeping clock did not.
+        val asked = server.plansAsked.size
+        server.cancelled.add(bus.trip!!)
+        now += 61_000L
+        phone.at(tram.stops[0].point)
+        repeat(4) { window.answered() }
+        assertEquals(asked + 1, server.plansAsked.size)
+        assertEquals("Bus 7 at ${clock(bus.start)} is cancelled", phone.said.last()!!.trouble)
+
+        // Looked at again, the map is where the phone is.
+        model.resume()
+        window.settle()
+        assertTrue(model.following && model.locating)
+        val here = SampleTown.point(-600.0, 0.0)
+        phone.at(here)
+        window.settle()
+        assertEquals(here, model.here?.point)
+
+        // Its end takes it away, once.
+        val said = phone.said.size
+        journey.end()
+        assertNull(phone.said.last())
+        assertEquals(said + 1, phone.said.size)
+        model.pause()
+        assertNull(phone.onFix, "without a journey nobody is asked")
+        assertEquals(said + 1, phone.said.size)
+    }
+
+    @Test
+    fun arrivedUnseenThePhoneRests() {
+        val phone = Phone().also { it.accompanies = true }
+        val opened = open(phone)
+        val (window, model) = opened.window to opened.model
+        opened.travel()
+        model.pause()
+        phone.at(model.journey.route!!.legs.last().to.point)
+        repeat(4) { if (!model.journey.arrived) model.journey.next() }
+        window.advance(0)
+        if (!model.journey.arrived) phone.at(model.journey.route!!.legs.last().to.point)
+        window.advance(0)
+        assertTrue(model.journey.arrived)
+        val last = phone.said.last()!!
+        assertTrue(last.arrived)
+        assertEquals("You have arrived" to "Harbour", last.title to last.text)
+        assertNull(phone.onFix, "nothing is asked any more")
+        val said = phone.said.size
+        now += 120_000L
+        window.advance(120_000L)
+        assertEquals(said, phone.said.size)
+    }
+
+    @Test
+    fun aJourneyRestsUnseenWhereThePhoneDoesNotShowIt() {
+        val phone = Phone()
+        val opened = open(phone)
+        val (window, model, server) = Triple(opened.window, opened.model, opened.server)
+        opened.travel()
+        model.pause()
+        assertNull(phone.onFix)
+        val asked = server.plansAsked.size
+        now += 600_000L
+        window.advance(600_000L)
+        assertEquals(asked, server.plansAsked.size)
+        model.resume()
+        window.settle()
+        assertNotNull(phone.onFix)
+
+        // Or where it stops doing so: the user took the leave back, say.
+        phone.accompanies = true
+        model.resume()
+        window.settle()
+        model.pause()
+        assertNotNull(phone.onFix)
+        model.accompanyLost()
+        assertNull(phone.onFix)
+        assertTrue(model.journey.active, "it is still there to come back to")
+    }
+
+    @Test
+    fun onALongRideThePhoneIsAskedSeldom() {
+        val phone = Phone().also { it.accompanies = true }
+        val opened = open(phone)
+        val (window, model) = opened.window to opened.model
+        opened.travel()
+        val journey = model.journey
+        repeat(4) { journey.next() }
+        window.settle()
+        // On the last walk, close to nothing: on foot it is asked often all the same.
+        model.pause()
+        assertEquals(Journey.PACE_MILLIS, phone.paces.last())
+        model.resume()
+        journey.end()
+        window.settle()
+        window.clickText("Start")
+        window.settle()
+        journey.next()
+        // Half an hour before the tram.
+        now = journey.route!!.legs[1].start - 30 * 60_000L
+        model.pause()
+        assertEquals(Journey.PACE_REST, phone.paces.last())
+        // Near its departure, often again.
+        now = journey.route!!.legs[1].start - 3 * 60_000L
+        window.advance(Journey.TICK_MILLIS)
+        repeat(3) { window.answered() }
+        assertEquals(Journey.PACE_MILLIS, phone.paces.last())
     }
 
     // Four minutes before the tram leaves, a minute after the last question: what the server says now.

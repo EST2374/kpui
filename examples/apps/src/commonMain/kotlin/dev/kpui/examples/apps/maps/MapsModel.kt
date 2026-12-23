@@ -64,6 +64,24 @@ interface MapsPlatform {
      */
     fun compass(onHeading: (degrees: Float, atMillis: Long) -> Unit): AutoCloseable? = null
 
+    /**
+     * Shows [glance], where a journey stands, outside the app (a notification that stays), and
+     * keeps the app running for it with nobody looking; `null` takes it away. Called whenever
+     * the words change, for the first time while the app is on screen and may read the location.
+     * Returns whether the app keeps running; `false` (the default) where there is no such thing,
+     * and the journey then rests while the app is not on screen.
+     */
+    fun accompany(glance: JourneyGlance?): Boolean = false
+
+    /** What the user has to allow for [accompany] to be seen; `null` for nothing. Asked for at a journey's start. */
+    val accompanyPermission: String? get() = null
+
+    /**
+     * [follow] while [accompany] keeps the app running and nobody sees the map: a new place
+     * every [everyMillis] or so is enough, and the phone may save what it can.
+     */
+    fun followUnseen(everyMillis: Long, onFix: (MapFix) -> Unit): AutoCloseable = follow(onFix)
+
     /** Opens [link] (a `geo:` link or a web page) in whatever app the system has for it; `false` when none took it. */
     fun open(link: String): Boolean
 
@@ -347,6 +365,13 @@ class MapsModel(
 
     private var wanted = settings.boolean(LOCATING) ?: false
     private var updates: AutoCloseable? = null
+
+    // Whether anybody sees the map, and whether the platform keeps a journey going without.
+    private var seen = true
+    private var accompanied = false
+
+    // How often the phone is asked where it is while nobody looks; 0 while somebody does.
+    private var unseenPace = 0L
 
     // The compass, while it is listened to, and what it says made steady.
     private var compass: AutoCloseable? = null
@@ -800,9 +825,56 @@ class MapsModel(
             settle()
         } else {
             showLeg()
+        }
+        val asker = asker ?: return
+        val platform = platform ?: return
+        launch {
             // Asks for the location as the crosshair does, and the map follows once it is
             // there; a refusal for good is left alone instead of opening the settings.
-            if (location != PermissionState.DeniedForGood) locate()
+            if ((!locating || here == null) && location != PermissionState.DeniedForGood) {
+                location = look(asker, ask = true)
+                if (location == PermissionState.Granted) located()
+            }
+            // One question after the other: Android drops one that comes while another is open.
+            platform.accompanyPermission?.let { asker.ask(PermissionRequest(listOf(it), ask = true)) }
+            accompany()
+        }
+    }
+
+    /**
+     * Shows where the journey stands outside the app, or takes that away. The platform starts
+     * with it only while somebody looks, as Android demands, and once the location may be read.
+     */
+    internal fun accompany() {
+        val platform = platform ?: return
+        val glance = journey.glance?.takeIf { !(seen && it.arrived) }
+        if (glance == null) {
+            if (accompanied) platform.accompany(null)
+            accompanied = false
+        } else if (accompanied || (seen && location == PermissionState.Granted)) {
+            accompanied = platform.accompany(glance)
+        }
+        // Over, or no longer kept running, with nobody looking: the phone has its rest.
+        if (!seen && (!accompanied || glance == null || glance.arrived)) fallAsleep()
+    }
+
+    /** The platform no longer keeps the app running for the journey: it rests until somebody looks. */
+    fun accompanyLost() {
+        accompanied = false
+        if (!seen) fallAsleep()
+    }
+
+    // The journey goes on unseen: the phone tells where it is only as often as that needs.
+    internal fun pace() {
+        if (seen || !accompanied) return
+        val pace = journey.pace
+        if (pace == unseenPace && updates != null) return
+        unseenPace = pace
+        updates?.close()
+        updates = platform?.followUnseen(pace) { found ->
+            fix = found
+            journey.moved(found)
+            journey.beat()
         }
     }
 
@@ -1007,13 +1079,15 @@ class MapsModel(
             } else {
                 look(asker, ask = true)
             }
-            if (location == PermissionState.Granted) {
-                wanted = true
-                settings[LOCATING] = true
-                following = true
-                listen()
-            }
+            if (location == PermissionState.Granted) located()
         }
+    }
+
+    private fun located() {
+        wanted = true
+        settings[LOCATING] = true
+        following = true
+        listen()
     }
 
     private suspend fun look(asker: PlatformAsker, ask: Boolean): PermissionState {
@@ -1120,6 +1194,13 @@ class MapsModel(
 
     /** The app is on screen: shows the phone's place again if it did when the app was left. */
     fun resume() {
+        seen = true
+        if (unseenPace > 0L) {
+            // It was asked seldom; now it is looked at.
+            unseenPace = 0L
+            updates?.close()
+            updates = null
+        }
         retry(force = true)
         journey.resume()
         departures.resume()
@@ -1127,26 +1208,40 @@ class MapsModel(
         if (!wanted || platform == null) return
         launch {
             location = look(asker, ask = false)
-            if (location == PermissionState.Granted) listen()
+            if (location == PermissionState.Granted) {
+                listen()
+                accompany()
+            }
         }
     }
 
-    /** The app left the screen: the phone is not asked where it is or points while nobody looks. */
+    /**
+     * The app left the screen: the phone is not asked where it is or points while nobody looks.
+     * Only a journey the platform accompanies goes on, without the map: its steps move on, its
+     * delays stay current, and what it says shows outside the app.
+     */
     fun pause() {
-        updates?.close()
-        updates = null
+        seen = false
         // What comes after a while away is where the phone is now, not a way it went.
         gliding?.cancel()
         gliding = null
         lost = true
-        journey.pause()
         departures.pause()
         hushCompass()
         ride?.cancel()
         ride = null
         facing = null
-        locating = false
         settle()
+        if (journey.active && !journey.arrived && accompanied) pace() else fallAsleep()
+    }
+
+    // Nothing goes on while nobody looks.
+    private fun fallAsleep() {
+        updates?.close()
+        updates = null
+        unseenPace = 0L
+        journey.pause()
+        locating = false
     }
 
     // -----------------------------------------------------------------------------------------

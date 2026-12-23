@@ -648,6 +648,10 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
   the panel, in place of the player's notification. A paused song keeps its pill for a minute.
   `PlayerWatcher` follows the media sessions, which Android shows to an app that may read the
   notifications. Not there: choosing the headphones from the card.
+- **Something that goes on right now** stands beside the clock in the few letters its app has for
+  the bar: a journey's next departure in Maps ("08:52", "2 stops"). It takes them from where
+  Android 16 has apps put them (`setShortCriticalText`), so a timer or a delivery of another app
+  shows as well. A tap opens the app; a song beside it keeps its cover.
 - **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
   drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
   data are only switched on the system's own pages.

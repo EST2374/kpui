@@ -2069,6 +2069,22 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `MapsJourneyTest`, a recorded answer from Paris in `RoutesTest`, `maps-notices*` and
   `maps-trouble*` screenshots. Left: notices on a stop's departures; a real cancellation seen on
   the way.
+- **A journey goes on without the app** (from EST's notes, 23 December). With another app on
+  screen, or the screen off, a notification says what to do now ("Tram 1 towards Harbour, leaves
+  08:52 +3 from Town Hall", "Get off at Harbour, 2 stops left"), opens Maps with a tap and ends
+  the journey with "End"; its few letters ("08:52", "2 stops") stand beside the clock, in kpui's
+  own status bar (LAUNCHER-ROADMAP.md, H17) and, where Android 16 grants it, in the phone's.
+  What goes wrong while nobody looks is a notification of its own that may be heard. On Android
+  a foreground service holds it (`JourneyKeeper`), and the model outlives its activity
+  (`MapsHolder`). For the battery, the phone is asked for its place every five seconds on foot and
+  near a stop that matters, every thirty on a long ride and there without GPS; the map, the
+  compass and the gliding dot rest, and at the destination all of it does. There is no wake lock:
+  a phone that finds no place at all may sleep until the next one, and its words wait with it.
+  Without the leave to show notifications a journey rests while the app is away, as before. Four
+  cases in `MapsJourneyTest`, one in `StatusBarTest`; tried on an Android 16 emulator with a
+  made-up ride: screen off, the app swiped away, a missed tram, "End", and the arrival, after
+  which nothing asks for the place any more. Left: a real ride on the S24, with its battery use;
+  Samsung's Now Bar; a buzz before the stop to get off at.
 
 ### W9 · Settings (maybe)
 

@@ -10,6 +10,11 @@
          place does as well. Asked for only when the user taps the button for it. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
+    <!-- A journey (W8) goes on with another app on screen, and Android 16 may show where it
+         stands beside the clock; neither asks the user. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+
     <!-- The settings (W9) show whether the Wi-Fi and the mobile data are on; neither asks the user. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -480,6 +485,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Keeps the maps app going while the user is on the way (W8). -->
+        <service
+            android:name=".JourneyKeeper"
+            android:foregroundServiceType="location"
+            android:exported="false" />
         <!-- The maps app (W8): an icon of its own, and the app that takes geo: links. -->
         <activity
             android:name=".MapsActivity"

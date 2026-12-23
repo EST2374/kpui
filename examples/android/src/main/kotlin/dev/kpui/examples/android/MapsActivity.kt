@@ -1,8 +1,10 @@
 package dev.kpui.examples.android
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -18,24 +20,22 @@ import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import dev.kpui.Image
-import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.maps.Compass
 import dev.kpui.examples.apps.maps.DarkMap
 import dev.kpui.examples.apps.maps.GeoPoint
+import dev.kpui.examples.apps.maps.JourneyGlance
 import dev.kpui.examples.apps.maps.MapFix
-import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
 import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.maps.TilePicture
-import dev.kpui.examples.apps.maps.TileStore
-import dev.kpui.examples.apps.maps.UrlHttp
-import java.io.File
 
 /**
  * The maps app on Android (APPS-ROADMAP.md, W8): OpenStreetMap as vector tiles from OpenFreeMap,
@@ -45,16 +45,17 @@ import java.io.File
  */
 class MapsActivity : Activity() {
     private lateinit var view: KpuiView
-    private val store by lazy { TileStore(File(cacheDir, "map-tiles")) }
-    private val model by lazy {
-        MapsModel(UrlHttp(), store, Kpui.settings("maps"), AndroidMaps(this), AndroidAsker(this) { view })
-    }
+    private val model by lazy { MapsHolder.attach(this) }
+
+    /** Asks the user through this activity; the model, which may be older, reaches it by [MapsHolder]. */
+    internal val asker = AndroidAsker(this) { view }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         view = setKpuiContent { MapsView(model) }
         // A link is shown once: after the activity was made anew, the map is where it was left.
         if (savedInstanceState == null) intent?.dataString?.let(model::open)
+        val store = MapsHolder.store(this)
         Thread({ store.trim() }, "kpui-maps-trim").start()
     }
 
@@ -67,17 +68,20 @@ class MapsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        JourneyNotes.seen = true
+        JourneyNotes.looked(this)
         model.resume()
     }
 
-    // Nobody looks: the phone is not asked where it is.
+    // Nobody looks: the phone is not asked where it is, but for a journey ([JourneyKeeper]).
     override fun onPause() {
+        JourneyNotes.seen = false
         model.pause()
         super.onPause()
     }
 
     override fun onDestroy() {
-        if (isFinishing) model.release()
+        MapsHolder.detach(this, isFinishing)
         super.onDestroy()
     }
 }
@@ -85,17 +89,29 @@ class MapsActivity : Activity() {
 /**
  * Where the phone is, from the providers Android has without Google's services: the fused one
  * where the phone has it (Android 12), else GPS and the network side by side. With only the
- * rough location allowed, Android blurs what they say by itself.
+ * rough location allowed, Android blurs what they say by itself. It may outlive the [activity]
+ * that shows the map ([MapsHolder]).
  */
-private class AndroidMaps(private val activity: Activity) : MapsPlatform {
-    private val manager = activity.getSystemService(LocationManager::class.java)
-    private val sensors = activity.getSystemService(SensorManager::class.java)
+internal class AndroidMaps(private val context: Context, private val activity: () -> Activity?) : MapsPlatform {
+    private val manager = context.getSystemService(LocationManager::class.java)
+    private val sensors = context.getSystemService(SensorManager::class.java)
 
     // How far magnetic north lies from true north where the phone is, in degrees.
     private var declination = 0f
 
+    override fun follow(onFix: (MapFix) -> Unit): AutoCloseable = listen(UPDATE_MILLIS, UPDATE_METRES, onFix)
+
+    // Whether the phone moved or not: a new place is also what wakes the app to look for delays.
+    override fun followUnseen(everyMillis: Long, onFix: (MapFix) -> Unit): AutoCloseable = listen(everyMillis, 0f, onFix)
+
+    override fun accompany(glance: JourneyGlance?): Boolean = JourneyNotes.show(context, glance)
+
+    // Before Android 13 an app may show notifications until the user forbids it.
+    override val accompanyPermission: String?
+        get() = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null
+
     @Suppress("MissingPermission")
-    override fun follow(onFix: (MapFix) -> Unit): AutoCloseable {
+    private fun listen(everyMillis: Long, metres: Float, onFix: (MapFix) -> Unit): AutoCloseable {
         val listener = object : LocationListener {
             private var best: Location? = null
 
@@ -140,7 +156,15 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         }
         for (provider in providers) {
             // A provider the granted permission does not cover refuses; the others still tell.
-            runCatching { manager.requestLocationUpdates(provider, UPDATE_MILLIS, UPDATE_METRES, listener, Looper.getMainLooper()) }
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 31 && everyMillis >= SELDOM_MILLIS) {
+                    // On a long ride the network's word for it will do, and leaves the GPS off.
+                    val request = LocationRequest.Builder(everyMillis).setQuality(LocationRequest.QUALITY_BALANCED_POWER_ACCURACY).build()
+                    manager.requestLocationUpdates(provider, request, context.mainExecutor, listener)
+                } else {
+                    manager.requestLocationUpdates(provider, everyMillis, metres, listener, Looper.getMainLooper())
+                }
+            }
         }
         return AutoCloseable { runCatching { manager.removeUpdates(listener) } }
     }
@@ -162,7 +186,7 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
                 // Some phones throw at a vector of more than four values.
                 System.arraycopy(event.values, 0, vector, 0, 4)
                 SensorManager.getRotationMatrixFromVector(matrix, vector)
-                val heading = Compass.heading(matrix, activity.window.decorView.display?.rotation ?: 0) ?: return
+                val heading = Compass.heading(matrix, activity()?.window?.decorView?.display?.rotation ?: 0) ?: return
                 onHeading((heading + declination + 360f) % 360f, event.timestamp / 1_000_000)
             }
 
@@ -173,6 +197,7 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
     }
 
     override fun open(link: String): Boolean {
+        val activity = activity() ?: return false
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(link))
         return try {
             if (link.startsWith("geo:")) {
@@ -214,6 +239,7 @@ private class AndroidMaps(private val activity: Activity) : MapsPlatform {
         const val FUSED = "fused"
         const val UPDATE_MILLIS = 2_000L
         const val UPDATE_METRES = 2f
+        const val SELDOM_MILLIS = 20_000L
         const val FRESH_MILLIS = 10_000L
         const val LAST_KNOWN_MILLIS = 5 * 60_000L
 

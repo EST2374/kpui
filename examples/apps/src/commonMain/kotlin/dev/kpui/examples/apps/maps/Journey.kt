@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.maps
 
+import dev.kpui.Color
 import dev.kpui.Entity
 import dev.kpui.SettingsStore
 import kotlinx.coroutines.CancellationException
@@ -32,7 +33,8 @@ import kotlin.math.sqrt
  * nothing to catch for long, since each request wakes the phone's radio for many seconds. They
  * go through [Transitous]'s memory and its second between requests, as its usage policy asks;
  * a route without live data is never asked for again, nor is any while the app is not on
- * screen ([pause]). When the route server no longer offers the connection, the runs of the lines
+ * screen ([pause]), unless the platform shows the journey there ([MapsPlatform.accompany],
+ * [glance]). When the route server no longer offers the connection, the runs of the lines
  * ahead are asked for one by one: one of them was cancelled, say, or a change can not be made any
  * more. [trouble] says so, and [replan] looks for another way from where the traveller is.
  *
@@ -79,6 +81,10 @@ class Journey internal constructor(
     var trouble: JourneyTrouble? by state(null)
         private set
 
+    /** What to do now in the few words there is room for outside the app; `null` without a journey. */
+    var glance: JourneyGlance? by state(null)
+        private set
+
     // A later connection took the place of one that was missed: said until the next step.
     private var switched: JourneyTrouble? = null
 
@@ -97,6 +103,7 @@ class Journey internal constructor(
     private var question: RouteRequest? = null
     private var ticker: Job? = null
     private var lastRefresh = 0L
+    private var ticked = 0L
 
     /** Whether a route is being travelled. */
     val active: Boolean get() = route != null
@@ -225,7 +232,8 @@ class Journey internal constructor(
     }
 
     private fun watch() {
-        minute = clock() / 60_000L
+        ticked = clock()
+        minute = ticked / 60_000L
         ticker?.cancel()
         ticker = launch {
             while (true) {
@@ -243,9 +251,13 @@ class Journey internal constructor(
 
     /** The app is on screen again: the card's times are brought up to date at once. */
     internal fun resume() {
-        if (route == null || ticker != null) return
-        watch()
-        launch { tick() }
+        if (route == null) return
+        if (ticker == null) {
+            watch()
+            launch { tick() }
+        } else {
+            beat()
+        }
     }
 
     private fun keepRoute() {
@@ -273,7 +285,9 @@ class Journey internal constructor(
         place = null
         trouble = null
         switched = null
+        glance = null
         forget()
+        maps.accompany()
         maps.journeyEnded()
     }
 
@@ -333,12 +347,14 @@ class Journey internal constructor(
     }
 
     private suspend fun tick() {
-        minute = clock() / 60_000L
+        ticked = clock()
+        minute = ticked / 60_000L
         if (clock() - lastRefresh >= refreshEvery()) {
             lastRefresh = clock()
             refresh()
         }
         look()
+        maps.pace()
     }
 
     // How long the live data of before is good enough: a fifth of the time to the nearest
@@ -561,6 +577,50 @@ class Journey internal constructor(
                 JourneyPlace(whereabouts(leg, maps.fix), behind, aboard = leg.mode.transit && (behind > 0 || clock() >= leg.start), seen = maps.fix != null)
             }
         }
+        val before = glance
+        glance = glimpse()
+        if (glance != before && before != null) maps.accompany()
+    }
+
+    // The card in two lines and a word: what the line's badge says there is written out.
+    private fun glimpse(): JourneyGlance? {
+        val leg = current ?: return null
+        if (arrived) return JourneyGlance("You have arrived", destination, "", leg.color, arrived = true)
+        val clock = maps.directions::clockTime
+        fun late(ride: RouteLeg) = if (ride.delayMinutes > 0) " +${ride.delayMinutes}" else ""
+        val ride = nextRide
+        val waits = leg.mode.transit && now < leg.start
+        val title = if (leg.mode.transit) "${rideName(leg)} $headline" else headline
+        val text = when {
+            waits -> "$instruction${late(leg)} $boarding"
+            leg.mode.transit -> "$instruction · $stopsLeft"
+            ride != null -> "$instruction · then ${rideName(ride)} at ${clock(ride.start)}${late(ride)}"
+            else -> "$instruction · $arrival"
+        }
+        val short = when {
+            waits -> clock(leg.start)
+            leg.mode.transit -> (leg.stops.size + 1 - passed(leg)).let { if (it == 1) "1 stop" else "$it stops" }
+            else -> clock(ride?.start ?: route!!.end)
+        }
+        return JourneyGlance(title, text, short, (ride ?: leg).color, trouble?.words)
+    }
+
+    /**
+     * How often the phone needs to say where it is while nobody looks at the map: often on foot
+     * and near a stop that matters, seldom on a long ride.
+     */
+    internal val pace: Long
+        get() {
+            val leg = current ?: return PACE_REST
+            val now = clock()
+            val near = min(abs(leg.end - now), abs(leg.start - now))
+            return if (!leg.mode.transit || near < PACE_NEAR) PACE_MILLIS else PACE_REST
+        }
+
+    // The phone sleeps while nobody looks, and [ticker] with it; a new place wakes it, and what
+    // the ticker would have done meanwhile is done then.
+    internal fun beat() {
+        if (route != null && !arrived && clock() - ticked >= TICK_MILLIS) launch { tick() }
     }
 
     private fun whereabouts(leg: RouteLeg, fix: MapFix?): String {
@@ -625,6 +685,13 @@ class Journey internal constructor(
         // By how much a line is missed for sure: less may be made up on the way.
         private const val MISSED_MILLIS = 60_000L
 
+        /** How often a journey nobody looks at asks the phone for its place, and how often on a long ride. */
+        const val PACE_MILLIS = 5_000L
+        const val PACE_REST = 30_000L
+
+        // How long before and after a ride's ends the place is asked for often.
+        private const val PACE_NEAR = 5 * 60_000L
+
         /** How long after its route's arrival a journey is still taken up again: a train may be that late. */
         const val KEEP_MILLIS = 60 * 60_000L
 
@@ -640,6 +707,21 @@ class Journey internal constructor(
  * has.
  */
 data class JourneyPlace(val words: String, val stops: Int, val aboard: Boolean, val seen: Boolean)
+
+/**
+ * Where a journey stands, for outside the app ([MapsPlatform.accompany]): what to do now in
+ * [title] and [text], the one thing to keep an eye on in [short] (when the line leaves, how many
+ * stops are left), few enough letters for a status bar, and the line's [color]. [trouble] says
+ * why the journey will not go as planned ([JourneyTrouble]).
+ */
+data class JourneyGlance(
+    val title: String,
+    val text: String,
+    val short: String,
+    val color: Color,
+    val trouble: String? = null,
+    val arrived: Boolean = false,
+)
 
 /** A journey that was left on the way, as it was: at leg [leg] of [route], [atStop] stops into it. */
 class LeftJourney internal constructor(
