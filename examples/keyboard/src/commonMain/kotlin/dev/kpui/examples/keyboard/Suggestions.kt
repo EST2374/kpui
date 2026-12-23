@@ -350,6 +350,20 @@ class WordList private constructor(words: Packed) {
             close(small.length, frequency.coerceIn(0, 255).toByte(), how)
         }
 
+        /** Adds the word that [text] holds from [from] to [to], without making a string of it. */
+        fun add(text: String, from: Int, to: Int, frequency: Int) {
+            val start = room(to - from)
+            var how = SMALL
+            for (i in from until to) {
+                val char = text[i]
+                val small = if (char in 'a'..'z') char else char.lowercaseChar()
+                if (small != char) how = if (i == from) CAPITAL else ODD
+                letters[start + i - from] = small
+            }
+            if (how == ODD) odd[count] = text.substring(from, to)
+            close(to - from, frequency.toByte(), how)
+        }
+
         fun add(list: WordList, index: Int) {
             val length = list.lengthAt(index)
             val start = room(length)
@@ -501,9 +515,18 @@ class WordList private constructor(words: Packed) {
         /** Reads `word<TAB>frequency` lines; quickest where they are in the list's own order. */
         fun parse(text: String): WordList {
             val words = Packer(text.length, text.length / 12 + 1)
-            for (line in text.lineSequence()) {
-                val tab = line.indexOf('\t')
-                if (tab > 0) words.add(line.substring(0, tab), line.substring(tab + 1).toIntOrNull() ?: 0)
+            // By the character: a list of 200,000 words has no time for strings of each, and the
+            // keyboard neither suggests nor corrects until it is read.
+            var at = 0
+            while (at < text.length) {
+                val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+                val tab = text.indexOf('\t', at)
+                if (tab in at + 1 until end) {
+                    var frequency = 0
+                    for (i in tab + 1 until end) if (text[i] in '0'..'9') frequency = minOf(frequency * 10 + (text[i] - '0'), 255)
+                    words.add(text, at, tab, frequency)
+                }
+                at = end + 1
             }
             return WordList(words.packed())
         }

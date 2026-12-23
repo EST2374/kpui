@@ -2246,7 +2246,12 @@ among what replaces Samsung's apps; this builds it.
   marked, and not within a key: with the suggestions, 30 ms later. Where a field does not say,
   or the caret is in the middle of a word, the letters typed there are written and neither
   corrected nor learned. `WordAgainTest`, `OwnEditsTest`. Tried on an Android 12 emulator in a
-  plain text field; not on the S24, nor in a web page's or Compose's field.
+  plain text field and in kpui's; not on the S24, nor in a web page's or Compose's field.
+- **The word list is read faster** (2026-12-23, sprint 6, on the above). Until it is read the
+  keyboard neither suggests nor corrects, and the long list made strings of every word and its
+  number on the way. `WordList.parse` reads it by the character now: the German list takes
+  28 ms instead of 190 the first time on the desktop, with the same words. Not measured on the
+  S24.
 
 ### W11 · Log viewer and database client
 

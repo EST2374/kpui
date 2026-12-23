@@ -142,4 +142,17 @@ class WordListTest {
         }.sorted()
         assertTrue(times[times.size / 2] < 4.0, "half of them within ${times[times.size / 2]} ms")
     }
+
+    @Test
+    fun aListIsReadFromItsFile() {
+        val list = WordList.parse("aber\t200\nÄpfel\t90\nHaus\t150\nhaus\t20\nUSB\t80\nWhatsApp\t70\n\nno frequency\nüber\t300")
+        assertEquals(7, list.size, "a line without a tab is none")
+        assertEquals(200, list.frequency("aber"))
+        assertEquals("Äpfel", list.spelled("äpfel"))
+        assertEquals("Haus", list.capitalFor("haus"), "the far more usual of the two")
+        assertEquals("USB", list.spelled("usb"))
+        assertEquals("WhatsApp", list.spelled("whatsapp"))
+        assertEquals(255, list.frequency("über"), "no more than the scale has")
+        assertEquals(0, WordList.parse("").size)
+    }
 }
