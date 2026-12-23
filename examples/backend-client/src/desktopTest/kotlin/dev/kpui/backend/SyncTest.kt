@@ -341,6 +341,10 @@ class SyncTest {
         fun near(address: String) = HomeNetwork.isNear(java.net.InetAddress.getByName(address))
         for (home in listOf("10.0.2.2", "172.20.0.1", "192.168.178.20", "169.254.3.4", "100.64.0.9", "fd00::5", "fe80::1")) assertTrue(near(home), home)
         for (away in listOf("127.0.0.1", "::1", "8.8.8.8", "100.128.0.1", "172.32.0.1", "2001:db8::1")) assertFalse(near(away), away)
+        // The editor asks for a computer's name and no web address (EditorActivity).
+        for ((server, home) in listOf("tcp://192.168.1.5" to true, "tcp://127.0.0.1" to false, "tcp://[fd00::5]" to true, "tcp://pc.local" to true, "tcp://not a name" to false)) {
+            assertEquals(home, runBlocking { HomeNetwork.has(server) }, server)
+        }
         fun bytes(address: String) = java.net.InetAddress.getByName(address).address
         assertTrue(HomeNetwork.covers(bytes("2001:db8:1:2::7"), 64, bytes("2001:db8:1:2:ffff::1")))
         assertFalse(HomeNetwork.covers(bytes("2001:db8:1:2::7"), 64, bytes("2001:db8:1:3::7")))

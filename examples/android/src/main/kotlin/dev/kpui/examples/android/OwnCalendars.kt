@@ -10,7 +10,6 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.text.format.DateFormat
 import android.util.Log
@@ -18,7 +17,6 @@ import dev.kpui.android.AndroidNotifications
 import dev.kpui.backend.Backend
 import dev.kpui.backend.DeviceInfo
 import dev.kpui.backend.FileSyncStore
-import dev.kpui.backend.HomeNetwork
 import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.calendar.CalendarEvent
 import dev.kpui.examples.apps.calendar.CalendarNotes
@@ -40,16 +38,10 @@ import kotlinx.coroutines.launch
 
 /** This phone's account on kpui-backend, one for the notes, the calendar and the contacts. */
 fun phoneBackend(context: Context): Backend {
-    val app = context.applicationContext
-    return Backend.shared(if (Build.VERSION.SDK_INT >= 37) PhoneHomeNetwork(app) else null) {
+    val home = PhoneHomeNetwork.of(context)
+    return Backend.shared(home) {
         DeviceInfo(Build.MODEL.take(64).ifBlank { "Android" }, "android")
     }
-}
-
-/** Android 17's permission for the devices in the user's own network. */
-private class PhoneHomeNetwork(private val context: Context) : HomeNetwork {
-    override val permission = "android.permission.ACCESS_LOCAL_NETWORK"
-    override val allowed: Boolean get() = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 }
 
 /**
