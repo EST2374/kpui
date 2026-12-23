@@ -14,6 +14,7 @@ import dev.kpui.View
 import dev.kpui.Window
 import dev.kpui.WindowHost
 import dev.kpui.knownExtensionsOf
+import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.InternalKpuiApi
 import dev.kpui.filterNameOf
 import dev.kpui.onReadThread
@@ -261,7 +262,7 @@ class DesktopWindow internal constructor(
         frame.contentPane.preferredSize = Dimension((width * units).roundToInt(), (height * units).roundToInt())
         frame.contentPane.layout = java.awt.BorderLayout()
         frame.contentPane.add(layer, java.awt.BorderLayout.CENTER)
-        frame.addWindowListener(object : WindowAdapter() {
+        val listener = object : WindowAdapter() {
             override fun windowClosed(event: WindowEvent) {
                 closed = true
                 timer?.stop()
@@ -270,7 +271,14 @@ class DesktopWindow internal constructor(
                 surface.dispose()
                 onClosed()
             }
-        })
+
+            // The frame has the keyboard or not, whichever of its components has AWT's focus: a
+            // dialog of the program in front of it takes it away like another program's window.
+            override fun windowGainedFocus(event: WindowEvent) = window.setWindowActive(true)
+            override fun windowLostFocus(event: WindowEvent) = window.setWindowActive(false)
+        }
+        frame.addWindowListener(listener)
+        frame.addWindowFocusListener(listener)
         frame.pack()
         frame.setLocationRelativeTo(null)
         frame.isVisible = true
@@ -351,10 +359,11 @@ class DesktopWindow internal constructor(
     /**
      * Opens Swing's file dialog and answers with the files chosen, none when the user
      * cancelled. The dialog runs on the AWT event thread, where `ask` is called; a modal dialog
-     * pumps events while it waits, so the windows keep drawing behind it.
+     * pumps events while it waits, so the windows keep drawing behind it. It is as large as
+     * the window draws ([sizedForScreen]).
      */
-    @OptIn(InternalKpuiApi::class)
-    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) {
+    @OptIn(InternalKpuiApi::class, ExperimentalKpuiApi::class)
+    private fun pickFiles(request: PickFilesRequest, answer: (Any?) -> Unit) = sizedForScreen(frame) { units ->
         val chooser = JFileChooser().apply {
             fileSelectionMode = JFileChooser.FILES_ONLY
             isMultiSelectionEnabled = request.multiple
@@ -373,6 +382,7 @@ class DesktopWindow internal constructor(
                 isAcceptAllFileFilterUsed = false
             }
         }
+        chooser.fitScreen(units)
         val chosen = if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) chosenFiles(chooser) else emptyList()
         answer(PickFilesAnswer(chosen.map { file ->
             PickedFile(file.name, file.length(), try { Files.probeContentType(file.toPath()) } catch (_: Exception) { null }) {

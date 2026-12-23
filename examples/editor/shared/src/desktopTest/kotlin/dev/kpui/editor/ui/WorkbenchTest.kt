@@ -162,6 +162,8 @@ class WorkbenchTest {
         assertNull(bench.picker)
         // Gone into, the folder shown is the one the button opens.
         window.press("projectName")
+        window.clickText("Open folder…")
+        settle(window)
         window.doubleClick("pick:kpui")
         assertEquals("~/Work/kpui/", bench.picker?.text)
         assertTrue(window.shows("Enter opens ~/Work/kpui"))
@@ -220,9 +222,19 @@ class WorkbenchTest {
     fun theProjectsNameAndTheCommandPaletteOpenAnotherFolder() {
         val bench = bench(disk())
         val window = open(bench, kpui)
+        // The project's name lists what can be opened, with the keys.
         window.press("projectName")
-        assertNotNull(bench.picker)
+        assertNull(bench.picker)
+        assertTrue(window.shows("Open folder…") && window.shows("Ctrl+Shift+O"))
+        assertTrue(window.shows("Open file…") && window.shows("Ctrl+O"))
+        assertTrue(window.shows("Close project"))
+        assertFalse(window.shows("Recent projects"), "this is the only project so far")
+        window.clickText("Open folder…")
+        settle(window)
+        assertEquals(dev.kpui.editor.model.PathPicker.Mode.Folder, bench.picker?.mode)
+        assertFalse(window.shows("Close project"), "the menu closed")
         window.key(Keys.Escape)
+        assertNull(bench.picker)
         window.key("a", ctrlShift)
         window.type("open fo")
         assertTrue(window.shows("Open folder…"))
@@ -235,6 +247,193 @@ class WorkbenchTest {
         assertEquals(site, bench.ide?.root)
         assertTrue(window.shows("index.html"))
         assertFalse(window.shows("settings.gradle.kts"), "the tree is the new project's")
+    }
+
+    private fun recents(vararg paths: String) = MemoryStore().also { it.texts[EditorStore.RECENT] = paths.joinToString("") { path -> "$path\n" } }
+
+    @Test
+    fun theProjectsNameListsTheRecentProjectsAndOpensOne() {
+        val fs = disk()
+        val store = recents(kpui, site, "/home/me/Work/Über uns/日本 語", "/home/me/Work/moved")
+        val bench = bench(fs, store)
+        val window = open(bench, kpui)
+        assertEquals(listOf(site, "/home/me/Work/Über uns/日本 語"), bench.ide!!.recentProjects.map { it.path }, "without this project and the one that is gone")
+        window.press("projectName")
+        assertTrue(window.shows("Recent projects"))
+        assertTrue(window.shows("kpui-site") && window.shows("~/Work/kpui-site"), "the name and where it is")
+        assertTrue(window.shows("日本 語") && window.shows("~/Work/Über uns/日本 語"))
+        assertFalse(window.shows("moved"))
+        // A click opens it in this window, and the menu of that project offers the way back.
+        window.press("recent:$site")
+        assertEquals(site, bench.ide?.root)
+        assertTrue(window.shows("index.html"))
+        assertFalse(window.shows("Recent projects"), "the menu closed")
+        assertEquals(listOf(kpui, "/home/me/Work/Über uns/日本 語"), bench.ide!!.recentProjects.map { it.path })
+        window.press("projectName")
+        window.press("recent:$kpui")
+        assertEquals(kpui, bench.ide?.root)
+        assertEquals(listOf(kpui, site, "/home/me/Work/Über uns/日本 語", "/home/me/Work/moved"), bench.recent.paths)
+    }
+
+    @Test
+    fun aRecentProjectFromTheMenuAsksAboutUnsavedFilesFirst() {
+        val fs = disk()
+        val bench = bench(fs, recents(kpui, site))
+        val window = open(bench, kpui)
+        val path = changeUtil(bench, window)
+        window.press("projectName")
+        window.press("recent:$site")
+        assertEquals(listOf(path), bench.unsaved)
+        assertTrue(window.shows("Save changes?"))
+        window.press("unsavedCancel")
+        assertEquals(kpui, bench.ide?.root)
+        window.press("projectName")
+        window.press("recent:$site")
+        window.press("unsavedSave")
+        settle(window)
+        assertEquals(site, bench.ide?.root)
+        assertTrue("re" in fs.contents.getValue(path))
+    }
+
+    @Test
+    fun aProjectThatWasDeletedMeanwhileLeavesTheMenu() {
+        val fs = disk()
+        val bench = bench(fs, recents(kpui, site))
+        val window = open(bench, kpui)
+        assertEquals(listOf(site), bench.ide!!.recentProjects.map { it.path })
+        // Deleted while the editor runs: the next project that opens looks again.
+        fs.contents.remove("$site/index.html")
+        fs.folders.remove(site)
+        bench.openFolder("/home/me/Work/notes")
+        settle(window)
+        assertEquals("/home/me/Work/notes", bench.ide?.root)
+        assertEquals(listOf(kpui), bench.ide!!.recentProjects.map { it.path })
+        // Taken off the list, it leaves the menu of the project that is open too.
+        bench.forget(kpui)
+        settle(window)
+        assertEquals(emptyList(), bench.ide!!.recentProjects)
+        window.press("projectName")
+        assertFalse(window.shows("Recent projects"))
+    }
+
+    @Test
+    fun theMenuBarOpensFoldersFilesAndRecentProjects() {
+        val fs = disk()
+        val bench = bench(fs, recents(kpui, site))
+        val window = open(bench, kpui)
+        for (title in listOf("File", "Edit", "View", "Navigate", "Code")) assertTrue(window.shows(title), title)
+        // Nothing has focus yet: the commands of the window still work from the menu.
+        window.press("File")
+        assertTrue(window.shows("Open folder…") && window.shows("Ctrl+Shift+O"))
+        assertTrue(window.shows("Open recent") && window.shows("Close project") && window.shows("Settings…"))
+        window.clickText("Open file…")
+        settle(window)
+        assertEquals(dev.kpui.editor.model.PathPicker.Mode.File, bench.picker?.mode)
+        window.key("a", ctrl)
+        window.type("~/notes.txt")
+        window.key(Keys.Enter)
+        assertEquals("/home/me/notes.txt", bench.ide!!.files.activePath, "a file from outside the project, in a tab")
+        assertTrue(window.shows("remember the milk"))
+        // With the code focused, Alt+F opens the menu; Open recent hangs a menu of its own.
+        window.clickText("remember the milk")
+        window.key("f", alt)
+        assertTrue(window.shows("Open recent"))
+        window.clickText("Open recent")
+        settle(window)
+        assertTrue(window.shows("~/Work/kpui-site"))
+        window.press("recent:$site")
+        assertEquals(site, bench.ide?.root)
+        assertFalse(window.shows("Open recent"), "the menus closed")
+        // Close project is there too.
+        window.press("File")
+        window.clickText("Close project")
+        settle(window)
+        assertNull(bench.ide)
+        assertTrue(window.shows("kpui Editor"))
+    }
+
+    @Test
+    fun theMenuBarRunsTheCommandsOfTheIde() {
+        val bench = bench(disk())
+        val window = open(bench, kpui, "$kpui/src/App.kt")
+        val ide = bench.ide!!
+        window.clickText("fun main() {")
+        window.key("n", alt)
+        assertTrue(window.shows("Class…") && window.shows("Ctrl+N"))
+        assertTrue(window.shows("File…") && window.shows("Ctrl+Shift+N"))
+        window.clickText("File…")
+        settle(window)
+        assertTrue(ide.goToFileOpen)
+        window.key(Keys.Escape)
+        assertFalse(ide.goToFileOpen)
+        // View | Project tool window hides the tree; the stripe then has the project's menu.
+        window.press("View")
+        window.clickText("Project tool window")
+        settle(window)
+        assertFalse(ide.projectToolOpen)
+        assertEquals(0, window.window.find { it.key == "projectName" }.size)
+        window.press("Open (Ctrl+Shift+O)")
+        assertTrue(window.shows("Open folder…") && window.shows("Open file…"))
+        window.clickText("Open folder…")
+        settle(window)
+        assertEquals(dev.kpui.editor.model.PathPicker.Mode.Folder, bench.picker?.mode)
+        window.key(Keys.Escape)
+        // Code | Duplicate works on the file in front.
+        window.clickText("fun main() {")
+        window.press("Edit")
+        window.clickText("Duplicate line or selection")
+        settle(window)
+        assertTrue(ide.editorOf("$kpui/src/App.kt")!!.isModified)
+    }
+
+    @Test
+    fun aDoubleShiftOfTheProgramOpensSearchEverywhere() {
+        val bench = bench(disk())
+        bench.doubleShift = true
+        val window = open(bench, kpui)
+        val ide = bench.ide!!
+        assertTrue(window.shows("Search everywhere") && window.shows("Double Shift"), "the empty editor names the keys")
+        bench.searchEverywhere()
+        settle(window)
+        assertTrue(ide.everywhereOpen)
+        window.type("util")
+        window.key(Keys.Enter)
+        assertEquals("$kpui/src/Util.kt", ide.files.activePath)
+        // The menu has it with its keys, and the magnifier at the bar's end opens it too.
+        window.press("Navigate")
+        assertTrue(window.shows("Search everywhere…") && window.shows("Double Shift"))
+        window.clickText("Search everywhere…")
+        settle(window)
+        assertTrue(ide.everywhereOpen)
+        window.key(Keys.Escape)
+        window.press("searchEverywhere")
+        assertTrue(ide.everywhereOpen)
+        window.key(Keys.Escape)
+        // Not over the prompt for a folder, which has the keys then.
+        window.key("o", ctrlShift)
+        bench.searchEverywhere()
+        settle(window)
+        assertFalse(ide.everywhereOpen)
+    }
+
+    @Test
+    fun anEmptyEditorSaysHowToOpenAFile() {
+        val bench = bench(disk())
+        val window = open(bench, kpui)
+        val ide = bench.ide!!
+        assertTrue(window.shows("No file open"))
+        assertTrue(window.shows("Go to file") && window.shows("Ctrl+Shift+N"))
+        assertTrue(window.shows("Open file") && window.shows("Ctrl+O"))
+        assertTrue(window.shows("Open folder") && window.shows("Ctrl+Shift+O"))
+        window.press("hint:GoToFile")
+        assertTrue(ide.goToFileOpen)
+        window.key(Keys.Escape)
+        window.press("hint:OpenFile")
+        assertEquals(dev.kpui.editor.model.PathPicker.Mode.File, bench.picker?.mode)
+        window.type("src/Ut")
+        window.key(Keys.Enter)
+        assertEquals("$kpui/src/Util.kt", ide.files.activePath)
+        assertFalse(window.shows("No file open"))
     }
 
     private fun changeUtil(bench: Workbench, window: HeadlessWindow): String {
@@ -498,6 +697,12 @@ class WorkbenchTest {
             Triple("open-file-light", Theme.light(), 1100 to 700),
             Triple("open-folder-denied", Theme.light(), 1100 to 700),
             Triple("unsaved-dark", Theme.dark(), 1100 to 700),
+            Triple("project-menu-light", Theme.light(), 1100 to 700),
+            Triple("project-menu-dark", Theme.dark(), 1100 to 700),
+            Triple("main-menu-light", Theme.light(), 1100 to 700),
+            Triple("main-menu-recent-dark", Theme.dark(), 1100 to 700),
+            Triple("empty-editor-light", Theme.light(), 1100 to 700),
+            Triple("empty-editor-dark", Theme.dark(), 1100 to 700),
         )
         for ((name, theme, size) in shots) {
             val fs = disk()
@@ -509,7 +714,8 @@ class WorkbenchTest {
             store.texts[EditorStore.RECENT] = "$kpui\n$site\n/home/me/Work/Über uns/日本 語\n/home/me/Work/moved\n"
             val bench = bench(fs, store)
             val inProject = !name.startsWith("start") && name != "open-folder-phone"
-            val window = if (inProject) open(bench, kpui, "$kpui/src/App.kt", width = size.first, height = size.second, theme = theme, scale = 2f)
+            val window = if (name.startsWith("empty-editor")) open(bench, kpui, width = size.first, height = size.second, theme = theme, scale = 2f)
+            else if (inProject) open(bench, kpui, "$kpui/src/App.kt", width = size.first, height = size.second, theme = theme, scale = 2f)
             else open(bench, width = size.first, height = size.second, theme = theme, scale = 2f)
             when {
                 name.startsWith("open-folder-denied") -> {
@@ -526,6 +732,12 @@ class WorkbenchTest {
                     window.key("o", ctrl)
                     window.type("u")
                 }
+                name.startsWith("project-menu") -> window.press("projectName")
+                name.startsWith("main-menu-recent") -> {
+                    window.press("File")
+                    window.clickText("Open recent")
+                }
+                name.startsWith("main-menu") -> window.press("Navigate")
                 name.startsWith("unsaved") -> {
                     changeUtil(bench, window)
                     bench.openFolder(site)

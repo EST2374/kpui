@@ -3069,8 +3069,28 @@ renderer. It is where the input track and M7's Android part get their acceptance
     outline (`ProjectSymbols`, Kotlin and C#), so they are there without a language server:
     read once in the background (the kpui repository's 19,550 in under a second) and again
     after files changed, open files as they are in their editors. A server's
-    `workspace/symbol` for the languages without an outline, and Search Everywhere on a
-    double Shift, later. Pictures `ide-go-to-class` and `ide-go-to-symbol`.
+    `workspace/symbol` for the languages without an outline, later. Pictures
+    `ide-go-to-class` and `ide-go-to-symbol`.
+  - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
+    tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
+    lists a few of each kind under its title, a tab of its own thirty; before anything is
+    typed it lists the files opened lately. It searches what Go to File and Go to Symbol
+    search, and runs a command on what had the focus, as the command palette does. A double
+    Shift opens it in the JVM's window, where the program listens to AWT's keys itself
+    (`DoublePress`; kpui's windows report no modifier alone, FEEDBACK.md 69), and goes on a
+    tab while it is open; everywhere it is in the Navigate menu, behind the magnifier at the
+    menu bar's end, in the command palette and in the hints of an empty editor. Pictures
+    `ide-search-everywhere*`.
+  - [x] Without a language server (none is installed on most machines the editor is tried
+    on, and then Ctrl+B, Ctrl+Q and Alt+F7 did nothing): Ctrl+B, F12 and Ctrl+click go to
+    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`,
+    Kotlin and C#), this file's first, and on to the next of the same name when pressed on
+    one; Ctrl+Q and the pointer show the declaration's line and the comment above it
+    (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
+    every place the name is written as a whole word, in the Usages tool window. They go by
+    the name alone, which a server does better, so a server's answers take their place where
+    one runs. Rename says that it needs a server: a search by name cannot tell which places
+    mean the same thing. Pictures `ide-quick-doc-offline*`, `ide-usages-offline`.
   - [x] Open Folder and Open File on the desktop: the window could only show the folder it
     was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
     palette) puts another project into the window, after asking about unsaved files (save,
@@ -3082,6 +3102,16 @@ renderer. It is where the input track and M7's Android part get their acceptance
     projects (`Workbench`, `RecentProjects` in `~/.config/kpui-editor/`), a project comes back
     with its tabs, and several paths open a folder and files (`StartPlan`). Pictures
     `start-*`, `open-folder-*`, `open-file-light`, `unsaved-dark`.
+  - [x] Opening from anywhere in the window, as IntelliJ offers it: Open Folder and Open File
+    had keys and a place in the command palette, which nobody finds who does not know them.
+    On the desktop a menu bar runs along the top (File, Edit, View, Navigate, Code; F10, Alt
+    with a letter) with every command of the IDE and its keys, File | Open recent among them.
+    The project's name over the tree opens a menu like the project widget's: Open folder,
+    Open file, the projects opened lately (those that are still there, each with its path)
+    and Close project; with the tree hidden the tool stripe has a button for it. A recent
+    project opens in the window after the question about unsaved files. An editor without a
+    file lists what opens one, each line with its keys and a click away. Pictures
+    `project-menu-*`, `main-menu-*`, `empty-editor-*`.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

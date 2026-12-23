@@ -815,7 +815,7 @@ class NoteDraft(
             list[index] = line
             focusOnShow = line.id
         } else {
-            val next = NoteBlock(nextId++, text.substring(br + 1).replace('\n', ' '), item = true)
+            val next = NoteBlock(nextId++, text.substring(br + 1).replace('\n', ' '), item = true, bullet = block.bullet)
             list[index] = block.copy(text = text.substring(0, br))
             list.add(index + 1, next)
             focusOnShow = next.id
