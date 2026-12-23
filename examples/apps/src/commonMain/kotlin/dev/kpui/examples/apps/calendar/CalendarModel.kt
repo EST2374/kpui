@@ -5,16 +5,23 @@ import dev.kpui.Entity
 import dev.kpui.Kpui
 import dev.kpui.Nav
 import dev.kpui.PermissionRequest
+import dev.kpui.PickFilesRequest
 import dev.kpui.SettingsStore
+import dev.kpui.SharedFile
+import dev.kpui.ShareFilesRequest
 import dev.kpui.StateSaver
 import dev.kpui.Subscription
+import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.clock.ClockTime
 import dev.kpui.examples.apps.clock.LinkedAlarm
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** The calendar's pages, switched by the bar at the bottom. */
 enum class CalendarPage(val label: String) { Month("Month"), Week("Week"), Day("Day"), List("List") }
@@ -28,6 +35,9 @@ sealed interface CalendarScreen {
     data object Edit : CalendarScreen
     data object Search : CalendarScreen
     data object Calendars : CalendarScreen
+
+    /** The events of a file, and which calendar they go to. */
+    data object Import : CalendarScreen
 
     /** The account the calendars sync with. */
     data object Account : CalendarScreen
@@ -47,6 +57,12 @@ interface CalendarPlatform {
      */
     val canNotify: Boolean get() = false
 
+    /** Whether the app reminds of the events in its own calendars and in those from the web ([CalendarReminders]). */
+    val reminds: Boolean get() = canNotify
+
+    /** Whether it does so while it is closed, too. */
+    val remindsClosed: Boolean get() = reminds
+
     /** The name of another calendar app that reminds of the same events, or `null`. */
     val otherReminder: String? get() = null
 
@@ -58,6 +74,8 @@ interface CalendarPlatform {
 class RecordedCalendarPlatform(
     override val canNotify: Boolean = true,
     override val otherReminder: String? = null,
+    override val reminds: Boolean = canNotify,
+    override val remindsClosed: Boolean = reminds,
 ) : CalendarPlatform {
     override val canRing: Boolean get() = true
 
@@ -90,12 +108,31 @@ class CalendarModel(
     val firstDayOfWeek: Int = 1,
     /** Whether the source has calendars that need no permission: the ones the app keeps itself. */
     private val hasOwn: () -> Boolean = { false },
+    /** The calendars from the web, which are part of [source] too ([JoinedCalendars.withSubscriptions]); `null` where there are none. */
+    private val subscriptions: SubscribedCalendars? = null,
 ) : Entity() {
     /** Reading and writing the calendars, which Android asks for as one. */
     val access = AccessModel(Need(listOf(CalendarPermissions.Read, CalendarPermissions.Write)), asker)
 
     /** Whether there is anything to show: the calendars may be read, or some are the app's own. */
-    val reads: Boolean get() = access.allowed || hasOwn()
+    val reads: Boolean get() = access.allowed || hasOwn() || subscriptions?.any == true
+
+    /** Whether only the app's own calendars show, since the phone's may not be read. */
+    val lacksPhone: Boolean get() = reads && !access.allowed && access.access != Access.Unknown
+
+    private var noticeHidden: Boolean by state(settings.boolean(NOTICE_HIDDEN) == true)
+
+    /** Whether the calendar says so above its pages: [lacksPhone], until the user has closed the notice. */
+    val noticesPhone: Boolean get() = lacksPhone && !noticeHidden
+
+    /** Closes the notice for good, for a user who wants it that way; the list of calendars still says it. */
+    fun hidePhoneNotice() = hideNotice(true)
+
+    private fun hideNotice(hide: Boolean) {
+        if (hide == noticeHidden) return
+        noticeHidden = hide
+        settings[NOTICE_HIDDEN] = hide
+    }
 
     /** The minute the clock shows, moved on while the app is on screen. */
     var now: Long by state(WallTime.of(time.now(), time.zone))
@@ -125,7 +162,7 @@ class CalendarModel(
             when (screen) {
                 CalendarScreen.Pages -> "pages"
                 is CalendarScreen.Event -> "event " + CalendarRings.link(screen.id, screen.start)
-                CalendarScreen.Edit -> null
+                CalendarScreen.Edit, CalendarScreen.Import -> null
                 CalendarScreen.Search -> "search"
                 CalendarScreen.Calendars -> "calendars"
                 CalendarScreen.Account -> "account"
@@ -161,11 +198,7 @@ class CalendarModel(
     private var switched: Set<String> by state(settings.lines(SWITCHED).toSet())
 
     /** Whether the events of [calendar] show. */
-    fun shows(calendar: CalendarInfo): Boolean = when {
-        "+${calendar.id}" in switched -> true
-        "-${calendar.id}" in switched -> false
-        else -> calendar.shown
-    }
+    fun shows(calendar: CalendarInfo): Boolean = shows(calendar, switched)
 
     /** Shows the events of [calendar], or hides them in this app. */
     fun show(calendar: CalendarInfo, on: Boolean) {
@@ -177,10 +210,63 @@ class CalendarModel(
     /** Whether calendars can be made here ([saveCalendar]). */
     val makesCalendars: Boolean get() = source.makesCalendars && hasOwn()
 
+    /** Whether calendars from the web can be added ([subscribe]). */
+    val subscribes: Boolean get() = subscriptions != null
+
+    /** What the dialog holds that asks for the address of a calendar on the web, while it is open. */
+    var subscribing: CalendarSubscribing? by state(null)
+        private set
+
+    /** Asks for the address of a calendar to subscribe to, with [address] filled in: a link that another app opened. */
+    fun askSubscribe(address: String = "") {
+        closeSubscribe()
+        subscribing = CalendarSubscribing(address)
+    }
+
+    /** Closes the dialog; a calendar that is still being fetched is not added. */
+    fun closeSubscribe() {
+        adding?.cancel()
+        subscribing = null
+    }
+
+    private var adding: Job? = null
+
+    /** Subscribes to the calendar at the address in the dialog, and closes it when that is one. */
+    fun subscribe() {
+        val asked = subscribing ?: return
+        val web = subscriptions ?: return
+        if (asked.busy || asked.address.isBlank()) return
+        asked.busy = true
+        asked.problem = null
+        adding = launch {
+            try {
+                val id = web.subscribe(asked.address)
+                if (subscribing == asked) subscribing = null
+                source.calendars().firstOrNull { it.id == JoinedCalendars.subscribed(id) }?.let { say("“${it.name}” was added.") }
+                load()
+            } catch (e: IOException) {
+                asked.problem = e.message
+            } finally {
+                asked.busy = false
+            }
+        }
+    }
+
     /** Names and colours the calendar [id], or makes a new one without it. */
     fun saveCalendar(id: String?, name: String, color: Int) {
         launch {
             if (source.saveCalendar(id, name.trim(), color) == null) problem = "The calendar could not be saved."
+            load()
+        }
+    }
+
+    /** Reminds of the events of the calendar [id], one from the web, as [leads] says. */
+    fun remindOf(id: String, leads: CalendarLeads) {
+        val web = subscriptions ?: return
+        val subscription = JoinedCalendars.subscription(id) ?: return
+        launch {
+            if (leads.any) allowNotifications()
+            if (!web.remind(subscription, leads)) problem = "The calendar could not be saved."
             load()
         }
     }
@@ -241,15 +327,26 @@ class CalendarModel(
             }
         }
         if (reads) load()
+        val web = subscriptions ?: return
+        fetching?.cancel()
+        fetching = launch {
+            while (true) {
+                web.refresh(QUARTER)
+                delay(QUARTER)
+            }
+        }
     }
 
     /** The app left the screen. */
     fun pause() {
         ticking?.cancel()
         ticking = null
+        fetching?.cancel()
+        fetching = null
     }
 
     private var ticking: Job? = null
+    private var fetching: Job? = null
 
     private fun tick() {
         val before = today
@@ -265,7 +362,14 @@ class CalendarModel(
         var was = false
         own(access.observe {
             val may = access.allowed
-            if (may && !was) load()
+            if (may && !was) {
+                // Refused again later, it is worth a word again.
+                hideNotice(false)
+                // The phone's calendars could not be followed before they might be read.
+                watching?.cancel()
+                watching = null
+                load()
+            }
             was = may
         })
     }
@@ -452,6 +556,20 @@ class CalendarModel(
     /** Whether the event whose page is open can be changed. */
     val canEditOpened: Boolean get() = opened?.let { calendar(it.calendar)?.writable } == true
 
+    /** Whether the event whose page is open can get an alarm there: one that cannot be changed has no editor to set it in. */
+    val canRingOpened: Boolean get() = platform.canRing && opened != null && !canEditOpened
+
+    /** Lets the event whose page is open ring [minutes] before its start, or not at all. The calendar it is in never hears of it. */
+    fun ringOpened(minutes: Int?) {
+        val id = opened?.id ?: return
+        rings.set(id, minutes)
+        openedRing = minutes
+        launch {
+            if (minutes != null) allowNotifications()
+            planRings()
+        }
+    }
+
     private fun edit(draft: EventDraft, ring: Int?) {
         editor?.release()
         editor = EventEditorModel(draft, ring, this)
@@ -487,6 +605,105 @@ class CalendarModel(
         return true
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Calendar files
+    // -----------------------------------------------------------------------------------------
+
+    /** The file whose events are to be added, while its screen is open. */
+    var importing: CalendarImport? by state(null)
+        private set
+
+    /** Asks for a calendar file and opens it. */
+    fun pickFile() {
+        launch {
+            val file = asker.ask(PickFilesRequest(listOf(CalendarFile.TYPE))).files.firstOrNull() ?: return@launch
+            if ((file.size ?: 0L) > CalendarFile.MOST_BYTES) problem = "${file.name} is too large for a calendar." else importFile(file.name, file::read)
+        }
+    }
+
+    /** Opens the calendar file [name], which [read] reads, as another app hands it on or the user chose it: only the user adds what is in it. */
+    fun importFile(name: String, read: suspend () -> ByteArray) = whenLoaded {
+        launch {
+            val events = try {
+                val bytes = read()
+                withContext(Dispatchers.Default) { CalendarFile.read(CalendarFile.text(bytes), time.zone) }
+            } catch (e: IOException) {
+                problem = "$name could not be read."
+                return@launch
+            }
+            if (events.isNullOrEmpty()) {
+                problem = if (events == null) "$name is not a calendar file." else "There are no events in $name."
+                return@launch
+            }
+            importing?.release()
+            importing = CalendarImport(name, events, usual())
+            if (nav.top != CalendarScreen.Import) nav.push(CalendarScreen.Import)
+            lookThere()
+        }
+    }
+
+    /** Chooses the calendar [id] for the events of the file. */
+    fun importTo(id: String) {
+        importing?.calendar = id
+        lookThere()
+    }
+
+    // Which of the file's events are in the calendar already: the same words at the same time.
+    private fun lookThere() {
+        val file = importing ?: return
+        val calendar = file.calendar
+        file.there = null
+        launch {
+            val from = file.events.minOf { WallTime.day(it.event.start) }
+            val to = file.events.maxOf { WallTime.day(it.event.start) }
+            val known = source.events(from, to).filter { it.calendar == calendar }.mapTo(HashSet()) { Triple(it.title, it.start, it.end) }
+            if (file.calendar == calendar) file.there = file.events.filterTo(HashSet()) { Triple(it.event.title, it.event.start, it.event.end) in known }
+        }
+    }
+
+    /** Writes the events of the file that are not there yet into the calendar chosen, and shows the first. */
+    fun importAll() {
+        val file = importing ?: return
+        val new = file.new
+        if (new.isEmpty() || file.adding) return
+        file.adding = true
+        launch {
+            if (new.any { it.event.notify.isNotEmpty() } && (notifies || platform.canNotify && calendar(file.calendar)?.own == true)) allowNotifications()
+            val added = new.count { source.add(it, file.calendar) != null }
+            file.adding = false
+            if (added == 0) {
+                problem = "The events could not be saved."
+                return@launch
+            }
+            settings[CALENDAR] = file.calendar
+            val of = if (new.size == 1) "The event was" else if (added < new.size) "$added of ${new.size} events were" else "$added events were"
+            val done = "$of added to ${calendar(file.calendar)?.name}."
+            if (added == new.size) say(done) else problem = done
+            // A timetable began long ago: what comes next is what one looks for.
+            val first = new.map { WallTime.day(it.event.start) }.let { days -> days.filter { it >= today }.minOrNull() ?: days.max() }
+            // The model stays: its screen still slides out.
+            showDay(first)
+            load()
+        }
+    }
+
+    /**
+     * Hands the event whose page is open to another app as a calendar file, which every calendar
+     * reads: the time that is open, or with [EditScope.All] the whole series.
+     */
+    fun shareOpened(scope: EditScope) {
+        val draft = opened ?: return
+        val id = draft.id ?: return
+        launch {
+            val text = source.file(id, draft.occurrence ?: draft.start, scope)
+            if (text == null) {
+                problem = "The event could not be shared."
+                return@launch
+            }
+            asker.ask(ShareFilesRequest(listOf(SharedFile(CalendarFile.fileName(draft.title), CalendarFile.TYPE, text.encodeToByteArray())), draft.title.ifBlank { null }))
+        }
+    }
+
     // Android 13 shows no notification before the user allows them, and an alarm rings with one.
     private suspend fun allowNotifications() {
         val needed = Kpui.notifications.permissions
@@ -508,8 +725,17 @@ class CalendarModel(
         }
     }
 
-    /** What went wrong, in words, until it was read. */
+    /** What went wrong, or what came of adding a file, in words, until it was read. */
     var problem: String? by state(null)
+
+    // Good news goes by itself.
+    private fun say(done: String) {
+        problem = done
+        launch {
+            delay(5_000L)
+            if (problem == done) problem = null
+        }
+    }
 
     /** Hands the clock what is to ring next. */
     private fun planRings() {
@@ -528,7 +754,7 @@ class CalendarModel(
      * no other calendar app does, since every one of them reminds of the same events.
      */
     var notifies: Boolean
-        get() = platform.canNotify && (notifiesHere ?: (platform.otherReminder == null))
+        get() = (platform.canNotify || platform.reminds) && (notifiesHere ?: (platform.otherReminder == null))
         set(on) {
             notifiesHere = on
             settings[NOTIFIES] = on
@@ -589,15 +815,31 @@ class CalendarModel(
         hits = coming + matching.filter { it.lastDay < today && it.id !in ids }.sortedByDescending { it.start }.distinctBy { it.id }
     }
 
-    private companion object {
-        const val PAGE = "page"
+    companion object {
+        private const val PAGE = "page"
+        /** The setting with the calendars the user switched on and off, `+` or `-` and the id in each line. */
         const val SWITCHED = "calendars"
-        const val CALENDAR = "calendar"
+        private const val CALENDAR = "calendar"
+        /** The setting of [CalendarModel.notifies]. */
         const val NOTIFIES = "notifies"
-        const val YEAR = 366L
+        private const val NOTICE_HIDDEN = "without-phone"
+        private const val YEAR = 366L
+        private const val QUARTER = 900_000L
 
         // Whole days first, then by time; what goes on longer before what ends sooner.
-        val order: Comparator<CalendarEvent> =
+        private val order: Comparator<CalendarEvent> =
             compareBy({ if (it.allDay) 0 else 1 }, { it.start }, { -it.end }, { it.title })
+
+        /** Those of [calendars] whose events show, by what the user switched in the app's [settings]. */
+        fun shown(settings: SettingsStore, calendars: List<CalendarInfo>): List<CalendarInfo> {
+            val switched = settings.lines(SWITCHED).toSet()
+            return calendars.filter { shows(it, switched) }
+        }
+
+        private fun shows(calendar: CalendarInfo, switched: Set<String>): Boolean = when {
+            "+${calendar.id}" in switched -> true
+            "-${calendar.id}" in switched -> false
+            else -> calendar.shown
+        }
     }
 }

@@ -10,7 +10,8 @@ import java.util.TimeZone
  * [account] says where it is kept, as the user knows it ("This phone", an address). Events of a
  * calendar that is not [writable] (holidays, a calendar shared for reading) only show.
  * [shown] is whether the user has it switched on where the platform keeps such a choice, and
- * [own] whether this app may rename or delete it ([CalendarSource.saveCalendar]).
+ * [own] whether this app may rename or delete it ([CalendarSource.saveCalendar]). [from] is where
+ * one comes from that the user subscribed to ([SubscribedCalendars]).
  */
 data class CalendarInfo(
     val id: String,
@@ -20,7 +21,32 @@ data class CalendarInfo(
     val writable: Boolean = true,
     val shown: Boolean = true,
     val own: Boolean = false,
+    val from: CalendarOrigin? = null,
 )
+
+/**
+ * The [server] a calendar is published on, the minute it was [fetched] last, and whether the last
+ * try [failed]. [timed] and [wholeDays] say which kinds of events are in it, and [leads] when this
+ * device reminds of them.
+ */
+data class CalendarOrigin(
+    val server: String,
+    val fetched: Long,
+    val failed: Boolean = false,
+    val leads: CalendarLeads = CalendarLeads(),
+    val timed: Boolean = true,
+    val wholeDays: Boolean = true,
+)
+
+/**
+ * How many minutes before its start each event of a calendar reminds that nobody here can write
+ * to: one with a time ([timed]) and one that takes whole days ([wholeDays], before its midnight as
+ * in [EventDraft.notify]). `null` is not at all.
+ */
+data class CalendarLeads(val timed: Int? = null, val wholeDays: Int? = null) {
+    /** Whether anything reminds. */
+    val any: Boolean get() = timed != null || wholeDays != null
+}
 
 /**
  * One time an event takes place: an event that repeats comes as one of these for each time.
@@ -65,6 +91,8 @@ data class CalendarEvent(
  * @property notify minutes before the start (for a whole day: before its midnight, so that
  *   -540 is 9:00 on the day) at which a notification reminds of it, the usual one first.
  * @property otherRule a repeat this app cannot show ([Repeat.read]) and leaves as it is.
+ * @property zone the time zone a new event keeps its hours in, by its name, where that is another
+ *   than the device's: a series from a file ([CalendarFile]). The times here are the device's all the same.
  */
 data class EventDraft(
     val id: String? = null,
@@ -79,6 +107,7 @@ data class EventDraft(
     val otherRule: String? = null,
     val notify: List<Int> = emptyList(),
     val occurrence: Long? = null,
+    val zone: String? = null,
 ) {
     /** Whether it comes more than once. */
     val repeats: Boolean get() = repeat != null || otherRule != null
@@ -121,6 +150,31 @@ interface CalendarSource {
 
     /** Deletes the times [scope] names of the event [id], opened at [start]; returns whether they are gone. */
     suspend fun delete(id: String, start: Long, scope: EditScope = EditScope.All): Boolean
+
+    /**
+     * Writes an [event] of a file into [calendar], a series with what was changed in it, and
+     * returns its id, or `null` when it was not written.
+     */
+    suspend fun add(event: FileEvent, calendar: String): String? {
+        val draft = event.event.copy(calendar = calendar)
+        val id = save(draft) ?: return null
+        for (start in event.without) delete(id, start, EditScope.One)
+        for (time in event.changed) save(time.copy(id = id, calendar = calendar), EditScope.One)
+        for (start in event.also) save(draft.copy(start = start, end = start + draft.end - draft.start, repeat = null, otherRule = null))
+        return id
+    }
+
+    /**
+     * The event [id], opened at [start], as the text of a calendar file for somebody else
+     * ([IcalItem.forOthers]): that time alone, or the event with every time it takes place. `null` when it is gone.
+     */
+    suspend fun file(id: String, start: Long, scope: EditScope): String? {
+        val draft = draft(id, start) ?: return null
+        val zone = TimeZone.getDefault()
+        val now = System.currentTimeMillis()
+        return IcalItem(IcalItem.create(if (scope == EditScope.One) draft.copy(repeat = null, otherRule = null) else draft, "kpui-$id", zone, now), zone)
+            .forOthers(null, draft.start, EditScope.All, now)
+    }
 
     /** The next [count] times of the event [id] from the day [from] on, for what must be planned ahead. */
     suspend fun next(id: String, from: Long, count: Int): List<CalendarEvent> =

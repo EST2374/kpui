@@ -2578,10 +2578,54 @@ that "remind me on that day to do this" rings.
   through the clock like any other, and sync once in an hour while the app is closed
   (`CalendarSyncJob`). Run against a real server with three devices in two time zones
   (`CalendarSyncIntegrationTest`) and beside another CalDAV program.
-- Left out on purpose: invitations and guests, attachments, time zones of single events in the
-  editor, opening `.ics` files, and a home-screen widget (W5's agenda could come next). Of the
-  sync: tasks are kept but not shown, the desktop does not remind, and which events ring in the
-  clock is each phone's own.
+  Without the permission for the phone's calendars the app shows only its own, and says so above
+  them with a button to allow it; closed, the notice stays only in the list of calendars.
+- [x] **On the home screen** (`CalendarWidget`, `CalendarWidgets` on Android): the date, what
+  is on now and what comes next, today and on the days after, as many as the widget has room
+  for; from 4×2 cells down to 2×2, in light and dark. A tap on an event opens it, the plus
+  writes a new one. It is drawn anew when the calendar changes, whichever app or sync changed
+  it, and at the minute an event ends or a day begins, without waking the phone. The picture
+  is kpui's; over it lie invisible rows of the same heights, which take the taps and are read
+  aloud (FEEDBACK 234).
+- [x] **Calendar files** (`CalendarFile`): an `.ics` file, a school's timetable or a ticket, opens
+  from a mail, a chat or the files (Android's "Open with" and "Share"; on the desktop the menu
+  entry of `installToolbox` takes such files), or with "Add from a file" in the menu. The app
+  shows what is in it and adds nothing until it is told to which calendar. Series come with
+  the times that were moved, called off or added, and keep the hours of their own time zone.
+  What is in the calendar already is left out, and in the app's own calendars a newer file
+  replaces what an older one brought, by the events' `UID`.
+  The other way round, "Share" on an event's page hands it to another app as such a file, on the
+  desktop to a file the user names: one time of a series, or all of it with what was moved and
+  called off. The reminders and the people who are asked stay out (`IcalItem.forOthers`).
+- [x] **Calendars from the web** (`SubscribedCalendars`): a school's timetable, public holidays,
+  the days the bins are emptied. "Add from the web" takes the link a publisher gives, and a
+  `webcal:` link in the browser or a mail opens the app with it filled in; the user still says
+  yes. The calendar only shows, with a name and a colour the user can change, and says where it
+  is from and as of when. It is fetched anew while the app is open (every 15 minutes) and by the
+  hourly job (`CalendarSyncJob`) while it is closed; the server's `ETag` saves the download when
+  nothing changed. The last state stays on the device: without a connection, or when the server
+  answers with something that is no calendar, the events stay and the list says since when
+  it was not updated. Such an address can be the key to a private calendar, so messages name only
+  its server. No permission is needed, here as with the app's own calendars. The publisher's
+  reminders are left out, and a subscription belongs to the device it was made on. The user says
+  for the whole calendar when it reminds, such as at 18:00 on the day before the bins are
+  emptied (`CalendarLeads`), and one event of it, or of any other calendar that cannot be
+  written to, can ring in the clock.
+- [x] **The computer reminds** (`DesktopReminders`, Linux): a notification at the time set in an
+  event, which a click opens. No program of kpui's waits for that. While an event ahead reminds,
+  or there is something to fetch, the installed calendar keeps a timer with the user's systemd
+  (`kpui-calendar-….timer` under `~/.config/systemd/user`), which starts it without a window for
+  under a second: at the minute the next one is due, and once an hour to sync and to fetch the
+  calendars from the web, so that an event written on the phone reminds here too. What was due
+  while the computer was off comes at the next login, up to half a day late. "Remind of events"
+  under "Calendars" switches it off and takes the timer away, as `uninstallToolbox` does. Without
+  systemd, or run from the build, the open calendar reminds itself; Windows and macOS do not
+  remind. There is one calendar window for a folder now: a file, a link or a reminder opens in
+  the one that runs. "Alarm" shows only where the clock app can ring, so not in the installed
+  calendar, whose alarms nothing would have rung.
+- Left out on purpose: invitations and guests, attachments, and time zones of single events in
+  the editor. Of the sync: tasks are kept but not shown, and which events ring in the clock is
+  each phone's own.
 - [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times
   changed and called off, a series split, moved and deleted with its exceptions, whole days, a
   rule the editor does not know, the notifications at their minute, and the clock ringing over the

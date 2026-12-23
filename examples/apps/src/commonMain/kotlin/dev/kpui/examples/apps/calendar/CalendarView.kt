@@ -28,6 +28,7 @@ object CalendarIcons {
     const val Day = "M5 5.5h14a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1zM7.5 9.5h9v5h-9z"
     const val List = "M9 6.5h11M9 12h11M9 17.5h11M4 6.5h1M4 12h1M4 17.5h1"
     const val Bell = "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"
+    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
     const val Alarm = "M12 7v5l3 2M12 4.5a8 8 0 1 1 0 16 8 8 0 0 1 0-16zM4 5l3-2.5M20 5l-3-2.5"
     const val Place = "M12 21c-4-4.6-6.5-8-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 13 16 16.4 12 21zM12 7.500a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.600z"
     const val Notes = "M5 6.5h14M5 11h14M5 15.500h9"
@@ -77,7 +78,8 @@ class CalendarView(
 
     private var menuOpen by state(false)
 
-    // The editor's list that is open: "repeat", "month", "end", "notify", "ring", "calendar".
+    // The list that is open: the editor's "repeat", "month", "end", "notify", "ring", "calendar", the
+    // event's "ring", and a calendar's "remind-timed" and "remind-days".
     internal var openSelect: String? by state(null)
 
     override fun render(): Element = surface(themes) {
@@ -85,6 +87,7 @@ class CalendarView(
         confirmDialog(asking) { asking = null }
         scopeDialog(askingScope) { askingScope = null }
         namingDialog(this@CalendarView)
+        subscribeDialog(model)
         navHost(model.nav, back = ::back) { screen ->
             when (screen) {
                 CalendarScreen.Pages -> pages()
@@ -92,6 +95,7 @@ class CalendarView(
                 CalendarScreen.Edit -> model.editor?.let { eventEditor(this@CalendarView, it) }
                 CalendarScreen.Search -> searchPage(this@CalendarView)
                 CalendarScreen.Calendars -> calendarsPage(this@CalendarView)
+                CalendarScreen.Import -> model.importing?.let { importPage(this@CalendarView, it) }
                 CalendarScreen.Account -> account?.let { child(it) }
             }
         }
@@ -121,9 +125,10 @@ class CalendarView(
             model.access, "Your calendar",
             "The calendar shows and changes the events that are kept on this phone. They stay on it, and with the accounts you added.",
             CalendarIcons.Month,
-            // The calendars on the user's server are the app's own and need no permission.
-            instead = if (sync == null) null else {
-                { button("Use only my kpui server", ButtonVariant.Ghost) { id("access-sync"); onClick { model.nav.push(CalendarScreen.Account) } } }
+            // The calendars on the user's server are the app's own, and like those from the web they need no permission.
+            instead = {
+                if (sync != null) button("Use only my kpui server", ButtonVariant.Ghost) { id("access-sync"); onClick { model.nav.push(CalendarScreen.Account) } }
+                if (model.subscribes) button("Add a calendar from the web", ButtonVariant.Ghost) { id("access-web"); onClick { model.askSubscribe() } }
             },
         ) { page() }
         navigationBar {
@@ -137,6 +142,14 @@ class CalendarView(
     private fun Div.page() = div {
         val palette = theme.palette
         relative(); col(); flex1(); minH(0.px)
+        // An empty day would look as if nothing were planned on the phone either.
+        if (model.noticesPhone) div {
+            id("phone-missing"); row(); itemsCenter(); flexNone(); mx(12.px); mb(8.px); pl(16.px); pr(4.px); minH(52.px)
+            drop(palette.surface, 16f)
+            text("The calendars on this phone do not show here.") { flex1(); minW(0.px); py(8.px); size(14.px) }
+            allowPhone(model)
+            iconButton("phone-missing-close", AppIcons.Close, "Leave it so") { model.hidePhoneNotice() }
+        }
         when (model.page) {
             CalendarPage.Month -> monthPage(this@CalendarView)
             CalendarPage.Week -> hoursPage(this@CalendarView, 7)
@@ -174,6 +187,8 @@ class CalendarView(
             menu(menuOpen, onClose = { menuOpen = false }, placement = Placement.BelowEnd) {
                 item("New reminder") { menuOpen = false; model.newEvent(reminder = true) }.id("menu-reminder")
                 item("Calendars") { menuOpen = false; model.nav.push(CalendarScreen.Calendars) }.id("menu-calendars")
+                item("Add from a file") { menuOpen = false; model.pickFile() }.id("menu-file")
+                if (model.subscribes) item("Add from the web") { menuOpen = false; model.askSubscribe() }.id("menu-web")
                 if (sync != null) item("Sync") { menuOpen = false; model.nav.push(CalendarScreen.Account) }.id("menu-sync")
             }
         }

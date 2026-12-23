@@ -1810,3 +1810,15 @@ to press, and the `VirtualClock` let a test wait out the long press.
     the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
     test helpers that sets the clock and puts back what was there, and an entity that says so when
     its state is written from two threads.
+234. **A home-screen widget made with kpui is a picture, and its rows are written twice (calendar).**
+    `renderBitmap` draws the widget, but Android wants every tap and every spoken row as a view
+    of its own in a `RemoteViews`. The calendar lays invisible rows over the picture, with the
+    heights and margins of the kpui view repeated in four XML files; when one side changes the
+    other must follow, and only a finger notices. *Would help:* the picture together with the
+    places of its elements (`renderWidget(...)`: the bitmap, and for each element with an `id`, a
+    label and an `onClick` its box), from which a host makes the transparent views itself.
+238. **A desktop program cannot notify (calendar).** `Kpui.notifications` has a host on Android
+    only, so the calendar talks to `notify-send` itself, waits for the click in a shell and keeps
+    its own systemd timer for the time it is closed (`examples/desktop`, `DesktopReminders.kt`).
+    *Would help:* a `NotificationHost` for the desktop on `org.freedesktop.Notifications`, with
+    actions; and a word for "start this program at that time", which every reminder needs.

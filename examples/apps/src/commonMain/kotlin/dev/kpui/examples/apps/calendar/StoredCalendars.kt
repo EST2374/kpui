@@ -109,6 +109,11 @@ class StoredCalendars(
         return kept.item.draft(kept.key, places()[kept.shelf] ?: places().getValue(""), id.substringAfter('/', "").ifEmpty { null }, start)
     }
 
+    override suspend fun file(id: String, start: Long, scope: EditScope): String? {
+        if (!ready()) return null
+        return store.item(id.substringBefore('/'))?.item?.forOthers(id.substringAfter('/', "").ifEmpty { null }, start, scope, now())
+    }
+
     override suspend fun save(draft: EventDraft, scope: EditScope): String? {
         if (!ready()) return null
         val id = draft.id
@@ -128,6 +133,13 @@ class StoredCalendars(
         }.also { store.changedHere() }
     }
 
+    /** Keeps the event as the file has it; one that is here already, under any calendar, is replaced by it: a timetable that changed. */
+    override suspend fun add(event: FileEvent, calendar: String): String? {
+        if (!ready() || store.shelf(calendar) == null) return null
+        val key = store.items.firstOrNull { it.item.uid == event.uid }?.key ?: Sync.uuid7(now())
+        return store.writing { store.write(key, calendar, event.text); key }?.also { store.changedHere() }
+    }
+
     override suspend fun delete(id: String, start: Long, scope: EditScope): Boolean {
         if (!ready()) return false
         val kept = store.item(id.substringBefore('/')) ?: return false
@@ -140,7 +152,7 @@ class StoredCalendars(
 
     override fun observe(onChange: () -> Unit): Subscription = store.observe(onChange)
 
-    private companion object {
+    internal companion object {
         private val COLORS = intArrayOf(0x3367D6, 0xD9822B, 0x8E44AD, 0xB3475E, 0x2E8B57, 0x00838F)
 
         // One that names no colour always gets the same.
