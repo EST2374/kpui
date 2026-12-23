@@ -24,6 +24,7 @@ import dev.kpui.NotificationImportance
 import dev.kpui.NotificationResponse
 import dev.kpui.NotificationStyle
 import dev.kpui.android.AndroidNotifications
+import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.phone.CallControl
 import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallPhase

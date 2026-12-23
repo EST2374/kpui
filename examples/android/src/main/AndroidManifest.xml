@@ -4,11 +4,19 @@
 
     <!-- The code editor opens projects on a computer over the network (roadmap EM4). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17 keeps an app from the devices in the user's own network without this one, the
+         user's kpui server for one: asked for when signing in to a server there (HomeNetwork). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- The weather (W5) where the phone is: a few kilometres are enough. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- The maps (W8) show the phone's place to the metre when the user allows that; the rough
          place does as well. Asked for only when the user taps the button for it. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- A journey (W8) goes on with another app on screen, and Android 16 may show where it
+         stands beside the clock; neither asks the user. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- The settings (W9) show whether the Wi-Fi and the mobile data are on; neither asks the user. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -40,6 +48,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- T7: kpui's own contact editor; asked for when a contact is first saved. -->
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <!-- The contacts of the user's kpui server as an account of the phone, which Android syncs. -->
+    <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- The default phone app (T3, T4): the call's notification, its foreground service, the
@@ -57,6 +67,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- The calendar (W12): the events every calendar app and account on the phone shares; asked
+         for when the calendar is first opened. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- The messages app: reading SMS and MMS (S1); as the default SMS app, receiving and
          sending them (S2). Android grants these with the role. -->
     <uses-permission android:name="android.permission.READ_SMS" />
@@ -365,6 +379,127 @@
             android:foregroundServiceType="mediaPlayback"
             android:exported="false" />
 
+        <!-- The calendar (W12). It answers what other apps ask of one: add this event, show that
+             one, show this day. -->
+        <activity
+            android:name=".CalendarActivity"
+            android:icon="@mipmap/ic_calendar"
+            android:label="@string/calendar_name"
+            android:taskAffinity="dev.kpui.examples.calendar"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.APP_CALENDAR" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.INSERT" />
+                <action android:name="android.intent.action.EDIT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.dir/event" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.item/event" />
+                <data android:mimeType="time/epoch" />
+            </intent-filter>
+            <!-- Calendar files (.ics): from a mail, a chat, the browser's downloads. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+            <!-- Links to a calendar to subscribe to. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="webcal" />
+                <data android:scheme="webcals" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="com.android.calendar" />
+            </intent-filter>
+        </activity>
+
+        <!-- The store's "an event wants to be reminded of", which goes to every calendar app. -->
+        <receiver
+            android:name=".CalendarReminderReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.EVENT_REMINDER" />
+                <data android:scheme="content" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The calendars the app keeps itself, in step with kpui-backend: their reminders, and the
+             sync while the app is closed. -->
+        <receiver
+            android:name=".OwnReminderReceiver"
+            android:exported="false" />
+        <service
+            android:name=".CalendarSyncJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+        <!-- No data of its own: it listens for the "Done" button of a task's reminder from the process's start. -->
+        <provider
+            android:name=".CalendarStart"
+            android:authorities="${applicationId}.calendar.start"
+            android:exported="false" />
+
+        <!-- The contacts of the user's kpui server among the phone's (OwnContacts.kt): the account
+             they belong to, and their sync, which Android calls. Only the system binds these two. -->
+        <service
+            android:name=".ContactsAccountService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.accounts.AccountAuthenticator" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accounts.AccountAuthenticator"
+                android:resource="@xml/contacts_authenticator" />
+        </service>
+        <service
+            android:name=".ContactsSyncService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.content.SyncAdapter" />
+            </intent-filter>
+            <meta-data
+                android:name="android.content.SyncAdapter"
+                android:resource="@xml/contacts_sync_adapter" />
+            <meta-data
+                android:name="android.provider.CONTACTS_STRUCTURE"
+                android:resource="@xml/contacts_structure" />
+        </service>
+
+        <!-- Woken when the calendars change, by a sync for one, while an event rings in the clock. -->
+        <service
+            android:name=".CalendarChangesJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
         <!-- Upright only, as camera apps are: the camera turns the preview itself, the photos
              are turned by how the phone is held. -->
         <activity
@@ -423,6 +558,41 @@
             android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- The calendar's home-screen widget (W12). -->
+        <receiver
+            android:name=".CalendarAgendaWidget"
+            android:label="@string/calendar_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/calendar_widget" />
+        </receiver>
+
+        <!-- "Shape and colour" for an app that is released alone, from Android's page about it. -->
+        <activity
+            android:name=".LookActivity"
+            android:label="@string/look_name"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- The shape and the colour picked in kpui Settings, for kpui's keyboard to follow: to
+             read only, and nothing else is in it. -->
+        <provider
+            android:name=".LookProvider"
+            android:authorities="${applicationId}.look"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <!-- The weather's home-screen widgets (W5). -->
         <receiver
@@ -493,6 +663,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Keeps the maps app going while the user is on the way (W8). -->
+        <service
+            android:name=".JourneyKeeper"
+            android:foregroundServiceType="location"
+            android:exported="false" />
         <!-- The maps app (W8): an icon of its own, and the app that takes geo: links. -->
         <activity
             android:name=".MapsActivity"
@@ -542,6 +717,44 @@
                 <data android:scheme="content" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="text/x-log" />
+            </intent-filter>
+        </activity>
+
+        <!-- The animation viewer (K17). Other apps open or share a model, a Lottie file, a GIF or an
+             animated WebP with it. A .lottie or .glb that its app calls a plain file of bytes is
+             opened from the viewer itself: taking that type would offer it for everything. -->
+        <activity
+            android:name=".ViewerActivity"
+            android:icon="@mipmap/ic_viewer"
+            android:label="@string/viewer_name"
+            android:taskAffinity="dev.kpui.examples.viewer"
+            android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="model/gltf-binary" />
+                <data android:mimeType="model/gltf+json" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/zip+dotlottie" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="model/gltf-binary" />
+                <data android:mimeType="model/gltf+json" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/zip+dotlottie" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/webp" />
             </intent-filter>
         </activity>
 

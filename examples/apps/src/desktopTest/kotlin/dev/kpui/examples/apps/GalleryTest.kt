@@ -80,12 +80,13 @@ class GalleryTest {
         source: SampleMedia = SampleMedia(picture = { _, w, h -> square(w, h) }),
         grant: (String) -> PermissionState = { PermissionState.Granted },
         width: Int = 390,
+        settings: SettingsStore = SettingsStore.inMemory(),
     ): Pair<HeadlessWindow, GalleryModel> {
         lateinit var window: HeadlessWindow
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
-        }, source, dates, EmptyCoroutineContext)
+        }, source, dates, EmptyCoroutineContext, settings)
         window = HeadlessWindow(width, 800, clock = VirtualClock()) { GalleryView(model) }
         window.answerRequests = { r ->
             if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith(grant)) else r.fallback
@@ -288,6 +289,96 @@ class GalleryTest {
 
         val none = albumsOf(listOf(item(1, "Camera")))
         assertEquals("No items", albumCount(none[1]), "the favourites are listed before the first one")
+    }
+
+    @Test
+    fun albumsArePinnedAndHiddenFromTheirMenuAndStaySo() {
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(settings = settings)
+        model.show(GalleryTab.Albums)
+        window.settle()
+        val before = model.shownAlbums
+        assertEquals(model.albums, before)
+        val folders = before.filter { it.arrangeable }
+        assertTrue(folders.size >= 3, "folders: ${folders.map { it.name }}")
+
+        fun menu(album: Album) {
+            val card = window.boundsOf("album-${album.key}")
+            window.window.touchDown(0, card.x + 40, card.y + 40, touchAt)
+            window.advance(600)
+            // The window looks for a long press before a frame.
+            window.renderFrame()
+            window.window.touchUp(0, card.x + 40, card.y + 40, touchAt)
+            window.advance(400)
+        }
+        // The end of the long press must not open the album.
+        val moved = folders[1]
+        menu(moved)
+        assertNull(model.album)
+        window.clickText("Pin to the top")
+        window.advance(400)
+        assertEquals(moved, model.shownAlbums.first { it.arrangeable })
+        assertEquals(before.size, model.shownAlbums.size)
+
+        menu(folders[0])
+        window.clickText("Hide album")
+        window.advance(400)
+        assertEquals(listOf(folders[0]), model.hiddenAlbums)
+        assertFalse(folders[0] in model.shownAlbums)
+        assertTrue(folders[0].cover in model.media, "its photos stay among the photos")
+
+        // The next start finds them as they were.
+        val (again, next) = open(settings = settings)
+        next.show(GalleryTab.Albums)
+        again.settle()
+        assertEquals(model.shownAlbums.map { it.key }, next.shownAlbums.map { it.key })
+        assertEquals(1, next.hiddenAlbums.size)
+        next.toggleHidden()
+        assertTrue(next.showsHidden)
+        next.hideAlbum(next.hiddenAlbums.single(), false)
+        assertFalse(next.showsHidden, "nothing is hidden any more")
+        next.pinAlbum(moved, false)
+        assertEquals(before.map { it.key }, next.shownAlbums.map { it.key })
+        // All media and the favourites are not the user's to move.
+        next.hideAlbum(next.albums.first(), true)
+        assertTrue(next.hiddenAlbums.isEmpty())
+    }
+
+    @Test
+    fun aPhotoIsChosenAsTheCoverOfItsAlbum() {
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(editable(), settings = settings)
+        fun more(text: String) {
+            window.click("viewer-more")
+            window.advance(400)
+            window.clickText(text)
+            window.advance(400)
+        }
+        // Among all photos there is no album to choose for.
+        model.open(model.media[3])
+        window.advance(400)
+        window.click("viewer-more")
+        window.advance(400)
+        assertFalse(window.shows("Use as album cover"))
+        while (model.back()) window.advance(400)
+
+        val camera = model.albums.first { it.name == "Camera" }
+        assertEquals(camera.items.first(), model.coverOf(camera))
+        model.openAlbum(camera)
+        model.open(camera.items[2])
+        window.advance(400)
+        more("Use as album cover")
+        assertEquals(camera.items[2], model.coverOf(camera))
+        val recent = model.albums.first()
+        assertEquals(recent.cover, model.coverOf(recent), "only the album it was chosen in")
+
+        // The next start still has it; without the photo the newest is the cover again.
+        val (_, next) = open(editable(), settings = settings)
+        assertEquals(camera.items[2].id, next.coverOf(next.albums.first { it.name == "Camera" })?.id)
+        assertEquals(camera.items[0], model.coverOf(camera.copy(items = camera.items.take(2))))
+        more("Newest as album cover")
+        assertEquals(camera.items.first(), model.coverOf(camera))
+        assertFalse(model.isChosenCover)
     }
 
     @Test
@@ -567,6 +658,65 @@ class GalleryTest {
         assertTrue(model.selected.isEmpty())
         window.advance(0)
         assertTrue(window.shows("Photos"))
+    }
+
+    @Test
+    fun theGridScrollsUnderASelectingFingerAtItsEdge() {
+        val (window, model) = open(editable())
+        val grid = window.boundsOf("grid")
+        val first = model.media[0]
+        val (x, y) = window.centre("media-${first.id}")
+        fun wait(millis: Long) = repeat((millis / 16).toInt()) {
+            window.advance(16)
+            window.renderFrame()
+        }
+        // The longest run from the first item on that is selected, which has to be all of it.
+        fun selected(): Int = model.selected.size.also { count ->
+            assertEquals(model.media.take(count).map { it.id }.toSet(), model.selected, "one run from the first on")
+        }
+
+        // A long press in the first row, at the grid's upper edge, scrolls nothing by itself.
+        window.window.touchDown(0, x, y, touchAt)
+        window.advance(600)
+        window.renderFrame()
+        window.window.touchMove(0, x + 4f, y + 6f, touchAt)
+        wait(500)
+        assertEquals(1, selected())
+        val top = window.centre("media-${first.id}").second
+
+        // The finger goes down to the lower edge and rests there: the grid goes on, and with it
+        // the selection, also when the photo pressed is long out of sight.
+        window.window.touchMove(0, x, grid.bottom - 200f, touchAt)
+        wait(320)
+        val inside = selected()
+        wait(320)
+        assertEquals(inside, selected(), "away from the edges it rests")
+        window.window.touchMove(0, x, grid.bottom - 10f, touchAt)
+        wait(160)
+        val soon = selected()
+        assertTrue(soon > inside)
+        wait(2_000)
+        val later = selected()
+        assertTrue(later > soon + 10, "$soon, then $later")
+        assertTrue(window.find { it.key == "media-${first.id}" && it.isVisible }.isEmpty(), "the photo pressed is out of sight")
+
+        // Up at the other edge it comes back, and what it passed again is selected no more.
+        window.window.touchMove(0, x, grid.top - 30f, touchAt)
+        wait(10_000)
+        assertEquals(1, selected())
+        assertEquals(top, window.centre("media-${first.id}").second, 0.5f, "back at the top")
+
+        // Down once more, and the finger lifts: the grid stops with it.
+        window.window.touchMove(0, x, grid.bottom - 10f, touchAt)
+        wait(500)
+        window.window.touchUp(0, x, grid.bottom - 10f, touchAt)
+        wait(100)
+        val lifted = selected()
+        val at = window.find { (it.key as? String)?.startsWith("media-") == true && it.isVisible }.first()
+        wait(1_000)
+        assertEquals(lifted, selected())
+        assertEquals(at.bounds, window.find { it.key == at.key }.first().bounds, "nothing moves any more")
+        assertNull(model.viewing)
     }
 
     @Test
