@@ -1715,7 +1715,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (keys from a hardware keyboard arrived, so the field itself was fine). Tapped into, the same
     field works. *Would help:* `KpuiView` asking for the keyboard again in
     `onWindowFocusChanged(true)` when a field already has the focus, and a test of
-    `KpuiInputConnection` being live after that order of events.
+    `KpuiInputConnection` being live after that order of events. *Since then:* `KpuiView`
+    remembers a request it made without the window's focus and makes it again when the focus
+    comes; the typing check has the kind `kpui-auto` for that order of events.
 221. **A row of touch targets with gaps has places that are nobody's (W10).** `gap()` between
     keys belongs to no key, so a quarter of the keyboard took no touch; the keys became cells
     with the cap drawn inside, and a handler that wants the cap's place has to take its own
