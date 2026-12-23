@@ -1,0 +1,276 @@
+# wlr-layer-shell: windows that are part of the desktop itself (a bar, a wallpaper), for LayerWindow.kt.
+#
+# SDL makes the Wayland surface and gives it no role (SDL_PROP_WINDOW_CREATE_WAYLAND_SURFACE_ROLE_CUSTOM);
+# this gives it the layer's. The protocol is small and its wire format fixed, so what wayland-scanner
+# would generate is written out here, and libwayland-client, which SDL has loaded already, is asked for
+# with dlopen: no headers or library more to build with.
+headerFilter = kpui_layershell_glue_only
+linkerOpts = -ldl
+
+---
+
+#include <dlfcn.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* libwayland's public ABI, as wayland-util.h and wayland-client-core.h have it. */
+struct kpui_wl_interface;
+struct kpui_wl_message { const char *name; const char *signature; const struct kpui_wl_interface **types; };
+struct kpui_wl_interface {
+    const char *name; int version;
+    int method_count; const struct kpui_wl_message *methods;
+    int event_count; const struct kpui_wl_message *events;
+};
+struct kpui_wl_proxy;
+
+static struct {
+    int tried;
+    int loaded;
+    struct kpui_wl_proxy *(*marshal)(struct kpui_wl_proxy *, uint32_t, const struct kpui_wl_interface *, uint32_t, uint32_t, ...);
+    uint32_t (*get_version)(struct kpui_wl_proxy *);
+    int (*add_listener)(struct kpui_wl_proxy *, void (**)(void), void *);
+    void (*destroy)(struct kpui_wl_proxy *);
+    int (*roundtrip)(void *);
+    int (*flush)(void *);
+    const struct kpui_wl_interface *registry;
+    const struct kpui_wl_interface *surface;
+    const struct kpui_wl_interface *output;
+    const struct kpui_wl_interface *compositor;
+    const struct kpui_wl_interface *region;
+    const struct kpui_wl_interface *callback;
+} kpui_wl;
+
+static int kpui_wl_load(void) {
+    if (kpui_wl.tried) return kpui_wl.loaded;
+    kpui_wl.tried = 1;
+    void *library = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_LOCAL);
+    if (!library) return 0;
+    *(void **) &kpui_wl.marshal = dlsym(library, "wl_proxy_marshal_flags");
+    *(void **) &kpui_wl.get_version = dlsym(library, "wl_proxy_get_version");
+    *(void **) &kpui_wl.add_listener = dlsym(library, "wl_proxy_add_listener");
+    *(void **) &kpui_wl.destroy = dlsym(library, "wl_proxy_destroy");
+    *(void **) &kpui_wl.roundtrip = dlsym(library, "wl_display_roundtrip");
+    *(void **) &kpui_wl.flush = dlsym(library, "wl_display_flush");
+    kpui_wl.registry = dlsym(library, "wl_registry_interface");
+    kpui_wl.surface = dlsym(library, "wl_surface_interface");
+    kpui_wl.output = dlsym(library, "wl_output_interface");
+    kpui_wl.compositor = dlsym(library, "wl_compositor_interface");
+    kpui_wl.region = dlsym(library, "wl_region_interface");
+    kpui_wl.callback = dlsym(library, "wl_callback_interface");
+    kpui_wl.loaded = kpui_wl.marshal && kpui_wl.get_version && kpui_wl.add_listener && kpui_wl.destroy &&
+        kpui_wl.roundtrip && kpui_wl.flush && kpui_wl.registry && kpui_wl.surface && kpui_wl.output &&
+        kpui_wl.compositor && kpui_wl.region && kpui_wl.callback;
+    return kpui_wl.loaded;
+}
+
+/* wlr-layer-shell-unstable-v1, up to version 4 (keyboard focus on demand). */
+enum { KPUI_LAYER_SHELL_VERSION = 4 };
+
+static const struct kpui_wl_interface *kpui_no_types[4];
+static const struct kpui_wl_interface *kpui_get_layer_surface_types[5];
+
+static const struct kpui_wl_message kpui_layer_surface_requests[] = {
+    { "set_size", "uu", kpui_no_types },
+    { "set_anchor", "u", kpui_no_types },
+    { "set_exclusive_zone", "i", kpui_no_types },
+    { "set_margin", "iiii", kpui_no_types },
+    { "set_keyboard_interactivity", "u", kpui_no_types },
+    { "get_popup", "o", kpui_no_types },
+    { "ack_configure", "u", kpui_no_types },
+    { "destroy", "", kpui_no_types },
+    { "set_layer", "2u", kpui_no_types },
+};
+static const struct kpui_wl_message kpui_layer_surface_events[] = {
+    { "configure", "uuu", kpui_no_types },
+    { "closed", "", kpui_no_types },
+};
+static const struct kpui_wl_interface kpui_layer_surface_interface = {
+    "zwlr_layer_surface_v1", KPUI_LAYER_SHELL_VERSION, 9, kpui_layer_surface_requests, 2, kpui_layer_surface_events,
+};
+static const struct kpui_wl_message kpui_layer_shell_requests[] = {
+    { "get_layer_surface", "no?ous", kpui_get_layer_surface_types },
+    { "destroy", "3", kpui_no_types },
+};
+static const struct kpui_wl_interface kpui_layer_shell_interface = {
+    "zwlr_layer_shell_v1", KPUI_LAYER_SHELL_VERSION, 2, kpui_layer_shell_requests, 0, 0,
+};
+
+/* The compositor's layer shell, bound once for the program's one display. */
+static struct kpui_wl_proxy *kpui_layer_shell;
+/* One of our own beside SDL's, which it does not give out; it makes the regions. */
+static struct kpui_wl_proxy *kpui_compositor;
+
+static void kpui_registry_global(void *data, struct kpui_wl_proxy *registry, uint32_t name, const char *interface, uint32_t version) {
+    if (!kpui_compositor && strcmp(interface, "wl_compositor") == 0) {
+        kpui_compositor = kpui_wl.marshal(registry, 0, kpui_wl.compositor, 1, 0, name, "wl_compositor", 1, NULL);
+        return;
+    }
+    if (kpui_layer_shell || strcmp(interface, kpui_layer_shell_interface.name) != 0) return;
+    uint32_t bound = version < KPUI_LAYER_SHELL_VERSION ? version : KPUI_LAYER_SHELL_VERSION;
+    kpui_layer_shell = kpui_wl.marshal(registry, 0, &kpui_layer_shell_interface, bound, 0,
+        name, kpui_layer_shell_interface.name, bound, NULL);
+}
+static void kpui_registry_global_remove(void *data, struct kpui_wl_proxy *registry, uint32_t name) {}
+static void (*kpui_registry_listener[])(void) = {
+    (void (*)(void)) kpui_registry_global, (void (*)(void)) kpui_registry_global_remove,
+};
+
+typedef struct kpui_layer {
+    void *display;
+    struct kpui_wl_proxy *surface;
+    struct kpui_wl_proxy *layer;
+    /* What the compositor said last, for kpui_layer_take. */
+    int configured;
+    int changed;
+    int closed;
+    /* The question for the next frame that is still open, and whether its picture was sent. */
+    struct kpui_wl_proxy *frame;
+    int waiting;
+    uint32_t width;
+    uint32_t height;
+} kpui_layer;
+
+/*
+ * Called after either: SDL reads these events but has none of its own for them, so whoever waits
+ * for SDL's would sleep on, with a surface of the old size.
+ */
+static void (*kpui_layer_wake)(void);
+
+static void kpui_layer_configure(void *data, struct kpui_wl_proxy *proxy, uint32_t serial, uint32_t width, uint32_t height) {
+    kpui_layer *layer = data;
+    kpui_wl.marshal(proxy, 6, NULL, kpui_wl.get_version(proxy), 0, serial);
+    if (!layer->configured || layer->width != width || layer->height != height) layer->changed = 1;
+    layer->configured = 1;
+    layer->width = width;
+    layer->height = height;
+    if (layer->changed && kpui_layer_wake) kpui_layer_wake();
+}
+static void kpui_layer_closed(void *data, struct kpui_wl_proxy *proxy) {
+    ((kpui_layer *) data)->closed = 1;
+    if (kpui_layer_wake) kpui_layer_wake();
+}
+static void (*kpui_layer_listener[])(void) = {
+    (void (*)(void)) kpui_layer_configure, (void (*)(void)) kpui_layer_closed,
+};
+
+static void kpui_layer_request(kpui_layer *layer, uint32_t opcode, uint32_t value) {
+    kpui_wl.marshal(layer->layer, opcode, NULL, kpui_wl.get_version(layer->layer), 0, value);
+}
+
+/*
+ * Only for the first one, before there is a picture. Later changes take effect with the next
+ * frame's commit, so whoever makes one asks for a frame: a commit between those of the driver,
+ * which queues pictures by its own, is not ours to make.
+ */
+static void kpui_layer_commit(kpui_layer *layer) {
+    kpui_wl.marshal(layer->surface, 6, NULL, kpui_wl.get_version(layer->surface), 0);
+    kpui_wl.flush(layer->display);
+}
+
+/* The size asked for in the surface's coordinates; 0 is "as wide (high) as the edges it is anchored to". */
+static void kpui_layer_set_size(kpui_layer *layer, uint32_t width, uint32_t height) {
+    kpui_wl.marshal(layer->layer, 0, NULL, kpui_wl.get_version(layer->layer), 0, width, height);
+}
+
+/*
+ * Asks for another size with the next frame, which is drawn for it already: committed on its own
+ * the size would come first, and the compositor squeeze or stretch the old picture into it until
+ * the new one is there. Should it give another size, its configure says so as ever.
+ */
+static void kpui_layer_resize(kpui_layer *layer, uint32_t width, uint32_t height) {
+    kpui_layer_set_size(layer, width, height);
+    if (!width) width = layer->width;
+    if (!height) height = layer->height;
+    if (width == layer->width && height == layer->height) return;
+    layer->width = width;
+    layer->height = height;
+    layer->changed = 1;
+    if (kpui_layer_wake) kpui_layer_wake();
+}
+
+/* Leaves the pointer and touch outside this part to what is below; a negative width takes all again. */
+static void kpui_layer_set_input(kpui_layer *layer, int32_t x, int32_t y, int32_t width, int32_t height) {
+    if (!kpui_compositor) return;
+    struct kpui_wl_proxy *region = NULL;
+    if (width >= 0) {
+        region = kpui_wl.marshal(kpui_compositor, 1, kpui_wl.region, kpui_wl.get_version(kpui_compositor), 0, NULL);
+        kpui_wl.marshal(region, 1, NULL, kpui_wl.get_version(region), 0, x, y, width, height);
+    }
+    kpui_wl.marshal(layer->surface, 5, NULL, kpui_wl.get_version(layer->surface), 0, region);
+    if (region) kpui_wl.marshal(region, 0, NULL, kpui_wl.get_version(region), 1);
+}
+
+/* 0 none, 1 exclusive, 2 on demand (compositors before version 4 know only the first two). */
+static void kpui_layer_set_keyboard(kpui_layer *layer, uint32_t mode) {
+    if (mode == 2 && kpui_wl.get_version(layer->layer) < 4) mode = 1;
+    kpui_layer_request(layer, 4, mode);
+}
+
+/*
+ * Makes the roleless wl_surface a layer and waits for its first size. NULL where the compositor
+ * has no layer shell (GNOME) or refuses. Listeners are on the display's default queue, which SDL
+ * dispatches with its events.
+ */
+static kpui_layer *kpui_layer_create(void *display, void *surface, uint32_t level, const char *name,
+    uint32_t width, uint32_t height, uint32_t anchors, int32_t zone, uint32_t keyboard, void (*wake)(void)) {
+    kpui_layer_wake = wake;
+    if (!display || !surface || !kpui_wl_load()) return NULL;
+    kpui_get_layer_surface_types[0] = &kpui_layer_surface_interface;
+    kpui_get_layer_surface_types[1] = kpui_wl.surface;
+    kpui_get_layer_surface_types[2] = kpui_wl.output;
+    if (!kpui_layer_shell) {
+        struct kpui_wl_proxy *registry = kpui_wl.marshal(display, 1, kpui_wl.registry, kpui_wl.get_version(display), 0, NULL);
+        kpui_wl.add_listener(registry, kpui_registry_listener, NULL);
+        kpui_wl.roundtrip(display);
+        kpui_wl.destroy(registry);
+        if (!kpui_layer_shell) return NULL;
+    }
+    kpui_layer *layer = calloc(1, sizeof(kpui_layer));
+    layer->display = display;
+    layer->surface = surface;
+    layer->layer = kpui_wl.marshal(kpui_layer_shell, 0, &kpui_layer_surface_interface, kpui_wl.get_version(kpui_layer_shell), 0,
+        NULL, surface, NULL, level, name);
+    kpui_wl.add_listener(layer->layer, kpui_layer_listener, layer);
+    kpui_layer_set_size(layer, width, height);
+    kpui_layer_request(layer, 1, anchors);
+    kpui_layer_request(layer, 2, (uint32_t) zone);
+    kpui_layer_set_keyboard(layer, keyboard);
+    /* The first commit carries no picture; the compositor answers with the size. */
+    kpui_layer_commit(layer);
+    kpui_wl.roundtrip(display);
+    if (!layer->configured) kpui_wl.roundtrip(display);
+    return layer;
+}
+
+static void kpui_layer_frame_done(void *data, struct kpui_wl_proxy *callback, uint32_t time) {
+    kpui_layer *layer = data;
+    kpui_wl.destroy(callback);
+    layer->frame = NULL;
+    layer->waiting = 0;
+    if (kpui_layer_wake) kpui_layer_wake();
+}
+static void (*kpui_layer_frame_listener[])(void) = { (void (*)(void)) kpui_layer_frame_done };
+
+/* Before a picture is sent: the compositor is to say when it is time for the next. */
+static void kpui_layer_ask_frame(kpui_layer *layer) {
+    layer->waiting = 1;
+    /* An open question goes with this picture, or was never answered for the last one. */
+    if (layer->frame) return;
+    layer->frame = kpui_wl.marshal(layer->surface, 3, kpui_wl.callback, kpui_wl.get_version(layer->surface), 0, NULL);
+    kpui_wl.add_listener(layer->frame, kpui_layer_frame_listener, layer);
+}
+
+/* Whether the compositor gave another size since the last call. */
+static int kpui_layer_take(kpui_layer *layer) {
+    int changed = layer->changed;
+    layer->changed = 0;
+    return changed;
+}
+
+/* Before SDL destroys the wl_surface. */
+static void kpui_layer_destroy(kpui_layer *layer) {
+    if (layer->frame) kpui_wl.destroy(layer->frame);
+    kpui_wl.marshal(layer->layer, 7, NULL, kpui_wl.get_version(layer->layer), 1);
+    free(layer);
+}

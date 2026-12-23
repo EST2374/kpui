@@ -26,6 +26,14 @@ data class IdeSession(
         if (front != null) append("front\t").append(front).append('\n')
     }
 
+    /** This session with every path as [path] names it now, in the project at [root]; files without one are left out. */
+    fun relocated(root: String, path: (String) -> String?): IdeSession = IdeSession(
+        root,
+        files.mapNotNull(path),
+        front?.let(path),
+        carets.entries.mapNotNull { (file, caret) -> path(file)?.let { it to caret } }.toMap(),
+    )
+
     companion object {
         /** Reads what [encode] wrote; `null` for text that names no root. */
         fun decode(text: String): IdeSession? {
