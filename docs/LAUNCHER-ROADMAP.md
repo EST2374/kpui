@@ -27,7 +27,7 @@ workaround in the example that hides the gap.
 - [ ] H11 Settings and icon packs · Depends on: H1, H5
 - [ ] H12 Motion and transitions · Depends on: I4
 - [ ] H13 Developer mode: commands, terminal and an assistant · Depends on: H10, H11 (H13c: K14)
-- [ ] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
+- [x] H14 A guide on the first start · Depends on: H1 (best after H4, H5 and H11)
 - [ ] H15 A game mode · Depends on: H11 (a draft: what it should do is still open)
 - [x] H16 A kids mode (a comfort lock, not a device policy)
 
@@ -557,6 +557,12 @@ colour with alpha instead of an opacity. A view depends on whole entities, so th
 open and moving flags moved into an entity of their own (`DrawerMotion`), or opening it would
 have rendered the apps again (FEEDBACK.md, launcher 15).
 
+Turning pages went the same way later (FEEDBACK.md, launcher 236): the strip that a swipe moves,
+each page on it and the dots are views of their own, and the page that shows is an entity of its
+own (`ShownPage`). At the desk, three full pages at scale 3, building a frame of a swipe takes
+some 25 µs instead of 250 and allocates 5 KB instead of 343, the frame after the finger lifts some
+125 µs instead of 650. On the phone this is not measured yet.
+
 ### H14 · A guide on the first start
 
 - The first time the launcher starts after it is installed, a short guide shows how it is used,
@@ -573,6 +579,12 @@ have rendered the apps again (FEEDBACK.md, launcher 15).
   skipped, and skipping saves the same as finishing.
 - On the phone: clear the launcher's data on a test device (never on the daily phone), start
   it, and walk through the guide.
+- **Done** (`LauncherGuide.kt`): a card over the real home screen, which stays usable. A step
+  about a gesture (the drawer, an app's menu, the edit mode) moves on by itself once the user has
+  made the gesture and come back, and the card leaves the screen to whatever was opened. A small
+  phone in the card shows the gesture a few times and then rests. The layout holds a `guide due`
+  line only while the guide is not through; a launcher with any saved layout never shows it by
+  itself. Not walked through on a phone yet.
 
 ### H15 · A game mode
 
@@ -648,6 +660,10 @@ A prototype, off by default: the settings sheet's "kpui status bar" turns it on.
   the panel, in place of the player's notification. A paused song keeps its pill for a minute.
   `PlayerWatcher` follows the media sessions, which Android shows to an app that may read the
   notifications. Not there: choosing the headphones from the card.
+- **Something that goes on right now** stands beside the clock in the few letters its app has for
+  the bar: a journey's next departure in Maps ("08:52", "2 stops"). It takes them from where
+  Android 16 has apps put them (`setShortCriticalText`), so a timer or a delivery of another app
+  shows as well. A tap opens the app; a song beside it keeps its cover.
 - **What Android does not allow.** Over other apps the bar is opaque, for the system's is still
   drawn below; nor does Android say which colour an app has there. Wi-Fi, Bluetooth and mobile
   data are only switched on the system's own pages.
