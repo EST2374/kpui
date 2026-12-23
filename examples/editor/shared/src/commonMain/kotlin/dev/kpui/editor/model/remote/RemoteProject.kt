@@ -38,6 +38,8 @@ class RemoteProject private constructor(
     /** The project's folder on the host. */
     val root: String,
     servers: List<Pair<String, Map<String, String>>>,
+    private val managesFiles: Boolean,
+    private val deletesToTrash: Boolean,
     first: JsonRpc,
 ) : AutoCloseable {
     /** The project's files, through the host. */
@@ -105,6 +107,26 @@ class RemoteProject private constructor(
 
         override suspend fun write(path: String, text: String) {
             request("write", mapOf("path" to path, "text" to text))
+        }
+
+        override val managesFiles: Boolean get() = this@RemoteProject.managesFiles
+
+        override val deletesToTrash: Boolean get() = this@RemoteProject.deletesToTrash
+
+        override suspend fun createFile(path: String) = once("createFile", mapOf("path" to path))
+
+        override suspend fun createFolder(path: String) = once("createFolder", mapOf("path" to path))
+
+        override suspend fun rename(from: String, to: String) = once("rename", mapOf("path" to from, "to" to to))
+
+        override suspend fun delete(path: String) = once("delete", mapOf("path" to path))
+
+        // Asked twice, these would fail the second time although the first one worked. So a
+        // request that may be repeated finds out first whether the connection was lost in the
+        // background, and this one is sent once.
+        private suspend fun once(method: String, params: Map<String, Any?>) {
+            request("ping", emptyMap())
+            connection().request(method, params)
         }
 
         override fun watch(folder: String, changed: (path: String) -> Unit): AutoCloseable {
@@ -176,7 +198,9 @@ class RemoteProject private constructor(
                 if (languages.isNullOrEmpty()) null else name to languages
             }
             val rpc = JsonRpc(transport).also { it.start(scope) }
-            return RemoteProject(open, token, scope, randomBytes, root, servers, rpc)
+            val managesFiles = welcome["managesFiles"].asBoolean() == true
+            val deletesToTrash = welcome["deletesToTrash"].asBoolean() == true
+            return RemoteProject(open, token, scope, randomBytes, root, servers, managesFiles, deletesToTrash, rpc)
         }
 
         /** How long a handshake may take, connecting included, before it counts as no answer. */

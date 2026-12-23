@@ -55,6 +55,8 @@ class RemoteHost(
                 "proof" to RemoteProtocol.hostProof(token, clientNonce),
                 "root" to root,
                 "servers" to servers.map { mapOf("name" to it.name, "languages" to it.languages) },
+                "managesFiles" to fs.managesFiles,
+                "deletesToTrash" to fs.deletesToTrash,
             )
             if (server == null) {
                 transport.send(Json.write(welcome))
@@ -80,13 +82,30 @@ class RemoteHost(
         val ended = CompletableDeferred<Unit>()
         coroutineScope {
             val rpc = JsonRpc(transport)
-            rpc.onRequest = { method, params ->
+            rpc.onRequest = request@{ method, params ->
+                if (method == "ping") return@request null
                 val path = inside(params["path"].asString())
                 when (method) {
                     "list" -> fs.list(path).map { mapOf("name" to it.name, "path" to it.path, "directory" to it.isDirectory) }
                     "read" -> fs.read(path)
                     "write" -> {
                         fs.write(path, params["text"].asString() ?: throw LspException(INVALID, "No text"))
+                        null
+                    }
+                    "createFile" -> {
+                        fs.createFile(path)
+                        null
+                    }
+                    "createFolder" -> {
+                        fs.createFolder(path)
+                        null
+                    }
+                    "rename" -> {
+                        fs.rename(below(path), inside(params["to"].asString()))
+                        null
+                    }
+                    "delete" -> {
+                        fs.delete(below(path))
                         null
                     }
                     else -> throw LspException(LspException.METHOD_NOT_FOUND, "Unknown method $method")
@@ -146,6 +165,12 @@ class RemoteHost(
             log("Refused a path outside the project: $path")
             throw LspException(INVALID, "Not in the project: $path")
         }
+        return path
+    }
+
+    // The project's own folder is served, but it is not the client's to rename or delete.
+    private fun below(path: String): String {
+        if (path.replace('\\', '/').trimEnd('/') == base) throw LspException(INVALID, "That is the project itself: $path")
         return path
     }
 

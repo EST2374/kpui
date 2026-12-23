@@ -2,6 +2,7 @@ package dev.kpui.editor.model.remote
 
 import dev.kpui.editor.model.FsEntry
 import dev.kpui.editor.model.ProjectFs
+import dev.kpui.editor.model.TestDisk
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.lsp.LspException
 import dev.kpui.editor.model.lsp.LspTransport
@@ -111,6 +112,46 @@ class RemoteTest {
         yield()
         assertEquals("a", project.fs.read("/work/app/A.kt"))
         assertEquals(2, opened.size)
+        project.close()
+    }
+
+    @Test
+    fun aPhoneMakesRenamesAndDeletesTheHostsFiles() = runTest {
+        val disk = TestDisk("/work/app/App.kt" to "a", "/work/secret.txt" to "no")
+        val opened = ArrayList<Pipe>()
+        val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", disk, TOKEN, emptyList(), ::counting), opened = opened), TOKEN, backgroundScope, ::counting)
+        val fs = project.fs
+        assertTrue(fs.managesFiles)
+        assertEquals(disk.deletesToTrash, fs.deletesToTrash)
+        fs.createFile("/work/app/ui/Button.kt")
+        fs.createFolder("/work/app/docs")
+        fs.rename("/work/app/App.kt", "/work/app/Main.kt")
+        assertEquals(setOf("/work/secret.txt", "/work/app/ui/Button.kt", "/work/app/Main.kt"), disk.contents.keys.toSet())
+        // What the host's disk says is what the phone shows.
+        val refused = assertFailsWith<LspException> { fs.createFile("/work/app/Main.kt") }
+        assertTrue("already there" in refused.message.orEmpty(), refused.message)
+        // Lost in the background: found out before anything is asked for.
+        opened.single().client.close()
+        yield()
+        fs.delete("/work/app/Main.kt")
+        assertEquals(listOf("/work/app/Main.kt"), disk.deleted)
+        assertEquals(2, opened.size)
+        // Nothing outside the project, and not the project itself.
+        assertFailsWith<LspException> { fs.delete("/work/secret.txt") }
+        assertFailsWith<LspException> { fs.rename("/work/app/docs", "/work/docs") }
+        assertFailsWith<LspException> { fs.rename("/work/app/docs", "/work/app/../docs") }
+        assertFailsWith<LspException> { fs.createFile("/work/new.txt") }
+        assertFailsWith<LspException> { fs.delete("/work/app") }
+        assertFailsWith<LspException> { fs.delete("/work/app/") }
+        assertFailsWith<LspException> { fs.rename("/work/app", "/work/app/x") }
+        assertEquals(listOf("/work/app/Main.kt"), disk.deleted)
+        project.close()
+    }
+
+    @Test
+    fun aHostThatOnlyShowsAndWritesFilesOffersNoMore() = runTest {
+        val project = RemoteProject.connect(pipeTo(RemoteHost("/work/app", MemoryFs(emptyMap()), TOKEN, emptyList(), ::counting)), TOKEN, backgroundScope, ::counting)
+        assertEquals(false, project.fs.managesFiles)
         project.close()
     }
 

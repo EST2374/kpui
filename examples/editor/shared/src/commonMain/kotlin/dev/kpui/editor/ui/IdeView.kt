@@ -868,6 +868,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     fs.createFile(path)
                     filesChanged { tree.reveal(path) }
                     naming = null
+                    // On a phone the drawer lies over the file.
+                    drawerOpen = false
                     open(path)
                     // The next thing is to write in it.
                     editors[path]?.code?.focus?.focus()
@@ -1511,8 +1513,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 listing(this@IdeView.root) { tree.reload() }
             }
             onAction<RenameSymbol> { activeEditor?.code?.startRename() }
-            // Where files are only shown and written (a phone's folder, a computer over the
-            // network) these commands are not there, so no menu offers them.
+            // Where files are only shown and written (a phone's own folder) these commands are not there, so no menu offers them.
             if (fs.managesFiles) {
                 onAction<NewFile> { openNewFile() }
                 onAction<NewFolder> { openNewFolder() }
@@ -1652,17 +1653,19 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 div { p(8.px); text(listingProblem) { color(palette.danger) } }
             } else {
                 val treeRows = shown.map { TreeRow(it.entry.path, it.entry.name, it.depth, it.entry.isDirectory, it.expanded) }
-                tree(
-                    treeRows, chosen,
-                    onSelect = { select(it.key as String) },
-                    onToggle = { toggle(it.key as String) },
-                    onOpen = {
-                        open(it.key as String)
-                        drawerOpen = false
-                    },
-                    rowHeight = 40.px,
-                    style = { flex1(); minH(0.px) },
-                )
+                projectTree(this) {
+                    tree(
+                        treeRows, chosen,
+                        onSelect = { select(it.key as String) },
+                        onToggle = { toggle(it.key as String) },
+                        onOpen = {
+                            open(it.key as String)
+                            drawerOpen = false
+                        },
+                        rowHeight = 40.px,
+                        style = { flex1(); minH(0.px); trackFocus(treeFocus) },
+                    )
+                }
             }
             div {
                 row(); gap(4.px); shrink0()
@@ -1976,18 +1979,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 div { p(12.px); text(listingProblem) { color(palette.danger) } }
             } else {
                 val treeRows = shown.map { TreeRow(it.entry.path, it.entry.name, it.depth, it.entry.isDirectory, it.expanded) }
-                val menuAt = treeMenuAt
-                div {
-                    id("projectTree")
-                    col(); flex1(); minH(0.px)
-                    keyContext(IdeKeys.TREE)
-                    // From Shift+F10 too, and on the empty space under the files.
-                    onContextMenu {
-                        // The right button moves no focus; the menu's keys are the tree's, and
-                        // it goes on with them once the menu closes.
-                        treeFocus.focus()
-                        treeMenuAt = it.position
-                    }
+                projectTree(this) {
                     tree(
                         treeRows, chosen,
                         onSelect = { select(it.key as String) },
@@ -1995,16 +1987,38 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                         onOpen = { open(it.key as String) },
                         style = { flex1(); trackFocus(treeFocus) },
                     )
-                    contextMenu(menuAt, onClose = { treeMenuAt = null }, style = { id("treeMenu"); minW(220.px) }) {
-                        action(NewFile, mnemonic = 'n')
-                        action(NewFolder, mnemonic = 'f')
-                        separator()
-                        action(RenameFile, label = "Rename…", mnemonic = 'r')
-                        action(DeleteFile, label = "Delete…", danger = true, mnemonic = 'd')
-                        separator()
-                        action(CopyPath, mnemonic = 'c')
-                    }
                 }
+            }
+        }
+    }
+
+    // The box around the project's tree, with the menu that a right click, Shift+F10 or a long
+    // press opens over it, also on the empty space under the files.
+    private fun projectTree(box: Div, tree: Div.() -> Unit) {
+        val menuAt = treeMenuAt
+        // The right button moves no focus; the menu's keys are the tree's, and it goes on with
+        // them once the menu closes.
+        val openMenu = { at: Point ->
+            treeFocus.focus()
+            treeMenuAt = at
+        }
+        val managesFiles = fs.managesFiles
+        box.div {
+            id("projectTree")
+            col(); flex1(); minH(0.px)
+            keyContext(IdeKeys.TREE)
+            onContextMenu { openMenu(it.position) }
+            // The press selected the row that the finger is held on.
+            if (managesFiles) onLongPress { openMenu(it.position) }
+            tree()
+            contextMenu(menuAt, onClose = { treeMenuAt = null }, style = { id("treeMenu"); minW(220.px) }) {
+                action(NewFile, mnemonic = 'n')
+                action(NewFolder, mnemonic = 'f')
+                separator()
+                action(RenameFile, label = "Rename…", mnemonic = 'r')
+                action(DeleteFile, label = "Delete…", danger = true, mnemonic = 'd')
+                separator()
+                action(CopyPath, mnemonic = 'c')
             }
         }
     }

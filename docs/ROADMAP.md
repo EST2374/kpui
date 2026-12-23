@@ -3127,9 +3127,11 @@ renderer. It is where the input track and M7's Android part get their acceptance
     caret; a renamed file keeps its tab with its unsaved text and its undo history, a renamed
     folder those of every file in it and what is unfolded; deleting asks first and uses
     GNOME's trash where there is one (`gio trash`), else it says that it is for good.
-    Ctrl+Shift+C copies the path. Only on the JVM so far: `ProjectFs.managesFiles` is off for
-    the native program, a phone's folder and a computer over the network, and the commands
-    are not offered there. Pictures `tree-menu-*`, `new-file-*`, `delete-file-light`.
+    Ctrl+Shift+C copies the path. In the JVM's and the native program, and from a phone in a
+    project on a computer (there with a long press in the drawer's tree; the host says whether
+    it can, one from before offers nothing). `ProjectFs.managesFiles` is still off for a
+    folder on the phone itself, whose paths are addresses that Android makes up. Pictures
+    `tree-menu-*`, `new-file-*`, `delete-file-light`, `ide-phone-tree-menu`.
   - [x] Files save themselves: a second after the last change, when their project is left and
     when the window closes (which used to drop what was not saved). Ctrl+S still works, and
     the settings turn it off. A save that nobody asked for compares the file with what it held
