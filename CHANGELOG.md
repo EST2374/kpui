@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a text field's caret that stands at the end of the text stays at the end when the
+  owner changes the text: when it formats what was typed, or when two fields show one value. It
+  stayed where the old text had ended, and the next letter went into the middle.
 - `kpui-native`: a program can be on every monitor. `ApplicationScope.screens` lists them by
   their connector's name (`DesktopScreen`), `onScreensChange` tells when one comes or goes, and
   `LayerOptions.screen` puts a layer on one of them. `SdlWindow.onClosed` says that a window is

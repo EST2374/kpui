@@ -92,4 +92,18 @@ class LockTest {
         assertEquals(listOf("session ShutDown", "session Suspend"), system.calls)
         window.dispose()
     }
+
+    @Test
+    fun theOtherMonitorsFieldGoesOnWhereThisOneStopped() {
+        val left = window()
+        val right = window()
+        left.render(); right.render()
+        for (letter in listOf("a", "b", "c")) { left.window.textInput(letter); left.render(); right.render() }
+        // The keyboard goes to the other monitor, as when the pointer moves there.
+        right.window.textInput("d")
+        left.render(); right.render()
+        left.window.textInput("e")
+        assertEquals("abcde", lock.password)
+        left.dispose(); right.dispose()
+    }
 }

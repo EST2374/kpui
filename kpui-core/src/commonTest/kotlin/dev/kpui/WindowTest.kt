@@ -5192,4 +5192,43 @@ class WindowTest {
         assertEquals(null, window.platformViewAt(50f, 50f))
         window.dispose()
     }
+
+    @Test
+    fun aCaretAtTheEndStaysThereWhenTheOwnerChangesTheText() {
+        // As a password typed on one monitor and shown on another: this field did not type it.
+        var text = ""
+        val (window, view, _) = window { textInput(text, { text = it }) { id("field"); w(150.px); h(20.px) } }
+        window.click("field")
+        fun put(value: String) { text = value; view.notify(); window.redraw() }
+        put("ab")
+        window.textInput("c")
+        view.notify(); window.redraw()
+        assertEquals("abc", text)
+        put("abc def")
+        window.textInput("!")
+        view.notify(); window.redraw()
+        assertEquals("abc def!", text)
+        // One in the middle is somewhere for a reason.
+        window.keyDown(Keys.Left)
+        window.keyDown(Keys.Left)
+        put("abc def! more")
+        window.textInput("-")
+        assertEquals("abc de-f! more", text)
+        window.dispose()
+    }
+
+    @Test
+    fun aCaretWhereTheOldTextEndedIsNotMovedByTyping() {
+        var text = "abc"
+        val (window, view, _) = window { textInput(text, { text = it }) { id("field"); w(150.px); h(20.px) } }
+        window.click("field")
+        window.keyDown(Keys.End)
+        window.keyDown(Keys.Left)
+        // After "x" the caret is at 3, as long as the text was before.
+        window.textInput("x")
+        view.notify(); window.redraw()
+        window.textInput("y")
+        assertEquals("abxyc", text)
+        window.dispose()
+    }
 }
