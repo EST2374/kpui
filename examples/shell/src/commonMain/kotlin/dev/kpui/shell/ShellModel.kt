@@ -393,8 +393,9 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     fun chooseScheme(which: Scheme, look: Themes) {
         scheme = which.name
-        look.use(which, accent)
+        wear(look)
         system.save("scheme", which.name)
+        tellApps()
     }
 
     /** The accent somebody chose, null for the scheme's own. */
@@ -402,9 +403,31 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     fun chooseAccent(color: Color?, look: Themes) {
         accent = color
-        look.use(SCHEMES.find { it.name == scheme } ?: SCHEMES.first(), color)
+        wear(look)
         system.save("accent", color?.hex().orEmpty())
+        tellApps()
     }
+
+    /** How the corners of everything are cut. */
+    var shape by state(ShellShape.Drop)
+
+    fun chooseShape(which: ShellShape, look: Themes) {
+        shape = which
+        wear(look)
+        system.save("shape", which.name)
+    }
+
+    /**
+     * What kpui's apps on this desktop take over from the shell stands in its settings file, which
+     * they watch: `shape`, and here the colour, which is empty for kpui's own. They have no schemes.
+     */
+    private fun tellApps() {
+        val own = SCHEMES.drop(1).find { it.name == scheme }?.light?.accent
+        system.save("appColor", (accent ?: own)?.hex().orEmpty())
+    }
+
+    /** Gives [look] what was chosen here. */
+    fun wear(look: Themes) = look.use(SCHEMES.find { it.name == scheme } ?: SCHEMES.first(), accent, shape)
 
     fun chooseMode(mode: ThemeMode, look: Themes) {
         look.mode = mode

@@ -23,6 +23,10 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
                 for (scheme in SCHEMES) scheme(scheme)
             }
             accents()
+            div {
+                row(); gap(6.px)
+                for (shape in ShellShape.entries) shape(shape)
+            }
         }
         night()
         box("When nobody is there") {
@@ -42,6 +46,25 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
         onClick { model.chooseScheme(scheme, look) }
     }
 
+    /** A shape to choose: its name below a surface cut with it, whatever shape everything else has. */
+    private fun Div.shape(shape: ShellShape) = div {
+        val palette = theme.palette
+        val chosen = shape == model.shape
+        id("shape-${shape.name}"); col(); itemsCenter(); gap(6.px); flex1(); minW(0.px); pt(9.px); pb(7.px)
+        corners(12.px, shape.corners); cursorPointer(); focusable(); role(Role.RadioButton); label(shape.title); checked(chosen)
+        border(1.5f.px, if (chosen) palette.accent else palette.border)
+        hover { bg(palette.surfaceHover) }
+        focusVisible { shadow(palette.focusRing, blur = 0.px, spread = 2.px) }
+        div {
+            size(36.px, 20.px)
+            if (shape.corners == CornerStyle.Pill) roundedFull() else corners(9.px, shape.corners)
+            // Material's usual button is a tint, which sets it apart from the plain pill.
+            bg(if (shape == ShellShape.Material) palette.accent.withAlpha(0.35f) else palette.accent)
+        }
+        text(shape.title) { size(11.px); if (!chosen) color(palette.textMuted) }
+        onClick { model.chooseShape(shape, look) }
+    }
+
     private fun Div.accents() = div {
         row(); itemsCenter(); gap(7.px)
         muted("Accent") { flex1(); minW(48.px) }
@@ -51,7 +74,7 @@ class SettingsPanel(private val model: ShellModel, private val look: Themes) : V
         for ((name, color) in ACCENTS) swatch(name, color, model.accent == color) { hex = ""; model.chooseAccent(color, look) }
         val typed = hex.ifEmpty { model.accent?.hex().orEmpty() }
         textField(typed, placeholder = "#4C8DF5", style = {
-            id("accent"); w(88.px); minW(88.px); label("Accent colour"); if (typed.isNotEmpty() && colorOf(typed) == null) border(1.px, theme.palette.danger)
+            id("accent"); w(88.px); minW(88.px); px(9.px); label("Accent colour"); if (typed.isNotEmpty() && colorOf(typed) == null) border(1.px, theme.palette.danger)
         }) { text -> hex = text.take(7); colorOf(hex)?.let { model.chooseAccent(it, look) } }
     }
 

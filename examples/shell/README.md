@@ -15,7 +15,8 @@ lock screen. One native program, no JVM. What it can do follows noctalia; the lo
 - **Control center:** Home, Media, Audio, Display, System, Power, Network, Bluetooth, Weather,
   Calendar and Notifications, with night light, caffeine, do not disturb and power profiles.
 - **Settings** (the gear in the control center): light, dark or as the system, a colour scheme and
-  any accent colour, when the night light comes on (at sunset or at set times) and how warm it is,
+  any accent colour, the shape of every surface and control (kpui's drop, round, pill, square, leaf,
+  or the controls of Material 3), when the night light comes on (at sunset or at set times) and how warm it is,
   after how many minutes without a key or the pointer to lock and to switch the screens off, the
   dock and the desktop's widgets.
 - **Window switcher:** hold SUPER and press Tab to go through the windows, the one used last first;

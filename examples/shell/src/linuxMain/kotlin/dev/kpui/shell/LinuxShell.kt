@@ -67,7 +67,8 @@ internal class LinuxShell : ShellSystem {
             .associate { it.substringBefore('=') to Wallpaper(it.substringAfter('=')) }.filterValues { exists(it.path) }
         SCHEMES.find { it.name == saved["scheme"] }?.let { model.scheme = it.name }
         model.accent = colorOf(saved["accent"].orEmpty())
-        look.use(SCHEMES.first { it.name == model.scheme }, model.accent)
+        ShellShape.entries.find { it.name == saved["shape"] }?.let { model.shape = it }
+        model.wear(look)
         saved["nightPlan"]?.split(' ')?.takeIf { it.size == 3 }?.let { (plan, from, until) ->
             model.nightPlan = NightPlan.entries.find { it.name == plan } ?: NightPlan.Manual
             if (minuteOf(from) != null) model.nightFrom = from

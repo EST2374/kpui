@@ -64,21 +64,39 @@ fun SchemeColors.withAccent(color: Color): SchemeColors {
     return SchemeColors(window, surface, text, muted, shown, if (contrast(shown, white) >= 4.5) white else black, danger)
 }
 
-private fun SchemeColors.theme(base: Theme): Theme {
+/** How the corners of the shell's surfaces and controls are cut; [Drop] is kpui's own. */
+enum class ShellShape(val title: String, val corners: CornerStyle) {
+    Drop("Drop", CornerStyle.Drop),
+    Round("Round", CornerStyle.Round),
+    Pill("Pill", CornerStyle.Pill),
+    Square("Square", CornerStyle.Square),
+    Leaf("Leaf", CornerStyle.Leaf),
+
+    /** Not only a shape: the controls in the style of Google's Material 3, in the scheme's colours. */
+    Material("Material 3", CornerStyle.Pill),
+}
+
+private fun SchemeColors.theme(plain: Theme, shape: ShellShape): Theme {
+    // The controls keep their height: the shell's panels are made for it, and Material's are for fingers.
+    val shaped = if (shape == ShellShape.Material) plain.copy(styles = material3Theme(accent, plain.isDark).styles) else plain
+    // A drop needs a corner that can be seen to be round beside the square one.
+    val base = shaped.withCorners(shape.corners, radius = maxOf(plain.metrics.radius.value, 10f).px)
     val accented = base.withAccent(accent, onAccent)
     return accented.copy(
         palette = accented.palette.copy(
             window = window, surface = surface, surfaceHover = surface.mix(text, 0.07f), surfacePressed = surface.mix(text, 0.14f),
-            text = text, textMuted = muted, border = window.mix(text, 0.17f), borderStrong = window.mix(text, 0.32f),
+            text = text, textMuted = muted, border = window.mix(text, 0.17f),
+            // Material draws the thumb of a switch that is off with it, which has to be seen.
+            borderStrong = window.mix(text, if (shape == ShellShape.Material) 0.55f else 0.32f),
             danger = danger, track = surface.mix(text, 0.14f),
         ),
     )
 }
 
-/** Gives everything drawn with these themes the colours of [scheme], with [accent] in place of its own if there is one. */
-fun Themes.use(scheme: Scheme, accent: Color? = null) {
-    light = (if (accent == null) scheme.light else scheme.light.withAccent(accent)).theme(Theme.light())
-    dark = (if (accent == null) scheme.dark else scheme.dark.withAccent(accent)).theme(Theme.dark())
+/** Gives everything drawn with these themes the colours of [scheme], with [accent] in place of its own if there is one, and [shape]. */
+fun Themes.use(scheme: Scheme, accent: Color? = null, shape: ShellShape = ShellShape.Drop) {
+    light = (if (accent == null) scheme.light else scheme.light.withAccent(accent)).theme(Theme.light(), shape)
+    dark = (if (accent == null) scheme.dark else scheme.dark.withAccent(accent)).theme(Theme.dark(), shape)
 }
 
 /** kpui's look (docs/LOOK.md), neutral surfaces and one calm green, or that of another [scheme]. */
