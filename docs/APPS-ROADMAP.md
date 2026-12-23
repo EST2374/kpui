@@ -72,6 +72,7 @@ More apps (added 2026-12-10, after the phone app)
 - [ ] W8 Maps (maybe) · Depends on: U1, U4, K9
 - [ ] W9 Settings (maybe) · Depends on: U1, U2, U4
 - [ ] W10 Keyboard · Depends on: U2, I4, K4, K15
+- [ ] W12 Calendar · Depends on: U1, U2, U4, K6, W1 (built; daily use to come)
 
 Work order: U1 and K8 come first; with them, G1 and G2 make a gallery that can replace
 Samsung's for looking at photos, and G3 to G6 make it the one the phone opens. Messages start
@@ -89,10 +90,11 @@ beside Samsung's.
 Decided by the maintainer on 2026-12-15. Once every app above has a first working part (the
 items marked "maybe" aside), new app features pause for a checkpoint:
 
-- [ ] C1 Checkpoint: for each app, what works, what is used daily on the S24, and what is left;
+- [x] C1 Checkpoint: for each app, what works, what is used daily on the S24, and what is left;
   the open points of [FEEDBACK.md](../examples/apps/FEEDBACK.md) grouped by what they ask of
   the framework (text, input, layout, testing, platform) and ordered by how many apps they hold
   back · Depends on: a first part of every app
+  Written on 2026-12-22: [APPS-CHECKPOINT.md](APPS-CHECKPOINT.md).
 - [ ] C2 The feedback worked into kpui: each group becomes a framework item (in this roadmap's
   K list or in ROADMAP.md) with an issue, and the apps lose their workarounds as the items land;
   points that are fixed are marked *Done* in FEEDBACK.md · Depends on: C1
@@ -174,7 +176,7 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
   away, and cancelling the work for rows that left before their picture came. Decoding stays
   platform code (`dev.kpui.android`); the cache, the placeholder and the cancelling go into
   common code, so the desktop and the tests have them too. JPEG on the native desktop belongs
-  here as well (the messenger's C7 notes it).
+  here as well (the messenger's C7 notes it; done with K17, 2026-12-23).
 - **K9 · Zoom and pan.** A container that scales and moves what is in it, paint and hitboxes
   together, without laying it out again: the viewer's zoom, and the `translate(x, y)` that
   FEEDBACK, launcher 10 asks for. Double tap and pinch from I4 drive it, it rubber-bands at the
@@ -264,8 +266,14 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     pass of its own with a depth buffer onto the target itself, so no texture is laid in.
     WebGL 2 has no depth buffer on its canvas, so there each operation is drawn into a texture
     with one and laid onto the target. Layers are bands of depth and keep their order. Skia
-    and Android keep the sort. The scene still sorts, for them; leaving the sort out where the
+    and Android keep the sort, which `mendOverlaps` puts right where parts lie close together
+    (on a grid of points, for models from files). The scene still sorts, for them; leaving the sort out where the
     renderer has depths would be the next saving for very large meshes.
+  - *Smooth outlines.* Triangles have no anti-aliasing in any renderer, and on the S24 the
+    steps showed. *Done:* `smoothEdges = true` in the `scene3d` block lays a band a pixel wide
+    along each mesh's outline that fades outwards; the weather, the viewer and the gallery use
+    it. Edges inside an outline (two faces of a box, one mesh cutting through another) keep
+    their steps. Not yet measured on a phone.
   - *Costs and tests.* A benchmark scenario with 5000 lit triangles turning, on the JVM, on
     Kotlin/Native and on the S24; the budget is 1 ms a frame for transform, light and sort.
     Projection, culling, clipping and the sort tested in `commonTest`; pictures of a lit cube
@@ -316,14 +324,46 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     every face points into, comes out exactly; a painted skin comes out as finely as the mesh
     is cut. With the sampler's repeating, mirroring and holding at the edge, mixing between
     pixels unless it says nearest, `KHR_texture_transform` and a second set of coordinates.
-    The picture is decoded by the platform (`decodeImage`): PNG everywhere, JPEG and WebP with
-    Skia and on Android; one that is missing or unreadable is left out.
+    The picture is decoded by `decodeImage`: PNG, JPEG and WebP everywhere; one
+    that is missing or unreadable is left out.
     *Acceptance:* the rules in `Model3DTest` with pictures of its own making, real PNG and
     JPEG files through Skia (`ModelTextureSkiaTest`), a model coloured from a sheet in
     Blender and Khronos' painted fox looked at as pictures. *Done.*
-  - *Not yet.* Drawing textured triangles, for pictures finer than the mesh: that needs every
-    renderer. JPEG on the native desktop and in the browser, whose decoders read PNG only.
-    Cameras and lights of a file and more than four bones per vertex are items of their own.
+  - *Pictures on triangles* (added 2026-12-23). A painted skin on a coarse mesh came out as a
+    blur, and a box with a picture on it as a grey box, since its eight corners lie on the
+    picture's rim. Where a picture is finer than its mesh, the mesh now carries it and
+    `scene3d` hands it on with the triangles (`TrianglePictures`), multiplied by the light.
+    Large triangles are cut into smaller ones while the file is read, since a renderer's
+    triangles know no perspective.
+    *Acceptance:* a board of squares lies where the camera's own projection puts it, straight
+    ahead and turned by 50 degrees (`ModelTextureSkiaTest`); the kept order with pictures gives
+    what sorting afresh gives (`Scene3DTest`); Khronos' avocado, bottle, helmet, duck and walking
+    man looked at as pictures; the `scene3d` benchmark as fast as before. *Done* with Skia and on
+    Android, and since with the GPU renderers (WebGPU on the JVM, natively and in the browser,
+    WebGL 2, the CPU reference), held against Skia by `PipelinesTest` and against the CPU
+    reference by each backend's tests.
+  - *JPEG everywhere* (added 2026-12-23). Most models carry their pictures as JPEG, and phones
+    send photos so, but the native desktop and the browser read PNG only: libjpeg would be one
+    more library to link, and a browser's decoders answer later than `decodeImage` must. Common code
+    reads them there (`Jpeg.kt`: baseline and progressive, grey, YCbCr, RGB and print colours, restart
+    marks, EXIF orientation).
+    *Acceptance:* the very pixels of libjpeg-turbo for eleven files of every kind on every
+    platform (`JpegTest`), and Skia's on the JVM (`JpegSkiaTest`); damaged files give a picture
+    or an `IllegalArgumentException`. *Done.* Colour profiles are not looked at.
+  - *Metal, gloss, relief and glow* (added 2026-12-23). Everything looked like painted plaster: a
+    helmet of metal and glass came out grey. A material that is not matt gives its mesh a
+    `Finish`, which is lit at each pixel: metallic and rough shares, normal maps, creases
+    (occlusion) and glowing parts, with a sky and a ground to mirror. `mesh.finish = ...` does
+    the same for a mesh made in Kotlin.
+    *Acceptance:* a matt finish looks as none does, metal mirrors what is above and below it,
+    highlights are where the lamp says, normal maps lean the right way and glow is seen in the
+    dark (`FinishSkiaTest`); kept and sorted calls give what drawing afresh gives
+    (`Scene3DTest`); Khronos' helmet, bottle and avocado looked at as pictures. *Done* with Skia
+    on the desktop and with the GPU renderers, held against Skia (`PipelinesTest`) and against the
+    CPU reference by each backend's tests; written for Android 13 and up, where looking at it on
+    a phone, with its frame times and battery, is still open.
+  - *Not yet.* Cameras and lights of a file and more than four bones per vertex are items of
+    their own.
   - *Animated pictures for 2D* (added 2026-12-22). What an artist draws frame by frame comes
     as a GIF: `AnimatedImage.gif(bytes)` reads it in common code (kpui's own reader, since the
     platforms' decoders give one frame, or frames only on some of them) and `img(animation)`
@@ -341,11 +381,21 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     frames cut down to what changed, lossy frames with alpha and clearing, a still file with
     alpha) match ImageMagick's decoder cell by cell; the container's rules (offsets in twos,
     blending, clearing, a cut-off file) tested with a stand-in decoder on every platform
-    (`AnimatedWebpTest`, `AnimatedWebpSkiaTest`, `AnimatedImgSkiaTest`). *Done* on the JVM and
-    Android. *Not yet:* the native desktop (libwebp beside libpng) and the browser (its
-    `ImageDecoder`, which is asynchronous) have no decoder for a frame and refuse the file.
-    *Not yet:* APNG; a GIF or WebP asked for by address (`img(url)`) still shows its first
-    frame.
+    (`AnimatedWebpTest`, `AnimatedWebpFilesTest`, `AnimatedImgSkiaTest`). *Done.*
+    *WebP without Skia* (added 2026-12-23): the native desktop has no libwebp to link, and the
+    browser's `ImageDecoder` answers later, so kpui reads both codecs itself there
+    (`WebpLossy.kt`, `WebpLossless.kt`), stills and frames alike. *Acceptance:* files of every
+    kind come out as libwebp decodes them, pixel for pixel, on the JVM, natively and in the
+    browser (`WebpTest`, `WebpSkiaTest`, `AnimatedWebpFilesTest`); a damaged file is refused
+    or read, nothing else. *Done.*
+    *Pictures by request* (added 2026-12-23): a GIF or WebP shown with `img(request)` stood still
+    on its first frame. `play()` has it move, `ImageRequest.loadAnimation` gives the frames (from a
+    file or a `content://` address by themselves), and the photo viewer, the notes and a
+    message's bubble ask for it; grids do not. *Acceptance:* the still picture until the frames
+    are there, one reading for two elements, nothing read for a photo beyond its first bytes,
+    nothing held once nobody shows it (`AnimatedRequestTest`), and the three apps
+    (`MovingPicturesTest`). *Done.*
+    *Not yet:* APNG.
   - *Lottie* (added 2026-12-22). What a motion designer makes in After Effects and exports
     with Bodymovin, or takes from LottieFiles: `Lottie.parse(json)`, `lottie(animation)`, and
     `PaintScope.lottie(animation, frame)` to draw a frame on a canvas (driven by state, a
@@ -362,6 +412,10 @@ lands in the framework with tests. Once one starts, it moves into [ROADMAP.md](R
     *Not yet:* masks and track mattes (drawn whole), gradients (their middle colour), dashes,
     stroke ends other than round, image and text layers, expressions; they need paths with
     gradients and clips in the scene (FEEDBACK 209).
+  - *The animation viewer* (`examples/apps/viewer`) shows such files to whoever made them: on
+    the desktop as a program of its own (`installViewer`), on Android as `ViewerActivity`,
+    which other apps open or share a `.glb`, `.gltf`, `.lottie`, `.json`, GIF or WebP with. A
+    `.gltf` needs its buffer and pictures shared or picked together with it.
 
 ## Shared groundwork
 
@@ -616,8 +670,16 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
 - Checked on the S24 against Samsung Gallery with the maintainer's library: the same counts
   for all media (3391), Favourites (1), Camera (1325 photos, 53 videos), Screenshots (197) and
   Download (50).
-- Left for later: Samsung's "important albums" with "show all", albums of one's own
-  (Samsung's "+"), hiding and ordering albums, and the album cover chosen by the user.
+- Left for later: albums of one's own (Samsung's "+") and dragging albums into an order.
+- Pinned and hidden albums (2026-12-22): a long press or a right click on a folder's album
+  offers to pin it to the top, in the order they were pinned and with a pin beside the name,
+  and to hide it. Hidden ones are behind a line under the albums, which opens them, so none is
+  lost; only the card is put away, the photos stay among the photos by day and in the search.
+  Kept in the app's settings (`AlbumOrder`), also for a folder that is empty for a while. A
+  case in `GalleryTest`, screenshot `photos-albums-arranged`.
+- The album's cover (2026-12-22): a photo opened from an album offers "Use as album cover" in
+  its menu, and to leave it to the newest again. A cover whose photo is gone from the album is
+  the newest too. A case in `GalleryTest`.
 - The albums keep their place (2026-12-21): closing an album goes back to where the list was,
   as Samsung's Gallery does; the app had this since the screens below the top keep their
   state (a592d369), and `GalleryAlbumScrollTest` now holds it, after a while in the album
@@ -705,9 +767,14 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   photos and the day's check follows; scrubbing jumps to last summer with the month beside
   the thumb, and the release opens nothing. The pinch was checked in the tests only (adb has
   one finger).
-- Left for later: the grid scrolling by itself while a selecting finger rests at its edge, a
-  thumb that shows while the list is flung (the list tells nobody that it scrolled), and
-  month headers when zoomed out to seven. The columns are kept across starts since U2.
+- The grid scrolls by itself while a selecting finger rests near its upper or lower edge, the
+  faster the nearer, and selects what comes under the finger; a long press that stays where it
+  is scrolls nothing. The drag belongs to the grid and no longer to the photo pressed, which
+  is gone from the list once it is out of sight. A case in `GalleryTest`; the feel of its
+  speed on the S24 is still to be checked.
+- Left for later: a thumb that shows while the list is flung (the list tells nobody that it
+  scrolled), and month headers when zoomed out to seven. The columns are kept across starts
+  since U2.
 
 ### G8 · Search and places
 
@@ -1352,6 +1419,30 @@ Then:
   takes every raw contact that may be written. Tests in `ContactsTest`; pictures
   `phone-contact-edit`, `phone-contact-new-dark` and `phone-contact-delete`. Left: a check on
   the S24, and the messages with the contact once S3 writes them.
+- **The same contacts on the phone and the computer** (`ContactsSync`, issue #505), with the
+  account and in the way of W12's calendar: the collections `address_books` and `contacts` of
+  kpui-backend and a folder of vCards (`StoredContacts`, one folder an address book, the layout
+  khard and vdirsyncer use). The desktop has its first contacts that way (`--app=contacts`,
+  "kpui Contacts" in the application menu): the phone app's contacts page without calls, where a
+  person may have an e-mail address only. A card keeps what another program wrote into it, and
+  two devices that each add a number keep both (`VCard`).
+  - On a phone contacts are everybody's, so the server's go into Android's own store, where calls,
+    messages and every contacts app find them: "On this phone" on the account screen makes an
+    account for them (`AndroidPhoneBook`, `ContactsAccountService`), once the user says so and
+    allows it. `PhoneBridge` compares the two sides: what any app changed there goes into the vCard
+    part by part and up, what came down is written there. Android calls `ContactsSyncService`
+    after a change and once in an hour while the app is closed.
+  - New contacts go to the server from then on. "Copy to the server" takes the phone's others
+    along; the originals stay in their account, Android shows both as one, and the phone app
+    changes both (what it adds goes to the server's).
+  - Left out: groups, several address books on the phone (they show as one), ringtones, and
+    contacts without a number in the phone app's list, which the phone's other apps show.
+  - Android 17 changed two things for it. An app reaches a server in the user's own network only
+    with the permission "Nearby devices" (`ACCESS_LOCAL_NETWORK`; without it a call ends in a
+    timeout): the account screen of all apps asks for it when the server is there, and says so
+    when it is missing (`HomeNetwork`). And `ContactsContract.Data` no longer tells the account of
+    a row, which "Copy to the server" asked it for; it is read from `RawContacts` now.
+  - [ ] On the S24, whose store is Samsung's own.
 
 ## More apps
 
@@ -1611,7 +1702,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   m/s, mph or knots, rain and snow in mm or inches, kept in the settings and used by the
   widgets too (`WeatherUnits`); the forecasts stay kept in metric, so a change shows at once,
   also offline. A case in `WeatherTest`, screenshots `weather-fahrenheit` and `weather-units`.
-  Left: rain radar, and a forecast for the next hour by the minute.
+  **Rain soon** (2026-12-22): while rain or snow falls in the next two hours, a card under the
+  hours says when it starts or stops ("Rain stops around 14:45, more from 15:15") over a bar for
+  each quarter of an hour; a dry forecast has no card. Open-Meteo's quarters come from the
+  models that have them in Central Europe and North America and are drawn between the hours
+  elsewhere, so a quarter is as fine as it gets, and nothing is asked for more often than
+  before (`Forecast.rainSoon`, `rainLine`). Two cases in `WeatherTest`, screenshot
+  `weather-rain`. Left: rain radar, and one look at the real service's quarters.
   **Warnings** (2026-12-20): Open-Meteo has none, so they come from
   [GeoSphere Austria](https://www.geosphere.at)'s open warning API (`GeoSphereWarnings`): no
   account or key, CC BY 4.0 (credited under them), the municipality's warnings for a place by
@@ -1960,13 +2057,62 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   With north up nothing changes: the names stay in the pictures and cost nothing in a frame.
   Cases in `MapsJourneyTest` (`onAJourneyTheWayThePhoneGoesIsUp`,
   `aTurnedCameraKeepsTheBoxAndTheMapTogether`) and `VectorMapTest`; the `maps-journey*`
-  screenshots show a map that looks west and one that looks south-south-west. Left: turning
-  the map by hand with two fingers (a pinch reports no angle); a street's name can meet a
+  screenshots show a map that looks west and one that looks south-south-west. Left: a
+  street's name can meet a
   place's on a turned map, since their room was shared out with north up; on the GPU
   renderers a turned layer is a picture of the window's size and a pass of its own, so the
   corners of a turned map stay empty there and its streets' names are costly (Android and
   the desktop's Skia turn the canvas); and the look at it on the S24, above all how steady a
   phone's direction is while walking and what a frame with the names costs.
+- **The compass turns the map, also for someone who stands** (from the S24's check of 22
+  December: the map turned only once one walked). Which way the phone points now comes from its
+  attitude (`MapsPlatform.compass`; Android's rotation vector, corrected to true north), for a
+  phone that lies flat, is held up or anything between (`Compass.heading`: where the top of the
+  screen and the phone's back point along the ground, added up). `HeadingFilter` makes a
+  direction of the readings: a hand's sway says nothing, a turn is said in steps of 6 degrees
+  and once more where it ends, so a phone at rest costs no frame. From 4 m/s on the way it goes
+  counts instead of the way it points, since in a tram a phone points anywhere and has steel
+  around it; the compass is switched off meanwhile, and comes back when no fix has been that
+  fast for 20 seconds. It is also off while the phone's place does not show and while the app is
+  not on screen. The wedge on the phone's dot is a view of its own, so that turning the phone
+  over a map with north up draws the wedge and not the map. New without a journey: the crosshair
+  pressed once more while the map is on the phone's place turns the map with the phone, pressed
+  a third time it turns it north; a finger that moves the map away ends it. Three cases in
+  `MapsJourneyTest`, a `maps-heading` screenshot. Left: the look at it on the S24 (how calm the
+  map is in a walking hand, and near a tram's steel).
+- **Maps asks its servers for less** (the S24's check of 22 December gave 4.9 of the app's
+  8.6 mAh in two and a half minutes to the mobile radio). A journey's live data is asked for
+  as often as it matters: once a minute while a departure or the stop to get off at is within
+  five minutes, up to five minutes apart otherwise, and not at all while the app is not on
+  screen, where it went on once a minute (`Journey.refreshEvery`, `pause`, `resume`). Twenty
+  minutes that end twenty minutes before a departure cost 4 requests instead of 20. The map's
+  tiles are asked for once a level has been on screen for 150 ms, and a request that is on its
+  way when its tile leaves the screen is finished and kept. That saves little: pinching out
+  and in again over Vienna took 19 requests and 3.3 MB instead of 22 and 3.5, zooming by the
+  buttons the same as before, and four flings, whose requests are no longer thrown away, 18
+  instead of 15. Cases in `MapsJourneyTest`, `MapsTest` and `VectorMapTest`. Left: the radio's
+  share measured again on the S24.
+- **The map along a route, saved for offline.** A button beside "Start" in a route's details
+  fetches the map's vector tiles along the way into the disk's cache (`OfflineMap`,
+  `RouteTiles`): from the level that shows all of the route down to the deepest one, first the
+  levels above, then the walks and the stops' surroundings, then the rides in between, at most
+  1000 tiles and 50 MB. The details say how far it is, can stop it, and go on after a lost
+  connection from where it broke off. Five kilometres through Vienna are 32 tiles and 5 MB,
+  Vienna to Salzburg about 720 tiles. Saved tiles count as the newest in the cache, so that
+  others make room first, and whether they are all still there is looked up each time the route
+  is shown. Only for tiles that are drawn here: OpenFreeMap allows a download its user starts
+  (3000 tiles, 50 MB), OpenStreetMap's server of pictures forbids it, and has no button. Four
+  cases in `VectorMapTest`, a `maps-route-saved` screenshot. Left: on Android the cache is the
+  app's cache folder, which the system may empty when the phone runs out of room; saving an
+  area without a route.
+- **Two fingers turn the map**: a pinch says how far the fingers turned as well
+  (`PinchEvent.turn`), and the map turns with them about the point between them. Fingers that
+  zoom never keep quite level, so it waits until they turned by 12 degrees in all and goes on
+  from there without a jump; a map let go within 8 degrees of north goes there by itself. The
+  compass's button turns it back as after a journey, and a journey's map turned by hand no
+  longer follows the phone until the crosshair is pressed. A mouse turns it with Ctrl held
+  while it drags to the side, around the map's middle. Two cases in `MapsTest`, one in
+  `TouchTest`. Left: the feel of it on the S24.
 
 ### W9 · Settings (maybe)
 
@@ -2016,6 +2162,13 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
 - **Usage access** (2026-12-21, SE3): once granted on Android's page, all apps can be ordered by
   size or screen time, each app's page shows its app, data and cache and its screen time, and
   the storage page its biggest apps.
+- **Sounds, storage and font size** (2026-12-22, SE2/SE3): the ringtone, notification and alarm
+  sounds chosen from the phone's lists with a preview, the storage's parts by kind, and the
+  font size, all in kpui.
+- **Data, battery, network and caches** (2026-12-22, SE2/SE3): each app's mobile data and Wi-Fi
+  in the last 30 days, the apps that used the most mobile data, the apps longest on the screen
+  on the battery page, the details of the Wi-Fi network the phone is on, and Android's dialog
+  that empties the apps' caches in shared storage.
 
 ### W10 · Keyboard
 
@@ -2301,6 +2454,60 @@ among what replaces Samsung's apps; this builds it.
   rows of digits and of code keys is as tall as the screen; the languages of a held space bar
   are picked by where the finger is sideways even when it has left the keyboard upwards; a
   kpui field that has the focus before its window never hears the keyboard (FEEDBACK 220).
+- **Corrections by where the finger landed** (2026-12-22, sprint 5, on "How typing feels"). A
+  letter hit at the edge of its key was more likely meant as the one beside it than a letter
+  hit in its middle, and the keyboard now weighs a correction by that: each letter of the word
+  being typed keeps its place in the key's cell (`Landing`), and a neighbour's letter costs from
+  0.28 on the edge between the two to 0.55 from the middle of the key (0.7 at most), by how much
+  likelier a thumb that scatters by 10 px lands there; before it was 0.45 wherever the finger
+  was. Two mistakes in how the keys were compared went with it. `KeyNeighbours` had the
+  letters staggered as on a typewriter (`y` beside `a` and `s`), while the keyboard shows the
+  last row behind its wide shift key (`y` under `s` and `d`, `v` under `h`): the places come from
+  the layout itself now. And a letter too many cost the same whatever it was, so a name was
+  shortened into a word (`Torben` to `Toren`, `Beisl` to `Beil`): a letter that no key beside it
+  explains is offered to be left out, and no longer left out by a space. Simulated with the real
+  German list, a phone 390 px wide and thumbs that scatter around the key they aim at: of 3,000
+  words 32 come out wrong instead of 57 where the thumbs scatter by 9 px (every third word has
+  a slip then), 214 instead of 289 at 11 px, and 5 as before at 7 px; of 33 names and words the
+  list lacks, typed 1,500 times at 7 px, 189 that were typed right are changed instead of 435.
+  Left: a name one neighbour away from a listed one (`Selin` to `Selim`) is still changed until
+  it is kept once. `LandingTest`. Not checked on a phone: how far real thumbs scatter there.
+- **Keys that are held** (2026-12-22, sprint 5, on the above). A shift held under one thumb
+  makes capitals of everything the other thumb types until it lifts (`USB`; it was `Usb`), and
+  the keys show capitals as long. One that is only slow to lift behind its capital does not: a
+  second letter within 200 ms of the shift coming down is small. A long press on `s` chooses `ß`
+  first and hints it on the key, as this file and the code said; it was `š`. The code row's
+  arrows are sent as a soft keyboard's (`FLAG_KEEP_TOUCH_MODE`), as the space bar's were: from a
+  hardware keyboard an arrow ends the app's touch mode, and may move its focus instead of the
+  caret. And the text the keyboard keeps before the caret is asked for again once an app reports
+  Enter late, since it may have answered before it broke the line. Three tests more.
+  Typed through on an emulator (Android 17), which found two mistakes more, older than this
+  sprint. The space bar's arrows went out before the app had got to the last one: a quick drag
+  past the first or last line, or any drag in a busy app, sent one too many, and the app moved
+  its focus to the next field. The next arrows now wait for the field's report (`CaretKeys`).
+  And Enter is a key, which an app gets to later than to text written after it: in a field of
+  several lines without automatic capitals the next line's first letter stood before the line
+  break (at nearly each of 22 line breaks typed fast), and in a busy app with capitals the line
+  began small. The keyboard now waits for one answer of the app after Enter, and knows by itself
+  that a line begins. `CaretKeysTest`, `OwnEditsTest`. Not checked on a phone.
+- **Held sideways** (2026-12-22, sprint 5, on the above). The keyboard was as tall as a phone's
+  screen in landscape, and Android showed a field of its own instead of the app
+  (`onEvaluateFullscreenMode`, off now). It takes at most 0.6 of the screen's height, the
+  system's bar included, upright too, where only a short phone with the tallest keys notices.
+  On a low screen (under 480 px, wider than tall) the digits are a long press on the first row,
+  as with the setting, the signs' first two rows stand in one of twenty, the strip is 32 px
+  instead of 40 and the emoji are sixteen in a row; every layer is as tall as the letters. On a
+  screen of 780 × 360 px the keys take 216 px instead of 332 and are 40 px apart in height. The
+  keys keep clear of a camera or a system bar at a side. The service says how large the
+  screen is (`KeyboardModel.screen`). `SidewaysTest`, pictures `sideways-*`. Not checked on a
+  phone: how the turn itself looks, and what the insets are there.
+- **How strongly a key ticks** (2026-12-22, sprint 5, on the above). The settings' switch for the
+  tick is a choice of Off, Light, Normal and Strong, felt as it is chosen. They are the phone's
+  own feedback for a light click, a key and a long press (`CONTEXT_CLICK`, `KEYBOARD_TAP`,
+  `LONG_PRESS`), which its maker tuned to its motor. A strength in numbers would need
+  `VibrationEffect` and with it the VIBRATE permission, and this app asks for none at all. All
+  of them follow the phone's setting for touch feedback. Who had switched the tick off keeps it
+  off. Not checked on a phone: how far apart the three feel on the S24.
 
 ### W11 · Log viewer and database client
 
@@ -2376,6 +2583,67 @@ database clients)". The editor is track E; these are the other two, small, to sh
 Checked by `ToolsTest`; screenshots `logs`, `logs-warnings-dark`, `logs-phone`, `logs-copy`,
 `database`, `database-query-dark`, `database-phone`, `database-sorted`, `database-edit-dark`,
 `database-edit-phone`, `database-keys-phone`.
+
+### W12 · Calendar
+
+Added on 2026-12-22 at the maintainer's wish (issue #504): a calendar, linked with the clock, so
+that "remind me on that day to do this" rings.
+
+- [x] **The app** (`calendar/` in `examples/apps`): a month over the chosen day, the hours of a
+  week and of a day, and a list of what comes in the next year; on a wide window the month's
+  cells hold titles and the day stands beside it. Events and reminders (a moment without a
+  length) with a place, notes, a notification and a repeat (days, weeks on chosen weekdays,
+  months by the day or by "the second Tuesday", years; for good, until a day or a number of
+  times), changed or deleted for one time, the following ones or all of them. Search over
+  titles and places, calendars switched on and off, ISO week numbers. `CalendarSource` is where
+  the events come from, `MemoryCalendars` a made-up pupil's for the desktop
+  (`./gradlew :examples:desktop:runCalendar`), the tests and the screenshots.
+- [x] **Time.** The app counts the wall clock's minutes (`WallTime`), so that an event at 9:00 is
+  at 9:00 on both sides of a change to summer time and days are plain arithmetic; only the
+  source knows zones and moments. `Repeat` is the part of iCalendar's rules an editor shows;
+  a rule that says more is kept as it is and not simplified.
+- [x] **The clock rings for an event** (W1). "Alarm" in the editor gives an event an alarm: not a
+  notification that is missed, but the clock's own, over the lock screen, with snooze. Which
+  events ring is kept in the app (`CalendarRings`), as no calendar format has a word for it;
+  the clock gets the next three times of each (`ClockModel.setLinked`) and lists them under
+  "From the calendar", where a tap opens the event. Planned anew when the calendar changes,
+  when one rang, after a restart, and when a sync moved an event (`CalendarChangesJob`, a job
+  that waits for a change of the store and costs nothing until then).
+- [x] **Android**: `CalendarContract` (`AndroidCalendars`), the store all calendar apps and
+  accounts share. DAVx⁵ keeps it in step with a CalDAV server, kpui-backend's among them, so
+  no Google account is needed; a phone without any account gets a calendar of its own with
+  the first event. `CalendarActivity` answers `ACTION_INSERT`, `ACTION_VIEW` of an event and of
+  a moment, and the launcher's tap on the date. Notifications come from the store's
+  `EVENT_REMINDER`; since every calendar app hears it, kpui's stays quiet while another one is
+  installed, until it is switched on under "Calendars".
+- [x] **The same calendars on the phone and the computer** (`CalendarSync`): the app signs in to
+  kpui-backend under "Sync", as the notes do and with the same account, and keeps the
+  collections `calendars` and `calendar_items` in step. What it keeps is a folder of `.ics`
+  files (`StoredCalendars`, one folder a calendar, the layout vdirsyncer and khal use), so the
+  desktop has a calendar of its own at last, with or without an account
+  (`installToolbox` puts it into the application menu). An event is written back with
+  everything another program put into it, attendees and tasks included; two devices that
+  changed different things of one event keep both (`IcalMerge`), and of the same thing the
+  later change stays. Series follow the whole of iCalendar's rules (`RecurrenceRule`), in the
+  zone the event names. On Android these calendars stand beside the phone's
+  (`JoinedCalendars`), need no permission, remind by themselves (`OwnReminderReceiver`), ring
+  through the clock like any other, and sync once in an hour while the app is closed
+  (`CalendarSyncJob`). Run against a real server with three devices in two time zones
+  (`CalendarSyncIntegrationTest`) and beside another CalDAV program.
+- Left out on purpose: invitations and guests, attachments, time zones of single events in the
+  editor, opening `.ics` files, and a home-screen widget (W5's agenda could come next). Of the
+  sync: tasks are kept but not shown, the desktop does not remind, and which events ring in the
+  clock is each phone's own.
+- [x] **Run against a real calendar store** (an Android 11 emulator, 2026-12-23): single times
+  changed and called off, a series split, moved and deleted with its exceptions, whole days, a
+  rule the editor does not know, the notifications at their minute, and the clock ringing over the
+  lock screen after another app had moved the event. The store finds a series' exceptions by
+  the id a server gave it (`_sync_id`); in a calendar of the phone's own there is none, and the
+  first exception made the other times disappear, so the app gives such a series one itself.
+- [ ] Tried with a calendar that DAVx⁵ syncs.
+- [ ] The sync on a phone: over USB or TLS, an hour's sync while the app is closed, and a
+  reminder of an event that was written on the computer.
+- [ ] In daily use on the S24 in place of the phone's calendar.
 
 ## Not planned
 

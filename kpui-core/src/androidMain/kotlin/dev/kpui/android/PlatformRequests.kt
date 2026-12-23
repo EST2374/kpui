@@ -102,6 +102,17 @@ internal object PlatformRequests {
     }
 
     /**
+     * The answer to a [request] whose dialog went away without one: how things stand for what can
+     * be looked up, else the same as for a request that nobody could take.
+     */
+    fun unanswered(context: Context, request: PlatformRequest<*>): Any? = when (request) {
+        is PermissionRequest -> permissionAnswer(context, request.permissions, refused = emptySet())
+        is RoleRequest -> Build.VERSION.SDK_INT >= 29 &&
+            context.getSystemService(RoleManager::class.java)?.isRoleHeld(request.role) == true
+        else -> request.fallback
+    }
+
+    /**
      * Where [permissions] stand. Android tells a permission refused for good from one never asked
      * for only right after a request: both have no rationale when looked at later (and a reset in
      * the settings clears it too). So only [refused], the ones a request just refused without a
@@ -215,6 +226,20 @@ class KpuiRequestActivity : Activity() {
                 // Not this activity's to hand on: the app reads it while it may, as before.
             }
         }
+    }
+
+    /**
+     * The system can end this activity without a result: the picker it waits for crashes, or the
+     * Home key brings a launcher's own activity back, which clears what lies above it. The one
+     * who asked must hear of it all the same, since a window asks one thing at a time and a
+     * question left open holds up every later one.
+     */
+    override fun onDestroy() {
+        super.onDestroy()
+        // Not finishing means that Android recreates it, and the result comes to the next one.
+        if (!isFinishing) return
+        val request = PlatformRequests.request(id) ?: return
+        PlatformRequests.complete(id, PlatformRequests.unanswered(this, request))
     }
 
     private fun answer(value: Any?) {
