@@ -206,6 +206,36 @@ class FeedbackTest {
     }
 
     @Test
+    fun insultsStayInTheFormWhicheverWayTheReportGoes() {
+        Feedback.server = "https://feedback.example.org/reports"
+        Feedback.post = { address, json ->
+            posted.add(address to json)
+            201
+        }
+        val form = form()
+        form.window.click("feedback-text")
+        form.window.window.textInput("Ihr Idioten, die Liste springt")
+        form.window.renderFrame()
+        form.window.click("feedback-send")
+        form.window.settle()
+        assertTrue(form.window.shows("Please say it without insults: \"Idioten\"."))
+        form.window.click("feedback-github")
+        form.window.settle()
+        assertTrue(posted.isEmpty() && opened.isEmpty() && mailed.isEmpty(), "nothing leaves the form")
+        assertTrue(form.button.open)
+        assertEquals("Ihr Idioten, die Liste springt", form.button.text, "nothing written is lost")
+        form.window.click("feedback-text")
+        form.window.window.textInput("!")
+        form.window.renderFrame()
+        assertNull(form.button.problem, "the next change takes the message away")
+        form.button.text = "Die Liste springt"
+        form.window.renderFrame()
+        form.window.click("feedback-send")
+        form.window.settle()
+        assertTrue("Die Liste springt" in posted.single().second)
+    }
+
+    @Test
     fun nothingIsSentEmptyOrWithoutDetailsWhenTheyAreLeftOut() {
         Feedback.open = { opened.add(it) }
         Feedback.openMail = { mailed.add(it) }

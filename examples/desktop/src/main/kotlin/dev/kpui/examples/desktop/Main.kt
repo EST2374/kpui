@@ -45,7 +45,8 @@ import kotlin.system.exitProcess
 /**
  * The gallery in a window, or with `--app=chat`, `--app=music`, `--app=photos` (the pictures in
  * `~/Pictures`), `--app=calculator`, `--app=camera` (a made-up camera), `--app=notes` (made-up notes, or the Markdown files of `--folder=...`),
- * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend),
+ * `--app=calendar` (made-up events, or the calendars in `--folder=...`, which sync with kpui-backend and remind
+ * of their events, for which a timer starts it with `--remind`),
  * `--app=contacts` (an address book in `--folder=...`, which syncs with kpui-backend too),
  * `--app=weather` (Open-Meteo, or made-up weather with `--sample`), `--app=settings` (a made-up phone),
  * `--app=pdf` (a made-up document), `--app=maps` (OpenStreetMap, or a made-up island with `--sample`) or
@@ -65,6 +66,8 @@ fun main(args: Array<String>) {
     Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
     // Each app keeps its settings in its own file there: photos.properties, calculator.properties, ...
     DesktopStorage.install("kpui-examples")
+    dev.kpui.examples.apps.AppLook.keepIn(Kpui.settings(dev.kpui.examples.apps.AppLook.STORE))
+    ShellLook.start()
     // The apps' feedback buttons: a report goes to the feedback service where one is named
     // (-Dkpui.feedbackServer=... or KPUI_FEEDBACK_SERVER), else into a mail, or an issue in the browser.
     dev.kpui.examples.apps.Feedback.platform = System.getProperty("os.name") + " " + System.getProperty("os.version") + ", Java " + System.getProperty("java.version")
@@ -81,10 +84,25 @@ fun main(args: Array<String>) {
         }.isSuccess
     }
     val app = args.firstOrNull { it.startsWith("--app=") }?.substringAfter('=')
-    // One toolbox for the session: started again, it tells the one that runs and ends here.
-    val instance = if (app == "toolbox") ToolboxInstance.claim() ?: exitProcess(0) else null
+    val calendars = if (app == "calendar") args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File) else null
+    if (calendars != null && "--remind" in args) {
+        remindOfEvents(calendars.absoluteFile, backend())
+        exitProcess(0)
+    }
+    // One toolbox for the session, and one calendar for a folder: started again, it tells the one that runs and ends here.
+    val instance = when {
+        app == "toolbox" -> ToolboxInstance.claim() ?: exitProcess(0)
+        calendars != null -> ToolboxInstance.claim(DesktopCalendars.socket(calendars), calendarAsked(args)) ?: exitProcess(0)
+        else -> null
+    }
+    // The calendar that is open would have done it itself.
+    val done = args.firstOrNull { it.startsWith("--done=") }
+    if (calendars != null && done != null) {
+        tickOff(calendars.absoluteFile, backend(), done.substringAfter('='))
+        exitProcess(0)
+    }
     application {
-        if (app == "toolbox") openToolbox(args, instance) else openApp(app, args)
+        if (app == "toolbox") openToolbox(args, instance) else openApp(app, args, instance)
     }
 }
 
@@ -93,7 +111,7 @@ fun main(args: Array<String>) {
  * for a name it does not know. The toolbox (`--app=toolbox`, Toolbox.kt) opens every app this
  * way, so each must do with being one window among others: what it sets up, it sets up here.
  */
-internal fun ApplicationScope.openApp(app: String?, args: Array<String>): DesktopWindow {
+internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instance: ToolboxInstance? = null): DesktopWindow {
     return when (app) {
         "chat" -> run {
             val model = dev.kpui.examples.apps.chat.ChatModel()
@@ -247,7 +265,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
                 },
                 { name -> Kpui.settings(name) },
             )
-            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model) }.also {
+            window(title = "Settings", width = 420, height = 820) { dev.kpui.examples.apps.settings.SettingsView(model, shell = ShellLook.look) }.also {
                 asker = it.window.asker()
                 model.resume()
             }.whenClosed {
@@ -327,25 +345,53 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
         }
         "calendar" -> run {
             // The user's calendars in a folder (`--folder=`), one that other calendar programs read as well and that
-            // syncs with their kpui-backend (its roadmap B14), or made-up ones around today.
+            // syncs with their kpui-backend (its roadmap B14), or made-up ones around today. The user's remind of their
+            // events (DesktopReminders.kt). What is named beside the folder (calendarAsked) opens over them.
             val time = SystemClockTime
             val today = dev.kpui.examples.apps.calendar.WallTime.day(dev.kpui.examples.apps.calendar.WallTime.of(time.now(), time.zone))
-            val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let(::File)
-            val stored = folder?.let {
-                dev.kpui.examples.apps.calendar.StoredCalendars(
-                    it, starting = dev.kpui.examples.apps.calendar.CalendarSync.first,
-                    account = { dev.kpui.examples.apps.calendar.CalendarSync.place(backend(), "This computer") },
-                )
-            }
-            val sync = stored?.let { dev.kpui.examples.apps.calendar.CalendarSync(it, backend(), dev.kpui.backend.FileSyncStore(File(folder, ".kpui-sync.json"))) }
+            val folder = args.firstOrNull { it.startsWith("--folder=") }?.substringAfter('=')?.let { File(it).absoluteFile }
+            val calendars = folder?.let { DesktopCalendars(it, backend()) }
+            val sync = calendars?.sync()
+            val settings = Kpui.settings(if (folder == null) "calendar" else OWN_CALENDAR_SETTINGS)
+            val reminders = if (calendars != null && DesktopNotifications.available) DesktopReminders(calendars, settings) else null
+            var opened: DesktopWindow? = null
             val model = dev.kpui.examples.apps.calendar.CalendarModel(
-                stored ?: dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), MadeUpPhone, time,
-                Kpui.settings(if (folder == null) "calendar" else "calendar-own"), CalendarLink, hasOwn = { stored != null },
+                calendars?.all ?: dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), ThisComputer { opened!! }, time, settings,
+                if (calendars != null) DesktopCalendarPlatform(reminders) else CalendarLink, hasOwn = { calendars != null }, subscriptions = calendars?.web, birthdays = calendars?.birthdays,
             )
+            fun open(asked: String) {
+                when {
+                    asked == "show" -> {}
+                    asked.startsWith("--event=") -> model.openLink(asked.substringAfter('='))
+                    asked.startsWith("--done=") -> model.doneLink(asked.substringAfter('='))
+                    asked.startsWith("webcal", ignoreCase = true) -> if (calendars != null) model.askSubscribe(asked)
+                    else -> {
+                        val file = File(asked)
+                        model.importFile(file.name) {
+                            withContext(Dispatchers.IO) {
+                                if (file.length() > dev.kpui.examples.apps.calendar.CalendarFile.MOST_BYTES) throw java.io.IOException("too large for a calendar")
+                                file.readBytes()
+                            }
+                        }
+                    }
+                }
+            }
+            var reminding: Subscription? = null
             window(title = "Calendar", width = 1000, height = 760) { dev.kpui.examples.apps.calendar.CalendarView(model, sync = sync) }.also {
+                opened = it
                 model.resume()
                 sync?.start()
+                reminding = reminders?.start()
+                open(calendarAsked(args))
+                instance?.onStartedAgain = { asked ->
+                    javax.swing.SwingUtilities.invokeLater {
+                        // A tick needs no window.
+                        if (!asked.startsWith("--done=")) raise(it)
+                        open(asked)
+                    }
+                }
             }.whenClosed {
+                reminding?.cancel()
                 model.pause()
                 sync?.release()
                 model.release()
@@ -375,7 +421,24 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>): Deskto
         }
         "messages" -> run {
             // Made-up conversations, on a phone whose messages app this is.
-            val model = dev.kpui.examples.apps.messages.MessagesModel(MadeUpPhone)
+            val model = dev.kpui.examples.apps.messages.MessagesModel(
+                MadeUpPhone,
+                links = dev.kpui.examples.apps.links.WebLinks(
+                    // A picture of a sensible size only: Skia reads the size before the pixels.
+                    decode = { bytes -> dev.kpui.decodeImage(bytes).takeIf { it.width.toLong() * it.height <= 40_000_000L } },
+                    opener = { target ->
+                        val desktop = java.awt.Desktop.getDesktop()
+                        runCatching {
+                            when (target) {
+                                is dev.kpui.examples.apps.messages.TextTarget.Web -> desktop.browse(java.net.URI(target.address))
+                                is dev.kpui.examples.apps.messages.TextTarget.Email -> desktop.mail(java.net.URI("mailto", target.address, null))
+                                // No dial pad, map or calendar that every computer has takes the rest.
+                                else -> {}
+                            }
+                        }
+                    },
+                ),
+            )
             window(title = "Messages", width = 420, height = 820) { dev.kpui.examples.apps.messages.MessagesView(model) }.also { model.resume() }.whenClosed {
                 model.pause()
                 model.release()
@@ -421,7 +484,7 @@ internal fun DesktopWindow.whenClosed(block: () -> Unit): DesktopWindow {
 
 /** What the animation viewer shows without a file: the pictures of `viewer-samples`, in this program's resources. */
 private fun viewerSamples(): List<dev.kpui.examples.apps.viewer.ViewerFile> =
-    listOf("planet.glb", "jelly.glb", "walker.glb", "sunset.json", "heart.json", "dots.gif", "bubbles.webp").map { name ->
+    dev.kpui.examples.apps.viewer.VIEWER_SAMPLES.map { name ->
         dev.kpui.examples.apps.viewer.ViewerFile(name) {
             withContext(Dispatchers.IO) {
                 ToolboxInstance::class.java.getResourceAsStream("/viewer-samples/$name")!!.use { it.readBytes() }
@@ -436,6 +499,34 @@ internal object MadeUpPhone : PlatformAsker {
         is PermissionRequest -> PermissionAnswer(request.permissions.associateWith { PermissionState.Granted }) as A
         is RoleRequest -> true as A
         else -> request.fallback
+    }
+
+    override suspend fun openSettings() {}
+}
+
+/**
+ * What a start of the calendar asks it to open: a calendar file by its path or the `file:` address the
+ * desktop hands one over with, to be added; a `webcal:` link, to subscribe to; an event, `--event=...`, as
+ * its reminder names it; a task to tick off, `--done=...`; or nothing but the calendar, "show". The one that
+ * runs is told so too.
+ */
+private fun calendarAsked(args: Array<String>): String {
+    args.firstOrNull { it.startsWith("--event=") || it.startsWith("--done=") }?.let { return it }
+    val named = args.firstOrNull { !it.startsWith("--") } ?: return "show"
+    return when {
+        named.startsWith("webcal", ignoreCase = true) && "://" in named -> named
+        named.startsWith("file:") -> File(java.net.URI(named)).path
+        else -> File(named).absolutePath
+    }
+}
+
+/** What the calendar asks of a computer: files come from the system's dialog, and one to share is saved, since there is no app to hand it to. */
+private class ThisComputer(private val window: () -> DesktopWindow) : PlatformAsker {
+    @Suppress("UNCHECKED_CAST")
+    override suspend fun <A> ask(request: PlatformRequest<A>): A = when (request) {
+        is PickFilesRequest -> window().window.ask(request)
+        is ShareFilesRequest -> request.files.forEach { saveFile(window().frame, it) } as A
+        else -> MadeUpPhone.ask(request)
     }
 
     override suspend fun openSettings() {}
@@ -475,9 +566,13 @@ private fun reportAndExit() {
     exitProcess(0)
 }
 
-/** This computer's account on kpui-backend, one for the notes, the calendar and the contacts. */
+/** This computer's account on kpui-backend, one for the notes, the calendar and the contacts, which may be programs of their own. */
 private fun backend(): dev.kpui.backend.Backend =
-    dev.kpui.backend.Backend.shared { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
+    dev.kpui.backend.Backend.shared(app = dev.kpui.backend.AppInfo("examples", System.getProperty("kpui.version") ?: "0", desktopPlatform()) {
+        // The desktop's programs are built from the repository.
+        dev.kpui.examples.apps.Feedback.open("https://github.com/EST2374/kpui")
+    }) { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
+        .also { it.turns = File(DesktopStorage.configFolder("kpui-examples"), "kpui-backend.lock") }
 
 /** What this computer is called, for the list of devices on kpui-backend. */
 private fun computerName(): String =
