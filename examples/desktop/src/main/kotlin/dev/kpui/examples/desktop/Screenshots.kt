@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.chat.chatThemes
 import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.DrawerOrder
+import dev.kpui.examples.apps.launcher.GuideStep
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.SearchBarPlace
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -160,9 +161,10 @@ private fun launcherShots(shot: Shot) {
         layout: String? = null,
         height: Int = 800,
         catalog: SampleCatalog = SampleCatalog(),
+        guide: Boolean = false,
         interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
     ) {
-        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout))
+        val model = LauncherModel(catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide)
         shot(name, width, height, ThemeMode.Dark, { LauncherView(model) }) { window ->
             interact(window, model)
             window.renderPng()
@@ -223,6 +225,29 @@ private fun launcherShots(shot: Shot) {
         model.badges = mapOf("sample.messages" to 4, "sample.mail" to 12, "sample.phone" to 1)
     }
     // The settings over the edit mode, with the clock centred and large.
+    // The first start's guide: over the home screen, over the drawer it explains, on its side,
+    // and with what only the user can allow.
+    for ((name, step) in listOf("launcher-guide" to 0, "launcher-guide-menu" to 2, "launcher-guide-edit" to 3, "launcher-guide-more" to 4)) {
+        launcher(name, guide = true) { window, model ->
+            repeat(step) { model.guide.next() }
+            window.advance(900)
+        }
+    }
+    launcher("launcher-guide-landscape", width = 844, height = 390, guide = true) { window, model ->
+        model.guide.next()
+        window.advance(900)
+    }
+    launcher("launcher-guide-drawer", guide = true) { window, model ->
+        model.guide.next()
+        window.renderPng()
+        model.openDrawer()
+        window.advance(900)
+    }
+    val asking = SampleCatalog().apply { homeApp = false; notificationAccess = false }
+    launcher("launcher-guide-allow", catalog = asking, guide = true) { window, model ->
+        while (model.guide.step != GuideStep.Finish) model.guide.next()
+        window.advance(900)
+    }
     launcher("launcher-settings") { window, model ->
         model.changeSettings { it.copy(clockAlign = ClockAlign.Center, clockSize = ClockSize.Large) }
         model.openSettings()
@@ -1023,6 +1048,110 @@ private fun appShots(shot: Shot) {
         m.fire()
     }, ringing = true)
 
+    // The calendar (W12): its four pages on a phone, the month and the week on a wide window, an
+    // event with its editor, the calendars, and an event's alarm among the clock's.
+    fun calendar(name: String, width: Int, height: Int, mode: ThemeMode, page: dev.kpui.examples.apps.calendar.CalendarPage, step: (dev.kpui.examples.apps.calendar.CalendarModel) -> Unit = {}) {
+        // Wednesday, 2 December 2026, 9:41.
+        val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
+        val time = dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L)
+        val model = dev.kpui.examples.apps.calendar.CalendarModel(dev.kpui.examples.apps.calendar.MemoryCalendars.sample(today), object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }, time)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.calendar.CalendarView(model, dev.kpui.examples.apps.calendar.calendarThemes(it)) }) { window ->
+            model.resume()
+            if (page != model.page) model.openPage(page)
+            window.advance(0)
+            step(model)
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
+    }
+    for (page in dev.kpui.examples.apps.calendar.CalendarPage.entries) {
+        val name = "calendar-" + page.name.lowercase()
+        calendar(name, 390, 800, ThemeMode.Light, page)
+        calendar("$name-dark", 390, 800, ThemeMode.Dark, page)
+    }
+    calendar("calendar-month-wide", 1100, 720, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month)
+    calendar("calendar-week-wide-dark", 1100, 720, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week)
+    fun dev.kpui.examples.apps.calendar.CalendarModel.dentist() = open(on(today).first { it.title == "Dentist" })
+    calendar("calendar-event", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.dentist() }
+    calendar("calendar-new", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { model ->
+        model.newEvent()
+        model.editor!!.apply { setTitle("Guitar lesson"); repeatBy(dev.kpui.examples.apps.calendar.RepeatUnit.Week); ring = 60 }
+    }
+    calendar("calendar-calendars", 390, 800, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars) }
+    // The calendars that a desktop keeps itself, and where they are kept in step with a server.
+    fun ownCalendar(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.calendar.CalendarModel) -> Unit) {
+        val today = dev.kpui.CalendarDate(2026, 12, 2).epochDay
+        val time = dev.kpui.examples.apps.clock.SetClockTime((today * 1440 + 9 * 60 + 41) * 60_000L)
+        val folder = kotlin.io.path.createTempDirectory("kpui-calendars").toFile()
+        val source = dev.kpui.examples.apps.calendar.StoredCalendars(folder, { java.util.TimeZone.getTimeZone("UTC") }, starting = dev.kpui.examples.apps.calendar.CalendarSync.first)
+        kotlinx.coroutines.runBlocking {
+            source.saveCalendar(null, "School", 0x3367D6)
+            source.saveCalendar(null, "Family", 0xB2475E)
+        }
+        val backend = dev.kpui.backend.Backend(SettingsStore.inMemory(), dev.kpui.backend.DeviceInfo("Desktop", "linux"), dev.kpui.backend.MemoryVault())
+        val sync = dev.kpui.examples.apps.calendar.CalendarSync(source, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
+        val model = dev.kpui.examples.apps.calendar.CalendarModel(source, object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }, time, platform = dev.kpui.examples.apps.calendar.RecordedCalendarPlatform(canNotify = false), hasOwn = { true })
+        shot(name, width, height, mode, { dev.kpui.examples.apps.calendar.CalendarView(model, dev.kpui.examples.apps.calendar.calendarThemes(it), sync) }) { window ->
+            model.resume()
+            // The folder is read on another thread.
+            val end = System.currentTimeMillis() + 5_000
+            while (model.calendars.size < 3 && System.currentTimeMillis() < end) { Thread.sleep(5); window.advance(0) }
+            step(window, model)
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
+        folder.deleteRecursively()
+    }
+    ownCalendar("calendar-own", 390, 800, ThemeMode.Light) { _, model -> model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars) }
+    ownCalendar("calendar-own-name-dark", 390, 800, ThemeMode.Dark) { window, model ->
+        model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Calendars)
+        window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        window.click("new-calendar")
+    }
+    ownCalendar("calendar-sync", 390, 800, ThemeMode.Light) { _, model -> model.nav.push(dev.kpui.examples.apps.calendar.CalendarScreen.Account) }
+    // The contacts that a desktop keeps itself.
+    fun ownContacts(name: String, width: Int, height: Int, mode: ThemeMode, step: (HeadlessWindow, dev.kpui.examples.apps.phone.PhoneModel) -> Unit) {
+        val folder = kotlin.io.path.createTempDirectory("kpui-contacts").toFile()
+        val source = dev.kpui.examples.apps.contacts.stored.StoredContacts(folder)
+        kotlinx.coroutines.runBlocking {
+            fun number(text: String, label: String) = listOf(dev.kpui.examples.apps.contacts.DraftNumber(text, label))
+            fun email(text: String, label: String) = listOf(dev.kpui.examples.apps.contacts.DraftEmail(text, label))
+            source.save(dev.kpui.examples.apps.contacts.ContactDraft(null, "Anna Berg", number("+43 660 1234567", "Mobile"), true, email("anna@example.org", "Home")))
+            source.save(dev.kpui.examples.apps.contacts.ContactDraft(null, "Ben Hoffmann", emails = email("ben@example.org", "Work")))
+            source.save(dev.kpui.examples.apps.contacts.ContactDraft(null, "Clara Winter", number("01 2345678", "Home")))
+        }
+        val backend = dev.kpui.backend.Backend(SettingsStore.inMemory(), dev.kpui.backend.DeviceInfo("Desktop", "linux"), dev.kpui.backend.MemoryVault())
+        val sync = dev.kpui.examples.apps.contacts.stored.ContactsSync(source, backend, dev.kpui.backend.MemorySyncStore(), listen = false)
+        val model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, source, contactsOnly = true)
+        shot(name, width, height, mode, { dev.kpui.examples.apps.phone.PhoneView(model, dev.kpui.examples.apps.phone.phoneThemes(it), account = sync.account()) }) { window ->
+            model.resume()
+            // The folder is read on another thread.
+            val end = System.currentTimeMillis() + 5_000
+            while (model.contacts.contacts.size < 3 && System.currentTimeMillis() < end) { Thread.sleep(5); window.advance(0) }
+            step(window, model)
+            window.renderFrame()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+        }
+        folder.deleteRecursively()
+    }
+    ownContacts("contacts-own", 460, 760, ThemeMode.Light) { _, _ -> }
+    ownContacts("contacts-own-page-dark", 460, 760, ThemeMode.Dark) { window, _ -> window.click(window.find { it.text == "Anna Berg" }.last()) }
+    ownContacts("contacts-sync", 460, 760, ThemeMode.Light) { window, _ -> window.click("contacts-sync") }
+    clock("clock-alarms-calendar", ThemeMode.Light, { m, _ ->
+        m.requestAlarm(6, 30, dev.kpui.examples.apps.clock.Alarm.WEEKDAYS, "Work", skipUi = true)
+        val today = dev.kpui.CalendarDate(2026, 12, 5).epochDay
+        m.setLinked(listOf(
+            dev.kpui.examples.apps.clock.LinkedAlarm("a@1", today + 1, 17, 0, "Dinner at Grandma's"),
+            dev.kpui.examples.apps.clock.LinkedAlarm("b@1", today + 5, 7, 15, "Maths test"),
+        ))
+    })
+
     // The notes (W3): the list with pinned notes, a checklist open in the dark, and two
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
@@ -1296,6 +1425,16 @@ private fun appShots(shot: Shot) {
     )
     weather("weather-fahrenheit", ThemeMode.Light, noon, units = us)
     weather("weather-units", ThemeMode.Light, noon, places = true, units = us)
+    // Rain in the next two hours (W5): the card under the hours, in a shower.
+    val shower = dev.kpui.examples.apps.weather.WeatherModel(dev.kpui.examples.apps.weather.SampleWeather { noon }, clock = { noon })
+    shot("weather-rain", 390, 800, ThemeMode.Light, {
+        dev.kpui.examples.apps.weather.WeatherView(shower, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false)
+    }) { window ->
+        shower.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[4])
+        window.advance(0)
+        window.renderFrame()
+        window.window.scroll(195f, 400f, 0f, 420f)
+    }
     // The day's scene behind the weather, through a day: its hours side by side in one picture
     // each, for a look at all of them.
     for ((label, hour) in listOf("0700" to -6.0, "0745" to -5.25, "0820" to -4.67, "1830" to 5.5, "1730" to 4.6, "2330" to 10.5)) {
@@ -1347,6 +1486,11 @@ private fun appShots(shot: Shot) {
                     window.advance(0)
                     model.nav.push(screen)
                 }
+                is dev.kpui.examples.apps.settings.SettingsScreen.Tones -> {
+                    model.tap(dev.kpui.examples.apps.settings.PhoneSetting.Sound)
+                    window.advance(0)
+                    model.openTones(screen.kind)
+                }
                 else -> model.nav.push(screen)
             }
             window.advance(0)
@@ -1375,7 +1519,7 @@ private fun appShots(shot: Shot) {
     settings("settings-unlock-dark", ThemeMode.Dark, dark = true, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.SecureSettings))
     // The lists (SE2, SE3): the networks around, the devices paired and found, the kinds of
     // notification, the permissions, all apps and one of them.
-    settings("settings-wifi", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Wifi))
+    settings("settings-wifi", ThemeMode.Light, height = 1300, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Wifi))
     settings(
         "settings-bluetooth-dark", ThemeMode.Dark, dark = true,
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Bluetooth),
@@ -1395,9 +1539,27 @@ private fun appShots(shot: Shot) {
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.AllApps),
     ) { it.appOrder = dev.kpui.examples.apps.settings.AppOrder.Size }
     settings(
-        "settings-storage", ThemeMode.Light,
+        "settings-storage", ThemeMode.Light, height = 1400,
         granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
         screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Storage),
+    )
+    settings("settings-sound", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Sound))
+    settings(
+        "settings-tones-dark", ThemeMode.Dark,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.WriteSettings),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Tones(dev.kpui.examples.apps.settings.ToneKind.Ringtone),
+    )
+    // Usage access (SE3) once more: the apps that used the most mobile data, and the battery's
+    // apps by time on screen.
+    settings(
+        "settings-mobile-data-dark", ThemeMode.Dark, dark = true, height = 1200,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.MobileData),
+    )
+    settings(
+        "settings-battery", ThemeMode.Light, height = 1400,
+        granted = setOf(dev.kpui.examples.apps.settings.Grant.UsageAccess),
+        screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Battery),
     )
     settings("settings-storage-usage-access", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Unlock(dev.kpui.examples.apps.settings.Grant.UsageAccess))
 
@@ -1940,6 +2102,13 @@ private fun appShots(shot: Shot) {
     // The albums (G4) and one of them open.
     photos("photos-albums", 390, ThemeMode.Light) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
     photos("photos-albums-dark", 390, ThemeMode.Dark) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
+    photos("photos-albums-arranged", 390, ThemeMode.Light) { model ->
+        model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
+        val folders = model.albums.filter { it.arrangeable }
+        model.pinAlbum(folders.last(), true)
+        folders.dropLast(1).drop(1).forEach { model.hideAlbum(it, true) }
+        model.toggleHidden()
+    }
     photos("photos-album", 390, ThemeMode.Light) { model ->
         model.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums)
         model.openAlbum(model.albums.first { it.name == "Camera" })
