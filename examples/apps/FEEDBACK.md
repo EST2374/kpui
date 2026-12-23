@@ -562,7 +562,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     taps. `onKeyDown` names only digits, letters and named keys: no signs, no number pad
     (`KEYCODE_NUMPAD_*`, AWT's `VK_ADD` …), and `*` is Shift+8 on one layout and Shift++ on
     another. Workaround: digits, Enter, Backspace and Escape only. *Would help:* the typed
-    character on `KeyEvent` (`event.text`), and the number pad's keys named.
+    character on `KeyEvent` (`event.text`), and the number pad's keys named. *Done:*
+    `KeyEvent.text` is what the key types with its modifiers, from every host; before, Shift+8
+    even typed an 8. The calculator takes digits, signs and brackets by it.
 49. **No character under the finger in a `Text`.** Tapping into the calculator's expression
     should put a caret there, as in the phone's own calculator. `TextLayout.offsetAt` exists,
     but app code cannot reach the layout of a `text { }`, and a `textInput` would bring up the
@@ -1399,7 +1401,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     wide as the window and cut off at the right: the pager guesses that width before its first
     paint, and in the dialog the guess stayed. In a page as wide as the window it does not
     show. Workaround: each page sets its own width (`w(wide.px)`). *Would help:* the pages
-    laid out again in a popover once the pager's width is known, with a test.
+    laid out again in a popover once the pager's width is known, with a test. *Done:* it was
+    any pager narrower than its window; the pages kept their first layout (found with the
+    calendar's weeks).
 180. **3D that lies close together needs layers by hand (isle).** Windows on a wall, a sign on a
     tile: sorted by the middle of their triangles, what is in front came out behind. Workaround:
     a layer for each such part, up to four per tile, counted from back to front; 14 tiles
@@ -1499,7 +1503,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     above while its bar below is white by day, so the three buttons were white on white (seen on
     the S24). Workaround: the activity sets `APPEARANCE_LIGHT_NAVIGATION_BARS` itself, after
     kpui's first frame. *Would help:* the two told apart, `reportContentBehindBars(top = ...,
-    bottom = ...)`.
+    bottom = ...)`. *Done since:* the Android host looks at what is drawn behind each bar and
+    picks its signs by that; the activity sets nothing any more.
 196. **A sheet that is not modal has to follow the finger by itself (W8).** The routes' sheet
     and the place's card lie over the map and leave it usable, so `sheet(...)`, a modal popover
     with a scrim, does not fit; they have a handle that did nothing, and EST could not close
@@ -1726,7 +1731,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     (keys from a hardware keyboard arrived, so the field itself was fine). Tapped into, the same
     field works. *Would help:* `KpuiView` asking for the keyboard again in
     `onWindowFocusChanged(true)` when a field already has the focus, and a test of
-    `KpuiInputConnection` being live after that order of events.
+    `KpuiInputConnection` being live after that order of events. *Since then:* `KpuiView`
+    remembers a request it made without the window's focus and makes it again when the focus
+    comes; the typing check has the kind `kpui-auto` for that order of events.
 221. **A row of touch targets with gaps has places that are nobody's (W10).** `gap()` between
     keys belongs to no key, so a quarter of the keyboard took no touch; the keys became cells
     with the cap drawn inside, and a handler that wants the cap's place has to take its own
@@ -1749,6 +1756,13 @@ to press, and the `VirtualClock` let a test wait out the long press.
     joined both ways, and a tile that turns its back leaves its icon out, which takes two
     thirds of them away. *Would help:* a mesh with a picture on it (all four renderers can
     draw triangles from a bitmap).
+224. **No way to open a scroll on one of its rows (settings, SE3).** The ringtone list has a
+    hundred sounds on a Pixel and should open on the one set, as Android's does.
+    `Window.scrollIntoView` takes an `ElementId`, which a view does not have for a row it
+    names with `id("...")`. The workaround is `autoFocus()` on that row: focus scrolls it into
+    view, and no ring shows for focus that no key moved. *Would help:* a styling call such as
+    `revealOnShow()` (or `scrollIntoView` taking the string id), so that showing a row is not
+    borrowed from focus.
 225. **A canvas could not draw a picture (viewer).** The animation viewer plays GIFs at a speed
     of choice and stops them anywhere, zoomed and moved, which `img(animation)` does not do; a
     canvas has the frames (`frame`, `frameAt`) but had no call to draw one. *Done:*
@@ -1758,9 +1772,88 @@ to press, and the `VirtualClock` let a test wait out the long press.
 226. **A model's camera needs the room its animation takes (viewer).** `Model3D.min` and `max`
     are the box of the model as the file has it: a figure that jumps leaves a picture fitted
     to them. *Done:* `ModelPose.bounds`, asked at some moments of the animation once.
+227. **`themed` changes the theme but not the colour of the type (W5).** The weather's page puts
+    itself in a dark theme over the sky; every text that names no colour kept the window's,
+    since a text inherits its colour from the box around it and not from the theme. In light
+    mode the days and the values were near black on dark blue, on the phone too, and the
+    screenshots only showed the top of the page. The KDoc's sample sets `textColor` beside
+    `bg`, which is easy to read past. *Would help:* `themed` setting the text colour of its box
+    when the theme differs, as `surface` does.
+228. **A month that shows more than numbers is not a date picker (calendar).** `datePicker` has the
+    grid, the week's first day, the keyboard's arrows and the spoken dates, but nothing may stand
+    in a day: the calendar's month, with dots and titles, wrote all of it once more, and went
+    without the arrows. *Would help:* a `day: Div.(CalendarDate) -> Unit` slot that draws below
+    the number, and the picker as wide as its box.
+229. **`select` takes a chosen `null` for nothing chosen (calendar).** "Never", "Off" and "No
+    notification" are natural as `null` in a model, and the select shows its placeholder for
+    them. Workaround: the options by their index. *Would help:* `selected in options` deciding
+    what is shown, with the placeholder only for a value that is not among them.
+230. **A segmented button given a height fills only a part of it (calendar).** The segments are as
+    high as the theme's `controlHeight` says: with `style = { h(44.px) }`, a finger's size, the
+    chosen segment ends above the bar's lower edge and its label sits too high (Isle's seasons
+    have it by 2 px). Workaround: a theme rule for `segmented.segment` with the bar's height less
+    its border. *Would help:* segments that stretch to the bar.
+231. **An app that syncs has a life without a window, and nothing in kpui covers it (calendar).**
+    One account and one store for the screen, an hourly job, a reminder's receiver and a second
+    app in the same process: `Backend.shared`, `OwnCalendars.of(context)`, `Sync.pause()` for
+    "nobody looks", a `JobService`, an exact alarm with its fallback, and `goAsync()` around each
+    were all written by hand, for Android only. *Would help:* work that a host runs without a
+    view (`Kpui.background.every(1.hours, needsNetwork = true) { }`, `Kpui.background.at(time) { }`),
+    which Android gives to its scheduler and a desktop runs while the program is open.
+232. **`advance` cannot wait for work that is really done elsewhere (calendar).** Files are read on
+    `Dispatchers.IO`; a virtual clock has nothing to move there, so a test or a screenshot either
+    passes `Dispatchers.Unconfined` into the model or polls with `Thread.sleep` and `advance(0)`
+    until the state is there (the notes' test does the same). *Would help:*
+    `HeadlessWindow.awaitUntil { model.loaded }`, with a real time limit and what the window
+    showed when it ran out.
+233. **A test without a window runs entities on two threads, and nothing says so (contacts).**
+    `Entity.launch` uses `Kpui.uiDispatcher`, which without a window is Swing's event thread: the
+    sync's own round, started by signing in, ran beside the test's calls and changed the same
+    lists, and one run in many failed with "Syncing". `Kpui.uiDispatcher = VirtualClock()` before
+    the first entity cures it, once somebody knows. *Would help:* a `kpuiTest { clock -> }` in the
+    test helpers that sets the clock and puts back what was there, and an entity that says so when
+    its state is written from two threads.
 234. **A file another app hands over is not a `PickedFile` (viewer).** What the picker answers
     has a name, a size and its bytes; the same file from an "open with" or a share is a bare
     URI, and `ViewerActivity` asks its provider for name and size and opens the stream itself,
     as `PdfActivity` and `LogsActivity` each do too. kpui has just that code, kept to itself
     (`pickedFile` in `AndroidFiles.kt`). *Would help:* it as a public function,
     `intent.pickedFiles(context)`, for `ACTION_VIEW` and the two sends.
+235. **A click handler on a box takes everything in it away from a screen reader (launcher).** The
+    apps of an open folder were missing in the tree: the page around the folder closes it on a
+    tap and the panel swallows taps with `onClick {}`, and each was read as one button, with the
+    texts inside as its label and the controls inside gone. The home screen had been bitten by
+    the same and got `role(Role.None)`. Looking for it in the tests of all apps found some
+    twenty more places: the close button of every editor tab, the switches of the settings and
+    of the alarms, the call button beside a contact, the zoom and exposure of the camera, the
+    launcher's own dialogs. *Done:* the window reads such controls after the button they are in,
+    and the apps gave names to the icon buttons that had none. *Would help:* a check in tests
+    that names every button without words. And what lies behind an open folder or a dialog is
+    still read: nothing says that a page is covered for now.
+236. **A swipe built every page again for every frame, and nothing showed it (launcher).** EST felt
+    that turning the home screen's pages is a little jerky. The finger's place was a state of
+    the view that holds all pages, so each move rendered, laid out and painted every icon of
+    every page and the dock (343 KB of garbage a frame at the desk), and letting go changed the
+    launcher's model, which rendered everything once more in the first frame of the glide. The
+    motion itself was uneven too: the page jumped by the 10 pixels that tell a swipe from a
+    tap, a second swipe during the glide jumped to where the first one was going, the glide
+    took 280 ms however fast the finger was, and it began with a frame that stood still.
+    *Done:* the strip of pages, each page and the dots are views of their own and the page that
+    shows an entity of its own, for the home screen and the drawer; a frame of a swipe renders
+    one view and allocates 5 KB. The strip is taken hold of where it is and goes on at the
+    finger's speed, and a short flick turns the page. *Would help:* `animate` always starts from
+    rest, so whatever a finger lets go of (the drawer, a sheet) stands still for one frame. And
+    the inspector could say which views render in every frame of a gesture.
+237. **What moved at the desk stood waiting on the phone (launcher).** With 236 done a swipe was
+    even, and on the S24 one frame in nine still came late, as before. A trace said why: in 99
+    of 100 late frames the main thread slept, 11 of 14 ms, waiting for the system. A page with
+    Android widgets has their edges snapped to pixels one by one, so a widget on its way was
+    now 1 pixel wider, now narrower; the launcher told Android each new size, two calls that
+    wait for an answer for each widget and frame, and Android woke the widget's app for each,
+    up to 62 times a second. *Done:* a native view in a `KpuiView` grows by
+    that pixel once and keeps it, and a widget hears of its size once that has settled. That uncovered another: after an
+    update of the app its own weather widget stayed empty, since Android's one request to draw it
+    was lost with the old process, and the many sizes had hidden it. The launcher now has the
+    app's widgets drawn once after each update. *Would help:* nothing at the desk has a widget of
+    Android's on it, so a swipe was measured without the one thing that cost. A measurement on a
+    phone comes first, not last.

@@ -106,6 +106,9 @@ class LottieSkottieTest {
     @Test
     fun mattesByOpacityAndByBrightness() = compare("mattes", floatArrayOf(0f, 25f, 59f))
 
+    @Test
+    fun layersThatStartElsewhereThanAtFrameZero() = compare("starts", floatArrayOf(0f, 10f, 25.5f, 40f, 59f))
+
     private companion object {
         // How far a channel may be off, of 255, before a pixel counts as wrong.
         const val FAR = 48

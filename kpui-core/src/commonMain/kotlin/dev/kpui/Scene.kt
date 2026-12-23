@@ -929,6 +929,85 @@ class Scene {
         objectCount += objectsAdded
     }
 
+    /**
+     * The colour this scene shows at ([x], [y]), or one that is not opaque where its boxes do not
+     * tell: nothing opaque is there, or a picture, a path or a 3D scene lies on top. Text, lines
+     * and shadows are left out. For colours of large areas, not for reading pixels: round
+     * corners count as square, and a layer that grows into place as grown.
+     */
+    internal fun colorAt(x: Float, y: Float): Color {
+        val f = floats
+        var at = 0
+        var int = 0
+        var obj = 0
+        var red = 0f
+        var green = 0f
+        var blue = 0f
+        // How much of what is there is known; a picture makes it nothing again.
+        var known = 0f
+        var clips = 0
+        // The outermost open clip that keeps the point out, counted from 1, or 0.
+        var outside = 0
+        var layers = 0
+        var opacity = 1f
+        for (i in 0 until size) {
+            val kind = kinds[i].toInt()
+            when (kind) {
+                PUSH_CLIP -> {
+                    clips++
+                    if (outside == 0 && !within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) outside = clips
+                }
+                POP_CLIP -> {
+                    if (outside == clips) outside = 0
+                    clips--
+                }
+                PUSH_LAYER -> {
+                    var kept = opacities
+                    if (kept == null || layers == kept.size) kept = (kept?.copyOf(layers * 2) ?: FloatArray(8)).also { opacities = it }
+                    kept[layers++] = opacity
+                    // What is turned lies elsewhere than its numbers say.
+                    opacity *= if (f[at + 4] != 0f) 0f else f[at]
+                }
+                POP_LAYER -> opacity = opacities!![--layers]
+                else -> if (outside == 0 && opacity > 0f) when (kind) {
+                    QUAD -> if (within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) {
+                        val color = when (val fill = objects[obj] as Fill?) {
+                            is Color -> fill
+                            is LinearGradient -> fill.colorAt(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])
+                            null -> Color.Transparent
+                        }
+                        val alpha = color.alpha / 255f * opacity
+                        red += (color.red - red) * alpha
+                        green += (color.green - green) * alpha
+                        blue += (color.blue - blue) * alpha
+                        known += (1f - known) * alpha
+                    }
+                    PICTURE, PLATFORM_VIEW -> if (within(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) known = 0f
+                    TRIANGLES -> if (within(x, y, f[at] + f[at + 2], f[at + 1] + f[at + 3], f[at + 4] - f[at + 2], f[at + 5] - f[at + 3])) known = 0f
+                    CIRCLE -> {
+                        val dx = f[at] + f[at + 2] - x
+                        val dy = f[at + 1] + f[at + 3] - y
+                        if (dx * dx + dy * dy < f[at + 4] * f[at + 4]) known = 0f
+                    }
+                    VECTOR -> if (Color(ints[int]).alpha > 0 && (objects[obj] as Path).spans(x, y, f[at], f[at + 1], f[at + 2], f[at + 3])) known = 0f
+                    PATH -> if ((objects[obj] as Path).spans(x, y, f[at], f[at + 1], 1f, 1f)) known = 0f
+                }
+            }
+            at += FLOATS[kind]
+            int += INTS[kind]
+            obj += OBJECTS[kind]
+        }
+        // An opaque colour, not one a hair less by rounding.
+        val alpha = if (known > 0.99f) 1f else known.coerceAtMost(0.98f)
+        return rgba(round(red).toInt(), round(green).toInt(), round(blue).toInt(), alpha)
+    }
+
+    // The opacities around the open layers while [colorAt] walks them.
+    private var opacities: FloatArray? = null
+
+    private fun within(x: Float, y: Float, left: Float, top: Float, width: Float, height: Float): Boolean =
+        x >= left && y >= top && x < left + width && y < top + height
+
     /** Appends everything in [other]. */
     internal fun append(other: Scene) {
         if (other.size == 0) return
@@ -1216,11 +1295,13 @@ sealed interface DrawOp {
         val strokeWidth: Float,
     ) : DrawOp
 
-    /** Restricts drawing to [bounds] until the matching [PopClip]. */
     /** The shadow of the glyphs of [run], which starts at ([x], [y]) on its baseline. */
     class GlyphShadow(val run: GlyphRun, val x: Float, val y: Float, val shadow: TextShadow) : DrawOp
 
+    /** Restricts drawing to [bounds] until the matching [PopClip]. */
     class PushClip(val bounds: Rect, val radii: Corners) : DrawOp
+
+    /** Ends the clip of the matching [PushClip]. */
     data object PopClip : DrawOp
 
     /**
