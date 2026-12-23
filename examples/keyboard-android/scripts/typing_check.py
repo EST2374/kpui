@@ -21,11 +21,16 @@ whichever keyboard is chosen, to compare with another one.
 
 The serial is required and must be an emulator's unless `--phone` is given: the check types into
 its own field only, but it takes the screen and chooses the keyboard. The exit code is 1 when a
-run's field differs from what was typed. Python standard library only; needs `adb` on the path.
+run's field differs from what was typed; what arrived and when, touches the system refused, keys
+that moved and the system's log lines about input are then kept in
+`examples/keyboard-android/build/typing-check/`. Python standard library only; needs `adb` on the
+path.
 """
 
 import argparse
+import datetime
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -63,6 +68,25 @@ def run(serial, **arguments):
     if not result:
         result["error"] = output
     return result
+
+
+# What of the system's log says why a touch or a letter did not arrive. Only these: a phone's log
+# holds what other apps write there.
+LOGGED = re.compile(r"InputDispatcher|InputReader|InputTransport|InputMethodManagerService|InputMethodService|ImeTracker|KpuiKeyboard|ANR in|Watchdog")
+
+
+def keep(serial, since, command, result):
+    """Writes down everything known of a run that went wrong, for later; answers the file."""
+    folder = os.path.join(ROOT, "examples/keyboard-android/build/typing-check")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S") + ".txt")
+    log = adb(serial, "logcat", "-d", "-v", "threadtime", "-T", since)
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(command + "\n")
+        for name, value in result.items():
+            file.write(f"{name}: {value}\n")
+        file.write("\n" + "\n".join(line for line in log.splitlines() if LOGGED.search(line)) + "\n")
+    return os.path.relpath(path, ROOT)
 
 
 def main():
@@ -109,18 +133,23 @@ def main():
             interval, hold = speed.split("/")
             for sigma in args.sigmas.split(","):
                 extra = {"count": args.count} if args.count else {}
+                since = adb(args.serial, "shell", "date", "+%m-%d\\ %H:%M:%S.000").strip()
+                command = f"kind={kind} interval={interval} hold={hold} sigma={sigma} seed={args.seed} text={args.text} count={args.count}"
                 result = run(args.serial, kind=kind, interval=interval, hold=hold, sigma=sigma, seed=args.seed, text=args.text, **extra)
                 if "error" in result:
                     print(f"{kind:9}{speed:>8}{sigma:>6}  failed: {result['error'].strip()}")
+                    print(f"    kept in {keep(args.serial, since, command, result)}", flush=True)
                     failed = True
                     continue
                 expected = result["expected"]
                 differences = [d for d in result["differences"].split("; ") if d]
-                # A field that starts its sentences with a capital gets one from the keyboard.
-                if kind in ("message", "kpui") and result["received"][:1] == expected[:1].upper() != expected[:1]:
-                    expected = result["received"][:1] + expected[1:]
-                    differences = differences[1:]
-                    result["wrong"] = str(int(result["wrong"]) - 1)
+                # Where a keyboard corrects, it also writes a sentence's or a noun's capital: no slip.
+                if kind not in ("plain", "password") and len(expected) == len(result["received"]):
+                    capitals = sum(1 for want, got in zip(expected, result["received"]) if got != want and got == want.upper())
+                    if expected == result["received"].lower():
+                        expected = result["received"]
+                        differences = []
+                    result["wrong"] = str(max(0, int(result["wrong"]) - capitals))
                 millis = [int(v) for v in result.get("letterMillis", "").split(",") if v]
                 spaces = [int(v) for v in result.get("spaceMillis", "").split(",") if v]
                 timing = f"{statistics.median(millis):>8.0f}{percentile(millis, 0.95):>6}{max(millis):>6}" if millis else f"{'-':>8}{'-':>6}{'-':>6}"
@@ -132,6 +161,7 @@ def main():
                     shown = differences if args.verbose else differences[:3]
                     more = len(differences) - len(shown)
                     print("    " + "; ".join(shown) + (f"; and {more} more" if more else ""))
+                    print(f"    kept in {keep(args.serial, since, command, result)}", flush=True)
                 if args.verbose:
                     print(f"    {result['received']}")
     sys.exit(1 if failed else 0)

@@ -56,6 +56,9 @@ class KeyboardService : InputMethodService() {
     // the reports, so that a backspace need not ask the app (and wait for it) every time.
     private var selected = false
 
+    // How many of the keys pressed without a field the log was told of.
+    private var reportedWithoutField = 0
+
     // The field typed into, while the keyboard is up.
     private var written: Target? = null
 
@@ -106,6 +109,10 @@ class KeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         edits.start(if (info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1)
         selected = info.initialSelStart != info.initialSelEnd
+        if (model.keysWithoutField != reportedWithoutField) {
+            Log.w(TAG, "${model.keysWithoutField - reportedWithoutField} keys pressed with no field to write to")
+            reportedWithoutField = model.keysWithoutField
+        }
         val created = Target(info)
         written = created
         model.start(fieldOf(info), created)

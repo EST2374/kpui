@@ -166,6 +166,10 @@ class KeyboardModel(
 
     private var remembered: RememberedField? = null
 
+    /** How many keys went down while there was no field to write to: they are lost, and none should be. */
+    var keysWithoutField: Int = 0
+        private set
+
     // When the last key came down: after a while without one, the field is asked again.
     private var lastDownAt = 0L
 
@@ -518,7 +522,10 @@ class KeyboardModel(
      * [landing] says where in the key that is, for the corrections.
      */
     fun down(pointer: Int, key: Key, x: Float, timeMillis: Long, y: Float = 0f, landing: Landing? = null) {
-        val target = target ?: return
+        val target = target ?: run {
+            keysWithoutField++
+            return
+        }
         downs++
         // Within a run of keys the keyboard knows what it wrote; after a pause the app may
         // have changed its text without moving the caret (a message sent, a number formatted).
