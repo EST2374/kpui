@@ -81,7 +81,10 @@ object ICalendar {
      * lines that are none and what follows the end, as files on the web have them: for text that is
      * only read, since what is passed over is gone when it is written back.
      */
-    fun parse(text: String, lenient: Boolean = false): IcalComponent? {
+    fun parse(text: String, lenient: Boolean = false): IcalComponent? = read(text, lenient)?.takeIf { it.name == "VCALENDAR" }
+
+    /** The one component in [text], of whatever name: vCards are written in the same lines. */
+    fun read(text: String, lenient: Boolean = false): IcalComponent? {
         class Open(val name: String) {
             val lines = ArrayList<IcalLine>()
             val children = ArrayList<IcalComponent>()
@@ -102,7 +105,7 @@ object ICalendar {
                 else -> (open.lastOrNull() ?: return null).lines += line
             }
         }
-        return root?.takeIf { it.name == "VCALENDAR" }
+        return root
     }
 
     private fun unfold(text: String): List<String> {
