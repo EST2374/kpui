@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import dev.kpui.*
 import dev.kpui.android.setKpuiContent
+import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.SafProjectFs
@@ -107,6 +108,8 @@ class EditorActivity : Activity() {
         val view = IdeView(fs, root, servers)
         view.onOpenFolder = ::pickFolder
         view.onConnect = ::askForComputer
+        view.changeSettings(EditorSettings.decode(preferences.getString(SETTINGS, null).orEmpty()))
+        view.onSettingsChange = { preferences.edit().putString(SETTINGS, it.encode()).apply() }
         session?.let { view.restore(it, histories) }
         ide = view
         home.content = view
@@ -197,6 +200,7 @@ class EditorActivity : Activity() {
 
     private companion object {
         const val REQUEST_FOLDER = 1
+        const val SETTINGS = "settings"
         const val SESSION = "session"
         const val REMOTE = "remote"
         const val REMOTE_SESSION = "remoteSession"

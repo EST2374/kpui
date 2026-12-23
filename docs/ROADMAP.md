@@ -3138,6 +3138,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     "Load from disk". A word an input method is composing goes on through a save. "Save
     changes?" is asked only with the setting off, or where a file could not be written.
     Pictures `ide-changed-on-disk*`, `ide-settings-autosave`.
+  - [x] The settings (look, font size, tab size, saving automatically) are kept across projects
+    and starts: in `~/.config/kpui-editor/settings` for the JVM's and the native program, one
+    `name=value` a line, and in the app's preferences on Android.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred

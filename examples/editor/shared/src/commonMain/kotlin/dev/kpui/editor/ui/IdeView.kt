@@ -128,6 +128,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     var settings: EditorSettings by state(EditorSettings())
         private set
 
+    /** Called with the settings after each change of them, by the user or [changeSettings]: whoever keeps them for the next start. */
+    var onSettingsChange: ((EditorSettings) -> Unit)? = null
+
     /** The path selected in the tree, or `null`. */
     var selected: String? by state(null)
         private set
@@ -926,8 +929,10 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Applies [settings] to every open editor and those opened later. */
     fun changeSettings(settings: EditorSettings) {
+        if (settings == this.settings) return
         this.settings = settings
         for (editor in editors.values) apply(settings, editor)
+        onSettingsChange?.invoke(settings)
     }
 
     private fun apply(settings: EditorSettings, editor: EditorView) {
