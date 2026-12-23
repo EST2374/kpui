@@ -129,6 +129,30 @@ class WordListTest {
         }
     }
 
+    @Test
+    fun aWordOnlyKnownIsNeitherOfferedNorChanged() {
+        val list = WordList(listOf("ficken" to 0, "flicken" to 90, "ecken" to 120, "after" to 0, "After" to 80, "fick" to 60))
+        assertEquals("ficken", list.space("ficken"))
+        assertEquals("flicken", list.space("flivken"))
+        assertTrue("ficken" !in list.completions("fick", 5))
+        assertTrue(list.corrections("fixken", keys, 5).none { it.word == "ficken" })
+    }
+
+    /** LatinIME marks some of the most usual words, for one of their meanings. */
+    @Test
+    fun theRealListHasItsUsualWords() {
+        val list = real() ?: return
+        for (word in listOf("kommen", "gekommen", "extrem", "böse", "reif", "weißer", "eindringen")) assertTrue(list.isOffered(word), word)
+        assertEquals("kommen", list.space("kommwn"))
+        assertEquals("gekommen", list.space("gelommen"))
+        assertTrue("kommen" in list.completions("komm", 3), "${list.completions("komm", 3)}")
+        val marked = "vergewaltigt"
+        assertEquals(marked, list.space(marked))
+        assertTrue(marked !in list.completions("vergewalt", 5))
+    }
+
+    private fun WordList.isOffered(word: String) = frequency(word) > 0
+
     /** A key's handler may wait for the corrections (a space right after a letter): no frame's worth. */
     @Test
     fun theWholeListIsSearchedQuickly() {

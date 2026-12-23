@@ -2,10 +2,13 @@
 """Makes the keyboard's word lists (APPS-ROADMAP.md, W10) from AOSP LatinIME's.
 
 LatinIME's `dictionaries/<lang>_wordlist.combined.gz` are under the Apache License 2.0
-(LatinIME's NOTICE). This keeps the words of each, without those LatinIME marks offensive or as
-non-words, and writes them as `word<TAB>frequency` lines to
+(LatinIME's NOTICE). This keeps the words of each and writes them as `word<TAB>frequency` lines to
 `src/main/assets/keyboard/<lang>.txt`, which `KeyboardService` loads. They are sorted by the
 lowercase word, as the keyboard's `WordList` keeps them, which also packs best in the APK.
+
+Words LatinIME marks as offensive or as non-words get the frequency 0: the keyboard knows them, so
+it changes none that is typed, and offers none. LatinIME marks a word for one of its meanings, and
+so some of the most usual ones ("kommen", "extrem", "gonna"): those in HARMLESS stay as they are.
 
 All of them are kept, the rare ones too: a word the keyboard does not know is changed into one
 it knows, and of 50,000 German words "Minute", "Butter" and "wunderschön" are none.
@@ -22,6 +25,17 @@ import gzip
 import pathlib
 import sys
 
+HARMLESS = set(
+    "kommen gekommen extrem weißer dreier böse eindringen offensive offensiven offensiver offensives "
+    "Gegenoffensive Gegenoffensiven reif ausgezogen jüdisch verdammt sinnlich schmutzig dreckig geblasen "
+    "blasen rasiert besoffen lecken "
+    "naked offensive offensives inoffensive seminal screw screws screwed kW kinda gonna wanna gotta gimme "
+    "lemme dunno sorta gotcha ain't ma'am y'all what'd so's baton batons ids serials insertions fetus fetuses "
+    "morphine supremacy placenta uterus urine urinary stripping nasty naughty harem penthouse config dev asap "
+    "ow hmm heh hah hon fella fellas".split()
+)
+
+
 def words(path):
     with gzip.open(path, "rt", encoding="utf-8") as lines:
         for line in lines:
@@ -30,12 +44,11 @@ def words(path):
                 continue
             fields = dict(part.split("=", 1) for part in line.split(",") if "=" in part)
             flags = fields.get("flags", "")
-            if "offensive" in flags or "nonword" in flags or fields.get("possibly_offensive") == "true":
-                continue
             word = fields["word"]
+            marked = "offensive" in flags or "nonword" in flags or fields.get("possibly_offensive") == "true"
             if not word or any(c.isspace() for c in word):
                 continue
-            yield word, int(fields["f"])
+            yield word, 0 if marked and word not in HARMLESS else int(fields["f"])
 
 
 def main():

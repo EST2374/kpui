@@ -3238,6 +3238,7 @@ afroamerikanischer	85
 afroasiatisch	31
 afroasiatische	57
 afroasiatischen	70
+after	0
 Afterflosse	86
 Afterflossen	46
 Afters	48
@@ -5889,6 +5890,7 @@ Anagallis	40
 Anagramm	67
 Anagramme	41
 Anaheim	86
+anal	0
 Analader	38
 Analadern	48
 Analatresie	40
@@ -6604,6 +6606,7 @@ angehörten	111
 angekauft	95
 angekaufte	63
 angekauften	68
+angekettet	0
 angeketteten	53
 angeklagt	115
 angeklagte	72
@@ -8479,6 +8482,7 @@ Antwortzeit	45
 Antwortzeiten	43
 anu	28
 Anurie	43
+anus	0
 anvertrauen	73
 anvertraut	98
 anvertraute	81
@@ -13942,6 +13946,7 @@ ausgezeichnetem	70
 ausgezeichneten	105
 ausgezeichneter	96
 ausgezeichnetes	81
+ausgezogen	92
 ausgezogene	66
 ausgezogenen	69
 ausgezählt	73
@@ -17643,6 +17648,7 @@ Basstölpeln	41
 Bassum	70
 Bast	69
 basta	34
+bastard	0
 Bastarde	54
 bastards	36
 Bastei	76
@@ -22618,6 +22624,7 @@ Besitzverzeichnis	50
 Besitzwechsel	58
 Besitzwechseln	50
 Beskiden	73
+besoffen	53
 besoldet	76
 besoldete	65
 besoldeten	70
@@ -25716,6 +25723,7 @@ bischöflichen	104
 bischöflicher	81
 bischöfliches	74
 Bisexualität	62
+bisexuell	0
 bisexuelle	73
 bisexuellen	72
 bisher	145
@@ -25892,6 +25900,7 @@ Blaschke	60
 Blasdorf	40
 Blase	80
 Blasebalg	57
+blasen	79
 Blasenbildung	58
 blasenden	52
 Blasenentleerung	48
@@ -30837,6 +30846,7 @@ Bösartigkeit	54
 Bösch	61
 Böschung	73
 Böschungen	73
+böse	107
 bösem	59
 bösen	105
 Bösendorfer	56
@@ -32260,6 +32270,7 @@ Chicagos	70
 Chichester	70
 Chick	76
 Chickamauga	56
+chicks	0
 chico	51
 Chicorée	38
 Chiemgau	74
@@ -38467,6 +38478,7 @@ Drechsler	74
 Drechslerei	41
 Drechslers	46
 Dreck	70
+dreckig	66
 dreckige	68
 dreckigen	64
 dreckiges	44
@@ -38661,6 +38673,7 @@ dreieinhalb	97
 dreieinigen	62
 Dreieinigkeit	67
 dreien	86
+dreier	108
 Dreierbeziehung	38
 Dreiergruppe	61
 Dreiergruppen	64
@@ -41704,6 +41717,7 @@ eindimensionales	59
 eindrang	81
 eindrangen	82
 eindrehen	44
+eindringen	101
 eindringende	82
 eindringendem	56
 eindringenden	82
@@ -46162,6 +46176,7 @@ Entbindungsanstalt	47
 Entbindungsheim	41
 Entbindungsstation	38
 entblößen	61
+entblößt	0
 entblößte	67
 entblößten	64
 Entblößung	47
@@ -49019,6 +49034,7 @@ eros	36
 Erosion	94
 Erosionen	57
 Erotik	78
+erotisch	0
 erotische	97
 erotischem	59
 erotischen	98
@@ -51342,6 +51358,7 @@ extrazellulär	65
 extrazelluläre	72
 extrazellulären	80
 extrazellulärer	58
+extrem	125
 Extrembedingungen	40
 Extrembeispiel	44
 Extrembergsteiger	52
@@ -52857,6 +52874,7 @@ farbig	100
 farbige	104
 farbigem	80
 farbigen	106
+farbiger	0
 farbiges	80
 Farbigkeit	77
 Farbindex	43
@@ -53869,6 +53887,7 @@ Felipe	86
 Felix	112
 Felke	58
 Fell	104
+fellatio	0
 Fellbach	73
 Felle	85
 Felleisen	46
@@ -54980,6 +54999,7 @@ festzustellende	52
 festzustellenden	52
 Festzüge	40
 Feten	59
+fetisch	0
 Fetischismus	68
 fett	92
 Fettabbau	43
@@ -63281,6 +63301,7 @@ gebissen	85
 gebissene	51
 gebissenen	55
 Gebisses	60
+geblasen	84
 gebleicht	69
 geblendet	85
 geblendeten	48
@@ -64955,6 +64976,7 @@ Geigerin	66
 Geigern	44
 Geigers	62
 Geigerzähler	40
+geil	0
 geile	49
 Geilenkirchen	73
 geiler	40
@@ -65171,6 +65193,7 @@ gekochtem	71
 gekochten	82
 gekochter	68
 gekochtes	67
+gekommen	132
 gekommene	96
 gekommenen	98
 gekommener	62
@@ -66258,6 +66281,7 @@ Gemütsverfassung	41
 Gemütszustand	51
 gen	104
 Genabschnitte	40
+genagelt	0
 genagt	52
 Genaktivität	40
 Genanalyse	41
@@ -68105,6 +68129,7 @@ Geschlechterverhältnis	58
 Geschlechterverhältnisse	47
 Geschlechterverteilung	51
 Geschlechtes	79
+geschlechtlich	0
 geschlechtliche	82
 geschlechtlichen	79
 geschlechtlicher	64
@@ -83497,6 +83522,7 @@ Hommage	89
 Hommagen	49
 homme	80
 Hommel	59
+homo	0
 Homoehe	38
 homoerotische	71
 homoerotischen	69
@@ -83524,6 +83550,7 @@ homophone	62
 homophonen	65
 Homosexualität	100
 homosexuell	93
+homosexuelle	0
 homosexuellem	58
 homosexuellen	100
 homosexueller	90
@@ -90342,6 +90369,7 @@ Jörn	71
 Jüchen	62
 Jüdin	82
 Jüdinnen	64
+jüdisch	89
 jüdische	130
 jüdischem	84
 jüdischen	136
@@ -92121,6 +92149,7 @@ Kastor	65
 Kastrat	49
 Kastraten	59
 Kastration	70
+kastrieren	0
 kastriert	72
 kastrierte	58
 kastrierten	57
@@ -96413,6 +96442,7 @@ Kommandoübernahme	48
 Kommas	51
 Kommata	53
 komme	101
+kommen	149
 kommend	117
 kommende	112
 kommenden	120
@@ -104893,6 +104923,7 @@ Latrobe	59
 Latsch	55
 latsche	14
 Latschen	45
+latte	0
 Lattek	58
 latten	14
 Lattengebirge	43
@@ -105712,6 +105743,7 @@ Lechtaler	66
 Lecithin	57
 leck	64
 lecke	28
+lecken	71
 Lecker	80
 lecker	58
 Leckerbissen	52
@@ -107383,6 +107415,7 @@ Libertinage	38
 libertäre	69
 libertären	75
 Libeskind	57
+libido	0
 libraries	48
 library	67
 Libretti	73
@@ -109717,6 +109750,7 @@ Luthertums	59
 Luthor	72
 Luton	71
 Lutry	57
+lutschen	0
 Lutz	96
 Lutze	59
 luv	23
@@ -112435,6 +112469,8 @@ Mastoiditis	38
 Mastroianni	62
 Mastspitze	53
 Masturbation	68
+masturbieren	0
+masturbiert	0
 Mastzellen	59
 Masur	66
 Masuren	74
@@ -116234,6 +116270,7 @@ Missverständnissen	76
 Missverständnisses	55
 Misswahl	38
 Misswirtschaft	71
+mist	0
 Mistelbach	72
 Mister	81
 Mistgabel	44
@@ -121075,6 +121112,7 @@ Nachzügler	60
 Nacken	91
 Nackens	53
 Nackenschild	60
+nackt	0
 nackte	98
 nacktem	67
 nackten	97
@@ -124226,6 +124264,7 @@ Ninjas	58
 Nino	81
 Nintendo	94
 Niob	66
+nippel	0
 Nippenburg	59
 Nippes	63
 nippon	52
@@ -130946,6 +130985,7 @@ Pendleton	70
 penelope	31
 penetrant	59
 penetranten	51
+penetration	0
 Peng	71
 penguin	40
 Penh	71
@@ -130955,6 +130995,7 @@ peniblen	53
 Penicillin	71
 Penicillins	44
 Penicillium	59
+penis	0
 Penisknochen	48
 Penisse	40
 Penn	85
@@ -131422,10 +131463,12 @@ peruanischer	82
 Perugia	83
 Perus	81
 Perutz	63
+pervers	0
 perverse	60
 perversen	64
 perversion	28
 Perversionen	51
+pervertiert	0
 Perzeption	50
 Perón	75
 Perücke	68
@@ -133992,6 +134035,7 @@ Porenwasser	48
 Porfirio	62
 Pori	67
 porn	48
+porno	0
 Pornobranche	59
 Pornodarsteller	68
 Pornodarstellerin	78
@@ -134003,6 +134047,7 @@ Pornofilmen	64
 Pornofilms	41
 Pornogeschäft	51
 Pornografie	78
+pornografisch	0
 pornografische	78
 pornografischem	53
 pornografischen	79
@@ -136382,6 +136427,7 @@ provozierten	78
 proximal	67
 proximale	69
 proximalen	79
+proxy	0
 proxys	14
 Prozedere	57
 Prozedur	79
@@ -137023,6 +137069,7 @@ puerta	31
 Puerto	104
 puertoricanischen	70
 Pufendorf	61
+puff	0
 Puffer	79
 Pufferbatterie	38
 Pufferbohle	38
@@ -138803,6 +138850,7 @@ Rasierhobel	40
 Rasierklinge	51
 Rasierklingen	50
 Rasiermesser	65
+rasiert	70
 rasierte	60
 rasierten	58
 Rasmus	72
@@ -139378,6 +139426,7 @@ RDA	70
 RDF	75
 RDP	73
 RDS	74
+re	0
 rea	51
 reader	46
 reading	66
@@ -141708,6 +141757,7 @@ Reichwalde	57
 Reichwein	59
 Reichweite	107
 Reichweiten	71
+reif	92
 reife	86
 Reifegrad	56
 reifem	60
@@ -147245,6 +147295,7 @@ Sanduhren	50
 Sandusky	64
 Sandverwehungen	38
 Sandweg	49
+sandwich	0
 sandwiches	28
 Sandwichinseln	58
 Sandwurm	38
@@ -148635,6 +148686,7 @@ scheitert	102
 scheiterte	132
 scheiterten	116
 scheiß	34
+scheiße	0
 Schelf	57
 Schelklingen	70
 schell	38
@@ -150507,6 +150559,7 @@ schmunzeln	44
 Schmutz	81
 Schmutzes	40
 Schmutzgeier	43
+schmutzig	85
 schmutzige	77
 schmutzigen	80
 schmutziger	67
@@ -151319,6 +151372,7 @@ schrille	75
 schrillen	77
 schriller	62
 schrilles	61
+schritt	0
 Schritte	102
 schritten	75
 Schrittes	56
@@ -153020,6 +153074,7 @@ schwul	89
 schwule	92
 schwulen	93
 Schwulenbewegung	71
+schwuler	0
 schwules	65
 Schwulst	51
 Schwund	63
@@ -155648,6 +155703,7 @@ SEW	69
 Sewastopol	77
 Sewell	58
 Sewerodwinsk	56
+sex	0
 Sexappeal	45
 sexes	44
 Sexismus	67
@@ -155705,6 +155761,7 @@ Sexualverkehr	40
 Sexualwissenschaft	65
 Sexualwissenschaftler	49
 Sexualzyklus	44
+sexuell	0
 sexuelle	114
 sexuellem	80
 sexuellen	113
@@ -156895,6 +156952,7 @@ Sinnhaftigkeit	62
 sinnieren	47
 sinniert	63
 sinnigerweise	53
+sinnlich	86
 sinnliche	87
 sinnlichen	86
 sinnlicher	71
@@ -167181,6 +167239,7 @@ Stöcken	75
 Stöcker	62
 Stöckl	59
 Stöger	58
+stöhnen	0
 stöhnt	53
 Stöhr	66
 Stöpsel	51
@@ -181278,6 +181337,7 @@ vage	95
 vagen	76
 vager	58
 vages	53
+vagina	0
 vaginal	58
 vaginale	69
 vaginalen	70
@@ -182389,6 +182449,7 @@ Verdachtskündigung	40
 Verdachtsmomente	55
 verdammen	64
 Verdammnis	61
+verdammt	90
 verdammte	74
 verdammten	71
 Verdammtes	50
@@ -183281,7 +183342,9 @@ Vergesslichkeit	46
 vergesst	31
 vergeuden	57
 vergeudet	55
+vergewaltigen	0
 Vergewaltiger	59
+vergewaltigt	0
 vergewaltigte	78
 vergewaltigten	69
 Vergewaltigung	87
@@ -190558,6 +190621,7 @@ votum	44
 Votums	41
 VOX	90
 Voyager	81
+voyeur	0
 Voyeurismus	57
 Voßstraße	61
 Voßwinkel	61
@@ -190625,6 +190689,7 @@ Vulkansystem	53
 Vulkansystems	38
 Vulkantätigkeit	40
 Vulkanwerft	44
+vulva	0
 VVB	79
 VVD	76
 VVG	80
@@ -194254,6 +194319,7 @@ Weißenkirchen	55
 Weißensee	82
 Weißenseer	60
 Weißenstein	73
+weißer	122
 Weißeritz	71
 Weißeritztalbahn	58
 weißes	107

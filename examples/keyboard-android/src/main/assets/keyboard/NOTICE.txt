@@ -4,9 +4,9 @@ en_wordlist.combined.gz), Copyright (c) 2008, The Android Open Source Project, l
 the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0, also the LICENSE
 file at the root of this repository).
 
-Changed by examples/keyboard-android/scripts/keyboard_words.py: the words LatinIME marks
-offensive or as non-words are left out, and the others are `word<TAB>frequency` lines sorted by
-the word.
+Changed by examples/keyboard-android/scripts/keyboard_words.py: the words are
+`word<TAB>frequency` lines sorted by the word, and most of those LatinIME marks offensive or as
+non-words have the frequency 0.
 
 emoji.txt is made from emojibase-data 18.0.0 (https://emojibase.dev), Copyright (c) 2017-2019
 Miles Johnson, licensed under the MIT License (https://opensource.org/licenses/MIT). The emoji,

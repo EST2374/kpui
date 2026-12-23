@@ -7,9 +7,9 @@ import kotlin.math.sqrt
 
 /**
  * The words of a language with how often they are used (0 to 255, LatinIME's scale), for
- * suggestions and corrections. Parsed from `word<TAB>frequency` lines, sorted by the lowercase
- * word, as `examples/keyboard-android/scripts/keyboard_words.py` writes them from AOSP
- * LatinIME's lists.
+ * suggestions and corrections. One with 0 is known, so it is left as it is typed, and never
+ * offered. Parsed from `word<TAB>frequency` lines, sorted by the lowercase word, as
+ * `examples/keyboard-android/scripts/keyboard_words.py` writes them from AOSP LatinIME's lists.
  *
  * The lists are long (200,000 words in German, where every noun has its compounds and every
  * adjective its endings), so the words are no strings here but one run of letters in
@@ -261,7 +261,8 @@ class WordList private constructor(words: Packed) {
         // An abbreviation typed small is hardly it: "sas" was meant as "das".
         val index = find(typed.lowercase())
         val own = if (index < 0) -1 else if (isAbbreviation(index) && typed == typed.lowercase()) min(frequencyAt(index), USUAL - 1) else frequencyAt(index)
-        if (own >= USUAL) return null
+        // One that is never offered (a frequency of 0) was meant so by whoever typed it.
+        if (own >= USUAL || own == 0) return null
         // Three letters or fewer: only the best of all, or nothing (a rare word one slip away,
         // "Heu" for "hsu", is no likelier than the frequent one two slips away).
         val candidates = if (typed.length <= 3) corrections.take(1) else corrections

@@ -2415,6 +2415,11 @@ among what replaces Samsung's apps; this builds it.
   language is chosen in the keyboard's settings now, and is the phone's own until then; the
   space bar is wider by the key that went. The settings, which a long press on the globe opened,
   have a key on the second page of signs, and open from kpui Settings and the launcher as before.
+- **Usual words that were missing** (2026-12-23, sprint 6, on the above). LatinIME marks words
+  that offend in one of their meanings, among them "kommen", "gekommen", "extrem" and "böse", and
+  the lists were made without any of them: "kommen" typed right came out as "Kommun", "reif" as
+  "rief". The usual ones are in now as other words are, and the rest (47 German, 1,367 English) with
+  the frequency 0: known, so that they are left as they are typed, and never offered.
 
 ### W11 · Log viewer and database client
 
