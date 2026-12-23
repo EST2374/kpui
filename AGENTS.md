@@ -38,7 +38,7 @@ new contributors.
 | Render the example apps to the pictures of the site's apps section in `site/images/apps/` | `./gradlew :examples:desktop:appImages` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
-| Run the example chat, music player, launcher, calendar or step counter | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runSteps` |
+| Run the example chat, music player, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runHealth` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
 | The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |

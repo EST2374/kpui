@@ -12,28 +12,42 @@ import dev.kpui.android.setKpuiContent
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Need
-import dev.kpui.examples.apps.steps.StepsView
+import dev.kpui.examples.apps.health.HealthScreen
+import dev.kpui.examples.apps.health.HealthView
 
 /**
- * The step counter of APPS-ROADMAP.md (W13). It asks for the step sensor once the user wants to
+ * kpui Health of APPS-ROADMAP.md (W13). It asks for the step sensor once the user wants to
  * count; the counting itself goes on in [StepsService] when the activity is gone. The model is
- * the process's ([Steps]), so it is not released here.
+ * the process's ([Health]), so it is not released here.
  */
-class StepsActivity : Activity() {
+class HealthActivity : Activity() {
     private lateinit var view: KpuiView
-    private val model by lazy { Steps.of(this) }
+    private val model by lazy { Health.of(this) }
     private var access: AccessModel? = null
     private var asked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Older Androids let every app read the sensor.
-        if (Build.VERSION.SDK_INT >= 29 && model.hasSensor) {
+        if (Build.VERSION.SDK_INT >= 29 && model.steps.hasSensor) {
             access = AccessModel(Need(listOf(Steps.PERMISSION)), AndroidAsker(this) { view }).also { it.observe { answered(it.access) } }
         }
-        view = setKpuiContent { StepsView(model, access) }
+        view = setKpuiContent { HealthView(model, access) }
         // The screens come back after Android dropped the activity in the background.
         view.keepState("screens", model.stateSaver())
+        view.keepState("steps", model.steps.stateSaver())
+        if (savedInstanceState == null) open(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        open(intent)
+    }
+
+    // The page the widget or the notification stands for, with the overview below it.
+    private fun open(intent: Intent) {
+        val page = HealthScreen.entries.firstOrNull { it.name == intent.getStringExtra(PAGE) } ?: return
+        if (model.nav.top != page) model.nav.reset(listOf(HealthScreen.Today, page))
     }
 
     // The steps are counted without this one too, only their notification does not show then. It
@@ -50,9 +64,11 @@ class StepsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // Back from Android's page the use may be read now, and is to be kept from here on.
+        ScreenTimeJob.plan(this, UsageAccess.allowed(this))
         model.resume()
         val access = access
-        if (access != null) access.check() else if (model.hasSensor) model.allowed(true)
+        if (access != null) access.check() else if (model.steps.hasSensor) model.steps.allowed(true)
     }
 
     override fun onPause() {
@@ -66,8 +82,11 @@ class StepsActivity : Activity() {
     }
 
     companion object {
-        /** Opens the step counter, in its own task. */
-        fun intent(context: Context): Intent = Intent(context, StepsActivity::class.java)
+        private const val PAGE = "page"
+
+        /** Opens kpui Health in its own task, at [page] or where it was. */
+        fun intent(context: Context, page: HealthScreen? = null): Intent = Intent(context, HealthActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .apply { if (page != null) putExtra(PAGE, page.name) }
     }
 }

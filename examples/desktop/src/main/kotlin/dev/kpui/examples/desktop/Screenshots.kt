@@ -1117,7 +1117,28 @@ private fun appShots(shot: Shot) {
             override suspend fun openSettings() {}
         },
     ))
-    // Its home-screen widget as it is added, in two cells by two, in one row, and before it counts.
+    // kpui Health around it: the overview, before Android is asked for the screen time, the screen
+    // time's page, and the settings.
+    fun health(name: String, mode: ThemeMode, width: Int = 390, height: Int = 800, allowed: Boolean = true, step: (dev.kpui.examples.apps.health.HealthModel) -> Unit = {}) {
+        val time = dev.kpui.examples.apps.clock.SetClockTime((dev.kpui.CalendarDate(2026, 12, 2).epochDay * 1440 + 16 * 60 + 41) * 60_000L)
+        val health = dev.kpui.examples.apps.health.SampleUse.model(time, platform = dev.kpui.examples.apps.health.SampleUse(time, allowed))
+        shot(name, width, height, mode, { dev.kpui.examples.apps.health.HealthView(health, null, dev.kpui.examples.apps.health.healthThemes(it)) }) { window ->
+            health.resume()
+            window.advance(0)
+            step(health)
+            window.renderFrame()
+            window.advance(1000)
+        }
+    }
+    health("health", ThemeMode.Light)
+    health("health-dark", ThemeMode.Dark)
+    health("health-asking", ThemeMode.Light, allowed = false)
+    health("health-screen-time", ThemeMode.Light, height = 1400) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.ScreenTime) }
+    health("health-screen-time-dark", ThemeMode.Dark) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.ScreenTime); it.show(it.today - 3) }
+    health("health-screen-time-asking", ThemeMode.Light, allowed = false) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.ScreenTime) }
+    health("health-steps", ThemeMode.Light) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.Steps) }
+    health("health-settings", ThemeMode.Light, height = 1100) { it.nav.push(dev.kpui.examples.apps.health.HealthScreen.Settings) }
+    // The steps' home-screen widget as it is added, in two cells by two, in one row, and before it counts.
     for (dark in listOf(false, true)) {
         val time = dev.kpui.examples.apps.clock.SetClockTime((dev.kpui.CalendarDate(2026, 12, 2).epochDay * 1440 + 16 * 60 + 41) * 60_000L)
         val says = dev.kpui.examples.apps.steps.StepsWidgetContent.of(dev.kpui.examples.apps.steps.SampleSteps.model(time))

@@ -104,6 +104,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Other home screens, which have a place in the screen time too. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <!-- Apps with widgets, for the names of the apps in the widget picker. -->
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -456,12 +461,12 @@
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
 
-        <!-- The step counter (W13), on the phone's own sensor and without Google's services. -->
+        <!-- kpui Health (W13): steps from the phone's own sensor and screen time, without Google's services. -->
         <activity
-            android:name=".StepsActivity"
-            android:icon="@mipmap/ic_steps"
-            android:label="@string/steps_name"
-            android:taskAffinity="dev.kpui.examples.steps"
+            android:name=".HealthActivity"
+            android:icon="@mipmap/ic_health"
+            android:label="@string/health_name"
+            android:taskAffinity="dev.kpui.examples.health"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="uiMode|orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|fontScale"
@@ -500,6 +505,11 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/steps_widget" />
         </receiver>
+
+        <service
+            android:name=".ScreenTimeJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
 
         <service
             android:name=".StepsJob"

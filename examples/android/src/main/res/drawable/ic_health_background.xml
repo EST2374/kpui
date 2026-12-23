@@ -7,7 +7,7 @@
         <aapt:attr name="android:fillColor">
             <gradient android:type="linear"
                 android:startX="0" android:startY="0" android:endX="108" android:endY="108"
-                android:startColor="#F2A65A" android:endColor="#C4562B" />
+                android:startColor="#EE8078" android:endColor="#B4384F" />
         </aapt:attr>
     </path>
 </vector>

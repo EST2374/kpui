@@ -2,7 +2,6 @@ package dev.kpui.examples.android
 
 import android.Manifest
 import android.app.Activity
-import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.usage.StorageStatsManager
 import android.app.usage.UsageStatsManager
@@ -270,21 +269,9 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         if (quiet { Settings.System.canWrite(context) } == true) add(Grant.WriteSettings)
         if (quiet { context.getSystemService(NotificationManager::class.java)?.isNotificationPolicyAccessGranted } == true) add(Grant.DoNotDisturb)
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED) add(Grant.SecureSettings)
-        if (usageAllowed()) add(Grant.UsageAccess)
+        if (UsageAccess.allowed(context)) add(Grant.UsageAccess)
         if (Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()) add(Grant.AllFiles)
     }
-
-    // Usage access is an app op, not a permission: the switch on Android's page sets the op.
-    private fun usageAllowed(): Boolean = quiet {
-        val ops = context.getSystemService(AppOpsManager::class.java)
-        val mode = if (Build.VERSION.SDK_INT >= 29) {
-            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        } else {
-            @Suppress("DEPRECATION")
-            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        }
-        mode == AppOpsManager.MODE_ALLOWED
-    } == true
 
     override fun offers(grant: Grant): Boolean = true
 
@@ -660,7 +647,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
 
     override suspend fun usage(apps: List<InstalledApp>): Map<String, AppUsage> = withContext(Dispatchers.Default) {
         // StorageStatsManager came with Android 8.
-        if (Build.VERSION.SDK_INT < 26 || !usageAllowed()) return@withContext emptyMap()
+        if (Build.VERSION.SDK_INT < 26 || !UsageAccess.allowed(context)) return@withContext emptyMap()
         val storage = context.getSystemService(StorageStatsManager::class.java)
         val usageStats = context.getSystemService(UsageStatsManager::class.java)
         val now = System.currentTimeMillis()
@@ -709,7 +696,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
 
     override suspend fun storageParts(apps: List<InstalledApp>): StorageParts? = withContext(Dispatchers.Default) {
         // StorageStatsManager came with Android 8.
-        if (Build.VERSION.SDK_INT < 26 || !usageAllowed()) return@withContext null
+        if (Build.VERSION.SDK_INT < 26 || !UsageAccess.allowed(context)) return@withContext null
         val stats = context.getSystemService(StorageStatsManager::class.java) ?: return@withContext null
         val user = Process.myUserHandle()
         val shared = quiet { stats.queryExternalStatsForUser(StorageManager.UUID_DEFAULT, user) } ?: return@withContext null
@@ -801,9 +788,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
         val intent = when (grant) {
             Grant.WriteSettings -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
             Grant.DoNotDisturb -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-            Grant.UsageAccess -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                .takeIf { it.resolveActivity(context.packageManager) != null }
-                ?: Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            Grant.UsageAccess -> UsageAccess.intent(context)
             // The page for kpui alone where the phone has it, the list of apps otherwise.
             Grant.AllFiles -> if (Build.VERSION.SDK_INT < 30) return false else {
                 Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))

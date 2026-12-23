@@ -28,6 +28,7 @@ import dev.kpui.Notification
 import dev.kpui.android.AndroidNotifications
 import dev.kpui.examples.android.shared.R
 import dev.kpui.examples.apps.calculator.NumberSymbols
+import dev.kpui.examples.apps.health.HealthScreen
 import dev.kpui.examples.apps.steps.StepReading
 import dev.kpui.examples.apps.steps.StepsModel
 import dev.kpui.examples.apps.steps.StepsPlatform
@@ -69,7 +70,7 @@ object Steps {
 
     /** Shows the notification of the counting, which opens the app. */
     internal fun notifications(context: Context) =
-        AndroidNotifications(context, smallIcon = R.drawable.ic_steps_status, open = { StepsActivity.intent(context) })
+        AndroidNotifications(context, smallIcon = R.drawable.ic_steps_status, open = { HealthActivity.intent(context, HealthScreen.Steps) })
 }
 
 /**

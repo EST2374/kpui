@@ -17,13 +17,14 @@ import android.widget.RemoteViews
 import dev.kpui.ExperimentalKpuiApi
 import dev.kpui.android.renderBitmap
 import dev.kpui.examples.android.shared.R
+import dev.kpui.examples.apps.health.HealthScreen
 import dev.kpui.examples.apps.steps.StepsWidget
 import dev.kpui.examples.apps.steps.StepsWidgetContent
 import java.util.Calendar
 
 /**
  * The step counter's home-screen widget (APPS-ROADMAP.md, W13): today's steps, the goal and the
- * last seven days, in a picture that kpui draws. A tap opens the app. It is drawn again when
+ * last seven days, in a picture that kpui draws. A tap opens the steps. It is drawn again when
  * steps were written down and when a day begins, and never wakes the phone for it.
  */
 class StepsTodayWidget : AppWidgetProvider() {
@@ -90,7 +91,7 @@ object StepsWidgets {
         views.setContentDescription(R.id.steps_widget_picture, says.spoken)
         views.setOnClickPendingIntent(
             android.R.id.background,
-            PendingIntent.getActivity(context, 0, StepsActivity.intent(context), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+            PendingIntent.getActivity(context, 0, HealthActivity.intent(context, HealthScreen.Steps), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
         )
         manager.updateAppWidget(id, views)
         shown[id] = now

@@ -73,7 +73,7 @@ More apps (added 2026-12-10, after the phone app)
 - [ ] W9 Settings (maybe) · Depends on: U1, U2, U4
 - [ ] W10 Keyboard · Depends on: U2, I4, K4, K15
 - [ ] W12 Calendar · Depends on: U1, U2, U4, K6, W1 (built; daily use to come)
-- [ ] W13 Step counter · Depends on: U1, U2, K6 (built; to be tried on a phone)
+- [ ] W13 Health: steps, screen time, water · Depends on: U1, U2, K6 (built; to be tried on a phone)
 
 Work order: U1 and K8 come first; with them, G1 and G2 make a gallery that can replace
 Samsung's for looking at photos, and G3 to G6 make it the one the phone opens. Messages start
@@ -2594,17 +2594,36 @@ that "remind me on that day to do this" rings.
   reminder of an event that was written on the computer.
 - [ ] In daily use on the S24 in place of the phone's calendar.
 
-### W13 · Step counter
+### W13 · Health
 
 Added on 2026-12-23 at the maintainer's wish: a step counter that needs neither Google Play
-services nor Health Connect nor an account. Its numbers stay on the phone.
+services nor Health Connect nor an account. Its numbers stay on the phone. The same evening the
+maintainer asked for "other health things, like screen time" beside the steps, so the step counter
+became a page of kpui Health.
 
-- [x] **The app** (`steps/` in `examples/apps`): the day's steps in a ring that closes at the
+- [x] **The overview** (`health/` in `examples/apps`): today's steps, screen time, night and water, a
+  card each, which the settings turn off one by one. The notification and the widget lead to the
+  steps. `./gradlew :examples:desktop:runHealth` shows a made-up day.
+- [x] **Screen time** (`ScreenTime`, `ScreenLog`): how long the phone was used in a day, by the hour,
+  by the app and against the week, and how often it was unlocked. It is made from Android's own
+  record (`UsageStatsManager.queryEvents`), with the usage access that kpui Settings asks for too
+  (SE3). Two apps side by side count once. Android forgets its record after a few days: kpui reads
+  it when it is opened and once a day (`ScreenTimeJob`), keeps the hours for two months, the apps
+  for two weeks and the total for good. kpui's own apps, one package here, are told apart by their
+  activity.
+- [x] **The night**: the longest time without the phone between the evening and the next midday, three
+  hours at least; looks of under two minutes do not end it. It is not called sleep, since nobody
+  measured any.
+- [x] **Water**: a tap for each glass, with a goal and the size of the glass.
+- [ ] Next, if wanted: weight, a limit for the screen time with a reminder, the night over the weeks,
+  a widget for the screen time.
+
+- [x] **The steps** (`steps/` in `examples/apps`): the day's steps in a ring that closes at the
   goal, the distance and what is left, the steps of each hour, the week with the goal as a line
   across it, and the average, the row of days with the goal reached and the best day. A tap on a
   bar or the arrows show another day. In the settings the goal, the length of a step, counting on
   and off, and deleting everything. `SampleSteps` is a made-up person's for the desktop
-  (`./gradlew :examples:desktop:runSteps`), the tests and the screenshots.
+  (`./gradlew :examples:desktop:runHealth`), the tests and the screenshots.
 - [x] **Counting** (`StepLog`). Android's `TYPE_STEP_COUNTER` says how many steps there were since
   the phone started, so steps are the difference of two readings. A restart begins at zero again;
   what was walked between the start and the first reading counts, unless it is more than a person
