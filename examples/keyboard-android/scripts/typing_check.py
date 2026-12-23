@@ -117,7 +117,7 @@ def main():
                 expected = result["expected"]
                 differences = [d for d in result["differences"].split("; ") if d]
                 # A field that starts its sentences with a capital gets one from the keyboard.
-                if kind in ("message", "kpui") and result["received"][:1] == expected[:1].upper() != expected[:1]:
+                if kind in ("message", "kpui", "kpui-auto") and result["received"][:1] == expected[:1].upper() != expected[:1]:
                     expected = result["received"][:1] + expected[1:]
                     differences = differences[1:]
                     result["wrong"] = str(int(result["wrong"]) - 1)
