@@ -134,6 +134,20 @@ class NotesTest {
     }
 
     @Test
+    fun theLineBeingWrittenStaysAboveTheInsertButton() {
+        val (window, _) = open(MemoryNoteStore(), SettingsStore.inMemory())
+        window.click("new-note")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        // Enough lines that the page scrolls with the caret.
+        window.window.textInput((1..40).joinToString("\n") { "Line $it with words up to the right edge" })
+        window.advance(100)
+        window.renderPng()
+        val caret = window.window.imeCursorRect!!
+        val fab = window.boundsOf("insert")
+        assertTrue(caret.y + caret.height <= fab.y, "the caret ($caret) is above the button ($fab)")
+    }
+
+    @Test
     fun aNewNoteLeftEmptyIsNotKept() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
@@ -394,6 +408,36 @@ class NotesTest {
         assertEquals(listOf("at 60 degrees"), (heat.blocks.single() as MdBlock.Paragraph).lines)
         // A card in the list shows the callout's text, not its marker.
         assertEquals(listOf("Check the gate"), NoteText.preview("> [!NOTE]\n> Check the gate", 3).map { it.text })
+    }
+
+    @Test
+    fun checklistItemsKeepTheirBulletWhenTheNoteIsWrittenBack() {
+        // Written back, every item became "- [ ]": a tick in the reading view, or an edit
+        // anywhere in the note, changed the bullets of all its `*` and `+` items.
+        val body = "* [ ] eggs\n+ [x] milk\n- [ ] bread"
+        var id = 0
+        val blocks = NoteText.blocks(body) { id++ }
+        assertEquals(body, NoteText.write(blocks))
+        assertEquals("* [x] eggs\n+ [x] milk\n- [ ] bread", NoteText.write(listOf(blocks[0].copy(checked = true)) + blocks.drop(1)))
+    }
+
+    @Test
+    fun aChecklistItemInAQuoteOrACalloutTicksItsOwnLine() {
+        // Shown with a tick that could be tapped, but the tap changed nothing: the quote's mark
+        // kept the line from being read as an item, and a callout counted its lines from its
+        // marker's line, so the item's line was the one above it.
+        val text = "> - [ ] in a quote\n\n> [!TIP]\n> - [ ] first\n> - [x] second"
+        val blocks = Markdown.parse(text)
+        val quoted = (blocks[0] as MdBlock.Quote).blocks.single() as MdBlock.Item
+        assertEquals(0, quoted.line)
+        val items = (blocks[1] as MdBlock.Callout).blocks.map { it as MdBlock.Item }
+        assertEquals(listOf(3, 4), items.map { it.line })
+        assertEquals("> - [x] in a quote", Markdown.toggleItem(text, quoted.line).lines()[0])
+        val ticked = Markdown.toggleItem(text, items[0].line).lines()
+        assertEquals(listOf("> [!TIP]", "> - [x] first", "> - [x] second"), ticked.subList(2, 5))
+        assertEquals("> - [ ] second", Markdown.toggleItem(text, items[1].line).lines()[4])
+        // A line that only looks like one in a quote stays as it is.
+        assertEquals("> [!TIP]", Markdown.toggleItem(text, 2).lines()[2])
     }
 
     @Test

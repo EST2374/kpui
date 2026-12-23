@@ -191,6 +191,7 @@ class BrowserWindow private constructor(
             onResize = ::requestFrame,
             onTheme = { dark -> SystemAppearance.isDark = dark },
             onReducedMotion = { reduced -> SystemAppearance.motion = motionPreference(reduced) },
+            onActive = window::setWindowActive,
         )
         // A browser takes a WebGL context away when a page has too many, the GPU's driver
         // restarts or a phone needs the memory, and with it every texture and program. The
@@ -232,6 +233,10 @@ class BrowserWindow private constructor(
         this.cursor = cursor
         jsSetCursor(canvas, cssCursor(cursor))
     }
+
+    // A screen wake lock, which the browser drops whenever the page is hidden: it is asked for
+    // again when the page shows, for as long as the window still wants it.
+    override fun setKeepScreenOn(on: Boolean) = jsKeepScreenOn(canvas, on)
 
     override fun setTextInputActive(active: Boolean) {
         if (active == textInput) return
@@ -684,6 +689,27 @@ private fun jsUnwatchHistory(canvas: JsAny) {
 
 private fun jsSetCursor(canvas: JsAny, cursor: String) { js("canvas.style.cursor = cursor") }
 
+private fun jsKeepScreenOn(canvas: JsAny, on: Boolean) {
+    js(
+        """{
+        const s = canvas.kpuiWake || (canvas.kpuiWake = { on: false, lock: null, asking: false });
+        s.on = on;
+        const take = () => {
+            if (!s.on || s.lock || s.asking || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+            s.asking = true;
+            navigator.wakeLock.request('screen').then(lock => {
+                s.asking = false;
+                if (!s.on) { lock.release(); return; }
+                s.lock = lock;
+                lock.addEventListener('release', () => { s.lock = null; });
+            }).catch(() => { s.asking = false; });
+        };
+        if (!s.listening) { s.listening = true; document.addEventListener('visibilitychange', take); }
+        if (on) take(); else if (s.lock) { s.lock.release(); s.lock = null; }
+    }""",
+    )
+}
+
 private fun jsFocus(element: JsAny) { js("element.focus({ preventScroll: true })") }
 
 private fun jsPrefersDark(): Boolean = js("window.matchMedia('(prefers-color-scheme: dark)').matches")
@@ -788,6 +814,7 @@ private fun jsAttach(
     onResize: () -> Unit,
     onTheme: (Boolean) -> Unit,
     onReducedMotion: (Boolean) -> Unit,
+    onActive: (Boolean) -> Unit,
 ) {
     js(
         """{
@@ -856,6 +883,11 @@ private fun jsAttach(
         listen(dark, 'change', e => onTheme(e.matches));
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
         listen(reduced, 'change', e => onReducedMotion(e.matches));
+        // The page has the keyboard or not, whichever of its elements has the focus. Only the
+        // events count: a page that was never in front (a test's, a tab opened behind) hears
+        // none and stays as it is.
+        listen(window, 'focus', () => onActive(true));
+        listen(window, 'blur', () => onActive(false));
         // A new devicePixelRatio (zoom, another screen) changes the canvas's pixels, not its size.
         let ratio = null;
         const watchRatio = () => {

@@ -9,6 +9,7 @@ import dev.kpui.Image
 import dev.kpui.Path
 import dev.kpui.Rect
 import dev.kpui.Scene
+import dev.kpui.TextShadow
 import dev.kpui.rgb
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -224,6 +225,54 @@ class BatchingTest {
     }
 
     @Test
+    fun aTurnedLayerIsKeptAndTakesTheClipAroundItWhileWhatIsInsideStartsWithoutOne() {
+        batch(scale = 2f) {
+            pushClip(Rect(10f, 10f, 100f, 60f), Corners.all(4f))
+            // Nothing inside overlaps, which would leave a plain layer out: a turned one stays.
+            pushLayer(1f, 1f, 30f, 24f, 90f)
+            quad(Rect(0f, 0f, 50f, 50f), Corners.Zero, rgb(0xFF0000))
+            pushClip(Rect(70f, 20f, 10f, 10f))
+            quad(Rect(60f, 0f, 50f, 50f), Corners.Zero, rgb(0x00FF00))
+            popClip()
+            popLayer()
+            quad(Rect(0f, 0f, 200f, 200f), Corners.Zero, rgb(0x0000FF))
+        }
+        assertEquals("[ Q2 ] Q1", commands())
+        assertEquals(90f, frame.layerRotation(0))
+        val layer = FloatArray(GpuFrame.LAYER_FLOATS)
+        frame.layerInstance(0, layer, 0)
+        // Opacity, scale and the point it turns around; a quarter turn is exactly (0, 1).
+        assertEquals(listOf(1f, 1f, 60f, 48f, 0f, 1f), layer.take(6))
+        // The clip that was around the layer cuts its picture, upright, with its corners.
+        assertEquals(listOf(20f, 20f, 220f, 140f), layer.slice(8 until 12))
+        assertEquals(listOf(8f, 8f, 8f, 8f), layer.slice(12 until 16))
+        fun clip(i: Int) = (0 until 4).map { frame.quads.data[i * QuadInstance.SIZE + QuadInstance.CLIP_RECT + it] }
+        // Inside, the clip around does not cut: it would do so before the turn.
+        assertTrue(clip(0)[0] < -1e8f && clip(0)[2] > 1e8f)
+        // A clip of the layer's own is as it was written, and turns with the picture.
+        assertEquals(listOf(140f, 40f, 160f, 60f), clip(1))
+        // After the layer, the clip around it is back.
+        assertEquals(listOf(20f, 20f, 220f, 140f), clip(2))
+    }
+
+    @Test
+    fun aLayerThatIsNotTurnedHasNoClipOfItsOwn() {
+        batch {
+            pushClip(Rect(10f, 10f, 100f, 60f))
+            pushLayer(0.5f, 0.9f, 30f, 24f)
+            quad(Rect(0f, 0f, 50f, 50f), Corners.Zero, rgb(0xFF0000))
+            popLayer()
+            popClip()
+        }
+        val layer = FloatArray(GpuFrame.LAYER_FLOATS)
+        frame.layerInstance(0, layer, 0)
+        assertEquals(listOf(0.5f, 0.9f, 30f, 24f, 1f, 0f), layer.take(6))
+        assertTrue(layer[8] < -1e8f && layer[10] > 1e8f)
+        // The quad inside is cut itself, as before.
+        assertEquals(10f, frame.quads.data[QuadInstance.CLIP_RECT])
+    }
+
+    @Test
     fun coordinatesAreInDevicePixels() {
         batch(scale = 2f) {
             quad(Rect(10f, 20f, 30f, 40f), Corners.all(5f), rgb(0xFF0000))
@@ -248,6 +297,31 @@ class BatchingTest {
         // Drawn once, then taken from the atlas.
         batch { glyphs(run(1), 10.3f, 30.2f, black) }
         assertEquals(2, rasterizer.requests.size)
+    }
+
+    @Test
+    fun aSoftTextShadowIsOneBlurredTilePerGlyph() {
+        val shade = Color(0x80000000.toInt())
+        batch(scale = 2f) { glyphShadow(run(3), 10f, 30f, TextShadow(shade, 1f, 2f, 3f)) }
+        assertEquals("G3", commands(), "three instances, not copies of each glyph")
+        // 3 points are 6 pixels of blur, a Gaussian of 3, which three averages spread over 7
+        // pixels: the block of 4 by 6 on the baseline at (22, 64) becomes 18 by 20 from (15, 51).
+        val d = frame.glyphs.data
+        assertEquals(listOf(15f, 51f, 18f, 20f), listOf(d[0], d[1], d[2], d[3]))
+        assertEquals(15f + 10f, d[GlyphInstance.SIZE], "the next glyph, five points on")
+        assertEquals(listOf("1@0.0/0", "2@0.0/0", "3@0.0/0"), rasterizer.requests)
+
+        // Without a blur worth the name it is the glyphs themselves, moved.
+        batch { glyphShadow(run(1), 10f, 30f, TextShadow(shade, 1f, 2f, 0.4f)) }
+        assertEquals(listOf(11f, 26f, 4f, 6f), listOf(d[0], d[1], d[2], d[3]))
+        // Out of the frame nothing is blurred at all.
+        val before = rasterizer.requests.size
+        batch { glyphShadow(run(2, firstGlyph = 7), 900f, 30f, TextShadow(shade, 0f, 0f, 3f)) }
+        assertEquals(0, frame.glyphs.count)
+        assertEquals(before, rasterizer.requests.size)
+        // A blur too wide for a tile falls back on copies of the sharp glyph: 17 of them.
+        batch { glyphShadow(run(1), 200f, 150f, TextShadow(shade, 0f, 0f, 140f)) }
+        assertEquals(17, frame.glyphs.count)
     }
 
     @Test

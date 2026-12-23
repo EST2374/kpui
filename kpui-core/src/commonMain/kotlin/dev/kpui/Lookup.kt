@@ -1,8 +1,11 @@
 package dev.kpui
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * Something a test found in the frame a window painted last: an element that takes input, or a
@@ -15,7 +18,8 @@ class Found internal constructor(
     val text: String?,
     /**
      * Where it was painted, in logical pixels of the window. For a text, the line's advance and
-     * one font size from above the baseline, which is close to the box of its letters.
+     * one font size from above the baseline, which is close to the box of its letters. For
+     * what is painted turned ([rotate]), the upright box around it.
      */
     val bounds: Rect,
     /** The part of [bounds] that no clip cut away; empty when it is scrolled out of view. */
@@ -63,7 +67,8 @@ fun Window.find(predicate: (Found) -> Boolean = { true }): List<Found> {
         // a test, found where it starts.
         if (i > 0 && boxes.ids[i] === boxes.ids[i - 1]) continue
         val given = boxes.elements[i]!!.explicitKey != null
-        val item = Found(boxes.ids[i]!!, null, boxes.bounds(i), boxes.visibleBounds(i), given)
+        // Where it is drawn: an element painted turned is found by the upright box around it.
+        val item = Found(boxes.ids[i]!!, null, boxes.windowBounds(i), boxes.windowVisibleBounds(i), given)
         if (predicate(item)) found.add(item)
     }
     for (item in texts(scene, Rect(0f, 0f, width, height), leavingOpsStart, leavingOpsEnd)) if (predicate(item)) found.add(item)
@@ -100,6 +105,15 @@ fun Window.shows(text: String): Boolean = find { it.isVisible && it.text?.contai
 fun Window.click(found: Found) {
     val at = found.center
     click(at.x, at.y)
+}
+
+/**
+ * Lets go of files, dragged out of another program, over the middle of the visible part of the
+ * element that was given `id(key)`; see [Window.dropFiles]. Whether an element took them.
+ */
+fun Window.dropFiles(key: Any, vararg paths: String): Boolean {
+    val at = onlyElement(key).center
+    return dropFiles(at.x, at.y, paths.asList())
 }
 
 /** Presses and releases the primary button at ([x], [y]), in logical pixels: a click. */
@@ -172,6 +186,11 @@ private fun texts(scene: Scene, window: Rect, skipFrom: Int, skipTo: Int): List<
     val found = ArrayList<Found>()
     val clips = ArrayList<Rect>()
     clips.add(window)
+    // The turned layers that are open, five numbers each: the point it turns around, the cosine
+    // and the sine of its angle, and which clip was around it. And of every open layer, whether
+    // it is a turned one.
+    val turns = ArrayList<FloatArray>()
+    val layers = ArrayList<Boolean>()
     var text: StringBuilder? = null
     var left = 0f
     var right = 0f
@@ -179,10 +198,35 @@ private fun texts(scene: Scene, window: Rect, skipFrom: Int, skipTo: Int): List<
     var size = 0f
     var clip = window
 
+    // The upright box around [rect] once the open turns are applied, innermost first; with
+    // [clipped], each time cut by the clip around the turn.
+    fun inWindow(rect: Rect, clipped: Boolean): Rect {
+        var box = rect
+        for (k in turns.indices.reversed()) {
+            val turn = turns[k]
+            val cx = box.x + box.width / 2f - turn[0]
+            val cy = box.y + box.height / 2f - turn[1]
+            val reachX = (box.width * abs(turn[2]) + box.height * abs(turn[3])) / 2f
+            val reachY = (box.width * abs(turn[3]) + box.height * abs(turn[2])) / 2f
+            val middleX = turn[0] + cx * turn[2] - cy * turn[3]
+            val middleY = turn[1] + cx * turn[3] + cy * turn[2]
+            box = Rect(middleX - reachX, middleY - reachY, 2f * reachX, 2f * reachY)
+            if (clipped) box = intersect(box, clips[turn[4].toInt()])
+        }
+        return box
+    }
+
+    fun add(line: String, bounds: Rect, clip: Rect) {
+        if (turns.isEmpty()) {
+            found.add(Found(null, line, bounds, intersect(bounds, clip)))
+        } else {
+            found.add(Found(null, line, inWindow(bounds, clipped = false), inWindow(intersect(bounds, clip), clipped = true)))
+        }
+    }
+
     fun flush() {
         val line = text ?: return
-        val bounds = Rect(left, baseline - size, right - left, size * 1.25f)
-        found.add(Found(null, line.toString(), bounds, intersect(bounds, clip)))
+        add(line.toString(), Rect(left, baseline - size, right - left, size * 1.25f), clip)
         text = null
     }
 
@@ -212,8 +256,7 @@ private fun texts(scene: Scene, window: Rect, skipFrom: Int, skipTo: Int): List<
             is DrawOp.Text -> {
                 flush()
                 val layout = op.layout
-                val bounds = Rect(op.x, op.y, layout.width, layout.height)
-                found.add(Found(null, layout.text, bounds, intersect(bounds, clips.last())))
+                add(layout.text, Rect(op.x, op.y, layout.width, layout.height), clips.last())
             }
             is DrawOp.PushClip -> {
                 flush()
@@ -223,12 +266,31 @@ private fun texts(scene: Scene, window: Rect, skipFrom: Int, skipTo: Int): List<
                 flush()
                 if (clips.size > 1) clips.removeAt(clips.lastIndex)
             }
+            is DrawOp.PushLayer -> {
+                // A layer that is not turned leaves everything where it is.
+                val turned = op.rotation != 0f
+                layers.add(turned)
+                if (turned) {
+                    flush()
+                    val radians = op.rotation * (PI / 180.0)
+                    turns.add(floatArrayOf(op.originX, op.originY, cos(radians).toFloat(), sin(radians).toFloat(), (clips.size - 1).toFloat()))
+                    // In a turned layer the clips begin anew: those around it lie as the window does.
+                    clips.add(EVERYWHERE)
+                }
+            }
+            is DrawOp.PopLayer -> if (layers.removeLastOrNull() == true) {
+                flush()
+                val turn = turns.removeAt(turns.lastIndex)
+                while (clips.size > turn[4].toInt() + 1) clips.removeAt(clips.lastIndex)
+            }
             else -> {}
         }
     }
     flush()
     return found
 }
+
+private val EVERYWHERE = Rect(-1e9f, -1e9f, 2e9f, 2e9f)
 
 private fun intersect(a: Rect, b: Rect): Rect {
     val x = max(a.x, b.x)

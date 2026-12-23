@@ -1,95 +1,292 @@
 package dev.kpui.examples.keyboard
 
 import dev.kpui.*
+import kotlinx.coroutines.delay
 
 /**
  * The keyboard's keys (W10), drawn with kpui in an input method's window (K15). Above the keys
  * is room for a key's preview and a long press's alternates, which the app below sees through:
  * only the keys are [inputMethodArea]. Each key takes its fingers with `onTouch`, so typing
  * with two thumbs works and a letter reaches the field as the finger comes down.
+ *
+ * While the space bar moves the caret ([KeyboardModel.caretMode]) the other keys are faded: the
+ * keyboard is a touchpad then, and says so.
+ *
+ * A key going down changes nothing in this view: what shows of it (the cap darker, a letter's
+ * preview, alternates) is a view of its own above the keys ([KeyPresses]), and the words
+ * offered are another ([SuggestionStrip]). So a letter draws those two again and keeps the
+ * fifty keys as they were laid out and painted, unless the shift it used up changes them.
+ *
+ * A key is a cell that reaches to its neighbours' cells, with the cap drawn inside it: the gaps
+ * between the caps are a fifth of the keys' area, and a thumb that lands in one while typing
+ * fast must still type the nearer key.
+ *
+ * The emoji ([Layer.Emoji]) are no keys: a grid that scrolls, in the keys' place and as tall as
+ * they are, under the tabs of its parts. There a tap is a tap and a drag scrolls, as in a list.
  */
 class KeyboardView(
     private val model: KeyboardModel,
     private val themes: Themes = keyboardThemes(),
 ) : View() {
-    // Where the keys held by each finger are, for their previews: from the touch's own event.
-    private var keyBounds by state(emptyMap<Int, Rect>())
+    private val presses = KeyPresses(model)
+    private val suggestions = SuggestionStrip(model)
+
+    // The keys' measures as this view rendered last, which it does whenever they change.
+    private class Sizes(val cap: Float, val gap: Float, val strip: Float)
+
+    private var sizes = Sizes(model.rowHeight, GAP, STRIP)
+
+    // The emoji a long press was on, for its skin tones above it.
+    private var tonesAt by state<Rect?>(null)
+
+    // The window's size as it was rendered for, for the edges a finger can rest at.
+    private var window = Size(Float.MAX_VALUE, Float.MAX_VALUE)
 
     // Not a surface: that fills the window with its colour, and the room above the keys must
     // let the app show through.
     override fun render(): Element = themed(themes) {
         val palette = theme.palette
+        window = windowSize()
+        val safe = SystemAppearance.safeArea
+        val gap = if (model.low) LOW_GAP else GAP
+        // The row above the keys: the suggestions, the code keys, the emoji's tabs.
+        val strip = if (model.low) LOW_STRIP else STRIP
+        val above = if (model.field.corrects || model.field.codeKeys || model.emojiQuery != null) strip + gap else 0f
+        // What is no key: the strip, half a gap above and below all, and the system's bar.
+        sizes = Sizes(model.capHeight(above + gap + safe.bottom, gap), gap, strip)
         col(); wFull(); textColor(palette.text)
         div { h(PREVIEW.px) }
         div {
-            id("keys"); col(); gap(GAP.px); px(4.px); pt(6.px)
-            pb((6f + SystemAppearance.safeArea.bottom).px)
+            // The cells bring half a gap on every side, so the caps stand where the padding
+            // and the gaps of a row of caps would put them.
+            id("keys"); col(); pt((gap / 2f).px); pb((gap / 2f + safe.bottom).px)
+            // Held sideways, the camera or the system's bar may be at a side.
+            pl((EDGE - gap / 2f + safe.left).px); pr((EDGE - gap / 2f + safe.right).px)
             bg(palette.window)
             inputMethodArea()
-            if (model.field.corrects) {
-                suggestionStrip(palette)
+            if (model.layer == Layer.Emoji) {
+                emojiPanel(palette)
+                return@div
+            }
+            if (model.emojiQuery != null) {
+                // The letters search for an emoji: what was typed and what it found, where the
+                // suggestions are otherwise.
+                div { py((gap / 2f).px); emojiSearch(palette) }
+            } else if (model.field.corrects) {
+                div { h((strip + gap).px); py((gap / 2f).px); if (model.caretMode) opacity(FADED); child(suggestions) }
             } else if (model.field.codeKeys) {
                 // In code the suggestions' place holds Esc, Tab, Ctrl, the arrows and brackets.
                 div {
-                    id("code-keys"); row(); gap(4.px); h(STRIP.px); itemsCenter()
-                    for (key in codeRow) key(key, palette, STRIP - 4f)
+                    id("code-keys"); row(); px(1.px)
+                    if (model.caretMode) opacity(FADED)
+                    for (key in codeRow) key(key, palette, strip - 4f, gapX = 4f, gapY = gap + 4f)
                 }
             }
             for (row in model.rows) div {
-                row(); gap(GAP.px)
+                row()
                 for (key in row) key(key, palette)
             }
         }
-        popups(palette)
+        child(presses)
+        tones(palette)
     }
 
-    private fun ParentElement.key(key: Key, palette: Palette, height: Float = model.rowHeight) = div {
-        id(key.id)
-        h(height.px); flex1(); grow(key.width); col(); center()
-        val pressed = model.held.values.any { it.id == key.id }
-        val (fill, ink) = when (key.kind) {
-            KeyKind.Action -> palette.accent to palette.onAccent
-            KeyKind.Char, KeyKind.Space -> (if (pressed) palette.surfacePressed else palette.surface) to palette.text
-            KeyKind.Shift -> (if (model.shift != ShiftState.Off) palette.surfacePressed else palette.surfaceHover) to palette.text
-            KeyKind.Control -> if (model.control) palette.accent to palette.onAccent else (if (pressed) palette.surfacePressed else palette.surfaceHover) to palette.text
-            else -> (if (pressed) palette.surfacePressed else palette.surfaceHover) to palette.text
-        }
-        drop(fill, 8f)
-        val glyph = glyphOf(key)
-        if (glyph != null) {
-            // Drawn, not typed: not every font has ⌫ and ⇪.
-            icon(glyph.first) { size(22.px); color(ink); if (glyph.second) stroke(1.7f) }
-        } else {
-            val shown = shownLabel(key)
-            text(shown) {
-                textColor(ink)
-                size(if (key.kind == KeyKind.Char && shown.length == 1) 22.px else 15.px)
+    /** The emoji: the tabs of their parts, the part shown as a grid that scrolls, and a row of keys. */
+    private fun ParentElement.emojiPanel(palette: Palette) {
+        div {
+            py((sizes.gap / 2f).px)
+            div {
+                id("emoji-tabs"); row(); h(sizes.strip.px); itemsCenter(); role(Role.TabList)
+                for (group in EmojiGroup.entries) div {
+                    id("emoji-tab-${group.name.lowercase()}"); flex1(); hFull(); col(); center()
+                    if (group == model.emojiGroup) drop(palette.surface, 10f)
+                    text(group.sign) { size(20.px) }
+                    label(group.label); role(Role.Tab)
+                    onClick { model.showEmoji(group) }
+                }
             }
         }
-        if (key.kind == KeyKind.Char && key.alternates.isNotEmpty() && model.layer == Layer.Letters) {
-            // The first alternate, small in the corner, as the phone's own keyboard hints them.
+        // As tall as the letters it stands for, so that the keyboard does not jump.
+        val letters = keyRows(Layer.Letters, model.language, model.field, model.numberRow && !model.low, model.low).size
+        val strip = model.field.corrects || model.field.codeKeys
+        val least = if (model.low) 2.5f else 3f
+        val height = maxOf((letters - 1) * (sizes.cap + sizes.gap) - if (strip) 0f else sizes.strip + sizes.gap, least * CELL)
+        val columns = if (model.low) (window.width / LOW_CELL).toInt().coerceAtLeast(COLUMNS) else COLUMNS
+        val shown = model.emojiShown
+        // Read here, not as a row is built: rows come into view long after this view rendered.
+        val written = shown.map { model.written(it) }
+        val language = model.language
+        if (shown.isEmpty()) {
             div {
-                absolute(); top(2.px); right(5.px)
-                text(key.alternates.last()) { size(10.px); textColor(palette.textMuted) }
+                id("emoji-none"); h(height.px); col(); center()
+                if (model.emoji != null) text("The emoji you use show here.") { size(14.px); textColor(palette.textMuted) }
+            }
+        } else {
+            // An id for each part, so that each starts at its top.
+            uniformList((shown.size + columns - 1) / columns, CELL.px, block = {
+                id("emoji-${model.emojiGroup.name.lowercase()}"); h(height.px)
+            }) { line ->
+                row()
+                for (column in 0 until columns) {
+                    val index = line * columns + column
+                    if (index < shown.size) emoji(shown[index], written[index], language, palette) else div { flex1() }
+                }
+            }
+        }
+        div {
+            row()
+            for (key in model.rows.last()) key(key, palette)
+        }
+    }
+
+    /** One emoji of the grid: a tap writes it, a long press offers its skin tones. */
+    private fun ParentElement.emoji(emoji: Emoji, written: String, language: KeyboardLanguage, palette: Palette) = div {
+        id("emoji-${emoji.text}"); flex1(); h(CELL.px); col(); center(); rounded(10.px)
+        active { bg(palette.surfacePressed) }
+        text(written) { size(28.px) }
+        label(emoji.name(language)); role(Role.Button)
+        onClick { model.typeEmoji(emoji) }
+        if (emoji.tones) onLongPress { event ->
+            tonesAt = event.bounds
+            model.offerTones(emoji)
+        }
+    }
+
+    /**
+     * What was typed to find an emoji and what it found, in a row that scrolls sideways; the
+     * emoji used last while nothing is typed.
+     */
+    private fun ParentElement.emojiSearch(palette: Palette) = div {
+        id("emoji-search"); row(); h(sizes.strip.px); itemsCenter(); gap(4.px)
+        div {
+            id("emoji-search-close"); w(40.px); hFull(); row(); center(); flexNone(); rounded(10.px)
+            label("Back to the emoji"); role(Role.Button)
+            active { bg(palette.surfacePressed) }
+            onClick { model.endEmojiSearch() }
+            icon(SettingsIcons.Back) { size(20.px); stroke(2f); color(palette.text) }
+        }
+        val query = model.emojiQuery.orEmpty()
+        div {
+            id("emoji-query"); row(); itemsCenter(); flexNone(); maxW(150.px); overflowHidden()
+            label("Search emoji")
+            if (query.isNotEmpty()) text(query) { size(16.px) }
+            // A caret, so that the row reads as the place the letters go to.
+            div { w(2.px); h(20.px); mx(1.px); flexNone(); bg(palette.accent) }
+            if (query.isEmpty()) text("Search emoji") { size(16.px); textColor(palette.textMuted) }
+        }
+        div { w(1.px); h(20.px); mx(4.px); flexNone(); bg(palette.border) }
+        val found = model.emojiFound
+        val language = model.language
+        div {
+            id("emoji-found"); row(); flex1(); minW(0.px); hFull(); itemsCenter(); overflowXScroll()
+            for (emoji in found) div {
+                id("found-${emoji.text}"); w(42.px); hFull(); flexNone(); col(); center(); rounded(10.px)
+                active { bg(palette.surfacePressed) }
+                text(model.written(emoji)) { size(26.px) }
+                label(emoji.name(language)); role(Role.Button)
+                onClick { model.typeEmoji(emoji) }
+            }
+            if (found.isEmpty() && query.isNotBlank() && model.emoji != null) {
+                text("Nothing found") { size(14.px); textColor(palette.textMuted) }
+            }
+        }
+    }
+
+    /** The skin tones of a long-pressed emoji in a row above it; a tap elsewhere puts them away. */
+    private fun ParentElement.tones(palette: Palette) {
+        val offered = model.emojiTones ?: return
+        val at = tonesAt ?: return
+        val width = TONE * offered.choices.size
+        val most = (windowSize().width - width - 4f).coerceAtLeast(4f)
+        val left = (at.x + at.width / 2f - width / 2f).coerceIn(4f, most)
+        // Within the keys: the room above them belongs to the app below, touches too.
+        val top = (at.y - CELL - 8f).coerceAtLeast(PREVIEW + 2f)
+        div {
+            id("emoji-tones-away"); absolute(); left(0.px); top(PREVIEW.px); right(0.px); bottom(0.px)
+            onClick { model.dismissTones() }
+        }
+        div {
+            id("emoji-tones"); absolute(); left(left.px); top(top.px); h((CELL + 4f).px); w(width.px); row()
+            drop(palette.surface, 12f); border(1.px, palette.border)
+            offered.choices.forEachIndexed { tone, choice ->
+                div {
+                    id("emoji-tone-$tone"); w(TONE.px); hFull(); col(); center(); rounded(10.px)
+                    active { bg(palette.surfacePressed) }
+                    text(choice) { size(26.px) }
+                    label(if (tone == 0) "No skin tone" else "Skin tone $tone of 5"); role(Role.Button)
+                    onClick { model.typeEmoji(offered.emoji, tone) }
+                }
+            }
+        }
+    }
+
+    /**
+     * A key: its cell, [gapX] wider and [gapY] taller than the cap of [height] drawn in its
+     * middle. The cell takes the fingers, so no touch falls between two keys.
+     */
+    private fun ParentElement.key(
+        key: Key, palette: Palette, height: Float = sizes.cap, gapX: Float = sizes.gap, gapY: Float = sizes.gap,
+    ) = div {
+        id(key.id)
+        h((height + gapY).px); flex1(); grow(key.width); col()
+        px((gapX / 2f).px); py((gapY / 2f).px)
+        if (model.caretMode && key.kind != KeyKind.Space) opacity(FADED)
+        // As it is while no finger is on it: a pressed key is darkened by [KeyPresses].
+        val (fill, ink) = when (key.kind) {
+            KeyKind.Action -> palette.accent to palette.onAccent
+            KeyKind.Char, KeyKind.Space -> palette.surface to palette.text
+            KeyKind.Shift -> (if (model.shift != ShiftState.Off) palette.surfacePressed else palette.surfaceHover) to palette.text
+            KeyKind.Control -> if (model.control) palette.accent to palette.onAccent else palette.surfaceHover to palette.text
+            else -> palette.surfaceHover to palette.text
+        }
+        div {
+            flex1(); col(); center()
+            drop(fill, 8f)
+            val glyph = glyphOf(key)
+            if (glyph != null) {
+                // Drawn, not typed: not every font has ⌫ and ⇪.
+                icon(glyph.first) { size(22.px); color(ink); if (glyph.second) stroke(1.7f) }
+            } else {
+                val shown = shownLabel(key)
+                text(shown) {
+                    textColor(ink)
+                    size(if (key.kind == KeyKind.Char && shown.length == 1) 22.px else 15.px)
+                }
+            }
+            if (key.kind == KeyKind.Char && key.alternates.isNotEmpty() && model.layer == Layer.Letters) {
+                // The first alternate, small in the corner, as the phone's own keyboard hints them.
+                div {
+                    absolute(); top(2.px); right(5.px)
+                    text(key.alternates.last()) { size(10.px); textColor(palette.textMuted) }
+                }
             }
         }
         label(spoken(key)); role(Role.Button)
         onTouch { event ->
             when (event.phase) {
                 TouchPhase.Down -> {
-                    model.down(event.pointerId, key, event.position.x, event.timeMillis, event.position.y)
-                    keyBounds = keyBounds + (event.pointerId to event.bounds)
+                    // As the key shows now: the shift a letter uses up is gone once it is typed.
+                    val label = shownLabel(key)
+                    val cell = event.bounds
+                    val at = event.position
+                    val landing = Landing(at.x - cell.x - cell.width / 2f, at.y - cell.y - cell.height / 2f, cell.width, cell.height)
+                    model.down(event.pointerId, key, at.x, event.timeMillis, at.y, landing)
+                    // The cap's place, for what shows on and above it.
+                    val cap = Rect(cell.x + gapX / 2f, cell.y + gapY / 2f, cell.width - gapX, cell.height - gapY)
+                    presses.down(event.pointerId, key, cap, label)
                 }
-                TouchPhase.Move -> model.move(event.pointerId, event.position.x, event.position.y)
+                TouchPhase.Move -> model.move(event.pointerId, event.position.x, event.position.y, window.width, window.height)
                 TouchPhase.Up -> {
                     // Where the finger lifts counts, as the last move before it.
-                    model.move(event.pointerId, event.position.x, event.position.y)
+                    model.move(event.pointerId, event.position.x, event.position.y, window.width, window.height)
+                    // An alternate chosen goes with the finger; a key tapped shows a moment longer.
+                    val chose = model.alternates?.pointer == event.pointerId
                     model.up(event.pointerId)
-                    keyBounds = keyBounds - event.pointerId
+                    if (chose) presses.cancel(event.pointerId) else presses.up(event.pointerId)
                 }
                 TouchPhase.Cancel -> {
                     model.cancel(event.pointerId)
-                    keyBounds = keyBounds - event.pointerId
+                    presses.cancel(event.pointerId)
                 }
             }
         }
@@ -97,37 +294,14 @@ class KeyboardView(
         onClick { model.tap(key, 0L) }
     }
 
-    /**
-     * The words offered for the one being typed, the best in the middle, as phone keyboards
-     * place it. Always there in a text field, so that the keys do not jump as it fills.
-     */
-    private fun ParentElement.suggestionStrip(palette: Palette) = div {
-        id("suggestions"); row(); h(STRIP.px); itemsCenter()
-        val shown = model.suggestions
-        val corrected = shown.any { it.corrects }
-        for (slot in SLOTS) {
-            if (slot != SLOTS.first()) div { w(1.px); h(20.px); bg(palette.border) }
-            val suggestion = shown.getOrNull(slot)
-            div {
-                flex1(); hFull(); col(); center()
-                if (suggestion != null) {
-                    id("suggestion-$slot")
-                    val word = if (suggestion.typed && corrected) "\u201C${suggestion.word}\u201D" else suggestion.word
-                    text(word) {
-                        size(17.px)
-                        if (suggestion.corrects) semibold() else textColor(if (suggestion.typed) palette.textMuted else palette.text)
-                    }
-                    label(suggestion.word); role(Role.Button)
-                    onClick { model.pick(suggestion) }
-                }
-            }
-        }
-    }
-
     /** The icon of [key], with whether it is drawn as a line, or `null` for a key with a label. */
     private fun glyphOf(key: Key): Pair<String, Boolean>? = when (key.kind) {
         KeyKind.Backspace -> BACKSPACE to true
         KeyKind.Language -> GLOBE to true
+        KeyKind.EmojiSearch -> SEARCH to true
+        KeyKind.Layer -> if (key.layer == Layer.Emoji) SMILEY to true else null
+        // The four ways the caret goes while the bar moves it.
+        KeyKind.Space -> if (model.caretMode) CARET to true else null
         KeyKind.Shift -> when (model.shift) {
             ShiftState.Off -> SHIFT to true
             ShiftState.Once -> SHIFT to false
@@ -146,10 +320,12 @@ class KeyboardView(
         }
         KeyKind.Backspace -> "⌫"
         KeyKind.Space -> if (model.layer == Layer.Letters) model.language.label else ""
-        KeyKind.Action -> model.field.action.label
+        // Among the search's letters the action key ends the search.
+        KeyKind.Action -> if (model.emojiQuery != null) ActionKey.Done.label else model.field.action.label
         KeyKind.Layer -> key.label
         KeyKind.Language -> key.label
         KeyKind.Edit, KeyKind.Control -> key.label
+        KeyKind.EmojiSearch -> "Search"
     }
 
     /** What a screen reader says for [key]. */
@@ -159,7 +335,12 @@ class KeyboardView(
         KeyKind.Backspace -> "Delete"
         KeyKind.Space -> "Space"
         KeyKind.Action -> if (model.field.action == ActionKey.Enter) "Enter" else model.field.action.label
-        KeyKind.Layer -> if (key.layer == Layer.Letters) "Letters" else "Symbols"
+        KeyKind.Layer -> when (key.layer) {
+            Layer.Letters -> "Letters"
+            Layer.Emoji -> "Emoji"
+            else -> "Symbols"
+        }
+        KeyKind.EmojiSearch -> "Search emoji"
         KeyKind.Language -> "Next language"
         KeyKind.Edit -> when (key.edit) {
             EditKey.Tab -> "Tab"
@@ -173,23 +354,132 @@ class KeyboardView(
         KeyKind.Control -> if (model.control) "Control, on" else "Control"
     }
 
-    /** The previews above held letters, and a long press's alternates. */
-    private fun ParentElement.popups(palette: Palette) {
+    internal companion object {
+        const val PREVIEW = 56f
+        const val GAP = 6f
+        // From the window's edge to the first cap.
+        const val EDGE = 4f
+        const val STRIP = 40f
+        // The same on a low screen, and about how wide an emoji's cell is there.
+        const val LOW_GAP = 4f
+        const val LOW_STRIP = 32f
+        const val LOW_CELL = 48f
+        // How much of a key shows while the space bar moves the caret.
+        const val FADED = 0.3f
+        // How long a key shows as pressed after its finger lifted: a quick tap is seen too.
+        const val LINGER_MILLIS = 70L
+        // How much of the text's colour lies over a pressed cap.
+        const val PRESSED = 0.1f
+        // Which suggestion each slot shows, left to right: the best in the middle.
+        val SLOTS = intArrayOf(1, 0, 2)
+        const val BACKSPACE = "M9 5H21V19H9L2 12Z M12 9L18 15 M18 9L12 15"
+        const val SHIFT = "M12 3L3 12H8V20H16V12H21Z"
+        const val CAPS_LOCK = "M12 2L3 11H8V16H16V11H21Z M8 18.5H16V21H8Z"
+        // How tall an emoji's cell is, how many stand in a row, and how wide a skin tone is.
+        const val CELL = 44f
+        const val COLUMNS = 8
+        const val TONE = 44f
+        const val CARET = "M4 12H20 M12 4V20 M7 9L4 12L7 15 M17 9L20 12L17 15 M9 7L12 4L15 7 M9 17L12 20L15 17"
+        const val SMILEY = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M8 14C9 16 10.5 17 12 17S15 16 16 14 M9 9V10.5 M15 9V10.5"
+        const val SEARCH = "M10.5 4.5C7.2 4.5 4.5 7.2 4.5 10.5S7.2 16.5 10.5 16.5S16.5 13.8 16.5 10.5S13.8 4.5 10.5 4.5Z M15 15L20 20"
+        const val GLOBE = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M3 12H21 M12 3C9 6 9 18 12 21 M12 3C15 6 15 18 12 21"
+    }
+}
+
+/**
+ * The words offered for the one being typed, the best in the middle, as phone keyboards place
+ * it. Always there in a text field, so that the keys do not jump as it fills. A view of its
+ * own: the words change with every letter, the keys below do not. Its height is given it: read
+ * from the model here, it would make the strip draw again with every change of the keys'.
+ */
+private class SuggestionStrip(private val model: KeyboardModel) : View() {
+    override fun render(): Element = div {
+        val palette = theme.palette
+        id("suggestions"); row(); hFull(); itemsCenter()
+        val shown = model.suggestionsShown
+        val corrected = shown.any { it.corrects }
+        for (slot in KeyboardView.SLOTS) {
+            if (slot != KeyboardView.SLOTS.first()) div { w(1.px); h(20.px); bg(palette.border) }
+            val suggestion = shown.getOrNull(slot)
+            div {
+                flex1(); hFull(); col(); center()
+                if (suggestion != null) {
+                    id("suggestion-$slot")
+                    val word = if (suggestion.typed && corrected) "\u201C${suggestion.word}\u201D" else suggestion.word
+                    text(word) {
+                        size(17.px)
+                        if (suggestion.corrects) semibold() else textColor(if (suggestion.typed) palette.textMuted else palette.text)
+                    }
+                    label(suggestion.word); role(Role.Button)
+                    onClick { model.pick(suggestion) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * What shows of the fingers on the keys, over the whole keyboard: each pressed cap darker, a
+ * letter's preview above it, and a long press's alternates. A view of its own, so that a key
+ * going down and coming up draws this again and not the keys. It takes no touch.
+ *
+ * A key shows as pressed for [KeyboardView.LINGER_MILLIS] after its finger lifted: a quick tap
+ * is down and up within a frame or two, and would show nothing at all.
+ */
+private class KeyPresses(private val model: KeyboardModel) : View() {
+    // A finger on a key: where the key's cap is (from the touch's own event) and what it said
+    // as the finger came down.
+    private data class Shown(val key: Key, val cap: Rect, val label: String, val lifted: Boolean = false)
+
+    private var shown by state(emptyMap<Int, Shown>())
+
+    /** Finger [pointer] came down on [key], whose cap is at [cap] and says [label]. */
+    fun down(pointer: Int, key: Key, cap: Rect, label: String) {
+        shown = shown + (pointer to Shown(key, cap, label))
+    }
+
+    /** Finger [pointer] lifted: its key shows a moment longer. */
+    fun up(pointer: Int) {
+        val lifted = shown[pointer]?.copy(lifted = true) ?: return
+        shown = shown + (pointer to lifted)
+        launch {
+            delay(KeyboardView.LINGER_MILLIS)
+            // Unless the finger is down again, on this key or another.
+            if (shown[pointer] === lifted) shown = shown - pointer
+        }
+    }
+
+    /** Finger [pointer] shows nothing more. */
+    fun cancel(pointer: Int) {
+        if (pointer in shown) shown = shown - pointer
+    }
+
+    override fun render(): Element = div {
+        absolute(); left(0.px); top(0.px); right(0.px); bottom(0.px)
+        val palette = theme.palette
         val alternates = model.alternates
-        for ((pointer, key) in model.held) {
-            val bounds = keyBounds[pointer] ?: continue
+        val held = model.held
+        val caret = model.caretMode
+        for ((pointer, press) in shown) {
+            // A finger the model let go of by itself (the field changed under it) shows nothing.
+            if (!press.lifted && held[pointer]?.id != press.key.id) continue
+            val cap = press.cap
+            div {
+                absolute(); left(cap.x.px); top(cap.y.px); w(cap.width.px); h(cap.height.px)
+                drop(palette.text.withAlpha(KeyboardView.PRESSED), 8f)
+            }
             if (alternates != null && alternates.pointer == pointer) {
-                val step = alternates.width
+                val step = Alternates.WIDTH
                 val width = step * alternates.choices.size
-                // The alternate a long press chooses first (the one hinted on the key, or the
-                // language in use) above the finger; the whole row within the keyboard.
-                val centre = bounds.x + bounds.width / 2
+                // The alternate a long press chooses first (the one hinted on the key) above
+                // the finger; the whole row within the keyboard.
+                val centre = cap.x + cap.width / 2
                 val most = (windowSize().width - width - 4f).coerceAtLeast(4f)
-                val left = (centre - (alternates.start + 0.5f) * step).coerceIn(4f, most)
+                val left = (centre - (alternates.choices.lastIndex + 0.5f) * step).coerceIn(4f, most)
                 div {
                     id("alternates")
-                    absolute(); left(left.px); top((bounds.y - PREVIEW + 4f).px)
-                    h((PREVIEW - 8f).px); w(width.px); row()
+                    absolute(); left(left.px); top((cap.y - KeyboardView.PREVIEW + 4f).px)
+                    h((KeyboardView.PREVIEW - 8f).px); w(width.px); row()
                     drop(palette.surface, 12f); border(1.px, palette.border)
                     alternates.choices.forEachIndexed { i, choice ->
                         div {
@@ -202,27 +492,15 @@ class KeyboardView(
                         }
                     }
                 }
-            } else if (key.kind == KeyKind.Char) {
+            } else if (press.key.kind == KeyKind.Char && !caret) {
                 div {
                     id("preview-$pointer")
-                    absolute(); left((bounds.x - 6f).px); top((bounds.y - PREVIEW).px)
-                    w((bounds.width + 12f).px); h((PREVIEW + 4f).px)
+                    absolute(); left((cap.x - 6f).px); top((cap.y - KeyboardView.PREVIEW).px)
+                    w((cap.width + 12f).px); h((KeyboardView.PREVIEW + 4f).px)
                     drop(palette.surfacePressed, 12f); col(); center()
-                    text(shownLabel(key)) { size(28.px) }
+                    text(press.label) { size(28.px) }
                 }
             }
         }
-    }
-
-    internal companion object {
-        const val PREVIEW = 56f
-        const val GAP = 6f
-        const val STRIP = 40f
-        // Which suggestion each slot shows, left to right: the best in the middle.
-        val SLOTS = intArrayOf(1, 0, 2)
-        const val BACKSPACE = "M9 5H21V19H9L2 12Z M12 9L18 15 M18 9L12 15"
-        const val SHIFT = "M12 3L3 12H8V20H16V12H21Z"
-        const val CAPS_LOCK = "M12 2L3 11H8V16H16V11H21Z M8 18.5H16V21H8Z"
-        const val GLOBE = "M12 3C7 3 3 7 3 12S7 21 12 21S21 17 21 12S17 3 12 3Z M3 12H21 M12 3C9 6 9 18 12 21 M12 3C15 6 15 18 12 21"
     }
 }

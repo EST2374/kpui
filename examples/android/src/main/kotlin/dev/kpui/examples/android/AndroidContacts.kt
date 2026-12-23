@@ -31,6 +31,7 @@ import dev.kpui.examples.apps.contacts.ContactSource
 import dev.kpui.examples.apps.contacts.DraftEmail
 import dev.kpui.examples.apps.contacts.DraftNumber
 import dev.kpui.examples.apps.contacts.PhoneNumber
+import dev.kpui.examples.apps.contacts.PhoneNumbers
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
@@ -51,8 +52,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     /** The phone's country for formatting: the network's, the SIM's, or the language's. */
     private val country: String by lazy {
         val telephony = this.context.getSystemService(TelephonyManager::class.java)
-        listOf(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
-            .firstOrNull { !it.isNullOrEmpty() }!!.uppercase()
+        PhoneNumbers.country(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
     }
 
     override suspend fun contacts(): List<Contact> = withContext(Dispatchers.IO) {
@@ -150,14 +150,48 @@ class AndroidContacts(private val starter: Context) : ContactSource {
     /** An e-mail address's data row: one per row, as the system's editor shows them. */
     private class EmailRow(val row: Long, val address: String, val label: String, val fixed: Boolean)
 
+    /**
+     * The raw contacts of contact [id] that another app owns and that may not be written: those
+     * of an account whose sync adapter for contacts does not upload (a messenger's). Worked out
+     * from the account and not read from `Data.IS_READ_ONLY` or
+     * `RawContacts.RAW_CONTACT_IS_READ_ONLY`: Samsung's provider refuses both columns ("Invalid
+     * column"), and the editor crashed on them. An account without such an adapter (the phone's
+     * own, Samsung's `vnd.sec.contact.phone`) is written as the system's editor writes it.
+     */
+    private fun readOnlyRaws(id: Long): Set<Long> {
+        val raws = HashSet<Long>()
+        resolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID, RawContacts.ACCOUNT_TYPE), "${RawContacts.CONTACT_ID}=?", arrayOf(id.toString()), null)?.use { c ->
+            while (c.moveToNext()) if (c.getString(1) in readOnlyAccounts) raws += c.getLong(0)
+        }
+        return raws
+    }
+
+    // Account types whose contacts only come down from their app, never go up.
+    private val readOnlyAccounts: Set<String> by lazy {
+        android.content.ContentResolver.getSyncAdapterTypes()
+            .filter { it.authority == ContactsContract.AUTHORITY && !it.supportsUploading() }
+            .mapTo(HashSet()) { it.accountType }
+    }
+
+    /** The raw contacts of contact [id] that are not deleted, and whether each may be written. */
+    private fun rawContacts(id: Long): List<Pair<Long, Boolean>> {
+        val readOnly = readOnlyRaws(id)
+        val raws = ArrayList<Pair<Long, Boolean>>()
+        resolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID), "${RawContacts.CONTACT_ID}=? AND ${RawContacts.DELETED}=0", arrayOf(id.toString()), RawContacts._ID)?.use { c ->
+            while (c.moveToNext()) raws += c.getLong(0) to (c.getLong(0) !in readOnly)
+        }
+        return raws
+    }
+
     private fun emailRows(id: Long): List<EmailRow> {
-        val projection = arrayOf(Data._ID, Email.ADDRESS, Email.TYPE, Email.LABEL, Data.IS_READ_ONLY)
+        val readOnly = readOnlyRaws(id)
+        val projection = arrayOf(Data._ID, Email.ADDRESS, Email.TYPE, Email.LABEL, Data.RAW_CONTACT_ID)
         val rows = ArrayList<EmailRow>()
         resolver.query(Data.CONTENT_URI, projection, "${Data.CONTACT_ID}=? AND ${Data.MIMETYPE}=?", arrayOf(id.toString(), Email.CONTENT_ITEM_TYPE), Data._ID)?.use { c ->
             while (c.moveToNext()) {
                 val address = c.getString(1) ?: continue
                 val label = ContactLabels.email(c.getInt(2), c.getString(3))
-                rows += EmailRow(c.getLong(0), address, label, c.getInt(4) != 0)
+                rows += EmailRow(c.getLong(0), address, label, c.getLong(4) in readOnly)
             }
         }
         return rows
@@ -202,7 +236,8 @@ class AndroidContacts(private val starter: Context) : ContactSource {
 
     // The contact's numbers in the order and with the merging of the list (contacts()).
     private fun phoneRows(id: Long): List<PhoneRows> {
-        val projection = arrayOf(Data._ID, Phone.NUMBER, Phone.NORMALIZED_NUMBER, Phone.TYPE, Phone.LABEL, Data.IS_READ_ONLY)
+        val readOnly = readOnlyRaws(id)
+        val projection = arrayOf(Data._ID, Phone.NUMBER, Phone.NORMALIZED_NUMBER, Phone.TYPE, Phone.LABEL, Data.RAW_CONTACT_ID)
         val byNumber = LinkedHashMap<String, PhoneRows>()
         resolver.query(Data.CONTENT_URI, projection, "${Data.CONTACT_ID}=? AND ${Data.MIMETYPE}=?", arrayOf(id.toString(), Phone.CONTENT_ITEM_TYPE), Data._ID)?.use { c ->
             while (c.moveToNext()) {
@@ -213,7 +248,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
                     val custom = c.getString(4)
                     PhoneRows(number, type, custom, ContactLabels.number(type, custom)).also { it.first = c.getLong(0) }
                 }
-                if (c.getInt(5) != 0) rows.fixed++ else rows.writable += c.getLong(0)
+                if (c.getLong(5) in readOnly) rows.fixed++ else rows.writable += c.getLong(0)
             }
         }
         return byNumber.values.toList()
@@ -299,13 +334,10 @@ class AndroidContacts(private val starter: Context) : ContactSource {
             if (c.moveToFirst()) named = c.getLong(0)
         }
         var first: Long? = null
-        val projection = arrayOf(RawContacts._ID, RawContacts.RAW_CONTACT_IS_READ_ONLY)
-        resolver.query(RawContacts.CONTENT_URI, projection, "${RawContacts.CONTACT_ID}=? AND ${RawContacts.DELETED}=0", arrayOf(id.toString()), RawContacts._ID)?.use { c ->
-            while (c.moveToNext()) {
-                if (c.getInt(1) != 0) continue
-                if (c.getLong(0) == named) return named
-                if (first == null) first = c.getLong(0)
-            }
+        for ((raw, writable) in rawContacts(id)) {
+            if (!writable) continue
+            if (raw == named) return named
+            if (first == null) first = raw
         }
         return first
     }
@@ -326,9 +358,11 @@ class AndroidContacts(private val starter: Context) : ContactSource {
         if (draft.name != name) {
             // The name's own row where it may be written; one of them, as the system's editor shows one.
             var row: Long? = null
-            val where = "${Data.CONTACT_ID}=? AND ${Data.MIMETYPE}=? AND ${Data.IS_READ_ONLY}=0"
+            val readOnly = readOnlyRaws(id)
+            val where = "${Data.CONTACT_ID}=? AND ${Data.MIMETYPE}=?"
             resolver.query(Data.CONTENT_URI, arrayOf(Data._ID, Data.RAW_CONTACT_ID), where, arrayOf(id.toString(), StructuredName.CONTENT_ITEM_TYPE), Data._ID)?.use { c ->
                 while (c.moveToNext()) {
+                    if (c.getLong(1) in readOnly) continue
                     if (row == null || c.getLong(1) == target) row = c.getLong(0)
                 }
             }
@@ -405,11 +439,7 @@ class AndroidContacts(private val starter: Context) : ContactSource {
         try {
             // Every raw contact that may be written; another app's (a messenger's) stays, and
             // the contact with it, which the editor then says.
-            val raws = ArrayList<Long>()
-            val projection = arrayOf(RawContacts._ID, RawContacts.RAW_CONTACT_IS_READ_ONLY)
-            resolver.query(RawContacts.CONTENT_URI, projection, "${RawContacts.CONTACT_ID}=? AND ${RawContacts.DELETED}=0", arrayOf(id.toString()), null)?.use { c ->
-                while (c.moveToNext()) if (c.getInt(1) == 0) raws += c.getLong(0)
-            }
+            val raws = rawContacts(id).filter { it.second }.map { it.first }
             if (raws.isEmpty()) return@withContext false
             val ops = ArrayList<ContentProviderOperation>()
             for (raw in raws) ops += ContentProviderOperation.newDelete(ContentUris.withAppendedId(RawContacts.CONTENT_URI, raw)).build()

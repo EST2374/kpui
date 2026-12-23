@@ -28,12 +28,20 @@ import dev.kpui.examples.apps.maps.TileStore
 import dev.kpui.examples.apps.maps.UrlHttp
 import dev.kpui.examples.apps.maps.WebTiles
 import dev.kpui.examples.apps.maps.mapsThemes
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.Base64
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -470,6 +478,42 @@ class MapsTest {
     }
 
     @Test
+    fun aLevelPassedThroughIsNotAskedForAndATileOnItsWayIsKept() = runBlocking {
+        val server = SampleMapServer { pixel }
+        val sent = CompletableDeferred<Unit>()
+        val slow = CompletableDeferred<Unit>()
+        val http = object : MapHttp {
+            override suspend fun get(url: String, headers: Map<String, String>): HttpAnswer {
+                if ("/11/" in url) {
+                    sent.complete(Unit)
+                    slow.await()
+                }
+                return server.get(url, headers)
+            }
+        }
+        val tiles = WebTiles(MapDefaults.TILES, http, TileStore(folder()), clock = { now })
+        // Where the map opens nothing waits.
+        assertNotNull(tiles.bytes(TileId(15, 1, 1)))
+        // Two fingers zoom out: each level's tile leaves the screen before the next one's comes.
+        for (level in 14 downTo 12) {
+            val passed = launch(Dispatchers.IO) { tiles.bytes(TileId(level, 1, 1)) }
+            delay(WebTiles.LEVEL_REST_MILLIS / 10)
+            passed.cancelAndJoin()
+        }
+        assertEquals(1, tiles.requests, "nobody saw those levels")
+        // The level it stays on is asked for; a tile whose request is out when it leaves the
+        // screen is there when the map comes back to it.
+        val left = launch(Dispatchers.IO) { tiles.bytes(TileId(11, 1, 1)) }
+        sent.await()
+        left.cancel()
+        slow.complete(Unit)
+        left.join()
+        assertEquals(2, tiles.requests)
+        assertContentEquals(pixel, tiles.bytes(TileId(11, 1, 1)))
+        assertEquals(2, tiles.requests, "paid for once")
+    }
+
+    @Test
     fun aRefusalStopsTheRequestsForAMinute() = runBlocking {
         val server = SampleMapServer { pixel }
         val tiles = WebTiles(MapDefaults.TILES, server, null, clock = { now })
@@ -671,6 +715,150 @@ class MapsTest {
         val stopped = model.camera
         window.advance(1_000)
         assertEquals(stopped, model.camera)
+        window.loaded()
+    }
+
+    @Test
+    fun oneFingerMovesTheMapAndTwoZoomIt() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val box = window.boundsOf("map")
+        val x = box.x + box.width / 2f
+        val y = box.y + box.height / 2f
+        val touch = window.window
+
+        // One finger up and a little sideways, slowly: the map follows it and keeps its zoom.
+        val before = model.camera
+        touch.touchDown(0, x, y, 0)
+        for (step in 1..10) touch.touchMove(0, x + step * 3f, y - step * 20f, step * 16L)
+        touch.touchUp(0, x + 30f, y - 200f, 600)
+        window.settle()
+        assertEquals(before.zoom, model.camera.zoom, "a finger's swipe does not zoom")
+        near(30.0, model.camera.offsetX(before.center).toDouble(), 0.5)
+        near(-200.0, model.camera.offsetY(before.center).toDouble(), 0.5)
+        window.loaded()
+
+        // A fast flick glides on, and still only moves.
+        val flicked = model.camera
+        touch.touchDown(0, x, y, 1_000)
+        for (step in 1..5) touch.touchMove(0, x, y + step * 30f, 1_000 + step * 10L)
+        touch.touchUp(0, x, y + 150f, 1_060)
+        repeat(100) { window.advance(MapsModel.FRAME_MILLIS) }
+        assertEquals(flicked.zoom, model.camera.zoom)
+        assertTrue(model.camera.offsetY(flicked.center) > 200f, "glided ${model.camera.offsetY(flicked.center)} pixels")
+        window.loaded()
+
+        // Two fingers spreading to twice their distance zoom one level closer.
+        val pinched = model.camera
+        touch.touchDown(0, x - 40f, y, 3_000)
+        touch.touchDown(1, x + 40f, y, 3_010)
+        for (step in 1..8) {
+            touch.touchMove(0, x - 40f - step * 5f, y, 3_010 + step * 16L)
+            touch.touchMove(1, x + 40f + step * 5f, y, 3_010 + step * 16L)
+        }
+        touch.touchUp(1, x + 80f, y, 3_200)
+        touch.touchUp(0, x - 80f, y, 3_210)
+        window.settle()
+        near(pinched.zoom + 1.0, model.camera.zoom.toDouble(), 1e-3)
+        window.loaded()
+
+        // Two quick taps of one finger go a level closer, as the wheel and the buttons do.
+        val tapped = model.camera.zoom
+        touch.touchDown(0, x, y, 5_000)
+        touch.touchUp(0, x, y, 5_060)
+        touch.touchDown(0, x, y, 5_150)
+        touch.touchUp(0, x, y, 5_210)
+        window.advance(MapsModel.ZOOM_MILLIS + MapsModel.FRAME_MILLIS)
+        assertEquals(kotlin.math.round(tapped) + 1f, model.camera.zoom)
+        window.loaded()
+    }
+
+    @Test
+    fun twoFingersTurnTheMapOnceTheyMeanIt() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val touch = window.window
+        val box = window.boundsOf("map")
+        val x = box.x + box.width / 2 + 60f
+        val y = box.y + box.height / 2 + 40f
+        var time = 0L
+        // Two fingers 120 pixels apart about (x, y), whose line turns from one angle to another.
+        fun twist(from: Int, to: Int) {
+            fun put(degrees: Float, first: Boolean) {
+                val dx = 60f * cos(degrees * PI / 180).toFloat()
+                val dy = 60f * sin(degrees * PI / 180).toFloat()
+                time += 8
+                if (first) {
+                    touch.touchDown(0, x - dx, y - dy, time)
+                    touch.touchDown(1, x + dx, y + dy, time)
+                } else {
+                    touch.touchMove(0, x - dx, y - dy, time)
+                    touch.touchMove(1, x + dx, y + dy, time)
+                }
+            }
+            put(from.toFloat(), first = true)
+            for (step in 1..40) put(from + (to - from) * step / 40f, first = false)
+            touch.touchUp(1, x, y, time + 8)
+            touch.touchUp(0, x, y, time + 16)
+            time += 1_000
+            window.settle()
+        }
+
+        // Fingers that only waver leave north up.
+        twist(0, 9)
+        assertEquals(0f, model.camera.bearing)
+        // Fingers that turn take the map along, without a jump by the degrees it waited for.
+        val under = model.camera.pointAt(60f, 40f)
+        val before = model.camera
+        twist(0, 60)
+        window.advance(MapsModel.TURN_MILLIS + 32)
+        window.settle()
+        val up = model.camera.bearing
+        assertTrue(up in 310f..314f, "turned clockwise under the fingers: $up is up")
+        near(before.zoom.toDouble(), model.camera.zoom.toDouble(), 0.05)
+        assertTrue(model.turned)
+        val now = model.camera.pointAt(60f, 40f)
+        near(under.latitude, now.latitude, 1e-4)
+        near(under.longitude, now.longitude, 1e-4)
+        window.loaded()
+
+        // Back to almost north, and it goes all the way; the compass's button is gone then.
+        twist(0, -55)
+        window.advance(MapsModel.TURN_MILLIS + 32)
+        window.settle()
+        assertEquals(0f, model.camera.bearing)
+        assertFalse(model.turned)
+    }
+
+    @Test
+    fun aMouseTurnsTheMapWithCtrl() {
+        val opened = open()
+        val (window, model) = opened.window to opened.model
+        val box = window.boundsOf("map")
+        val x = box.x + box.width / 2
+        val y = box.y + box.height / 2
+        val ctrl = Modifiers(control = true)
+        val before = model.camera
+        fun drag(by: Float, modifiers: Modifiers) {
+            window.window.mouseDown(x, y, modifiers = modifiers)
+            for (step in 1..10) window.window.mouseMove(x + by * step / 10, y, modifiers)
+            window.window.mouseUp(x + by, y, modifiers = modifiers)
+            window.advance(MapsModel.TURN_MILLIS + 32)
+            window.settle()
+        }
+        drag(100f, ctrl)
+        assertEquals(320f, model.camera.bearing, 0.01f)
+        near(before.x, model.camera.x, 1e-9)
+        near(before.y, model.camera.y, 1e-9)
+        window.loaded()
+        // Without it the mouse moves the map, as it lies.
+        drag(50f, Modifiers.None)
+        assertEquals(320f, model.camera.bearing, 0.01f)
+        assertTrue(abs(model.camera.screenX(before.center) - 50f) < 0.5f)
+        // Let go near north, it goes all the way.
+        drag(-90f, ctrl)
+        assertEquals(0f, model.camera.bearing)
+        assertFalse(model.turned)
         window.loaded()
     }
 

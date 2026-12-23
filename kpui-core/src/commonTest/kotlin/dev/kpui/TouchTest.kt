@@ -1,5 +1,9 @@
 package dev.kpui
 
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -82,6 +86,53 @@ class TouchTest {
         // The finger arriving is a plain move; after it, the press drags.
         assertEquals(listOf(false, true, true), moves)
         window.touchUp(0, 120f, 133f, 48)
+    }
+
+    @Test
+    fun aHandlerOnlyForWheelsLeavesTheFingerADrag() {
+        // A map: the wheel zooms, a finger moves it.
+        val moves = ArrayList<Boolean>()
+        val window = window {
+            div {
+                size(200.px)
+                onScrollWheel(fingers = false) { log += "wheel ${it.deltaY}" }
+                onMouseMove { moves += it.isDragging }
+            }
+        }
+        window.touchDown(0, 100f, 150f, 0)
+        window.touchMove(0, 100f, 120f, 16)
+        window.touchMove(0, 100f, 80f, 32)
+        assertFalse(window.isTouchScrolling, "nothing scrolls under the finger")
+        assertEquals(listOf(false, true, true), moves)
+        window.touchUp(0, 100f, 80f, 48)
+        assertEquals(emptyList(), log, "the handler heard nothing of the finger")
+        // The wheel still reaches it.
+        window.scroll(100f, 100f, 0f, 40f)
+        assertEquals(listOf("wheel 40.0"), log)
+
+        // The same handler for fingers too takes the drag as a scroll: what the map did before.
+        log.clear()
+        val taken = window {
+            div { size(200.px); onScrollWheel { log += "scroll" } }
+        }
+        taken.touchDown(0, 100f, 150f, 0)
+        taken.touchMove(0, 100f, 120f, 16)
+        assertTrue(taken.isTouchScrolling)
+        assertEquals(listOf("scroll"), log)
+        taken.touchUp(0, 100f, 120f, 32)
+    }
+
+    @Test
+    fun aFingerOverAHandlerOnlyForWheelsScrollsTheListAroundIt() {
+        val handle = ScrollHandle()
+        val window = window { list(handle) { i -> if (i == 3) onScrollWheel(fingers = false) { log += "wheel" } } }
+        window.touchDown(0, 50f, 150f, 0)
+        window.touchMove(0, 50f, 100f, 16)
+        assertTrue(window.isTouchScrolling)
+        window.draw(200f, 400f)
+        assertEquals(50f, handle.scrollY)
+        window.touchUp(0, 50f, 100f, 32)
+        assertEquals(emptyList(), log)
     }
 
     @Test
@@ -231,6 +282,34 @@ class TouchTest {
         assertEquals(20f, events.sumOf { it.panY.toDouble() }.toFloat(), 0.001f)
         assertEquals(Point(100f, 120f), events.last().position)
         assertEquals(emptyList(), log, "a pinch is no click")
+    }
+
+    @Test
+    fun aPinchSaysHowFarTheFingersTurn() {
+        val events = ArrayList<PinchEvent>()
+        val window = window { div { size(200.px); onPinch { events += it } } }
+        // The second finger goes once round the first and a quarter more, clockwise, in steps
+        // of ten degrees: past where an angle jumps from 180 to -180 as well.
+        fun x(degrees: Int) = 100f + 50f * cos(degrees * PI / 180).toFloat()
+        fun y(degrees: Int) = 100f + 50f * sin(degrees * PI / 180).toFloat()
+        window.touchDown(0, 100f, 100f, 0)
+        window.touchDown(1, x(0), y(0), 10)
+        for (step in 1..45) window.touchMove(1, x(step * 10), y(step * 10), 10L + step * 16)
+        assertEquals(0f, events.first().turn, "where it starts nothing has turned")
+        assertTrue(events.drop(1).all { abs(it.turn - 10f) < 0.01f }, "${events.map { it.turn }}")
+        assertEquals(1f, events.fold(1f) { z, e -> z * e.scale }, 0.001f, "the distance stayed")
+        // Back the other way, and through the first finger's own place, which is no direction.
+        events.clear()
+        window.touchMove(1, x(80), y(80), 1_000)
+        assertEquals(-10f, events.single().turn, 0.01f)
+        window.touchMove(1, 100f, 100f, 1_016)
+        assertEquals(0f, events.last().turn)
+        window.touchMove(1, x(70), y(70), 1_032)
+        assertEquals(-10f, events.last().turn, 0.01f)
+        window.touchUp(1, x(70), y(70), 1_050)
+        assertEquals(GesturePhase.End, events.last().phase)
+        assertEquals(0f, events.last().turn)
+        window.touchUp(0, 100f, 100f, 1_060)
     }
 
     @Test

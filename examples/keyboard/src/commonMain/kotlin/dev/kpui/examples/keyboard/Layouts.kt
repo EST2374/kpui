@@ -11,7 +11,7 @@ enum class KeyKind {
     /** Deletes before the caret; held, it repeats and then deletes whole words. */
     Backspace,
 
-    /** A space; a slide along it moves the caret instead, and held it offers the languages. */
+    /** A space; slid along or held, it moves the caret instead, by characters and by lines. */
     Space,
 
     /** Enter, or what the field asks for: Send, Search, Go, Next, Done. */
@@ -28,6 +28,9 @@ enum class KeyKind {
 
     /** Ctrl for the next key, in the code row. */
     Control,
+
+    /** Among the emoji: brings the letters up to find an emoji by its name. */
+    EmojiSearch,
 }
 
 /** The keys of the code row that are no characters, as a hardware keyboard sends them. */
@@ -55,8 +58,11 @@ class Key(
     override fun toString() = id
 }
 
-/** A set of keys that is shown at once. */
-enum class Layer { Letters, Symbols, MoreSymbols, Numbers, Phone }
+/**
+ * A set of keys that is shown at once. [Emoji] is the emoji in their parts above one row of
+ * keys ([EmojiGroup], [KeyboardModel.emojiShown]).
+ */
+enum class Layer { Letters, Symbols, MoreSymbols, Numbers, Phone, Emoji }
 
 /** The languages whose letters the keyboard has. */
 enum class KeyboardLanguage(val label: String) {
@@ -80,7 +86,7 @@ private val accents = mapOf(
     "i" to listOf("í", "ì", "î", "ï"),
     "o" to listOf("ó", "ò", "ô", "õ", "ø", "œ", "ö"),
     "u" to listOf("ú", "ù", "û", "ü"),
-    "s" to listOf("ß", "ś", "š"),
+    "s" to listOf("ś", "š", "ß"),
     "c" to listOf("ç", "ć", "č"),
     "n" to listOf("ñ", "ń"),
     "y" to listOf("ý", "ÿ"),
@@ -93,8 +99,8 @@ private val accents = mapOf(
 private val digits = chars("1234567890", mapOf("1" to listOf("¹", "½"), "2" to listOf("²"), "3" to listOf("³"), "0" to listOf("°")))
 
 /**
- * The row below the letters: symbols, the language, a comma (an `@` in an e-mail field, a `/`
- * in a URL), the space, a point and the action key.
+ * The row below the letters: symbols, the language, the emoji (in a field of text), a comma (an
+ * `@` in an e-mail field, a `/` in a URL), the space, a point and the action key.
  */
 private fun bottomRow(field: KeyboardField, letters: Boolean): List<Key> {
     val comma = when (field.kind) {
@@ -106,6 +112,8 @@ private fun bottomRow(field: KeyboardField, letters: Boolean): List<Key> {
     return listOfNotNull(
         switch,
         if (letters) Key(KeyKind.Language, label = "🌐") else null,
+        // Where people write to each other; an address, a password or code takes none.
+        if (letters && field.kind == FieldKind.Text) Key(KeyKind.Layer, label = "☺", layer = Layer.Emoji) else null,
         comma,
         Key(KeyKind.Space, " ", label = "", width = if (letters) 4f else 5f),
         Key(KeyKind.Char, ".", alternates = accents.getValue(".")),
@@ -127,37 +135,52 @@ val codeRow: List<Key> = listOf(
     Key(KeyKind.Edit, label = "→", edit = EditKey.Right),
 ) + chars("(){}[]")
 
-/** The rows of [layer] in [language] for [field]. */
-fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField): Rows = when (layer) {
-    Layer.Letters -> when (language) {
-        KeyboardLanguage.German -> listOf(
-            digits,
-            chars("qwertzuiopü", accents),
-            chars("asdfghjklöä", accents),
-            listOf(Key(KeyKind.Shift, width = 1.5f)) + chars("yxcvbnm", accents) + Key(KeyKind.Backspace, width = 1.5f),
-            bottomRow(field, letters = true),
-        )
-        KeyboardLanguage.English -> listOf(
-            digits,
-            chars("qwertyuiop", accents),
-            chars("asdfghjkl", accents),
-            listOf(Key(KeyKind.Shift, width = 1.5f)) + chars("zxcvbnm", accents) + Key(KeyKind.Backspace, width = 1.5f),
-            bottomRow(field, letters = true),
-        )
-    }
-    Layer.Symbols -> listOf(
-        digits,
-        chars("@#€_&-+()/"),
+/**
+ * The letters' first row. Without the row of digits above it, each of its first ten letters has
+ * its digit on a long press, hinted in the key's corner and chosen first.
+ */
+private fun firstRow(row: String, numberRow: Boolean): List<Key> = row.mapIndexed { i, char ->
+    val letter = char.toString()
+    val own = accents[letter].orEmpty()
+    Key(KeyKind.Char, letter, alternates = if (numberRow || i >= 10) own else own + ((i + 1) % 10).toString())
+}
+
+private fun firstTwo(first: List<Key>, second: List<Key>, low: Boolean): Rows = if (low) listOf(first + second) else listOf(first, second)
+
+/**
+ * The rows of [layer] in [language] for [field]; the letters with the digits in a row above
+ * them, or without it when [numberRow] is off. [low] is for a phone held sideways, with much
+ * room beside each other and little above: the signs' first two rows stand in one.
+ */
+fun keyRows(layer: Layer, language: KeyboardLanguage, field: KeyboardField, numberRow: Boolean = true, low: Boolean = false): Rows = when (layer) {
+    Layer.Letters -> listOfNotNull(
+        digits.takeIf { numberRow },
+        firstRow(if (language == KeyboardLanguage.German) "qwertzuiopü" else "qwertyuiop", numberRow),
+        chars(if (language == KeyboardLanguage.German) "asdfghjklöä" else "asdfghjkl", accents),
+        listOf(Key(KeyKind.Shift, width = 1.5f)) + chars(if (language == KeyboardLanguage.German) "yxcvbnm" else "zxcvbnm", accents) +
+            Key(KeyKind.Backspace, width = 1.5f),
+        bottomRow(field, letters = true),
+    )
+    Layer.Symbols -> firstTwo(digits, chars("@#€_&-+()/"), low) + listOf(
         chars("*\"':;!?%"),
         listOf(Key(KeyKind.Layer, label = "=\\<", layer = Layer.MoreSymbols, width = 1.5f)) + chars("$<>[]=") + Key(KeyKind.Backspace, width = 1.5f),
         bottomRow(field, letters = false),
     )
-    Layer.MoreSymbols -> listOf(
-        chars("~`|•√π÷×¶∆"),
-        chars("£¥¢^°{}\\§"),
+    Layer.MoreSymbols -> firstTwo(chars("~`|•√π÷×¶∆"), chars("£¥¢^°{}\\§"), low) + listOf(
         chars("©®™✓«»„“"),
         listOf(Key(KeyKind.Layer, label = "?123", layer = Layer.Symbols, width = 1.5f)) + chars("…·–—¿¡") + Key(KeyKind.Backspace, width = 1.5f),
         bottomRow(field, letters = false),
+    )
+    // The emoji themselves are no keys (the view shows them in a grid that scrolls); below
+    // them: back to the letters, the search, a space, the backspace and the action key.
+    Layer.Emoji -> listOf(
+        listOf(
+            Key(KeyKind.Layer, label = "ABC", layer = Layer.Letters, width = 1.5f),
+            Key(KeyKind.EmojiSearch, width = 1.5f),
+            Key(KeyKind.Space, " ", label = "", width = 4f),
+            Key(KeyKind.Backspace, width = 1.5f),
+            Key(KeyKind.Action, width = 1.5f),
+        ),
     )
     Layer.Numbers -> listOf(
         chars("123") + Key(KeyKind.Char, "-"),

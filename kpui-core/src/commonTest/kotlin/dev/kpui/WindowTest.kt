@@ -66,6 +66,8 @@ internal class FakeHost : WindowHost {
     /** The touch feedback the window asked for, oldest first. */
     val haptics = ArrayList<Haptic>()
     override fun performHaptic(kind: Haptic) { haptics.add(kind) }
+    var closes = 0
+    override fun closeWindow() { closes++ }
 
     /** What the window last said to keep the system's gestures off, and how often it said so. */
     var gestureExclusions: List<Rect> = emptyList()
@@ -73,6 +75,14 @@ internal class FakeHost : WindowHost {
     override fun setSystemGestureExclusion(areas: List<Rect>) {
         gestureExclusions = areas
         gestureExclusionReports++
+    }
+
+    /** What the window last said of the screen, and how often it said so. */
+    var screenOn = false
+    var screenOnReports = 0
+    override fun setKeepScreenOn(on: Boolean) {
+        screenOn = on
+        screenOnReports++
     }
 
     /** What placePlatformViews said last, and how often it was called. */
@@ -991,6 +1001,37 @@ class WindowTest {
     // -----------------------------------------------------------------------------------------
     // Popovers
     // -----------------------------------------------------------------------------------------
+
+    @Test
+    fun tabInAMenuDoesNotScrollTheListItsAnchorIsIn() {
+        // The menu is painted above the window, not inside the list: an entry below the list's
+        // visible part is in view, and scrolling the list for it moved the menu's anchor out
+        // of view, which closed the menu and lost focus.
+        val (window, _, _) = window {
+            div {
+                sizeFull()
+                div {
+                    id("list"); h(60.px); overflowYScroll()
+                    div {
+                        id("anchor"); h(20.px); onClick {}
+                        popover(open = true, onClose = {}) {
+                            for (i in 0 until 3) div { id("entry$i"); w(80.px); h(30.px); focusable() }
+                        }
+                    }
+                    div { h(200.px) }
+                }
+            }
+        }
+        window.redraw()
+        assertEquals("entry0", window.focused?.key)
+        val top = window.boundsOf("anchor").y
+        repeat(2) {
+            window.keyDown(Keys.Tab)
+            window.redraw()
+        }
+        assertEquals("entry2", window.focused?.key)
+        assertEquals(top, window.boundsOf("anchor").y, "the list stays where it was")
+    }
 
     @Test
     fun aPopoverIsPaintedAboveEverythingAndTakesInputFirstWithoutTakingRoom() {
@@ -2049,6 +2090,19 @@ class WindowTest {
         window.setImeSelection(1, 1)
         window.deleteSurroundingText(Int.MAX_VALUE, Int.MAX_VALUE, codePoints = true)
         assertEquals("", view.text)
+    }
+
+    @Test
+    fun theTextAroundTheSelectionIsReadEvenWhenAllOfItIsAskedFor() {
+        // Android's input methods read around the caret with getTextAfterCursor and its kin; one
+        // that asked for everything (Int.MAX_VALUE) made the end wrap around, which threw.
+        val field = ImeText("hello world", 5, 6)
+        assertEquals("world", field.textAfter(Int.MAX_VALUE))
+        assertEquals("hello", field.textBefore(Int.MAX_VALUE))
+        assertEquals("wo", field.textAfter(2))
+        assertEquals("lo", field.textBefore(2))
+        assertEquals("", field.textAfter(-1))
+        assertEquals("", ImeText("", 0, 0).textAfter(Int.MAX_VALUE))
     }
 
     @Test
@@ -3800,6 +3854,22 @@ class WindowTest {
         window.keyDown(Keys.Tab, Modifiers(shift = true))
         window.keyDown(Keys.Tab, Modifiers(shift = true))
         assertEquals(0f, rowY(0))
+    }
+
+    @Test
+    fun scrollPaddingKeepsWhatIsRevealedClearOfTheEdge() {
+        val (window, _, _) = window {
+            div {
+                div {
+                    size(100.px); overflowYScroll(); scrollPadding(bottom = 30.px)
+                    for (i in 0 until 10) div { h(40.px); bg(rgb(i)); focusable() }
+                }
+            }
+        }
+        fun rowY(i: Int) = window.redraw().quad(rgb(i)).bounds.y
+        repeat(2) { window.keyDown(Keys.Tab) }
+        // Row 1 spans 40 to 80 and ends 8 px above 70, where the padding starts.
+        assertEquals(22f, rowY(1))
     }
 
     @Test

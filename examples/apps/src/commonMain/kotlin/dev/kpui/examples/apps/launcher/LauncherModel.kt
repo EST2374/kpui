@@ -89,6 +89,12 @@ interface AppCatalog {
     /** Opens the system's page where the user allows the launcher to read notifications. */
     fun requestNotificationAccess() {}
 
+    /** Whether the home button opens this launcher; `true` where there is no such choice. */
+    fun isHomeApp(): Boolean = true
+
+    /** Asks the user to make this launcher the one the home button opens. */
+    fun requestHomeApp() {}
+
     /** Pulls down the system's notification shade, as a swipe down on a launcher does. */
     fun showNotifications() {}
 
@@ -104,6 +110,15 @@ interface AppCatalog {
 
     /** Locks the screen and turns it off, as the power button does; nothing without [hasLockAccess]. */
     fun lockScreen() {}
+
+    /**
+     * Whether kpui's own status bar lies over the system's (`statusbar/`), or `null` where the
+     * platform cannot put one there. It needs the same accessibility service as [lockScreen].
+     */
+    fun statusBar(): Boolean? = null
+
+    /** Turns kpui's status bar on or off. */
+    fun setStatusBar(on: Boolean) {}
 
     /** The system's settings pages the drawer's search can find; none where the platform has no such pages. */
     fun settingsPages(): List<SettingsPage> = emptyList()
@@ -177,7 +192,8 @@ class MemoryStore(private var text: String? = null) : LauncherStore {
  * after that for one narrower than the page,
  * each folder a `folder` line with its id, its name (`n:` and the name with `%` escapes) and its
  * apps, each setting a `set` line with its key and value, and the drawer's own order (when the user
- * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids. Unknown keys are skipped, so an
+ * arranged it, [LauncherSettings.drawerOrder]) a `drawer` line of ids, and `guide due` while the
+ * first start's guide is not through. Unknown keys are skipped, so an
  * older launcher reads a newer layout as far as it understands it. [pages] is `null` in a layout
  * from before pages (version 1), [widgets] in one from before widgets.
  */
@@ -193,6 +209,8 @@ data class LauncherLayout(
     val drawer: List<String> = emptyList(),
     /** The kids mode: whether it is on, its PIN and its apps. */
     val kids: KidsState = KidsState(),
+    /** Whether the guide of the first start ([LauncherGuide]) was begun and not ended yet. */
+    val guideDue: Boolean = false,
 ) {
     /** The layout as the text [parse] reads. */
     fun write(): String = buildString {
@@ -235,6 +253,9 @@ data class LauncherLayout(
             for (id in kids.apps) append(' ').append(id)
             append('\n')
         }
+        // Left out once it is over: a layout from before the guide has no such line either, and
+        // its user knows the launcher.
+        if (guideDue) append("guide due\n")
     }
 
     companion object {
@@ -268,6 +289,7 @@ data class LauncherLayout(
             val launches = LinkedHashMap<String, Int>()
             var drawer = emptyList<String>()
             var kids = KidsState()
+            var guideDue = false
             for (line in lines.drop(1)) {
                 val parts = line.split(' ').filter { it.isNotEmpty() }
                 when (parts.firstOrNull()) {
@@ -294,6 +316,7 @@ data class LauncherLayout(
                         if (colon > 0 && count != null && count > 0) launches[entry.substring(0, colon)] = count
                     }
                     "drawer" -> drawer = parts.drop(1).distinct()
+                    "guide" -> guideDue = parts.getOrNull(1) == "due"
                     "kids" -> if (parts.size >= 3) {
                         val pin = parts[2].takeIf { it != FREE && it.length == KidsMode.PIN_LENGTH && it.all(Char::isDigit) }
                         kids = KidsState(parts[1] == "on", pin, parts.drop(3).distinct())
@@ -304,7 +327,7 @@ data class LauncherLayout(
                     }
                 }
             }
-            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, kids)
+            return LauncherLayout(dock ?: return null, pages.ifEmpty { null }, widgets, settings, folders, launches, drawer, kids, guideDue)
         }
     }
 }
@@ -517,6 +540,9 @@ private class DrawerMotion : Entity() {
  * catalog's [AppCatalog.defaultHome], and every change to them is saved there.
  *
  * An app is in at most one place outside the drawer: on a page, in a folder or in the dock.
+ *
+ * With [guideNewUsers] a launcher that finds nothing saved, one just installed, shows its
+ * [guide].
  */
 class LauncherModel(
     private val catalog: AppCatalog,
@@ -526,6 +552,7 @@ class LauncherModel(
     private val widgetHost: LauncherWidgets = SampleWidgets(),
     private val contactSource: ContactSource? = null,
     asker: PlatformAsker? = null,
+    guideNewUsers: Boolean = false,
 ) : Entity() {
     // Reading the contacts needs the user's leave; without a source or an asker, the search
     // has no contacts at all (and no row that asks for them).
@@ -642,6 +669,24 @@ class LauncherModel(
     var lockAccess by state(catalog.hasLockAccess())
         private set
 
+    /** Whether kpui's own status bar is on; `null` where there can be none. Off until chosen. */
+    var statusBar by state(catalog.statusBar())
+        private set
+
+    /** Whether the home button opens this launcher, as the catalog says. */
+    var isHomeApp by state(catalog.isHomeApp())
+        private set
+
+    /** Asks the platform to make this the launcher the home button opens. */
+    fun requestHomeApp() = catalog.requestHomeApp()
+
+    /** Turns kpui's own status bar on or off. */
+    fun chooseStatusBar(on: Boolean) {
+        catalog.setStatusBar(on)
+        // The service may have come up since the launcher last asked: the hint would be wrong.
+        checkNotificationAccess()
+    }
+
     /**
      * Counts each time the launcher was left for another app or the screen went off ([leave]).
      * The view keys what animates by it, so that coming back shows the home screen at once
@@ -691,6 +736,9 @@ class LauncherModel(
      */
     var wallpaperTone by state(WallpaperTone.Dark)
 
+    /** Whether the status bar's signs over the launcher are dark: on a light wallpaper, but not over the drawer's shade. */
+    val darkSigns: Boolean get() = wallpaperTone == WallpaperTone.Light && !drawerOpen
+
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.
     private val drawerMotion = DrawerMotion()
@@ -699,6 +747,9 @@ class LauncherModel(
     var drawerOpen: Boolean
         get() = drawerMotion.open
         private set(value) { drawerMotion.open = value }
+
+    /** Runs [onChange] when the drawer opens or closes, which observing this model does not tell. */
+    fun observeDrawer(onChange: () -> Unit): Subscription = drawerMotion.observe(onChange)
 
     /**
      * Whether the drawer is gliding in or out: then the home screen and the drawer are both
@@ -732,6 +783,31 @@ class LauncherModel(
     /** The kids mode: large tiles of the apps a parent chose, until the parents' PIN ends it. */
     val kids = KidsMode(LauncherLayout.parse(store.load())?.kids ?: KidsState()) { save() }
 
+    /** The guide of the first start; the settings show it again. */
+    val guide = LauncherGuide(guideNewUsers && isGuideDue()) { save() }
+
+    // Only a launcher that never saved anything is new to its user: a text that cannot be read
+    // was somebody's layout too.
+    private fun isGuideDue(): Boolean = store.load().let { it.isNullOrBlank() || LauncherLayout.parse(it)?.guideDue == true }
+
+    /** Shows the [guide] again, from the settings. */
+    fun startGuide() {
+        stopEditing()
+        guide.start()
+    }
+
+    private var guideLook: Job? = null
+
+    // The guide moves on when the user has done what it explains. It looks once the change is
+    // through: an app that is lifted out of its menu has neither for a moment.
+    private fun showGuideWhatIsOpen() {
+        if (!guide.due || guideLook != null) return
+        guideLook = launch {
+            guideLook = null
+            guide.look(drawerOpen, appHeld = menu != null || drag != null, editing = editing)
+        }
+    }
+
     /** The app whose menu is open, and where. */
     var menu by state<Pair<String, Point>?>(null)
         private set
@@ -750,6 +826,11 @@ class LauncherModel(
         private set
 
     private var ticker: Job? = null
+
+    init {
+        observe(::showGuideWhatIsOpen)
+        drawerMotion.observe(::showGuideWhatIsOpen)
+    }
 
     val dock: List<LauncherApp>
         get() = dockIds.mapNotNull { app(it) }
@@ -937,6 +1018,8 @@ class LauncherModel(
     fun checkNotificationAccess() {
         notificationAccess = catalog.hasNotificationAccess()
         lockAccess = catalog.hasLockAccess()
+        statusBar = catalog.statusBar()
+        isHomeApp = catalog.isHomeApp()
     }
 
     /** Asks the catalog again, after apps were installed or removed. */
@@ -1928,8 +2011,6 @@ class LauncherModel(
             when {
                 target == null || target == id || id in folders -> null
                 folders[target]?.apps?.contains(id) == true -> null
-                // A full folder takes no more; the app lands beside it instead (EST, 2026-12-21).
-                (folders[target]?.apps?.size ?: 0) >= FOLDER_CAPACITY -> null
                 else -> slot
             }
         }
@@ -2009,7 +2090,7 @@ class LauncherModel(
             lookedBeforeSaving = true
             keepOtherVersion()
         }
-        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, kids.saved).write())
+        store.save(LauncherLayout(dockIds, pages, widgets, settings.toMap(), folders.values.toList(), launches, drawerIds, kids.saved, guide.due).write())
     }
 
     // The first save writes over what an older or a newer launcher left, or over a text this one
@@ -2106,9 +2187,6 @@ class LauncherModel(
 
         /** How long the hint takes to fade in and out. */
         const val LOCK_HINT_FADE_MILLIS = 180L
-
-        /** The most apps a folder holds: four rows of four, as many as its panel shows at once. */
-        const val FOLDER_CAPACITY = 16
 
         /** The columns of a home page's grid. */
         const val COLUMNS = 4
@@ -2261,6 +2339,14 @@ class SampleCatalog : AppCatalog {
         launched.add(app.id)
     }
 
+    private var bar = false
+
+    override fun statusBar(): Boolean = bar
+
+    override fun setStatusBar(on: Boolean) {
+        bar = on
+    }
+
     override fun settingsPages(): List<SettingsPage> = listOf(
         SettingsPage("wifi", "Wi-Fi", listOf("WLAN", "Network")),
         SettingsPage("bluetooth", "Bluetooth"),
@@ -2279,6 +2365,15 @@ class SampleCatalog : AppCatalog {
 
     override fun showContact(contact: Contact) {
         launched.add("contact:${contact.id}")
+    }
+
+    /** Whether this is the home app; the tests and the desktop say yes. */
+    var homeApp = true
+
+    override fun isHomeApp(): Boolean = homeApp
+
+    override fun requestHomeApp() {
+        launched.add("home-app")
     }
 
     /** Whether the user allowed the badges; the tests and the desktop say yes. */
