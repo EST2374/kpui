@@ -358,8 +358,10 @@ class KpuiView @JvmOverloads constructor(
         super.onWindowFocusChanged(hasWindowFocus)
         // Back in front, after another activity of this process (or this one's own keyboard,
         // closed while it was hidden) left its own edges in the shared safe area.
-        // Dispatched, not read, so that a listener of the app's that changes them is asked here too.
-        if (hasWindowFocus && !isOverlay) rootWindowInsets?.let { dispatchApplyWindowInsets(it) }
+        // Asked for from the top: rootWindowInsets still has what the window's own frame took for
+        // itself (before Android 15 it keeps its content clear of the bars), and a listener of the
+        // app's that changes the insets is asked here too.
+        if (hasWindowFocus && !isOverlay) requestApplyInsets()
         if (hasWindowFocus) updateMotion()
         if (hasWindowFocus) askForKeyboardAgain()
         // Behind a dialog, the notification shade or another window, a field keeps the focus

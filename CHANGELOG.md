@@ -6,6 +6,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core` (Android): an activity that does not draw edge to edge (any before Android 15 that
+  does not ask for it) keeps clear of the system bars once, not twice. When its window got the
+  focus, `KpuiView` took the insets that the window's frame had already used up.
 - `kpui-core` (Android): `KpuiView` follows the display size the user picks in Android's settings
   while the app is open. An activity that lists `density` in `configChanges` kept the scale it
   was made with until the app was started again.
