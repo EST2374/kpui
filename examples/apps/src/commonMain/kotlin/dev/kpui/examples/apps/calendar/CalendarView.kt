@@ -140,6 +140,14 @@ class CalendarView(
     private fun Div.page() = div {
         val palette = theme.palette
         relative(); col(); flex1(); minH(0.px)
+        // An empty day would look as if nothing were planned on the phone either.
+        if (model.noticesPhone) div {
+            id("phone-missing"); row(); itemsCenter(); flexNone(); mx(12.px); mb(8.px); pl(16.px); pr(4.px); minH(52.px)
+            drop(palette.surface, 16f)
+            text("The calendars on this phone do not show here.") { flex1(); minW(0.px); py(8.px); size(14.px) }
+            allowPhone(model)
+            iconButton("phone-missing-close", AppIcons.Close, "Leave it so") { model.hidePhoneNotice() }
+        }
         when (model.page) {
             CalendarPage.Month -> monthPage(this@CalendarView)
             CalendarPage.Week -> hoursPage(this@CalendarView, 7)

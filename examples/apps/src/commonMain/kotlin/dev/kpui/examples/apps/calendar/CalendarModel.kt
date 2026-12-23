@@ -9,6 +9,7 @@ import dev.kpui.PickFilesRequest
 import dev.kpui.SettingsStore
 import dev.kpui.StateSaver
 import dev.kpui.Subscription
+import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
 import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.PlatformAsker
@@ -105,6 +106,23 @@ class CalendarModel(
 
     /** Whether there is anything to show: the calendars may be read, or some are the app's own. */
     val reads: Boolean get() = access.allowed || hasOwn() || subscriptions?.any == true
+
+    /** Whether only the app's own calendars show, since the phone's may not be read. */
+    val lacksPhone: Boolean get() = reads && !access.allowed && access.access != Access.Unknown
+
+    private var noticeHidden: Boolean by state(settings.boolean(NOTICE_HIDDEN) == true)
+
+    /** Whether the calendar says so above its pages: [lacksPhone], until the user has closed the notice. */
+    val noticesPhone: Boolean get() = lacksPhone && !noticeHidden
+
+    /** Closes the notice for good, for a user who wants it that way; the list of calendars still says it. */
+    fun hidePhoneNotice() = hideNotice(true)
+
+    private fun hideNotice(hide: Boolean) {
+        if (hide == noticeHidden) return
+        noticeHidden = hide
+        settings[NOTICE_HIDDEN] = hide
+    }
 
     /** The minute the clock shows, moved on while the app is on screen. */
     var now: Long by state(WallTime.of(time.now(), time.zone))
@@ -323,7 +341,14 @@ class CalendarModel(
         var was = false
         own(access.observe {
             val may = access.allowed
-            if (may && !was) load()
+            if (may && !was) {
+                // Refused again later, it is worth a word again.
+                hideNotice(false)
+                // The phone's calendars could not be followed before they might be read.
+                watching?.cancel()
+                watching = null
+                load()
+            }
             was = may
         })
     }
@@ -743,6 +768,7 @@ class CalendarModel(
         private const val SWITCHED = "calendars"
         private const val CALENDAR = "calendar"
         private const val NOTIFIES = "notifies"
+        private const val NOTICE_HIDDEN = "without-phone"
         private const val YEAR = 366L
         private const val QUARTER = 900_000L
 

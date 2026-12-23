@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.clock.WEEKDAY_LETTER
@@ -366,6 +367,14 @@ internal fun ParentElement.namingDialog(view: CalendarView) {
     }
 }
 
+/** Asks for the permission to read the phone's calendars, in the settings once it was refused for good. */
+internal fun ParentElement.allowPhone(model: CalendarModel) {
+    val access = model.access
+    button(if (access.access == Access.DeniedForGood) "Settings" else "Allow", ButtonVariant.Ghost, enabled = access.access != Access.Asking) {
+        id("allow-phone"); h(44.px); flexNone(); onClick { access.request() }
+    }
+}
+
 /** Asks for the address of a calendar on the web. */
 internal fun ParentElement.subscribeDialog(model: CalendarModel) {
     val asked = model.subscribing
@@ -428,7 +437,17 @@ internal fun Div.calendarsPage(view: CalendarView) {
                 }
             }
         }
-        div {
+        if (model.lacksPhone) {
+            text("This phone") { px(4.px); size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            group {
+                div {
+                    row(); itemsCenter(); minH(52.px); gap(12.px)
+                    text("Its calendars do not show here, since the app may not read them.") { flex1(); minW(0.px); py(8.px); size(14.px); color(palette.textMuted) }
+                    allowPhone(model)
+                }
+            }
+        }
+        if (model.makesCalendars || model.subscribes) div {
             row(); wrap(); gap(8.px)
             if (model.makesCalendars) button("New calendar") { id("new-calendar"); h(44.px); onClick { view.naming = CalendarNaming(null) } }
             if (model.subscribes) button("Add from the web") { id("subscribe"); h(44.px); onClick { model.askSubscribe() } }

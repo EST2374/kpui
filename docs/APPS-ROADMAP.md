@@ -2424,6 +2424,8 @@ that "remind me on that day to do this" rings.
   through the clock like any other, and sync once in an hour while the app is closed
   (`CalendarSyncJob`). Run against a real server with three devices in two time zones
   (`CalendarSyncIntegrationTest`) and beside another CalDAV program.
+  Without the permission for the phone's calendars the app shows only its own, and says so above
+  them with a button to allow it; closed, the notice stays only in the list of calendars.
 - [x] **On the home screen** (`CalendarWidget`, `CalendarWidgets` on Android): the date, what
   is on now and what comes next, today and on the days after, as many as the widget has room
   for; from 4×2 cells down to 2×2, in light and dark. A tap on an event opens it, the plus
