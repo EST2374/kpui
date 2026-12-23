@@ -21,6 +21,7 @@ import dev.kpui.examples.keyboard.Capitals
 import dev.kpui.examples.keyboard.CaretKeys
 import dev.kpui.examples.keyboard.EditKey
 import dev.kpui.examples.keyboard.EmojiList
+import dev.kpui.examples.keyboard.KeyTick
 import dev.kpui.examples.keyboard.FieldKind
 import dev.kpui.examples.keyboard.KeyboardField
 import dev.kpui.examples.keyboard.KeyboardLanguage
@@ -273,9 +274,9 @@ class KeyboardService : InputMethodService() {
             startActivity(Intent(this@KeyboardService, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
 
-        override fun keyFeedback() {
+        override fun keyFeedback(tick: KeyTick) {
             touchedAt = SystemClock.uptimeMillis()
-            view?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            view?.playTick(tick)
         }
 
         override fun caretFeedback() {
@@ -325,4 +326,19 @@ class KeyboardService : InputMethodService() {
         // EditorInfo's constant from API 26 on; the flag is only read, so older systems never set it.
         private const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000
     }
+}
+
+/**
+ * Plays the tick of a key as strong as [tick]. The strengths are the phone's own feedback for a
+ * light click, a key and a long press, which its maker tuned to its motor: a strength in numbers
+ * (`VibrationEffect`) needs the VIBRATE permission, and this keyboard asks for none.
+ */
+internal fun AndroidView.playTick(tick: KeyTick) {
+    val kind = when (tick) {
+        KeyTick.Off -> return
+        KeyTick.Light -> HapticFeedbackConstants.CONTEXT_CLICK
+        KeyTick.Normal -> HapticFeedbackConstants.KEYBOARD_TAP
+        KeyTick.Strong -> HapticFeedbackConstants.LONG_PRESS
+    }
+    performHapticFeedback(kind)
 }
