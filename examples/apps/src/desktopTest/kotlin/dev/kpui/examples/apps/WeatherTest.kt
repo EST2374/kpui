@@ -376,6 +376,31 @@ class WeatherTest {
     }
 
     @Test
+    fun thePagesTypeIsWhiteInLightAndDarkMode() {
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) {
+            val model = WeatherModel(SampleWeather { now }, clock = { now })
+            val window = HeadlessWindow(390, 1900, clock = VirtualClock()) {
+                WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(mode), animate = false)
+            }
+            try {
+                model.add(vienna)
+                window.advance(Nav.SLIDE_MILLIS.toLong())
+                val picture = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(window.renderPng()))
+                // The days and the values under them name no colour of their own.
+                for (text in listOf("Today", "Mon", "82%")) {
+                    val box = window.find { it.text == text }.first().bounds
+                    val darkest = (box.left.toInt() until box.right.toInt()).minOf { x ->
+                        (box.top.toInt() until box.bottom.toInt()).minOf { y -> java.awt.Color(picture.getRGB(x, y)).green }
+                    }
+                    assertTrue(darkest > 60, "$text in $mode has type darker than the card: $darkest")
+                }
+            } finally {
+                window.dispose()
+            }
+        }
+    }
+
+    @Test
     fun theHoursLieOnGlassOverTheSceneWhoseWeatherCanBePicked() {
         val (window, model) = open()
         model.add(vienna)
