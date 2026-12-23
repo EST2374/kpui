@@ -114,7 +114,7 @@ class PhoneSettingsTest {
     ): Pair<HeadlessWindow, SettingsModel> {
         val model = SettingsModel(phone, asker, stores)
         // Tall enough for every row: what is scrolled out of sight cannot be tapped.
-        val window = HeadlessWindow(390, 2400, clock = VirtualClock()) { SettingsView(model, settingsThemes(ThemeMode.Light)) }
+        val window = HeadlessWindow(390, 3000, clock = VirtualClock()) { SettingsView(model, settingsThemes(ThemeMode.Light)) }
         host = window
         model.resume()
         window.advance(0)
@@ -172,6 +172,34 @@ class PhoneSettingsTest {
         window.clickText("All settings")
         assertEquals(listOf(PhoneSetting.DarkMode, PhoneSetting.Everything), phone.opened)
         assertFalse(window.shows("This phone has no page for Wi-Fi."))
+    }
+
+    @Test
+    fun whatStaysAndroidsIsListedAndFoundAndOpensItsOwnPage() {
+        val phone = SamplePhoneSettings()
+        val (window, model) = open(phone)
+        assertTrue(window.shows("Security and privacy"))
+        // Nothing of these is kpui's to show: each row opens its page in Android's settings.
+        val androids = listOf(
+            PhoneSetting.Sim, PhoneSetting.Accessibility, PhoneSetting.SoftwareUpdate,
+            PhoneSetting.LockScreen, PhoneSetting.Privacy, PhoneSetting.Accounts,
+        )
+        for (setting in androids) {
+            assertFalse(model.hasPage(setting), setting.title)
+            window.click("setting-${setting.name}")
+            window.settle()
+        }
+        assertEquals(androids, phone.opened)
+        // Found by what people call them.
+        model.query = "fingerprint"
+        window.settle()
+        assertTrue(window.shows("Lock screen and biometrics"))
+        model.query = "talkback"
+        window.settle()
+        assertTrue(window.shows("Accessibility"))
+        model.query = "esim"
+        window.settle()
+        assertTrue(window.shows("SIM cards"))
     }
 
     @Test

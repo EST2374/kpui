@@ -116,7 +116,7 @@ leaves kpui. Today 21 of 21.
 - [x] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too, and kpui's own schedules
 - [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode moved to SE5
 - [ ] SE5 A shell: Shizuku (B2, a decision first) · Depends on: SE4
-- [ ] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow and "More in Android's settings" done
+- [x] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow, "More in Android's settings", the narrowest pages and the rows of what stays Android's
 
 Work order: SE0 and SE1 first, SE2 and SE3 in parallel (they touch different pages), then
 SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in with SE2.
@@ -339,6 +339,19 @@ SE4. SE5 only after the maintainer decides on Shizuku (below). SE6 can go in wit
 - C rows stay jumps for good: the lock screen and biometrics, accounts, the software update,
   SIM management, setting the time by hand, Samsung's own features, and "All settings" as
   the way out.
+
+Built (2026-12-23). The list has rows for what stays Android's, each with the arrow out of a
+box and its own words for the search: SIM cards under Connections, accessibility and the
+software update under Phone, and a group "Security and privacy" with the lock screen and
+biometrics, privacy and accounts. Each opens the narrowest page Android answers: the list of
+SIMs (`ACTION_MANAGE_ALL_SIM_PROFILES_SETTINGS`, the operator's page before Android 12), the
+system update (`android.settings.SYSTEM_UPDATE_SETTINGS`, the page about the phone where no
+one answers it), security, privacy and the accounts. Do not disturb access opens kpui's own
+page of it (`android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS` with kpui's package,
+which AOSP answers) instead of the list of every app, as the other accesses already did, and
+each access page is tried, not looked up, since Android 11 hides the settings' activities from
+apps. All checked on the emulator (Android 17): every row lands on its page. Samsung's own
+features stay behind "All settings" until SE0 measures the S24.
 
 ## Risks
 

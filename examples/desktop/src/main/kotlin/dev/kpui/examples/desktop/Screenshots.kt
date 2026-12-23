@@ -1368,6 +1368,8 @@ private fun appShots(shot: Shot) {
     settings("settings", ThemeMode.Light)
     settings("settings-dark", ThemeMode.Dark, dark = true)
     settings("settings-apps", ThemeMode.Light, end = true)
+    // The whole list at once, down to the rows that open Android's own pages (SE6).
+    settings("settings-all-dark", ThemeMode.Dark, dark = true, height = 2850)
     settings("settings-search-dark", ThemeMode.Dark, query = "de", dark = true)
     settings("settings-volume", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Volume))
     settings("settings-brightness-locked", ThemeMode.Light, screen = dev.kpui.examples.apps.settings.SettingsScreen.Page(dev.kpui.examples.apps.settings.PhoneSetting.Brightness))

@@ -88,6 +88,8 @@ enum class SettingsGroup(val title: String) {
     Connections("Connections"),
     SoundAndDisplay("Sound and display"),
     Phone("Phone"),
+    /** Android keeps these to itself: each row opens its page there. */
+    Security("Security and privacy"),
     Apps("Apps"),
 }
 
@@ -103,6 +105,7 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     AirplaneMode("Airplane mode", SettingsGroup.Connections, "flight offline"),
     Nfc("NFC", SettingsGroup.Connections, "contactless pay"),
     Location("Location", SettingsGroup.Connections, "gps position"),
+    Sim("SIM cards", SettingsGroup.Connections, "esim operator carrier network apn"),
     Volume("Volume", SettingsGroup.SoundAndDisplay, "loud quiet ring media alarm"),
     Sound("Sound and vibration", SettingsGroup.SoundAndDisplay, "ringtone silent mute vibrate notification alarm tone"),
     DoNotDisturb("Do not disturb", SettingsGroup.SoundAndDisplay, "quiet focus silence schedule night"),
@@ -113,7 +116,12 @@ enum class PhoneSetting(val title: String, val group: SettingsGroup, val words: 
     Language("Language", SettingsGroup.Phone, "locale region"),
     Keyboard("Keyboard", SettingsGroup.Phone, "typing input words suggestions learned height ime"),
     DateAndTime("Date and time", SettingsGroup.Phone, "clock zone 24"),
-    About("About phone", SettingsGroup.Phone, "version model update patch build"),
+    Accessibility("Accessibility", SettingsGroup.Phone, "talkback screen reader magnify zoom contrast captions hearing"),
+    About("About phone", SettingsGroup.Phone, "version model patch build"),
+    SoftwareUpdate("Software update", SettingsGroup.Phone, "system update patch firmware"),
+    LockScreen("Lock screen and biometrics", SettingsGroup.Security, "security password pin pattern fingerprint face unlock"),
+    Privacy("Privacy", SettingsGroup.Security, "tracking ads microphone camera dashboard"),
+    Accounts("Accounts", SettingsGroup.Security, "google sync backup sign email"),
     DefaultApps("Default apps", SettingsGroup.Apps, "browser home launcher sms phone role"),
     Notifications("Notifications", SettingsGroup.Apps, "alerts kpui"),
     Permissions("Permissions", SettingsGroup.Apps, "access allow kpui"),
@@ -509,6 +517,12 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.DefaultApps -> "Browser, assistant and the rest"
     PhoneSetting.Notifications -> "What the kpui apps may show"
     PhoneSetting.Permissions -> "What the kpui apps may use"
+    PhoneSetting.Sim -> "Operators and eSIMs"
+    PhoneSetting.Accessibility -> "Screen reader, zoom, contrast"
+    PhoneSetting.SoftwareUpdate -> "Android's updates and patches"
+    PhoneSetting.LockScreen -> "Password, fingerprint, face"
+    PhoneSetting.Privacy -> "What apps saw and used"
+    PhoneSetting.Accounts -> "Sign-ins and what they sync"
     PhoneSetting.AllApps -> "Everything installed"
     PhoneSetting.Everything -> "Android's own settings"
     else -> isOn(setting)?.let { if (it) "On" else "Off" }

@@ -43,6 +43,16 @@ internal object SettingsIcons {
     const val Rows = "M4 6h.5M8 6h12M4 12h.5M8 12h12M4 18h.5M8 18h12"
     const val Sliders = "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"
     const val Chevron = "M9 5l7 7-7 7"
+    /** A SIM card: its cut corner and the chip. */
+    const val Sim = "M7 3h7l4 4v14H7zM10 11h5v6h-5zM12.5 11v6"
+    /** A figure with open arms. */
+    const val Accessibility = "M12 3.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zM5 8.5l7 1.5 7-1.5M12 10v4.5M8.5 20.5l3.5-6 3.5 6"
+    /** A shield. */
+    const val Shield = "M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"
+    /** An eye. */
+    const val Eye = "M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"
+    /** An arrow coming round: an update. */
+    const val Update = "M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"
     const val Plus = "M12 5v14M5 12h14"
     /** An arrow out of a box: this opens Android's settings. */
     const val Outside = "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
@@ -57,6 +67,7 @@ private val blue = rgb(0x3F8FD8)
 private val violet = rgb(0x9C5BD6)
 private val green = rgb(0x2E8B57)
 private val grey = rgb(0x7D8590)
+private val amber = rgb(0xD08A2E)
 
 // The pages whose list of apps follows their facts.
 private val appListsLast = setOf(PhoneSetting.Storage, PhoneSetting.MobileData, PhoneSetting.Battery)
@@ -84,6 +95,12 @@ private fun iconOf(setting: PhoneSetting): String = when (setting) {
     PhoneSetting.Keyboard -> SettingsIcons.Keyboard
     PhoneSetting.DateAndTime -> AppIcons.Clock
     PhoneSetting.About -> SettingsIcons.Info
+    PhoneSetting.Sim -> SettingsIcons.Sim
+    PhoneSetting.Accessibility -> SettingsIcons.Accessibility
+    PhoneSetting.SoftwareUpdate -> SettingsIcons.Update
+    PhoneSetting.LockScreen -> SettingsIcons.Shield
+    PhoneSetting.Privacy -> SettingsIcons.Eye
+    PhoneSetting.Accounts -> AppIcons.Contacts
     PhoneSetting.DefaultApps -> SettingsIcons.Tiles
     PhoneSetting.Notifications -> SettingsIcons.Bell
     PhoneSetting.Permissions -> AppIcons.Lock
@@ -95,6 +112,7 @@ private fun tintOf(group: SettingsGroup): Color = when (group) {
     SettingsGroup.Connections -> blue
     SettingsGroup.SoundAndDisplay -> violet
     SettingsGroup.Phone -> green
+    SettingsGroup.Security -> amber
     SettingsGroup.Apps -> grey
 }
 

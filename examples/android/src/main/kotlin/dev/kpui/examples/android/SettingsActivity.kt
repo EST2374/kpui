@@ -841,26 +841,34 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     }
 
     override fun unlock(grant: Grant): Boolean {
-        val intent = when (grant) {
-            Grant.WriteSettings -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))
-            Grant.DoNotDisturb -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-            Grant.UsageAccess -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                .takeIf { it.resolveActivity(context.packageManager) != null }
-                ?: Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-            // The page for kpui alone where the phone has it, the list of apps otherwise.
-            Grant.AllFiles -> if (Build.VERSION.SDK_INT < 30) return false else {
-                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}"))
-                    .takeIf { it.resolveActivity(context.packageManager) != null }
-                    ?: Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-            }
+        val own = Uri.parse("package:${context.packageName}")
+        // The page for kpui alone where the phone has it, the list of apps otherwise. Tried, not
+        // asked, as in open: the settings' activities are not visible to kpui from Android 11.
+        val pages = when (grant) {
+            Grant.WriteSettings -> listOf(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, own))
+            // kpui's own page of the access has no public name; AOSP and One UI answer this one.
+            Grant.DoNotDisturb -> listOf(
+                Intent("android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS", own),
+                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+            )
+            Grant.UsageAccess -> listOf(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, own), Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            Grant.AllFiles -> if (Build.VERSION.SDK_INT < 30) return false else listOf(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, own),
+                Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+            )
             Grant.SecureSettings -> return false
         }
-        return try {
-            launch(intent)
-            true
-        } catch (e: android.content.ActivityNotFoundException) {
-            false
+        for (page in pages) {
+            try {
+                launch(page)
+                return true
+            } catch (e: android.content.ActivityNotFoundException) {
+                continue
+            } catch (e: SecurityException) {
+                continue
+            }
         }
+        return false
     }
 
     override fun watch(changed: () -> Unit): () -> Unit {
@@ -929,6 +937,20 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             PhoneSetting.AirplaneMode -> listOf(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS), Intent(Settings.ACTION_WIRELESS_SETTINGS))
             PhoneSetting.Nfc -> listOfNotNull(panel(Settings.Panel.ACTION_NFC), Intent(Settings.ACTION_NFC_SETTINGS))
             PhoneSetting.Location -> listOf(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            // The list of SIMs and eSIMs from Android 12, the operator's page before.
+            PhoneSetting.Sim -> listOfNotNull(
+                if (Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_MANAGE_ALL_SIM_PROFILES_SETTINGS) else null,
+                Intent(Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
+                Intent(Settings.ACTION_WIRELESS_SETTINGS),
+            )
+            PhoneSetting.Accessibility -> listOf(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            // Its name is old but was hidden until lately; phones that do not answer it have the
+            // update on the page about the phone.
+            PhoneSetting.SoftwareUpdate -> listOf(Intent("android.settings.SYSTEM_UPDATE_SETTINGS"), Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+            // Android names no page of the lock screen alone; security has it, on Samsung's too.
+            PhoneSetting.LockScreen -> listOf(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            PhoneSetting.Privacy -> listOf(Intent(Settings.ACTION_PRIVACY_SETTINGS), Intent(Settings.ACTION_SECURITY_SETTINGS))
+            PhoneSetting.Accounts -> listOf(Intent(Settings.ACTION_SYNC_SETTINGS))
             PhoneSetting.Volume -> listOfNotNull(panel(Settings.Panel.ACTION_VOLUME), Intent(Settings.ACTION_SOUND_SETTINGS))
             PhoneSetting.Sound -> listOf(Intent(Settings.ACTION_SOUND_SETTINGS))
             // The page itself has no public name, only its part about priorities has.
