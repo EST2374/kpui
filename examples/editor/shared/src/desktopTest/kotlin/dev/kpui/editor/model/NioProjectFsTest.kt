@@ -111,6 +111,55 @@ class NioProjectFsTest {
     }
 
     @Test
+    fun filesAreMadeRenamedAndDeletedOnARealDisk() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor Über 日本")
+        val trash = NioProjectFs.gio
+        NioProjectFs.gio = null
+        try {
+            val made = root.resolve("ui/widgets/Knopf ß.kt")
+            NioProjectFs.createFile(made.toString())
+            assertEquals("", NioProjectFs.read(made.toString()))
+            assertEquals("Cannot make $made: it is already there", assertFailsWith<IOException> { NioProjectFs.createFile(made.toString()) }.message)
+            NioProjectFs.createFolder(root.resolve("docs").toString())
+            assertFailsWith<IOException> { NioProjectFs.createFolder(root.resolve("docs").toString()) }
+
+            NioProjectFs.write(made.toString(), "val x = 1")
+            // An empty folder is not taken over, which a plain move would do on Linux.
+            assertFailsWith<IOException> { NioProjectFs.rename(root.resolve("ui").toString(), root.resolve("docs").toString()) }
+            NioProjectFs.rename(root.resolve("ui").toString(), root.resolve("view").toString())
+            assertEquals("val x = 1", NioProjectFs.read(root.resolve("view/widgets/Knopf ß.kt").toString()))
+            assertEquals(null, NioProjectFs.isFolder(root.resolve("ui").toString()))
+
+            // A link in a deleted folder goes; what it points to stays.
+            root.resolve("kept.txt").writeText("kept")
+            Files.createSymbolicLink(root.resolve("view/link.txt"), root.resolve("kept.txt"))
+            Files.createSymbolicLink(root.resolve("view/up"), root)
+            NioProjectFs.delete(root.resolve("view").toString())
+            assertEquals(listOf("docs", "kept.txt"), NioProjectFs.list(root.toString()).map { it.name })
+            assertFailsWith<IOException> { NioProjectFs.delete(root.resolve("view").toString()) }
+        } finally {
+            NioProjectFs.gio = trash
+            root.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun asksGitWhatChanged() = runBlocking {
+        val root = Files.createTempDirectory("kpui-editor-git").toRealPath()
+        try {
+            checkGit(NioProjectFs, root.toString()) { command ->
+                val process = ProcessBuilder("sh", "-c", command).directory(root.toFile()).redirectErrorStream(true).start()
+                val said = process.inputStream.bufferedReader().readText()
+                assertEquals(0, process.waitFor(), "$command: $said")
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
     fun aWatchedFolderReportsANewFile() = runBlocking {
         val root = Files.createTempDirectory("kpui-editor-watch")
         val seen = java.util.concurrent.LinkedBlockingQueue<String>()

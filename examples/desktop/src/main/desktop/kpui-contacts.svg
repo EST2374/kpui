@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The contacts' icon for the desktop's application menu: the Android app's in kpui's drop shape. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="256" height="256">
+  <defs>
+    <linearGradient id="green" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4FB283"/>
+      <stop offset="1" stop-color="#1F6E47"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#green)" d="M38,18 h47 a5,5 0 0 1 5,5 v47 a20,20 0 0 1 -20,20 h-32 a20,20 0 0 1 -20,-20 v-32 a20,20 0 0 1 20,-20 z"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="54" cy="44" r="9"/>
+    <path d="M36,74 a18,14 0 0 1 36,0"/>
+  </g>
+</svg>

@@ -48,7 +48,8 @@ private fun Div.applySurface() {
  * The themed root of a window: fills it with the window colour and sets the default text
  * colour, size and font for everything inside. Use it as the outermost element of `render()`.
  * Its padding is the system's safe area, so content stays clear of status bars and the keyboard
- * on Android; add your own padding on an inner element.
+ * on Android; add your own padding on an inner element. The background of an element that ends at
+ * one of the bars, a header or a [navigationBar], goes on behind it.
  */
 fun surface(block: Div.() -> Unit = {}): Div {
     val root = Div()
