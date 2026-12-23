@@ -3382,6 +3382,7 @@ final class dev.kpui/VirtualClock : kotlinx.coroutines/CoroutineDispatcher, kotl
 }
 
 final class dev.kpui/VirtualList : dev.kpui/Div { // dev.kpui/VirtualList|null[0]
+    final fun fillFromBottom(): dev.kpui/VirtualList // dev.kpui/VirtualList.fillFromBottom|fillFromBottom(){}[0]
     final fun paint(dev.kpui/Point, dev.kpui/Window) // dev.kpui/VirtualList.paint|paint(dev.kpui.Point;dev.kpui.Window){}[0]
     final fun startAtEnd(kotlin/Boolean = ...): dev.kpui/VirtualList // dev.kpui/VirtualList.startAtEnd|startAtEnd(kotlin.Boolean){}[0]
 }

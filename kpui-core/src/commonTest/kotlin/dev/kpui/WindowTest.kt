@@ -4939,6 +4939,50 @@ class WindowTest {
     }
 
     @Test
+    fun aListFilledFromItsBottomHasItsFewRowsThere() {
+        val messages = ArrayList((0 until 2).map { "Message $it" })
+        val handle = ListHandle()
+        val clicked = ArrayList<Int>()
+        val (window, view, _) = window {
+            div {
+                count
+                val source = messages.toList()
+                list(count = source.size, key = { source[it] }, handle = handle,
+                    block = { h(100.px); py(10.px); fillFromBottom(); stickToBottom() }) { index ->
+                    h(20.px)
+                    onClick { clicked += index }
+                    text(source[index])
+                }
+            }
+        }
+        // In the first frame already: a jump would be seen.
+        assertEquals(mapOf("Message 0" to 50f, "Message 1" to 70f), window.scene.textTops())
+        assertEquals(mapOf("Message 0" to 50f, "Message 1" to 70f), window.redraw().textTops())
+        assertTrue(handle.isAtEnd)
+        window.click(10f, 55f)
+        window.click(10f, 20f)
+        assertEquals(listOf(0), clicked, "above the rows there is nothing")
+
+        // One more goes under them, and once they fill the list it scrolls as any other.
+        messages += "Message 2"
+        view.count++
+        assertEquals(mapOf("Message 0" to 30f, "Message 1" to 50f, "Message 2" to 70f), window.redraw().textTops())
+        for (i in 3 until 50) messages += "Message $i"
+        view.count++
+        window.redraw()
+        assertEquals(70f, window.redraw().textTops()["Message 49"])
+        window.scroll(10f, 50f, 0f, -10_000f)
+        window.redraw()
+        assertEquals(10f, window.redraw().textTops()["Message 0"], "its top is the first row's, with no gap above")
+
+        // And back to a short one.
+        while (messages.size > 1) messages.removeAt(messages.size - 1)
+        view.count++
+        window.redraw()
+        assertEquals(mapOf("Message 0" to 70f), window.redraw().textTops())
+    }
+
+    @Test
     fun aListThatStartsAtTheEndDoesNotFollow() {
         val messages = ArrayList((0 until 50).map { "Message $it" })
         val (window, view, _) = window {

@@ -1283,6 +1283,8 @@ to press, and the `VirtualClock` let a test wait out the long press.
     drawing the same rows, and the switch between them at 40 is a guess about screen heights.
     *Would help:* `stickToBottom()` (or an `alignEnd()` of its own) putting rows that do not
     fill the list at its bottom, as `reverseLayout` does in Compose's `LazyColumn`.
+    *Done:* `fillFromBottom()` on a `list`; a conversation is the one list again, however
+    long it is.
 162. **A folder screen is four edits and a header written again (S1 archived).** The archived
     folder is a screen of the app's `Nav`: a case of the sealed `MessagesScreen`, a branch in
     the view's `navHost`, and a word each in the saver's `encode` and `decode`, which only the

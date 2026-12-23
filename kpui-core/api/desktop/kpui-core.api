@@ -3280,6 +3280,7 @@ public final class dev/kpui/VirtualClock : kotlinx/coroutines/CoroutineDispatche
 }
 
 public final class dev/kpui/VirtualList : dev/kpui/Div {
+	public final fun fillFromBottom ()Ldev/kpui/VirtualList;
 	public fun paint (Ldev/kpui/Point;Ldev/kpui/Window;)V
 	public final fun startAtEnd (Z)Ldev/kpui/VirtualList;
 	public static synthetic fun startAtEnd$default (Ldev/kpui/VirtualList;ZILjava/lang/Object;)Ldev/kpui/VirtualList;
