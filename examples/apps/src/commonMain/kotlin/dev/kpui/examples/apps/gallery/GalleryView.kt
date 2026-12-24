@@ -2,9 +2,7 @@ package dev.kpui.examples.apps.gallery
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppThemes
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.withAppNavigation
@@ -39,7 +37,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Photos")
 
-    // What a delete asks before it happens (Confirm.kt): the phone's gallery asks too.
+    // What a delete asks before it happens: the phone's gallery asks too.
     private var asking: Confirmation? by state(null)
 
     // The album whose menu is open and where. The album stays while the menu fades out.
@@ -93,7 +91,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         }
         chooseAlbumDialog()
         nameDialog()
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     /** The tabs, the grid and the albums, or the trash or an album open over them (U4). */
@@ -1567,7 +1565,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
         id("editor")
         col(); sizeFull(); bg(Black)
         onBack { leaveEditor(editor) }
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         val edit = editor.edit
         div {
             row(); itemsCenter(); gap(8.px); h(64.px); px(12.px); flexNone()

@@ -3,9 +3,7 @@ package dev.kpui.examples.apps.clock
 import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
@@ -55,7 +53,7 @@ class ClockView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Clock")
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // The editor's dial: the minutes rather than the hours.
@@ -66,7 +64,7 @@ class ClockView(
 
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
         val ringing = model.ringing
         if (ringing != null) {
             ringingScreen(model, ringing)
@@ -284,7 +282,7 @@ class ClockView(
             if (!model.draftIsNew) {
                 button("Delete alarm", ButtonVariant.Ghost) { id("edit-delete"); onClick {
                     pickingMinutes = false
-                    asking = Confirmation("Delete this alarm?", "It will not ring again.") { model.deleteDraft() }
+                    asking = Confirmation("Delete this alarm?", "It will not ring again.", "Delete") { model.deleteDraft() }
                 } }
             }
         }

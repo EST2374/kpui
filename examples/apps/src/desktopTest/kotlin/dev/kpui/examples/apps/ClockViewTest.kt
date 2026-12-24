@@ -91,7 +91,7 @@ class ClockViewTest {
         window.click("edit-delete")
         window.renderFrame()
         assertTrue(model.alarms.isNotEmpty(), "asked first")
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.slide()
         assertTrue(model.alarms.isEmpty())
     }
@@ -235,7 +235,7 @@ class ClockViewTest {
         assertEquals(1, model.draft?.days)
         window.click("edit-cancel")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.slide()
         assertNull(model.draft)
         assertTrue(model.alarms.isEmpty())

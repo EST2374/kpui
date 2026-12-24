@@ -3,9 +3,7 @@ package dev.kpui.examples.apps.weather
 import dev.kpui.*
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
-import dev.kpui.examples.apps.Confirmation
 import dev.kpui.examples.apps.FeedbackButton
-import dev.kpui.examples.apps.confirmDialog
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.KpuiGreen
@@ -152,7 +150,7 @@ class WeatherView(
     // Wishes and bugs, as an issue of the project (Feedback.kt).
     private val feedback = FeedbackButton("Weather")
 
-    // What a delete asks before it happens (Confirm.kt).
+    // What a delete asks before it happens.
     private var asking: Confirmation? by state(null)
 
     // The units the user picked; render reads them, so a change draws the page again.
@@ -186,7 +184,7 @@ class WeatherView(
                 WeatherScreen.Places -> placesScreen()
             }
         }
-        confirmDialog(asking) { asking = null }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     private fun Div.home() {

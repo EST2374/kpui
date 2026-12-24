@@ -627,7 +627,7 @@ class WeatherTest {
         assertTrue(window.shows("Lisbon"))
         window.click("remove-${vienna.id}")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertEquals(listOf("Lisbon"), model.places.map { it.name })
         assertEquals("Lisbon", model.place?.name)
