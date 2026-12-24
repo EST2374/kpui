@@ -288,9 +288,6 @@ class DarkPanel : View() {
 
 // --- Input (site/docs/input.html) -----------------------------------------------------------
 
-object Save : Action
-object OpenMenu : Action
-
 class Editor : View() {
     private var saved by state(0)
     private var menuOpen by state(false)
@@ -308,6 +305,25 @@ class Editor : View() {
                 item("Save", shortcut = "Ctrl+S") { saved++ }
                 item("Delete", danger = true) { }
             }
+        }
+    }
+}
+
+class Swipe : View() {
+    private var pull by state(0f)
+    private var gone by state(false)
+
+    override fun render() = surface {
+        if (gone) return@surface
+        div {
+            id("card"); relative(); left(pull.px); w(200.px); p(4)
+            onDrag(DragAxis.Horizontal) { drag ->
+                val ends = drag.phase == GesturePhase.End
+                // Let go far enough away, or fast enough, it stays away.
+                if (ends) gone = !drag.cancelled && (drag.movedX > 100f || drag.velocityX > 800f)
+                pull = if (ends) 0f else drag.movedX
+            }
+            text("Swipe me away")
         }
     }
 }
@@ -349,6 +365,9 @@ class QuickOpen : View() {
         caption(if (opened.isEmpty()) "Down goes to the files" else "Opened $opened")
     }
 }
+
+object Save : Action
+object OpenMenu : Action
 
 val editorKeys = Keymap {
     bind("ctrl-s", Save, context = "Editor")
@@ -394,6 +413,123 @@ fun mailSaver(model: MailModel): StateSaver = model.nav.saver(
         }
     },
 )
+
+// --- Settings, files and the system (site/docs/system.html) ---------------------------------
+
+class ReaderSettings : View() {
+    private var size by saved("reader.size", 16)
+    private var night by saved("reader.night", false)
+
+    override fun render() = surface {
+        col(); gap(3); p(4); itemsStart()
+        segmentedButton(listOf(14, 16, 20), size, label = { "$it px" }) { size = it }
+        checkbox(night, "Dark pages at night") { night = it }
+        text("The quick brown fox") { textSize(size.px) }
+    }
+}
+
+class SignIn(private val connect: suspend (token: String) -> Unit) : View() {
+    private var token by state("")
+    private var status by state("")
+
+    init {
+        launch { Kpui.secrets.read("token")?.let { connect(it); status = "Signed in" } }
+    }
+
+    private fun signIn() = launch {
+        connect(token)
+        status = try {
+            Kpui.secrets.write("token", token)
+            "Signed in"
+        } catch (e: SecretsUnavailableException) {
+            "Signed in until you close the app"
+        }
+    }
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        textField(token, placeholder = "Access token") { token = it }
+        button("Sign in", ButtonVariant.Primary) { onClick { signIn() } }
+        caption(status)
+    }
+}
+
+class NoteFile : View() {
+    private var name by state("Nothing open")
+    private var content by state("")
+
+    private fun open(window: Window) = launch {
+        val file = window.pickFiles(types = listOf("text/plain")).firstOrNull() ?: return@launch
+        content = file.read().decodeToString()
+        name = file.name
+    }
+
+    private fun share(window: Window) = launch {
+        window.shareFiles(listOf(SharedFile(name, "text/plain", content.encodeToByteArray())))
+    }
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        heading(name, level = 2)
+        text(content)
+        div {
+            row(); gap(2)
+            button("Open…") { onClick { open(it.window) } }
+            button("Share", enabled = content.isNotEmpty()) { onClick { share(it.window) } }
+        }
+    }
+}
+
+class BirthdayList(private val loadNames: suspend () -> List<String>) : View() {
+    private var names by state(listOf<String>())
+    private var refused by state(false)
+
+    private fun ask(window: Window) = launch {
+        val answer = window.ask(PermissionRequest(listOf("android.permission.READ_CONTACTS")))
+        refused = !answer.allGranted
+        if (answer.allGranted) names = loadNames()
+    }
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        for (name in names) text(name)
+        if (names.isEmpty()) button("Show birthdays from my contacts") { onClick { ask(it.window) } }
+        if (refused) caption("Without your contacts there are no birthdays to show. You can allow them in the phone's settings.")
+    }
+}
+
+val teaChannel = NotificationChannel("tea", "Tea timer", NotificationImportance.High)
+
+fun teaIsReady() = Kpui.notifications.post(
+    Notification(
+        id = "tea", channel = teaChannel, title = "Your tea is ready", text = "Steeped for four minutes",
+        actions = listOf(NotificationAction("again", "Another cup")),
+    ),
+)
+
+fun listenForTea(brewAgain: () -> Unit) = Kpui.notifications.onResponse(teaChannel.id) { response ->
+    if (response.action == "again") brewAgain()
+}
+
+class Rating : View() {
+    private var stars by state(3)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        div {
+            row(); gap(1); focusable()
+            role(Role.Slider); label("Rating"); valueText("$stars of 5 stars")
+            onAccessibilityAction(AccessibilityAction.Increment) { stars = minOf(5, stars + 1) }
+            onAccessibilityAction(AccessibilityAction.Decrement) { stars = maxOf(1, stars - 1) }
+            for (star in 1..5) div {
+                size(32.px); roundedFull(); cursorPointer()
+                bg(if (star <= stars) theme.palette.accent else theme.palette.track)
+                onMouseDown { stars = star }
+            }
+        }
+        div { liveRegion(); caption(if (stars == 5) "Thank you!" else "Tell us what is missing") }
+    }
+}
 
 // --- Buttons (site/components/buttons.html) --------------------------------------------------------
 
@@ -643,6 +779,21 @@ class DialogSample : View() {
     }
 }
 
+class ConfirmSample : View() {
+    private var notes by state(listOf("Garden", "Soup"))
+    private var asking by state<Confirmation?>(null)
+
+    override fun render() = surface {
+        col(); gap(2); p(4)
+        for (note in notes) button("Delete $note", ButtonVariant.Danger) {
+            onClick {
+                asking = Confirmation("Delete $note?", "It cannot be brought back.", "Delete") { notes = notes - note }
+            }
+        }
+        confirmDialog(asking, onClose = { asking = null })
+    }
+}
+
 class SnackbarSample : View() {
     private var trashed by state<String?>(null)
 
@@ -777,6 +928,7 @@ val componentSamples: List<() -> View> = listOf(
     { ToolbarSample() },
     { ContainersSample() },
     { DialogSample() },
+    { ConfirmSample() },
     { MenuSample() },
     { PaletteSample() },
     { FilesSample() },
@@ -934,6 +1086,18 @@ class GuideSamplesTest {
     }
 
     @Test
+    fun aNoteIsDeletedOnlyAfterAYes() {
+        val window = HeadlessWindow(480, 360) { ConfirmSample() }
+        window.clickText("Delete Garden")
+        window.click("confirm-cancel")
+        assertTrue(window.shows("Delete Garden"))
+        window.clickText("Delete Garden")
+        window.click("confirm-action")
+        assertTrue(!window.shows("Delete Garden") && window.shows("Delete Soup"))
+        window.dispose()
+    }
+
+    @Test
     fun theStopwatchRunsOnAVirtualClock() {
         val clock = VirtualClock()
         val window = HeadlessWindow(360, 240, clock = clock) { Stopwatch() }
@@ -964,6 +1128,18 @@ class GuideSamplesTest {
         window.renderFrame()
         assertTrue(window.shows("Rings at 9:45"))
         window.dispose()
+    }
+
+    @Test
+    fun theCardIsSwipedAwayByDistanceOrByAFlick() {
+        for (far in listOf(true, false)) {
+            val window = HeadlessWindow(400, 200) { Swipe() }
+            window.drag("card", 60f, 0f, holdMillis = 200)
+            assertTrue(window.shows("Swipe me away"), "neither far nor fast")
+            if (far) window.drag("card", 150f, 0f, holdMillis = 200) else window.drag("card", 60f, 0f, millis = 40)
+            assertTrue(!window.shows("Swipe me away"))
+            window.dispose()
+        }
     }
 
     @Test
@@ -1212,6 +1388,134 @@ class GuideSamplesTest {
     }
 
     private fun HeadlessWindow.boundsOfText(text: String) = find { it.text == text }.single().bounds
+
+    @OptIn(ExperimentalKpuiApi::class)
+    @Test
+    fun theReadersSettingsAreThereNextTime() {
+        val before = Kpui.settingsHost
+        Kpui.settingsHost = MemorySettingsHost()
+        try {
+            val first = HeadlessWindow(360, 240) { ReaderSettings() }
+            first.clickText("20 px")
+            first.dispose()
+            assertEquals(20, Kpui.settings.int("reader.size"))
+            val second = HeadlessWindow(360, 240) { ReaderSettings() }
+            second.clickText("Dark pages at night")
+            assertEquals(true, Kpui.settings.boolean("reader.night"))
+            Kpui.settings["reader.size"] = 14
+            second.renderFrame()
+            assertTrue(second.window.semantics().dump().contains("\"14 px\" checked"), second.window.semantics().dump())
+            second.dispose()
+        } finally {
+            Kpui.settingsHost = before
+        }
+    }
+
+    @OptIn(ExperimentalKpuiApi::class)
+    @Test
+    fun theTokenIsKeptOrTheUserHearsThatItIsNot() {
+        val before = Kpui.secrets.host
+        val dispatcher = Kpui.uiDispatcher
+        try {
+            for ((host, says) in listOf(MemorySecrets() to "Signed in", Secrets.None to "Signed in until you close the app")) {
+                Kpui.secrets.host = host
+                val connected = ArrayList<String>()
+                val window = HeadlessWindow(360, 240, clock = VirtualClock()) { SignIn { connected += it } }
+                window.advance(0)
+                window.clickText("Access token")
+                window.window.textInput("t0k3n")
+                window.clickText("Sign in")
+                window.advance(0)
+                assertTrue(window.shows(says))
+                assertEquals(listOf("t0k3n"), connected)
+                window.dispose()
+            }
+            Kpui.secrets.host = MemorySecrets(mapOf("token" to "kept"))
+            val connected = ArrayList<String>()
+            val window = HeadlessWindow(360, 240, clock = VirtualClock()) { SignIn { connected += it } }
+            window.advance(0)
+            assertEquals(listOf("kept"), connected, "the next start signs in by itself")
+            window.dispose()
+        } finally {
+            Kpui.secrets.host = before
+            Kpui.uiDispatcher = dispatcher
+        }
+    }
+
+    @Test
+    fun theNoteOpensAFileAndSharesIt() {
+        val dispatcher = Kpui.uiDispatcher
+        val window = HeadlessWindow(360, 240, clock = VirtualClock()) { NoteFile() }
+        try {
+            window.clickText("Open…")
+            window.advance(0)
+            assertTrue(window.shows("Nothing open"), "nothing was picked")
+            window.answerRequests = { request ->
+                if (request is PickFilesRequest) PickFilesAnswer(listOf(PickedFile("list.txt", 4) { "Milk".encodeToByteArray() })) else request.fallback
+            }
+            window.clickText("Open…")
+            window.advance(0)
+            assertTrue(window.shows("list.txt") && window.shows("Milk"))
+            window.clickText("Share")
+            window.advance(0)
+            assertEquals("list.txt", (window.requests.last() as ShareFilesRequest).files.single().name)
+        } finally {
+            window.dispose()
+            Kpui.uiDispatcher = dispatcher
+        }
+    }
+
+    @Test
+    fun theBirthdaysSayWhyTheyAreMissing() {
+        val dispatcher = Kpui.uiDispatcher
+        val window = HeadlessWindow(500, 240, clock = VirtualClock()) { BirthdayList { listOf("Ada") } }
+        try {
+            window.answerRequests = {
+                if (it is PermissionRequest) PermissionAnswer(it.permissions.associateWith { PermissionState.Denied }) else it.fallback
+            }
+            window.clickText("Show birthdays from my contacts")
+            window.advance(0)
+            assertTrue(window.window.semantics().dump().contains("Without your contacts"))
+            window.answerRequests = { it.fallback }
+            window.clickText("Show birthdays from my contacts")
+            window.advance(0)
+            assertTrue(window.shows("Ada"))
+        } finally {
+            window.dispose()
+            Kpui.uiDispatcher = dispatcher
+        }
+    }
+
+    @OptIn(ExperimentalKpuiApi::class)
+    @Test
+    fun theTeaIsAnnouncedAndBrewedAgain() {
+        val before = Kpui.notifications.host
+        val shown = RecordedNotifications()
+        Kpui.notifications.host = shown
+        try {
+            var cups = 1
+            listenForTea { cups++ }
+            teaIsReady()
+            assertEquals("Your tea is ready", shown["tea"]?.title)
+            Kpui.notifications.respond(NotificationResponse("tea", "tea", action = "again"))
+            assertEquals(2, cups)
+        } finally {
+            Kpui.notifications.onResponse(teaChannel.id, null)
+            Kpui.notifications.host = before
+        }
+    }
+
+    @Test
+    fun aScreenReaderReadsAndChangesTheRating() {
+        val window = HeadlessWindow(360, 240) { Rating() }
+        window.renderFrame()
+        val slider = window.window.semantics().nodes.single { it.role == Role.Slider }
+        assertEquals("Rating" to "3 of 5 stars", slider.label to slider.value)
+        window.window.performAccessibilityAction(slider.id, AccessibilityAction.Increment)
+        window.renderFrame()
+        assertEquals("4 of 5 stars", window.window.semantics().nodes.single { it.role == Role.Slider }.value)
+        window.dispose()
+    }
 
     @Test
     fun theOtherSamplesDraw() {

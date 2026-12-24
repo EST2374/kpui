@@ -224,6 +224,7 @@ internal class AndroidMaps(private val context: Context, private val activity: (
             }
             true
         } catch (e: ActivityNotFoundException) {
+            tell(activity, NO_APP)
             false
         }
     }

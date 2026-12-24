@@ -1,7 +1,6 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -71,11 +70,7 @@ class PdfActivity : Activity() {
 
     // A link out of the document, which the user agreed to open: the browser, the mail app.
     private fun openAddress(address: String) {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
-        } catch (e: ActivityNotFoundException) {
-            // No app opens such an address.
-        }
+        startOrTell(this, "No app on this device can open $address", Intent(Intent.ACTION_VIEW, Uri.parse(address)))
     }
 
     // Another document while this one shows (an app that reuses the activity).
