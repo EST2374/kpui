@@ -27,6 +27,13 @@ object Shaders {
     const val IMAGE_FRAGMENT = "image_fragment"
     const val LAYER_VERTEX = "layer_vertex"
     const val LAYER_FRAGMENT = "layer_fragment"
+
+    /**
+     * The fragment shader of a layer that mixes with what is below it ([GpuFrame.layerBlend]),
+     * with [LAYER_VERTEX]. It reads the texture of the outer layer as group 2 beside its own as
+     * group 1, and gives every pixel of the two mixed: draw it into a cleared texture.
+     */
+    const val BLEND_FRAGMENT = "blend_fragment"
     const val TRIANGLE_VERTEX = "triangle_vertex"
     const val TRIANGLE_FRAGMENT = "triangle_fragment"
 
@@ -57,6 +64,7 @@ struct Viewport {
 @group(0) @binding(0) var<uniform> viewport: Viewport;
 @group(0) @binding(1) var<storage, read> instances: array<vec4<f32>>;
 @group(1) @binding(0) var page: texture_2d<f32>;
+@group(2) @binding(0) var backdrop: texture_2d<f32>;
 
 struct Varyings {
     @builtin(position) position: vec4<f32>,
@@ -321,7 +329,8 @@ fn color_glyph_fragment(input: Varyings) -> @location(0) vec4<f32> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity.
+// Images: 6 vec4s. Bounds, source rectangle in texels, radii, clip, clip radii, opacity
+// and the colour of a tinted image, whose red is negative for one in its own colours.
 // ---------------------------------------------------------------------------------------------
 
 @vertex
@@ -356,7 +365,9 @@ fn image_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(page));
     let top = mix(image_texel(i.x, i.y, size), image_texel(i.x + 1, i.y, size), w.x);
     let low = mix(image_texel(i.x, i.y + 1, size), image_texel(i.x + 1, i.y + 1, size), w.x);
-    return mix(top, low, w.y) * cover;
+    let color = mix(top, low, w.y) * cover;
+    let tint = instances[base + 5u].yzw;
+    return select(vec4<f32>(tint * color.a, color.a), color, tint.x < 0.0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -673,9 +684,8 @@ fn layer_texel(at: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
     return textureLoad(page, at, 0);
 }
 
-@fragment
-fn layer_fragment(input: Varyings) -> @location(0) vec4<f32> {
-    let first = 4u * input.instance;
+fn layer_color(instance: u32, position: vec2<f32>) -> vec4<f32> {
+    let first = 4u * instance;
     let layer = instances[first];
     let turn = instances[first + 1u];
     let opacity = layer.x;
@@ -684,11 +694,11 @@ fn layer_fragment(input: Varyings) -> @location(0) vec4<f32> {
         scale = 1.0;
     }
     if (scale == 1.0 && turn.x == 1.0 && turn.y == 0.0) {
-        return textureLoad(page, vec2<i32>(floor(input.position.xy)), 0) * opacity;
+        return textureLoad(page, vec2<i32>(floor(position)), 0) * opacity;
     }
     let origin = layer.zw;
     // Back by the angle, then by the size: where this pixel came from.
-    let d = input.position.xy - origin;
+    let d = position - origin;
     let back = vec2<f32>(d.x * turn.x + d.y * turn.y, d.y * turn.x - d.x * turn.y);
     let source = origin + back / scale - vec2<f32>(0.5);
     let base = floor(source);
@@ -697,8 +707,105 @@ fn layer_fragment(input: Varyings) -> @location(0) vec4<f32> {
     let size = vec2<i32>(textureDimensions(page));
     let top = mix(layer_texel(at, size), layer_texel(at + vec2<i32>(1, 0), size), f.x);
     let bottom = mix(layer_texel(at + vec2<i32>(0, 1), size), layer_texel(at + vec2<i32>(1, 1), size), f.x);
-    let clip = clip_coverage(input.position.xy, instances[first + 2u], instances[first + 3u]);
+    let clip = clip_coverage(position, instances[first + 2u], instances[first + 3u]);
     return mix(top, bottom, f.y) * (opacity * clip);
+}
+
+@fragment
+fn layer_fragment(input: Varyings) -> @location(0) vec4<f32> {
+    return layer_color(input.instance, input.position.xy);
+}
+
+// The blend modes, numbered as BlendMode; BlendPixel says the same in Kotlin.
+fn hard_light(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
+    let bright = 2.0 * s - 1.0;
+    return select(b + bright - b * bright, 2.0 * b * s, s <= vec3<f32>(0.5));
+}
+
+fn soft_light(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
+    let lifted = select(sqrt(b), ((16.0 * b - 12.0) * b + 4.0) * b, b <= vec3<f32>(0.25));
+    return select(b + (2.0 * s - 1.0) * (lifted - b), b - (1.0 - 2.0 * s) * b * (1.0 - b), s <= vec3<f32>(0.5));
+}
+
+fn color_dodge(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
+    let lifted = min(vec3<f32>(1.0), b / max(1.0 - s, vec3<f32>(1e-6)));
+    return select(lifted, vec3<f32>(0.0), b <= vec3<f32>(0.0));
+}
+
+fn color_burn(b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
+    let left = 1.0 - min(vec3<f32>(1.0), (1.0 - b) / max(s, vec3<f32>(1e-6)));
+    return select(left, vec3<f32>(1.0), b >= vec3<f32>(1.0));
+}
+
+fn luminosity(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.3, 0.59, 0.11));
+}
+
+fn saturation(c: vec3<f32>) -> f32 {
+    return max(c.x, max(c.y, c.z)) - min(c.x, min(c.y, c.z));
+}
+
+fn saturated(c: vec3<f32>, s: f32) -> vec3<f32> {
+    let range = saturation(c);
+    if (range <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    return (c - min(c.x, min(c.y, c.z))) * s / range;
+}
+
+fn lit(color: vec3<f32>, l: f32) -> vec3<f32> {
+    var c = color + (l - luminosity(color));
+    let least = min(c.x, min(c.y, c.z));
+    let most = max(c.x, max(c.y, c.z));
+    if (least < 0.0) {
+        c = l + (c - l) * l / (l - least);
+    }
+    if (most > 1.0) {
+        c = l + (c - l) * (1.0 - l) / (most - l);
+    }
+    return c;
+}
+
+fn mixed(mode: i32, b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
+    switch mode {
+        case 1: { return b * s; }
+        case 2: { return b + s - b * s; }
+        case 3: { return hard_light(s, b); }
+        case 4: { return min(b, s); }
+        case 5: { return max(b, s); }
+        case 6: { return color_dodge(b, s); }
+        case 7: { return color_burn(b, s); }
+        case 8: { return hard_light(b, s); }
+        case 9: { return soft_light(b, s); }
+        case 10: { return abs(b - s); }
+        case 11: { return b + s - 2.0 * b * s; }
+        case 12: { return lit(saturated(s, saturation(b)), luminosity(b)); }
+        case 13: { return lit(saturated(b, saturation(s)), luminosity(b)); }
+        case 14: { return lit(s, luminosity(b)); }
+        case 15: { return lit(b, luminosity(s)); }
+        default: { return s; }
+    }
+}
+
+@fragment
+fn blend_fragment(input: Varyings) -> @location(0) vec4<f32> {
+    let over = layer_color(input.instance, input.position.xy);
+    let under = textureLoad(backdrop, vec2<i32>(floor(input.position.xy)), 0);
+    let mode = i32(instances[4u * input.instance + 1u].z);
+    if (mode == 16) {
+        return min(vec4<f32>(1.0), over + under);
+    }
+    if (mode == 17) {
+        return under * over.w;
+    }
+    var color = over * (1.0 - under.w) + under * (1.0 - over.w);
+    color.w = over.w + under.w * (1.0 - over.w);
+    if (over.w <= 0.0 || under.w <= 0.0) {
+        return color;
+    }
+    let b = min(vec3<f32>(1.0), under.xyz / under.w);
+    let s = min(vec3<f32>(1.0), over.xyz / over.w);
+    return vec4<f32>(color.xyz + over.w * under.w * mixed(mode, b, s), color.w);
 }
 """
 }

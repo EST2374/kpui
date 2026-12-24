@@ -48,6 +48,12 @@ private const val HIDDEN = "albums.hidden"
 /** The covers the user chose: the photo's id, a space and the album's key, one album a line. */
 private const val COVERS = "albums.covers"
 
+/** The key of whether the places go by the names of their towns; they do not unless it says so. */
+private const val TOWN_NAMES = "places.towns"
+
+/** How many towns are named between two looks at the places, once every photo is read. */
+private const val TOWNS_BATCH = 10
+
 /** The gallery's two pages, as the tabs at the bottom choose them. */
 enum class GalleryTab { Photos, Albums }
 
@@ -394,6 +400,9 @@ class GalleryModel(
 
     init {
         observe(access) { if (it.allowed) start() }
+        // Heard of also when another gallery of the app changes it (a photo another app opened
+        // has its own): turned off means that none of them asks any more.
+        own(settings.observe(TOWN_NAMES) { townNamesChanged(it.toBoolean()) })
     }
 
     /**
@@ -1031,8 +1040,40 @@ class GalleryModel(
     // The place of each photo by id, for the search; built with [places].
     private var placeById: Map<Long, String> = emptyMap()
 
-    /** The name of the place [item] was taken at, once the places are found; else `null`. */
-    fun placeOf(item: MediaItem): String? = places.firstOrNull { place -> place.items.any { it.id == item.id } }?.name
+    /**
+     * Whether the places go by the names of their towns ("Vienna") instead of their coordinates.
+     * Off until the user turns it on with [showTownNames]: the names come from the platform's
+     * geocoder, which on most phones is Google's and learns the places. Until then nothing
+     * about where the photos were taken leaves the app.
+     */
+    var townNames: Boolean by state(settings.boolean(TOWN_NAMES) == true)
+        private set
+
+    /** Whether the platform can name towns, so that [townNames] is worth offering. */
+    val canNameTowns: Boolean get() = source.canNameTowns
+
+    /**
+     * Turns [townNames] on or off, for later starts too. On asks for the towns of the places
+     * found so far; off asks for no more, and shows the coordinates also where a town is known.
+     */
+    fun showTownNames(on: Boolean) {
+        settings[TOWN_NAMES] = on
+    }
+
+    private fun townNamesChanged(on: Boolean) {
+        if (on == townNames) return
+        townNames = on
+        // Nothing is looked for before the search opened, which then does as the setting says.
+        if (placesState == PlacesState.Idle || placesState == PlacesState.NotAllowed) return
+        showPlaces()
+        if (on) findPlaces()
+    }
+
+    /** The town [item] was taken at, once it is found and while [townNames] is on; else `null`. */
+    fun townOf(item: MediaItem): String? =
+        if (!townNames) null
+        else places.firstOrNull { place -> place.items.any { it.id == item.id } }?.name
+            ?.takeIf { name -> placeIndex.positionOf(item)?.let { PlaceIndex.coarse(it) } != name }
 
     /** Opens the search, empty, and starts finding the places of the photos. */
     fun openSearch() {
@@ -1097,8 +1138,9 @@ class GalleryModel(
 
     /**
      * Reads where the photos not read before were taken, a batch at a time, and names the towns
-     * there; [places] grows after each batch. What was read is kept (see [PlaceIndex]), so a
-     * later start reads only the new photos. A call while it reads reads again afterwards.
+     * there if the user wants that ([townNames]); [places] grows after each batch. What was read
+     * is kept (see [PlaceIndex]), so a later start reads only the new photos. A call while it
+     * reads reads again afterwards.
      */
     fun findPlaces() {
         if (indexing) {
@@ -1128,8 +1170,12 @@ class GalleryModel(
                     placesRead += batch.size
                     showPlaces()
                 }
-                // Cells the geocoder could not name before (no network then) get another try.
-                nameTowns(media.mapNotNull { if (it.video) null else placeIndex.positionOf(it) }, asked)
+                // Cells without a name yet get another try: the geocoder had no answer before (no
+                // network then), or the names were off. All of them may be new, so they show as they come.
+                nameTowns(media.mapNotNull { if (it.video) null else placeIndex.positionOf(it) }, asked) {
+                    withContext(work) { placeIndex.flush() }
+                    showPlaces()
+                }
                 val all = media
                 withContext(work) { placeIndex.compact(all) }
                 placesState = PlacesState.Done
@@ -1144,23 +1190,34 @@ class GalleryModel(
         }
     }
 
-    // Asks the geocoder once per cell for the town at one of its positions.
-    private suspend fun nameTowns(positions: List<Position?>, asked: HashSet<Long>) {
+    // Asks the geocoder once per cell for the town at one of its positions, while the user wants
+    // the names: turned off in the middle, the next cell is not asked for any more. [batch] runs
+    // after every few names.
+    private suspend fun nameTowns(positions: List<Position?>, asked: HashSet<Long>, batch: suspend () -> Unit = {}) {
+        var named = 0
         for (p in positions) {
+            if (!townNames) return
             if (p == null) continue
             val cell = PlaceIndex.cellOf(p)
             if (placeIndex.townOf(cell) != null || !asked.add(cell)) continue
-            source.townAt(p)?.let { placeIndex.recordTown(cell, it) }
+            val town = source.townAt(p) ?: continue
+            placeIndex.recordTown(cell, town)
+            if (++named % TOWNS_BATCH == 0) batch()
         }
     }
 
     private fun showPlaces() {
-        val next = placeIndex.places(media)
+        val next = placeIndex.places(media, townNames)
         if (next == places) return
         val byId = HashMap<Long, String>()
         for (place in next) for (item in place.items) byId[item.id] = place.name
+        val open = album
         placeById = byId
         places = next
+        // The place open got its town's name meanwhile: it stays open under that.
+        if (open != null && open.key.startsWith("place:") && albumEmptied) {
+            open.items.firstNotNullOfOrNull { byId[it.id] }?.let { nav.replace(GalleryScreen.OpenAlbum(Album.place(it))) }
+        }
         // A place follows the media a moment after them: only now is it known to be gone.
         closeEmptiedAlbum()
     }

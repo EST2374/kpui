@@ -39,9 +39,11 @@ private class LateField(
     }
 
     override fun finishComposing() {
+        val changes = inner.composingStart >= 0
         inner.finishComposing()
         edits.finished(now)
-        report()
+        // Android tells of a change only.
+        if (changes) report()
     }
 
     override fun commit(text: String) {

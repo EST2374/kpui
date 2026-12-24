@@ -1,0 +1,102 @@
+package dev.kpui.editor.web
+
+import dev.kpui.*
+import dev.kpui.editor.model.PathText
+import dev.kpui.editor.ui.Workbench
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+
+/**
+ * The ways into the editor that a page has, and what the start screen says about them: a folder
+ * of the user's disk where the browser lets a page have one, else a copy of it in the browser;
+ * the sample; and for each project the browser keeps, a way out of it as an archive.
+ */
+internal class WebStart(private val fs: WebProjectFs, private val bench: Workbench) {
+    private val scope: CoroutineScope = MainScope()
+
+    // The project whose Delete was pressed once: only the second press deletes.
+    private var deleting: String? = null
+
+    init {
+        bench.opensFiles = false
+        bench.askForFolder = ::openFolder
+        show()
+    }
+
+    /** Asks for a folder and opens it, or its copy. Has to be called while the browser still counts it as the user's click. */
+    private fun openFolder() = work {
+        val root = if (fs.opensDisk) fs.pick() else fs.copyIn { bench.notice = "Copying the folder into the browser…" }
+        bench.notice = null
+        if (root != null) bench.openFolder(root)
+    }
+
+    /** Makes the sample project; its path. */
+    suspend fun makeSample(): String = fs.create(SampleProject.NAME, SampleProject.files).also { show() }
+
+    private fun openSample() = work {
+        val there = fs.projects.firstOrNull { it.inBrowser && it.root == "/${SampleProject.NAME}" }
+        bench.openFolder(there?.root ?: makeSample())
+    }
+
+    private fun work(work: suspend () -> Unit) {
+        scope.launch {
+            try {
+                work()
+            } catch (failure: BrowserFilesException) {
+                bench.notice = failure.message
+            }
+            show()
+        }
+    }
+
+    // Set anew after each change: the start screen is the bench's, and is drawn again for it.
+    private fun show() {
+        val kept = fs.projects.filter { it.inBrowser }
+        val asked = deleting
+        bench.startExtra = {
+            val muted = theme.palette.textMuted
+            fun note(text: String) = add(text(text) { textColor(muted); textSize(12.px); shrink0() })
+            if (fs.opensDisk) {
+                note("The editor writes to the files in that folder. They stay on your computer, nothing is sent anywhere.")
+            } else {
+                note("This browser gives a page no folder of your computer, so the editor works on a copy in the browser, without $NOT_COPIED. Download the project to have your changes as files.")
+            }
+            val problem = fs.noStorage
+            if (problem != null) {
+                note("The sample and copies of folders cannot be kept here: $problem. A private window is one reason.")
+            } else {
+                add(div { row(); shrink0(); button("Open the sample project") { id("openSample"); onClick { openSample() } } })
+            }
+            if (kept.isNotEmpty()) {
+                text("Kept in this browser") { medium(); textSize(12.px); textColor(muted); pt(8.px); shrink0() }
+                for (project in kept) add(keptRow(project, project.root == asked))
+            }
+        }
+    }
+
+    private fun keptRow(project: WebProject, asked: Boolean): Div {
+        val name = PathText.name(project.root)
+        return div {
+            id("kept:${project.root}")
+            row(); itemsCenter(); gap(8.px); shrink0(); pl(10.px)
+            text(if (asked) "Delete $name for good?" else name) { flex1(); minW(0.px); maxLines(1); ellipsis() }
+            if (asked) {
+                button("Keep") { onClick { deleting = null; show() } }
+                button("Delete", ButtonVariant.Danger) {
+                    id("deleteNow")
+                    onClick {
+                        deleting = null
+                        work {
+                            fs.drop(project.root)
+                            bench.forget(project.root)
+                        }
+                    }
+                }
+            } else {
+                button("Download") { label("Download $name as a ZIP archive"); onClick { work { fs.download(project.root) } } }
+                button("Delete", ButtonVariant.Ghost) { label("Delete $name"); onClick { deleting = project.root; show() } }
+            }
+        }
+    }
+}
