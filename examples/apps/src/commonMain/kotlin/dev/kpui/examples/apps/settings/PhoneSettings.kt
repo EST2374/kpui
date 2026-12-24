@@ -18,6 +18,17 @@ enum class Quiet(val title: String) {
 }
 
 /**
+ * What the battery does, in the words of its page ([title]) and of its row in the list ([note]).
+ * A phone on its charger is not always charging: with battery protection it stops at 80 percent.
+ */
+enum class Charging(val title: String, val note: String?) {
+    Yes("Yes", "charging"),
+    No("No", null),
+    Full("Full", "full"),
+    Paused("Paused, though plugged in", "plugged in, not charging"),
+}
+
+/**
  * What the phone says about itself, as far as the platform lets an app read it. `null` is
  * "cannot be read here": the row then shows its title alone, never a guess.
  */
@@ -51,7 +62,8 @@ data class PhoneState(
     val darkMode: Boolean? = null,
     /** The battery's charge, 0 to 100. */
     val battery: Int? = null,
-    val charging: Boolean? = null,
+    /** Whether the battery is filling up, which a phone on its charger need not do; `null` where nothing says. */
+    val charging: Charging? = null,
     val powerSaving: Boolean? = null,
     /** The battery's temperature in tenths of a degree Celsius, as Android gives it. */
     val batteryTemperature: Int? = null,
@@ -59,7 +71,7 @@ data class PhoneState(
     val batteryVoltage: Int? = null,
     /** The battery's health in a word or two: "Good", "Overheating". */
     val batteryHealth: String? = null,
-    /** How many times the battery went through a full charge (Android 14). */
+    /** How many times the battery went through a full charge (Android 14); `null` on a phone that does not count. */
     val batteryCycles: Int? = null,
     /** Bytes free and in all on the phone's own storage. */
     val storageFree: Long? = null,
@@ -502,7 +514,7 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
     PhoneSetting.DoNotDisturb -> quiet?.let { if (it == Quiet.Off) "Off" else it.title } ?: isOn(setting)?.let { if (it) "On" else "Off" }
     PhoneSetting.Brightness -> adaptiveBrightness?.let { if (it) "Adapts to the light" else "Set by hand" }
     PhoneSetting.Battery -> battery?.let { charge ->
-        listOfNotNull("$charge %", "charging".takeIf { charging == true }, "power saving".takeIf { powerSaving == true })
+        listOfNotNull("$charge %", charging?.note, "power saving".takeIf { powerSaving == true })
             .joinToString(" · ")
     }
     PhoneSetting.Storage -> {
@@ -533,11 +545,10 @@ fun PhoneState.describe(setting: PhoneSetting): String? = when (setting) {
  * a name and its value; those that cannot be read are left out.
  */
 fun PhoneState.facts(setting: PhoneSetting): List<Pair<String, String>> {
-    fun yesNo(value: Boolean?) = value?.let { if (it) "Yes" else "No" }
     val all: List<Pair<String, String?>> = when (setting) {
         PhoneSetting.Battery -> listOf(
             "Charge" to battery?.let { "$it %" },
-            "Charging" to yesNo(charging),
+            "Charging" to charging?.title,
             "Temperature" to batteryTemperature?.let { "${it / 10}.${kotlin.math.abs(it % 10)} °C" },
             "Health" to batteryHealth,
             "Voltage" to batteryVoltage?.let { "${it / 1000}.${(it % 1000 / 10).toString().padStart(2, '0')} V" },
@@ -861,7 +872,7 @@ class SamplePhoneSettings(
             autoRotate = false,
             darkMode = false,
             battery = 82,
-            charging = true,
+            charging = Charging.Yes,
             powerSaving = false,
             batteryTemperature = 315,
             batteryVoltage = 4210,
