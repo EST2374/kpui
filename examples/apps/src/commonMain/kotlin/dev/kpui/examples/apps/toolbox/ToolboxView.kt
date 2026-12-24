@@ -48,9 +48,6 @@ class ToolboxView(
         }
         div {
             id("apps"); col(); flex1(); minH(0.px); overflowYScroll(); gap(20.px); px(PAGE.px); pb(PAGE.px)
-            // As many columns as fit tiles of at least TILE_MIN; all of one width, so a section
-            // with few apps does not stretch them.
-            val columns = (((windowSize().width - 2 * PAGE + TILE_GAP) / (TILE_MIN + TILE_GAP)).toInt()).coerceAtLeast(1)
             var any = false
             for (group in ToolboxGroup.entries) {
                 val apps = model.shown(group)
@@ -60,7 +57,7 @@ class ToolboxView(
                     col(); gap(10.px); flexNone()
                     text(group.title) { size(13.px); weight(FontWeight.Medium); color(palette.textMuted); role(Role.Heading) }
                     div {
-                        gridCols(columns); gap(TILE_GAP.px)
+                        gridColsFit(TILE_MIN.px); gap(TILE_GAP.px)
                         for (app in apps) tile(app)
                     }
                 }

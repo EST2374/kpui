@@ -298,7 +298,7 @@ object CallNotifier {
     fun build(context: Context): android.app.Notification = hostFor(context).build(notification())
 
     private fun hostFor(context: Context): AndroidNotifications = host ?: AndroidNotifications(
-        context, smallIcon = R.mipmap.ic_phone, open = { CallActivity.intent(context.applicationContext) },
+        context, smallIcon = R.drawable.ic_phone_notification, open = { CallActivity.intent(context.applicationContext) },
     ).also { host = it }
 
     /** What the notification shows for the call on the screen. */
