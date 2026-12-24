@@ -73,6 +73,16 @@ enum class EditCommand(
 
     /** Shift+F2: the caret goes to the problem before. */
     PreviousProblem(readsOnly = true),
+
+    /** Alt+F3: the caret goes to the next lines that differ from the last commit. */
+    NextChange(readsOnly = true),
+
+    /** Alt+Shift+F3: the caret goes to the changed lines before. */
+    PreviousChange(readsOnly = true),
+
+    /** Ctrl+Alt+Z: the changed lines at the caret, or in the selection, become those of the last commit again. */
+    RollbackLines,
+
     /** Ctrl+P: the signatures of the call around the caret, its parameter there in bold. */
     ParameterInfo(readsOnly = true),
 }

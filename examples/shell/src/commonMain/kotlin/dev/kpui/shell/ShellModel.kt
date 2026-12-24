@@ -5,7 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
 /** The panel that is open below the bar; one at a time. */
-enum class Panel { Launcher, Emoji, Wallpapers, Monitors, Clipboard, Control, Session, Tray }
+enum class Panel { Launcher, Emoji, Wallpapers, Monitors, Clipboard, Control, Session, Settings, Tray }
 
 /** The pages of the control center. */
 enum class Page(val title: String) {
@@ -18,7 +18,14 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var clock by state(ClockTime(1970, 1, 1, 3, 0, 0))
     var workspaces by state(emptyList<Workspace>())
     var activeWorkspace by state(1)
+    var windows by state(emptyList<OpenWindow>())
+    /** The keyboard's layout, empty while there is only one. */
+    var keyboardLayout by state("")
     var windowTitle by state("")
+
+    /** The monitors with what each shows, and the one in use. Bars on several each show their own; one alone shows it all. */
+    var screens by state(emptyList<ScreenState>())
+    var focusedScreen by state("")
 
     /** 0 to 1, or null where there is none to set. */
     var volume by state<Float?>(null)
@@ -65,6 +72,8 @@ class ShellModel(val system: ShellSystem) : Entity() {
     var clips by state(emptyList<Clip>())
     var wallpapers by state(emptyList<Wallpaper>())
     var wallpaper by state<Wallpaper?>(null)
+    /** The monitors with a picture of their own instead of [wallpaper], by name. */
+    var ownWallpapers by state(emptyMap<String, Wallpaper>())
     var weather by state<Weather?>(null)
     var weatherTrouble by state("")
 
@@ -82,24 +91,35 @@ class ShellModel(val system: ShellSystem) : Entity() {
         private set
     var page by state(Page.Home)
         private set
+    /** The monitor whose bar the [panel] hangs from. */
+    var panelScreen by state("")
+        private set
 
     /** The bar's widget the control center hangs from, by its id. */
     var anchor by state("control")
         private set
 
-    fun open(which: Panel) {
+    /** The side of the bar the [panel] hangs from. It stays there while the bar is arranged anew below it. */
+    var panelSide by state(BarSide.End)
+        private set
+
+    fun open(which: Panel, on: String = focusedScreen) {
+        val opener = if (which == Panel.Control && anchor == CLOCK) BarItem.Clock else barItemOf(which, page)
+        // From the control center to the settings is a step within one panel, not to another place.
+        if (!(which == Panel.Settings && panel == Panel.Control)) panelSide = placeOf(opener).side
+        panelScreen = on
         panel = which
         system.opened(which, page)
     }
 
-    fun toggle(which: Panel) { if (panel == which) close() else open(which) }
+    fun toggle(which: Panel, on: String = focusedScreen) { if (panel == which && panelScreen == on) close() else open(which, on) }
 
     /** Opens the control center at [which] below the widget [from], or closes it if it shows just that. */
-    fun toggle(which: Page, from: String) {
-        if (panel == Panel.Control && page == which && anchor == from) return close()
+    fun toggle(which: Page, from: String, on: String = focusedScreen) {
+        if (panel == Panel.Control && page == which && anchor == from && panelScreen == on) return close()
         anchor = from
         page = which
-        open(Panel.Control)
+        open(Panel.Control, on)
     }
 
     fun turnTo(which: Page) {
@@ -115,6 +135,29 @@ class ShellModel(val system: ShellSystem) : Entity() {
     }
 
     // -----------------------------------------------------------------------------------------
+    // The bar
+    // -----------------------------------------------------------------------------------------
+
+    /** Everything the bar can show, side by side, with what is hidden at its place. */
+    var bar by state(USUAL_BAR)
+
+    fun placeOf(item: BarItem): BarPlace = bar.first { it.item == item }
+
+    fun moveOnBar(item: BarItem, right: Boolean) = arrange(bar.moved(item, right))
+
+    fun showOnBar(item: BarItem, shown: Boolean) = change(item) { it.copy(shown = shown) }
+
+    /** Gives [item] a colour of its own on the bar; null is the usual one. */
+    fun colorOnBar(item: BarItem, color: Color?) = change(item) { it.copy(color = color) }
+
+    private fun change(item: BarItem, to: (BarPlace) -> BarPlace) = arrange(bar.map { if (it.item == item) to(it) else it })
+
+    fun arrange(places: List<BarPlace>) {
+        bar = places
+        system.save("bar", if (places == USUAL_BAR) "" else places.saved())
+    }
+
+    // -----------------------------------------------------------------------------------------
     // Workspaces and applications
     // -----------------------------------------------------------------------------------------
 
@@ -126,14 +169,26 @@ class ShellModel(val system: ShellSystem) : Entity() {
                 .map { known[it] ?: Workspace(it, 0) }
         }
 
+    /** The workspaces for the bar on [screen]: those on it, where there are several monitors. */
+    fun workspacesOn(screen: String): List<Workspace> {
+        val here = screens.find { it.name == screen }?.takeIf { screens.size > 1 } ?: return shownWorkspaces
+        val known = workspaces.filter { it.id > 0 && it.screen == screen }
+        return if (here.workspace <= 0 || known.any { it.id == here.workspace }) known.sortedBy { it.id }
+        else (known + Workspace(here.workspace, 0, screen = screen)).sortedBy { it.id }
+    }
+
+    fun workspaceOn(screen: String): Int = screens.find { it.name == screen }?.workspace ?: activeWorkspace
+
+    fun titleOn(screen: String): String = if (screens.size < 2) windowTitle else screens.find { it.name == screen }?.title ?: windowTitle
+
     fun focusWorkspace(id: Int) {
         if (id != activeWorkspace) system.focusWorkspace(id)
     }
 
-    /** One workspace on or back, staying among those shown. */
-    fun stepWorkspace(step: Int) {
-        val ids = shownWorkspaces.map { it.id }
-        ids.getOrNull(ids.indexOf(activeWorkspace) + step)?.let(::focusWorkspace)
+    /** One workspace on or back, staying among those shown on [screen]. */
+    fun stepWorkspace(step: Int, screen: String = "") {
+        val ids = workspacesOn(screen).map { it.id }
+        ids.getOrNull(ids.indexOf(workspaceOn(screen)) + step)?.let(::focusWorkspace)
     }
 
     /** The apps started most, most used first. */
@@ -166,6 +221,96 @@ class ShellModel(val system: ShellSystem) : Entity() {
         close()
         system.session(action)
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Windows: the switcher and the dock
+    // -----------------------------------------------------------------------------------------
+
+    /** The windows the switcher shows, the one used last first; they keep their places while it is open. */
+    var switchable by state(emptyList<OpenWindow>())
+        private set
+    /** Which of the [switchable] is chosen, null while the switcher is closed. */
+    var switching by state<Int?>(null)
+        private set
+
+    /** Opens the switcher at the window used before this one, or goes on by [step]. */
+    fun switchWindow(step: Int) {
+        val now = switching
+        if (now == null) {
+            switchable = windows.sortedBy { it.recent }
+            if (switchable.isEmpty()) return
+            close()
+        }
+        switching = ((now ?: 0) + step).mod(switchable.size)
+    }
+
+    /** What a key does: [switchWindow] with the windows as they are now. */
+    fun nextWindow(step: Int) { if (switching != null) switchWindow(step) else system.readWindows { switchWindow(step) } }
+
+    fun takeWindow(index: Int? = switching) {
+        val window = index?.let(switchable::getOrNull)
+        cancelSwitch()
+        if (window != null) system.focusWindow(window)
+    }
+
+    fun cancelSwitch() { switching = null }
+
+    /** The application [window] belongs to, as far as the .desktop files tell. */
+    fun appOf(window: OpenWindow): App? {
+        fun same(name: String) = name.isNotEmpty() && name.equals(window.app, ignoreCase = true)
+        return apps.find { same(it.windowClass) } ?: apps.find { same(it.file) } ?: apps.find { same(it.name) }
+            ?: apps.find { same(it.file.substringAfterLast('.')) } ?: apps.find { same(it.command.substringBefore(' ').substringAfterLast('/')) }
+    }
+
+    var dock by state(false)
+    /** The names of the applications that stay in the dock while they do not run. */
+    var kept by state(emptyList<String>())
+    /** The dock's entry whose menu is open. */
+    var dockMenu by state<String?>(null)
+
+    val docked: List<DockItem>
+        get() {
+            val running = windows.sortedBy { it.id }.groupBy { appOf(it)?.name ?: it.app }
+            return (kept + (running.keys - kept.toSet())).mapNotNull { name ->
+                val app = apps.find { it.name == name }
+                val open = running[name].orEmpty()
+                if (app == null && open.isEmpty()) null else DockItem(name, app, open, name in kept)
+            }
+        }
+
+    /** Starts what [item] stands for, or goes to its window used last, or on to the next if that is in use. */
+    fun press(item: DockItem) {
+        val at = item.windows.indexOfFirst { it.active }
+        when {
+            item.windows.isEmpty() -> item.app?.let(::launch)
+            at >= 0 -> if (item.windows.size > 1) system.focusWindow(item.windows[(at + 1) % item.windows.size])
+            else -> system.focusWindow(item.windows.minBy { it.recent })
+        }
+    }
+
+    fun keepInDock(item: DockItem, keep: Boolean) {
+        kept = if (keep) kept + item.name else kept - item.name
+        system.save("kept", kept.joinToString("\t"))
+    }
+
+    fun toggleDock() {
+        dock = !dock
+        dockMenu = null
+        if (dock) system.readWindows {}
+        system.save("dock", dock.toString())
+    }
+
+    /** The widgets on the desktop with where their middles are, in shares of the screen. */
+    var desktop by state(emptyMap<DesktopWidget, Pair<Float, Float>>())
+
+    fun toggleWidget(which: DesktopWidget) {
+        desktop = if (which in desktop) desktop - which else desktop + (which to (which.x to which.y))
+        saveDesktop()
+    }
+
+    fun move(which: DesktopWidget, to: Pair<Float, Float>) { if (which in desktop) desktop = desktop + (which to to) }
+
+    fun saveDesktop() = system.save("desktop", desktop.entries.joinToString(" ") { "${it.key.name}:${it.value.first}:${it.value.second}" })
 
     // -----------------------------------------------------------------------------------------
     // Sound, light and power. The new value shows at once; the system's own follows when it is read next.
@@ -223,8 +368,101 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     fun toggleNightLight() {
         nightLight = !nightLight
-        system.setNightLight(nightLight)
+        system.setNightLight(nightLight, nightKelvin)
         system.save("nightLight", nightLight.toString())
+    }
+
+    var nightPlan by state(NightPlan.Manual)
+    var nightFrom by state("22:00")
+    var nightUntil by state("07:00")
+    var nightKelvin by state(4_000)
+    /** What the plan wanted last: only when that changes does it switch, so that switching by hand lasts until then. */
+    private var planned: Boolean? = null
+
+    fun planNight(plan: NightPlan, from: String = nightFrom, until: String = nightUntil) {
+        nightPlan = plan
+        nightFrom = from
+        nightUntil = until
+        planned = null
+        system.save("nightPlan", "${plan.name} $from $until")
+        followNight()
+    }
+
+    /** Switches the night light if its time began or ended; the system's side calls this every minute. */
+    fun followNight() {
+        val (from, until) = when (nightPlan) {
+            NightPlan.Manual -> return
+            NightPlan.Sun -> (weather ?: return).let { it.sunset to it.sunrise }
+            NightPlan.Times -> nightFrom to nightUntil
+        }
+        val wanted = isBetween(clock.hour * 60 + clock.minute, minuteOf(from) ?: return, minuteOf(until) ?: return)
+        if (wanted == planned) return
+        planned = wanted
+        if (nightLight != wanted) toggleNightLight()
+    }
+
+    fun changeWarmth(kelvin: Int) {
+        nightKelvin = kelvin.coerceIn(2_500, 6_000) / 100 * 100
+        if (nightLight) system.setNightLight(true, nightKelvin)
+        system.save("nightKelvin", nightKelvin.toString())
+    }
+
+    /** Minutes until nobody counts as being there; 0 is never. */
+    var idleLock by state(0)
+    var idleOff by state(0)
+
+    fun changeIdle(lock: Int = idleLock, off: Int = idleOff) {
+        idleLock = lock
+        idleOff = off
+        system.setIdle(lock, off)
+        system.save("idle", "$lock $off")
+    }
+
+    /** The name of the [Scheme] in use. */
+    var scheme by state(SCHEMES.first().name)
+
+    fun chooseScheme(which: Scheme, look: Themes) {
+        scheme = which.name
+        wear(look)
+        system.save("scheme", which.name)
+        tellApps()
+    }
+
+    /** The accent somebody chose, null for the scheme's own. */
+    var accent by state<Color?>(null)
+
+    fun chooseAccent(color: Color?, look: Themes) {
+        accent = color
+        wear(look)
+        system.save("accent", color?.hex().orEmpty())
+        tellApps()
+    }
+
+    /** How the corners of everything are cut. */
+    var shape by state(ShellShape.Drop)
+
+    fun chooseShape(which: ShellShape, look: Themes) {
+        shape = which
+        wear(look)
+        system.save("shape", which.name)
+    }
+
+    /**
+     * What kpui's apps on this desktop take over from the shell stands in its settings file, which
+     * they watch: `shape`, and here the colour, which is empty for kpui's own. They have no schemes.
+     */
+    private fun tellApps() {
+        val own = SCHEMES.drop(1).find { it.name == scheme }?.light?.accent
+        system.save("appColor", (accent ?: own)?.hex().orEmpty())
+    }
+
+    /** Gives [look] what was chosen here. */
+    fun wear(look: Themes) = look.use(SCHEMES.find { it.name == scheme } ?: SCHEMES.first(), accent, shape)
+
+    fun chooseMode(mode: ThemeMode, look: Themes) {
+        look.mode = mode
+        system.setDark(when (mode) { ThemeMode.Light -> false; ThemeMode.Dark -> true; ThemeMode.System -> null })
+        system.save("mode", mode.name)
     }
 
     fun toggleCaffeine() {
@@ -328,11 +566,7 @@ class ShellModel(val system: ShellSystem) : Entity() {
 
     /** The [toasts], or none while a panel is open in their corner: they would cover it, and come up again after it. */
     val shownToasts: List<Notice>
-        get() = when (panel) {
-            null, Panel.Launcher, Panel.Emoji, Panel.Wallpapers, Panel.Monitors -> toasts
-            Panel.Control -> if (anchor == CLOCK) toasts else emptyList()
-            else -> emptyList()
-        }
+        get() = if (panel == null || panelSide != BarSide.End) toasts else emptyList()
     var history by state(emptyList<Notice>())
         private set
     var quiet by state(false)
@@ -464,10 +698,13 @@ class ShellModel(val system: ShellSystem) : Entity() {
         close()
     }
 
-    fun chooseWallpaper(which: Wallpaper) {
-        wallpaper = which
-        system.setWallpaper(which)
-        system.save("wallpaper", which.path)
+    fun wallpaperOn(screen: String): Wallpaper? = ownWallpapers[screen] ?: wallpaper
+
+    /** Makes [which] the background of the monitor [on], or of all of them. */
+    fun chooseWallpaper(which: Wallpaper, on: String? = null) {
+        if (on == null) { wallpaper = which; ownWallpapers = emptyMap() } else ownWallpapers = ownWallpapers + (on to which)
+        system.save("wallpaper", wallpaper?.path.orEmpty())
+        system.save("wallpapers", ownWallpapers.entries.joinToString("\t") { "${it.key}=${it.value.path}" })
     }
 
     companion object {

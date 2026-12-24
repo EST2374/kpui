@@ -204,8 +204,32 @@ data class EditorSettings(
     /** One step larger or smaller, within the limits. */
     fun zoom(steps: Int): EditorSettings = copy(fontSize = (fontSize + steps).coerceIn(MIN_FONT, MAX_FONT))
 
+    /** The settings as text, one `name=value` a line, for keeping them across starts. */
+    fun encode(): String = "$FONT_SIZE=$fontSize\n$TAB_SIZE=$tabSize\n$APPEARANCE=${appearance.name}\n$AUTO_SAVE=$autoSave\n"
+
     companion object {
         const val MIN_FONT = 8f
         const val MAX_FONT = 32f
+
+        private const val FONT_SIZE = "fontSize"
+        private const val TAB_SIZE = "tabSize"
+        private const val APPEARANCE = "appearance"
+        private const val AUTO_SAVE = "autoSave"
+
+        /**
+         * Reads what [encode] wrote. A setting that is missing or that this version does not
+         * understand has its default, and names it does not know are passed over: the text may
+         * come from an older or a newer editor, or from a user who changed it by hand.
+         */
+        fun decode(text: String): EditorSettings {
+            val values = text.lineSequence().filter { '=' in it }.associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+            val default = EditorSettings()
+            return EditorSettings(
+                fontSize = values[FONT_SIZE]?.toFloatOrNull()?.takeIf { it in MIN_FONT..MAX_FONT } ?: default.fontSize,
+                tabSize = values[TAB_SIZE]?.toIntOrNull()?.takeIf { it in 1..16 } ?: default.tabSize,
+                appearance = Appearance.entries.firstOrNull { it.name == values[APPEARANCE] } ?: default.appearance,
+                autoSave = values[AUTO_SAVE]?.toBooleanStrictOrNull() ?: default.autoSave,
+            )
+        }
     }
 }

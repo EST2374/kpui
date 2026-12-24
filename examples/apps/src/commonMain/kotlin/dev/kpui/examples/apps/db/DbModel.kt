@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.db
 
 import dev.kpui.*
+import dev.kpui.examples.apps.reasonOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -383,7 +384,7 @@ class DbModel(
             val bytes = try {
                 file.read()
             } catch (e: Exception) {
-                error = "${file.name} could not be read: ${e.message ?: e}"
+                error = "${file.name} could not be read. ${reasonOf(e)}"
                 opening = false
                 return@launch
             }
@@ -417,7 +418,7 @@ class DbModel(
                 withContext(io) { runCatching { old.close() } }
                 start()
             } catch (e: Exception) {
-                error = "$name could not be opened: ${e.message ?: e}"
+                error = "$name could not be opened. ${reasonOf(e)}"
             } finally {
                 opening = false
             }

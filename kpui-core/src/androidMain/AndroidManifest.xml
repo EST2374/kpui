@@ -2,10 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <!-- Asks the system for permissions, roles and activity results (Window.ask).
-             Translucent, so the app's screen stays visible under the system's dialog. -->
+             Translucent, so the app's screen stays visible under the system's dialog.
+             In the process that asks, because the waiting question lives there. -->
         <activity
             android:name="dev.kpui.android.KpuiRequestActivity"
             android:exported="false"
+            android:multiprocess="true"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
@@ -14,7 +16,7 @@
             android:name="dev.kpui.android.KpuiNotificationReceiver"
             android:exported="false" />
         <!-- Hands kpui the application's context at the process's start, for Kpui.settings and
-             Kpui.secrets (K7). Serves no data. -->
+             Kpui.secrets (K7), and keeps the settings of the app's further processes. -->
         <provider
             android:name="dev.kpui.android.KpuiInitProvider"
             android:authorities="${applicationId}.kpui-init"

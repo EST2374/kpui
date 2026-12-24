@@ -10,7 +10,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Telephony
 import dev.kpui.Image
+import dev.kpui.ImageRequest
 import dev.kpui.Subscription
+import dev.kpui.android.ContentImage
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.messages.Attachment
 import dev.kpui.examples.apps.messages.BackupMessage
@@ -28,6 +30,7 @@ import dev.kpui.examples.apps.messages.MmsNotice
 import dev.kpui.examples.apps.messages.MmsPdu
 import dev.kpui.examples.apps.messages.Person
 import dev.kpui.examples.apps.messages.Sim
+import dev.kpui.examples.apps.messages.mayMove
 import dev.kpui.examples.apps.messages.simFor
 import dev.kpui.examples.apps.messages.snippetOf
 import java.util.concurrent.ConcurrentHashMap
@@ -176,7 +179,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                     // The layout of the slides, not content.
                     type == "application/smil" -> null
                     type.startsWith("text/plain") -> MessagePart.Text(c.getString(3) ?: readText(c.getLong(0)))
-                    type.startsWith("image/") -> MessagePart.Picture("part:${c.getLong(0)}")
+                    type.startsWith("image/") -> MessagePart.Picture("part:${c.getLong(0)}", mayMove = mayMove(type))
                     type.startsWith("video/") -> MessagePart.Video("part:${c.getLong(0)}", c.getString(4) ?: c.getString(5).orEmpty(), durationOf(c.getLong(0)))
                     type.startsWith("audio/") -> MessagePart.Audio("part:${c.getLong(0)}", c.getString(4) ?: c.getString(5).orEmpty(), durationOf(c.getLong(0)))
                     else -> MessagePart.File(kindOf(type), c.getString(4) ?: c.getString(5).orEmpty())
@@ -267,7 +270,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     override suspend fun picture(key: String, maxSide: Int): Image? = withContext(Dispatchers.IO) {
         // A part of a stored MMS, or a picture or video the user picked to send (its own URI).
-        val uri = if (key.startsWith("part:")) Uri.parse("content://mms/part/" + key.removePrefix("part:")) else Uri.parse(key)
+        val uri = uriOf(key)
         try {
             if (kindOf(uri)?.startsWith("video/") == true) return@withContext frameOf(uri, maxSide)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -282,6 +285,11 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             null
         }
     }
+
+    override fun movingPicture(key: String): ImageRequest = ContentImage(app, uriOf(key))
+
+    private fun uriOf(key: String): Uri =
+        if (key.startsWith("part:")) Uri.parse("content://mms/part/" + key.removePrefix("part:")) else Uri.parse(key)
 
     /** The content type of [uri]: a part's own, or what the store says of a picked one. */
     private fun kindOf(uri: Uri): String? {

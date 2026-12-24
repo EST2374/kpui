@@ -139,6 +139,7 @@ private fun ParentElement.mdBlock(block: MdBlock, look: MdLook, previous: MdBloc
                 img(request) {
                     mt(gapAbove.px); wFull(); h((220f * look.scale).px); drop(12f * look.scale); bg(codeBackground(palette))
                     label(block.alt.ifEmpty { "Picture" })
+                    play()
                 }
             } else {
                 div {

@@ -324,7 +324,10 @@ class IsleView(
                 item("Open") { model.launch(app, null) }
                 val shortcuts = model.shortcuts(app)
                 if (shortcuts.isNotEmpty()) submenu("Shortcuts") {
-                    for (shortcut in shortcuts) item(shortcut.label) { model.startShortcut(app, shortcut) }
+                    for (shortcut in shortcuts) {
+                        val image = shortcut.icon
+                        item(shortcut.label, icon = if (image == null) null else ({ img(image) { size(24.px) } })) { model.startShortcut(app, shortcut) }
+                    }
                 }
                 separator()
                 item(if (model.inDock(app)) "Take out of the dock" else "Add to the dock") { model.toggleDock(app) }
@@ -404,15 +407,13 @@ class IsleView(
                 button("Done", ButtonVariant.Primary) { id("date-done"); onClick { model.closeDate() } }
             }
         }
-        dialog(model.resetOpen, { model.resetOpen = false }, "Put everything back?") {
-            col(); gap(16.px); maxW(340.px)
-            text("The hour, the weather, the colours and the dock go back to how they were at first.")
-            div {
-                row(); justifyEnd(); gap(8.px)
-                button("Cancel", ButtonVariant.Ghost) { onClick { model.resetOpen = false } }
-                button("Put back", ButtonVariant.Danger) { id("reset-yes"); onClick { model.reset(); stage.resetView() } }
-            }
+        val putBack = if (!model.resetOpen) null else Confirmation(
+            "Put everything back?", "The hour, the weather, the colours and the dock go back to how they were at first.", "Put back",
+        ) {
+            model.reset()
+            stage.resetView()
         }
+        confirmDialog(putBack, onClose = { model.resetOpen = false }) { maxW(340.px) }
     }
 
     internal companion object {

@@ -1,5 +1,6 @@
 package dev.kpui.examples.keyboard.android
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -14,11 +15,13 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View as AndroidView
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.examples.keyboard.ActionKey
 import dev.kpui.examples.keyboard.Capitals
 import dev.kpui.examples.keyboard.CaretKeys
+import dev.kpui.examples.keyboard.Copied
 import dev.kpui.examples.keyboard.EditKey
 import dev.kpui.examples.keyboard.EmojiList
 import dev.kpui.examples.keyboard.KeyTick
@@ -30,6 +33,7 @@ import dev.kpui.examples.keyboard.KeyboardModel
 import dev.kpui.examples.keyboard.KeyboardView
 import dev.kpui.examples.keyboard.OwnEdits
 import dev.kpui.examples.keyboard.TextTarget
+import dev.kpui.examples.keyboard.endsWordAt
 import dev.kpui.examples.keyboard.fieldReported
 
 /**
@@ -53,8 +57,17 @@ class KeyboardService : InputMethodService() {
     // the reports, so that a backspace need not ask the app (and wait for it) every time.
     private var selected = false
 
+    // How many of the keys pressed without a field the log was told of.
+    private var reportedWithoutField = 0
+
     // The field typed into, while the keyboard is up.
     private var written: Target? = null
+
+    private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
+
+    // Something was copied while the keyboard is up. Asked for only then: what is copied while
+    // it is away is looked at when it comes up, and not at all where that was long ago.
+    private val clips = ClipboardManager.OnPrimaryClipChangedListener { model.copiedChanged() }
 
     override fun onCreateInputView(): AndroidView {
         measureScreen(resources.configuration)
@@ -89,12 +102,18 @@ class KeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         edits.start(if (info.initialSelStart == info.initialSelEnd) info.initialSelStart else -1)
         selected = info.initialSelStart != info.initialSelEnd
+        if (model.keysWithoutField != reportedWithoutField) {
+            Log.w(TAG, "${model.keysWithoutField - reportedWithoutField} keys pressed with no field to write to")
+            reportedWithoutField = model.keysWithoutField
+        }
         val created = Target(info)
+        if (written == null) clipboard.addPrimaryClipChangedListener(clips)
         written = created
         model.start(fieldOf(info), created)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        if (written != null) clipboard.removePrimaryClipChangedListener(clips)
         written = null
         model.finish()
         super.onFinishInputView(finishingInput)
@@ -215,6 +234,28 @@ class KeyboardService : InputMethodService() {
 
         override fun textBefore(length: Int): String = currentInputConnection?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
 
+        override fun textAfter(length: Int): String = currentInputConnection?.getTextAfterCursor(length, 0)?.toString().orEmpty()
+
+        override fun takeUp(word: String): Boolean {
+            val connection = currentInputConnection ?: return false
+            // The region is told in places of the whole text, and one that is off would have the
+            // next letter written over other words. So the field says where it is, after every
+            // edit so far, and what is there; without that the word stays as it is.
+            val end = if (Build.VERSION.SDK_INT >= 31) {
+                val around = connection.getSurroundingText(word.length, 1, 0) ?: return false
+                if (around.offset < 0 || !endsWordAt(around.text, around.selectionStart, around.selectionEnd, word)) return false
+                around.offset + around.selectionStart
+            } else {
+                val all = connection.getExtractedText(ExtractedTextRequest(), 0) ?: return false
+                if (!endsWordAt(all.text ?: return false, all.selectionStart, all.selectionEnd, word)) return false
+                all.startOffset + all.selectionStart
+            }
+            carets.stop()
+            if (!connection.setComposingRegion(end - word.length, end)) return false
+            edits.takenUp(word.length, end, SystemClock.uptimeMillis())
+            return true
+        }
+
         override fun moveCaret(steps: Int) = carets.columns(steps, SystemClock.uptimeMillis())
 
         override fun moveCaretLines(steps: Int) = carets.lines(steps, SystemClock.uptimeMillis())
@@ -269,6 +310,19 @@ class KeyboardService : InputMethodService() {
             }
         }
 
+        override fun copied(): Copied? {
+            // Android says when something was copied from version 8 on.
+            if (Build.VERSION.SDK_INT < 26) return null
+            // What it is comes first: the text itself is read only where it will be offered.
+            val about = clipboard.primaryClipDescription ?: return null
+            val age = System.currentTimeMillis() - about.timestamp
+            if (age !in 0 until Copied.OFFERED_MILLIS || !about.hasMimeType("text/*")) return null
+            val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text ?: return null
+            // One call to the app takes a megabyte at most, together with all others under way.
+            if (text.length > MOST_COPIED) return null
+            return Copied(text.toString(), about.timestamp, age, secret = about.extras?.getBoolean(IS_SENSITIVE) == true)
+        }
+
         override fun openSettings() {
             requestHideSelf(0)
             startActivity(Intent(this@KeyboardService, KeyboardSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -297,6 +351,10 @@ class KeyboardService : InputMethodService() {
         private const val TAG = "KpuiKeyboard"
         private var shared: KeyboardModel? = null
 
+        /** Where the keys' look comes from, once there is a [keyboardModel]. */
+        internal var appsLook: AppsLook? = null
+            private set
+
         /**
          * The keyboard's model, one for its process: the keys and the settings
          * ([KeyboardSettingsActivity], in the same process) see the same height and learned
@@ -320,8 +378,26 @@ class KeyboardService : InputMethodService() {
                 val list = assets.open("keyboard/emoji.txt").use { EmojiList.parse(it.readBytes().decodeToString()) }.only(paint::hasGlyph)
                 if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "${list.all.size} emoji loaded in ${SystemClock.uptimeMillis() - started} ms")
                 list
-            }).also { shared = it }
+            }, phoneLanguage = phoneLanguage(context)).also {
+                shared = it
+                appsLook = AppsLook(context, it.look).also(AppsLook::ask)
+            }
         }
+
+        /** The first of the phone's languages that the keyboard has letters for; else English. */
+        private fun phoneLanguage(context: Context): KeyboardLanguage {
+            val locales = context.resources.configuration.locales
+            for (i in 0 until locales.size()) when (locales[i].language) {
+                "de" -> return KeyboardLanguage.German
+                "en" -> return KeyboardLanguage.English
+            }
+            return KeyboardLanguage.English
+        }
+
+        private const val MOST_COPIED = 100_000
+
+        // ClipDescription's constant from API 33 on; password managers set it on older systems too.
+        private const val IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
 
         // EditorInfo's constant from API 26 on; the flag is only read, so older systems never set it.
         private const val IME_FLAG_NO_PERSONALIZED_LEARNING = 0x1000000

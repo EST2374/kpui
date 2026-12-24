@@ -215,6 +215,32 @@ class AccessTest {
     }
 
     @Test
+    fun whoAsksHearsHowItEnded() {
+        val window = HeadlessWindow(100, 100, clock = VirtualClock()) { object : View() { override fun render(): Element = div {} } }
+        host = window
+        window.answerRequests = null
+        val access = AccessModel(Need(listOf("contacts")), window.window.asker())
+        val heard = ArrayList<Access>()
+        access.check { heard += it }
+        window.advance(0)
+        window.answer(window.openRequests.single() as PermissionRequest, PermissionAnswer(mapOf("contacts" to PermissionState.Denied)))
+        window.advance(0)
+        assertEquals(listOf(Access.Denied), heard)
+
+        access.request { heard += it }
+        window.advance(0)
+        // While the dialog is up, neither another tap nor a look hears anything.
+        access.request { heard += it }
+        access.check { heard += it }
+        window.advance(1_000)
+        assertEquals(1, heard.size)
+        window.answer(window.openRequests.single() as PermissionRequest, PermissionAnswer(mapOf("contacts" to PermissionState.Granted)))
+        window.advance(0)
+        assertEquals(listOf(Access.Denied, Access.Granted), heard)
+        assertEquals(Access.Granted, access.access, "and the state says the same")
+    }
+
+    @Test
     fun aRoleIsNoticedWhenTheAppComesBack() {
         val window = HeadlessWindow(100, 100, clock = VirtualClock()) { object : View() { override fun render(): Element = div {} } }
         host = window

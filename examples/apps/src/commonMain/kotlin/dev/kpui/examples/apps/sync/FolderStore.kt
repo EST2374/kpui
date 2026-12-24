@@ -15,8 +15,8 @@ import kotlinx.coroutines.withContext
  * programs use too (vdirsyncer's "vdir", khal, khard); the name and the colour of a shelf are the
  * files `displayname` and `color` in its folder. [FolderSync] keeps them in step with kpui-backend.
  *
- * Everything is read once and then kept in memory, [read] making a [T] of each text; the calls and
- * the changes are the UI thread's.
+ * Everything is read once ([loadAgain] does it anew) and then kept in memory, [read] making a [T]
+ * of each text; the calls and the changes are the UI thread's.
  */
 internal class FolderStore<T>(
     private val folder: File,
@@ -37,6 +37,9 @@ internal class FolderStore<T>(
     private val itemsByKey = LinkedHashMap<String, Kept<T>>()
     private val reading = Mutex()
     private var loaded = false
+
+    // Counts what is written here, for [loadAgain].
+    private var writes = 0
     private var listeners = emptyList<() -> Unit>()
 
     /** Called after a change made here, for the sync. */
@@ -60,6 +63,44 @@ internal class FolderStore<T>(
      */
     suspend fun load() = reading.withLock {
         if (loaded) return@withLock
+        take(readFolder())
+        loaded = true
+        if (shelvesByKey.isEmpty() && starting != null) write(starting)
+    }
+
+    /**
+     * Reads the folder once more, after somebody else wrote into it, and tells the app. What is
+     * known stays where it cannot be read; a store that nobody asked yet reads it when somebody does.
+     */
+    suspend fun loadAgain() {
+        reading.withLock {
+            if (!loaded) return
+            do {
+                val before = writes
+                val found = try {
+                    readFolder()
+                } catch (e: IOException) {
+                    return
+                }
+                // Something written here meanwhile may be missing in what was read.
+                val whole = before == writes
+                if (whole) take(found)
+            } while (!whole)
+        }
+        changed()
+    }
+
+    private class Found<T>(val shelves: List<Shelf>, val items: List<Kept<T>>)
+
+    private fun take(found: Found<T>) {
+        shelvesByKey.clear()
+        itemsByKey.clear()
+        for (shelf in found.shelves) shelvesByKey[shelf.key] = shelf
+        for (kept in found.items) itemsByKey[kept.key] = kept
+    }
+
+    private suspend fun readFolder(): Found<T> {
+        val known = HashMap(itemsByKey)
         val foundShelves = ArrayList<Shelf>()
         val foundItems = ArrayList<Kept<T>>()
         withContext(io) {
@@ -73,15 +114,13 @@ internal class FolderStore<T>(
                 }
                 for (file in (dir.listFiles() ?: throw IOException("${dir.name} cannot be read")).sortedBy { it.name }) {
                     if (!file.name.endsWith(extension) || file.name.startsWith(".")) continue
+                    val key = file.name.removeSuffix(extension)
                     val text = file.readText()
-                    foundItems += Kept(file.name.removeSuffix(extension), dir.name, text, read(text))
+                    foundItems += known[key]?.takeIf { it.shelf == dir.name && it.text == text } ?: Kept(key, dir.name, text, read(text))
                 }
             }
         }
-        for (shelf in foundShelves) shelvesByKey[shelf.key] = shelf
-        for (kept in foundItems) itemsByKey[kept.key] = kept
-        loaded = true
-        if (shelvesByKey.isEmpty() && starting != null) write(starting)
+        return Found(foundShelves, foundItems)
     }
 
     /** Whether the folder is read, reading it when it was not yet. */
@@ -131,6 +170,7 @@ internal class FolderStore<T>(
     }
 
     fun write(shelf: Shelf) {
+        writes++
         val dir = File(folder, shelf.key)
         write(File(dir, NAME), shelf.name)
         if (shelf.color != null) write(File(dir, COLOR), hex(shelf.color))
@@ -139,6 +179,7 @@ internal class FolderStore<T>(
     }
 
     fun write(key: String, shelf: String, text: String) {
+        writes++
         val old = itemsByKey[key]
         if (old == null || old.shelf != shelf || old.text != text) write(File(File(folder, shelf), key + extension), text)
         if (old != null && old.shelf != shelf) delete(File(File(folder, old.shelf), key + extension))
@@ -159,12 +200,14 @@ internal class FolderStore<T>(
 
     fun remove(key: String) {
         val kept = itemsByKey[key] ?: return
+        writes++
         delete(File(File(folder, kept.shelf), key + extension))
         itemsByKey.remove(key)
     }
 
     fun removeShelf(key: String) {
         if (key !in shelvesByKey) return
+        writes++
         val dir = File(folder, key)
         for (name in listOf(NAME, COLOR, ORDER)) delete(File(dir, name))
         // Goes only when nothing is left in it.

@@ -166,6 +166,19 @@ class DateNames(
  * [firstDayOfWeek] is the column the weeks start in, 1 (Monday) to 7 (Sunday): 7 where weeks
  * start on Sunday. [names] are the words it shows.
  *
+ * [below] adds what an app knows of a day under its number, such as dots for its appointments:
+ * it is called for each day of the month with the box under it, which is as wide as the
+ * column. Give what it adds the same height on every day, empty ones too, or the weeks come
+ * out of different heights. A tap there chooses the day as well. The picker is 280 wide;
+ * `style = { wFull() }` makes it as wide as its box.
+ *
+ * ```
+ * datePicker(day, shown, { shown = it }, below = { date ->
+ *     h(8.px); center()
+ *     if (date in busy) div { size(5.px); roundedFull(); bg(theme.palette.accent) }
+ * }) { day = it }
+ * ```
+ *
  * With the keyboard, the grid of days takes the focus: the arrows move the chosen day by a day
  * or a week, Page Up and Page Down by a month, Home and End to the first and last day of the
  * month; the month shown follows. A screen reader finds each day as a button named by its
@@ -185,9 +198,10 @@ fun datePicker(
     firstDayOfWeek: Int = 1,
     names: DateNames = DateNames.English,
     enabled: Boolean = true,
+    below: (Div.(CalendarDate) -> Unit)? = null,
     style: Div.() -> Unit = {},
     onChange: (CalendarDate) -> Unit,
-): Div = buildDatePicker(value, month, onMonthChange, today, min, max, firstDayOfWeek, names, enabled, style, onChange)
+): Div = buildDatePicker(value, month, onMonthChange, today, min, max, firstDayOfWeek, names, enabled, below, style, onChange)
 
 /** Adds a [datePicker] to this element. */
 fun ParentElement.datePicker(
@@ -200,9 +214,10 @@ fun ParentElement.datePicker(
     firstDayOfWeek: Int = 1,
     names: DateNames = DateNames.English,
     enabled: Boolean = true,
+    below: (Div.(CalendarDate) -> Unit)? = null,
     style: Div.() -> Unit = {},
     onChange: (CalendarDate) -> Unit,
-): Div = add(buildDatePicker(value, month, onMonthChange, today, min, max, firstDayOfWeek, names, enabled, style, onChange))
+): Div = add(buildDatePicker(value, month, onMonthChange, today, min, max, firstDayOfWeek, names, enabled, below, style, onChange))
 
 /** The side of a day's square in the grid. */
 private const val DAY = 40f
@@ -217,6 +232,7 @@ private fun buildDatePicker(
     firstDayOfWeek: Int,
     names: DateNames,
     enabled: Boolean,
+    below: (Div.(CalendarDate) -> Unit)?,
     style: Div.() -> Unit,
     onChange: (CalendarDate) -> Unit,
 ): Div {
@@ -300,7 +316,7 @@ private fun buildDatePicker(
             val chosen = date == value
             val can = enabled && allowed(date)
             div {
-                h(DAY.px); flex(); center()
+                if (below == null) { h(DAY.px); flex(); center() } else { col(); itemsCenter(); minW(0.px) }
                 div {
                     id("day-$d")
                     size(DAY.px); flex(); center(); roundedFull()
@@ -325,6 +341,11 @@ private fun buildDatePicker(
                     current.styles.apply(this, "datepicker.day")
                     if (date == today) current.styles.apply(this, "datepicker.day.today")
                     if (chosen) current.styles.apply(this, "datepicker.day.selected")
+                }
+                if (below != null) div {
+                    wFull(); flex()
+                    if (can) onClick { if (!chosen) onChange(date) } else opacity(0.35f)
+                    below(date)
                 }
             }
         }
