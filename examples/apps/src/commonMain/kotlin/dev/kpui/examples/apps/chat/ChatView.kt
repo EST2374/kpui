@@ -121,7 +121,7 @@ class ChatView(
             col(); flex1(); overflowYScroll()
             val chats = model.visibleChats
             if (chats.isEmpty()) {
-                div { p(24.px); justifyCenter(); row(); caption("No chats match “${model.search.trim()}”.") }
+                div { p(24.px); justifyCenter(); row(); caption(if (model.search.isBlank()) "No chats yet." else "No chats match “${model.search.trim()}”.") }
             }
             for ((index, chat) in chats.withIndex()) {
                 // No line under the last row, nor at either edge of the chosen one, whose own

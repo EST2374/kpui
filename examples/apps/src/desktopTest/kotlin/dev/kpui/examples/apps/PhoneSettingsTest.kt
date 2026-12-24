@@ -1190,9 +1190,43 @@ class PhoneSettingsTest {
         window.slideDone()
         assertEquals(SettingsScreen.Schedule("rule-1"), model.nav.top)
         window.click("schedule-remove")
+        window.advance(0)
+        assertEquals(2, phone.schedulesKept.size, "it asks first")
+        window.click("confirm-action")
         window.slideDone()
         assertEquals(listOf("rule-2"), phone.schedulesKept.map { it.id })
         assertFalse(window.shows("Night"))
+    }
+
+    @Test
+    fun leavingAChangedScheduleAsksFirst() {
+        val phone = SamplePhoneSettings(granted = mutableSetOf(Grant.DoNotDisturb))
+        val (window, model) = open(phone)
+        window.click("setting-DoNotDisturb")
+        window.slideDone()
+        val page = SettingsScreen.Page(PhoneSetting.DoNotDisturb)
+        window.click("schedule-rule-1")
+        window.slideDone()
+        assertTrue(window.window.back())
+        window.slideDone()
+        assertEquals(page, model.nav.top, "nothing changed, nothing to ask")
+        window.click("schedule-rule-1")
+        window.slideDone()
+        window.click("schedule-quiet-Alarms")
+        window.renderFrame()
+        assertTrue(window.window.back())
+        window.advance(0)
+        assertTrue(window.shows("Discard your changes?"))
+        window.clickText("Keep editing")
+        window.slideDone()
+        assertEquals(SettingsScreen.Schedule("rule-1"), model.nav.top)
+        assertTrue(model.draftChanged)
+        assertTrue(window.window.back())
+        window.advance(0)
+        window.click("confirm-action")
+        window.slideDone()
+        assertEquals(page, model.nav.top)
+        assertNull(model.draft)
     }
 
     @Test

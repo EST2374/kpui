@@ -488,11 +488,14 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private var carded: MapPlace? = null
     private var leaving: Job? = null
 
+    // A finger threw the card away: it leaves downwards.
+    private var cardThrown = false
+
     // A finger on the place's card: dragged down far enough, it takes the card away.
     private val cardDrag = SheetDrag()
 
     // What the card of a stop shows.
-    private val board = DeparturesPanel(model, cardDrag)
+    private val board = DeparturesPanel(model, cardDrag, ::throwCard)
 
     // And what the search's panel last showed, for the same reason.
     private class Paneled(val searching: Boolean, val note: String?, val results: List<MapPlace>?, val recents: List<MapPlace>, val credit: String?)
@@ -504,6 +507,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
     private var searchField by state(model.searchServer)
     private var routeField by state(model.routeServer)
 
+    // The question before the last places are forgotten.
+    private var asking by state<Confirmation?>(null)
+
     override fun render(): Element = surface(themes) {
         col(); bg(theme.palette.window)
         navHost(model.nav, back = ::back) { screen ->
@@ -512,6 +518,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                 MapsScreen.Settings -> settings()
             }
         }
+        confirmDialog(asking, onClose = { asking = null })
     }
 
     // -----------------------------------------------------------------------------------------
@@ -626,7 +633,8 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
                         text("Last places") { size(12.px); color(palette.textMuted) }
                         button("Clear", ButtonVariant.Ghost) {
                             if (open) {
-                                id("recents-clear"); onClick { model.clearRecents() }
+                                id("recents-clear")
+                                onClick { asking = Confirmation("Clear the last places?", "The places you looked at last are no longer offered here.", "Clear") { model.clearRecents() } }
                             }
                         }
                     }
@@ -768,8 +776,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         div {
             absolute(); left(0.px); right(0.px); bottom(0.px); h(high.px); col()
             animate(if (open) 1f else 0f, if (open) CARD_IN else CARD_OUT, from = 0f) { t -> opacity(t); translate(0.px, ((1f - t) * 24f).px) }
-            // Under the finger at once, and back down where it rests when let go short.
-            animate(cardDrag.pull.coerceAtLeast(0f), if (cardDrag.dragging) 0 else CARD_IN) { y -> bottom((-y).px) }
+            // Under the finger at once; let go of short it comes back to where it rests, else it
+            // goes on down as it fades.
+            if (open) cardThrown = false
+            val rest = if (cardThrown) high else cardDrag.pull.coerceAtLeast(0f)
+            animate(rest, CARD_SPRING, held = cardDrag.dragging, velocity = cardDrag.speed) { y -> bottom((-y).px) }
             if (showsDepartures(place)) with(board) { card(place, open) } else placeCardBody(place, open)
         }
     }
@@ -778,6 +789,11 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
     private fun cardHeight(place: MapPlace?, mapHeight: Float) = if (showsDepartures(place)) MapsModel.stopCard(mapHeight) else CARD_HEIGHT
 
+    private fun throwCard() {
+        cardThrown = true
+        model.closePlace()
+    }
+
     private fun Div.placeCardBody(place: MapPlace, open: Boolean) {
         val palette = theme.palette
         div {
@@ -785,7 +801,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             p(16.px); pt(8.px); rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg()
             if (open) {
                 cardDrag.dragZone(this) { pull, velocity ->
-                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) model.closePlace()
+                    if (pull > CARD_HEIGHT * CARD_AWAY || velocity > SheetDrag.FLING) throwCard()
                 }
             }
             // Its handle says that it can be dragged away.
@@ -914,6 +930,9 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
         // The card is a small sheet; the panel hangs from its field like a menu (docs/LOOK.md, Motion).
         const val CARD_IN = 200
         const val CARD_OUT = 150
+
+        /** Takes the card back when a finger lets go of it, or on down. */
+        val CARD_SPRING = Spring(270)
         const val PANEL_IN = 150
         const val PANEL_OUT = 100
     }

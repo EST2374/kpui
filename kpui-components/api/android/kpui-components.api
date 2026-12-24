@@ -120,6 +120,17 @@ public final class dev/kpui/ComponentsKt {
 	public static synthetic fun textToolbar$default (Ljava/util/List;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Div;
 }
 
+public final class dev/kpui/Confirmation {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Lkotlin/jvm/functions/Function0;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getAction ()Ljava/lang/String;
+	public final fun getCancel ()Ljava/lang/String;
+	public final fun getDanger ()Z
+	public final fun getDetail ()Ljava/lang/String;
+	public final fun getRun ()Lkotlin/jvm/functions/Function0;
+	public final fun getTitle ()Ljava/lang/String;
+}
+
 public final class dev/kpui/CornerStyle : java/lang/Enum {
 	public static final field Drop Ldev/kpui/CornerStyle;
 	public static final field Leaf Ldev/kpui/CornerStyle;
@@ -348,6 +359,10 @@ public final class dev/kpui/PanesKt {
 }
 
 public final class dev/kpui/PopoversKt {
+	public static final fun confirmDialog (Ldev/kpui/Confirmation;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static final fun confirmDialog (Ldev/kpui/ParentElement;Ldev/kpui/Confirmation;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
+	public static synthetic fun confirmDialog$default (Ldev/kpui/Confirmation;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
+	public static synthetic fun confirmDialog$default (Ldev/kpui/ParentElement;Ldev/kpui/Confirmation;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
 	public static final fun contextMenu (Ldev/kpui/ParentElement;Ldev/kpui/Point;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static final fun contextMenu (Ldev/kpui/Point;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;)Ldev/kpui/Popover;
 	public static synthetic fun contextMenu$default (Ldev/kpui/ParentElement;Ldev/kpui/Point;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ldev/kpui/Popover;
