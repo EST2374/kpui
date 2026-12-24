@@ -7,6 +7,9 @@ import dev.kpui.Image
 import dev.kpui.Modifiers
 import dev.kpui.MotionPreference
 import dev.kpui.MouseButton
+import dev.kpui.PickFilesRequest
+import dev.kpui.PlatformRequest
+import dev.kpui.ShareFilesRequest
 import dev.kpui.SystemAppearance
 import dev.kpui.TextKind
 import dev.kpui.View
@@ -56,6 +59,9 @@ enum class BrowserRenderer {
  * page, by the field's [TextKind]; a password is kept out of it. Copying writes to the
  * system's clipboard; pasting takes what the page's `paste` event brings, since a page may not
  * read the clipboard when it likes.
+ *
+ * Files: [dev.kpui.pickFiles] opens the browser's picker, from a handler of a press or a key, and
+ * [dev.kpui.shareFiles] its share sheet, or downloads the files where it has none.
  */
 class BrowserWindow private constructor(
     private val canvas: JsAny,
@@ -249,6 +255,12 @@ class BrowserWindow private constructor(
     }
 
     override fun resetInputMethod() = mirror.forget()
+
+    override fun ask(request: PlatformRequest<*>, answer: (Any?) -> Unit) = when (request) {
+        is PickFilesRequest -> pickFiles(request, answer)
+        is ShareFilesRequest -> shareFiles(request, answer)
+        else -> answer(request.fallback)
+    }
 
     override fun setHandlesBack(handles: Boolean) {
         handlesBack = handles

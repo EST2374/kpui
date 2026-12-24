@@ -1,6 +1,11 @@
+@file:OptIn(UnsafeWasmMemoryApi::class)
+
 package dev.kpui.web
 
 import kotlin.js.Promise
+import kotlin.wasm.unsafe.UnsafeWasmMemoryApi
+import kotlin.wasm.unsafe.wasmMemory
+import kotlin.wasm.unsafe.withScopedMemoryAllocator
 
 // Small pieces of JavaScript that Kotlin/Wasm reaches by name. Each crossing costs a call, so
 // what is read in bulk (the pixels of a canvas) is copied by the browser into one typed array
@@ -10,21 +15,51 @@ internal fun jsLength(array: JsAny): Int = js("array.length")
 
 internal fun jsByte(array: JsAny, index: Int): Int = js("array[index]")
 
-/** The bytes of a `Uint8Array`. */
-internal fun JsAny.toByteArray(): ByteArray = ByteArray(jsLength(this)) { jsByte(this, it).toByte() }
+/** The bytes of a `Uint8Array`, in pieces through linear memory, which never shrinks again. */
+internal fun JsAny.toByteArray(): ByteArray {
+    val out = ByteArray(jsLength(this))
+    withScopedMemoryAllocator { allocator ->
+        val at = allocator.allocate(minOf(out.size, PIECE))
+        for (start in out.indices step PIECE) {
+            val size = minOf(PIECE, out.size - start)
+            jsPieceToMemory(wasmMemory, this, start, at.address.toInt(), size)
+            var p = at
+            for (i in start until start + size) {
+                out[i] = p.loadByte()
+                p += 1
+            }
+        }
+    }
+    return out
+}
 
 internal fun jsInt(array: JsAny, index: Int): Int = js("array[index]")
 
 /** A new `Uint8Array` with [size] bytes. */
 internal fun jsBytes(size: Int): JsAny = js("new Uint8Array(size)")
 
-internal fun jsSetByte(array: JsAny, index: Int, value: Int) { js("array[index] = value") }
-
-/** The bytes of [array] as a `Uint8Array`, copied one at a time: for small files only. */
+/** These bytes as a `Uint8Array`, in pieces through linear memory. */
 internal fun ByteArray.toUint8Array(): JsAny {
     val out = jsBytes(size)
-    for (i in indices) jsSetByte(out, i, this[i].toInt())
+    withScopedMemoryAllocator { allocator ->
+        val at = allocator.allocate(minOf(size, PIECE))
+        for (start in indices step PIECE) {
+            val length = minOf(PIECE, size - start)
+            copyInto(at, this, start, length)
+            jsPieceFromMemory(wasmMemory, out, start, at.address.toInt(), length)
+        }
+    }
     return out
+}
+
+private const val PIECE = 1 shl 16
+
+private fun jsPieceToMemory(memory: JsAny, array: JsAny, start: Int, address: Int, size: Int) {
+    js("new Uint8Array(memory.buffer, address, size).set(array.subarray(start, start + size))")
+}
+
+private fun jsPieceFromMemory(memory: JsAny, array: JsAny, start: Int, address: Int, size: Int) {
+    js("array.set(new Uint8Array(memory.buffer, address, size), start)")
 }
 
 /** Fetches [url] and answers with its bytes as an `ArrayBuffer`; rejects on an HTTP error. */

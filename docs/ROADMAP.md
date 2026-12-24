@@ -2330,9 +2330,10 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   reaches the model, the fallback, sharing, the one-at-a-time queue, the filter table); the
   dialogs themselves are checked on the platform, not in the headless tests, and the Android
   round-trip was not driven on a phone for this item.
-- Not done: the browser (the web host answers with its fallback, an empty answer — the File
-  System Access API wants a user gesture inside the page, which a window call has none of), a
-  saver (`ACTION_CREATE_DOCUMENT`, SDL's save dialog), and sharing *into* an app on the desktop
+- The browser came later: a file input, which browsers open for some seconds after a press or a
+  key, long enough for a handler's `launch`, and `navigator.share`, or a download where the
+  browser shares no files of that kind (`BrowserFiles.kt`, `BrowserFilesTest`).
+- Not done: a saver (`ACTION_CREATE_DOCUMENT`, SDL's save dialog), and sharing *into* an app on the desktop
   (none has a share sheet).
 
 **K11 · A pager.**
