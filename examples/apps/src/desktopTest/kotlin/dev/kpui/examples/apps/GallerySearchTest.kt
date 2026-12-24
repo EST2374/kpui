@@ -20,6 +20,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** G8 of APPS-ROADMAP.md: searching the gallery by album, date, file name and place. */
@@ -42,12 +43,18 @@ class GallerySearchTest {
         assertEquals(emptyList<String>(), staleReads.map { it.message })
     }
 
-    private fun open(source: SampleMedia = SampleMedia(), placesFile: File? = null): Pair<HeadlessWindow, GalleryModel> {
+    // [towns]: whether the user turned the towns' names on before; off is how the app comes.
+    private fun open(
+        source: SampleMedia = SampleMedia(),
+        placesFile: File? = null,
+        towns: Boolean = false,
+        settings: SettingsStore = SettingsStore.inMemory(if (towns) mapOf("places.towns" to "true") else emptyMap()),
+    ): Pair<HeadlessWindow, GalleryModel> {
         lateinit var window: HeadlessWindow
         val model = GalleryModel(object : PlatformAsker {
             override suspend fun <A> ask(request: PlatformRequest<A>): A = window.window.ask(request)
             override suspend fun openSettings() {}
-        }, source, dates, EmptyCoroutineContext, placesFile = placesFile)
+        }, source, dates, EmptyCoroutineContext, settings, placesFile)
         window = HeadlessWindow(390, 800, clock = VirtualClock()) { GalleryView(model) }
         window.answerRequests = { r ->
             if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Granted }) else r.fallback
@@ -131,7 +138,7 @@ class GallerySearchTest {
     @Test
     fun theSearchListsThePlacesTheMostPhotosWereTakenAtFirst() {
         val source = SampleMedia()
-        val (window, model) = open(source)
+        val (window, model) = open(source, towns = true)
         assertEquals(PlacesState.Idle, model.placesState, "nothing is read before the search opens")
         assertEquals(0, source.positionReads)
         window.click("open-search")
@@ -160,22 +167,23 @@ class GallerySearchTest {
 
     @Test
     fun theNameOfAPlaceFindsThePhotosTakenThere() {
-        val (window, model) = open()
+        val (window, model) = open(towns = true)
         window.click("open-search")
         window.advance(600)
         window.search("lisb")
         val lisbon = model.places.first { it.name == "Lisbon" }
         assertEquals(lisbon.items, model.found)
         assertEquals(listOf(Album.place("Lisbon")), model.foundAlbums.map { it.key })
-        assertEquals("Lisbon", model.placeOf(lisbon.items.first()))
+        assertEquals("Lisbon", model.townOf(lisbon.items.first()))
     }
 
     @Test
     fun withoutAGeocoderPlacesAreNamedByTheirCoordinates() {
         val source = SampleMedia().apply { geocodes = false }
-        val (window, model) = open(source)
+        val (window, model) = open(source, towns = true)
         window.click("open-search")
         window.advance(600)
+        assertNull(model.townOf(model.places.first().items.first()), "coordinates are no town's name")
         assertTrue(model.places.isNotEmpty())
         assertTrue(model.places.all { it.name.contains("° N") && (it.name.endsWith("° E") || it.name.endsWith("° W")) }, model.places.map { it.name }.toString())
         assertEquals("48.2° N, 16.4° E", PlaceIndex.coarse(Position(48.2082, 16.3738)))
@@ -185,6 +193,83 @@ class GallerySearchTest {
         assertEquals("51.4779° N, 0.0005° W", PlaceIndex.exact(51.4779, -0.0005))
         assertEquals("0.0001° S, 6.5° E", PlaceIndex.exact(-0.0001, 6.5))
         assertEquals("0.0° N, 0.0° E", PlaceIndex.coarse(Position(0.0004, 0.0004)))
+    }
+
+    @Test
+    fun noTownIsAskedForUntilTheUserTurnsTheNamesOn() {
+        val source = SampleMedia()
+        val settings = SettingsStore.inMemory()
+        val (window, model) = open(source, settings = settings)
+        assertFalse(model.townNames, "off is how the app comes")
+        window.click("open-search")
+        window.advance(600)
+        window.renderFrame()
+        assertEquals(PlacesState.Done, model.placesState)
+        assertTrue(source.positionReads > 0, "the places are found on the phone itself")
+        assertEquals(0, source.townReads, "the geocoder learns nothing")
+        assertTrue(model.places.all { it.name.contains("°") }, model.places.map { it.name }.toString())
+        assertNull(model.townOf(model.places.first().items.first()))
+
+        window.click("town-names")
+        window.advance(600)
+        assertTrue(model.townNames)
+        assertEquals("true", settings["places.towns"], "kept for the next start")
+        assertTrue(source.townReads > 0)
+        assertEquals("Vienna", model.places.first().name)
+        assertTrue(window.shows("Vienna"))
+    }
+
+    @Test
+    fun turnedOffTheCoordinatesAreBackAndNothingIsAskedForAnyMore() {
+        val source = SampleMedia()
+        val file = File(folder, "places.txt")
+        val (window, model) = open(source, file, towns = true)
+        window.click("open-search")
+        window.advance(600)
+        window.renderFrame()
+        val asked = source.townReads
+        assertTrue(asked > 0)
+
+        window.click("town-names")
+        window.advance(600)
+        assertFalse(model.townNames)
+        assertTrue(model.places.all { it.name.contains("°") }, "also where the town is known")
+        // A new photo in a place nobody asked about.
+        source.add(MediaItem(id = 9_999, taken = model.media.first().taken + 60_000, bucket = "Camera", name = "IMG_9999.jpg"))
+        window.advance(600)
+        assertEquals(asked, source.townReads)
+
+        // On again: the towns found before are known without asking.
+        window.renderFrame()
+        window.click("town-names")
+        window.advance(600)
+        assertEquals("Vienna", model.places.first().name)
+        assertTrue(source.townReads <= asked + 1, "${source.townReads} towns asked, $asked before")
+    }
+
+    @Test
+    fun anOpenPlaceStaysOpenWhenItGetsItsTownsName() {
+        val (window, model) = open()
+        window.click("open-search")
+        window.advance(600)
+        val place = model.places.first()
+        model.openAlbum(place)
+        window.advance(600)
+        model.showTownNames(true)
+        window.advance(600)
+        val open = model.album
+        assertEquals("Vienna", open?.name)
+        assertTrue(open!!.items.containsAll(place.items.take(1)))
+    }
+
+    @Test
+    fun withoutAGeocoderTheNamesAreNotOffered() {
+        val (window, model) = open(SampleMedia().apply { geocodes = false })
+        window.click("open-search")
+        window.advance(600)
+        window.renderFrame()
+        assertTrue(model.places.isNotEmpty())
+        assertFalse(window.shows("Show town names"))
     }
 
     @Test
@@ -207,7 +292,7 @@ class GallerySearchTest {
     fun positionsAndTownsAreReadOnceAndKeptForTheNextStart() {
         val file = File(folder, "places.txt")
         val first = SampleMedia()
-        val (window, model) = open(first, file)
+        val (window, model) = open(first, file, towns = true)
         window.click("open-search")
         window.advance(600)
         val places = model.places.map { it.name to it.items.size }
@@ -216,7 +301,7 @@ class GallerySearchTest {
 
         // The next start reads nothing again and shows the same places at once.
         val second = SampleMedia()
-        val (window2, model2) = open(second, file)
+        val (window2, model2) = open(second, file, towns = true)
         window2.click("open-search")
         window2.advance(600)
         assertEquals(places, model2.places.map { it.name to it.items.size })

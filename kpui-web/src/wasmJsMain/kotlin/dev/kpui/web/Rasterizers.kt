@@ -210,8 +210,8 @@ private fun unitNormal(x0: Float, y0: Float, x1: Float, y1: Float): Pair<Float, 
 }
 
 /**
- * Draws path masks for the [dev.kpui.gpu.GlyphAtlas] by their exact [Coverage]: filled with the
- * non-zero rule, or stroked with round caps and joins, as the Skia renderer does.
+ * Draws path masks for the [dev.kpui.gpu.GlyphAtlas] by their exact [Coverage]: filled by the
+ * path's own rule, or stroked with round caps and joins, as the Skia renderer does.
  */
 class WebPathRasterizer : PathRasterizer {
     private val coverage = Coverage()
@@ -275,6 +275,6 @@ class WebPathRasterizer : PathRasterizer {
         }
         coverage.reset(width, height)
         fill(filled, coverage, scaleX, 0f, 0f, scaleY, subpixelX - left, subpixelY - top)
-        return coverage.write(into.pixels)
+        return coverage.write(into.pixels, evenOdd = path.isEvenOdd && !stroke)
     }
 }

@@ -2,6 +2,7 @@ package dev.kpui.backend
 
 import kotlinx.coroutines.awaitCancellation
 import java.io.IOException
+import java.io.OutputStream
 import java.net.URLDecoder
 
 /**
@@ -63,10 +64,25 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
     }
 
     private val usedCodes = HashSet<String>()
-    private val invites = HashSet<String>()
+    // The token of each, which the server itself would keep as a hash, and what it tells of it.
+    private val invites = LinkedHashMap<String, OpenInvite>()
 
-    /** An invite that makes one account. */
-    fun invite(): String = "invite-${id()}".also { invites += it }
+    /** An invite that makes one account; [by] is the admin who made it, or `null` for the server's command line. */
+    fun invite(by: String? = null): String = "invite-${id()}".also {
+        invites[it] = OpenInvite(id(), Iso.format(now()), Iso.format(now() + 7L * 86_400_000), by)
+    }
+
+    /** Whether this server lists the open invites; those before contract 0.24 do not. */
+    var listsInvites = true
+
+    /** What `exportAccount` answers with. */
+    var export: ByteArray = "PK, everything".encodeToByteArray()
+
+    /** After how many bytes of [export] the line breaks, if it does. */
+    var exportBreaksAfter: Int? = null
+
+    /** The accounts there are, by their usernames. */
+    val usernames: Set<String> get() = users.keys
 
     /** Ends every access token now, as an hour would; refresh tokens stay valid. */
     fun expireAccessTokens() {
@@ -115,6 +131,23 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
             return HttpResponse(response.status, response.body, contract)
         }
 
+        override suspend fun download(request: HttpRequest, to: OutputStream): HttpResponse {
+            if (device in offline) throw IOException("$device is offline")
+            val refused = synchronized(this@FakeServer) {
+                try {
+                    session(request.token)
+                    null
+                } catch (e: Refusal) {
+                    e.response
+                }
+            }
+            if (refused != null) return refused
+            val broken = exportBreaksAfter
+            to.write(export, 0, broken ?: export.size)
+            if (broken != null) throw IOException("Premature EOF")
+            return HttpResponse(200, "", contract)
+        }
+
         override suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit) {
             if (device in offline) throw IOException("$device is offline")
             if (older(app(), oldest)) throw problemOf(426, tooOld().body)
@@ -152,7 +185,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
                     val session = session(request.token)
                     when {
                         path == "/api/v1/auth/logout" -> { session.revoked = true; HttpResponse(204, "") }
-                        path == "/api/v1/account" -> ok(session.account.json())
+                        path == "/api/v1/account" -> if (request.method == "DELETE") erase(session, body) else ok(session.account.json())
                         path == "/api/v1/devices" -> ok(mapOf("items" to sessions.filter { it.account.id == session.account.id && !it.revoked }
                             .map { it.device.copy(current = it === session).json() }))
                         path.startsWith("/api/v1/devices/") && request.method == "DELETE" -> {
@@ -164,9 +197,7 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
                         }
                         hasAppPasswords && path.startsWith("/api/v1/tokens") -> tokens(session, request.method, path, body)
                         path.startsWith("/api/v1/account/") -> security(session, request.method, path.removePrefix("/api/v1/account/"), body)
-                        path == "/api/v1/invites" ->
-                            if (session.account.role != "admin") problem(403, "auth.admin_required", "Only an admin may invite")
-                            else ok(mapOf("token" to invite(), "expires_at" to Iso.format(now() + 7L * 86_400_000)), 201)
+                        path.startsWith("/api/v1/invites") -> invites(session, request.method, path)
                         path == "/api/v1/sync/changes" -> { calls++; pull(session, query) }
                         path == "/api/v1/sync/push" -> { calls++; push(session, body) }
                         else -> problem(404, "not_found", "No route $path")
@@ -206,11 +237,33 @@ class FakeServer(private val now: () -> Long = System::currentTimeMillis) {
 
     private fun register(body: Map<String, Any?>): HttpResponse {
         val username = body.str("username").orEmpty().lowercase()
-        if (body.str("invite_token") !in invites) return problem(403, "auth.invite_invalid", "The invite is not valid")
+        if (body.str("invite_token").orEmpty() !in invites) return problem(403, "auth.invite_invalid", "The invite is not valid")
         if (username in users) return problem(409, "auth.username_taken", "The username is taken")
-        invites -= body.str("invite_token")!!
+        invites.remove(body.str("invite_token"))
         addUser(username, body.str("password")!!, body.str("display_name")!!)
         return newSession(users.getValue(username), body)
+    }
+
+    private fun invites(session: DeviceSession, method: String, path: String): HttpResponse {
+        if (session.account.role != "admin") return problem(403, "auth.admin_required", "Only an admin may invite")
+        if (method == "POST") {
+            val token = invite(session.account.username)
+            val made = invites.getValue(token)
+            return ok(mapOf("token" to token, "expires_at" to made.expiresAt) + if (listsInvites) mapOf("id" to made.id) else emptyMap(), 201)
+        }
+        if (!listsInvites) return problem(405, "method_not_allowed", "Method not allowed")
+        if (method == "GET") return ok(mapOf("items" to invites.values.map { it.json() }))
+        val token = invites.entries.firstOrNull { it.value.id == path.substringAfterLast('/') }?.key ?: return problem(404, "not_found", "Not found")
+        invites.remove(token)
+        return HttpResponse(204, "")
+    }
+
+    private fun erase(session: DeviceSession, body: Map<String, Any?>): HttpResponse {
+        if (body.str("password") != users.getValue(session.account.username).password) return problem(403, "auth.password_mismatch", "Wrong password")
+        users.remove(session.account.username)
+        entities.remove(session.account.personalSpaceId)
+        sessions.removeAll { it.account.id == session.account.id }
+        return HttpResponse(204, "")
     }
 
     /** The code that an authenticator app shows for every account here, once it is turned on. */
