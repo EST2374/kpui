@@ -5,9 +5,10 @@ import dev.kpui.examples.apps.AppIcons
 
 /**
  * The card of a stop: its name, and what leaves it, soonest first; after a tap on a departure
- * the stops of its way instead. [drag] is the finger on its header.
+ * the stops of its way instead. [drag] is the finger on its header, and [onThrow] takes the
+ * card away once that finger has thrown it down.
  */
-internal class DeparturesPanel(private val model: MapsModel, private val drag: SheetDrag) {
+internal class DeparturesPanel(private val model: MapsModel, private val drag: SheetDrag, private val onThrow: () -> Unit) {
     private val departures get() = model.departures
 
     /** The card for [place]; while it goes ([open] is false) nothing on it can be tapped. */
@@ -21,7 +22,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             // The list scrolls under a finger, so the header alone drags the card away.
             if (open) {
                 drag.dragZone(this) { pull, velocity ->
-                    if (pull > AWAY || velocity > SheetDrag.FLING) model.closePlace()
+                    if (pull > AWAY || velocity > SheetDrag.FLING) onThrow()
                 }
             }
             div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }

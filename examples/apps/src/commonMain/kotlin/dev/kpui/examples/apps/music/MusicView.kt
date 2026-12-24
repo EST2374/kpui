@@ -291,7 +291,7 @@ class MusicView(
         } else {
             val results = model.searchResults
             if (results.isEmpty()) {
-                caption("Nothing found for “$query”.")
+                caption("Nothing found for “$query”. Try a shorter word, from a song, an artist or an album.")
             } else {
                 div {
                     col()

@@ -57,6 +57,7 @@ import dev.kpui.examples.apps.settings.AppUsage
 import dev.kpui.examples.apps.settings.BluetoothThing
 import dev.kpui.examples.apps.settings.BrightnessCurve
 import dev.kpui.examples.apps.settings.Change
+import dev.kpui.examples.apps.settings.Charging
 import dev.kpui.examples.apps.settings.Channel
 import dev.kpui.examples.apps.settings.ChannelState
 import dev.kpui.examples.apps.settings.DeviceKind
@@ -238,7 +239,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
                 else -> null
             },
             battery = quiet { battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } },
-            charging = quiet { battery?.isCharging },
+            charging = charge?.let(::chargingOf),
             powerSaving = quiet { context.getSystemService(PowerManager::class.java)?.isPowerSaveMode },
             batteryTemperature = charge?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE },
             batteryVoltage = charge?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 },
@@ -251,7 +252,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
                 BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Failing"
                 else -> null
             },
-            batteryCycles = if (Build.VERSION.SDK_INT >= 34) charge?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)?.takeIf { it >= 0 } else null,
+            batteryCycles = if (Build.VERSION.SDK_INT >= 34) charge?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, 0)?.takeIf { it > 0 } else null,
             storageFree = storage?.let { quiet { it.availableBytes } },
             storageTotal = storage?.let { quiet { it.totalBytes } },
             language = locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }.ifEmpty { null },
@@ -265,6 +266,18 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
             securityPatch = Build.VERSION.SECURITY_PATCH.ifEmpty { null },
             build = Build.DISPLAY.ifEmpty { null },
         )
+    }
+
+    // Not BatteryManager.isCharging: it stays true on a charger that battery protection has stopped.
+    private fun chargingOf(state: Intent): Charging? {
+        val pluggedIn = state.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        return when (state.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)) {
+            BatteryManager.BATTERY_STATUS_CHARGING -> Charging.Yes
+            BatteryManager.BATTERY_STATUS_FULL -> if (pluggedIn) Charging.Full else Charging.No
+            BatteryManager.BATTERY_STATUS_NOT_CHARGING, BatteryManager.BATTERY_STATUS_DISCHARGING ->
+                if (pluggedIn) Charging.Paused else Charging.No
+            else -> null
+        }
     }
 
     // Samsung names its layer in a system property (90000 is One UI 9.0), which an app reads

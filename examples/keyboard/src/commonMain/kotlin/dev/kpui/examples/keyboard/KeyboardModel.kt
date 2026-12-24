@@ -65,6 +65,9 @@ interface TextTarget {
     /** The lighter tick of the caret going one place under the space bar's finger. */
     fun caretFeedback() {}
 
+    /** The text copied last, in any app, where that was a moment ago; `null` where there is none. */
+    fun copied(): Copied? = null
+
     /** Opens the keyboard's settings: its height and the words it learned (the key among the last signs). */
     fun openSettings() {}
 
@@ -124,6 +127,17 @@ enum class ShiftState { Off, Once, Locked }
  * word; [typed] the typed word itself, offered to keep it.
  */
 data class Suggestion(val word: String, val corrects: Boolean = false, val typed: Boolean = false)
+
+/**
+ * What the user copied [ageMillis] ago, to be pasted. [secret] text (a password) is written, but
+ * not shown. [id] tells one copy from the next, of the same text as well.
+ */
+class Copied(val text: String, val id: Long, val ageMillis: Long, val secret: Boolean = false) {
+    companion object {
+        /** How long after it was copied it is offered: long enough to find the field it is for. */
+        const val OFFERED_MILLIS = 180_000L
+    }
+}
 
 /** The skin tones a long press on [emoji] offers: itself first, then light to dark. */
 data class EmojiTones(val emoji: Emoji, val choices: List<String>)
@@ -228,6 +242,9 @@ class KeyboardModel(
     /** Whether a finger that goes on over the letters without lifting writes a word. */
     var swipes: Boolean by saved(SWIPES, true, settings)
 
+    /** Whether what was just copied is offered above the keys, to be pasted with a tap ([copied]). */
+    var offersCopied: Boolean by saved(OFFERS_COPIED, true, settings)
+
     /** Whether the letters have the digits in a row above them; without it they are a long press on the first row. */
     var numberRow: Boolean by saved(NUMBER_ROW, true, settings)
 
@@ -285,6 +302,7 @@ class KeyboardModel(
     private val offered = Apart<Alternates?>(null)
     private val words = Apart(emptyList<Suggestion>())
     private val drawing = Apart<Int?>(null)
+    private val clip = Apart<Copied?>(null)
 
     /** The keys fingers hold now, by pointer, for their previews. */
     var held: Map<Int, Key>
@@ -292,6 +310,31 @@ class KeyboardModel(
         private set(value) {
             fingers.value = value
         }
+
+    /**
+     * What was just copied and can be pasted with a tap ([paste]), or `null`: shown where the
+     * words offered are, until something is typed, it was pasted or some minutes are over. It is kept
+     * nowhere else.
+     */
+    var copied: Copied?
+        get() = clip.value
+        private set(value) {
+            forgetCopied?.cancel()
+            forgetCopied = null
+            if (value !== clip.value) clip.value = value
+        }
+
+    private var forgetCopied: Job? = null
+
+    // The copy that was pasted last: whoever pasted it is done with it.
+    private var pasted: Long? = null
+
+    /** Whether a field that has no words offered got their row all the same, for [copied]. */
+    var pasteRow: Boolean by state(false)
+        private set
+
+    /** Whether there is a row above the keys: the words offered, the code keys, or what was copied. */
+    val hasStrip: Boolean get() = this.field.corrects || this.field.codeKeys || pasteRow
 
     /** The alternates a long press brought up, or `null`. */
     var alternates: Alternates?
@@ -412,6 +455,21 @@ class KeyboardModel(
     private val learned = LearnedWords(settings)
     private val nextWords = NextWords(settings)
     private val slips = OwnSlips(settings)
+    private val frequencies = OwnFrequencies(settings)
+
+    // The language's list as usual as its words are with the user, of which list and of how many
+    // changes to [frequencies] it was made.
+    private var raised: WordList? = null
+    private var raisedOf: WordList? = null
+    private var raisedAt = 0
+    private var raising: Job? = null
+
+    /** The words of the [language], as usual as they are with the user where that is known. */
+    private val usersWords: WordList?
+        get() {
+            val list = wordLists[language] ?: return null
+            return raised.takeIf { raisedOf === list } ?: list
+        }
     private val thumbs = ThumbPlaces(settings)
     private val layouts = HashMap<KeyboardLanguage, KeyNeighbours>()
 
@@ -522,6 +580,10 @@ class KeyboardModel(
         this.target = kept
         this.field = field
         cancelAll()
+        // Android also starts anew on the same field in the middle of a word, which the field may
+        // still hold as being typed. A backspace deletes what is before such a word, and so
+        // did nothing.
+        kept.finishComposing()
         composing = ""
         lastCorrection = null
         own = Own.None
@@ -532,6 +594,10 @@ class KeyboardModel(
         emojiTones = null
         noSuggestions()
         if (field.corrects && language !in wordLists) load(language)
+        if (field.corrects) raise(now = true)
+        copied = null
+        pasteRow = false
+        copiedChanged()
         layer = when (field.kind) {
             FieldKind.Number -> Layer.Numbers
             FieldKind.Phone -> Layer.Phone
@@ -542,12 +608,45 @@ class KeyboardModel(
         updateAutoShift()
     }
 
+    /** Something was copied while the keyboard is up, or before it came: offers it. */
+    fun copiedChanged() {
+        if (!offersCopied || field.codeKeys) return
+        val now = target?.copied()?.takeIf { it.id != pasted && it.text.isNotBlank() && it.ageMillis in 0 until Copied.OFFERED_MILLIS }
+        copied = now
+        if (now == null) return
+        // The row stays when it is empty again, so that the keys do not jump under the fingers.
+        if (!field.corrects) pasteRow = true
+        forgetCopied = launch {
+            delay(Copied.OFFERED_MILLIS - now.ageMillis)
+            copied = null
+        }
+    }
+
+    /** Writes what was [copied] at the caret. */
+    fun paste() {
+        val text = copied ?: return
+        val target = target ?: return
+        if (ticks) target.keyFeedback(keyTick)
+        pasted = text.id
+        copied = null
+        endWord()
+        own = Own.None
+        lastSpaceAt = NEVER
+        lastCorrection = null
+        takenBack = null
+        target.commit(text.text)
+        suggest()
+        updateAutoShift()
+    }
+
     /** The keyboard went away, or the field lost its focus. */
     fun finish() {
+        copied = null
         cancelAll()
         learnCorrected()
         thumbs.save()
         learned.keep()
+        frequencies.keep()
         nextWords.keep()
         takenBack = null
         if (composing.isNotEmpty()) target?.finishComposing()
@@ -909,6 +1008,7 @@ class KeyboardModel(
             if (query.isNotEmpty() && !query.endsWith(" ")) emojiQuery = "$query "
             return
         }
+        copied = null
         val was = own
         own = Own.None
         val before = if (composing.isEmpty()) target.textBefore(2) else ""
@@ -1059,7 +1159,61 @@ class KeyboardModel(
         if (!left || gone < (if (press.hasty) SWIPE_HASTY else SWIPE_LEAST)) return
         noSuggestions()
         swiping = pointer
+        press.job?.cancel()
+        press.job = launch { showDrawn(pointer, press) }
     }
+
+    /**
+     * While the finger of [press] draws, the strip shows the words it would write if it lifted
+     * now, so that one sees the word come right and need not look at the text afterwards. They are looked for
+     * away from the UI thread: the trail stays under the finger however long that takes.
+     */
+    private suspend fun showDrawn(pointer: Int, press: Press) {
+        var seen = 0
+        while (true) {
+            delay(LOOK_MILLIS)
+            if (stroke.count == seen) continue
+            seen = stroke.count
+            val from = press.from ?: return
+            val list = usersWords ?: return
+            val text = target?.textBefore(CONTEXT_LOOKBACK) ?: return
+            val look = lookFor(press, from, list, text.dropLast(press.typed.length))
+            val meant = withContext(background) { look.words() }
+            if (swiping != pointer) return
+            suggestionsShown = offered(meant, press.shift).map { Suggestion(it) }
+        }
+    }
+
+    /** What the stroke is compared with: all of it is there once, so that another thread can do it. */
+    private class Look(
+        private val costs: SwipeCosts,
+        private val list: WordList,
+        private val learned: WordList,
+        private val next: List<String>,
+        private val refused: Set<String>,
+    ) {
+        /** The words the stroke may mean, the likeliest first. */
+        fun words(): List<Swiped> = (list.swiped(costs, SWIPED) + learned.swiped(costs, SWIPED))
+            .sortedBy { if (it.word.lowercase() in next) it.score - FOLLOWS else it.score }
+            .sortedBy { it.word.lowercase() in refused }
+    }
+
+    /** The stroke of [press] as it is now, which began at [from], after [text]. */
+    private fun lookFor(press: Press, from: Landing, list: WordList, text: String): Look {
+        // What the user writes after the word before is likelier than its letters alone say.
+        val previous = if (field.learns) wordBeforeSpace(if (text.endsWith(" ")) text else "$text ") else null
+        val next = if (previous == null) emptyList() else nextWords.after(previous, FOLLOWING).map { it.lowercase() }
+        return Look(SwipeCosts(stroke, neighbours, press.typed[0].lowercaseChar(), from.width, from.height), list, learned.list(), next, refused)
+    }
+
+    /** The first of the words [meant] as [capital] writes them. */
+    private fun offered(meant: List<Swiped>, capital: ShiftState): List<String> = meant.map {
+        when (capital) {
+            ShiftState.Off -> it.word
+            ShiftState.Once -> it.word.replaceFirstChar { c -> c.uppercaseChar() }
+            ShiftState.Locked -> it.word.uppercase()
+        }
+    }.distinct().take(3)
 
     /**
      * The finger of [press] has drawn a word: it takes the place of the letter the finger came down
@@ -1073,17 +1227,11 @@ class KeyboardModel(
         val from = press.from ?: return
         press.from = null
         val target = target ?: return
-        val list = wordLists[language] ?: return
+        val list = usersWords ?: return
         // The app may have ended the word under the finger.
         if (press.typed.isEmpty() || !composing.endsWith(press.typed)) return
-        val costs = SwipeCosts(stroke, neighbours, press.typed[0].lowercaseChar(), from.width, from.height)
         val text = target.textBefore(CONTEXT_LOOKBACK).dropLast(press.typed.length)
-        // What the user writes after the word before is likelier than its letters alone say.
-        val previous = if (field.learns) wordBeforeSpace(if (text.endsWith(" ")) text else "$text ") else null
-        val next = if (previous == null) emptyList() else nextWords.after(previous, FOLLOWING).map { it.lowercase() }
-        val meant = (list.swiped(costs, SWIPED) + learned.list().swiped(costs, SWIPED))
-            .sortedBy { if (it.word.lowercase() in next) it.score - FOLLOWS else it.score }
-            .sortedBy { it.word.lowercase() in refused }
+        val meant = lookFor(press, from, list, text).words()
         if (meant.isEmpty()) {
             suggest()
             return
@@ -1109,13 +1257,7 @@ class KeyboardModel(
                 if (itself) capital = shift
             }
         }
-        val offered = meant.map {
-            when (capital) {
-                ShiftState.Off -> it.word
-                ShiftState.Once -> it.word.replaceFirstChar { c -> c.uppercaseChar() }
-                ShiftState.Locked -> it.word.uppercase()
-            }
-        }.distinct().take(3)
+        val offered = offered(meant, capital)
         composing = offered.first()
         target.compose(composing)
         joinDue = false
@@ -1144,6 +1286,7 @@ class KeyboardModel(
             if (shift == ShiftState.Once) shift = ShiftState.Off
             return key.text.lowercase()
         }
+        copied = null
         val was = own
         own = Own.None
         lastSpaceAt = NEVER
@@ -1299,13 +1442,18 @@ class KeyboardModel(
         slips.record(a, if (list.frequency(b) >= 0) list.spelled(b) else meant)
         // Typed before without being put right, it was taken for a word of the user's.
         learned.doubt(typed.letters)
+        frequencies.doubt(typed.letters)
         if (list.frequency(a) < 0 && !learned.knows(typed.letters)) nextWords.forget(a)
     }
 
     private fun learn(word: String, times: Int) {
         if (!field.learns || !field.corrects) return
         val list = wordLists[language]
-        if (list != null && list.frequency(word) >= 0) return
+        if (list != null && list.frequency(word) >= 0) {
+            frequencies.record(word, times)
+            raise()
+            return
+        }
         learned.record(word, times)
     }
 
@@ -1318,6 +1466,9 @@ class KeyboardModel(
     /** How many pairs of words the keyboard keeps for the next word. */
     val learnedPairs: Int get() = nextWords.size
 
+    /** How many words of the word list the keyboard knows the user to write often. */
+    val ownFrequencies: Int get() = frequencies.size
+
     /** The words the user mistyped and put right, the newest first, for the keyboard's settings. */
     val ownSlips: List<OwnSlip> get() = slips.all()
 
@@ -1327,8 +1478,10 @@ class KeyboardModel(
     /** Forgets [word]: no longer offered, and nothing offered after it or before it. */
     fun forget(word: String) {
         learned.forget(word)
+        frequencies.forget(word)
         nextWords.forget(word)
         slips.forgetMeant(word)
+        raise(now = true)
         notify()
     }
 
@@ -1341,6 +1494,10 @@ class KeyboardModel(
     /** Forgets every word and every pair the keyboard learned, and the emoji used last. */
     fun forgetAll() {
         learned.clear()
+        frequencies.clear()
+        raising?.cancel()
+        raised = null
+        raisedOf = null
         nextWords.clear()
         slips.clear()
         thumbs.clear()
@@ -1352,10 +1509,14 @@ class KeyboardModel(
     /** Puts [suggestion] in place of the word being typed, with a space after it. */
     fun pick(suggestion: Suggestion) {
         val target = target ?: return
+        // Picked with another finger while one still draws: the word is written as if that one had
+        // lifted, and the picked one takes its place.
+        val drawing = swiping
+        if (drawing != null) presses[drawing]?.let(::endSwipe)
         if (suggestion.typed) {
             learn(suggestion.word, 2)
             if (teaches) slips.forget(suggestion.word)
-        } else if (teaches && composing.isNotEmpty() && swiped == null && ' ' !in suggestion.word) {
+        } else if (teaches && composing.isNotEmpty() && drawing == null && swiped == null && ' ' !in suggestion.word) {
             // What a space would have put in too needs no learning, but where the thumbs were.
             if (suggestion.corrects) neighbours.learn(composing, suggestion.word, landings) else learnSlip(typedNow(), suggestion.word)
         }
@@ -1364,6 +1525,8 @@ class KeyboardModel(
         val spaced = taken && target.textAfter(1).firstOrNull()?.isWhitespace() == true
         composeWords(suggestion.word)
         target.finishComposing()
+        // Two words picked at once are no word.
+        if (!suggestion.typed && ' ' !in suggestion.word) learn(suggestion.word, 1)
         learnPair(composing)
         composing = ""
         lastCorrection = null
@@ -1414,6 +1577,7 @@ class KeyboardModel(
             settings.setLines(EMOJI_TONES, chosenTones.map { "${it.key}\t${it.value}" })
         }
         if (ticks) target.keyFeedback(keyTick)
+        copied = null
         own = Own.None
         lastSpaceAt = NEVER
         endWord()
@@ -1501,7 +1665,7 @@ class KeyboardModel(
             return
         }
         val typed = composing
-        val list = wordLists[language]
+        val list = usersWords
         if (list == null && field.corrects) load(language)
         if (field.corrects && typed.isEmpty()) {
             // After a word and a space: what the user wrote after it before; nothing of it in a
@@ -1522,6 +1686,8 @@ class KeyboardModel(
             val shown = if (isTyped) word else casedLike(typed, word)
             if (offered.size < 3 && offered.none { it.word == shown }) offered.add(Suggestion(shown, corrects, isTyped))
         }
+        // Words that may be meant, each with how unlikely it is.
+        val likely = ArrayList<Pair<String, Float>>()
         // A quote's end ('so') or a word not yet finished ("don'"): offered for, never changed.
         val open = typed.last().toString().isApostrophe()
         if (!learned.knows(typed)) {
@@ -1544,8 +1710,8 @@ class KeyboardModel(
             if (best != null || !known || own != null) offer(typed, isTyped = true)
             if (best != null) offer(best)
             if (own != null) offer(own.meant)
-            if (split != null && best == null) offer(split.words)
-            if (!known) corrections.forEach { offer(it.word) }
+            if (split != null && best == null) likely += split.words to split.score
+            if (!known) corrections.mapTo(likely) { it.word to it.score }
             // A word that is one, but may be another's slip, is offered that one.
             if (known && best == null && !open) list.nearest(typed, corrections)?.let {
                 offer(typed, isTyped = true)
@@ -1563,8 +1729,11 @@ class KeyboardModel(
         // asked not to learn, where it would show their history.
         val previous = if (field.learns) target?.textBefore(typed.length + CONTEXT_LOOKBACK)?.takeIf { it.endsWith(typed) }?.let { wordBeforeSpace(it.dropLast(typed.length)) } else null
         if (previous != null) for (word in nextWords.completions(previous, typed, 2)) offer(word)
-        for (word in learned.completions(typed, 2)) offer(word)
-        for (word in list.completions(typed, 3)) offer(word)
+        // The word that is meant, whether it was typed with a slip or is not all typed yet: what
+        // is likelier first.
+        for (words in listOf(learned.list(), list)) words.goingOn(typed, neighbours, 3, landings).mapTo(likely) { it.word to it.score + WordList.BEGUN }
+        likely.sortBy { it.second }
+        for ((word) in likely) offer(word)
         suggestionsShown = offered
     }
 
@@ -1608,11 +1777,32 @@ class KeyboardModel(
         if (suggestionsShown.isNotEmpty()) suggestionsShown = emptyList()
     }
 
+    /**
+     * Makes [usersWords] of what the user wrote so far, away from the UI thread, where enough has
+     * changed since the last time or [at once][now].
+     */
+    private fun raise(now: Boolean = false) {
+        val list = wordLists[language] ?: return
+        val same = raisedOf === list
+        val changes = frequencies.changes
+        if (same && changes == raisedAt) return
+        if (!now && (same && changes - raisedAt < RAISE_AFTER || raising?.isActive == true)) return
+        raising?.cancel()
+        val counts = frequencies.all()
+        raising = launch {
+            val made = withContext(background) { list.raised(counts) }
+            raised = made
+            raisedOf = list
+            raisedAt = changes
+        }
+    }
+
     private fun load(language: KeyboardLanguage) {
         if (!loading.add(language)) return
         launch {
             val list = withContext(background) { loadWords(language)?.plus(EverydayWords.of(language))?.also { it.prepareSwipes() } } ?: return@launch
             wordLists = wordLists + (language to list)
+            raise()
             suggest()
         }
     }
@@ -1667,7 +1857,11 @@ class KeyboardModel(
             target.deleteBefore(undone.second.codePointCount() + 1)
             target.commit(undone.first)
             // Also a word the list knows otherwise ("haus" kept against "Haus").
-            if (field.learns && field.corrects) learned.record(undone.first, 2)
+            if (field.learns && field.corrects) {
+                learned.record(undone.first, 2)
+                // The one it was changed into was not written.
+                frequencies.doubt(undone.second, 1)
+            }
         } else {
             // Further back than the word: what is typed now is not that word again.
             takenBack = null
@@ -1746,6 +1940,7 @@ class KeyboardModel(
         const val LEARN_SLIPS = "keyboard.learnSlips"
         const val POINT_AFTER_SPACES = "keyboard.pointAfterSpaces"
         const val SWIPES = "keyboard.swipes"
+        const val OFFERS_COPIED = "keyboard.offersCopied"
         const val NUMBER_ROW = "keyboard.numberRow"
         const val KEY_TICKS = "keyboard.keyTicks"
         const val KEY_TICK = "keyboard.keyTick"
@@ -1774,6 +1969,12 @@ class KeyboardModel(
         const val SWIPE_LEAST = 0.6f
         const val SWIPE_HASTY = 1.3f
         const val HASTY_MILLIS = 300L
+
+        // After how many words more the list is made anew of how often the user writes them.
+        const val RAISE_AFTER = 10
+
+        // How often it is looked what a finger that draws would write.
+        const val LOOK_MILLIS = 70L
 
         // How many words are looked for that a stroke may mean, how many the user wrote after
         // the word before count as likelier, and by how much.

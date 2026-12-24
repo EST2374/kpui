@@ -30,7 +30,7 @@ import kotlin.js.Promise
  *
  * Fonts are listed in `fonts/fonts.json` next to this script. The page draws with WebGPU, in a
  * browser without it with WebGL 2; `?webgl` in the address draws with WebGL anyway and `?cpu`
- * on the CPU. `?sample` makes up the weather instead of asking Open-Meteo.
+ * on the CPU. `?sample` makes up the weather and the map instead of asking their servers.
  */
 fun main() {
     val base = scriptBase()

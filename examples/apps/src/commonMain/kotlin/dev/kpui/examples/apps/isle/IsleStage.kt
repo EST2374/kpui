@@ -12,6 +12,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 /** Everything the stage shows, read from the model by the view that draws it. */
@@ -572,6 +573,11 @@ internal class IsleStage {
         mesh(mesh, transform, lit, layer, castsShadow = shadow)
     }
 
+    private fun Scene3DScope.put(model: Model3D, transform: Transform3D? = null, lit: Boolean = true, layer: Int = ISLAND) {
+        triangles += model.triangleCount
+        model(model, transform, lit, layer)
+    }
+
     private fun Scene3DScope.name(text: String, x: Float, y: Float, z: Float) {
         project(Point3D(x, y, z))?.let { labels.add(Label(text, it.x, it.y)) }
     }
@@ -585,16 +591,18 @@ internal class IsleStage {
         put(sea, layer = UNDER)
         triangles += land.triangleCount
         ground(land)
-        put(m.things, shadow = true)
+        put(m.things)
+        castShadow(m.thingsShadow)
         put(m.jetty, at.reset().translate(m.JettyAt.x, m.JettyAt.y, m.JettyAt.z).rotateY(m.JETTY_TURN))
 
         // The lighthouse, and its beam once it is dark enough to see one.
         val tower = m.LighthouseAt
         at.reset().translate(tower.x, tower.y, tower.z)
-        put(m.lighthouse, at, shadow = true)
+        put(m.lighthouse, at)
+        castShadow(m.lighthouseShadow, at)
         val burns = world.lighthouse && sky.dark > 0.02f
-        put(if (burns) m.lampLit else m.lampDark, at, lit = !burns, layer = DECALS)
         if (burns) {
+            put(m.lampLit, at, lit = false)
             val beam = m.beams[(sky.dark * (m.beams.size - 1)).roundToInt()]
             for (side in 0 until 2) {
                 put(beam, part.reset().translate(tower.x, m.LAMP, tower.z).rotateY(phase * 26f + 180f * side), lit = false, layer = DECALS)
@@ -603,21 +611,24 @@ internal class IsleStage {
 
         val mill = m.WindmillAt
         at.reset().translate(mill.x, mill.y, mill.z).rotateY(16f)
-        put(m.windmill, at, shadow = true)
-        put(m.blades, part.set(at).translate(0f, m.HUB, 0.36f).rotateZ(bladeTurn), layer = DECALS, shadow = true)
+        put(m.windmill, at)
+        castShadow(m.windmillShadow, at)
+        put(m.blades, part.set(at).translate(0f, m.HUB, m.SAILS).rotateZ(bladeTurn))
+        castShadow(m.bladesShadow, part)
 
         val home = m.HouseAt
         at.reset().translate(home.x, home.y, home.z)
-        put(m.house, at, shadow = true)
-        val lamps = sky.dark > 0.3f
-        put(if (lamps) m.windowsLit else m.windowsDark, at, lit = !lamps, layer = DECALS)
+        put(m.house, at)
+        castShadow(m.houseShadow, at)
+        // The windows are in the walls; lit ones are a hair before them, so nothing shows through.
+        if (sky.dark > 0.3f) put(m.houseLights, at, lit = false)
         for (k in 0 until 7) {
             val t = (phase * 0.16f + k / 7f).mod(1f)
             val size = 0.05f + 0.17f * t
             at.reset().translate(
                 home.x + m.Chimney.x + blow * 1.5f * t * t + 0.05f * sin(k + t * 7f), m.Chimney.y + 1.35f * t * (1f - 0.35f * blow), home.z + m.Chimney.z,
             ).scale(size)
-            put(m.puffs[min(m.puffs.size - 1, (t * m.puffs.size).toInt())], at, layer = DECALS)
+            put(m.puffs[min(m.puffs.size - 1, (t * m.puffs.size).toInt())], at)
         }
 
         val fire = m.FireAt
@@ -625,7 +636,13 @@ internal class IsleStage {
             val lick = 1f + 0.2f * sin(phase * 9f) + 0.12f * sin(phase * 17f + 1f)
             at.reset().translate(fire.x, 0.05f, fire.z).rotateZ(-14f * blow + 5f * sin(phase * 6f)).rotateY(phase * 70f)
             put(m.flame, part.set(at).scale(1f, lick, 1f), lit = false)
-            put(m.flameCore, part.set(at).scale(1f, 2f - lick, 1f), lit = false, layer = DECALS)
+            // The flame's core is inside it and would be drawn first: it stands as far towards
+            // the eye as the flame is thick, where it looks the same and is the nearer one.
+            val far = sqrt((eye.x - fire.x) * (eye.x - fire.x) + eye.y * eye.y + (eye.z - fire.z) * (eye.z - fire.z))
+            val near = 0.16f / max(far, 0.16f)
+            at.reset().translate(fire.x + (eye.x - fire.x) * near, 0.05f + (eye.y - 0.05f) * near, fire.z + (eye.z - fire.z) * near)
+                .rotateZ(-14f * blow + 5f * sin(phase * 6f)).rotateY(phase * 70f)
+            put(m.flameCore, part.set(at).scale(1f, 2f - lick, 1f), lit = false)
         }
 
         // The old season's plants shrink away one after the other and the new ones grow.
@@ -638,10 +655,9 @@ internal class IsleStage {
             // calm day the plant is where it was, and is copied.
             val sway = steps(blow * 3.2f * sin(phase * (1.6f + blow) + i * 1.3f) + blow * -2.5f, 0.2f)
             at.reset().translate(plant.x, 0f, plant.z).rotateZ(sway).scale(grown)
-            val grows = m.plant(i, season)
-            put(grows, at)
-            // Its shadow sways in steps nobody sees, and mostly stands: it costs more than the plant.
-            castShadow(grows, part.reset().translate(plant.x, 0f, plant.z).rotateZ(steps(sway, 1f)).scale(grown))
+            put(m.plant(i, season), at.rotateY(m.plantTurn(i)).scale(plant.size))
+            // Its shadow is its outline's, sways in steps nobody sees, and mostly stands.
+            castShadow(m.plantShadow(i, season), part.reset().translate(plant.x, 0f, plant.z).rotateZ(steps(sway, 1f)).scale(grown))
         }
 
         // The boat sails about the island.
@@ -668,7 +684,7 @@ internal class IsleStage {
             val r = 15f + 14f * scatter(i * 3 + 1)
             at.reset().translate(r * sin(angle), 4.4f + 3.6f * scatter(i * 7 + 2), r * cos(angle)).rotateY(angle / RAD).scale(size * r / 17f)
             put(models[i % models.size], at, layer = SKY)
-            if (named && i == 1) name("Mesh.sphere × 4", r * sin(angle), 6f, r * cos(angle))
+            if (named && i == 1) name("Model3D.recolored", r * sin(angle), 6f, r * cos(angle))
         }
 
         val drops = max(rain.value, snow.value)
@@ -686,7 +702,7 @@ internal class IsleStage {
         landmarkReach = max(24f, 0.75f * pixelsPerUnit(tower.x, tower.z))
 
         if (named) {
-            name("Mesh.lathe", tower.x, 1.4f, tower.z)
+            name("Model3D.gltf", tower.x, 1.4f, tower.z)
             if (burns) name("PointLight", tower.x, m.LAMP + 0.1f, tower.z)
             name("Transform3D.rotateZ", mill.x, m.HUB, mill.z + 0.3f)
             name("CastShadows", home.x + 0.2f, 0f, home.z + 1.1f)

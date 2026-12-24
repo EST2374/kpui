@@ -579,4 +579,37 @@ class CameraTest {
         window.click("mode-photo")
         assertEquals(CaptureMode.Photo, model.mode)
     }
+
+    @Test
+    fun aCameraThatFailedIsTriedAgain() {
+        val camera = SampleCamera().apply { failure = "Another app uses the camera." }
+        val (window, model) = open(camera)
+        assertFalse(window.shows("Take photos with the back camera"), "that is the one which failed")
+        window.click("camera-again")
+        window.renderFrame()
+        assertIs<CameraState.Failed>(model.status)
+        // The other app is done with it.
+        camera.failure = null
+        window.click("camera-again")
+        assertIs<CameraState.Ready>(model.status)
+    }
+
+    @Test
+    fun aMissingFrontCameraLeavesAWayBack() {
+        // The side is kept, so the app would fail at every start.
+        val settings = SettingsStore.inMemory()
+        val (_, before) = open(settings = settings)
+        before.switchSide()
+        assertEquals(Facing.Front, before.facing)
+        host!!.dispose()
+        val camera = SampleCamera().apply { failure = "This phone has no camera on that side." }
+        val (window, model) = open(camera, settings, startIn = CaptureMode.Video)
+        camera.failure = null
+        window.click("camera-back")
+        assertIs<CameraState.Ready>(model.status)
+        assertEquals(Facing.Back, model.facing)
+        assertEquals(CaptureMode.Photo, model.mode)
+        host!!.dispose()
+        assertEquals(Facing.Back, open(settings = settings).second.facing, "and the next start is fine")
+    }
 }
