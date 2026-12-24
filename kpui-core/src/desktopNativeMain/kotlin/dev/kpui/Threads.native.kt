@@ -32,3 +32,6 @@ internal actual fun restThread(millis: Long): Boolean {
     runBlocking { delay(millis) }
     return true
 }
+
+// Kotlin/Native does not tell what another thread does.
+internal actual fun othersAtWork(): Boolean = false

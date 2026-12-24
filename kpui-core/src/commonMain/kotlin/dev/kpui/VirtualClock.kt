@@ -150,7 +150,8 @@ class VirtualClock : CoroutineDispatcher(), Delay {
         var lastBusy = 0L
         var calm = 0
         while (true) {
-            runCurrent()
+            var moved = false
+            while (runOne()) moved = true
             val busy = ArrayList<Job>()
             val alive = Kpui.exclusive {
                 seen.removeAll { it.isCompleted }
@@ -159,6 +160,10 @@ class VirtualClock : CoroutineDispatcher(), Delay {
                 seen.isNotEmpty()
             }
             val now = start.elapsedNow().inWholeMilliseconds
+            if (moved) {
+                lastBusy = now
+                calm = 0
+            }
             if (busy.isNotEmpty()) {
                 lastBusy = now
                 calm = 0
@@ -171,9 +176,10 @@ class VirtualClock : CoroutineDispatcher(), Delay {
             } else if (!alive) {
                 break
             } else if (Kpui.exclusive { away.isEmpty() } || now - lastBusy > RETURN_MILLIS) {
-                // Something may have ended elsewhere before the first look at it: look again.
+                // Something may have ended elsewhere before the first look at it, and its coroutine
+                // is not back while the thread that hands it back still runs. Look again after that.
                 if (!ran || calm == CALM_LOOKS) break
-                calm++
+                if (now - lastBusy > RETURN_MILLIS || !othersAtWork()) calm++
             }
             if (!restThread(1)) return
         }
@@ -234,3 +240,9 @@ private const val RETURN_MILLIS = 200L
 
 /** Lets the calling thread rest while others work, or returns `false` where it is the only one. */
 internal expect fun restThread(millis: Long): Boolean
+
+/**
+ * Whether a thread of the shared dispatchers is running just now, which on a busy machine can last
+ * long after the coroutine's work is done; `false` where threads cannot be looked at.
+ */
+internal expect fun othersAtWork(): Boolean

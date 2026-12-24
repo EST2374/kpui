@@ -8,7 +8,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CopyableThrowable
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -71,6 +73,40 @@ class SettleTest {
         // Handing an exception back takes longer than a result: its stack trace is put together first.
         repeat(500) {
             val model = Fails(it)
+            clock.awaitBackground()
+            assertEquals("Failed", model.said, "round $it")
+        }
+    }
+
+    // Coroutines copy an exception for the thread it is handed to, here for longer than a busy
+    // machine keeps a thread from running.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private class SlowToCopy : Exception(), CopyableThrowable<SlowToCopy> {
+        override fun createCopy(): SlowToCopy {
+            val end = System.nanoTime() + 8_000_000
+            while (System.nanoTime() < end) Thread.onSpinWait()
+            return SlowToCopy()
+        }
+    }
+
+    private class FailsSlowly : Entity() {
+        var said by state("Nothing")
+
+        init {
+            launch {
+                try {
+                    withContext(Dispatchers.IO) { throw SlowToCopy() }
+                } catch (e: SlowToCopy) {
+                    said = "Failed"
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aResultThatIsHandedBackLateIsWaitedFor() = kpuiTest { clock ->
+        repeat(200) {
+            val model = FailsSlowly()
             clock.awaitBackground()
             assertEquals("Failed", model.said, "round $it")
         }
