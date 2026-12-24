@@ -2803,12 +2803,17 @@ among what replaces Samsung's apps; this builds it.
     simulation of "Short words put right" took 15 %, so its numbers are those of everyday words.
   - On an emulator (Android 12) 11 words drawn over the keys' middles in the example chat came out
     right, with their spaces, a point and a word taken back between them.
-  - Left: the word shown while the finger is still on its way, and a try by a person on a phone.
+  - Left: a try by a person on a phone.
     Tests in `SwipeTest`, pictures `swipe-*.png`.
 - **The action key's sign** (2026-12-24, sprint 7; seen in v13's test on the S24). The ⏎ of the font was
   thin and small on the green key. It is drawn now, with a stroke half as thick again as the other
   keys' signs, and so are "send", "search", "go", "next", "back" and "done", which were English words
   on a German phone. Screen readers still say the word. Pictures `action-*.png`.
+- **The word shown on the way** (2026-12-24, sprint 7, on "Words in one stroke"). While a finger draws,
+  the strip shows the words it would write if it lifted now, looked for every 70 ms and away from the
+  UI thread, so the trail does not wait for them; a finger that rests costs nothing. One of them can
+  be tapped with the other thumb before the stroke ends. Tests in `SwipeTest`. Left: what it costs
+  on a phone (time for each look, battery).
 
 ### W11 · Log viewer and database client
 

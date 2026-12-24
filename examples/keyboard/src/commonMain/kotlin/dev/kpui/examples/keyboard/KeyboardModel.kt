@@ -1059,7 +1059,61 @@ class KeyboardModel(
         if (!left || gone < (if (press.hasty) SWIPE_HASTY else SWIPE_LEAST)) return
         noSuggestions()
         swiping = pointer
+        press.job?.cancel()
+        press.job = launch { showDrawn(pointer, press) }
     }
+
+    /**
+     * While the finger of [press] draws, the strip shows the words it would write if it lifted
+     * now, so that one sees the word come right and need not look at the text afterwards. They are looked for
+     * away from the UI thread: the trail stays under the finger however long that takes.
+     */
+    private suspend fun showDrawn(pointer: Int, press: Press) {
+        var seen = 0
+        while (true) {
+            delay(LOOK_MILLIS)
+            if (stroke.count == seen) continue
+            seen = stroke.count
+            val from = press.from ?: return
+            val list = wordLists[language] ?: return
+            val text = target?.textBefore(CONTEXT_LOOKBACK) ?: return
+            val look = lookFor(press, from, list, text.dropLast(press.typed.length))
+            val meant = withContext(background) { look.words() }
+            if (swiping != pointer) return
+            suggestionsShown = offered(meant, press.shift).map { Suggestion(it) }
+        }
+    }
+
+    /** What the stroke is compared with: all of it is there once, so that another thread can do it. */
+    private class Look(
+        private val costs: SwipeCosts,
+        private val list: WordList,
+        private val learned: WordList,
+        private val next: List<String>,
+        private val refused: Set<String>,
+    ) {
+        /** The words the stroke may mean, the likeliest first. */
+        fun words(): List<Swiped> = (list.swiped(costs, SWIPED) + learned.swiped(costs, SWIPED))
+            .sortedBy { if (it.word.lowercase() in next) it.score - FOLLOWS else it.score }
+            .sortedBy { it.word.lowercase() in refused }
+    }
+
+    /** The stroke of [press] as it is now, which began at [from], after [text]. */
+    private fun lookFor(press: Press, from: Landing, list: WordList, text: String): Look {
+        // What the user writes after the word before is likelier than its letters alone say.
+        val previous = if (field.learns) wordBeforeSpace(if (text.endsWith(" ")) text else "$text ") else null
+        val next = if (previous == null) emptyList() else nextWords.after(previous, FOLLOWING).map { it.lowercase() }
+        return Look(SwipeCosts(stroke, neighbours, press.typed[0].lowercaseChar(), from.width, from.height), list, learned.list(), next, refused)
+    }
+
+    /** The first of the words [meant] as [capital] writes them. */
+    private fun offered(meant: List<Swiped>, capital: ShiftState): List<String> = meant.map {
+        when (capital) {
+            ShiftState.Off -> it.word
+            ShiftState.Once -> it.word.replaceFirstChar { c -> c.uppercaseChar() }
+            ShiftState.Locked -> it.word.uppercase()
+        }
+    }.distinct().take(3)
 
     /**
      * The finger of [press] has drawn a word: it takes the place of the letter the finger came down
@@ -1076,14 +1130,8 @@ class KeyboardModel(
         val list = wordLists[language] ?: return
         // The app may have ended the word under the finger.
         if (press.typed.isEmpty() || !composing.endsWith(press.typed)) return
-        val costs = SwipeCosts(stroke, neighbours, press.typed[0].lowercaseChar(), from.width, from.height)
         val text = target.textBefore(CONTEXT_LOOKBACK).dropLast(press.typed.length)
-        // What the user writes after the word before is likelier than its letters alone say.
-        val previous = if (field.learns) wordBeforeSpace(if (text.endsWith(" ")) text else "$text ") else null
-        val next = if (previous == null) emptyList() else nextWords.after(previous, FOLLOWING).map { it.lowercase() }
-        val meant = (list.swiped(costs, SWIPED) + learned.list().swiped(costs, SWIPED))
-            .sortedBy { if (it.word.lowercase() in next) it.score - FOLLOWS else it.score }
-            .sortedBy { it.word.lowercase() in refused }
+        val meant = lookFor(press, from, list, text).words()
         if (meant.isEmpty()) {
             suggest()
             return
@@ -1109,13 +1157,7 @@ class KeyboardModel(
                 if (itself) capital = shift
             }
         }
-        val offered = meant.map {
-            when (capital) {
-                ShiftState.Off -> it.word
-                ShiftState.Once -> it.word.replaceFirstChar { c -> c.uppercaseChar() }
-                ShiftState.Locked -> it.word.uppercase()
-            }
-        }.distinct().take(3)
+        val offered = offered(meant, capital)
         composing = offered.first()
         target.compose(composing)
         joinDue = false
@@ -1352,10 +1394,14 @@ class KeyboardModel(
     /** Puts [suggestion] in place of the word being typed, with a space after it. */
     fun pick(suggestion: Suggestion) {
         val target = target ?: return
+        // Picked with another finger while one still draws: the word is written as if that one had
+        // lifted, and the picked one takes its place.
+        val drawing = swiping
+        if (drawing != null) presses[drawing]?.let(::endSwipe)
         if (suggestion.typed) {
             learn(suggestion.word, 2)
             if (teaches) slips.forget(suggestion.word)
-        } else if (teaches && composing.isNotEmpty() && swiped == null && ' ' !in suggestion.word) {
+        } else if (teaches && composing.isNotEmpty() && drawing == null && swiped == null && ' ' !in suggestion.word) {
             // What a space would have put in too needs no learning, but where the thumbs were.
             if (suggestion.corrects) neighbours.learn(composing, suggestion.word, landings) else learnSlip(typedNow(), suggestion.word)
         }
@@ -1774,6 +1820,9 @@ class KeyboardModel(
         const val SWIPE_LEAST = 0.6f
         const val SWIPE_HASTY = 1.3f
         const val HASTY_MILLIS = 300L
+
+        // How often it is looked what a finger that draws would write.
+        const val LOOK_MILLIS = 70L
 
         // How many words are looked for that a stroke may mean, how many the user wrote after
         // the word before count as likelier, and by how much.

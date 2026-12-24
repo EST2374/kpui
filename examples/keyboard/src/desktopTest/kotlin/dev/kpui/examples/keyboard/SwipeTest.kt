@@ -37,7 +37,8 @@ class SwipeTest {
         ),
     )
 
-    private val model = KeyboardModel().apply { wordLists = mapOf(KeyboardLanguage.German to list) }
+    // The words shown on the way are looked for on the test's clock too.
+    private val model = KeyboardModel(background = clock).apply { wordLists = mapOf(KeyboardLanguage.German to list) }
     private var now = 0L
 
     private fun started(text: String = "", capitals: Capitals = Capitals.None, field: KeyboardField = KeyboardField(capitals = capitals)): FakeField =
@@ -213,6 +214,47 @@ class SwipeTest {
         assertEquals(0, model.swiping)
         model.up(0)
         assertEquals("aus", slow.value)
+    }
+
+    @Test
+    fun theWordShowsWhileTheFingerIsOnItsWay() {
+        val field = started()
+        go("haus")
+        clock.advance(80)
+        assertEquals("Haus", model.suggestionsShown.first().word)
+        assertEquals("h", field.value, "written only once the finger lifts")
+        model.up(0)
+        assertEquals("Haus", field.value)
+        clock.advance(500)
+        assertEquals("Haus", model.suggestionsShown.first().word)
+        tap("key-space")
+        // A finger that went on: the word changes on the way.
+        go("das")
+        clock.advance(80)
+        assertEquals("das", model.suggestionsShown.first().word)
+        model.cancel(0)
+        clock.advance(500)
+        assertEquals("Haus d", field.value)
+        assertNull(model.swiping)
+    }
+
+    @Test
+    fun aWordCanBePickedWhileTheFingerDraws() {
+        val field = started()
+        tap("key-u"); tap("key-n"); tap("key-d")
+        go("das")
+        clock.advance(80)
+        val dass = model.suggestionsShown.first { it.word == "dass" }
+        model.pick(dass)
+        assertEquals("und dass ", field.value)
+        // The finger that drew goes on and lifts, and that writes nothing.
+        val at = cells.getValue("key-p")
+        model.move(0, at.x, at.y)
+        clock.advance(200)
+        model.up(0)
+        clock.advance(500)
+        assertEquals("und dass ", field.value)
+        assertNull(model.swiping)
     }
 
     @Test

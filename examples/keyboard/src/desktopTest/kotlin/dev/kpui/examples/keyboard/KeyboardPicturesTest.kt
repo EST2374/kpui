@@ -48,7 +48,7 @@ class KeyboardPicturesTest {
     @Test
     fun theKeysAndTheSettings() {
         val field = FakeField()
-        val model = KeyboardModel()
+        val model = KeyboardModel(background = clock)
         model.wordLists = words()
         model.start(KeyboardField(capitals = Capitals.None), field)
         for (c in "haus") model.tap(model.rows.flatten().first { it.id == "key-$c" }, 0)
@@ -98,6 +98,8 @@ class KeyboardPicturesTest {
                     for (step in 1..12) host.window.touchMove(0, at.x + at.width / 2 + (to.x - at.x) * step / 12f, at.y + at.height / 2 + (to.y - at.y) * step / 12f, 8)
                     at = to
                 }
+                // The words it would write show in the strip.
+                host.advance(100)
                 host.renderFrame()
             }
             picture("swipe-${mode.name.lowercase()}", 388, mode, before = { draw(it, "freude") }) { KeyboardView(model, it) }
