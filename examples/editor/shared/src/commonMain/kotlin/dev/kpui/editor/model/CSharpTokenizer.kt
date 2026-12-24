@@ -57,8 +57,16 @@ object CSharpTokenizer : Tokenizer {
             out.add(first, n, TokenKind.Annotation)
             return NORMAL
         }
+        // Where the run of $ and @ ends that was found to start no string: asked once for the run
+        // and not for each of its signs, which is long in a line of nothing else.
+        var plain = 0
         while (i < n) {
             val c = line[i]
+            val prefix = (c == '$' || c == '@') && i >= plain
+            if (prefix && !startsString(line, i)) {
+                plain = i
+                while (plain < n && (line[plain] == '$' || line[plain] == '@')) plain++
+            }
             when {
                 c == ' ' || c == '\t' -> {
                     val start = i
@@ -75,7 +83,7 @@ object CSharpTokenizer : Tokenizer {
                     if (end < 0) return BLOCK_COMMENT
                     i = end
                 }
-                c == '"' || ((c == '$' || c == '@') && startsString(line, i)) -> {
+                c == '"' || (prefix && i >= plain) -> {
                     // The prefix: any of $ and @, then the quotes.
                     var j = i
                     var interpolated = false
@@ -300,7 +308,10 @@ object CSharpTokenizer : Tokenizer {
         if (after < line.length && line[after] == '<') {
             var depth = 0
             var j = after
-            while (j < line.length) {
+            // As far as the types of a call go: to the line's end for every name before a "<" is
+            // long in a line of nothing else.
+            val until = minOf(line.length, after + GENERIC_ARGUMENTS)
+            while (j < until) {
                 val c = line[j]
                 if (c == '<') depth++ else if (c == '>') {
                     if (--depth == 0) break
@@ -309,7 +320,7 @@ object CSharpTokenizer : Tokenizer {
                 }
                 j++
             }
-            if (j < line.length && line[j] == '>' && depth == 0) after = j + 1
+            if (j < until && line[j] == '>' && depth == 0) after = j + 1
         }
         if (after < line.length && line[after] == '(') return TokenKind.Function
         // C#'s convention: types, methods and properties all start with a capital; types read best.
@@ -321,6 +332,7 @@ object CSharpTokenizer : Tokenizer {
     private fun Char.isIdentifierPart(): Boolean = this == '_' || isLetterOrDigit()
     private fun Char.isHexDigit(): Boolean = isDigit() || this in 'a'..'f' || this in 'A'..'F'
 
+    private const val GENERIC_ARGUMENTS = 512
     private const val PUNCTUATION = "(){}[],;"
     private const val OPERATORS = "+-*/%=<>!&|^~?:."
 

@@ -304,7 +304,9 @@ object Imports {
     private fun inAttribute(code: String, at: Int): Boolean {
         var i = at - 1
         var depth = 0
-        while (i >= 0) {
+        // No further back than an attribute reaches, as for the rope above.
+        val least = maxOf(0, at - ATTRIBUTE_SCAN)
+        while (i >= least) {
             val ch = code[i]
             when {
                 ch == ')' -> depth++
@@ -315,7 +317,7 @@ object Imports {
             }
             i--
         }
-        if (i < 0) return false
+        if (i < least) return false
         var p = i - 1
         while (p >= 0 && code[p].isWhitespace()) p--
         return p < 0 || code[p] in "{};](,"
