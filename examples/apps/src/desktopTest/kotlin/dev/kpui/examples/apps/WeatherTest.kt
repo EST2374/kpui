@@ -702,4 +702,42 @@ class WeatherTest {
         assertEquals(TemperatureUnit.Fahrenheit, again.units.temperature)
         assertEquals(celsius, degrees(forecast.now.temperature), "what is kept stays in °C")
     }
+
+    @Test
+    fun aPlaceThatCannotBeFoundSaysSoAndTheButtonStays() {
+        var found: Place? = null
+        val (window, model) = open(location = PermissionState.Denied, platform = WeatherPlatform { found })
+        assertFalse(window.shows("Your place could not be found."))
+        window.click("use-location")
+        window.advance(0)
+        assertTrue(model.locateFailed)
+        assertTrue(window.shows("Your place could not be found."))
+        // The places offer it too, and stay open to look for one by its name.
+        model.openPlaces()
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        window.click("use-location-row")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertEquals(WeatherScreen.Places, model.nav.top)
+        assertTrue(window.shows("Your place could not be found."))
+        found = Place("Graz", "Styria, Austria", 47.07, 15.44)
+        window.click("use-location-row")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertFalse(model.locateFailed)
+        assertEquals(WeatherScreen.Home, model.nav.top)
+        assertTrue(window.shows("Graz"))
+    }
+
+    @Test
+    fun withoutAConnectionThePageOffersToTryAgain() {
+        service.offline = true
+        val (window, model) = open()
+        model.add(vienna)
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.shows("No connection."))
+        service.offline = false
+        window.click("try-again")
+        window.advance(0)
+        assertNotNull(model.forecasts[vienna.id])
+        assertFalse(window.shows("Try again"))
+    }
 }

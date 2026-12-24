@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.gallery.PhotoZoom
 import dev.kpui.examples.apps.gallery.exifOffset
 import dev.kpui.examples.apps.gallery.fitted
 import dev.kpui.examples.apps.gallery.MediaItem
+import dev.kpui.examples.apps.gallery.MediaSource
 import dev.kpui.examples.apps.gallery.SampleMedia
 import dev.kpui.examples.apps.gallery.SamplePermissions
 import kotlin.coroutines.EmptyCoroutineContext
@@ -77,7 +78,7 @@ class GalleryTest {
     private fun editable() = SampleMedia(picture = { _, w, h -> square(w, h) }, toImage = ::skia)
 
     private fun open(
-        source: SampleMedia = SampleMedia(picture = { _, w, h -> square(w, h) }),
+        source: MediaSource = SampleMedia(picture = { _, w, h -> square(w, h) }),
         grant: (String) -> PermissionState = { PermissionState.Granted },
         width: Int = 390,
         settings: SettingsStore = SettingsStore.inMemory(),
@@ -1441,6 +1442,37 @@ class GalleryTest {
         assertEquals(p shr 16 and 0xFF, p and 0xFF, "grey after the saturation")
         assertTrue(model.media.any { it.id == original.id }, "the original stays")
         assertFalse(source.saved.containsKey(original.id))
+    }
+
+    @Test
+    fun aCopyThatCannotBeSavedSaysSoAndKeepsTheChanges() {
+        val sample = editable()
+        var full = true
+        val (window, model) = open(object : MediaSource by sample {
+            override suspend fun saveCopy(item: MediaItem, pixels: Pixels): Long? {
+                if (full) throw java.io.IOException("write failed: ENOSPC (No space left on device)")
+                return sample.saveCopy(item, pixels)
+            }
+        })
+        window.click("media-${model.media.first { !it.video }.id}")
+        window.advance(0)
+        window.click("viewer-edit")
+        window.advance(0)
+        window.advance(0)
+        val editor = assertNotNull(model.editor)
+        editor.turn()
+        window.advance(0)
+        window.click("edit-save")
+        window.advance(0)
+        window.advance(0)
+        assertTrue(window.shows("The copy could not be saved."))
+        assertEquals(editor, model.editor, "the changes stay open")
+        full = false
+        window.click("edit-save")
+        window.advance(0)
+        window.advance(0)
+        assertNull(model.editor)
+        assertEquals(1, sample.saved.size)
     }
 
     @Test

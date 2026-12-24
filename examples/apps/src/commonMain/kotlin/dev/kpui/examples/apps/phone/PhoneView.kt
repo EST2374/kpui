@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.contacts.Birthdays
 import dev.kpui.examples.apps.contacts.ContactsAccount
@@ -261,10 +262,8 @@ class PhoneView(
         val shown = contacts.shown
         if (contacts.loaded && shown.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text(if (contacts.query.isBlank()) "No contacts yet." else "No contact matches.") {
-                    color(palette.textMuted)
-                }
+                if (contacts.query.isBlank()) emptyPage("No contacts yet.", "The + at the top adds one.")
+                else emptyPage("No contact matches.")
             }
             return
         }
@@ -799,12 +798,11 @@ class PhoneView(
         val groups = calls.groups
         if (calls.loaded && groups.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text(when {
-                    calls.calls.isEmpty() -> "No calls yet."
-                    calls.query.isNotBlank() -> "No call matches."
-                    else -> "No missed calls."
-                }) { color(palette.textMuted) }
+                when {
+                    calls.calls.isEmpty() -> emptyPage("No calls yet.", "The calls you make and get are listed here.")
+                    calls.query.isNotBlank() -> emptyPage("No call matches.")
+                    else -> emptyPage("No missed calls.")
+                }
             }
             return
         }

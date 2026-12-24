@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.messages
 import dev.kpui.*
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.accessGate
@@ -148,8 +149,7 @@ class MessagesView(val model: MessagesModel, val themes: Themes = messagesThemes
         val conversations = model.listed
         if (model.loaded && conversations.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text("No messages yet.") { color(theme.palette.textMuted) }
+                emptyPage("No messages yet.", "What you write and get is listed here, one row for each person.")
             }
             return
         }

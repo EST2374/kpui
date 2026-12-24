@@ -10,6 +10,7 @@ import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.withAppSnackbars
 import dev.kpui.examples.apps.accessGate
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import kotlin.math.abs
@@ -646,8 +647,7 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
     private fun Div.grid() {
         if (model.loaded && model.media.isEmpty()) {
             div {
-                col(); flex1(); center()
-                text("No photos yet.") { color(theme.palette.textMuted) }
+                emptyPage("No photos yet.", "Photos and videos you take with the camera, or save from other apps, show up here.")
             }
             return
         }
@@ -1584,6 +1584,11 @@ class GalleryView(val model: GalleryModel, val themes: Themes = galleryThemes())
                 text(if (editor.saving) "Saving…" else "Save copy") {
                     size(15.px); weight(FontWeight.Medium); color(if (enabled) theme.palette.onAccent else White.withAlpha(0.5f))
                 }
+            }
+        }
+        if (editor.saveFailed) {
+            text("The copy could not be saved. There may be too little free space. Your changes are still here.") {
+                flexNone(); px(20.px); pb(8.px); size(14.px); color(White); textCenter()
             }
         }
         // Room for the picture with the crop handles, which stick out half beyond its corners:
