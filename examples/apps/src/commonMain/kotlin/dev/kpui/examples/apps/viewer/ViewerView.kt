@@ -19,17 +19,20 @@ fun viewerThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, 
  * above), the stage with what is shown, and below it the player: play and stop, the time, the
  * speed, a model's animations and what is behind it. A drag turns a model or moves a picture,
  * the wheel and two fingers zoom, a double click looks at it as in the beginning; space plays
- * and stops, the arrows up and down go through the list. Files dropped anywhere on it are opened.
+ * and stops, the arrows up and down go through the list. Files dropped anywhere on it are opened,
+ * and while they are held over it the stage says so.
  */
 class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : View() {
     private val stage = ViewerStage(model)
     private val timeline = ViewerTimeline(model)
+    private var filesOver by state(false)
 
     override fun render(): Element = surface(themes) {
         val narrow = windowSize().width < NARROW
         relative(); bg(theme.palette.window)
         focusable(); autoFocus()
         onFileDrop { event -> model.open(viewerFiles(event.paths.map(::File))) }
+        onFilesOver { filesOver = it }
         onKeyDown { event ->
             when (event.key) {
                 Keys.Space -> model.play(!model.playing)
@@ -67,6 +70,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
                 child(stage)
                 caption()
                 model.failure?.let { failed(it) }
+                dropHint()
             }
             player(narrow)
         }
@@ -85,7 +89,7 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         div {
             col(); gap(2.px); minW(0.px)
             text("Animation viewer") { size(20.px); weight(FontWeight.Medium); role(Role.Heading) }
-            if (!narrow) caption("glTF, Lottie, GIF and WebP")
+            if (!narrow) caption("glTF, Lottie, GIF, WebP, APNG")
         }
         button("Open files", ButtonVariant.Primary) {
             id("open")
@@ -122,6 +126,18 @@ class ViewerView(val model: ViewerModel, val themes: Themes = viewerThemes()) : 
         text(model.selected?.name ?: "Nothing open") { size(15.px); weight(FontWeight.Medium); color(ink); ellipsis() }
         val facts = if (model.content != null) model.facts else if (model.failure == null && model.selected != null) "Reading" else ""
         text(facts) { size(12.px); color(ink.withAlpha(0.7f)); ellipsis() }
+    }
+
+    /** What letting go does, over the stage while files are held over the window. */
+    private fun Div.dropHint() = div {
+        val palette = theme.palette
+        id("drop-hint"); absolute(); inset(0.px); center(); drop(palette.window.withAlpha(0.8f), 18f); border(2.px, palette.accent)
+        animate(if (filesOver) 1f else 0f, if (filesOver) 150 else 100) { t -> opacity(t); if (t == 0f) hidden() }
+        div {
+            col(); itemsCenter(); gap(4.px); px(24.px); py(18.px); drop(palette.surface, 16f); border(1.px, palette.border)
+            text("Drop to open") { size(17.px); weight(FontWeight.Medium) }
+            text("glTF, Lottie, GIF and WebP") { size(13.px); color(palette.textMuted) }
+        }
     }
 
     /** Why a file is not shown, whole: what it says to do instead may take three lines. */
@@ -273,14 +289,13 @@ private class ViewerStage(private val model: ViewerModel) : View() {
                     is ViewerContent.Vector -> {
                         val box = placed(content.animation.width.toFloat(), content.animation.height.toFloat(), zoom, panX, panY)
                         lottie(content.animation, content.animation.frameAt((seconds * 1000f).toLong()), box.x, box.y, box.width, box.height)
-                        if (moves) nextFrame()
+                        if (moves) nextFrame(model.millisToNextFrame(content.animation, seconds))
                     }
                     is ViewerContent.Frames -> {
                         val shown = content.animation
                         val millis = (seconds * 1000f).toLong()
                         image(shown.frame(shown.frameAt(millis)), placed(shown.width.toFloat(), shown.height.toFloat(), zoom, panX, panY))
-                        // The next picture is due when this one's time is up, not at the screen's next refresh.
-                        if (moves) nextFrame((shown.millisLeft(millis) / model.speed).toLong())
+                        if (moves) nextFrame(model.millisToNextFrame(shown, seconds))
                     }
                     is ViewerContent.Still -> image(content.image, placed(content.image.width.toFloat(), content.image.height.toFloat(), zoom, panX, panY))
                     null -> {}
@@ -488,8 +503,18 @@ private class ViewerTimeline(private val model: ViewerModel) : View() {
                 }
                 val time = if (length > 0f) "${tenths(seconds)} / ${tenths(length)} s" else "Stands still"
                 text(time, room + 14f, middle - 8f, textStyle.copy(fontSize = 13f, color = palette.textMuted))
-                // Thirty times a second is enough for a mark that creeps.
-                if (playing) nextFrame(33L)
+                // Thirty times a second is enough for a mark that creeps. Beside a flat picture it
+                // moves with that, in the same frames: the window draws none for the mark alone.
+                // Only one that changes seldom would have it jump.
+                val shown = model.content
+                if (playing) nextFrame(
+                    when {
+                        shown is ViewerContent.Vector -> model.millisToNextFrame(shown.animation, seconds)
+                        shown is ViewerContent.Frames && shown.animation.durationMillis / shown.animation.frameCount <= SELDOM ->
+                            model.millisToNextFrame(shown.animation, seconds)
+                        else -> 33L
+                    },
+                )
             }
         }
     }
@@ -497,6 +522,9 @@ private class ViewerTimeline(private val model: ViewerModel) : View() {
     private companion object {
         /** The room for the time at the right. */
         const val TIME = 108f
+
+        /** Above this many milliseconds a picture the mark does not wait for the next one. */
+        const val SELDOM = 100L
 
         /** Half as wide as the mark on the track. */
         const val KNOB = 7f

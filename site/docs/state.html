@@ -167,13 +167,32 @@ not exist on the native desktop.</p>
 <p><code>windowSize()</code> and <code>windowSizeClass()</code> (<code>Compact</code>,
 <code>Medium</code>, <code>Expanded</code>, at 600 and 840 logical pixels) are state too. A
 view that reads the class renders again when a resize crosses a breakpoint; views that read
-neither are reused through a resize.</p>
+neither are reused through a resize. <code>windowActive()</code> says whether the window is the
+one the user works in; a view that reads it renders again when another window comes in front
+or this one comes back.</p>
 <pre class="code"><code class="language-kotlin">class Adaptive : View() {
     override fun render() = div {
         if (windowSizeClass() == SizeClass.Compact) col() else row()
         gap(2)
         text(&quot;Sidebar&quot;)
         text(&quot;Content&quot;)
+    }
+}</code></pre>
+
+<h2 id="element-size">An element's size</h2>
+<p>The window's size is not the room an element has: bars and panels take from it.
+<code>onSizeChange</code> tells how large the element came out, when it is first shown and
+whenever that changes. Keep it in a <code>state</code> to build what depends on it; the frame is
+drawn with it before it shows.</p>
+<pre class="code"><code class="language-kotlin">class Tiles(private val names: List&lt;String&gt;) : View() {
+    private var room by state(Size.Zero)
+
+    override fun render() = div {
+        row(); wrap(); wFull()
+        onSizeChange { room = it }
+        // As many columns as fit, each at least 160 wide.
+        val columns = (room.width / 160).toInt().coerceAtLeast(1)
+        for (name in names) div { w((room.width / columns).px); p(2); text(name) }
     }
 }</code></pre>
 

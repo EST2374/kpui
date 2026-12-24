@@ -37,6 +37,10 @@ class WebGlRenderer(
         jsGlProgram(gl, GlslShaders.PICTURE_TRIANGLE_VERTEX, GlslShaders.PICTURE_TRIANGLE_FRAGMENT)
     private val depthPictureTriangleProgram =
         jsGlProgram(gl, GlslShaders.DEPTH_PICTURE_TRIANGLE_VERTEX, GlslShaders.PICTURE_TRIANGLE_FRAGMENT)
+    private val finishTriangleProgram =
+        jsGlProgram(gl, GlslShaders.FINISH_TRIANGLE_VERTEX, GlslShaders.FINISH_TRIANGLE_FRAGMENT)
+    private val depthFinishTriangleProgram =
+        jsGlProgram(gl, GlslShaders.DEPTH_FINISH_TRIANGLE_VERTEX, GlslShaders.FINISH_TRIANGLE_FRAGMENT)
     private val layerProgram = jsGlProgram(gl, GlslShaders.LAYER_VERTEX, GlslShaders.LAYER_FRAGMENT)
 
     /**
@@ -68,6 +72,7 @@ class WebGlRenderer(
     private val pictures = Instances()
     private val triangles = Instances()
     private val pictureTriangles = Instances()
+    private val finishTriangles = Instances()
     private val layerOpacities = Instances()
     private var opacities = FloatArray(GpuFrame.LAYER_FLOATS * 16)
 
@@ -107,6 +112,7 @@ class WebGlRenderer(
         pictures.upload(frame.images.data, frame.images.count * frame.images.stride)
         triangles.upload(frame.triangles.data, frame.triangles.count * frame.triangles.stride)
         pictureTriangles.upload(frame.pictureTriangles.data, frame.pictureTriangles.count * frame.pictureTriangles.stride)
+        finishTriangles.upload(frame.finishTriangles.data, frame.finishTriangles.count * frame.finishTriangles.stride)
         var layerCount = 0
         for (c in 0 until frame.commandCount) {
             if (frame.drawsImage(c)) imageTexture(frame.texture(c))
@@ -149,10 +155,16 @@ class WebGlRenderer(
                     val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
                     draw(pictureTriangleProgram, pictureTriangles, texture, c, vertices = 3)
                 }
-                GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES -> {
+                GpuFrame.DRAW_FINISH_TRIANGLES -> {
+                    val texture = imageTextures.getOrNull(frame.texture(c)) ?: continue
+                    draw(finishTriangleProgram, finishTriangles, texture, c, vertices = 3)
+                }
+                GpuFrame.DRAW_DEPTH_TRIANGLES, GpuFrame.DRAW_DEPTH_PICTURE_TRIANGLES, GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES -> {
                     if (!frame.sharesDepth(c)) jsGlBeginDepth(gl, depthTarget(frame.width, frame.height), frame.width, frame.height)
                     val texture = if (frame.drawsImage(c)) imageTextures.getOrNull(frame.texture(c)) else null
-                    if (texture != null) {
+                    if (texture != null && frame.kind(c) == GpuFrame.DRAW_DEPTH_FINISH_TRIANGLES) {
+                        draw(depthFinishTriangleProgram, finishTriangles, texture, c, vertices = 3)
+                    } else if (texture != null) {
                         draw(depthPictureTriangleProgram, pictureTriangles, texture, c, vertices = 3)
                     } else if (!frame.drawsImage(c)) {
                         draw(depthTriangleProgram, triangles, null, c, vertices = 3)
@@ -278,10 +290,11 @@ class WebGlRenderer(
         }
         for (texture in imageTextures) jsGlDeleteTexture(gl, texture)
         releaseDepth()
-        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, layerOpacities)) instances.release()
+        for (instances in listOf(quads, shadows, glyphs, pictures, triangles, pictureTriangles, finishTriangles, layerOpacities)) instances.release()
         val programs = listOf(
             quadProgram, shadowProgram, glyphProgram, colorGlyphProgram, imageProgram, triangleProgram,
-            depthTriangleProgram, pictureTriangleProgram, depthPictureTriangleProgram, layerProgram,
+            depthTriangleProgram, pictureTriangleProgram, depthPictureTriangleProgram,
+            finishTriangleProgram, depthFinishTriangleProgram, layerProgram,
         )
         for (program in programs) {
             jsGlDeleteProgram(gl, program)

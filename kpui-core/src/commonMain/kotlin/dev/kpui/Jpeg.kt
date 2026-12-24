@@ -147,7 +147,7 @@ internal class JpegReader(private val data: ByteArray) {
                 0xDD -> if (size >= 4) restartInterval = short(from)
                 0xDA -> { scan(from, end); scans++ }
                 0xE0 -> if (startsWith(from, end, "JFIF")) jfif = true
-                0xE1 -> if (startsWith(from, end, "Exif")) orientation = orientation(from + 6, end)
+                0xE1 -> if (startsWith(from, end, "Exif")) orientation = exifOrientation(data, from + 6, end)
                 0xEE -> if (startsWith(from, end, "Adobe") && end - from >= 12) adobe = byte(from + 11)
             }
         }
@@ -248,22 +248,6 @@ internal class JpegReader(private val data: ByteArray) {
             // What the file does not say is grey.
             component.plane = ByteArray(64 * component.stride * rows).also { it.fill(128.toByte()) }
         }
-    }
-
-    /** Which way up the picture is to be shown, 1 to 8, from the TIFF header at [from] of the EXIF notes. */
-    private fun orientation(from: Int, end: Int): Int {
-        if (end - from < 8) return 1
-        val little = byte(from) == 'I'.code
-        fun two(p: Int) = if (little) byte(p) or (byte(p + 1) shl 8) else short(p)
-        val list = if (little) two(from + 4) or (two(from + 6) shl 16) else (two(from + 4) shl 16) or two(from + 6)
-        if (list < 8 || list > end - from - 2) return 1
-        val first = from + list
-        for (i in 0 until two(first)) {
-            val p = first + 2 + 12 * i
-            if (p + 12 > end) return 1
-            if (two(p) == 0x0112) return two(p + 8).takeIf { it in 1..8 } ?: 1
-        }
-        return 1
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -748,30 +732,9 @@ internal class JpegReader(private val data: ByteArray) {
     /** The picture the way up that [orientation] says. */
     private fun turned(rgba: ByteArray): Image {
         if (orientation == 1) return Image(width, height, rgba)
-        val sideways = orientation >= 5
-        val w = if (sideways) height else width
-        val h = if (sideways) width else height
         val out = ByteArray(rgba.size)
-        for (y in 0 until h) {
-            for (x in 0 until w) {
-                val fromX = when (orientation) {
-                    2, 3 -> width - 1 - x
-                    5, 6 -> y
-                    7, 8 -> width - 1 - y
-                    else -> x
-                }
-                val fromY = when (orientation) {
-                    3, 4 -> height - 1 - y
-                    5, 8 -> x
-                    6, 7 -> height - 1 - x
-                    else -> y
-                }
-                val from = 4 * (fromY * width + fromX)
-                val to = 4 * (y * w + x)
-                for (i in 0 until 4) out[to + i] = rgba[from + i]
-            }
-        }
-        return Image(w, h, out)
+        turnUpright(width, height, orientation) { from, to -> for (i in 0 until 4) out[4 * to + i] = rgba[4 * from + i] }
+        return if (liesOnItsSide(orientation)) Image(height, width, out) else Image(width, height, out)
     }
 
     private companion object {

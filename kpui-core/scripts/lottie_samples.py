@@ -4,7 +4,8 @@
 Each file shows a part of the format the way After Effects' exporter writes it: shapes with
 eased keyframes, a path that changes its shape, trim paths, a repeater, parents, a position on a
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
-dashes, the ends and corners of strokes, masks and track mattes.
+dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
+at frame 0, and text with the shapes of its letters, which are drawn by hand here: no font's.
 
     python3 kpui-core/scripts/lottie_samples.py
 
@@ -317,9 +318,11 @@ def masks():
         tile(4, 150, 150, mask("a", square), round_mask("i", 14, 0, 30)),
         tile(5, 250, 50, round_mask("s", 0, 0, 24)),
         tile(6, 250, 150, round_mask("a", 0, 0, 24, inv=True, o=moving((0, 100), (59, 30)))),
-        solid(7, "#ffffff", 300, 200),
+        tile(7, 350, 50, round_mask("f", 0, 0, 30)),
+        tile(8, 350, 150, round_mask("f", -20, 0, 18), round_mask("f", 20, 0, 18)),
+        solid(9, "#ffffff", 400, 200),
     ]
-    return comp("masks", 300, 200, layers)
+    return comp("masks", 400, 200, layers)
 
 
 def mattes():
@@ -341,20 +344,149 @@ def mattes():
         *pair(7, 150, 150, 1, [group(circle(0, 0, 60), ring)],
               [group(box(0, 0, 90, 90, 20), fill(0.31, 0.64, 0.48)), ]),
         *pair(9, 250, 50, 4, [group(circle(0, 0, 60), fill(1, 1, 1))]),
-        solid(20, "#f4f1ea", 300, 200),
+        solid(20, "#f4f1ea", 400, 200),
     ]
+    # An inverted matte that is a whole solid cut by its own masks, and one that is masked twice.
+    cut = [*pair(12, 350, 50, 2, [group(box(0, 0, 300, 300), fill(1, 1, 1))]),
+           *pair(14, 350, 150, 2, [group(box(0, 0, 300, 300), fill(1, 1, 1))])]
+    cut[0].update(hasMask=True, masksProperties=[round_mask("a", -12, 0, 18), round_mask("a", 12, 0, 18)])
+    cut[2].update(hasMask=True, masksProperties=[round_mask("a", 0, 0, 30), round_mask("s", 0, 0, 15)])
+    layers = cut + layers
     # A precomposition as the matte of another, turned so that its edges are no upright box.
     asset = {"id": "bars", "layers": [shape_layer(1, "bars", [
         group(box(20 + 25 * k, 50, 15, 90), fill(0.2, 0.2, 0.25)) for k in range(4)], layer_transform())]}
     bars = {"ddd": 0, "ty": 0, "refId": "bars", "sr": 1, "ao": 0, "w": 100, "h": 100, "ip": 0, "op": 600, "st": 0, "bm": 0}
-    matte = {**bars, "ind": 11, "nm": "matte", "td": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(80, 80), r=30)}
-    shown = {**bars, "ind": 12, "nm": "shown", "tt": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(90, 90), r=-45)}
-    return comp("mattes", 300, 200, [matte, shown] + layers, assets=[asset])
+    matte = {**bars, "ind": 16, "nm": "matte", "td": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(80, 80), r=30)}
+    shown = {**bars, "ind": 17, "nm": "shown", "tt": 1, "ks": layer_transform(p=(250, 150), a=(50, 50), s=(90, 90), r=-45)}
+    return comp("mattes", 400, 200, [matte, shown] + layers, assets=[asset])
+
+
+def starts():
+    """Layers whose start is not 0, as cutting and moving them in After Effects leaves them."""
+    body = [group(circle(0, 0, 40), fill(0.91, 0.34, 0.31)), group(box(0, 0, 60, 60), fill(0.25, 0.49, 0.84))]
+    slide = {**layer_transform(), "p": moving((0, [40, 40]), (59, [160, 40])), "r": moving((0, 0), (59, 90))}
+    early = shape_layer(1, "early", body, slide, st=-180)
+    trimmed = shape_layer(2, "late", [group({"ty": "el", "d": 1, "p": fixed(0, 0), "s": moving((0, [20, 20]), (59, [70, 70]))},
+                                            {"ty": "tm", "s": fixed(0), "e": moving((0, 10), (50, 100)), "o": fixed(0), "m": 1},
+                                            stroke(0.2, 0.2, 0.25, 8))],
+                          layer_transform(p=(50, 120)), st=25)
+    cut = shape_layer(3, "cut", body, {**layer_transform(p=(150, 120)), "o": moving((0, 100), (59, 30))}, st=-40)
+    cut["hasMask"] = True
+    cut["masksProperties"] = [round_mask("a", 0, 0, 26, o=moving((0, 100), (59, 40)))]
+    child = shape_layer(4, "child", [group(circle(0, 45, 14), fill(0.31, 0.64, 0.48))], layer_transform(), parent=1, st=12)
+    # Its own keyframes stand in the outer time, what is inside it begins with its start.
+    ball = shape_layer(1, "ball", [group(circle(0, 0, 24), fill(0.94, 0.71, 0.25))],
+                       {**layer_transform(), "p": moving((0, [15, 20]), (30, [85, 20]))}, st=-7)
+    inside = {"ddd": 0, "ind": 5, "ty": 0, "nm": "inside", "refId": "ball", "sr": 1, "ao": 0, "w": 100, "h": 40,
+              "ks": {**layer_transform(), "p": moving((0, [0, 160]), (59, [100, 160]))}, "ip": 0, "op": 600, "st": 15, "bm": 0}
+    return comp("starts", 200, 200, [early, trimmed, cut, child, inside, solid(6, "#ffffff", 200, 200)],
+                assets=[{"id": "ball", "layers": [ball]}])
+
+
+def outline(*contours):
+    """A letter's contours: lists of points joined by straight lines."""
+    return [{"ty": "gr", "it": [
+        {"ty": "sh", "ks": fixed({"i": [[0, 0]] * len(c), "o": [[0, 0]] * len(c), "v": [list(p) for p in c], "c": True})}
+        for c in contours]}]
+
+
+def round_letter():
+    """An O: a ring of two ellipses, the inner one the other way round so that it is a hole."""
+    def ring(rx, ry, way):
+        k = 0.5523
+        v = [[34, -35 - ry], [34 + way * rx, -35], [34, -35 + ry], [34 - way * rx, -35]]
+        o = [[way * rx * k, 0], [0, ry * k], [-way * rx * k, 0], [0, -ry * k]]
+        return {"ty": "sh", "ks": fixed({"i": [[-x, -y] for x, y in o], "o": o, "v": v, "c": True})}
+    return [{"ty": "gr", "it": [ring(30, 36, 1), ring(17, 23, -1)]}]
+
+
+LETTERS = {
+    "A": (66, outline([(2, 0), (26, -70), (40, -70), (64, 0), (50, 0), (45, -16), (21, -16), (16, 0)],
+                      [(25, -28), (41, -28), (33, -52)])),
+    "I": (28, outline([(7, 0), (21, 0), (21, -70), (7, -70)])),
+    "L": (52, outline([(7, 0), (48, 0), (48, -13), (21, -13), (21, -70), (7, -70)])),
+    "O": (68, round_letter()),
+    "T": (58, outline([(22, 0), (36, 0), (36, -57), (56, -57), (56, -70), (2, -70), (2, -57), (22, -57)])),
+    " ": (30, []),
+}
+
+
+def with_letters(data):
+    data["fonts"] = {"list": [{"fName": "Sample-Bold", "fFamily": "Sample", "fStyle": "Bold", "ascent": 72}]}
+    data["chars"] = [{"ch": ch, "size": 30, "style": "Bold", "w": w, "fFamily": "Sample", "data": {"shapes": shapes}}
+                     for ch, (w, shapes) in LETTERS.items()]
+    return data
+
+
+def says(text, size=30, color=(0.2, 0.2, 0.25), j=0, tr=0, lh=None, **more):
+    return {"s": size, "f": "Sample-Bold", "t": text, "ca": 0, "j": j, "tr": tr, "lh": lh or size * 1.2, "ls": 0,
+            "fc": list(color), **more}
+
+
+def text_layer(index, documents, ks, animators=(), grouping=1, alignment=(0, 0)):
+    keys = [{"s": d, "t": t} for t, d in documents] if isinstance(documents, list) else [{"s": documents, "t": 0}]
+    return {"ddd": 0, "ind": index, "ty": 5, "nm": "text", "sr": 1, "ks": ks, "ao": 0, "ip": 0, "op": 600, "st": 0, "bm": 0,
+            "t": {"d": {"k": keys}, "p": {}, "m": {"g": grouping, "a": fixed(*alignment)}, "a": list(animators)}}
+
+
+def animator(moves, shape=1, based=1, start=None, end=None, offset=None, amount=None, **more):
+    return {"nm": "animator", "a": moves, "s": {
+        "t": 0, "xe": fixed(0), "ne": fixed(0), "a": amount or fixed(100), "b": based, "rn": 0, "sh": shape, "sm": fixed(100),
+        "r": 1, "s": start or fixed(0), "e": end or fixed(100), "o": offset or fixed(0), **more}}
+
+
+def text():
+    """What texts look like without an animator: how lines are set, wrapped and stroked."""
+    red, blue = (0.91, 0.34, 0.31), (0.25, 0.49, 0.84)
+    layers = [
+        text_layer(1, says("TOLL\rIL A", 26), layer_transform(p=(10, 30))),
+        text_layer(2, says("TOLL\rIL A", 26, red, j=1), layer_transform(p=(200, 30))),
+        text_layer(3, says("TOLL\rIL A", 26, blue, j=2), layer_transform(p=(300, 30))),
+        text_layer(4, says("A LOT TO TILT", 22, sz=[110, 90], ps=[0, 0]), layer_transform(p=(10, 90))),
+        text_layer(5, says("A LOT TO TILT", 22, red, j=2, lh=30, sz=[110, 90], ps=[-55, -45]), layer_transform(p=(200, 135))),
+        text_layer(6, says("LOT", 34, (1, 1, 1), sc=list(blue), sw=5, of=False), layer_transform(p=(275, 120))),
+        text_layer(7, says("LOT", 34, (0.94, 0.71, 0.25), sc=list(blue), sw=3, of=True),
+                   {**layer_transform(p=(330, 165), a=(35, -12)), "r": moving((0, 0), (59, 40)), "s": moving((0, [100, 100]), (59, [130, 80]))}),
+        text_layer(8, [(0, says("ALL", 18)), (20, says("TOTAL", 18, red)), (40, says("", 18))], layer_transform(p=(180, 90), o=70)),
+    ]
+    return with_letters(comp("text", 400, 200, layers + [solid(20, "#ffffff", 400, 200)]))
+
+
+def letters():
+    """Animators that move the letters of a text apart: the shapes of a selector and what it counts.
+
+    Skottie knows nothing of an animator's skew and anchor, of a text's tracking, nor of the
+    height that its letters are aligned by; LottieTest has those.
+    """
+    blue = (0.25, 0.49, 0.84)
+    through = moving((0, 0), (59, 100))
+    layers = [
+        text_layer(1, says("TOTAL LOT", 24), layer_transform(p=(10, 30)),
+                   [animator({"p": fixed(0, 40), "o": fixed(0)}, start=through)]),
+        text_layer(2, says("TOTAL LOT", 24, blue), layer_transform(p=(210, 30)),
+                   [animator({"s": fixed(30, 30), "r": fixed(90)}, shape=2, ne=fixed(40), xe=fixed(30), offset=moving((0, -100), (59, 100)))]),
+        text_layer(3, says("TOTAL LOT", 24), layer_transform(p=(10, 75)),
+                   [animator({"p": fixed(0, -14), "fc": fixed(0.91, 0.34, 0.31, 1)}, shape=4, start=fixed(0), end=fixed(60),
+                             offset=moving((0, -30), (59, 70)))]),
+        text_layer(4, says("TOTAL LOT", 24, blue, j=2), layer_transform(p=(290, 75)),
+                   [animator({"t": moving((0, 0), (59, 9))})]),
+        text_layer(5, says("AT LIL TOT", 24), layer_transform(p=(10, 120)),
+                   [animator({"p": fixed(0, 30), "r": fixed(-20)}, based=3, start=through)], grouping=2),
+        text_layer(6, says("IL LOT", 24, blue, sc=[0.94, 0.71, 0.25], sw=2, of=True), layer_transform(p=(210, 120)),
+                   [animator({"o": fixed(20)}, shape=5, start=fixed(20), end=fixed(80)),
+                    animator({"p": fixed(6, 8), "o": fixed(100)}, shape=3, offset=through)]),
+        text_layer(7, says("TOTAL LOT", 24), layer_transform(p=(10, 170)),
+                   [animator({"p": fixed(0, 20)}, shape=6),
+                    animator({"s": fixed(150, 100)}, based=2, r=2, start=fixed(2), end=moving((0, 2), (59, 7)))]),
+        text_layer(8, says("LIT", 40, blue), layer_transform(p=(230, 175)),
+                   [animator({"r": fixed(60), "o": fixed(60)}, amount=moving((0, 0), (59, 100)))], alignment=(60, 0)),
+    ]
+    return with_letters(comp("letters", 400, 200, layers + [solid(20, "#ffffff", 400, 200)]))
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

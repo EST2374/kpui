@@ -55,9 +55,9 @@ application {
     )
 }
 
-// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runClock`, `runPhone`, `runMessages`, `runLogs`, `runDatabase` or `runViewer`;
+// The example apps in a window: `./gradlew :examples:desktop:runChat`, `runMusic`, `runPhotos`, `runCalculator`, `runCamera`, `runNotes`, `runFiles`, `runWeather`, `runSettings`, `runPdf`, `runMaps`, `runLauncher`, `runIsle`, `runClock`, `runCalendar`, `runHealth`, `runPhone`, `runMessages`, `runLogs`, `runDatabase` or `runViewer`;
 // `runToolbox` shows them all on one page and opens each from there.
-for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runPhone" to "phone", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runViewer" to "viewer", "runToolbox" to "toolbox")) {
+for ((task, app) in listOf("runChat" to "chat", "runMusic" to "music", "runPhotos" to "photos", "runCalculator" to "calculator", "runCamera" to "camera", "runNotes" to "notes", "runFiles" to "files", "runWeather" to "weather", "runSettings" to "settings", "runPdf" to "pdf", "runMaps" to "maps", "runLauncher" to "launcher", "runIsle" to "isle", "runClock" to "clock", "runCalendar" to "calendar", "runHealth" to "health", "runPhone" to "phone", "runContacts" to "contacts", "runMessages" to "messages", "runLogs" to "logs", "runDatabase" to "database", "runViewer" to "viewer", "runToolbox" to "toolbox")) {
     tasks.register<JavaExec>(task) {
         group = "application"
         description = "Runs the $app example app."
@@ -122,39 +122,59 @@ tasks.register<JavaExec>("logsBench") {
 // program needs Java 22 or later, which `java` on the path need not be. `installViewer` does the
 // same for the animation viewer, which file managers then open models with. Run
 // them again after a change; `uninstallToolbox` and `uninstallViewer` remove what they installed.
+// The calendar, the contacts and the notes come with the toolbox and get entries of their own, on the user's
+// files in ~/.local/share/kpui: those are theirs and stay when the programs go.
 val dataHome = providers.environmentVariable("XDG_DATA_HOME")
     .orElse(providers.systemProperty("user.home").map { "$it/.local/share" })
 
 /**
  * Registers `install[task]` and `uninstall[task]` for the example app [app]: its entry is called
  * `kpui-[app].desktop`, and says [title] and [comment]; [more] are further lines of it, and
- * [arguments] what the program is started with after the app's name.
+ * [arguments] what the program is started with after the app's name. An app that comes with
+ * another one's [program] adds only its entry and the [icon]; [folder] is where it keeps what is
+ * the user's, which nothing here removes.
  */
-fun menuEntry(task: String, app: String, title: String, comment: String, categories: String, arguments: String = "", more: List<String> = emptyList()) {
-    val home = dataHome.map { "$it/kpui-$app" }
+fun menuEntry(
+    task: String,
+    app: String,
+    title: String,
+    comment: String,
+    categories: String,
+    arguments: String = "",
+    more: List<String> = emptyList(),
+    program: String = app,
+    icon: String = "kpui-$app.png",
+    folder: String? = null,
+) {
+    val home = dataHome.map { "$it/kpui-$program" }
+    val data = dataHome.map { "$it/kpui" }
     val entry = dataHome.map { "$it/applications/kpui-$app.desktop" }
-    val files = tasks.register<Sync>("install${task}Files") {
-        from(tasks.named("installDist"))
-        from("src/main/desktop") { include("kpui-$app.png") }
-        into(home)
+    val filesTask = "install${program.replaceFirstChar { it.uppercase() }}Files"
+    if (program == app) {
+        tasks.register<Sync>(filesTask) {
+            from(tasks.named("installDist"))
+            into(home)
+        }
     }
+    tasks.named<Sync>(filesTask) { from("src/main/desktop") { include(icon) } }
     tasks.register("install$task") {
         group = "application"
         description = "Installs $title and adds it to the desktop's application menu (Linux)."
-        dependsOn(files)
+        dependsOn(filesTask)
         val javaHome = javaToolchains.launcherFor(java.toolchain).map { it.metadata.installationPath.asFile.absolutePath }
         doLast {
             // A value of the entry in quotes, as the Desktop Entry Specification wants one with spaces written.
             fun quoted(text: String) = "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("$", "\\$").replace("`", "\\`") + "\""
             val file = File(entry.get())
             file.parentFile.mkdirs()
+            val own = if (folder == null) "" else " " + quoted("--folder=" + data.get() + "/" + folder)
             val lines = listOf(
                 "[Desktop Entry]",
                 "Type=Application",
                 "Name=$title",
                 "Comment=$comment",
-                "Exec=env ${quoted("JAVA_HOME=" + javaHome.get())} ${quoted(home.get() + "/bin/desktop")} --app=$app$arguments",
-                "Icon=${home.get()}/kpui-$app.png",
+                "Exec=env ${quoted("JAVA_HOME=" + javaHome.get())} ${quoted(home.get() + "/bin/desktop")} --app=$app$own$arguments",
+                "Icon=${home.get()}/$icon",
                 "Terminal=false",
                 "Categories=$categories",
                 "StartupWMClass=dev-kpui-examples-desktop-MainKt",
@@ -166,11 +186,43 @@ fun menuEntry(task: String, app: String, title: String, comment: String, categor
     tasks.register<Delete>("uninstall$task") {
         group = "application"
         description = "Removes what install$task installed."
-        delete(home, entry)
+        if (program == app) delete(home)
+        delete(entry)
     }
 }
 
 menuEntry("Toolbox", "toolbox", "kpui Toolbox", "Every kpui example app and tool on one page", "Utility;")
+menuEntry(
+    "Calendar", "calendar", "kpui Calendar", "Your calendars, the same on every device with your kpui server", "Office;Calendar;", arguments = " %u",
+    more = listOf("MimeType=text/calendar;x-scheme-handler/webcal;"), program = "toolbox", icon = "kpui-calendar.svg", folder = "calendar",
+)
+menuEntry(
+    "Contacts", "contacts", "kpui Contacts", "Your contacts, the same on every device with your kpui server", "Office;ContactManagement;",
+    program = "toolbox", icon = "kpui-contacts.svg", folder = "contacts",
+)
+menuEntry(
+    "Notes", "notes", "kpui Notes", "Your notes, the same on every device with your kpui server", "Office;",
+    program = "toolbox", icon = "kpui-notes.svg", folder = "notes",
+)
+tasks.named("installToolbox") { dependsOn("installCalendar", "installContacts", "installNotes") }
+tasks.named("uninstallToolbox") { dependsOn("uninstallCalendar", "uninstallContacts", "uninstallNotes") }
+// The timers that remind of events while the calendar is closed (DesktopReminders.kt) go with it.
+tasks.named("uninstallCalendar") {
+    val timers = providers.environmentVariable("XDG_CONFIG_HOME")
+        .orElse(providers.environmentVariable("HOME").map { "$it/.config" }).map { "$it/systemd/user" }
+    doFirst {
+        val units = File(timers.get()).listFiles { file -> file.name.startsWith("kpui-calendar-") }.orEmpty().sortedBy { it.name }
+        if (units.isEmpty()) return@doFirst
+        fun systemctl(vararg arguments: String) = ProcessBuilder("systemctl", "--user", "--quiet", *arguments).inheritIO().start().waitFor()
+        systemctl("disable", "--now", *units.filter { it.extension == "timer" }.map { it.name }.toTypedArray())
+        for (unit in units) {
+            unit.delete()
+            // The link that "enable" made, should systemd not have answered.
+            File(unit.parentFile, "timers.target.wants/${unit.name}").delete()
+        }
+        systemctl("daemon-reload")
+    }
+}
 // Models only: on a desktop without a program chosen for a type, an entry that names it becomes its
 // default, and GIF, WebP and JSON files belong to other programs.
 menuEntry(

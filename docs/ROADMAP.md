@@ -2185,8 +2185,8 @@ to K4 that its items need, [MESSENGER-ROADMAP.md](MESSENGER-ROADMAP.md) K5 to K7
   through a `CancellationSignal`. The first `KpuiView` sets the limit to a quarter of the
   app's memory class (64 MB at most) and clears the cache on `onTrimMemory`.
   `dev.kpui.desktop.FileImage` reads a file and scales it with Skia. Ten cases in
-  `ImageLoadingTest`. Not done: WebP and other formats on the native desktop (PNG and JPEG
-  only), a fade-in, and tiles of very large pictures (K9).
+  `ImageLoadingTest`. Not done: other formats than PNG, JPEG and WebP on the native
+  desktop, a fade-in, and tiles of very large pictures (K9).
 
 **K9 · Zoom and pan.**
 - A container a pinch zooms and a drag pans, as a photo viewer's picture:
@@ -2936,6 +2936,9 @@ renderer. It is where the input track and M7's Android part get their acceptance
     background, and after the process was stopped the editor connected again by itself with
     the file and its undo; one kotlin-lsp ran, the old one ended with its connection. Without a
     server the form says so, and Cancel goes back to the phone's folder.
+  - [x] Android 17 guards the home network with the permission "Nearby devices": the phone asks
+    for it before it connects to a computer there (not through `adb reverse`), and the form says
+    what is missing when it was refused. Not yet tried on a phone.
   - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
     TLS needs certificates or a dependency), a language server connection that comes back
     after it was lost (the files' does). The phone keeps the token in the framework's secrets
@@ -3069,8 +3072,28 @@ renderer. It is where the input track and M7's Android part get their acceptance
     outline (`ProjectSymbols`, Kotlin and C#), so they are there without a language server:
     read once in the background (the kpui repository's 19,550 in under a second) and again
     after files changed, open files as they are in their editors. A server's
-    `workspace/symbol` for the languages without an outline, and Search Everywhere on a
-    double Shift, later. Pictures `ide-go-to-class` and `ide-go-to-symbol`.
+    `workspace/symbol` for the languages without an outline, later. Pictures
+    `ide-go-to-class` and `ide-go-to-symbol`.
+  - [x] Search Everywhere: one field for classes, files, symbols and commands, under the
+    tabs All, Classes, Files, Symbols and Actions (Tab and Shift+Tab change the tab). All
+    lists a few of each kind under its title, a tab of its own thirty; before anything is
+    typed it lists the files opened lately. It searches what Go to File and Go to Symbol
+    search, and runs a command on what had the focus, as the command palette does. A double
+    Shift opens it in the JVM's window, where the program listens to AWT's keys itself
+    (`DoublePress`; kpui's windows report no modifier alone, FEEDBACK.md 69), and goes on a
+    tab while it is open; everywhere it is in the Navigate menu, behind the magnifier at the
+    menu bar's end, in the command palette and in the hints of an empty editor. Pictures
+    `ide-search-everywhere*`.
+  - [x] Without a language server (none is installed on most machines the editor is tried
+    on, and then Ctrl+B, Ctrl+Q and Alt+F7 did nothing): Ctrl+B, F12 and Ctrl+click go to
+    the declaration the project's own outline has for the name at the caret (`ProjectSymbols`,
+    Kotlin and C#), this file's first, and on to the next of the same name when pressed on
+    one; Ctrl+Q and the pointer show the declaration's line and the comment above it
+    (`QuickDoc`: KDoc, `//` lines, C#'s `///` without its tags) and where it is; Alt+F7 lists
+    every place the name is written as a whole word, in the Usages tool window. They go by
+    the name alone, which a server does better, so a server's answers take their place where
+    one runs. Rename says that it needs a server: a search by name cannot tell which places
+    mean the same thing. Pictures `ide-quick-doc-offline*`, `ide-usages-offline`.
   - [x] Open Folder and Open File on the desktop: the window could only show the folder it
     was started with. Ctrl+Shift+O (also the project's name over the tree, and the command
     palette) puts another project into the window, after asking about unsaved files (save,
@@ -3082,6 +3105,69 @@ renderer. It is where the input track and M7's Android part get their acceptance
     projects (`Workbench`, `RecentProjects` in `~/.config/kpui-editor/`), a project comes back
     with its tabs, and several paths open a folder and files (`StartPlan`). Pictures
     `start-*`, `open-folder-*`, `open-file-light`, `unsaved-dark`.
+  - [x] Opening from anywhere in the window, as IntelliJ offers it: Open Folder and Open File
+    had keys and a place in the command palette, which nobody finds who does not know them.
+    On the desktop a menu bar runs along the top (File, Edit, View, Navigate, Code; F10, Alt
+    with a letter) with every command of the IDE and its keys, File | Open recent among them.
+    The project's name over the tree opens a menu like the project widget's: Open folder,
+    Open file, the projects opened lately (those that are still there, each with its path)
+    and Close project; with the tree hidden the tool stripe has a button for it. A recent
+    project opens in the window after the question about unsaved files. An editor without a
+    file lists what opens one, each line with its keys and a click away. Pictures
+    `project-menu-*`, `main-menu-*`, `empty-editor-*`.
+  - [x] Dragging in from the file manager: a folder let go anywhere over the window becomes
+    its project, after the question about unsaved files; files open in tabs, of the project
+    that is open or, on the start screen, of one project of their own. It rests on kpui's
+    `onFileDrop` (FEEDBACK.md 64), which the JVM's window and the native program both send;
+    while a dialog is open the window takes nothing. Checked with GNOME's Files.
+  - [x] Closing the window with unsaved files asks "Save changes?" (save all, discard, or
+    stay), as leaving the project does; until now the changes were lost without a word. It
+    rests on kpui's `onCloseRequest` (FEEDBACK.md 63), in the JVM's window and in the native
+    program alike.
+  - [x] Files and folders made, renamed and deleted in the project's tree, on a right click or
+    with IntelliJ's keys there (Alt+Insert, Shift+F6, Delete), and from File and the command
+    palette. A new file may be named through folders (`ui/Button.kt`), opens and has the
+    caret; a renamed file keeps its tab with its unsaved text and its undo history, a renamed
+    folder those of every file in it and what is unfolded; deleting asks first and uses
+    GNOME's trash where there is one (`gio trash`), else it says that it is for good.
+    Ctrl+Shift+C copies the path. In the JVM's and the native program, and from a phone in a
+    project on a computer (there with a long press in the drawer's tree; the host says whether
+    it can, one from before offers nothing), and in a folder on the phone itself: Android
+    gives its files ids that change with their names, `DocumentProjectFs` gives them paths. Pictures
+    `tree-menu-*`, `new-file-*`, `delete-file-light`, `ide-phone-tree-menu`.
+  - [x] Files save themselves: a second after the last change, when their project is left and
+    when the window closes (which used to drop what was not saved). Ctrl+S still works, and
+    the settings turn it off. A save that nobody asked for compares the file with what it held
+    when it was read or written last (`FileMark`): one that another program changed, or
+    deleted, or that is not UTF-8, is left alone, and the status bar offers "Keep mine" and
+    "Load from disk". A word an input method is composing goes on through a save. "Save
+    changes?" is asked only with the setting off, or where a file could not be written.
+    Pictures `ide-changed-on-disk*`, `ide-settings-autosave`.
+  - [x] The settings (look, font size, tab size, saving automatically) are kept across projects
+    and starts: in `~/.config/kpui-editor/settings` for the JVM's and the native program, one
+    `name=value` a line, and in the app's preferences on Android.
+  - [x] What another program writes to an open file (git, a formatter, another editor) shows in
+    its tab by itself: the folders of the open files are watched, on Android they are read again
+    when the editor comes back to the front. Only the lines that differ are replaced, so the
+    caret, the folds and the lines in sight stay where they are, and Ctrl+Z brings the old text
+    back. A file that has unsaved changes here as well is asked about, as before.
+  - [x] What changed since the last commit, asked of the `git` program and only ever read: a
+    strip beside new and changed lines and a wedge where lines are gone, following the typing;
+    a click shows the old lines, with Rollback (Ctrl+Alt+Z, for a selection too), Copy, and the
+    way to the next and the previous change (Alt+F3, Alt+Shift+F3; IntelliJ's keys add carets
+    here). Names in the tree and the tabs are coloured as in IntelliJ, the status bar names the
+    branch, and a commit or a checkout made elsewhere shows by itself. In the JVM's and the
+    native program, and from a phone in a project on a computer, whose Git answers over the
+    remote protocol (the branch stands in the drawer there). Pictures `git-*`.
+  - [x] A terminal under the editors (Alt+F12, the stripe's button, View): the user's shell on
+    K14's grid, in the project's folder or, from the tree's menu, in the one selected; more
+    of them in tabs (Ctrl+Shift+T), which go on while the tool window is hidden and end with
+    the project. The terminal takes every key but the few bound for it (`IdeKeys.TERMINAL`),
+    so Ctrl+C, Ctrl+D, Ctrl+R and Ctrl+W are the shell's. Linux only: the pseudo-terminal is
+    opened through the C library, by Java's FFM in the JVM's program (`LinuxShells`) and
+    directly in the native one (`PosixShells`), and one common loop (`PtyShell`) carries the
+    bytes, asleep while nothing happens. Pictures in `examples/editor/desktop/build/terminal/`.
+    Not done: links to files and lines in what is printed, a phone's shell on the computer.
 
 **Later, not planned yet.** The GPU renderer on Android, only if EM1's measurements show
 `android.graphics` as the bottleneck; and iOS, which needs a host of its own and a Mac, deferred
@@ -3172,8 +3258,8 @@ does not depend on remembering it per app:
 - Every server an app talks to is a setting with a default that needs no account and is in the
   EU or self-hostable, and the app's privacy page names it with its operator and policy (as the
   messenger's C10 does). Defaults to start from, each to be confirmed in its PR: the launcher's
-  web search (today `google.com`) goes to a search engine the user picks, defaulting to a
-  European one (Ecosia, Qwant or Startpage); weather from the national service or Open-Meteo
+  web search goes to a search engine the user picks, defaulting to a European one (done:
+  Startpage, with Ecosia, Qwant and others to choose); weather from the national service or Open-Meteo
   (W5); maps from OpenStreetMap tiles of a European host (W8); push through UnifiedPush with a
   distributor the user chooses (ntfy, self-hosted or an EU instance), never Firebase; contacts
   and calendar sync over CardDAV and CalDAV to a server of the user's choice (Nextcloud, or an

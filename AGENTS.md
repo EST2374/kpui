@@ -27,8 +27,8 @@ new contributors.
 | The common tests as Windows programs under Wine (Windows and macOS: `docs/WINDOWS-MACOS.md`) | `./gradlew -Pkpui.allNativeTargets :kpui-core:linkDebugTestMingwX64`, then `wine kpui-core/build/bin/mingwX64/debugTest/test.exe` |
 | Pack the native gallery into `examples/native/build/dist/` | `./gradlew :examples:native:linuxTarball` |
 | Build the web gallery as the site publishes it (`examples/web/build/dist/wasmJs/productionExecutable/`) | `./gradlew :examples:web:wasmJsBrowserDistribution -Pkpui.webFonts=site` |
-| Serve Isle and the example apps that run in a browser as a web page (`?sample` makes up the weather) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
-| Its tests in a headless Chrome (the apps' decimals in the browser against the JVM's) | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
+| Serve the example apps that run in a browser as a web page: the list of them all, one on its own with `?app=calculator`, Isle with `?app=isle` (`?sample` makes up the weather) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
+| Its tests in a headless Chrome (every app starts; the stand-ins for Java's classes against the JVM's answers) | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
@@ -38,11 +38,11 @@ new contributors.
 | Render the example apps to the pictures of the site's apps section in `site/images/apps/` | `./gradlew :examples:desktop:appImages` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
-| Run the example chat, music player or launcher | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` |
+| Run the example chat, music player, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runHealth` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
 | The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
-| Put the toolbox into the desktop's application menu (Linux; `uninstallToolbox` takes it out) | `./gradlew :examples:desktop:installToolbox` |
+| Put the toolbox, the calendar, the contacts and the notes into the desktop's application menu (Linux; the user's own files in `~/.local/share/kpui/`, which `uninstallToolbox` leaves; the calendar then reminds of events while it is closed) | `./gradlew :examples:desktop:installToolbox` |
 | The animation viewer: glTF from Blender, Lottie, GIF and WebP, opened, dropped onto it or its samples | `./gradlew :examples:desktop:runViewer` (`--args=path/to/file.glb`) |
 | Put the viewer into the application menu and make it open `.glb` and `.gltf` files (Linux; `uninstallViewer` takes it out) | `./gradlew :examples:desktop:installViewer` |
 | Tests of the example apps | `./gradlew :examples:apps:desktopTest` |
@@ -50,9 +50,18 @@ new contributors.
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
 | Run the editor on a file | `./gradlew :examples:editor:desktop:run --args=path/to/File.kt` |
 | The same as a native program (WebGPU, no JVM; `--startup` ends once the file is painted) | `./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/File.kt` |
+| Run the desktop shell (Linux, Wayland with wlr-layer-shell; `examples/shell/install/install.sh` installs it, see `examples/shell/README.md`) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=--wallpaper` |
+| Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
+| Put the editor into the desktop's application menu and into the file manager (Linux: "Open with" for folders and text files, "Open in kpui Editor" in GNOME's Files; `uninstallEditor` takes it out) | `./gradlew :examples:editor:desktop:installEditor` |
 | Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
+| Build the released apps, unsigned (`dev.kpui.launcher`, `calculator`, `clock`, `photos`; R1 in `docs/UPDATES-ROADMAP.md`) | `./gradlew :examples:released-apps:assembleRelease` |
+| Whether two builds give the same APKs (R2), all of them or one | `python3 examples/android/scripts/reproducible_check.py` (`--app clock`) |
+| Write a released app's recipe for F-Droid's main repository from its tag (R10) | `python3 examples/released-apps/scripts/fdroiddata.py clock-v1.0.0` |
+| Install one of them to try it, beside its release (`dev.kpui.clock.dev`) | `./gradlew :examples:released-apps:installClockDebug` |
+| Install a released app's new build over its last release on an emulator and check what is left (R6) | `python3 examples/released-apps/scripts/upgrade_check.py clock` (`--old`, `--new` for two APKs) |
 | Regression check on an attached phone or emulator (build, install, launcher, every activity) | `python3 examples/android/scripts/phone_check.py` |
+| Which settings pages and keys a phone gives kpui Settings (SE0; `--write` writes each key once and puts it back) | `python3 examples/android/scripts/settings_measure.py --serial <serial>` |
 | Tests of the keyboard (W10: model, keys, word lists, settings; pictures in `examples/keyboard/build/keyboard/`) | `./gradlew :examples:keyboard:desktopTest` |
 | Build the keyboard's own APK (`dev.kpui.keyboard`, no permissions; the build fails if its manifest asks for one) | `./gradlew :examples:keyboard-android:assembleRelease` (or `assembleDebug`) |
 | Install and turn on the keyboard on a phone or emulator | `adb install -r examples/keyboard-android/build/outputs/apk/release/keyboard-android-release.apk`, then `adb shell ime enable dev.kpui.keyboard/dev.kpui.examples.keyboard.android.KeyboardService` and `adb shell ime set ...` with the same name |
@@ -93,13 +102,21 @@ examples/apps/     a chat app, a music player and a home-screen launcher (KMP; F
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery, the chat, the music player
                    and the launcher
+examples/android-shared/  builds the Kotlin and resources in examples/android/src/main as a library,
+                   for that app and for the released ones
+examples/released-apps/  the apps people install, one APK and id each (`dev.kpui.<app>`): a product
+                   flavor per app, with its manifest, version and store texts in src/<app>/
+src               a link to examples/released-apps/src: F-Droid reads the apps' store texts only there
 examples/keyboard/ the soft keyboard's model, keys, word lists and settings (KMP; W10)
 examples/keyboard-android/  the keyboard as an Android app of its own (`dev.kpui.keyboard`), apart
                    from the gallery APK so that it can go without any permission, INTERNET above all
 examples/native/   the gallery as a Kotlin/Native program (Linux, SDL3)
+examples/shell/    a Linux desktop shell: bar, control center, notifications and wallpaper as layers of a
+                   Wayland compositor (Kotlin/Native; needs libsystemd to build)
 examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
-examples/isle-web/ Isle and the example apps that run in a browser, as a web page (Kotlin/Wasm); it
-                   compiles those of examples/apps' sources that its build file lists
+examples/isle-web/ the example apps that run in a browser, each on its own page, and Isle and the
+                   launcher with them all (Kotlin/Wasm); it compiles those of examples/apps'
+                   sources that its build file lists
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
                    native/ (Kotlin/Native program);
                    on Android it is EditorActivity in examples/android
@@ -109,7 +126,8 @@ docs/              ARCHITECTURE.md, ROADMAP.md, LAUNCHER-ROADMAP.md, MESSENGER-R
                    RELEASING.md, WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the
                    apps' feedback button sends reports), api/ (module pages for Dokka),
                    README images
-site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images
+site/              the project site (static HTML); .github/workflows/pages.yml publishes it with docs/images,
+                   examples/web as /gallery/ and examples/isle-web as /try/
 ```
 
 Read `docs/ARCHITECTURE.md` before changing the frame pipeline, layout or input dispatch. Larger

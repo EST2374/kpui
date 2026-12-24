@@ -1,0 +1,5 @@
+Alarms, a timer, a stopwatch and a world clock in one app.
+
+Alarms ring on time while the phone sleeps, and are set again after a restart or an update. Other apps can set alarms and timers with it.
+
+No internet permission, no ads, no tracking.

@@ -108,6 +108,15 @@ fun Window.click(found: Found) {
 }
 
 /**
+ * Drags files of another program over the middle of the visible part of the element that was
+ * given `id(key)`, without letting go; see [Window.dragFiles]. Whether an element would take them.
+ */
+fun Window.dragFiles(key: Any): Boolean {
+    val at = onlyElement(key).center
+    return dragFiles(at.x, at.y)
+}
+
+/**
  * Lets go of files, dragged out of another program, over the middle of the visible part of the
  * element that was given `id(key)`; see [Window.dropFiles]. Whether an element took them.
  */

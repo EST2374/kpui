@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -1489,7 +1490,8 @@ class Scene3DScope internal constructor() {
         // Least significant byte first; each pass is stable, so the earlier ones hold within ties.
         var from = order
         var to = spare
-        for (shift in 0 until 24 step 8) {
+        for (pass in 0 until 3) {
+            val shift = 8 * pass
             counts.fill(0)
             for (i in 0 until n) counts[(sortKeys[from[i]] ushr shift) and 0xFF]++
             var sum = 0
@@ -1563,6 +1565,8 @@ class Scene3DScope internal constructor() {
         // The frame's triangles are so far those of the calls that were not copied. What the
         // others add is known without looking at theirs.
         var total = triangles
+        workedOutTriangles = triangles
+        sortedTriangles = 0
         var sameCalls = call == lastCalls
         lastCalls = call
         pictured = false
@@ -1609,6 +1613,7 @@ class Scene3DScope internal constructor() {
         if (mending) stillReady = false
         if (stillReady && sameCanvas && merge()) {
             mergedFrames++
+            sortedTriangles = triangles
             emit(scene, x, y, writtenGround, writtenShadows, writtenRest)
             return
         }
@@ -1622,6 +1627,7 @@ class Scene3DScope internal constructor() {
         lastNear = wNear
         lastFar = wFar
         sort()
+        sortedTriangles = triangles
         // The levels in use, lowest first, each a band of depths of its own.
         banded.fill(false)
         var band = -1
@@ -1854,12 +1860,44 @@ class Scene3DScope internal constructor() {
         if (ground > 0) scene.trianglesWithin(groundXy, groundColors, ground, x, y, 0f, 0f, width, height, groundDepths, if (pictured) groundPictures else null)
         if (shadows > 0) {
             // Opaque within a layer that is not: where shadows overlap, the ground is no darker.
+            // A renderer makes room off screen for all that a layer may draw, which without a
+            // clip is the window: cleared, drawn over it and laid back in every frame, for
+            // shadows that lie on a part of it.
+            clipToShadows(scene, x, y, shadows)
             scene.pushLayer(shadowOpacity)
             scene.trianglesWithin(shadowXy, shadowColors, shadows, x, y, 0f, 0f, width, height)
             scene.popLayer()
+            scene.popClip()
         }
         if (rest > 0) scene.trianglesWithin(xy, colors, rest, x, y, 0f, 0f, width, height, depthsOut, if (pictured) pictures else null)
         scene.popClip()
+    }
+
+    /**
+     * Clips [scene] to where the first [count] shadows written lie on the canvas at ([x], [y]):
+     * whole pixels with one to spare on each side, so that the clip's own edge touches none.
+     */
+    private fun clipToShadows(scene: Scene, x: Float, y: Float, count: Int) {
+        val points = shadowXy
+        var left = width
+        var top = height
+        var right = 0f
+        var bottom = 0f
+        var i = 0
+        while (i < count * 6) {
+            val px = points[i]
+            val py = points[i + 1]
+            if (px < left) left = px
+            if (px > right) right = px
+            if (py < top) top = py
+            if (py > bottom) bottom = py
+            i += 2
+        }
+        left = max(0f, floor(left) - 1f)
+        top = max(0f, floor(top) - 1f)
+        right = min(width, ceil(right) + 1f)
+        bottom = min(height, ceil(bottom) + 1f)
+        scene.pushClip(x + left, y + top, max(0f, right - left), max(0f, bottom - top))
     }
 
     /**
@@ -1931,8 +1969,16 @@ class Scene3DScope internal constructor() {
     internal var copiedCalls = 0
         private set
 
-    /** How many triangles the last frame kept after culling and clipping; for tests. */
+    /** How many triangles the last frame kept after culling and clipping, copied or not. */
     internal var keptTriangles = 0
+        private set
+
+    /** How many of [keptTriangles] come from calls that were not copied. */
+    internal var workedOutTriangles = 0
+        private set
+
+    /** How many triangles the last frame sorted. */
+    internal var sortedTriangles = 0
         private set
 
     private fun ensureVertices(count: Int) {
@@ -2017,12 +2063,14 @@ private fun channel(value: Float): Int {
 
 private fun mixArgb(from: Int, to: Int, t: Float): Int {
     var result = 0
-    for (shift in 0 until 32 step 8) {
+    var shift = 0
+    while (shift < 32) {
         val a = (from ushr shift) and 0xFF
         val b = (to ushr shift) and 0xFF
         var c = ((a + (b - a) * t) + 0.5f).toInt()
         if (c < 0) c = 0 else if (c > 255) c = 255
         result = result or (c shl shift)
+        shift += 8
     }
     return result
 }

@@ -275,6 +275,56 @@ class Scene3DTest {
         repeat(3) { frame(null) }
     }
 
+    /** What a frame's 3D cost, as [Window.onFrameStats] and the inspector tell it. */
+    @Test
+    fun theFramesStatsSayWhatMovedIn3D() {
+        // Enough triangles that stand still for their order to be kept.
+        val floor = Mesh.plane(8f, 8f, Color.White, segments = 16)
+        val box = Mesh.box(1f, 1f, 1f, Color.White)
+        val turn = Transform3D()
+        var angle = 0f
+        var scope: Scene3DScope? = null
+        val draw: Scene3DScope.() -> Unit = {
+            scope = this
+            ground(floor)
+            mesh(box, turn.reset().rotateY(angle))
+        }
+        val view = SceneView(draw, { Camera(Point3D(0f, 6f, 6f), fieldOfView = 90f) }, { Lighting.Default })
+        val window = Window(FakeHost(), view)
+        var numbers = emptyList<Int>()
+        window.onFrameStats = {
+            numbers = listOf(it.scenes3d, it.trianglesCopied, it.trianglesWorkedOut, it.trianglesSorted)
+            assertTrue(it.scene3dNanos in 0..it.paintNanos)
+        }
+        fun frame(turned: Float = 0f): List<Int> {
+            angle += turned
+            view.frame++
+            window.draw(100f, 100f)
+            return numbers
+        }
+
+        frame()
+        val all = scope!!.keptTriangles
+        assertEquals(listOf(1, 0, all, all), numbers, "all of it is new")
+        frame()
+        assertEquals(listOf(1, all, 0, 0), frame(), "nothing moved")
+        repeat(4) { frame(turned = 90f) }
+        val still = numbers[1]
+        assertTrue(still >= 256, "the floor is copied: $numbers")
+        assertEquals(listOf(1, still, all - still, all - still), numbers, "only the box is worked out and sorted")
+
+        // A view that replays what it painted draws no 3D.
+        window.draw(100f, 100f)
+        assertEquals(listOf(0, 0, 0, 0), numbers)
+
+        window.inspecting = true
+        frame(turned = 90f)
+        window.draw(100f, 100f)
+        val texts = window.scene.ops.filterIsInstance<DrawOp.Text>().map { it.layout.text }
+        assertTrue(texts.any { it.startsWith("3D ") && it.endsWith(" ms: $all triangles, ${all - still} worked out, ${all - still} sorted") }, "$texts")
+        window.dispose()
+    }
+
     /** A lamp that flickers costs only the meshes it reaches their light; the others are copied. */
     @Test
     fun aLampChangesOnlyWhatItReaches() {
@@ -776,6 +826,23 @@ class Scene3DTest {
         val triangles = ops.filterIsInstance<DrawOp.Triangles>()
         assertTrue((0 until triangles[0].count * 3).all { Color(triangles[0].colors[it]).green > 0 }, "the ground first")
         assertTrue((0 until triangles[2].count * 3).none { Color(triangles[2].colors[it]) == ground }, "and only the ground")
+    }
+
+    @Test
+    fun theShadowsLayerIsClippedToWhereTheyLie() {
+        val lighting = Lighting(direction = Point3D(1f, 1f, 0f), shadows = CastShadows())
+        val box = Mesh.box(1f, 1f, 1f, Color.White)
+        val ops = ops(above, lighting) { mesh(box, castsShadow = true) }
+        val at = ops.indexOfFirst { it is DrawOp.PushLayer }
+        // The shadow is from 42.5 to 52.5 and from 47.5 to 52.5: whole pixels, and one more.
+        assertEquals(Rect(41f, 46f, 13f, 8f), (ops[at - 1] as DrawOp.PushClip).bounds)
+        assertEquals(listOf(DrawOp.PopLayer, DrawOp.PopClip), ops.subList(at + 2, at + 4))
+        assertEquals(ops.count { it is DrawOp.PushClip }, ops.count { it == DrawOp.PopClip })
+        // One that reaches out of the canvas is clipped to what shows of it.
+        val beside = ops(above, lighting) { mesh(box, Transform3D().translate(-9f, 0f, 0f), castsShadow = true) }
+        val clip = beside[beside.indexOfFirst { it is DrawOp.PushLayer } - 1] as DrawOp.PushClip
+        assertEquals(0f, clip.bounds.x)
+        assertTrue(clip.bounds.right in 7f..10f, "was ${clip.bounds}")
     }
 
     @Test

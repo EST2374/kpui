@@ -3,8 +3,8 @@ package dev.kpui
 import kotlin.math.max
 
 /**
- * A picture that moves: the frames of an animated GIF or WebP, each with the time it is shown
- * (roadmap K17). [gif] and [webp] read one, [read] either by its first bytes,
+ * A picture that moves: the frames of an animated GIF, WebP or PNG, each with the time it is
+ * shown (roadmap K17). [gif], [webp] and [png] read one, [read] any of them by its first bytes,
  * `img(animation)` plays it, and [frame] with [frameAt] gives a canvas the frame of a moment to
  * draw itself.
  *
@@ -65,8 +65,7 @@ class AnimatedImage internal constructor(
 
     /**
      * Frame [index] as a picture. A frame is worked out when it is first asked for, with those
-     * before it, since a GIF's or a WebP's frame is drawn over the one before; after that it is
-     * kept.
+     * before it, since a frame is drawn over the one before; after that it is kept.
      */
     fun frame(index: Int): Image {
         images[index]?.let { return it }
@@ -108,11 +107,11 @@ class AnimatedImage internal constructor(
          * Reads an animated WebP, as Android, browsers and tools such as `img2webp` or
          * ImageMagick write them (a still one gives a single frame). The file's frames, their
          * places, times and how they are laid over each other are read here; each frame's
-         * pixels are decoded, as it is first shown, by the platform's image decoder: Skia on the
-         * desktop's JVM, Android's own; the first frame is decoded here, the others as they
-         * are shown. The native desktop and the browser have no decoder for one yet and refuse a
-         * WebP. Bytes that are not a WebP, or one that is cut off, damaged in its first frame
-         * or larger than 4096 pixels a side, throw an [IllegalArgumentException] that says why.
+         * pixels are decoded as it is first shown, the first one's here, by Skia on the
+         * desktop's JVM, by Android's own decoder, and by kpui itself on the native desktop and
+         * in the browser, all to the same pixels. Bytes that are not a WebP, or one that is cut
+         * off, damaged in its first frame or larger than 4096 pixels a side, throw an
+         * [IllegalArgumentException] that says why.
          */
         fun webp(bytes: ByteArray): AnimatedImage = webp(bytes, ::decodeStillPixels)
 
@@ -125,14 +124,56 @@ class AnimatedImage internal constructor(
         }
 
         /**
-         * Reads a GIF or a WebP, whichever [bytes] are by their first bytes (see [gif] and
-         * [webp]); anything else throws an [IllegalArgumentException].
+         * Reads an animated PNG (APNG), as Android, browsers and tools such as `ffmpeg` or
+         * Pillow write them (a still one gives a single frame): full colours and soft edges
+         * without loss, on every platform. The file's frames, their places, times and how they
+         * are laid over each other are read here; each frame's pixels are decoded by the
+         * platform's image decoder, the first one here, the others as they are shown. The
+         * browser's decoder reads PNGs of 8 bits a channel that are not interlaced. Bytes that
+         * are not a PNG, or one that is damaged in its first frame or larger than 4096 pixels a
+         * side, throw an [IllegalArgumentException] that says why.
+         */
+        fun png(bytes: ByteArray): AnimatedImage = png(bytes, ::decodeStillPixels)
+
+        internal fun png(bytes: ByteArray, decode: (ByteArray) -> StillPixels): AnimatedImage {
+            val frames = PngFrames(bytes, decode)
+            // The first frame now, as for a WebP.
+            frames.composeUpTo(0)
+            return of(frames, MAX_BYTES)
+        }
+
+        /**
+         * Reads a GIF, a WebP or a PNG, whichever [bytes] are by their first bytes (see [gif],
+         * [webp] and [png]); anything else throws an [IllegalArgumentException].
          */
         fun read(bytes: ByteArray): AnimatedImage = when {
-            bytes.size >= 3 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() -> gif(bytes)
+            isGif(bytes) -> gif(bytes)
             WebpFrames.isWebp(bytes) -> webp(bytes)
-            else -> throw IllegalArgumentException("This is neither a GIF nor a WebP")
+            PngFrames.isPng(bytes) -> png(bytes)
+            else -> throw IllegalArgumentException("This is neither a GIF, a WebP nor a PNG")
         }
+
+        private fun isGif(bytes: ByteArray): Boolean =
+            bytes.size >= 3 && bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte()
+
+        /**
+         * How many bytes of a file's start [mayMove] looks at: enough for what programs write
+         * into a PNG before its picture, a colour profile above all.
+         */
+        internal const val HEAD_BYTES = 4096
+
+        /** The largest file a platform's request reads whole to play it; a larger one stays still. */
+        internal const val MAX_FILE_BYTES = 32 * 1024 * 1024
+
+        /**
+         * Whether a file that starts with [head] can hold more than one frame: any GIF, a WebP
+         * that says so in its header, and a PNG that says so before its picture. Most pictures
+         * are photos of several megabytes, and a request need not read those a second time to
+         * find that they stand still.
+         */
+        internal fun mayMove(head: ByteArray): Boolean = isGif(head) ||
+            WebpFrames.isWebp(head) && head.size > 20 && head.decodeToString(12, 16) == "VP8X" && head[20].toInt() and 0x02 != 0 ||
+            PngFrames.isPng(head) && PngFrames.mayMove(head)
 
         internal fun of(frames: AnimationFrames, maxBytes: Int): AnimatedImage {
             val count = frames.count
@@ -280,8 +321,10 @@ internal class GifFrames(private val bytes: ByteArray) : AnimationFrames {
                         delay = u16(at + 2) * 10
                         clear = if (flags and 1 != 0) u8(at + 4) else -1
                     } else if (label == 0xFF && u8(at) == 11 && u8(at + 12) == 3 && u8(at + 13) == 1 && isLoopBlock(at + 1)) {
-                        // Without this block an animation plays once.
-                        loops = u16(at + 14)
+                        // Without this block an animation plays once. The number counts the
+                        // repeats after the first time, as browsers take it; 0 is for ever.
+                        val repeats = u16(at + 14)
+                        loops = if (repeats == 0) 0 else repeats + 1
                     }
                     at = skipBlocks(at)
                 }
@@ -542,35 +585,52 @@ class AnimatedImg(val animation: AnimatedImage, private val playing: Boolean = t
 
     override fun paintOverlay(bounds: Rect, cx: Window) {
         if (bounds.isEmpty) return
-        // When it began, and where it stood when it was stopped: both outlive the element.
-        val state = cx.state(elementId)
-        val clock = state.slots[CLOCK] as LongArray? ?: longArrayOf(cx.frameTimeNanos, -1L).also { state.slots[CLOCK] = it }
-        val millis: Long
-        if (playing) {
-            if (clock[1] >= 0L) {
-                // Going on from where it stood.
-                clock[0] = cx.frameTimeNanos - clock[1] * 1_000_000L
-                clock[1] = -1L
-            }
-            millis = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
-        } else {
-            if (clock[1] < 0L) clock[1] = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
-            millis = clock[1]
-        }
-        paintImage(animation.frame(animation.frameAt(millis)), bounds, fit, null, cx)
-        if (playing && animation.frameCount > 1 && !animation.isOver(millis)) {
-            // Scrolled away it goes on counting its time but asks for no frame: the scroll that
-            // brings it back brings frames, and in the first of them it is asked again.
-            if (cx.outOfSight(bounds)) {
-                cx.paintAgainWithTheNextFrame()
-            } else {
-                cx.requestFrameAfter(max(1L, animation.millisLeft(millis)))
-            }
-        }
+        paintAnimation(animation, playing, bounds, fit, cx.state(elementId), cx)
     }
+}
 
-    private companion object {
-        val CLOCK = Any()
+private val ANIMATION_CLOCK = Any()
+
+/** Has the element whose state is [state] play from the start again: it shows another animation. */
+internal fun restartAnimation(state: ElementState) {
+    state.slots.remove(ANIMATION_CLOCK)
+}
+
+/**
+ * Paints the frame of [animation] that the moment asks for into [bounds] and asks for the
+ * window's next frame when that one's time is up: what [AnimatedImg] and a playing [LoadedImg] do.
+ */
+internal fun Element.paintAnimation(
+    animation: AnimatedImage,
+    playing: Boolean,
+    bounds: Rect,
+    fit: ObjectFit,
+    state: ElementState,
+    cx: Window,
+) {
+    // When it began, and where it stood when it was stopped: both outlive the element.
+    val clock = state.slots[ANIMATION_CLOCK] as LongArray? ?: longArrayOf(cx.frameTimeNanos, -1L).also { state.slots[ANIMATION_CLOCK] = it }
+    val millis: Long
+    if (playing) {
+        if (clock[1] >= 0L) {
+            // Going on from where it stood.
+            clock[0] = cx.frameTimeNanos - clock[1] * 1_000_000L
+            clock[1] = -1L
+        }
+        millis = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
+    } else {
+        if (clock[1] < 0L) clock[1] = max(0L, (cx.frameTimeNanos - clock[0]) / 1_000_000L)
+        millis = clock[1]
+    }
+    paintImage(animation.frame(animation.frameAt(millis)), bounds, fit, null, cx)
+    if (playing && animation.frameCount > 1 && !animation.isOver(millis)) {
+        // Scrolled away it goes on counting its time but asks for no frame: the scroll that
+        // brings it back brings frames, and in the first of them it is asked again.
+        if (cx.outOfSight(bounds)) {
+            cx.paintAgainWithTheNextFrame()
+        } else {
+            cx.requestFrameAfter(max(1L, animation.millisLeft(millis)))
+        }
     }
 }
 
