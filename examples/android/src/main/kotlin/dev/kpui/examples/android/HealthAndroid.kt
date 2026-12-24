@@ -7,7 +7,6 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -62,11 +61,10 @@ private class AndroidHealthPlatform(private val context: Context) : HealthPlatfo
     override fun useAllowed(): Boolean = UsageAccess.allowed(context)
 
     override fun askForUse() {
-        try {
-            context.startActivity(UsageAccess.intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
-            // A phone without that page has nobody to ask.
-        }
+        startOrTell(
+            context, "This phone does not show the page. Look for \"usage access\" in its settings",
+            UsageAccess.intent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
     }
 
     override suspend fun uses(from: Long, to: Long): List<UseEvent> = withContext(Dispatchers.Default) {
