@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html" aria-current="page">Layout and styling</a></li>
         <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -266,10 +267,11 @@ walking. <code>pose.nodeTransform("Hand.R", into)</code> says where a bone is, f
 holds.</p>
 <p>What comes across: meshes in their materials' base colours and vertex colours, the
 armature with up to four bones per vertex, shape keys, and animations of position, rotation,
-scale and shape keys. An image texture on the base colour comes across as a colour per
-vertex, taken from the picture where the vertex's UVs point: the usual way of colouring
-low-poly models, one small sheet of colour fields with each face's UVs inside its field, looks
-as it does in Blender, and a painted texture is as fine as the mesh. Turn on <em>Backface Culling</em> in the materials of closed
+scale and shape keys. An image texture on the base colour is drawn on the triangles, from a
+PNG, a JPEG or a WebP; one small sheet of colour fields, the usual way of colouring low-poly
+models, costs nothing extra. Metallic and rough materials, normal maps and glowing parts come
+across too. <code>smoothEdges = true</code> inside <code>scene3d</code>, before what it is meant
+for, takes the steps out of slanted outlines. Turn on <em>Backface Culling</em> in the materials of closed
 shapes and keep a figure to a few thousand triangles, since the 3D work is done on the CPU for
 every renderer. A file that cannot be read throws a <code>ModelFormatException</code> that says
 why. The gallery's walking figure is made by a script,
@@ -311,6 +313,17 @@ three.</p>
 }</code></pre>
 <p>The <code>placeholder</code> shows until the picture has come. A request of your own gives its
 frames in <code>loadAnimation()</code>.</p>
+
+<h2 id="lottie">Lottie animations</h2>
+<p>Shapes that move, made in After Effects or taken from LottieFiles, come as a Lottie file, a
+<code>.json</code> that stays sharp at every size. <code>Lottie.read(bytes)</code> reads one and
+<code>lottie(animation)</code> plays it, for ever or as often as <code>loops</code> says;
+<code>playing = false</code> stops it where it is. kpui draws the shapes, the text and the pictures
+in the file itself, the same on every platform. The KDoc of <code>Lottie</code> lists what is left
+out, such as effects and blend modes.</p>
+<p>To look at a file before you build it in, open it in the
+<a href="../try/?app=viewer">animation viewer</a>, which plays models, Lottie files and animated
+pictures.</p>
 <p class="next">Next: <a href="styles.html">Colour, type, spacing and shape</a></p>
     </main>
   </div>
