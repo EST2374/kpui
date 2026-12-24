@@ -2273,7 +2273,9 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   `VectorMapTest` and `DeparturesTest`, `maps-stations*` screenshots. A stop whose
   name finds no room shows its mark alone, once every name has its place, and says its name when
   tapped. Ferries' piers have a mark too, a ship; looked at in Venice, Istanbul, Hamburg, Sydney
-  and on Vienna's canal. Left: a station of trains and underground under one name shows one mark.
+  and on Vienna's canal. Trains and an underground under one name (Berlin's Alexanderplatz)
+  share it, each with its mark, where there is room for the second one; close in, each stands
+  where it is.
 - **Places while they are typed** (EST: "it should filter and search at once"). The search and
   both ends of a route show places from the third letter on, without Enter (`PlaceFinder`). Last
   places that fit show with the key, and what was found is sifted with each further one;

@@ -660,7 +660,7 @@ class MapsModel(
             val y = dy - camera.screenY(east, south)
             // To the right of the mark stands the name; how wide it is only the view knows, and
             // half its size a letter is near enough for a finger.
-            val name = if (label.named) label.beside + label.text.length * label.size * 0.5f else 0f
+            val name = if (label.named) label.beside + label.text.length * label.size * 0.5f else label.marksEnd - label.mark / 2f
             val beside = if (x > 0f) (x - name).coerceAtLeast(0f) else x
             val away = hypot(beside, y)
             if (away <= TAP_REACH && away < nearest) {

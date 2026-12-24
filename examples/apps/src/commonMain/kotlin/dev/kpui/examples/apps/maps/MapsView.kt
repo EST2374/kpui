@@ -334,7 +334,10 @@ internal class MapSurface(val model: MapsModel) : View() {
                 val weight = if (name.kind == LabelKind.City || name.kind == LabelKind.Country) FontWeight.Medium else FontWeight.Normal
                 val style = textStyle.copy(color = ink, fontSize = name.size, fontWeight = weight, shadow = halo, lineHeight = null)
                 val transit = name.transit
-                if (transit != null) stopMark(transit, x, y, name.mark, palette.land)
+                if (transit != null) {
+                    stopMark(transit, x, y, name.mark, palette.land)
+                    for (index in name.others.indices) stopMark(name.others[index], x + (index + 1) * name.step, y, name.mark, palette.land)
+                }
                 if (!name.named) continue
                 val laid = layout(name.text, style)
                 if (transit != null) {
