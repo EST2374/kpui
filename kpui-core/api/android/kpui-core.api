@@ -3719,6 +3719,7 @@ public final class dev/kpui/android/KpuiView : android/view/ViewGroup, dev/kpui/
 }
 
 public final class dev/kpui/android/KpuiViewKt {
+	public static final fun drawBehindSystemBars (Landroid/app/Activity;)V
 	public static final fun setKpuiContent (Landroid/app/Activity;Lkotlin/jvm/functions/Function0;)Ldev/kpui/android/KpuiView;
 }
 
