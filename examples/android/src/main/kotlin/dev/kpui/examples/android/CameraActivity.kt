@@ -24,6 +24,7 @@ import dev.kpui.examples.apps.camera.CaptureMode
 import dev.kpui.examples.apps.camera.CaptureOutput
 import dev.kpui.examples.apps.camera.OutputPlace
 import dev.kpui.examples.apps.camera.ScannedCode
+import dev.kpui.examples.apps.launcher.AppJob
 import java.io.File
 
 /**
@@ -133,13 +134,13 @@ class CameraActivity : Activity() {
                 }
             is ScannedCode.Text -> return
         }
-        try {
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: android.content.ActivityNotFoundException) {
-            Toast.makeText(this, "No app opens this", Toast.LENGTH_SHORT).show()
-        } catch (e: SecurityException) {
-            Toast.makeText(this, "No app opens this", Toast.LENGTH_SHORT).show()
+        val job = when (code) {
+            is ScannedCode.Place -> AppJob.Maps
+            is ScannedCode.Event -> AppJob.Calendar
+            else -> null
         }
+        val chosen = job?.let { ChosenApps.made(intent, it, this) } ?: intent
+        startOrTell(this, NO_APP, chosen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** An iCalendar time ("20261224T180000", "...Z" in UTC, or a day) in milliseconds, or `null`. */
@@ -153,17 +154,16 @@ class CameraActivity : Activity() {
         return runCatching { format.parse(digits)?.time }.getOrNull()
     }
 
-    /** kpui Photos, when the library has nothing to show yet. */
+    /** The photos app, when the library has nothing to show yet: the chosen one, else kpui's. */
     private fun gallery() {
-        startActivity(Intent(this, GalleryActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val chosen = ChosenApps.of(AppJob.Photos)?.let { Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(it) }
+        startFirst(this, *listOfNotNull(chosen, Intent(this, GalleryActivity::class.java)).toTypedArray())
     }
 
-    /** The last photo in kpui's viewer, among the others of the library (G6). */
+    /** The last photo in the chosen photos app, else in kpui's viewer, among the others of the library (G6). */
     private fun review(uri: Uri) {
-        val open = Intent(Intent.ACTION_VIEW, uri)
-            .setComponent(ComponentName(this, PhotoViewerActivity::class.java))
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivity(open)
+        val open = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(ChosenApps.made(open, AppJob.Photos, this) ?: open.setComponent(ComponentName(this, PhotoViewerActivity::class.java)))
     }
 
     /** The photo or video for the app that asked, then back to it. */
@@ -190,6 +190,8 @@ class CameraActivity : Activity() {
             small != null
         }
         file.delete()
+        // The app that asked gets a cancelled answer, which says nothing to the user.
+        if (!ok) tell(this, "It could not be handed to the other app. There may be too little free space")
         setResult(if (ok) RESULT_OK else RESULT_CANCELED, result)
         finish()
     }

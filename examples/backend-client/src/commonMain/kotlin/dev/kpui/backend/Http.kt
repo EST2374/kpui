@@ -6,6 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -32,6 +33,12 @@ interface HttpTransport {
      * than 200 throws a [ProblemException].
      */
     suspend fun events(path: String, token: String, onEvent: (name: String, data: String) -> Unit)
+
+    /**
+     * Sends [request] and writes the answer into [to] as it comes, however large it is; its
+     * [HttpResponse.body] stays empty then. A refusal goes there instead, and nothing into [to].
+     */
+    suspend fun download(request: HttpRequest, to: OutputStream): HttpResponse = throw IOException("No downloads here")
 }
 
 /**
@@ -106,6 +113,32 @@ class UrlTransport(
         }
     }
 
+    override suspend fun download(request: HttpRequest, to: OutputStream): HttpResponse = known {
+        val connection = open(request.path, request.token)
+        try {
+            connection.requestMethod = request.method
+            connection.connectTimeout = timeoutMillis
+            // The server gathers what it sends on the way.
+            connection.readTimeout = 60_000
+            connection.setRequestProperty("Accept", "*/*")
+            val status = connection.responseCode
+            val contract = connection.getHeaderField(CONTRACT_HEADER)
+            if (status >= 400) return@known HttpResponse(status, connection.errorStream?.use { it.readBytes().decodeToString() } ?: "", contract)
+            connection.inputStream.use { from ->
+                val part = ByteArray(64 * 1024)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = from.read(part)
+                    if (read < 0) break
+                    to.write(part, 0, read)
+                }
+            }
+            HttpResponse(status, "", contract)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     /**
      * Runs [call] and, when the server's certificate was not accepted, says which one it showed.
      * Only at home: on the internet such a certificate is a mistake or an attack, and no question.
@@ -123,6 +156,9 @@ class UrlTransport(
     }
 
     private fun open(path: String, token: String?): HttpURLConnection {
+        // A session kept from before such addresses were refused, or a caller that skipped
+        // Backend.normalize: nothing of it leaves this device.
+        if (Backend.unprotected(base)) throw UnprotectedServerException(base)
         val connection = URL(base + path).openConnection() as HttpURLConnection
         connection.setRequestProperty("Accept", "application/json, application/problem+json")
         connection.setRequestProperty(CONTRACT_HEADER, CONTRACT)
@@ -132,6 +168,9 @@ class UrlTransport(
         return connection
     }
 }
+
+/** [server] is written with `http://` and is not on this device ([Backend.unprotected]): nothing was sent to it. */
+class UnprotectedServerException(val server: String) : IOException("$server has no https, so nothing is sent to it")
 
 internal fun problemOf(status: Int, body: String): ProblemException {
     val parsed = runCatching { Problem.of(Json.parseObject(body)) }.getOrNull()
@@ -152,7 +191,10 @@ class BackendApi(
     private val onContract: (String?) -> Unit = {},
 ) {
     private suspend fun call(method: String, path: String, body: Any? = null, token: String? = null): HttpResponse {
-        val response = transport.send(HttpRequest(method, path, body?.let(Json::write), token))
+        return accepted(transport.send(HttpRequest(method, path, body?.let(Json::write), token)))
+    }
+
+    private fun accepted(response: HttpResponse): HttpResponse {
         onContract(response.contract)
         if (response.status >= 400) throw problemOf(response.status, response.body)
         return response
@@ -191,6 +233,17 @@ class BackendApi(
     /** `createInvite`: an invite for one member's account; only for an admin. */
     suspend fun createInvite(token: String): Invite = Invite.of(obj("POST", "/api/v1/invites", token = token))
 
+    /** `listInvites`: those nobody used yet, of every admin. */
+    suspend fun invites(token: String): List<OpenInvite> {
+        @Suppress("UNCHECKED_CAST")
+        return obj("GET", "/api/v1/invites", token = token).list("items").map { OpenInvite.of(it as Map<String, Any?>) }
+    }
+
+    /** `withdrawInvite`: the invite [id] makes no account any more. */
+    suspend fun withdrawInvite(token: String, id: String) {
+        call("DELETE", "/api/v1/invites/${enc(id)}", token = token)
+    }
+
     /** `changePassword`: [new] in place of [password], and with [signOutOthers] the end of every other device's session. */
     suspend fun changePassword(token: String, password: String, new: String, signOutOthers: Boolean) {
         call("POST", "/api/v1/account/password", mapOf("password" to password, "new_password" to new, "sign_out_others" to signOutOthers), token)
@@ -227,6 +280,16 @@ class BackendApi(
 
     /** `getAccount`. */
     suspend fun account(token: String): Account = Account.of(obj("GET", "/api/v1/account", token = token))
+
+    /** `exportAccount`: writes the ZIP with everything the server keeps of the account into [to]. */
+    suspend fun exportAccount(token: String, to: OutputStream) {
+        accepted(transport.download(HttpRequest("POST", "/api/v1/account/export", token = token), to))
+    }
+
+    /** `deleteAccount`: erases the account and what only it has on the server, for its [password]. */
+    suspend fun deleteAccount(token: String, password: String) {
+        call("DELETE", "/api/v1/account", mapOf("password" to password), token)
+    }
 
     /** `listDevices`, every page of it. */
     suspend fun devices(token: String): List<Device> {

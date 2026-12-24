@@ -202,7 +202,7 @@ class TextAreaTest {
     }
 
     @Test
-    fun aSingleLineInputLetsUpAndDownGoOnAndDropsLineBreaks() {
+    fun aSingleLineInputLetsUpAndDownGoOnAndHasNoLineBreaks() {
         var text = ""
         var keys = 0
         val view = object : View() {
@@ -218,7 +218,7 @@ class TextAreaTest {
         window.keyDown(Keys.Down)
         assertEquals(1, keys)
         window.textInput("a\nb")
-        assertEquals("ab", text)
+        assertEquals("a b", text)
     }
 
     @Test

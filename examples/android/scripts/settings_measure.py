@@ -10,7 +10,8 @@ Two parts, the first one only reads:
 2. **Writes** (`--write`). Each key kpui writes is set once from the shell to another value,
    read back, and checked against what the system shows (the brightness the display uses, the
    location service, battery saver, the night mode, the screen's rotation). Then the old value
-   is put back and read again. The shell may write any key, so this measures whether the system
+   is put back and read again, and so is what the system changed along with it (`ALONG`).
+   The shell may write any key, so this measures whether the system
    *follows* a key, not whether an app may write it. Writes change the phone: every key is asked
    for first unless `--yes`; the old values are put back even when the run is stopped with Ctrl-C.
 
@@ -138,12 +139,22 @@ KEYS = [
 ]
 
 
+# What the system changes by itself when a key is written, and does not take back with it: a
+# brightness set in adaptive mode moves the adaptive curve, and battery saver leaves a mark.
+ALONG = {
+    "screen_brightness": [("system", "screen_auto_brightness_adj")],
+    "low_power": [("global", "low_power_sticky")],
+}
+
+
 class Adb:
     def __init__(self, serial):
         self.serial = serial
 
     def run(self, *args):
-        return subprocess.run(["adb", "-s", self.serial, *args], capture_output=True, text=True, timeout=60).stdout
+        # `adb shell` reads its standard input, and would swallow the answers to the questions.
+        return subprocess.run(["adb", "-s", self.serial, *args], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=60).stdout
 
     def shell(self, command):
         return self.run("shell", command)
@@ -232,6 +243,7 @@ def measure_writes(adb, yes, model):
             rows.append((key, tier, old, value, "skipped", "", ""))
             continue
         before = observe(adb) if observe else None
+        along = [(ns, name, adb.get(ns, name)) for ns, name in ALONG.get(key, [])]
         try:
             adb.put(namespace, key, value)
             time.sleep(2)
@@ -240,10 +252,14 @@ def measure_writes(adb, yes, model):
         finally:
             adb.put(namespace, key, old)
             time.sleep(1)
+            for ns, name, was in along:
+                if adb.get(ns, name) != was:
+                    adb.put(ns, name, was)
         back = adb.get(namespace, key)
+        left = [f"{name}: {adb.get(ns, name)}" for ns, name, was in along if adb.get(ns, name) != was]
         kept = "yes" if read == value else f"no ({read})"
         follows = "" if observe is None else (f"{before} → {after}" + (" (no change)" if before == after else ""))
-        restored = "yes" if back == old else f"**no ({back})**"
+        restored = "yes" if back == old and not left else f"**no ({', '.join([str(back)] + left)})**"
         rows.append((key, tier, old, value, kept, follows, restored))
         print(f"  {namespace} {key}: kept {kept}, system {follows or '-'}, put back {restored}")
     return rows
