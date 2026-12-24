@@ -210,6 +210,7 @@ private fun equalTracks(count: Int): List<GridTrack> {
  */
 fun <S : Styled> S.gridCols(count: Int): S = apply {
     style.display = Display.Grid
+    style.gridColumnFit = 0f
     style.gridColumns = equalTracks(count)
 }
 
@@ -221,7 +222,27 @@ fun <S : Styled> S.gridCols(count: Int): S = apply {
  */
 fun <S : Styled> S.gridCols(vararg tracks: GridTrack): S = apply {
     style.display = Display.Grid
+    style.gridColumnFit = 0f
     style.gridColumns = tracks.toList()
+}
+
+/**
+ * Makes this a [grid] of as many equal columns as it has room for when each is at least [min]
+ * wide, as CSS's `repeat(auto-fill, minmax(220px, 1fr))`: tiles that stand beside each other on a
+ * desktop and under each other on a phone, without a word about the window's size.
+ *
+ * ```
+ * div { gridColsFit(220.px); gap(12.px); for (app in apps) tile(app) }
+ * ```
+ *
+ * The columns share the whole width, also those that stay empty because there are few children, so
+ * that grids of one width under each other line up. A grid narrower than [min] has one column.
+ */
+fun <S : Styled> S.gridColsFit(min: Px): S = apply {
+    require(min.value > 0f) { "columns that fit need a width above 0, not $min" }
+    style.display = Display.Grid
+    style.gridColumns = emptyList()
+    style.gridColumnFit = min.value
 }
 
 /** Gives a [grid] [count] rows of equal height, sharing its height as [gridCols] shares its width. */

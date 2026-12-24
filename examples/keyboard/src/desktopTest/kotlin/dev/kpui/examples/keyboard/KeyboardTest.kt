@@ -44,14 +44,17 @@ class FakeField(initial: String = "") : TextTarget {
         caret += text.length
     }
 
-    // In code points, as Android's deleteSurroundingTextInCodePoints.
+    // In code points, as Android's deleteSurroundingTextInCodePoints, which leaves a word being
+    // typed alone and deletes what is before it.
     override fun deleteBefore(count: Int) {
+        val caret = if (composingStart >= 0) composingStart else caret
         var start = caret
         repeat(count) {
             if (start >= 2 && text[start - 1].isLowSurrogate() && text[start - 2].isHighSurrogate()) start -= 2 else if (start > 0) start--
         }
         text.delete(start, caret)
-        caret = start
+        this.caret -= caret - start
+        if (composingStart >= 0) { composingStart -= caret - start; composingEnd -= caret - start }
     }
 
     /** How often the field was asked for its text and for its capital: each is a wait for the app. */
@@ -660,9 +663,9 @@ class KeyboardTest {
 
     @Test
     fun theWordListFindsCompletionsAndNearWords() {
-        assertEquals(listOf("schon", "schule", "schön"), words.completions("sch", 3))
-        assertEquals(137, words.frequency("HAUS"))
         val keys = KeyNeighbours.of(KeyboardLanguage.German)
+        assertEquals(listOf("schon", "schule", "schön"), words.goingOn("sch", keys, 3).map { it.word })
+        assertEquals(137, words.frequency("HAUS"))
         assertEquals(0.45f, keys.distance("hsus", "haus", 1f), 0.001f, "s is next to a")
         assertEquals(0.6f, keys.distance("hasu", "haus", 1f), 0.001f, "two letters swapped")
         assertEquals(0.2f, keys.distance("mussen", "müssen", 1f), 0.001f, "an umlaut without its dots")
@@ -702,6 +705,22 @@ class KeyboardTest {
     }
 
     @Test
+    fun theStripHasTheWordsThatGoOnBeforeTheNearOnes() {
+        val field = FakeField()
+        val list = WordList(listOf("tea" to 70, "tar" to 70, "travel" to 130, "training" to 148, "train" to 141))
+        model.wordLists = mapOf(KeyboardLanguage.German to list)
+        model.start(KeyboardField(capitals = Capitals.None), field)
+        type("tra")
+        assertEquals(listOf("tra", "training", "train"), model.suggestions.map { it.word }, "nobody who writes on wants 'tea'")
+        type("vwl")
+        assertEquals("travel", model.suggestions.first().word)
+        assertTrue(model.suggestions.first().corrects, "a finished word is still put right")
+        model.start(KeyboardField(capitals = Capitals.None), FakeField())
+        type("trsi")
+        assertTrue(model.suggestions.any { it.word == "training" }, "found though a slip is in it: ${model.suggestions}")
+    }
+
+    @Test
     fun aSuggestionIsPickedWithASpaceAndKeepsTheCapital() {
         val field = FakeField()
         startWithWords(field, KeyboardField())
@@ -727,7 +746,7 @@ class KeyboardTest {
         typeInto("kpui kpui ")
         typeInto("kp")
         assertTrue(learning.suggestions.none { it.word == "kpui" }, "an incognito field teaches nothing")
-        learning.start(KeyboardField(capitals = Capitals.None), field)
+        learning.start(KeyboardField(capitals = Capitals.None), FakeField())
         typeInto("kpui kpui ")
         typeInto("kp")
         assertTrue(learning.suggestions.any { it.word == "kpui" }, "learned: ${learning.suggestions}")
@@ -870,7 +889,7 @@ class KeyboardTest {
         assertTrue(keyboard.suggestions.isEmpty(), "nothing offered after a forgotten word: ${keyboard.suggestions}")
         host.click("forget-all")
         host.renderFrame()
-        host.click("confirm-delete")
+        host.click("confirm-action")
         host.renderFrame()
         assertTrue(keyboard.learnedWords.isEmpty() && keyboard.learnedPairs == 0)
         assertTrue(settings.lines("keyboard.learned").isEmpty() && settings.lines("keyboard.next").isEmpty(), "gone from the phone too")
@@ -1125,7 +1144,7 @@ class KeyboardTest {
         assertEquals("hsu ", field.value, "two slips in three letters are not corrected (it was 'neu')")
         assertEquals("nicht", best("nivht"))
         assertEquals("heute", best("hrute"))
-        assertEquals(listOf("Deutschland"), list.completions("deutschl", 1))
+        assertEquals(listOf("Deutschland"), list.goingOn("deutschl", keys, 1).map { it.word })
     }
 
     @Test

@@ -34,6 +34,7 @@
         <li><a href="../docs/state.html">Views and state</a></li>
         <li><a href="../docs/layout.html" aria-current="page">Layout and styling</a></li>
         <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
         <li><a href="../docs/testing.html">Testing</a></li>
       </ul>
       <p>Styles</p>
@@ -151,6 +152,7 @@ whatever their content. A form lines up its labels and fields this way:</p>
   <thead><tr><th>Calls</th><th>What they do</th></tr></thead>
   <tbody>
     <tr><td><code>gridCols(…)</code>, <code>gridRows(…)</code>, <code>gridAutoRows(…)</code></td><td>Columns, rows, and the size of rows beyond those</td></tr>
+    <tr><td><code>gridColsFit(220.px)</code></td><td>As many equal columns as there is room for, each at least that wide: tiles beside each other on a desktop, under each other on a phone</td></tr>
     <tr><td><code>colSpan(2)</code>, <code>rowSpan(2)</code>, <code>colSpanFull()</code></td><td>A child over several cells</td></tr>
     <tr><td><code>colStart(2)</code>, <code>rowStart(1)</code></td><td>A child in a cell of its own choosing; the others fill around it</td></tr>
     <tr><td><code>gap(…)</code>, <code>gapX(…)</code>, <code>gapY(…)</code></td><td>Space between columns and rows</td></tr>
@@ -215,7 +217,10 @@ it is placed from the right and laid out from the left inside.</p>
 <code>focusVisible { }</code> take the same calls and apply while the element is in that state.
 They do not render the view again: the window lays out and paints the elements it has, which is
 cheap. <code>animate(target) { t -> … }</code> eases a value towards its target over frames the
-same way.</p>
+same way. For a panel that a finger drags,
+<code>animate(target, Spring(), held = dragging, velocity = speed) { y -> … }</code> follows the
+finger and then goes on as fast as it was, with <code>speed</code> from the
+<code>mouseUp</code>'s <code>event.velocityY</code>.</p>
 
 <h2 id="lists">Long lists</h2>
 <p><code>uniformList</code> builds only the rows in view, for rows of one height; it is tested
@@ -298,6 +303,9 @@ file that is no GIF throws an <code>IllegalArgumentException</code> that says wh
 too and in a smaller file: <code>AnimatedImage.png(bytes)</code> and
 <code>AnimatedImage.webp(bytes)</code>. <code>AnimatedImage.read(bytes)</code> takes any of the
 three.</p>
+<p><code>img(picture) { tint() }</code> draws only the picture's shape, in the colour of the text around it as an
+icon does, and <code>tint(color)</code> in that colour: for icons that come as pictures, such as those of
+other apps' notifications.</p>
 <p>A picture that is loaded when it is shown, <code>img(FileImage(file))</code> on the desktop or
 <code>img(ContentImage(context, uri))</code> on Android, shows the first frame of an animated GIF, WebP or PNG.
 <code>play()</code> in its block has it move, and changes nothing for a photo:</p>

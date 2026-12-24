@@ -127,7 +127,8 @@ enum class LabelKind { Country, City, Town, Village, Suburb, Water, Station, Sto
  * A name that stands over the map's tiles: [text] at the point [x], [y] of [Mercator]'s
  * square. Among names that would touch, the one with the smaller [order] stays. It shows from
  * the level [from] up to [to]. A station's or a stop's says with [transit] what stops there,
- * and is not [named] where only its mark finds room.
+ * with [others] what else does under the same name close by, and is not [named] where only its
+ * marks find room.
  */
 class MapLabel(
     val text: String,
@@ -139,9 +140,13 @@ class MapLabel(
     val to: Int,
     val transit: LegMode? = null,
     val named: Boolean = true,
+    val others: List<LegMode> = emptyList(),
 ) {
     /** This station or stop by its mark alone; [text] still says which it is to who taps it. */
-    internal fun unnamed(): MapLabel = MapLabel(text, x, y, kind, order, from, to, transit, named = false)
+    internal fun unnamed(): MapLabel = MapLabel(text, x, y, kind, order, from, to, transit, named = false, others)
+
+    /** This station where [mode] stops too. */
+    internal fun with(mode: LegMode): MapLabel = MapLabel(text, x, y, kind, order, from, to, transit, named, others + mode)
 
     /** The size its text is written in, in points. */
     val size: Float
@@ -166,8 +171,14 @@ class MapLabel(
             else -> 0f
         }
 
+    /** From the middle of one mark to that of the next, where there are [others]. */
+    val step: Float get() = mark + 3f
+
+    /** How far to the right of the point the last mark ends; the point is the first one's middle. */
+    val marksEnd: Float get() = mark / 2f + others.size * step
+
     /** How far to the right of the point the name begins, for one beside a mark. */
-    val beside: Float get() = mark / 2f + 4f
+    val beside: Float get() = marksEnd + 4f
 
     /** What a station or a stop is called beside its name, among the last places and in a search. */
     val what: String
@@ -921,7 +932,8 @@ object MapStyle {
      * still stand upright, so their points are turned before their room is looked at.
      *
      * A station or a stop whose name finds no room shows its mark where that does, after all
-     * names have theirs: a mark never takes a name's place.
+     * names have theirs: a mark never takes a name's place. Trains and an underground of one
+     * name share it, each with its mark, where there is room for one more.
      */
     fun arrange(labels: Collection<MapLabel>, level: Int, most: Int = 48, bearing: Float = 0f): List<MapLabel> {
         val world = Mercator.TILE * (1 shl level).toDouble()
@@ -943,7 +955,21 @@ object MapStyle {
             val x = label.x * world * cosine + label.y * world * sine + middle(label) * SPREAD
             val y = -label.x * world * sine + label.y * world * cosine
             val same = places.getOrPut(label.text) { ArrayList() }
-            if (same.any { abs(it[0] - x) < SAME_PLACE && abs(it[1] - y) < SAME_PLACE }) return true
+            val there = same.firstOrNull { abs(it[0] - x) < SAME_PLACE && abs(it[1] - y) < SAME_PLACE }
+            if (there != null) {
+                val at = boxes.indexOf(there)
+                val was = shown[at]
+                val mode = label.transit
+                if (mode == null || was.transit == null || mode == was.transit || mode in was.others) return true
+                val both = was.with(mode)
+                val wide = halfWidth(both) * SPREAD
+                val middle = there[0] + (middle(both) - middle(was)) * SPREAD
+                if (boxes.any { it !== there && abs(it[0] - middle) < it[2] + wide && abs(it[1] - there[1]) < it[3] + there[3] }) return true
+                there[0] = middle
+                there[2] = wide
+                shown[at] = both
+                return true
+            }
             if (boxes.any { abs(it[0] - x) < it[2] + halfWidth && abs(it[1] - y) < it[3] + halfHeight }) return false
             val box = doubleArrayOf(x, y, halfWidth, halfHeight)
             same.add(box)
@@ -966,13 +992,17 @@ object MapStyle {
 
     // Half the width of [label] with its mark, in points.
     private fun halfWidth(label: MapLabel): Float {
-        if (!label.named) return label.mark / 2f + 1f
+        if (!label.named) return (label.mark / 2f + label.marksEnd) / 2f + 1f
         val letters = label.text.length * label.size * LETTER + label.size
         return if (label.mark > 0f) (label.mark / 2f + label.beside + letters) / 2f else letters / 2f
     }
 
     // How far to the right of its point the middle of [label] with its mark lies, in points.
-    private fun middle(label: MapLabel): Float = if (label.mark > 0f && label.named) halfWidth(label) - label.mark / 2f else 0f
+    private fun middle(label: MapLabel): Float = when {
+        label.mark == 0f -> 0f
+        label.named -> halfWidth(label) - label.mark / 2f
+        else -> (label.marksEnd - label.mark / 2f) / 2f
+    }
 
     // ---------------------------------------------------------------------------------------------
     // Numbers

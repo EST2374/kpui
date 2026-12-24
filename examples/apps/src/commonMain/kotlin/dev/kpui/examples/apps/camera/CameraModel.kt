@@ -355,6 +355,27 @@ class CameraModel(
         }
     }
 
+    /** Opens the camera again after it failed ([CameraState.Failed]): the other app may be done with it. */
+    fun tryAgain() {
+        if (status is CameraState.Failed) resume()
+    }
+
+    /**
+     * Whether the camera that failed is another than the one the app starts out with: the front
+     * one, which some phones lack, or one for videos, which some cannot record. Without a way
+     * back the app would fail at each start, since the side is kept.
+     */
+    val canStartOver: Boolean get() = !request && (facing == Facing.Front || mode == CaptureMode.Video)
+
+    /** After a failure, back to photos with the camera on the back, where [canStartOver]. */
+    fun startOver() {
+        if (status !is CameraState.Failed || !canStartOver) return
+        facing = Facing.Back
+        settings[FACING] = facing.name
+        mode = CaptureMode.Photo
+        resume()
+    }
+
     private fun open() {
         status = CameraState.Opening
         hardware.open(facing, mode, this)

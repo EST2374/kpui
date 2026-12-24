@@ -15,6 +15,16 @@ The root `AGENTS.md` applies; besides it:
   needs a workaround, a guess or a look into the framework's code, add a numbered point to
   `FEEDBACK.md` (where it came up, the workaround, what would have helped); when a framework
   change resolves one, mark it *Done* there instead of deleting it.
+- **Say what went wrong, and what now.** A message is for somebody who does not know what
+  `ENOSPC` is: what did not work, then `reasonOf(e)` (`Reasons.kt`), never `e.message`; a failure
+  whose words the app writes itself is a `SaidException`. A tap never does nothing in silence: on
+  Android `startOrTell` (`OtherApps.kt`) starts another app or says that there is none. An empty
+  page says what will come there or how to add the first one (`emptyPage`), and where trying again
+  can help there is a button for it.
+- **Nothing is lost by a stray tap.** What can be put back offers "Undo" for a few seconds
+  (`snackbar`), without a question before. What cannot is asked first (`confirmDialog`): deleting for
+  good, blocking somebody, signing out, a recording not sent. An editor that does not save by
+  itself asks before it is left with changes, on the back swipe too (`discardChanges`).
 - **The keyboard** (W10) is a module of its own, `examples/keyboard`, with its Android app in
   `examples/keyboard-android`, so that its APK carries no permission; its friction goes in this
   `FEEDBACK.md` too, its tests run with `./gradlew :examples:keyboard:desktopTest`.
@@ -45,6 +55,8 @@ The root `AGENTS.md` applies; besides it:
   `./gradlew :examples:isle-web:compileKotlinWasmJs`: use Kotlin's own library there, or add
   to the stand-ins what is small and exact (`JavaMathTest` and `JavaStandInsTest` hold them to
   the JVM's answers). A new app gets an entry in its `WebApps.kt`, and with that a page of its own.
+  Files below `/home` stay in the browser (`KeptFiles`); the rest of its `java.io.File` is the
+  page's memory.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.
