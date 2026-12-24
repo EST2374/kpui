@@ -45,8 +45,10 @@ import kotlin.system.exitProcess
  *
  * Open Folder (Ctrl+Shift+O, the project's name over the tree, or the command palette) puts
  * another project into the window, after asking about unsaved files; Open File (Ctrl+O) opens
- * a file from anywhere in a tab ([Workbench]). The projects opened and each one's open files
- * are kept in `~/.config/kpui-editor/` (`recent-projects`, `session-…`), next to the token.
+ * a file from anywhere in a tab ([Workbench]). The settings, the projects opened and each one's
+ * open files are kept in `~/.config/kpui-editor/` (`settings`, `recent-projects`, `session-…`),
+ * next to the token.
+ * Alt+F12 opens the user's shell in a terminal under the editors (on Linux, [LinuxShells]).
  * Ctrl+S saves, Ctrl+F4 closes a tab. Ctrl+Shift+I shows kpui's inspector.
  *
  * Language servers (stage E3) are started for the files they handle when they are installed:
@@ -104,6 +106,7 @@ fun main(args: Array<String>) {
             override fun windowClosing(event: WindowEvent) = bench.keep()
         })
         searchOnDoubleShift(window.frame, bench)
+        if (LinuxShells.available) bench.shells = LinuxShells
         bench.start(plan)
     }
 }

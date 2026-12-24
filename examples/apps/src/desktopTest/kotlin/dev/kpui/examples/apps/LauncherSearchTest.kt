@@ -11,6 +11,7 @@ import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
 import dev.kpui.examples.apps.launcher.MemoryStore
 import dev.kpui.examples.apps.launcher.SampleCatalog
+import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SearchResult
 import dev.kpui.examples.apps.launcher.rankApps
 import kotlin.test.AfterTest
@@ -122,7 +123,7 @@ class LauncherSearchTest {
         model.search("wifi")
         settle()
         assertTrue(window.shows("Wi-Fi"))
-        assertTrue(window.shows("Search the web for “wifi”"))
+        assertTrue(window.shows("Search Startpage for “wifi”"))
         val wifi = window.boundsOf("result-0")
         window.mouseDown(wifi.x + 20f, wifi.y + wifi.height / 2)
         window.mouseUp(wifi.x + 20f, wifi.y + wifi.height / 2)
@@ -131,12 +132,64 @@ class LauncherSearchTest {
         // No app matches: Enter does what the first result does.
         model.search("kpui framework")
         model.launchFirstMatch()
-        assertEquals("web:kpui framework", catalog.launched.last())
+        assertEquals("web:https://www.startpage.com/do/search?q=kpui%20framework", catalog.launched.last())
 
         // An app matches: Enter opens it.
         model.search("wea")
         model.launchFirstMatch()
         assertEquals("sample.weather", catalog.launched.last())
+    }
+
+    @Test
+    fun aQueryKeepsItsSignsInTheAddress() {
+        assertEquals("https://www.qwant.com/?q=q%26a%20%2B%20caf%C3%A9%3F%20%E2%82%AC%20a-b_c.d~e", SearchEngine.Qwant.address("q&a + café? € a-b_c.d~e"))
+        assertNull(SearchEngine.Phone.address("wifi"))
+    }
+
+    @Test
+    fun theSettingsSayWhoGetsASearchOfTheWeb() {
+        model.closeDrawer()
+        model.openSettings()
+        settle()
+        assertTrue(window.shows("Startpage"))
+        window.click("search-engine")
+        settle()
+        window.clickText("Ecosia")
+        settle()
+        assertEquals(SearchEngine.Ecosia, model.settings.searchEngine)
+        assertTrue(model.settingsOpen)
+
+        // Back closes the list alone, then the settings.
+        window.click("search-engine")
+        settle()
+        assertTrue(window.shows("DuckDuckGo"))
+        window.back()
+        settle()
+        assertTrue(!window.shows("DuckDuckGo") && model.settingsOpen)
+        window.back()
+        settle()
+        assertTrue(!model.settingsOpen)
+
+        model.openDrawer()
+        model.search("kpui")
+        settle()
+        assertTrue(window.shows("Search Ecosia for “kpui”"))
+        model.launchFirstMatch()
+        assertEquals("web:https://www.ecosia.org/search?q=kpui", catalog.launched.last())
+        // The choice is kept.
+        assertEquals(SearchEngine.Ecosia, newModel().settings.searchEngine)
+
+        // Opening the result closes the drawer a moment later.
+        settle()
+
+        // The phone's own choice is no page the launcher could name.
+        model.changeSettings { it.copy(searchEngine = SearchEngine.Phone) }
+        model.openDrawer()
+        model.search("kpui")
+        settle()
+        assertTrue(window.shows("Search the web for “kpui”"))
+        model.launchFirstMatch()
+        assertEquals("web:kpui", catalog.launched.last())
     }
 
     /** A launcher with the sample contacts, whose asker grants them once asked when [askFirst]. */

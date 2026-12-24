@@ -489,6 +489,9 @@ object Kpui {
         settingsStores[name] ?: SettingsStore(name, settingsHost).also { settingsStores = settingsStores + (name to it) }
     }
 
+    /** The store [name] if [settings] has made it already. */
+    internal fun openSettings(name: String): SettingsStore? = settingsStores[name]
+
     /**
      * The app's secrets, such as an access token or the key of a database ([Secrets]): kept
      * encrypted, where no other app can read them. Android's Keystore; the Secret Service on the

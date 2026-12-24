@@ -5,19 +5,24 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.net.Uri
+import android.os.Bundle
 import kotlin.concurrent.Volatile
 
 /**
  * Hands kpui the application's context when the process starts, before `Application.onCreate`,
  * as AndroidX's start-up library does: [dev.kpui.Kpui.settings] and [dev.kpui.Kpui.secrets]
  * then work anywhere, also in a receiver that runs without a window. Declared in kpui-core's
- * manifest; it serves no data.
+ * manifest. Other apps cannot reach it. The app's own further processes keep their settings
+ * through it ([AndroidSettingsHost]).
  */
 class KpuiInitProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         remember(context ?: return false)
         return true
     }
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? =
+        SettingsProcesses.answer(method, extras) ?: super.call(method, arg, extras)
 
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
     override fun getType(uri: Uri): String? = null

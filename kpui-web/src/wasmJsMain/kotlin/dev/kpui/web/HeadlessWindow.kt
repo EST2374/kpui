@@ -58,6 +58,7 @@ class HeadlessWindow(
     root: () -> View,
 ) : WindowHost {
     override val textSystem = WebTextSystem(fonts)
+    override val hasDepthBuffer: Boolean get() = true
     override var clipboardText: String? = null
 
     /** The platform-independent window; send input to it with `mouseDown`, `keyDown`, ... */
