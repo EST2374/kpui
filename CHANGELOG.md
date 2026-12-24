@@ -206,6 +206,7 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   knows five of them. The blend modes of a Lottie's layers are drawn with it (roadmap K17).
 - `kpui-core`: the text of a Lottie stands along a path where the file says so (After Effects'
   path options: its margins, reversed, upright or turning, spread over all of it).
+- `kpui-core`: the effects Fill, Tint and Tritone of a Lottie's layers are drawn.
 - `kpui-core`: animated PNG (roadmap K17). `AnimatedImage.png(bytes)` reads one (APNG), and
   `AnimatedImage.read(bytes)` takes it beside GIF and WebP: full colours and soft edges without
   loss, on every platform. A still PNG gives a single frame.

@@ -23,16 +23,18 @@ import kotlin.math.tan
  * corners, gradients, trim paths, merged paths, repeaters), text layers along a line or a path
  * with the animators that move their letters, solid, null and image layers, parents,
  * precompositions with their time stretched or remapped, masks, track mattes, the layers' blend
- * modes, and every property's keyframes with their easing, held or moving along a curve.
+ * modes, the effects Fill, Tint and Tritone, and every property's keyframes with their easing,
+ * held or moving along a curve.
  *
  * Text is drawn with the letters' shapes that the file brings ("Glyphs" in Bodymovin's
  * settings). Letters it has no shape of come from the system's fonts, the one the file names if
  * it is installed: filled only, never mirrored or skewed, and cut by the box around a mask.
  *
- * Not drawn: images that are not in the file itself, effects, and the blend mode "hard mix",
- * which lies over what is below it. Masks and mattes cut along the shapes they are made of: a
- * mask's feather and expansion are left out, and where shapes of different opacity make one mask
- * or matte, it lets everything through as the strongest of them does. An image is cut by the box
+ * Not drawn: images that are not in the file itself, the other effects (blurs and shadows above
+ * all), and the blend mode "hard mix", which lies over what is below it. An image keeps its
+ * colours under an effect. Masks and mattes cut along the shapes they are made of: a mask's
+ * feather and expansion are left out, and where shapes of different opacity make one mask or
+ * matte, it lets everything through as the strongest of them does. An image is cut by the box
  * around a mask.
  */
 class Lottie internal constructor(private val root: LottieComp, val frameRate: Float) {
@@ -499,6 +501,7 @@ internal class LottieLayer(
     val text: LottieText?,
     val hidden: Boolean,
     val blend: BlendMode,
+    val effects: List<LottieEffect>,
 )
 
 internal class LottieComp(val width: Int, val height: Int, val inPoint: Float, val outPoint: Float, val frameRate: Float) {
@@ -611,7 +614,25 @@ private class LottieReader(private val json: String) {
             hidden = map["hd"] == true,
             // In the order of the format's numbers; "hard mix", 17, is the one that is not known.
             blend = BlendMode.entries.getOrNull(int(map["bm"]) ?: 0) ?: BlendMode.Normal,
+            effects = list(map["ef"]).mapNotNull { effect(it as? Map<*, *> ?: return@mapNotNull null) },
         )
+    }
+
+    /** One of the effects that change colours. A file lists its values by their place in After Effects' panel. */
+    private fun effect(map: Map<*, *>): LottieEffect? {
+        if (int(map["en"]) == 0) return null
+        val values = list(map["ef"])
+        fun value(place: Int): LottieProp? = ((values.getOrNull(place) as? Map<*, *>)?.get("v") as? Map<*, *>)?.let { prop(it) }
+        fun made(kind: LottieEffect.Kind, amount: Int, vararg colors: Int): LottieEffect? {
+            return LottieEffect(kind, colors.map { value(it) ?: return null }, value(amount))
+        }
+        return when (int(map["ty"])) {
+            20 -> made(LottieEffect.Kind.Tint, 2, 0, 1)
+            21 -> made(LottieEffect.Kind.Fill, 6, 2)
+            // Its colours are listed from the bright ones to the dark ones.
+            23 -> made(LottieEffect.Kind.Tritone, 3, 2, 1, 0)
+            else -> null
+        }
     }
 
     private fun font(map: Map<*, *>): LottieFont {
@@ -1050,6 +1071,19 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     // What cuts all that is drawn now, from the masks and mattes of the layers it is in.
     private var clips: List<PathClip> = emptyList()
 
+    // What the effects of the layers around make of a colour, the innermost first.
+    private var tones: List<LottieEffect.Tone> = emptyList()
+
+    private fun toned(color: Color): Color = tones.fold(color) { it, tone -> tone.of(it) }
+
+    /** Draws or collects [layer]'s content in [block] with its effects. */
+    private inline fun toned(layer: LottieLayer, frame: Float, block: () -> Unit) {
+        val outer = tones
+        if (layer.effects.isNotEmpty()) tones = layer.effects.map { it.at(frame) } + outer
+        block()
+        tones = outer
+    }
+
     fun comp(comp: LottieComp, frame: Float, matrix: Matrix2D) {
         if (comp.blends) scene.pushLayer(1f)
         // The first layer is on top: drawn last.
@@ -1077,6 +1111,12 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         }
         val layered = opacity < 1f || layer.blend != BlendMode.Normal
         if (layered) scene.pushLayer(opacity, layer.blend)
+        toned(layer, frame) { content(layer, frame, matrix) }
+        if (layered) scene.popLayer()
+        clips = outer
+    }
+
+    private fun content(layer: LottieLayer, frame: Float, matrix: Matrix2D) {
         when (layer.type) {
             0 -> layer.comp?.let { inner ->
                 val innerFrame = innerFrame(layer, inner, frame)
@@ -1094,8 +1134,6 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
                 for (p in paints.indices.reversed()) draw(paints[p])
             }
         }
-        if (layered) scene.popLayer()
-        clips = outer
     }
 
     /** What a shape layer, a solid one or a text's own shapes fill and stroke, top first. */
@@ -1105,7 +1143,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             4 -> items(layer.shapes, layer.shapes.size, frame, matrix, 1f, ArrayList(), paints)
             SOLID -> if (layer.solidColor.alpha > 0) {
                 val sides = polygon(sides(layer.solidWidth, layer.solidHeight), matrix)
-                paints.add(Paint(listOf(Geometry(listOf(sides))), layer.solidColor, null, null))
+                paints.add(Paint(listOf(Geometry(listOf(sides))), toned(layer.solidColor), null, null))
             }
             5 -> layer.text?.let { text ->
                 val document = text.documentAt(frame) ?: return paints
@@ -1205,9 +1243,9 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
             geometries.clear()
             from = to
             if (shapes.isEmpty()) continue
-            val fill = first.fill?.takeIf { it.alpha > 0 }?.let { Paint(shapes, it, null, null) }
+            val fill = first.fill?.takeIf { it.alpha > 0 }?.let { Paint(shapes, toned(it), null, null) }
             val stroke = if (line == null || line <= 0f || first.stroke!!.alpha == 0) null else {
-                Paint(shapes, first.stroke, null, Stroke(line, StrokeEnd.Butt, document.corner, 4f, null, 0f))
+                Paint(shapes, toned(first.stroke), null, Stroke(line, StrokeEnd.Butt, document.corner, 4f, null, 0f))
             }
             if (stroke != null && !document.strokeOver) into.add(stroke)
             if (fill != null) into.add(fill)
@@ -1228,7 +1266,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         val matrix = base.times(letter.matrix)
         val size = document.size * matrix.lengthScale
         if (size < 0.5f) return
-        val layout = system.layoutAtOwnSize(letter.letter.text, style(document.font, size, color))
+        val layout = system.layoutAtOwnSize(letter.letter.text, style(document.font, size, toned(color)))
         turned(matrix) { scene.text(layout, matrix.tx, matrix.ty - layout.firstBaseline) }
     }
 
@@ -1320,6 +1358,13 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         var opacity = above * layer.transform.opacity(frame)
         if (depth == 0) opacity *= masks(layer.masks, frame, matrix, region)
         if (opacity <= 0f) return
+        toned(layer, frame) { matteContent(layer, frame, matrix, byBrightness, opacity, into, region, depth) }
+    }
+
+    private fun matteContent(
+        layer: LottieLayer, frame: Float, matrix: Matrix2D,
+        byBrightness: Boolean, opacity: Float, into: ArrayList<MatteShape>, region: Region, depth: Int,
+    ) {
         when (layer.type) {
             0 -> {
                 val inner = layer.comp ?: return
@@ -1351,7 +1396,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         val ascent = document.font.ascent / 100f * document.size
         for (letter in text.letters(document, frame, ::width)) {
             if (letter.letter.glyph != null || letter.letter.text.isBlank()) continue
-            val color = letter.fill ?: letter.stroke ?: continue
+            val color = toned(letter.fill ?: letter.stroke ?: continue)
             val alpha = opacity * color.alpha / 255f
             val place = matrix.times(letter.matrix).times(Matrix2D.translate(0f, -ascent))
             into.add(MatteShape(rectangle(letter.letter.advance, ascent * 1.25f, place), if (byBrightness) alpha * brightness(color) else alpha))
@@ -1413,7 +1458,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
                 is LottiePaint -> {
                     val alpha = (item.opacity.at(time)[0] / 100f).coerceIn(0f, 1f) * opacity
                     val gradient = item.gradient?.let { gradient(it, time, matrix, alpha) }
-                    val color = gradient?.colorAt(0.5f) ?: paintColor(item, time, alpha)
+                    val color = gradient?.colorAt(0.5f) ?: toned(paintColor(item, time, alpha))
                     if (alpha <= 0f || gradient == null && color.alpha == 0) continue
                     val stroke = item.line?.let { stroke(it, time, matrix.lengthScale) }
                     if (stroke != null && stroke.width <= 0f) continue
@@ -1499,7 +1544,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
                 value(0, colors, 4, 1), value(0, colors, 4, 2), value(0, colors, 4, 3),
                 alpha * if (opacities > 0) value(4 * colors, opacities, 2, 1) else 1f,
             )
-            val stop = LinearGradient.Stop(offset.coerceIn(0f, 1f), color)
+            val stop = LinearGradient.Stop(offset.coerceIn(0f, 1f), toned(color))
             if (stops.lastOrNull() != stop) stops.add(stop)
         }
         val s = gradient.start.at(time)

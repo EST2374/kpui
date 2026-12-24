@@ -288,6 +288,43 @@ class LottieTest {
         assertEquals(listOf(1f to BlendMode.Normal, 1f to BlendMode.Add), pushed(layer, inside))
     }
 
+    private fun effect(type: Int, vararg values: String, on: Int = 1) =
+        """{"ty":$type,"en":$on,"ef":[${values.joinToString(",") { """{"v":{"a":0,"k":$it}}""" }}]}"""
+
+    @Test
+    fun anEffectGivesALayerOtherColours() {
+        fun color(vararg effects: String, paint: String = black): Color? {
+            val scene = Scene()
+            val layer = square(paint, extra = ""","ef":[${effects.joinToString(",")}]""")
+            Lottie.parse("""{"fr":30,"ip":0,"op":30,"w":100,"h":100,"layers":[$layer]}""").paint(scene, 0f, 0f, 0f, 100f, 100f)
+            return scene.ops.filterIsInstance<DrawOp.Vector>().single().fill
+        }
+        val fill = effect(21, "0", "0", "[1,0,0,1]", "0", "0", "0", "0.5")
+        val tint = effect(20, "[0,0,1,1]", "[1,1,1,1]", "100")
+        val white = """{"ty":"fl","c":{"k":[1,1,1,1]},"o":{"k":100}}"""
+        assertEquals(rgba(0xFF000080), color(fill))
+        assertEquals(rgb(0x0000FF), color(tint))
+        assertEquals(rgb(0xFFFFFF), color(tint, paint = white))
+        val tritone = effect(23, "[1,0,0]", "[0,1,0]", "[0,0,1]", "0")
+        assertEquals(listOf(rgb(0x0000FF), rgb(0xFF0000)), listOf(color(tritone), color(tritone, paint = white)))
+        // The first in the list comes first: the tint sees a red one, a fifth as bright as white.
+        assertEquals(rgba(0x3636FF80), color(fill, tint))
+        assertEquals(rgb(0x000000), color(effect(20, "[0,0,1,1]", "[1,1,1,1]", "100", on = 0)), "switched off")
+        assertEquals(rgb(0x000000), color(effect(29, "4")), "one that is not known changes nothing")
+        assertEquals(rgb(0x000000), color(effect(21, "0")), "nor does one without its values")
+    }
+
+    @Test
+    fun anEffectOfAPrecompositionReachesWhatIsInItAndNothingAfter() {
+        val fill = ""","ef":[${effect(21, "0", "0", "[1,0,0,1]", "0", "0", "0", "1")}]"""
+        val scene = Scene()
+        Lottie.parse(
+            """{"fr":30,"ip":0,"op":30,"w":100,"h":100,"assets":[{"id":"in","layers":[${square(black)}]}],"layers":[
+                ${square(black, ind = 2)},{"ty":0,"ind":1,"refId":"in","w":100,"h":100,"ip":0,"op":30,"st":0,"ks":{}$fill}]}""",
+        ).paint(scene, 0f, 0f, 0f, 100f, 100f)
+        assertEquals(listOf<Color?>(rgb(0xFF0000), Color.Black), scene.ops.filterIsInstance<DrawOp.Vector>().map { it.fill })
+    }
+
     @Test
     fun aGradientTakesStopsOfItsColoursAndOfItsOpacity() {
         // Red to blue with a hard edge in the middle, faded towards the end.

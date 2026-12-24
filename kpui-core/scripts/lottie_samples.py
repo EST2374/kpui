@@ -6,7 +6,7 @@ eased keyframes, a path that changes its shape, trim paths, a repeater, parents,
 curve, held keyframes, precompositions with their time moved, stretched and remapped, gradients,
 dashes, the ends and corners of strokes, masks, track mattes, layers that start elsewhere than
 at frame 0, text with the shapes of its letters, which are drawn by hand here: no font's, fills by
-the even-odd rule, merged paths, and blend modes.
+the even-odd rule, merged paths, blend modes, and effects.
 
     python3 kpui-core/scripts/lottie_samples.py
 
@@ -604,9 +604,53 @@ def blend():
     return comp("blend", 400, 360, layers + [inside, masked, backdrop, solid(30, "#f4f1ea", 400, 360)], assets=[asset])
 
 
+def effects():
+    """The effects that change colours: on shapes, a gradient, a text, a precomposition, faded, and one after the other."""
+    def effect(kind, *values):
+        still = lambda v: v if isinstance(v, dict) else fixed(*v) if isinstance(v, tuple) else fixed(v)
+        return {"ty": kind, "nm": "effect", "en": 1, "ef": [{"ty": 0, "v": still(v)} for v in values]}
+
+    def filled(color, opacity=1):
+        return effect(21, 0, 0, color, 0, 0, 0, opacity)
+
+    def tint(dark, bright, amount=100):
+        return effect(20, dark, bright, amount)
+
+    def tritone(bright, middle, dark, stays=0):
+        return effect(23, bright, middle, dark, stays)
+
+    navy, cream, red, green = (0.1, 0.12, 0.4, 1), (1, 0.95, 0.8, 1), (0.91, 0.34, 0.31, 1), (0.31, 0.64, 0.48, 1)
+    stripes = [group(box(-36 + 12 * k, 0, 12, 60), fill(*c)) for k, c in enumerate(
+        [(0, 0, 0), (0.91, 0.34, 0.31), (0.31, 0.64, 0.48), (0.25, 0.49, 0.84), (0.98, 0.78, 0.3), (0.6, 0.6, 0.6), (1, 1, 1)])]
+
+    def tile(index, x, y, body, *efs, **more):
+        layer = shape_layer(index, f"tile {index}", body, layer_transform(p=(x, y), **more))
+        layer["ef"] = list(efs)
+        return layer
+
+    ball = [group(circle(0, 0, 60), gradient("gf", fixed(-30, 0), fixed(30, 0), SUNSET))]
+    words = text_layer(9, says("TOTAL", 24), layer_transform(p=(210, 190)))
+    words["ef"] = [filled(green)]
+    inside = {"ddd": 0, "ind": 10, "ty": 0, "nm": "inside", "refId": "inside", "sr": 1, "ao": 0, "w": 100, "h": 70, "ip": 0, "op": 600,
+              "st": 0, "bm": 0, "ks": layer_transform(p=(350, 180), a=(50, 35)), "ef": [tint(navy, cream)]}
+    assets = [{"id": "inside", "layers": [tile(1, 50, 35, stripes[2:5], filled(red, 0.5)), tile(2, 50, 35, stripes)]}]
+    layers = [
+        tile(1, 50, 45, stripes, tint(navy, cream)),
+        tile(2, 150, 45, stripes, tint(navy, cream, moving((0, 0), (59, 100)))),
+        tile(3, 250, 45, stripes, tritone(cream, red, navy)),
+        tile(4, 350, 45, stripes, tritone(cream, green, navy, stays=60)),
+        tile(5, 50, 115, stripes[1:6], filled(red, moving((0, 1), (59, 0.3)))),
+        tile(6, 150, 115, stripes, tint(navy, cream), tint(red, green)),
+        tile(7, 250, 115, ball, tint(navy, cream)),
+        tile(8, 350, 115, ball, filled(green), o=60),
+        words, inside,
+    ]
+    return with_letters(comp("effects", 400, 220, layers + [solid(20, "#ffffff", 400, 220)], assets=assets))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
-    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend):
+    for make in (shapes, trim, repeat, precomp, gradients, strokes, masks, mattes, starts, text, letters, text_path, even_odd, merge, blend, effects):
         data = make()
         with open(os.path.join(OUT, data["nm"] + ".json"), "w") as f:
             json.dump(data, f, separators=(",", ":"))

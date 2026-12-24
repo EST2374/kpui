@@ -1666,6 +1666,11 @@ A layer with a blend mode is a scene layer with that mode, and its composition i
 all of its own, so a mode mixes within the animation or the precomposition it is in, as in After
 Effects, and never with the page below. Files without a blend mode have neither.
 
+The effects that change colours (`LottieEffect`: Fill, Tint, Tritone) are worked out on the
+colours of the paints before they reach the scene, also those of a precomposition's layers, so no
+renderer knows of them. An image keeps its own; effects that need the finished picture, blurs and
+shadows, are not drawn.
+
 A text layer (`LottieText.kt`) is worked out in two steps. Where its letters stand without any
 animator is kept with the text; for a frame each animator says how much it takes hold of each
 letter, by its selector, and the letters get a transform and colours of their own from that. A
