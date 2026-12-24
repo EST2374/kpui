@@ -2083,14 +2083,14 @@ private fun appShots(shot: Shot) {
     saved.deleteRecursively()
     // What leaves a tram stop, and the station with its trains, tapped on the map.
     fun departures(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow, east: Double, north: Double) {
+        val stop = dev.kpui.examples.apps.maps.SampleTown.point(east, north)
         // The stops' names come with the map's tiles.
         for (attempt in 0 until 400) {
             window.advance(0)
             window.renderFrame()
-            if (Kpui.images.pendingCount == 0) break
+            if (model.stopAt(model.camera.screenX(stop), model.camera.screenY(stop)) != null) break
             Thread.sleep(10)
         }
-        val stop = dev.kpui.examples.apps.maps.SampleTown.point(east, north)
         check(model.tapStop(model.camera.screenX(stop), model.camera.screenY(stop))) { "no stop there" }
         repeat(3) {
             window.advance(0)
@@ -2103,6 +2103,31 @@ private fun appShots(shot: Shot) {
     maps("maps-departures-dark", ThemeMode.Dark, width = 384, height = 832, safe = s24) { model, window ->
         model.panBy(150f, 60f)
         departures(model, window, -900.0, 300.0)
+    }
+    // The way of one of them: a tram that is late, and the bus with the stops before listed.
+    fun follow(model: dev.kpui.examples.apps.maps.MapsModel, window: HeadlessWindow, headsign: String) {
+        model.departures.follow(model.departures.coming.first { it.headsign == headsign })
+        window.advance(dev.kpui.examples.apps.maps.Transitous.GAP_MILLIS)
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+        window.advance(400)
+        window.renderFrame()
+    }
+    maps("maps-line-way", ThemeMode.Light, width = 384, height = 832, zoom = 16f, safe = s24) { model, window ->
+        departures(model, window, 300.0, 0.0)
+        follow(model, window, "Lighthouse")
+    }
+    maps("maps-line-way-dark", ThemeMode.Dark, width = 384, height = 832, zoom = 16f, safe = s24) { model, window ->
+        val hall = dev.kpui.examples.apps.maps.SampleTown.point(0.0, 0.0)
+        model.choose(dev.kpui.examples.apps.maps.MapPlace("Town Hall", "Stop", hall, kind = dev.kpui.examples.apps.maps.PlaceKind.Stop))
+        repeat(3) {
+            window.advance(0)
+            window.renderFrame()
+        }
+        follow(model, window, "Harbour")
+        model.departures.toggleEarlier()
     }
     // Lines with a long name instead of a number, as London's Underground and Poland's trains have.
     val longNames = dev.kpui.examples.apps.maps.SampleMapServer(::sampleMapTile).also {

@@ -236,6 +236,7 @@ internal class MapSurface(val model: MapsModel) : View() {
                 }
             }
             (model.journey.route ?: model.directions.shown)?.let { routeOnMap(camera, wide, high, it) }
+            model.departures.way?.let { wayOnMap(camera, wide, high, it) }
             // The wedge on the phone's dot points the way it points on the ground: up, on a map
             // that turns with it.
             child(dot)
@@ -560,7 +561,7 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
             wide && (routing || journeying) -> 0f
             journeying -> JourneyPanels.CARD + 12f
             routing -> panels.cardHeight + 12f
-            else -> SEARCH_BAR
+            else -> MapsModel.SEARCH_BAR
         }
         val room = size.height - lift - above
         div {
@@ -913,9 +914,6 @@ class MapsView(val model: MapsModel, val themes: Themes = mapsThemes()) : View()
 
         // How much of its height the card is dragged down to go.
         const val CARD_AWAY = 0.35f
-
-        // What the search bar takes of the map's top, with its room.
-        const val SEARCH_BAR = 68f
 
         // The height the column of buttons and the credit needs: with the zoom, and with the
         // crosshair alone; its padding and room to spare included.

@@ -275,6 +275,9 @@ class SampleMapServer(private val picture: (TileId) -> ByteArray? = { null }) : 
  */
 internal object SampleRoutes {
     private const val STOP_EVERY = 300.0
+
+    // What the name of a whole run begins with, as [departures] gives it.
+    private const val RUN = "run"
     private const val WALK_SPEED = 1.3
     private const val RIDE_SPEED = 8.0
 
@@ -350,7 +353,7 @@ internal object SampleRoutes {
             ?: query["time"]?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: System.currentTimeMillis()
         val found = ArrayList<Pair<Long, String>>()
 
-        fun line(east: Double, north: Double, every: Long, offset: Int, mode: String, name: String, color: String, headsign: String, track: String, late: Int = 0) {
+        fun line(east: Double, north: Double, every: Long, offset: Int, mode: String, name: String, color: String, headsign: String, track: String, minute: Int, late: Int = 0) {
             if (hypot(east - center.first, north - center.second) > radius) return
             var turn = from / every - 1
             // The bus's works, and the lift where one changes to it.
@@ -362,24 +365,26 @@ internal object SampleRoutes {
                 if (time >= from) {
                     val stop = place(stopName(east, north), SampleTown.point(east, north), departure = time, scheduledDeparture = planned, track = track, alerts = said)
                     val off = mode == "BUS" && turn % 5 == 3L
+                    // The run began [minute] minutes before it calls here.
+                    val trip = "$RUN|$mode|$headsign|${planned - minute * 60_000L}"
                     found.add(
                         time to "{\"place\":$stop,\"mode\":\"$mode\",\"realTime\":${late > 0},\"headsign\":\"$headsign\",\"displayName\":\"${today.name(name)}\"," +
-                            "\"routeShortName\":\"${today.name(name)}\",\"routeColor\":\"$color\",\"routeTextColor\":\"ffffff\",\"cancelled\":$off,\"tripCancelled\":$off}",
+                            "\"routeShortName\":\"${today.name(name)}\",\"routeColor\":\"$color\",\"routeTextColor\":\"ffffff\",\"tripId\":\"$trip\",\"cancelled\":$off,\"tripCancelled\":$off}",
                     )
                 }
                 turn++
             }
         }
         for (step in -9..10) {
-            line(step * STOP_EVERY, 0.0, 600_000L, step + 12, "TRAM", "1", "c0392b", "Lighthouse", "1", late = today.delay)
-            line(step * STOP_EVERY, 0.0, 600_000L, 16 - step, "TRAM", "1", "c0392b", "West Beach", "2")
+            line(step * STOP_EVERY, 0.0, 600_000L, step + 12, "TRAM", "1", "c0392b", "Lighthouse", "1", step + 9, late = today.delay)
+            line(step * STOP_EVERY, 0.0, 600_000L, 16 - step, "TRAM", "1", "c0392b", "West Beach", "2", 10 - step)
         }
         for (step in -7..7) {
-            line(0.0, step * STOP_EVERY, 600_000L, 15 - step, "BUS", "7", "6a3d9a", "Harbour", "4")
-            line(0.0, step * STOP_EVERY, 600_000L, step + 11, "BUS", "7", "6a3d9a", "Hitbox Stadium", "3")
+            line(0.0, step * STOP_EVERY, 600_000L, 15 - step, "BUS", "7", "6a3d9a", "Harbour", "4", 7 - step)
+            line(0.0, step * STOP_EVERY, 600_000L, step + 11, "BUS", "7", "6a3d9a", "Hitbox Stadium", "3", step + 7)
         }
-        line(-900.0, 300.0, 1_800_000L, 8, "SUBURBAN", "S1", "2c6fb0", "North Shore", "1")
-        line(-900.0, 300.0, 1_800_000L, 23, "SUBURBAN", "S1", "2c6fb0", "West Beach", "2")
+        line(-900.0, 300.0, 1_800_000L, 8, "SUBURBAN", "S1", "2c6fb0", "North Shore", "1", 4)
+        line(-900.0, 300.0, 1_800_000L, 23, "SUBURBAN", "S1", "2c6fb0", "West Beach", "2", 4)
         found.sortBy { it.first }
         // A page ends with a minute, so that the next one starts without a gap or a double.
         val end = found.getOrNull(count - 1)?.first ?: found.lastOrNull()?.first ?: from
@@ -460,9 +465,46 @@ internal object SampleRoutes {
     /** How one run is doing (MOTIS's `trip`), named as [plan] names it; `null` for a name it never gave. */
     fun trip(url: String, today: Today): String? {
         val name = URLDecoder.decode(url.substringAfter("tripId=", "").substringBefore('&'), "UTF-8").split('|')
+        if (name[0] == RUN) return wholeRun(name, today)
         val start = name.getOrNull(1)?.toLongOrNull() ?: return null
         val stop = name.getOrNull(2)?.toDoubleOrNull() ?: return null
         val run = if (name[0] == "tram") tram(stop, start, today) else bus(stop, start, today)
+        return itinerary(listOf(run), start, start, 0)
+    }
+
+    // A run of [departures] from its first stop to its last, a stop every minute; the train has
+    // two each side of the Central Station, two minutes apart.
+    private fun wholeRun(name: List<String>, today: Today): String? {
+        val mode = name.getOrNull(1) ?: return null
+        val headsign = name.getOrNull(2) ?: return null
+        val start = name.getOrNull(3)?.toLongOrNull() ?: return null
+        val back = headsign == "West Beach" || headsign == "Harbour"
+        val way = when (mode) {
+            "TRAM" -> (-9..10).map { it * STOP_EVERY to 0.0 }
+            "BUS" -> (-7..7).map { 0.0 to it * STOP_EVERY }
+            else -> (-2..2).map { -900.0 to 300.0 + it * 700.0 }
+        }.let { if (back) it.reversed() else it }
+        val pace = if (mode == "SUBURBAN") 120_000L else 60_000L
+        val late = if (mode == "TRAM" && !back) today.delay * 60_000L else 0L
+        val off = mode == "BUS" && Math.floorMod(Math.floorDiv(start, 600_000L), 5L) == 3L
+        val track = if (mode == "BUS") (if (back) "4" else "3") else if (back) "2" else "1"
+        val calls = way.mapIndexed { index, (east, north) ->
+            val at = start + index * pace
+            place(
+                if (mode == "SUBURBAN" && north != 300.0) "S1 halt ${(north / 100).toInt()}" else stopName(east, north), SampleTown.point(east, north),
+                arrival = (at + late).takeIf { index > 0 }, scheduledArrival = at.takeIf { index > 0 },
+                departure = (at + late).takeIf { index < way.lastIndex }, scheduledDeparture = at.takeIf { index < way.lastIndex }, track = track,
+            )
+        }
+        val end = start + way.lastIndex * pace
+        val first = way.first()
+        val last = way.last()
+        val run = leg(
+            mode, calls.first(), calls.last(), start + late, end + late, line(first.first, first.second, last.first, last.second),
+            scheduledStart = start, scheduledEnd = end, realTime = late > 0,
+            line = today.name(if (mode == "TRAM") "1" else if (mode == "BUS") "7" else "S1"), color = if (mode == "TRAM") "c0392b" else if (mode == "BUS") "6a3d9a" else "2c6fb0",
+            headsign = headsign, stops = calls.subList(1, calls.lastIndex), trip = name.joinToString("|"), cancelled = off,
+        )
         return itinerary(listOf(run), start, start, 0)
     }
 

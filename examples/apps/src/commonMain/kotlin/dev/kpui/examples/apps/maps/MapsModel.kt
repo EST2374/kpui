@@ -285,6 +285,9 @@ class MapsModel(
     private var fitted: GeoBox? = null
     private var fittedZoom = MapCamera.MAX_ZOOM
 
+    // Where the map was before a line's way was shown on it.
+    private var beforeWay: MapCamera? = null
+
     // ---- search ----
 
     /** The words in the search field. */
@@ -764,6 +767,29 @@ class MapsModel(
         settle()
         fitted = box
         fittedZoom = maxZoom
+    }
+
+    /**
+     * Shows [box], the way of a line ahead of the stop on the card, in what the search bar, the
+     * card and the buttons leave free. Unlike a route it is not fitted again: the card stands already.
+     */
+    internal fun showWay(box: GeoBox) {
+        beforeWay = camera
+        fitted = null
+        cover(0f, SEARCH_BAR, stopCard(height), DirectionsPanels.BUTTONS)
+        fitRoute(box, WAY_ZOOM)
+        fitted = null
+    }
+
+    /** The way is gone from the map: it goes back to the stop, as it was before. */
+    internal fun leaveWay() {
+        val before = beforeWay ?: return
+        press()
+        letGo()
+        backdrop = null
+        camera = before
+        beforeWay = null
+        settle()
     }
 
     // [point] in the middle of the part of the map the panels leave free. The buttons along
@@ -1422,6 +1448,7 @@ class MapsModel(
                 searchOpen = false
                 return true
             }
+            if (departures.unfollow()) return true
             if (place != null) {
                 place = null
                 return true
@@ -1491,6 +1518,12 @@ class MapsModel(
 
         /** How long failed tiles wait for their next try while the map is moved. */
         const val RETRY_MILLIS = 5_000L
+
+        /** What the search bar takes of the map's top, with its room. */
+        internal const val SEARCH_BAR = 68f
+
+        /** The nearest the map comes to a line's way: a single stop further on is still a walk away. */
+        private const val WAY_ZOOM = 16f
 
         /** How high the card of a stop is on a map [mapHeight] pixels high: room for a few departures, and for the map above. */
         internal fun stopCard(mapHeight: Float): Float = (mapHeight * 0.55f).coerceIn(200f, 380f)

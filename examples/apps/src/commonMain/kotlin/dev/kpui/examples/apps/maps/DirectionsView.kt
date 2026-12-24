@@ -105,7 +105,7 @@ internal fun Div.routeOnMap(camera: MapCamera, width: Float, height: Float, rout
         for (pass in 0..1) {
             for (leg in route.legs) {
                 if (leg.mode == LegMode.Walk) continue
-                val line = legPath(leg, camera, world, middleX, middleY) ?: continue
+                val line = linePath(leg.mercatorX, leg.mercatorY, camera, world, middleX, middleY) ?: continue
                 if (pass == 0) path(line, stroke = Color.White, strokeWidth = 9f) else path(line, stroke = leg.color, strokeWidth = 5.5f)
             }
         }
@@ -132,11 +132,12 @@ internal fun Div.routeOnMap(camera: MapCamera, width: Float, height: Float, rout
     }
 }
 
-// A leg's line in the canvas's pixels; points closer than a pixel to the last one are left out,
-// so a train's thousands of points cost little when the map is far out.
-private fun legPath(leg: RouteLeg, camera: MapCamera, world: Double, middleX: Float, middleY: Float): Path? {
-    val xs = leg.mercatorX
-    val ys = leg.mercatorY
+/**
+ * The line through [xs] and [ys], points of the projection's square, in the canvas's pixels.
+ * Points closer than a pixel to the last one are left out, so a train's thousands of points
+ * cost little when the map is far out.
+ */
+internal fun linePath(xs: DoubleArray, ys: DoubleArray, camera: MapCamera, world: Double, middleX: Float, middleY: Float): Path? {
     if (xs.size < 2) return null
     val path = Path()
     var lastX = 0f

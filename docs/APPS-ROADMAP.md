@@ -2187,8 +2187,16 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   pictures, whose names nobody knows. Nine cases in `DeparturesTest`, one of them reading an
   answer recorded once from the real server (Wien Hauptbahnhof, 23 December),
   `maps-departures*` screenshots. Left: the look at it on the S24; a large station whose
-  platforms lie further than 150 m from its name on the map shows only a part of its lines;
-  the tap on a departure, which could show the line's way and its stops.
+  platforms lie further than 150 m from its name on the map shows only a part of its lines.
+- **A tap on a departure shows its line's way.** The stop's card then lists the run's stops
+  from this one on, each with its time (a delay in red beside the timetable's), the ones
+  before behind a line of their own, and the map shows the way in the line's colour, all of
+  what lies ahead in sight and what lies behind in grey. A tap on one of its stops opens that
+  stop's departures; back leads to the list and to where the map was. One request a tap
+  (MOTIS's `trip`), and one for "Refresh", which brings the live times (`LineWay.kt`). A line
+  that comes by twice is cut where the timetable's time says. Four cases in `DeparturesTest`,
+  `maps-line-way*` screenshots; the stop was found in the run for fifteen lines of the real
+  server (Vienna, Berlin, London, 24 December). Left: the look at it on the S24.
 - **A map opened again keeps its names.** The tiles' pictures outlive the map's screen in the
   app's cache of images; the names, which lie over them, belonged to the screen. Closed and
   opened again in the same process, as the launcher's is, the map stood there without a name

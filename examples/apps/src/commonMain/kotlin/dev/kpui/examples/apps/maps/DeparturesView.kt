@@ -1,14 +1,19 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 
-/** The card of a stop: its name, and what leaves it, soonest first. [drag] is the finger on its header. */
+/**
+ * The card of a stop: its name, and what leaves it, soonest first; after a tap on a departure
+ * the stops of its way instead. [drag] is the finger on its header.
+ */
 internal class DeparturesPanel(private val model: MapsModel, private val drag: SheetDrag) {
     private val departures get() = model.departures
 
     /** The card for [place]; while it goes ([open] is false) nothing on it can be tapped. */
     fun Div.card(place: MapPlace, open: Boolean) = div {
         val palette = theme.palette
+        val followed = departures.followed
         id("place-card"); flex1(); minH(0.px); col()
         rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
         div {
@@ -22,7 +27,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
             div {
                 row(); itemsCenter(); gap(4.px)
-                div {
+                if (followed != null) wayTitle(followed, open) else div {
                     col(); flex1(); minW(0.px)
                     text(place.name) { size(18.px); weight(FontWeight.Medium); ellipsis() }
                     val asked = if (departures.askedAt > 0L && departures.stop == place) "Departures, as of ${departures.clockTime(departures.askedAt)}" else "Departures"
@@ -33,7 +38,7 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
                         id("departures-refresh"); size(36.px); flexNone(); row(); center(); roundedFull()
                         role(Role.Button); label("Refresh")
                         icon(RouteIcons.Refresh) { size(18.px); stroke(1.9f); color(palette.textMuted) }
-                        if (departures.loading) {
+                        if (if (followed != null) departures.wayLoading else departures.loading) {
                             opacity(0.4f)
                         } else {
                             cursorPointer()
@@ -46,11 +51,39 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             }
         }
         div {
-            id("departures"); col(); flex1(); minH(0.px); overflowYScroll()
-            list(place)
+            // Each with its own place in the scrolling: back from a way, the list is where it was.
+            id(if (followed != null) "line-way" else "departures"); col(); flex1(); minH(0.px); overflowYScroll()
+            if (followed != null) wayStops(departures, open) { model.choose(it, remember = false) } else list(place)
         }
-        if (open) {
+        if (open && followed == null) {
             div { px(16.px); py(10.px); col(); flexNone(); borderT(1.px); borderColor(palette.border); placeButtons(model, place, drag) }
+        }
+    }
+
+    // The line in the stop's place, with the way back to the list before it.
+    private fun Div.wayTitle(followed: Departure, open: Boolean) {
+        val palette = theme.palette
+        div {
+            id("way-back"); size(36.px); ml((-8).px); flexNone(); row(); center(); roundedFull()
+            role(Role.Button); label("Back to the departures")
+            if (open) {
+                cursorPointer()
+                active { bg(palette.surfacePressed) }
+                onClick { if (!drag.wasDrag) departures.unfollow() }
+            }
+            icon(AppIcons.Back) { size(20.px); stroke(1.8f); color(palette.text) }
+        }
+        div {
+            col(); flex1(); minW(0.px); gap(2.px)
+            div {
+                row(); itemsCenter(); gap(8.px)
+                lineBadge(followed.mode, followed.line, followed.color, followed.textColor)
+                text(followed.headsign.ifEmpty { followed.mode.label }) { size(16.px); weight(FontWeight.Medium); flex1(); minW(0.px); ellipsis() }
+            }
+            val cancelled = followed.cancelled || departures.way?.leg?.cancelled == true
+            text(if (cancelled) "Cancelled" else departures.way?.leg?.agency ?: followed.mode.label) {
+                size(12.px); ellipsis(); color(if (cancelled) palette.danger else palette.textMuted)
+            }
         }
     }
 
@@ -123,6 +156,11 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
     private fun Div.departureRow(index: Int, departure: Departure, place: MapPlace) = div {
         val palette = theme.palette
         id("departure-$index"); row(); itemsCenter(); gap(10.px); px(16.px); py(8.px); flexNone()
+        if (departure.trip != null) {
+            cursorPointer(); role(Role.Button); label(spoken(departure))
+            active { bg(palette.surfacePressed) }
+            onClick { departures.follow(departure) }
+        }
         div { minW(BADGE_WIDTH.px); flexNone(); row(); lineBadge(departure.mode, departure.line, departure.color, departure.textColor) }
         div {
             col(); flex1(); minW(0.px)
@@ -158,6 +196,16 @@ internal class DeparturesPanel(private val model: MapsModel, private val drag: S
             }
         }
     }
+
+    // The row in words, since as a button it is read as one.
+    private fun spoken(departure: Departure): String = listOfNotNull(
+        listOfNotNull(departure.mode.label, departure.line).joinToString(" "),
+        departure.headsign.ifEmpty { null }?.let { "to $it" },
+        departure.track?.let { "platform $it" },
+        if (departure.cancelled) "cancelled" else departures.whenText(departure),
+        departure.delayMinutes.takeIf { it > 0 && !departure.cancelled }?.let { "$it min late" },
+        "show its stops",
+    ).joinToString(", ")
 
     private companion object {
         // How far the header is dragged down for the card to go.
