@@ -378,8 +378,9 @@ class ImageLoader(maxBytes: Long = 64L * 1024 * 1024, parallel: Int = 4) {
 
     private fun trim(limit: Long, keep: Any? = null) {
         if (bytes <= limit) return
-        val byAge = kept.entries.sortedBy { it.value.used }
-        for ((key, entry) in byAge) {
+        // Pairs, not the map's own entries: on Kotlin/Native and in the browser those must not be
+        // read any more once something was removed.
+        for ((key, entry) in kept.toList().sortedBy { (_, entry) -> entry.used }) {
             if (bytes <= limit) break
             if (key == keep) continue
             kept.remove(key)
