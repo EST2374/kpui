@@ -431,6 +431,89 @@ class Scene3DTest {
     }
 
     /**
+     * Of what moves, the triangles beside the canvas are left out before they are lit and
+     * sorted. A call that comes again as it was is kept whole, so the second frame of the same
+     * scene shows what leaving nothing out gives: not a corner, a colour or a depth differs.
+     */
+    @Test
+    fun leavingOutWhatLiesBesideTheCanvasChangesNothing() {
+        var spared = 0
+        for (seed in 0 until 24) {
+            val random = Random(seed)
+            // A long row of houses that goes by, and a floor and a pole that stand.
+            val houses = Mesh()
+            for (k in 0 until 24) {
+                val shape = if (k % 3 == 0) Mesh.sphere(0.5f, rgb(0x3B7DD8), segments = 8, rings = 5) else Mesh.box(0.6f, 1f + random.nextFloat(), 0.6f, rgb(0xD9603B))
+                houses.add(shape, Transform3D().translate(k * 1.1f - 13f, random.nextFloat() * 3f - 1f, random.nextFloat() * 3f - 2f).rotateY(random.nextFloat() * 90f))
+            }
+            if (seed % 4 == 0) paint(houses)
+            if (seed % 5 == 0) houses.finish = Finish(metallic = 1f)
+            val floor = Mesh.plane(12f, 12f, rgb(0x9CC484), segments = 16)
+            val pole = Mesh.cylinder(0.1f, 3f, rgb(0x808080))
+            var x = 0f
+            var scope: Scene3DScope? = null
+            val draw: Scene3DScope.() -> Unit = {
+                scope = this
+                smoothEdges = seed % 2 == 0
+                mendOverlaps = seed % 7 == 0
+                ground(floor)
+                mesh(pole, layer = 1)
+                mesh(houses, Transform3D().translate(x, 0f, 0f).rotateY(seed * 3f), castsShadow = seed % 3 != 0)
+            }
+            val camera = Camera(Point3D(0f, 1.5f, 5f), target = Point3D(0f, 0.5f, 0f), near = 1.5f, fieldOfView = 40f)
+            val lighting = Lighting(shadows = CastShadows(softness = if (seed % 2 == 0) 0.2f else 0f), fog = Fog(Color.White, 5f, 15f))
+            val view = SceneView(draw, { camera }, { lighting })
+            val window = Window(FakeHost(), view)
+            for (frame in 0 until 8) {
+                x += 0.37f
+                view.frame++
+                window.draw(100f, 100f)
+                val whole = SceneView(draw, { camera }, { lighting })
+                val moving = scope!!
+                val other = Window(FakeHost(), whole)
+                other.draw(100f, 100f)
+                whole.frame++
+                other.draw(100f, 100f)
+                spared += scope!!.keptTriangles - moving.keptTriangles
+                assertEquals(other.scene.ops.map { it::class }, window.scene.ops.map { it::class }, "seed $seed, frame $frame")
+                for ((a, b) in window.scene.ops.filterIsInstance<DrawOp.Triangles>().zip(other.scene.ops.filterIsInstance<DrawOp.Triangles>())) {
+                    assertEquals(b.count, a.count, "seed $seed, frame $frame")
+                    assertContentEquals(b.xy, a.xy, "seed $seed, frame $frame")
+                    assertContentEquals(b.colors, a.colors, "seed $seed, frame $frame")
+                    assertContentEquals(b.depths, a.depths, "seed $seed, frame $frame")
+                    assertSamePictures(b, a, "seed $seed, frame $frame")
+                }
+            }
+        }
+        assertTrue(spared > 24 * 8 * 100, "only $spared triangles were left out")
+    }
+
+    /** A canvas that grows shows what lay beside it, also of what stood still and was copied. */
+    @Test
+    fun aWiderCanvasShowsWhatLayBesideIt() {
+        val row = Mesh()
+        for (k in -10..10) row.add(Mesh.box(0.5f, 0.5f, 0.5f, Color.White), Transform3D().translate(k.toFloat(), 0f, 0f))
+        val draw: Scene3DScope.() -> Unit = { mesh(row) }
+        fun view() = object : View() {
+            var frame by state(0)
+            override fun render(): Element = canvas({ size(100.percent, 100.px) }) { frame.let { }; scene3d(Camera(Point3D(0f, 0f, 5f), fieldOfView = 40f)) { draw() } }
+        }
+        for (before in 1..4) {
+            val kept = view()
+            val window = Window(FakeHost(), kept)
+            repeat(before) { kept.frame++; window.draw(100f, 100f) }
+            kept.frame++
+            window.draw(300f, 100f)
+            val fresh = Window(FakeHost(), view())
+            fresh.draw(300f, 100f)
+            val a = window.scene.ops.filterIsInstance<DrawOp.Triangles>().single()
+            val b = fresh.scene.ops.filterIsInstance<DrawOp.Triangles>().single()
+            assertEquals(b.count, a.count, "after $before frames")
+            assertContentEquals(b.xy.copyOf(b.count * 6), a.xy.copyOf(a.count * 6))
+        }
+    }
+
+    /**
      * While a figure moves through a scene that stands still, only the figure's triangles are
      * sorted and put between the others: every frame must look as if all of them were sorted.
      */

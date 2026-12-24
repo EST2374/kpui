@@ -5,7 +5,6 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.app.Person
 import android.app.RemoteInput
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
@@ -300,15 +299,7 @@ class AndroidChatAccess(private val activity: Activity) : ChatAccess {
         } else {
             all
         }
-        try {
-            activity.startActivity(intent)
-        } catch (e: ActivityNotFoundException) {
-            try {
-                activity.startActivity(all)
-            } catch (e: ActivityNotFoundException) {
-                // A phone without the page: nothing to open.
-            }
-        }
+        startOrTell(activity, NO_NOTIFICATION_ACCESS_PAGE, intent, all)
     }
 }
 

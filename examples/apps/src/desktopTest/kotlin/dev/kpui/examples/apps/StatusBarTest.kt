@@ -15,7 +15,6 @@ import dev.kpui.examples.apps.statusbar.BarMedia
 import dev.kpui.examples.apps.statusbar.BarNotification
 import dev.kpui.examples.apps.statusbar.BarStatus
 import dev.kpui.examples.apps.statusbar.Cutout
-import dev.kpui.examples.apps.statusbar.Glyph
 import dev.kpui.examples.apps.statusbar.MediaButton
 import dev.kpui.examples.apps.statusbar.MediaCardView
 import dev.kpui.examples.apps.statusbar.MediaKey
@@ -120,14 +119,12 @@ class StatusBarTest {
         return decoded(picture)
     }
 
-    private fun dot(): Glyph {
-        fun inked(ink: Int): Image {
-            val picture = java.awt.image.BufferedImage(36, 36, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-            val g = picture.createGraphics()
-            g.color = java.awt.Color(ink); g.fillOval(8, 8, 20, 20); g.dispose()
-            return decoded(picture)
-        }
-        return Glyph(inked(0xFFFFFF), inked(0x111111))
+    /** A white shape, as Android's small icons are. */
+    private fun dot(): Image {
+        val picture = java.awt.image.BufferedImage(36, 36, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = picture.createGraphics()
+        g.color = java.awt.Color.WHITE; g.fillOval(8, 8, 20, 20); g.dispose()
+        return decoded(picture)
     }
 
     private fun decoded(picture: java.awt.image.BufferedImage): Image {
@@ -311,6 +308,19 @@ class StatusBarTest {
     }
 
     @Test
+    fun thePanelKeepsTheFingersSpeedAndForgetsItWhenAButtonOpensIt() {
+        val (model, window) = open()
+        window.drag(100f, 10f, 100f, 90f, millis = 80)
+        // 1000 px a second on a screen of 844.
+        assertTrue(model.speed in 0.8f..1.6f, "speed ${model.speed}")
+        window.settle()
+        model.close()
+        assertEquals(0f, model.speed)
+        window.settle()
+        assertFalse(model.showing)
+    }
+
+    @Test
     fun aFingerUpTheHandleAndBackCloseIt() {
         val (model, window) = open()
         model.openPanel(); window.settle()
@@ -420,7 +430,7 @@ class StatusBarTest {
     @Test
     fun aPlayersButtonsArePicturesAndStillSayWhatTheyDo() {
         val (model, window) = open()
-        val play = Glyph(onDark = mark(java.awt.Color.WHITE), onLight = mark(java.awt.Color.BLACK))
+        val play = mark()
         model.notifications = listOf(
             BarNotification(
                 "p", "Music", "Night Drive", "The Midnight", clearable = false,
@@ -432,6 +442,10 @@ class StatusBarTest {
         )
         model.openPanel(); window.settle()
         window.screenshot(File("build/statusbar/player.png"))
+        // The one white picture an app gives is drawn in the colour of the words beside it.
+        val tints = window.renderFrame().ops.filterIsInstance<DrawOp.Picture>().mapNotNull { it.tint }
+        assertEquals(5, tints.size)
+        assertEquals(kpuiThemes(ThemeMode.Dark).current.palette.text, tints.distinct().single())
         assertFalse(window.shows("Pause"))
         assertFalse(window.shows("Add to favourites"))
         assertTrue(window.shows("Mark as read"))
@@ -444,11 +458,11 @@ class StatusBarTest {
         assertTrue("act p 3" in done)
     }
 
-    /** A filled triangle in [ink], as a player's "play" comes from its app. */
-    private fun mark(ink: java.awt.Color): Image {
+    /** A filled white triangle, as a player's "play" comes from its app. */
+    private fun mark(): Image {
         val picture = java.awt.image.BufferedImage(40, 40, java.awt.image.BufferedImage.TYPE_INT_ARGB)
         val g = picture.createGraphics()
-        g.color = ink
+        g.color = java.awt.Color.WHITE
         g.fillPolygon(intArrayOf(10, 32, 10), intArrayOf(6, 20, 34), 3)
         g.dispose()
         val bytes = java.io.ByteArrayOutputStream()

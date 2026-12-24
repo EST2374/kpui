@@ -25,14 +25,21 @@ enum class LauncherSettingsPage {
 
     /** The shape and the colour of all kpui apps. */
     Look,
+
+    /** Which app does what: kpui's or the phone's own. */
+    Apps,
 }
 
 /**
  * The launcher's settings, a page over the whole home screen: what the user can change stands in
  * groups, and what is more than a choice (the look, the kids mode) opens a page of its own. It
- * wears the dark look of kpui Settings, whose cards and pages it shares.
+ * wears the dark look of kpui Settings, whose cards and pages it shares. [glyph] draws an app's
+ * icon as the home screen does.
  */
-internal class LauncherSettingsView(private val model: LauncherModel) : View() {
+internal class LauncherSettingsView(
+    private val model: LauncherModel,
+    private val glyph: ParentElement.(LauncherApp, Px) -> Unit,
+) : View() {
     private val themes = settingsThemes(ThemeMode.Dark)
 
     // Wishes and bugs, as an issue of the project (Feedback.kt).
@@ -54,6 +61,11 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
                     topBar("Shape and colour", onBack = { model.closeLook() })
                     div { lookPage("For the launcher and every kpui app installed with it. Open apps change right away.") }
                 }
+                LauncherSettingsPage.Apps -> {
+                    id("launcher-apps")
+                    topBar("Your apps", onBack = { model.closeChoices() })
+                    appChoicesPage(model.choices, PAGE_WIDTH, glyph)
+                }
             }
         }
     }
@@ -72,6 +84,10 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
     }
 
     private fun ParentElement.groups() {
+        if (model.choices.jobs.isNotEmpty()) {
+            heading("Apps")
+            card { linkRow("apps-open", "Your apps", appsSummary()) { model.showChoices() } }
+        }
         heading("Clock")
         card { clockRows() }
         heading("Icons")
@@ -82,6 +98,12 @@ internal class LauncherSettingsView(private val model: LauncherModel) : View() {
         card { screenRows() }
         heading("More")
         card { moreRows() }
+    }
+
+    private fun appsSummary(): String {
+        val kpui = model.choices.byKpuiCount
+        val all = model.choices.jobs.size
+        return if (kpui == 0) "Clock, camera, messages and more: keep yours or use kpui's" else "kpui does $kpui of $all, the rest is yours"
     }
 
     private fun ParentElement.clockRows() {

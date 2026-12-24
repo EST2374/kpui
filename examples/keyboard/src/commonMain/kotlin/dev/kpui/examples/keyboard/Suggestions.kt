@@ -2,7 +2,10 @@ package dev.kpui.examples.keyboard
 
 import dev.kpui.SettingsStore
 import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -16,7 +19,12 @@ import kotlin.math.sqrt
  * alphabetical order, and a correction goes through them as through a tree, leaving out all
  * that begin too far from what was typed.
  */
-class WordList private constructor(words: Packed) {
+class WordList private constructor(
+    words: Packed,
+    // Of a list raised for its user ([raised]): the list as it was, and the words raised.
+    private val everyone: WordList? = null,
+    private val own: WordList? = null,
+) {
     constructor(entries: List<Pair<String, Int>>) : this(Packer().also { for ((word, frequency) in entries) it.add(word, frequency) }.packed())
 
     // The words in lowercase, one behind the other, and where each begins (and the last ends).
@@ -55,6 +63,47 @@ class WordList private constructor(words: Packed) {
         }
         while (at < size) if (at++ !in rarer) all.add(this, at - 1)
         return WordList(all.packed())
+    }
+
+    // How often all the words of the list are used, in the measure of [use].
+    private val used: Double by lazy {
+        var sum = 0.0
+        for (index in 0 until size) sum += USES[frequencyAt(index)]
+        sum
+    }
+
+    /**
+     * This list for someone who wrote its words as often as [counts] says (in lowercase): those
+     * written more often than others write them are as frequent here as that makes them. The
+     * list is an average of everyone and counts as [EVERYONE] words written, so what someone wrote
+     * counts little at first and more with every word. No word becomes rarer, and one that is
+     * known but never offered stays so.
+     */
+    internal fun raised(counts: Map<String, Int>): WordList {
+        val written = counts.values.sum()
+        val raised = frequencies.copyOf()
+        val more = ArrayList<Pair<Int, Int>>()
+        for ((word, count) in counts) {
+            if (count < OwnFrequencies.LEAST) continue
+            val first = firstAt(word)
+            var at = first
+            var most = 0
+            while (at < size && isWord(at, word)) most = maxOf(most, frequencyAt(at++))
+            if (most == 0) continue
+            val average = USES[most] / used
+            val steps = ln((count + EVERYONE * average) / ((written + EVERYONE) * average)) / ln(STEP)
+            val up = min(steps.toInt(), RAISED_MOST)
+            if (up <= 0) continue
+            // "frage" and "Frage" alike: which of them is meant is not told by how often.
+            for (index in first until at) if (frequencyAt(index) > 0) {
+                raised[index] = min(frequencyAt(index) + up, 255).toByte()
+                more += index to frequencyAt(index) + up
+            }
+        }
+        if (more.isEmpty()) return this
+        val words = Packer(wordCount = more.size + 1)
+        for ((index, frequency) in more.sortedBy { it.first }) words.add(this, index, min(frequency, 255))
+        return WordList(Packed(letters, starts, raised, spelling, odd), this, WordList(words.packed()))
     }
 
     /** The frequency of [word] in any case, or -1 when the list does not have it. */
@@ -193,28 +242,6 @@ class WordList private constructor(words: Packed) {
         return if (at < size && isWord(at, word)) at else -1
     }
 
-    /** The [limit] most frequent words longer than [prefix] that start with it, in any case. */
-    fun completions(prefix: String, limit: Int): List<String> {
-        val start = prefix.lowercase()
-        // The best so far, best first: a letter or two begin tens of thousands of words.
-        val best = IntArray(limit)
-        var found = 0
-        var i = firstAt(start)
-        while (i < size && startsWith(i, start)) {
-            val index = i++
-            val frequency = frequencyAt(index)
-            if (frequency == 0 || lengthAt(index) == start.length) continue
-            if (found == limit && frequency <= frequencyAt(best[limit - 1])) continue
-            var at = if (found < limit) found++ else limit - 1
-            while (at > 0 && frequencyAt(best[at - 1]) < frequency) {
-                best[at] = best[at - 1]
-                at--
-            }
-            best[at] = index
-        }
-        return List(found) { wordAt(best[it]) }
-    }
-
     /**
      * Words that [typed] may have been meant as, best first, by how far apart they are on
      * [keys] and how often they are used: a neighbour's letter, a missing or extra letter, two
@@ -224,9 +251,59 @@ class WordList private constructor(words: Packed) {
      */
     fun corrections(typed: String, keys: KeyNeighbours, limit: Int, landings: List<Landing?> = emptyList()): List<Correction> {
         val word = typed.lowercase()
-        if (word.isEmpty()) return emptyList()
-        val slips = Slips(word, keys, landings.takeIf { it.size == word.length })
         val found = ArrayList<Correction>()
+        eachNear(word, keys, landings, begins = false) { index, slips ->
+            val length = lengthAt(index)
+            if (length in word.length - 1..word.length + 1) {
+                val cost = slips.cost(length)
+                if (cost <= MAX_COST && cost > 0f && frequencyAt(index) > 0) found.add(Correction(wordAt(index), cost, frequencyAt(index)))
+            }
+        }
+        return found.sortedBy { it.score }.take(limit)
+    }
+
+    /**
+     * Words that [typed] may be the beginning of, best first: those it begins as it stands, and
+     * those it begins but for a slip on [keys] ("tre" for "travel"), as [corrections] judges
+     * them. What it costs to get from [typed] to the word's beginning is the [Correction.cost].
+     */
+    fun goingOn(typed: String, keys: KeyNeighbours, limit: Int, landings: List<Landing?> = emptyList()): List<Correction> {
+        val word = typed.lowercase()
+        // The best so far, best first: a letter or two begin tens of thousands of words.
+        val best = IntArray(limit)
+        val costs = FloatArray(limit)
+        val scores = FloatArray(limit)
+        var found = 0
+        eachNear(word, keys, landings, begins = true) { index, slips ->
+            val length = lengthAt(index)
+            val frequency = frequencyAt(index)
+            if (length <= word.length || frequency == 0) return@eachNear
+            val cost = slips.begun(min(word.length + 1, length - 1))
+            if (cost > MAX_BEGUN) return@eachNear
+            val score = cost * COST - frequency
+            if (found == limit && score >= scores[limit - 1]) return@eachNear
+            var at = if (found < limit) found++ else limit - 1
+            while (at > 0 && scores[at - 1] > score) {
+                best[at] = best[at - 1]
+                costs[at] = costs[at - 1]
+                scores[at] = scores[at - 1]
+                at--
+            }
+            best[at] = index
+            costs[at] = cost
+            scores[at] = score
+        }
+        return List(found) { Correction(wordAt(best[it]), costs[it], frequencyAt(best[it])) }
+    }
+
+    /**
+     * Runs [action] for each word that may cost [MAX_COST] or less against [word], or, where
+     * [begins], whose beginning costs [MAX_BEGUN] or less, with what its letters cost: all of
+     * them, or one more than [word] has.
+     */
+    private inline fun eachNear(word: String, keys: KeyNeighbours, landings: List<Landing?>, begins: Boolean, action: (index: Int, slips: Slips) -> Unit) {
+        if (word.isEmpty()) return
+        val slips = Slips(word, keys, landings.takeIf { it.size == word.length })
         for (first in (keys.near(word[0]) + word[0]).distinct()) {
             // The words stand in alphabetical order, so each shares its first letters, and what
             // they cost, with the one before it; where those cost too much, all that begin with
@@ -239,20 +316,18 @@ class WordList private constructor(words: Packed) {
                 var at = 0
                 while (at < known && at < length && slips.letter(at) == letters[start + at]) at++
                 var near = true
-                while (near && at < length && at <= word.length) near = slips.put(at, letters[start + at++], MAX_COST)
+                while (near && at < length && at <= word.length) {
+                    near = slips.put(at, letters[start + at++], MAX_COST) || begins && slips.begun(at) <= MAX_BEGUN
+                }
                 known = at
                 if (!near) {
                     index = afterPrefix(index, at)
                     continue
                 }
-                if (at == length && length >= word.length - 1) {
-                    val cost = slips.cost(length)
-                    if (cost <= MAX_COST && cost > 0f && frequencyAt(index) > 0) found.add(Correction(wordAt(index), cost, frequencyAt(index)))
-                }
+                action(index, slips)
                 index++
             }
         }
-        return found.sortedBy { it.score }.take(limit)
     }
 
     /**
@@ -268,9 +343,10 @@ class WordList private constructor(words: Packed) {
         }
     }
 
-    /** Makes ready what [swiped] needs, so that the first stroke does not wait for it. */
+    /** Makes ready what [swiped] and [raised] need, so that the first stroke does not wait for it. */
     internal fun prepareSwipes() {
         usual
+        used
     }
 
     /**
@@ -280,9 +356,16 @@ class WordList private constructor(words: Packed) {
      */
     internal fun swiped(costs: SwipeCosts, limit: Int): List<Swiped> {
         val best = Best(limit)
+        // The user's own first, as they are the likeliest; they are found again among the others,
+        // as usual as those are with everyone, and count once.
+        own?.swiped(costs, best, OFTEN[0] - 1)
+        (everyone ?: this).swiped(costs, best)
+        return best.words().distinctBy { it.word }
+    }
+
+    private fun swiped(costs: SwipeCosts, best: Best) {
         usual.forEachIndexed { i, words -> words.swiped(costs, best, OFTEN[i] - 1) }
         swiped(costs, best, if (usual.isEmpty()) OFTEN[0] - 1 else OFTEN.last() - 1)
-        return best.words()
     }
 
     // The best words found for a stroke so far, best first.
@@ -323,7 +406,7 @@ class WordList private constructor(words: Packed) {
             while (at < known && at < length && costs.letter(at) == letters[start + at]) at++
             var near = true
             // The most a word may cost that is as usual as any here.
-            val most = min(best.most + to * SwipeCosts.USED, costs.most)
+            val most = min(costs.costOf(best.most + to * SwipeCosts.USED), costs.most)
             while (near && at < length) near = costs.put(at, letters[start + at++]) <= most
             known = at
             if (!near) {
@@ -333,7 +416,7 @@ class WordList private constructor(words: Packed) {
             val frequency = frequencyAt(index)
             if (frequency in 1..to && length > 1) {
                 val cost = costs.cost(length)
-                val score = cost - frequency * SwipeCosts.USED
+                val score = costs.doubt(cost) - frequency * SwipeCosts.USED
                 if (cost <= costs.most && score < best.most) best.add(this, index, score)
             }
             index++
@@ -469,12 +552,12 @@ class WordList private constructor(words: Packed) {
             close(to - from, frequency.toByte(), how)
         }
 
-        fun add(list: WordList, index: Int) {
+        fun add(list: WordList, index: Int, frequency: Int = list.frequencyAt(index)) {
             val length = list.lengthAt(index)
             val start = room(length)
             list.letters.copyInto(letters, start, list.starts[index], list.starts[index + 1])
             if (list.spelling[index] == ODD) odd[count] = list.odd.getValue(index)
-            close(length, list.frequencies[index], list.spelling[index])
+            close(length, frequency.toByte(), list.spelling[index])
         }
 
         private fun room(length: Int): Int {
@@ -530,6 +613,16 @@ class WordList private constructor(words: Packed) {
     companion object {
         /** How unlike a correction may be: one letter wrong, missing, extra, or two swapped. */
         const val MAX_COST = 1f
+
+        // The same for a word's beginning, which fits far more words: one slip, or a letter left out.
+        private const val MAX_BEGUN = 0.85f
+
+        /**
+         * How much more usual a word must be to be offered for its beginning ([goingOn]) before
+         * one that what was typed is all of: a word finished with a slip in it needs the strip
+         * more than one the user is still writing.
+         */
+        internal const val BEGUN = 50f
 
         // How much more usual the word with an apostrophe must be to replace a known word
         // without one: "can't" (160) for "cant" (70), not "I'll" (164) for "ill" (112).
@@ -631,6 +724,16 @@ class WordList private constructor(words: Packed) {
         // these numbers to the second, and so on; and how short a list is that goes without.
         private val OFTEN = intArrayOf(256, 120, 80)
         private const val FEW = 5000
+
+        // How much more often a word is used for each step of its frequency, and how often one of
+        // each frequency is.
+        private const val STEP = 1.078
+        private val USES = DoubleArray(256) { if (it == 0) 0.0 else STEP.pow(it) }
+
+        // How many words written the list counts as beside the user's own, and how many steps
+        // these raise a word at most ([raised]).
+        private const val EVERYONE = 2000.0
+        private const val RAISED_MOST = 60
 
         // What a cost of 1 weighs against how usual a word is.
         internal const val COST = 160f
@@ -933,6 +1036,16 @@ internal class Slips(private val typed: String, private val keys: KeyNeighbours,
     fun cost(length: Int): Float = rows[length][typed.length]
 
     /**
+     * What the word's beginning costs that is nearest to what was typed, of its first [length]
+     * letters: a letter more or less in it is one that was left out or hit besides.
+     */
+    fun begun(length: Int): Float {
+        var cost = Float.MAX_VALUE
+        for (letters in max(typed.length - 1, 1)..length) cost = min(cost, this.cost(letters))
+        return cost
+    }
+
+    /**
      * The word's letter at [index] is [char], after those before it. Answers whether a word
      * that begins so may still cost [limit] or less.
      */
@@ -990,22 +1103,20 @@ class LearnedWords(private val settings: SettingsStore) {
     /** Whether [word] was typed often enough to be offered. */
     fun knows(word: String): Boolean = (counts[word] ?: 0) >= OFFERED
 
-    /** The words offered as a list of their own, for those drawn in one stroke. */
-    internal fun list(): WordList = drawn ?: WordList(counts.filter { it.value >= OFFERED }.map { it.key to DRAWN }).also { drawn = it }
+    /** The words offered as a list of their own, the more usual the more often they were typed. */
+    internal fun list(): WordList = offered ?: WordList(counts.filter { it.value >= OFFERED }.map { (word, count) -> word to usual(count) }).also { offered = it }
 
-    private var drawn: WordList? = null
+    private var offered: WordList? = null
 
-    /** Learned words that start with [prefix], most used first. */
-    fun completions(prefix: String, limit: Int): List<String> =
-        counts.filter { (word, count) -> count >= OFFERED && word.length > prefix.length && word.startsWith(prefix, ignoreCase = true) }
-            .entries.sortedByDescending { it.value }.take(limit).map { it.key }
+    // Twice as often typed is twice as usual, up to the words of every other sentence.
+    private fun usual(count: Int): Int = min(DRAWN + (ln(count.toFloat() / OFFERED) * PER_TIMES).toInt(), MOST)
 
     /** [word] was typed (or kept against a correction, [times] 2). */
     fun record(word: String, times: Int = 1) {
         if (word.length < 2 || word.length > 40) return
         // At the end, so that of the words typed least the one not typed for longest goes first; and
         // not the new one, or a full list would never learn another.
-        drawn = null
+        offered = null
         counts[word] = (counts.remove(word) ?: 0) + times
         if (counts.size > LIMIT) counts.entries.filter { it.key != word }.minByOrNull { it.value }?.let { counts.remove(it.key) }
         // Written whole each time, which a word typed is no reason for.
@@ -1020,7 +1131,7 @@ class LearnedWords(private val settings: SettingsStore) {
     /** [word] was a slip: what typing or keeping it once told is taken back. */
     fun doubt(word: String) {
         val count = counts[word] ?: return
-        drawn = null
+        offered = null
         if (count > OFFERED) counts[word] = count - OFFERED else counts.remove(word)
         save()
     }
@@ -1030,14 +1141,14 @@ class LearnedWords(private val settings: SettingsStore) {
 
     /** Forgets [word]. */
     fun forget(word: String) {
-        drawn = null
+        offered = null
         if (counts.remove(word) != null) save()
     }
 
     /** Forgets every learned word. */
     fun clear() {
         counts.clear()
-        drawn = null
+        offered = null
         unsaved = 0
         settings.remove(KEY)
     }
@@ -1053,8 +1164,111 @@ class LearnedWords(private val settings: SettingsStore) {
 
         // As usual as a word of every other message: whoever typed it twice will again.
         const val DRAWN = 130
+        const val PER_TIMES = 13.3f
+        const val MOST = 180
         const val LIMIT = 500
         const val UNSAVED = 50
+    }
+}
+
+/**
+ * How often the user wrote each word the word list has, in lowercase, kept on the phone only, in
+ * the keyboard's settings, and never from a field that asked not to learn. Who writes "Training"
+ * every day means it sooner than "Trainer", whatever others write ([WordList.raised]).
+ */
+class OwnFrequencies(private val settings: SettingsStore) {
+    private val counts = LinkedHashMap<String, Int>()
+    private var written = 0
+
+    // How many words were written since the counts were written down.
+    private var unsaved = 0
+
+    /** Goes up with every change, so that a list made of the counts can tell that it is old. */
+    var changes = 0
+        private set
+
+    init {
+        for (line in settings.lines(KEY)) {
+            val tab = line.indexOf('\t')
+            if (tab > 0) counts[line.substring(0, tab)] = line.substring(tab + 1).toIntOrNull() ?: 1
+        }
+        written = counts.values.sum()
+    }
+
+    /** How many words are written often enough to count. */
+    val size: Int get() = counts.values.count { it >= LEAST }
+
+    /** The words and how often each was written, as they are now. */
+    fun all(): Map<String, Int> = HashMap(counts)
+
+    /** [word] was written, [times] times. */
+    fun record(word: String, times: Int = 1) {
+        val small = word.lowercase()
+        // At the end, so that of the words written least the one not written for longest goes first.
+        counts[small] = (counts.remove(small) ?: 0) + times
+        written += times
+        changes++
+        if (counts.size > LIMIT) counts.entries.filter { it.key != small }.minByOrNull { it.value }?.let { drop(it.key) }
+        // What someone writes about changes: what is long ago counts less and less.
+        if (written > MEMORY) {
+            for (key in counts.keys.toList()) counts[key] = counts.getValue(key) / 2
+            counts.values.removeAll { it == 0 }
+            written = counts.values.sum()
+        }
+        if (++unsaved >= UNSAVED) save()
+    }
+
+    /** [word] was a slip: writing it [times] times is taken back, twice where it was let stand before. */
+    fun doubt(word: String, times: Int = 2) {
+        val small = word.lowercase()
+        val count = counts[small] ?: return
+        if (count <= times) drop(small) else {
+            counts[small] = count - times
+            written -= times
+        }
+        changes++
+        unsaved++
+    }
+
+    /** Writes down what was written since the last time: the user is done with a field. */
+    fun keep() {
+        if (unsaved > 0) save()
+    }
+
+    /** Forgets [word]. */
+    fun forget(word: String) {
+        if (word.lowercase() !in counts) return
+        drop(word.lowercase())
+        changes++
+        save()
+    }
+
+    /** Forgets every word. */
+    fun clear() {
+        counts.clear()
+        written = 0
+        unsaved = 0
+        changes++
+        settings.remove(KEY)
+    }
+
+    private fun drop(small: String) {
+        written -= counts.remove(small) ?: 0
+    }
+
+    private fun save() {
+        unsaved = 0
+        settings.setLines(KEY, counts.entries.map { "${it.key}\t${it.value}" })
+    }
+
+    internal companion object {
+        private const val KEY = "keyboard.frequencies"
+        private const val LIMIT = 2000
+        private const val MEMORY = 20_000
+        private const val UNSAVED = 50
+
+        /** How often a word is written before it counts: once may have been by mistake. */
+        const val LEAST = 2
     }
 }
 
@@ -1167,6 +1381,7 @@ internal fun wordBeforeSpace(before: String): String? {
  */
 object EverydayWords {
     private const val FREQUENCY = 120
+    private const val MANY_MESSAGES = 150
     private const val EVERY_MESSAGE = 175
     private const val EVERY_SENTENCE = 200
 
@@ -1229,6 +1444,53 @@ object EverydayWords {
             "ziele Butter Minute Mütze"
         ).split(' ')
 
+    // What many messages have in them: when, where, who, what one does and how it was. The list
+    // knows these words, but ranks "wirklich" behind "wirkte", and "zusammen" beside "zusammengefasst".
+    // Not here: a noun that is a verb as well ("Frage", "Essen"), which would take its small letter.
+    private val germanManyMessages = (
+        "wirklich vielleicht eigentlich natürlich genau sicher bestimmt wahrscheinlich ungefähr ziemlich total echt " +
+            "voll ganz einfach endlich leider zum Glück trotzdem deshalb deswegen außerdem sonst immer nie niemals oft " +
+            "manchmal selten wieder schnell langsam bald später früher vorher nachher danach dann damals zuerst zuletzt " +
+            "eben halt eh sowieso alles nichts etwas jemand niemand jeder alle viel viele wenig mehr weniger zusammen " +
+            "allein alleine beide selber selbst zurück weiter weg raus rein rauf runter rüber drinnen draußen daheim " +
+            "zuhause Hause oben unten hinten vorne links rechts überall nirgends irgendwo irgendwie irgendwann übrigens " +
+            "hoffentlich gestern abends nachmittags mittags Abend Nacht Nachmittag Wochenende Montag Dienstag " +
+            "Mittwoch Donnerstag Freitag Samstag Sonntag Woche Monat Jahr Tag Tage Stunde Stunden Minuten Uhr Zeit " +
+            "Urlaub Ferien Weihnachten Ostern Silvester Geburtstag Party Kaffee Tee Bier Wasser Brot Frühstück " +
+            "Mittagessen Abendessen Film Kino Musik Spiel Foto Fotos Bild Bilder Video Nachricht Nummer Adresse Telefon " +
+            "Computer Auto Zug Bahn Bahnhof Flughafen Rad Fahrrad Straße Weg Stadt Haus Wohnung Zimmer Küche Bad Bett " +
+            "Tür Fenster Schlüssel Tasche Geld Euro Karte Rechnung Arbeit Job Büro Chef Chefin Kollege Kollegin Kollegen " +
+            "Besprechung Termin Termine Schule Klasse Lehrer Lehrerin Prüfung Test Hausaufgaben Mathe " +
+            "Freund Freundin Freunde Familie Mama Papa Mutter Vater Bruder Schwester Eltern Kind Kinder Leute Frau Mann " +
+            "Mädchen Hund Katze Arzt krank gesund müde hungrig Hunger Durst Lust Spaß Angst Problem Probleme Idee " +
+            "Antwort Hilfe Plan Sache Sachen Ding Dinge Ahnung Ende Anfang Wetter Regen Schnee Sonne kalt " +
+            "warm heiß nass schön schöne schönen schönes super toll cool lustig langweilig lecker nett lieb süß traurig " +
+            "böse glücklich froh stolz sauer blöd dumm verrückt komisch wichtig richtig falsch egal klar fertig bereit " +
+            "frei offen zu spät pünktlich früh neu neue neuen neues alt alte alten groß große großen klein kleine " +
+            "kleinen lang kurz gute guten guter gutes besser beste besten schlecht schlimm perfekt teuer billig günstig " +
+            "möglich unmöglich können müssen sollen wollen dürfen mögen möchten werden haben sein gehen kommen machen " +
+            "sagen sehen fahren schreiben schicken anrufen telefonieren reden sprechen fragen antworten warten treffen " +
+            "bleiben essen trinken schlafen aufstehen arbeiten lernen spielen kaufen einkaufen kochen helfen holen " +
+            "abholen bringen mitbringen mitnehmen nehmen geben finden suchen brauchen denken glauben wissen verstehen " +
+            "kennen hören lesen schauen anschauen probieren versuchen vergessen erinnern freuen fühlen hoffen wünschen " +
+            "lieben vermissen lachen laufen sitzen stehen liegen stellen legen lassen aufmachen zumachen anfangen " +
+            "aufhören losfahren ankommen heimkommen vorbeikommen mitkommen weggehen ausgehen duschen putzen waschen " +
+            "aufräumen zahlen bezahlen bestellen reservieren buchen kosten kostet passieren passiert passt gemacht " +
+            "gesagt gesehen gegangen gekommen gefahren geschrieben geschickt gekauft gegessen getrunken geschlafen " +
+            "gearbeitet gelernt gespielt gefunden verloren gehört gelesen gedacht gewusst verstanden bekommen bekomme " +
+            "bekommst kriegen kriege kriegst kriegt gewesen geworden wurde angerufen getroffen geholfen gebracht " +
+            "mitgebracht mitgenommen muss musste mussten konnte konnten wollte wollten sollte sollten durfte könnte " +
+            "könnten würde würden wäre wären hätte hätten war waren hatte hatten gibt gab kommt geht macht sagt sieht " +
+            "fährt schreibt wartet bleibt isst schläft arbeitet lernt spielt kauft braucht denkt glaubt weiß versteht " +
+            "steht liegt läuft denn weil wenn ob dass als aber oder also sondern obwohl damit bevor nachdem während bis " +
+            "seit ohne gegen für über unter zwischen neben hinter vor nur auch sehr so heute dich mich unser unsere " +
+            "unseren eure euer eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf zwanzig halb viertel erste " +
+            "ersten letzte letzten nächste nächsten nächstes nächster letztes anderen andere anders welche welcher " +
+            "welches diese dieser dieses genug fast kaum sogar wenigstens mindestens höchstens gern gerne lieber am " +
+            "liebsten bin ist sind seid habt wollt könnt müsst sollt wohl zwar dafür dagegen dazu darüber davon daran " +
+            "dabei darum wozu wofür womit woher wohin worüber"
+        ).split(' ')
+
     // What nearly every message has in it. An encyclopedia has "mit" far more often than
     // "mir", and "sich" than "dich": as it counts, half of these would be slips of other words.
     private val germanEveryMessage = (
@@ -1248,6 +1510,7 @@ object EverydayWords {
 
     /** The words added to [language]'s list. */
     fun of(language: KeyboardLanguage): List<Pair<String, Int>> =
-        if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } + (german + germanTalk).map { it to FREQUENCY }
+        if (language == KeyboardLanguage.German) germanEverySentence.map { it to EVERY_SENTENCE } + germanEveryMessage.map { it to EVERY_MESSAGE } +
+            germanManyMessages.map { it to MANY_MESSAGES } + (german + germanTalk).map { it to FREQUENCY }
         else (english + englishTalk).map { it to FREQUENCY }
 }

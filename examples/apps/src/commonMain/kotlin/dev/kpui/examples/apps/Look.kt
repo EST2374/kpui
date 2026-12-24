@@ -136,7 +136,7 @@ object AppLook : Entity() {
             val material = material3Theme(picked?.seed ?: theme.palette.accent, theme.isDark)
             return theme.copy(
                 palette = material.palette,
-                metrics = theme.metrics.copy(radius = material.metrics.radius, controlHeight = material.metrics.controlHeight, cornerStyle = material.metrics.cornerStyle),
+                metrics = theme.metrics.copy(radius = material.metrics.radius, controlHeight = maxOf(theme.metrics.controlHeight.value, material.metrics.controlHeight.value).px, cornerStyle = material.metrics.cornerStyle),
                 // The app's own rules (its bars, its dials) go on top.
                 styles = material.styles + theme.styles,
             )
