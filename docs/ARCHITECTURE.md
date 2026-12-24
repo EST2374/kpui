@@ -929,8 +929,10 @@ Android can end.
 
 A desktop program has no identity the system gives it and names itself once:
 `DesktopStorage.install("my-app")` sets both hosts (files in `$XDG_CONFIG_HOME/my-app`,
-`~/Library/Application Support` or `%APPDATA%`). The native desktop and the browser keep
-settings in memory and have no secrets yet.
+`~/Library/Application Support` or `%APPDATA%`). So does a page, with
+`BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`, and there is
+no place for secrets, since what a script can read, any script of the site can. The native
+desktop keeps settings in memory and has no secrets yet.
 
 ### Actions and key bindings (roadmap A1)
 
@@ -1857,8 +1859,7 @@ and keep AWT's 1. When kpui's scale differs from AWT's, `DesktopWindow` divides 
 positions by the difference and multiplies the sizes it gives AWT (window, input method,
 accessibility) by it.
 
-Still to come: surfaces for macOS (a `CAMetalLayer`) and Windows (an `HWND`), deferred to
-roadmap M5b, and letting go of images a window no longer shows.
+Still to come: a surface for macOS (a `CAMetalLayer`), deferred to roadmap M5b, and letting go of images a window no longer shows.
 
 ### On Kotlin/Native
 

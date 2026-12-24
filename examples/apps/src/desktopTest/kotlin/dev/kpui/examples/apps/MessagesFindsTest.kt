@@ -183,4 +183,32 @@ class MessagesFindsTest {
             for (find in finds) assertTrue(find.start in 0 until find.end && find.end <= text.length)
         }
     }
+
+    @Test
+    fun aMessageOfTenThousandDatesIsReadAtOnce() {
+        // Each of these was looked at against the whole message: the one-time code was read out of
+        // all of it for every number, the title's line cut out for every date, and every find
+        // held against all before it. "Mo 8 " took twenty seconds, now a quarter of one.
+        for (piece in listOf("Mo 8 ", "1. ", "am 1.2. ", "Fr 8 Uhr ", "12.3.2027 ", "Tel 12345 ", "5 am Samstag ")) {
+            val text = piece.repeat(100_000 / piece.length)
+            val start = System.nanoTime()
+            val finds = findsIn(text, today)
+            val millis = (System.nanoTime() - start) / 1_000_000
+            assertTrue(millis < 4_000, "$piece took $millis ms")
+            for ((a, b) in finds.zipWithNext()) assertTrue(a.end <= b.start)
+        }
+        assertEquals(12_500, findsIn("am 1.2. ".repeat(12_500), today).size)
+        assertEquals(10_000, phones("Tel 12345 ".repeat(10_000)).size)
+    }
+
+    @Test
+    fun theDatesOfALineShareItsTitleAndThoseOfTheNextHaveTheirs() {
+        val text = "Zahnarzt am 10.12. oder am 11.12.\n  Friseur am 12.12. um 9 Uhr  \nund am 13.12."
+        assertEquals(
+            listOf("Zahnarzt am 10.12. oder am 11.12.", "Zahnarzt am 10.12. oder am 11.12.", "Friseur am 12.12. um 9 Uhr", "und am 13.12."),
+            found<TextTarget.Event>(text).map { it.second.title },
+        )
+        val long = "Treffen am 10.12. " + "und noch viel mehr ".repeat(10) + "am 11.12."
+        assertEquals(listOf(long.take(80).trimEnd() + "…").let { it + it }, found<TextTarget.Event>(long).map { it.second.title })
+    }
 }
