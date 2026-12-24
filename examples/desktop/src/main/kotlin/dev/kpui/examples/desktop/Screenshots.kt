@@ -747,6 +747,7 @@ private fun appShots(shot: Shot) {
         chats: String? = null,
         // Links in messages (S1): the first one's preview shown, the second's only offered.
         links: Boolean = false,
+        finds: Boolean = false,
     ) {
         // Two SIMs (S6): a work card and a private eSIM, which the phone sends SMS with.
         val simCards = if (sims) listOf(
@@ -786,6 +787,15 @@ private fun appShots(shot: Shot) {
             ))
             said("hut", "Shall we stay here? https://sho.rt/hut", 9)
             said("bus", "Yes! The bus there: www.bus.example/lake", 5, outgoing = true)
+        }
+        if (finds) {
+            fun said(id: String, text: String, ago: Long, outgoing: Boolean = false) = store.receive(2, dev.kpui.examples.apps.messages.Message(
+                id, listOf(dev.kpui.examples.apps.messages.MessagePart.Text(text)),
+                dev.kpui.examples.apps.SampleDates.DEC_6_2026_NOON - ago * 60_000L, outgoing = outgoing,
+            ))
+            said("dentist", "Ihr Termin: Mo, 14.12.2026 um 9:15 Uhr, Hauptplatz 1, 8010 Graz. Absagen bitte unter 0316 873500, Kundennummer 0123456789.", 9)
+            said("dinner", "Dinner on Friday at 7 pm? 10 Market Street, London", 5, outgoing = true)
+            said("mail", "Good morning! Yes. Write to anna@example.com if it gets late", 3)
         }
         // A video that an MMS brought (S4), for the shot that opens the group; the lake stands
         // in for the frame the platform would pull out of it.
@@ -845,8 +855,8 @@ private fun appShots(shot: Shot) {
                 override fun openSettings() {}
             },
             io = kotlinx.coroutines.Dispatchers.Unconfined,
-            links = if (links) object : dev.kpui.examples.apps.messages.LinkReader {
-                override fun open(address: String) {}
+            links = if (links || finds) object : dev.kpui.examples.apps.messages.LinkReader {
+                override fun open(target: dev.kpui.examples.apps.messages.TextTarget) {}
                 override suspend fun read(address: String) = dev.kpui.examples.apps.messages.LinkPreview(
                     "https://huts.example/lake", "Hut by the lake, 6 beds", "A wooden hut with a stove, ten minutes from the station. Open all winter.", lake(),
                 )
@@ -998,6 +1008,9 @@ private fun appShots(shot: Shot) {
     // Links with their previews, loaded by a tap (S1).
     messages("messages-links", ThemeMode.Light, 1, links = true, isDefault = true)
     messages("messages-links-dark", ThemeMode.Dark, 1, links = true)
+    // Phone numbers, addresses, e-mail addresses and dates, each a tap from its app (S1).
+    messages("messages-finds", ThemeMode.Light, 2, finds = true, isDefault = true)
+    messages("messages-finds-dark", ThemeMode.Dark, 2, finds = true)
     messages("messages-backup-dark", ThemeMode.Dark, null, backup = true)
     messages("messages-blocked", ThemeMode.Light, 2, isDefault = true, blocked = true)
     messages("messages-blocked-list-dark", ThemeMode.Dark, null, isDefault = true, blockedList = true)

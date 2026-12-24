@@ -924,8 +924,18 @@ screen" state and each view wires `onBack` by hand, and they differ in what back
   signs in can be used up by reading it. `links/WebLinks.kt` asks over HTTPS only, without cookies,
   reads no more than a page's head and never asks an address in the user's own network.
   `MessagesLinksTest`; screenshots `messages-links*`; read from the cloud against nodejs.org,
-  gitlab.com, crates.io and pub.dev. Left: the look at it on the S24; phone numbers, addresses
-  and dates in a message.
+  gitlab.com, crates.io and pub.dev. Left: the look at it on the S24.
+- Phone numbers, e-mail addresses, street addresses and dates (2026-12-23): `findsIn`
+  (`messages/TextFinds.kt`) underlines them as links are, in the German and English ways to
+  write them, and a tap opens the dial pad, a new e-mail, Maps or a new event in the calendar,
+  never a call or a saved event. An event takes the line it stands in as its title, the whole
+  message as its note and the address in it as its place; "tomorrow" and "Friday" count from
+  the day the message came. It would rather miss something than underline what is none: a
+  customer's or parcel's number, an IBAN, a one-time code, "Platz 3", a past date and a day
+  without a time ("bis morgen") stay text. `MessagesFindsTest` holds about 140 real-looking
+  texts; screenshots `messages-finds*`. Left: a town without its postal code is only taken at
+  the end of a sentence; street names of other languages; dates with slashes, which are read
+  differently in London and New York; the S24.
 
 ### S2 · Becoming the default SMS app
 
