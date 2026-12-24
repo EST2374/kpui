@@ -115,7 +115,7 @@ leaves kpui. Today 21 of 21.
 - [x] SE2 Everything tier A allows · Depends on: SE1 · done; the cache dialog empties only shared storage, as Android allows
 - [x] SE3 The three accesses granted once (B1) · Depends on: SE1 · `WRITE_SETTINGS` (font size and the sounds too), DND and usage access done, per-app data and screen time on the battery page too, and kpui's own schedules
 - [x] SE4 The unlock from the computer (B2, `WRITE_SECURE_SETTINGS`) · Depends on: SE1, SE0 · built; dark mode moved to SE5
-- [x] SE5 A shell: Shizuku (B2) · Depends on: SE4 · decided and built 2026-12-23; not yet tried on the S24, the rest of its list open
+- [x] SE5 A shell: Shizuku (B2) · Depends on: SE4 · decided and built 2026-12-23, checked on the S24 2026-12-24; the rest of its list open
 - [x] SE6 What stays a jump, shown honestly · Depends on: SE2 · the row's arrow, "More in Android's settings", the narrowest pages and the rows of what stays Android's
 
 Work order: SE0 and SE1 first, SE2 and SE3 in parallel (they touch different pages), then
@@ -366,8 +366,12 @@ SE4. SE5 waited for the maintainer's decision on Shizuku (below). SE6 can go in 
   at once; Wi-Fi, mobile data, airplane mode, Bluetooth and dark mode went off and on from
   their rows, and the unlock without a computer went through. Stopping Shizuku while kpui shows
   takes the switches away; after starting it again they are back when kpui next comes to the
-  front. The emulator has no NFC, so that switch is untried, and Shizuku was started over adb
-  there, not over the phone's wireless debugging. The S24 is still open.
+  front. Shizuku was started over adb there and on the S24, not over wireless debugging.
+- **Checked on the S24 (Android 17, One UI 9.0, 2026-12-24):** Shizuku's question, then Wi-Fi,
+  mobile data, airplane mode, Bluetooth, NFC and dark mode on and off from their rows, each
+  followed by the system at once. `svc nfc` does not work there: it calls itself the package
+  "android", and the NFC service refuses that of the shell with a SecurityException. kpui then
+  uses `cmd nfc enable-nfc` and `disable-nfc persist`.
 - **Expect one question of Android's:** while wireless debugging is on, which Shizuku starts
   through, Android asks "Allow wireless debugging on this network?" when Wi-Fi comes back, also
   after kpui's own switch. "Always allow on this network" should end it (untried).

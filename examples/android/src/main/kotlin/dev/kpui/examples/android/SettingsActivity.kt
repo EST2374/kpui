@@ -310,6 +310,17 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
     override suspend fun unlockSecureSettings(): Change =
         shell("pm", "grant", context.packageName, Manifest.permission.WRITE_SECURE_SETTINGS)
 
+    /**
+     * `svc nfc` calls itself the package "android", which One UI 9 on Android 17 does not believe
+     * of the shell: it ends with a SecurityException. `cmd nfc` goes to the service itself, but
+     * where it does not exist yet it says so and still ends with 0, so it comes second.
+     */
+    private suspend fun nfc(on: Boolean): Change {
+        val change = shell("svc", "nfc", if (on) "enable" else "disable")
+        if (change != Change.Failed) return change
+        return if (on) shell("cmd", "nfc", "enable-nfc") else shell("cmd", "nfc", "disable-nfc", "persist")
+    }
+
     private fun bluetooth(): BluetoothAdapter? = quiet { context.getSystemService(BluetoothManager::class.java)?.adapter }
 
     override suspend fun change(knob: Knob, value: Int): Change {
@@ -320,7 +331,7 @@ internal class AndroidPhoneSettings(private val host: Context, private val asker
                 Knob.WifiOn -> shell("svc", "wifi", if (on) "enable" else "disable")
                 Knob.MobileDataOn -> shell("svc", "data", if (on) "enable" else "disable")
                 Knob.AirplaneModeOn -> shell("cmd", "connectivity", "airplane-mode", if (on) "enable" else "disable")
-                Knob.NfcOn -> shell("svc", "nfc", if (on) "enable" else "disable")
+                Knob.NfcOn -> nfc(on)
                 Knob.DarkModeOn -> shell("cmd", "uimode", "night", if (on) "yes" else "no")
                 Knob.BluetoothOn -> bluetooth(on)
                 Knob.RingVolume -> volume(AudioManager.STREAM_RING, value)
