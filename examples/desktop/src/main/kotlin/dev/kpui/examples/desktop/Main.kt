@@ -580,7 +580,10 @@ private fun backend(): dev.kpui.backend.Backend =
         // The desktop's programs are built from the repository.
         dev.kpui.examples.apps.Feedback.open("https://github.com/EST2374/kpui")
     }) { dev.kpui.backend.DeviceInfo(computerName(), desktopPlatform()) }
-        .also { it.turns = File(DesktopStorage.configFolder("kpui-examples"), "kpui-backend.lock") }
+        .also {
+            it.turns = File(DesktopStorage.configFolder("kpui-examples"), "kpui-backend.lock")
+            if (it.savePlace == null) it.savePlace = dev.kpui.backend.FileSavePlace { name -> placeFor(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow, name) }
+        }
 
 /** What this computer is called, for the list of devices on kpui-backend. */
 private fun computerName(): String =

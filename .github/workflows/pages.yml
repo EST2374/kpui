@@ -7,7 +7,7 @@ name: Pages
 # with the fonts of the site's set (roadmap M10, part 4). The same program draws the live demos
 # of the site's pages (SiteDemos, in every <canvas data-kpui-demo>), loaded from /gallery/.
 # The example apps under /try/, each at an address of its own (/try/?app=calculator), are
-# examples/isle-web. /apps/ is taken by the page about the released apps, below.
+# examples/isle-web, and the code editor under /editor/ is examples/editor/web. /apps/ is taken by the page about the released apps, below.
 #
 # The project's F-Droid repository, /fdroid/repo, and the page about the apps, /apps/, are made
 # from the apps' GitHub Releases (docs/UPDATES-ROADMAP.md, R3). A release starts this workflow
@@ -28,11 +28,14 @@ on:
       - "examples/web/**"
       - "examples/apps/src/commonMain/**"
       - "examples/isle-web/**"
+      - "examples/editor/shared/src/commonMain/**"
+      - "examples/editor/web/**"
       - "examples/desktop/viewer-samples/**"
       - "examples/released-apps/fdroid/**"
       - "examples/released-apps/scripts/**"
       - "examples/released-apps/src/*/fastlane/**"
       - "gradle/libs.versions.toml"
+      - "gradle/web-fonts.gradle.kts"
       - "build.gradle.kts"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -94,15 +97,16 @@ jobs:
 
       # The gallery's fonts (Noto Sans, its Hebrew and Arabic) come from Ubuntu's packages, as
       # the screenshots' do in CI; CJK and emoji too, which the build cuts down with fonttools'
-      # pyftsubset to the few characters the gallery and the apps show.
+      # pyftsubset to the few characters the gallery and the apps show. The editor's code is set
+      # in Noto Sans Mono, a package of its own.
       - name: Fonts
-        run: .github/scripts/apt-update.sh && sudo apt-get install -y fontconfig fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonttools
+        run: .github/scripts/apt-update.sh && sudo apt-get install -y fontconfig fonts-noto-core fonts-noto-mono fonts-noto-cjk fonts-noto-color-emoji fonttools
 
       - name: API reference
         run: ./gradlew :dokkaGenerate --stacktrace
 
-      - name: The gallery and the example apps for the browser
-        run: ./gradlew :examples:web:wasmJsBrowserDistribution :examples:isle-web:wasmJsBrowserDistribution -Pkpui.webFonts=site --stacktrace
+      - name: The gallery, the example apps and the editor for the browser
+        run: ./gradlew :examples:web:wasmJsBrowserDistribution :examples:isle-web:wasmJsBrowserDistribution :examples:editor:web:wasmJsBrowserDistribution -Pkpui.webFonts=site --stacktrace
 
       - name: Assemble the site
         run: |
@@ -113,7 +117,8 @@ jobs:
           # Without their source maps, which only a debugger reads.
           cp -r examples/web/build/dist/wasmJs/productionExecutable _site/gallery
           cp -r examples/isle-web/build/dist/wasmJs/productionExecutable _site/try
-          rm -f _site/gallery/*.map _site/try/*.map
+          cp -r examples/editor/web/build/dist/wasmJs/productionExecutable _site/editor
+          rm -f _site/gallery/*.map _site/try/*.map _site/editor/*.map
 
       # A pattern, since a missing name would fail; there is no artifact before the first release.
       - name: The apps and their F-Droid repository
