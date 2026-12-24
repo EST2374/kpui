@@ -1,5 +1,8 @@
 # Design Roadmap
 
+> **Done (2026-12).** Every milestone below is in `main`. The page stays as a record of what was
+> found and how it was fixed; for new screens read [DESIGN-STANDARDS.md](DESIGN-STANDARDS.md).
+
 Actionable visual, contrast, consistency, and UX fixes for kpui's component library and example
 apps, written so a coding agent (Claude) or contributor can work through them one branch at a
 time in the style of [ROADMAP.md](ROADMAP.md).
@@ -50,7 +53,7 @@ DR1 (core Theme & Components)
 - Respect the test coordinate constraints documented in each milestone (especially `AppsTest.kt`
   and `Screenshots.kt`).
 - Do **not** invent framework APIs that do not exist yet (e.g., there is no `groupHover`; see
-  [DESIGN-STANDARDS.md](DESIGN-STANDARDS.md#known-framework-constraints)).
+  [DESIGN-STANDARDS.md](DESIGN-STANDARDS.md#7-known-framework-constraints)).
 - Check every visual change with rendered screenshots in light **and** dark mode, plus compact
   phone width where applicable.
 

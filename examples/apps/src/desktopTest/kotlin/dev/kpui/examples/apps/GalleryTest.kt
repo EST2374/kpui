@@ -457,12 +457,12 @@ class GalleryTest {
         window.advance(0)
         window.click("viewer-trash")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertEquals(10_001L, model.viewing?.id)
         window.click("viewer-trash")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertNull(model.viewing, "no photo of another album takes its place")
         assertEquals(GalleryScreen.Library, model.nav.top, "back at the albums, not on an empty screen")
@@ -524,7 +524,7 @@ class GalleryTest {
         window.click("viewer-trash")
         window.advance(0)
         assertTrue(window.shows("Move to the trash?"))
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.media.none { it.id == second.id })
         assertEquals(third, model.viewing, "the neighbour takes its place")
@@ -585,7 +585,7 @@ class GalleryTest {
         window.click("trash-empty")
         window.advance(0)
         assertTrue(window.shows("Empty the trash?"))
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.trashed.isEmpty())
         assertTrue(model.media.none { m -> gone.any { it.id == m.id } })
@@ -758,7 +758,7 @@ class GalleryTest {
         window.advance(0)
         window.click("selection-trash")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertTrue(model.media.none { m -> picked.any { it.id == m.id } })
         model.openTrash()
@@ -1065,6 +1065,29 @@ class GalleryTest {
         window.drag(100f, 400f, 300f, 400f)
         window.settle()
         assertEquals(0, model.viewingIndex)
+    }
+
+    @Test
+    fun thePagesGoOnAsFastAsTheFinger() {
+        val (window, model) = open(editable())
+        openLandscape(window, model)
+        val index = model.viewingIndex
+        window.renderFrame()
+        window.window.touchDown(0, 350f, 400f, touchAt)
+        for (k in 1..20) {
+            window.advance(8)
+            window.window.touchMove(0, 350f - 8f * k, 400f, touchAt)
+            window.renderFrame()
+        }
+        val lifted = window.photo().center.x
+        window.window.touchUp(0, 190f, 400f, touchAt)
+        assertEquals(index + 1, model.viewingIndex)
+        window.advance(8)
+        window.renderFrame()
+        val step = lifted - window.pictures().map { it.bounds.center.x }.minBy { kotlin.math.abs(it - (lifted - 8f)) }
+        assertTrue(step in 5f..16f, "8 px a frame are the finger's, was $step")
+        window.settle()
+        assertEquals(195f, window.photo().center.x, 0.5f)
     }
 
     @Test
@@ -1536,7 +1559,7 @@ class GalleryTest {
         assertFalse(editor.edit.isNone)
         window.click("edit-close")
         window.advance(0)
-        window.click("confirm-delete")
+        window.click("confirm-action")
         window.advance(0)
         assertNull(model.editor)
         assertNotNull(model.viewing, "back on the photo")

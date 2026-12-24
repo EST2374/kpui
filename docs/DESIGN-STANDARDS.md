@@ -23,8 +23,9 @@ rounded(r, dropCorner, r, r) // topLeft, topRight, bottomRight, bottomLeft
 | Large dialog cards, FAB, kids tiles | `22–32.px` | `4.px` |
 
 **Rules.**
-- Never duplicate a local `drop()` helper per app. Use the shared helper (sourced from
-  `theme.metrics.dropCorner`).
+- Never duplicate a local `drop()` helper per app. Use the shared helper `drop(radius)` in the
+  apps' `Common.kt`, which also follows the shape the user picked ([LOOK.md](LOOK.md), "The
+  user's own shape and colour"); outside the apps, `corners(radius)` cuts as the theme says.
 - Keep `dropCorner` consistent across an app (`4.px` default). Do not mix `4.px` and `6.px`
   inside the same screen.
 - **Stay round** only where roundness has meaning: avatars, icon buttons (`48×48` touch circles),
@@ -150,9 +151,9 @@ All text and meaningful UI iconography **must meet WCAG 2.1 AA**:
 Design specs and PRs must respect what kpui currently supports without inventing APIs:
 
 - **No `groupHover`:** Child elements cannot yet fade in when hovering a parent row. Show contextual row actions cleanly (muted tint, active item only) until `groupHover` lands.
-- **No tabular numerals (`tnum`):** Use fixed-width character boxes (`digits()`) or `minW(...)` + `textEnd()`.
+- **Tabular numerals:** `tabularNums()` gives every digit the same width, so a running clock or a column of numbers stands still. Do not build digit boxes by hand any more.
 - **No `IconData(path, stroked)` yet:** Callers must pass `stroke(...)` explicitly for outline icons and omit it for filled icons.
-- **Check `main` vs. `origin/main` before theming:** Older snapshots used process-global `ThemeManager`; `origin/main` supports per-window `Themes` passed to `surface(themes)` and reactive `windowSize()` / `windowSizeClass()`.
+- **Themes are per window or per part:** pass `Themes` to `surface(themes)` or `themed(themes) { }` instead of changing the global `ThemeManager`, and read `windowSize()` / `windowSizeClass()`, which are state.
 
 ---
 
