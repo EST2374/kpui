@@ -33,6 +33,7 @@ import dev.kpui.examples.apps.logs.SampleLogs
 import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
+import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.music.MusicView
 import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.notes.NotesModel
@@ -45,6 +46,7 @@ import dev.kpui.examples.apps.pdf.PdfView
 import dev.kpui.examples.apps.pdf.SamplePdf
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneView
+import dev.kpui.examples.apps.phone.SampleCalls
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
 import dev.kpui.examples.apps.settings.SettingsView
@@ -161,7 +163,7 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(NotesView(model), resume = model::start, pause = model::saveNow)
     },
     WebApp(entry("phone", "Phone", "Dial pad and calls, made up here", ToolboxIcons.Phone, "calls", "dialer"), "People", 140f) { host ->
-        val model = PhoneModel(host.asker, pageContacts, settings = Kpui.settings("phone"))
+        val model = PhoneModel(host.asker, pageContacts, callLog = NamedCalls(SampleCalls(), pageContacts), settings = Kpui.settings("phone"))
         RunningApp(PhoneView(model), resume = model::resume)
     },
     WebApp(entry("contacts", "Contacts", "An address book, kept in this browser", ContactsIcon, "people", "address book"), "People", 185f) { host ->
@@ -169,7 +171,7 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(PhoneView(model), resume = model::resume)
     },
     WebApp(entry("messages", "Messages", "SMS and chats, made up here", ToolboxIcons.Messages, "sms", "texts"), "People", 48f) { host ->
-        val model = MessagesModel(host.asker)
+        val model = MessagesModel(host.asker, NamedMessages(SampleMessages(), pageContacts))
         RunningApp(MessagesView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("chat", "Chat", "A messenger, with made-up conversations", ToolboxIcons.Chat, "messenger"), "People", 330f, wide = true) { RunningApp(ChatView()) },
