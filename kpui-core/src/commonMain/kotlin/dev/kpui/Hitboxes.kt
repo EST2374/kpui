@@ -63,6 +63,9 @@ internal class HitboxList {
     var screenOnHolders = 0
         private set
 
+    /** How many of the elements are out of input with what is in them ([Div.inert]). */
+    private var inertElements = 0
+
     // -----------------------------------------------------------------------------------------
     // Turns: the hitboxes of what is painted in a turned layer (`rotate()`) keep the box the
     // element has before the turn, as its draw operations do. A turn says which of them these
@@ -269,6 +272,7 @@ internal class HitboxList {
         backHandlers = 0
         gestureExclusions = 0
         screenOnHolders = 0
+        inertElements = 0
         turnCount = 0
         openTurn = -1
     }
@@ -296,6 +300,7 @@ internal class HitboxList {
         if (element.backHandler != null) backHandlers++
         if (element.excludesSystemGestures) gestureExclusions++
         if (element.keepsScreenOn) screenOnHolders++
+        if (element.isInert) inertElements++
         val at = index * 8
         rects[at] = bounds.x
         rects[at + 1] = bounds.y
@@ -347,13 +352,29 @@ internal class HitboxList {
         return -1
     }
 
-    /** The topmost hitbox whose visible part contains the point, or -1. */
+    /**
+     * Whether the element at [index], or one around it, takes itself and what is in it out of
+     * input ([Div.inert]). What is in a popover is not in the element the popover hangs from.
+     */
+    fun isInert(index: Int): Boolean {
+        if (inertElements == 0) return false
+        var current = index
+        while (current >= 0) {
+            val element = elements[current]!!
+            if (element.isInert) return true
+            if (element.endsPointerChain) return false
+            current = parents[current]
+        }
+        return false
+    }
+
+    /** The topmost hitbox that takes input and whose visible part contains the point, or -1. */
     fun indexAt(x: Float, y: Float): Int {
         if (turnCount > 0) return turnedIndexAt(x, y)
         val r = rects
         for (i in size - 1 downTo 0) {
             val at = i * 8 + 4
-            if (x >= r[at] && x < r[at] + r[at + 2] && y >= r[at + 1] && y < r[at + 1] + r[at + 3]) return i
+            if (x >= r[at] && x < r[at] + r[at + 2] && y >= r[at + 1] && y < r[at + 1] + r[at + 3] && !isInert(i)) return i
         }
         return -1
     }
@@ -375,7 +396,7 @@ internal class HitboxList {
             }
             if (!inside) continue
             val at = i * 8 + 4
-            if (px >= r[at] && px < r[at] + r[at + 2] && py >= r[at + 1] && py < r[at + 1] + r[at + 3]) return i
+            if (px >= r[at] && px < r[at] + r[at + 2] && py >= r[at + 1] && py < r[at + 1] + r[at + 3] && !isInert(i)) return i
         }
         return -1
     }
@@ -428,6 +449,7 @@ internal class HitboxList {
         backHandlers = if (source.backHandlers == 0) 0 else source.countFrom(first) { it.backHandler != null }
         gestureExclusions = if (source.gestureExclusions == 0) 0 else source.countFrom(first) { it.excludesSystemGestures }
         screenOnHolders = if (source.screenOnHolders == 0) 0 else source.countFrom(first) { it.keepsScreenOn }
+        inertElements = if (source.inertElements == 0) 0 else source.countFrom(first) { it.isInert }
         size = count
     }
 
@@ -471,6 +493,7 @@ internal class HitboxList {
         backHandlers += view.backHandlers
         gestureExclusions += view.gestureExclusions
         screenOnHolders += view.screenOnHolders
+        inertElements += view.inertElements
         if (view.turnCount > 0) appendTurns(view, first)
     }
 
@@ -543,6 +566,9 @@ internal class HitboxList {
         }
         if (view.screenOnHolders > 0) {
             for (i in first until size) if (toElements[i]!!.keepsScreenOn) screenOnHolders++
+        }
+        if (view.inertElements > 0) {
+            for (i in first until size) if (toElements[i]!!.isInert) inertElements++
         }
     }
 

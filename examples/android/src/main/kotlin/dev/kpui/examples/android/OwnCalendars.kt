@@ -49,7 +49,7 @@ fun phoneBackend(context: Context): Backend {
     val home = PhoneHomeNetwork.of(context)
     return Backend.shared(home, appInfo(context)) {
         DeviceInfo(Build.MODEL.take(64).ifBlank { "Android" }, "android")
-    }
+    }.also { if (it.savePlace == null) it.savePlace = AndroidSavePlace(context.applicationContext) }
 }
 
 /**
