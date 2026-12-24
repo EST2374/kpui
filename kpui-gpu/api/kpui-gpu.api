@@ -107,6 +107,7 @@ public final class dev/kpui/gpu/GpuFrame {
 	public static final field DRAW_SHADOWS I
 	public static final field DRAW_TRIANGLES I
 	public static final field END_LAYER I
+	public static final field LAYER_BLEND I
 	public static final field LAYER_FLOATS I
 	public fun <init> ()V
 	public final fun count (I)I
@@ -126,6 +127,7 @@ public final class dev/kpui/gpu/GpuFrame {
 	public final fun getTriangles ()Ldev/kpui/gpu/InstanceBuffer;
 	public final fun getWidth ()I
 	public final fun kind (I)I
+	public final fun layerBlend (I)Ldev/kpui/BlendMode;
 	public final fun layerInstance (I[FI)V
 	public final fun layerOriginX (I)F
 	public final fun layerOriginY (I)F
@@ -220,6 +222,7 @@ public final class dev/kpui/gpu/SceneBatcher {
 }
 
 public final class dev/kpui/gpu/Shaders {
+	public static final field BLEND_FRAGMENT Ljava/lang/String;
 	public static final field COLOR_GLYPH_FRAGMENT Ljava/lang/String;
 	public static final field DEPTH_FORMAT_NAME Ljava/lang/String;
 	public static final field DEPTH_TRIANGLE_FRAGMENT Ljava/lang/String;
