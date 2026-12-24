@@ -6,6 +6,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a screen reader no longer reads what lies behind a modal popover (`dialog`, `sheet`,
+  a drawer), on every platform. `Window.semantics()` leaves it out; it
+  has the same ids again afterwards, and a live region in it speaks once the popover is gone, if
+  it changed. The new `Div.modal()` does the same for something opened over a page that is no
+  popover: it covers the siblings before it, for a screen reader, for Tab and for the pointer.
 - `kpui-core` on Android: the status bar and the navigation bar, with three buttons too, look like
   the app behind them. The background of an element that ends at a bar (a header, a
   `navigationBar`) goes on behind it, a list that ends at the buttons scrolls on behind them and

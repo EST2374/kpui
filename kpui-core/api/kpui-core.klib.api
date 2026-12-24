@@ -3890,6 +3890,7 @@ open class dev.kpui/Div : dev.kpui/Element, dev.kpui/ParentElement, dev.kpui/Sty
     final fun label(kotlin/String): dev.kpui/Div // dev.kpui/Div.label|label(kotlin.String){}[0]
     final fun level(kotlin/Int): dev.kpui/Div // dev.kpui/Div.level|level(kotlin.Int){}[0]
     final fun liveRegion(dev.kpui/LiveRegion = ...): dev.kpui/Div // dev.kpui/Div.liveRegion|liveRegion(dev.kpui.LiveRegion){}[0]
+    final fun modal(kotlin/Boolean = ...): dev.kpui/Div // dev.kpui/Div.modal|modal(kotlin.Boolean){}[0]
     final fun occlude(): dev.kpui/Div // dev.kpui/Div.occlude|occlude(){}[0]
     final fun onAccessKey(kotlin/String, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onAccessKey|onAccessKey(kotlin.String;kotlin.Function0<kotlin.Unit>){}[0]
     final fun onAccessibilityAction(dev.kpui/AccessibilityAction, kotlin/Function0<kotlin/Unit>): dev.kpui/Div // dev.kpui/Div.onAccessibilityAction|onAccessibilityAction(dev.kpui.AccessibilityAction;kotlin.Function0<kotlin.Unit>){}[0]

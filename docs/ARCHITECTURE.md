@@ -1104,8 +1104,12 @@ group. A loose text has no hitbox; its bounds come from layout, from the nearest
 which is exact because every scroll container is a node itself. Open popovers come last, as
 nodes at the top.
 
-Node ids are small integers that stay with their `ElementId` while it is in the tree, which a
-host uses as virtual view ids. After a frame, `onSemanticsChanged` hears which nodes changed and
+What lies behind the topmost modal popover, and the siblings before an element with
+`Div.modal()`, is walked but not in the tree: it keeps its ids for when the popover has closed,
+so that a live region there does not speak as if it were new.
+
+Node ids are small integers that stay with their `ElementId` while it is in the tree or covered
+that way, which a host uses as virtual view ids. After a frame, `onSemanticsChanged` hears which nodes changed and
 whether nodes came, went or moved; a frame that changed nothing is not reported. Actions come
 back through `performAccessibilityAction` (the click handler for `Default`, a scroll by most of
 what a container shows for `ScrollForward`, an open popover's `onClose` for `Dismiss`),

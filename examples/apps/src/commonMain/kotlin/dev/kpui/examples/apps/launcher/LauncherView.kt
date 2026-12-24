@@ -479,7 +479,7 @@ class LauncherView(
      * that a tap turns on or off.
      */
     private fun ParentElement.kidsSetup() = div {
-        id("kids-setup")
+        id("kids-setup"); modal()
         val safe = SystemAppearance.safeArea
         absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
         col(); gap(14.px); px(20.px); pt((20f + safe.top).px); pb((16f + safe.bottom).px)
@@ -523,7 +523,7 @@ class LauncherView(
 
     /** The PIN pad over everything: dots for the digits typed, a line for what went wrong, the keys. */
     private fun ParentElement.pinPad() = div {
-        id("pin-pad")
+        id("pin-pad"); modal()
         val kids = model.kids
         absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
         col(); itemsCenter(); justifyCenter(); p(24.px)
@@ -584,7 +584,7 @@ class LauncherView(
 
     /** Asks before a minus takes something off the home screen. */
     private fun ParentElement.removalQuestion(removal: Removal) = div {
-        id("removal")
+        id("removal"); modal()
         absolute(); top(0.px); left(0.px); right(0.px); bottom(0.px)
         col(); itemsCenter(); justifyCenter(); p(24.px)
         bg(Color.Black.withAlpha(0.45f))
@@ -1933,7 +1933,7 @@ class LauncherView(
      * beside it or back closes it; a long press lifts an app out of it.
      */
     private fun ParentElement.folderSheet(folder: LauncherFolder) = div {
-        id("folder-open")
+        id("folder-open"); modal()
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         col(); itemsCenter(); px(20.px)
         // With the keyboard up (its name being edited) the panel goes to the top of the room
@@ -1956,6 +1956,7 @@ class LauncherView(
             // A tap on the panel, between its apps, leaves it open.
             onClick {}
             role(Role.Dialog); label(folder.name.ifBlank { LauncherModel.DEFAULT_FOLDER_NAME })
+            onAccessibilityAction(AccessibilityAction.Dismiss) { model.closeFolder() }
             textField(folder.name, placeholder = LauncherModel.DEFAULT_FOLDER_NAME, style = {
                 id("folder-name"); h(44.px); flexNone(); px(16.px); rounded(14.px)
                 bg(Color.White.withAlpha(0.1f)); border(0.px, Color.Transparent)

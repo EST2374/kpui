@@ -16,6 +16,7 @@ AT-SPI), in the JVM's window, and in a browser's page (as ARIA elements over the
   that closes when clicked beside it, is not a button but a group. If it has texts too, say what
   it is: `role(Role.Dialog)` on the card has them read one by one.
 - Texts outside such elements are read on their own, in the order they are in the tree.
+- What lies behind an open `dialog`, `sheet` or other modal popover is not read until it closes.
 - The components say what they are: `button`, `checkbox` and `radio` (with whether they are
   checked), `switch`, `slider` (with its value, and steps up and down), `textField` (with its
   placeholder as the label), `progressBar`, `heading`, the menu and its items, `menuBar`,
@@ -44,6 +45,10 @@ div {
     onAccessibilityAction(AccessibilityAction.Increment) { rating++ }
     onAccessibilityAction(AccessibilityAction.Decrement) { rating-- }
 }
+
+// Something opened over the page that is no popover: what comes before it among its siblings is
+// covered, so it is not read and Tab passes it by.
+div { absolute(); inset(0.px); modal(); role(Role.Dialog); label(folder.name); apps(folder) }
 
 // A text read as a heading.
 text("Settings") { role(Role.Heading) }

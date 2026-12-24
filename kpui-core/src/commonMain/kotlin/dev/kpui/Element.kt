@@ -19,6 +19,9 @@ abstract class Element {
     /** Whether [layout] ran, so that [node] can be read. */
     internal val isLaidOut: Boolean get() = ::node.isInitialized
 
+    /** Whether the element keeps its siblings before it out of reach, see [Div.modal]. */
+    internal open val coversWhatIsBefore: Boolean get() = false
+
     internal var indexInParent = 0
 
     /** The element this one was added to, so that adding it somewhere else can take it out. */
@@ -188,6 +191,8 @@ class ViewElement(val view: View) : Element() {
 
     /** The elements the view showed in the last frame, for what walks them afterwards. */
     internal val shownContent: Element? get() = cache?.content
+
+    internal override val coversWhatIsBefore: Boolean get() = shownContent?.coversWhatIsBefore == true
 
     // The view whose elements hold this one, and the slot of [cache] among the views embedded
     // in it, as of the last layout that visited this element. Kept here as well as in the cache
@@ -431,6 +436,9 @@ open class Div : Element(), Styled, ParentElement {
     internal var autoFocus = false
         private set
     private var occluding = false
+
+    /** Set by [modal]: the siblings before this element are out of reach. */
+    private var coversSiblings = false
     internal var showScrollbars = true
     internal var sticksToBottom = false
     private var scrollHandle: ScrollHandle? = null
@@ -564,6 +572,7 @@ open class Div : Element(), Styled, ParentElement {
         if (focusable) into.add("focusable")
         if (autoFocus) into.add("autoFocus")
         if (occluding) into.add("occlude")
+        if (coversSiblings) into.add("modal")
         if (!showScrollbars) into.add("scrollbars=false")
         if (sticksToBottom) into.add("stickToBottom")
         if (scrollHandle != null) into.add("trackScroll")
@@ -647,6 +656,39 @@ open class Div : Element(), Styled, ParentElement {
 
     /** Makes the element catch pointer input even without any handler, shielding what is behind it. */
     fun occlude(): Div = apply { occluding = true }
+
+    /**
+     * Says that this element covers the siblings that come before it, as a dialog, an opened
+     * folder or a page over another one does that is no [popover]: they still show around it, but
+     * cannot be used until it is gone. A screen reader does not read them, Tab does not stop in
+     * them, and the element catches the pointer ([occlude]). Siblings after it lie above it and
+     * stay in reach.
+     *
+     * ```
+     * div {
+     *     relative()
+     *     homeScreen()
+     *     if (open != null) div { absolute(); inset(0.px); modal(); folder(open) }
+     * }
+     * ```
+     *
+     * Focus stays where it is when the element appears: give what is to have it [autoFocus] or a
+     * [FocusHandle]. A modal popover (`dialog`, `sheet`) does all this by itself, for the whole
+     * window.
+     */
+    fun modal(value: Boolean = true): Div = apply {
+        coversSiblings = value
+        if (value) occluding = true
+    }
+
+    internal override val coversWhatIsBefore: Boolean
+        get() = coversSiblings && isLaidOut && node.style.display != Display.None
+
+    /** The index of the first child that no other child covers ([modal]); 0 in nearly every element. */
+    internal fun firstInReach(): Int {
+        for (i in children.indices.reversed()) if (children[i].coversWhatIsBefore) return i
+        return 0
+    }
 
     fun scrollbars(visible: Boolean): Div = apply { showScrollbars = visible }
 

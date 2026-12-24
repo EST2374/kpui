@@ -1039,6 +1039,8 @@ class LauncherTest {
         val inside = tree.nodes.filter(::inPanel)
         assertEquals("Folder", panel.label)
         assertTrue(inside.any { it.role == Role.TextField }, tree.dump())
+        // The home screen shows through around it, and is not read.
+        assertTrue(tree.find("Mail") == null && tree.find("All apps") == null, tree.dump())
         for (name in listOf("Gallery", "Maps")) {
             val app = inside.single { it.label == name }
             assertTrue(app.role == Role.Button && AccessibilityAction.Default in app.actions, tree.dump())
@@ -1058,6 +1060,7 @@ class LauncherTest {
         for (text in listOf("Remove Mail from the home screen?", "The app stays installed and in All apps.")) {
             assertTrue(tree.find(text)?.role == Role.Text, "'$text' in\n${tree.dump()}")
         }
+        assertTrue(tree.find("Remove Notes") == null, "what the question covers:\n${tree.dump()}")
         assertTrue(window.performAccessibilityAction(tree.find("Remove")!!.id, AccessibilityAction.Default))
         settle()
         assertTrue(window.semantics().find("Mail") == null)

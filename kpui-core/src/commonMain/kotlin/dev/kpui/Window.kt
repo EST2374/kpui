@@ -2766,6 +2766,7 @@ class Window(private val host: WindowHost, private val root: View) {
         val candidates = ArrayList<ElementId>()
         // A modal popover, or one that has focus, keeps it.
         val trap = focusTrap()
+        val covered = coveredElements(trap?.popover?.box ?: rootElement)
         val first = trap?.boxFirst ?: 0
         val end = trap?.boxEnd ?: hitboxes.size
         // How many candidates were painted before the focused element, when it is none itself.
@@ -2774,6 +2775,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val element = hitboxes.elements[i] ?: continue
             val id = hitboxes.ids[i] ?: continue
             if (id == focused) before = candidates.size
+            if (covered != null && element in covered) continue
             // Text that only shows takes focus by a click, to select, but Tab passes it by.
             if (element.focusable && element.enabled && (element as? TextInput)?.isReadOnly != true) candidates.add(id)
         }
@@ -2798,6 +2800,23 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         setFocus(candidates[next], visible = true)
         revealFocused()
+    }
+
+    /** The elements under [root] that lie behind one with [Div.modal]; `null` when there is none, as nearly always. */
+    private fun coveredElements(root: Element): Set<Div>? {
+        var covered: HashSet<Div>? = null
+        fun visit(element: Element, behind: Boolean) {
+            when (element) {
+                is ViewElement -> element.shownContent?.let { visit(it, behind) }
+                is Div -> {
+                    if (behind) (covered ?: HashSet<Div>().also { covered = it }).add(element)
+                    val first = element.firstInReach()
+                    for (i in element.children.indices) visit(element.children[i], behind || i < first)
+                }
+            }
+        }
+        visit(root, behind = false)
+        return covered
     }
 
     // -----------------------------------------------------------------------------------------
@@ -3340,6 +3359,10 @@ class Window(private val host: WindowHost, private val root: View) {
     private var reportedChanges = -1L
     private var reportedSemantics: SemanticsTree? = null
 
+    // What each live region said last, by its node's id: one that a dialog covered for a while
+    // speaks again only if it changed meanwhile.
+    private val liveSaid = HashMap<Int, String>()
+
     /**
      * Called after every frame with what changed for a screen reader, while it is set: a host
      * sets it once an assistive technology is on, and passes the changes on (on Android as
@@ -3350,12 +3373,14 @@ class Window(private val host: WindowHost, private val root: View) {
         set(value) {
             field = value
             reportedSemantics = null
+            liveSaid.clear()
         }
 
     /**
      * What a screen reader is told about the frame painted last: the elements that have a
      * [Div.role] or take input, with their labels, values and bounds, and the texts around
-     * them, in reading order. Built when asked, once for a frame and those after it in which
+     * them, in reading order, without what lies behind a modal popover or an element with
+     * [Div.modal]. Built when asked, once for a frame and those after it in which
      * nothing but a canvas that moves by itself ([PaintScope.nextFrame]) was painted again.
      */
     fun semantics(): SemanticsTree {
@@ -3364,7 +3389,10 @@ class Window(private val host: WindowHost, private val root: View) {
         val ids = HashMap<ElementId, Int>()
         building = ids
         val tree = try {
-            SemanticsBuilder(this).build(rootElement, openPopovers.map { it.popover.box })
+            SemanticsBuilder(this).build(
+                rootElement, openPopovers.map { it.popover.box },
+                firstInReach = openPopovers.indexOfLast { it.popover.modal },
+            )
         } finally {
             building = null
         }
@@ -3387,6 +3415,7 @@ class Window(private val host: WindowHost, private val root: View) {
         reportedSemantics = tree
         reportedChanges = frameChanges
         if (before == null) {
+            for (node in tree.nodes) if (node.liveRegion != null) liveSaid[node.id] = tree.spokenText(node.id)
             listener(SemanticsUpdate(tree.nodes.map { it.id }, structure = true))
             return
         }
@@ -3405,10 +3434,11 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         // A live region speaks when its text as a whole changed, which can be a text deep inside
         // it, or when it appeared with something to say.
+        if (liveSaid.isNotEmpty()) liveSaid.keys.retainAll { tree.node(it)?.liveRegion != null || it in tree.behind }
         for (node in tree.nodes) {
             if (node.liveRegion == null) continue
             val said = tree.spokenText(node.id)
-            val earlier = if (before.node(node.id) == null) "" else before.spokenText(node.id)
+            val earlier = liveSaid.put(node.id, said) ?: ""
             if (said.isNotEmpty() && said != earlier) (live ?: ArrayList<Int>().also { live = it }).add(node.id)
         }
         val speaks = live ?: emptyList()
@@ -3460,6 +3490,8 @@ class Window(private val host: WindowHost, private val root: View) {
     /** The element behind the node [id] of the last [semantics], if it is still shown. */
     private fun semanticElement(id: Int): Pair<ElementId, Div>? {
         val elementId = semanticElements[id] ?: return null
+        // Behind something modal it is out of reach, as it is for the pointer.
+        if (builtSemantics?.behind?.contains(id) == true) return null
         val element = elementOf(elementId) ?: return null
         return elementId to element
     }
