@@ -574,17 +574,28 @@ class WeatherView(
         div {
             id("scene-effect"); col(); gap(14.px); mx(12.px); mt(12.px); p(16.px); drop(palette.surface, 18f)
             text("Scene") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
+            choices("Weather", SceneEffect.entries, model.sceneEffect, "effect", { it.label }) { model.sceneEffect = it }
+            choices("Person", listOf(null) + ScenePerson.entries, model.scenePerson, "person", { it?.label ?: "By place" }) { model.usePerson(it) }
+        }
+    }
+
+    /** What is chosen of [options] in the scene, as buttons under a [title] that go on in the next line where there is no more room. */
+    private fun <T> Div.choices(title: String, options: List<T>, chosen: T, key: String, label: (T) -> String, pick: (T) -> Unit) {
+        val palette = theme.palette
+        div {
+            col(); gap(8.px)
+            text(title) { size(15.px) }
             div {
                 row(); wrap(); gap(8.px)
-                for (effect in SceneEffect.entries) {
-                    val on = effect == model.sceneEffect
+                for (option in options) {
+                    val on = option == chosen
                     div {
-                        id("effect-${effect.name}"); h(36.px); px(12.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-                        role(Role.Button); label("Scene: ${effect.label}")
+                        id("$key-${option ?: "none"}"); h(36.px); px(12.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
+                        role(Role.Button); label("$title in the scene: ${label(option)}")
                         bg(if (on) palette.accent else palette.surfacePressed)
                         active { opacity(0.85f) }
-                        onClick { model.sceneEffect = effect }
-                        text(effect.label) { size(14.px); color(if (on) palette.onAccent else palette.text) }
+                        onClick { pick(option) }
+                        text(label(option)) { size(14.px); color(if (on) palette.onAccent else palette.text) }
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package dev.kpui.examples.android
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -136,11 +137,20 @@ class EditorActivity : Activity() {
         val view = IdeView(fs, root, servers)
         view.onOpenFolder = ::pickFolder
         view.onConnect = ::askForComputer
+        view.onOpenUrl = ::openInBrowser
         view.changeSettings(EditorSettings.decode(preferences.getString(SETTINGS, null).orEmpty()))
         view.onSettingsChange = { preferences.edit().putString(SETTINGS, it.encode()).apply() }
         session?.let { view.restore(it, histories) }
         ide = view
         home.content = view
+    }
+
+    private fun openInBrowser(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            // A phone without a browser: the address stays text.
+        }
     }
 
     // The form for a project on a computer (EM4), filled with the one of last time.

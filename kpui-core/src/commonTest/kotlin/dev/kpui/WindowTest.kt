@@ -688,6 +688,19 @@ class WindowTest {
     }
 
     @Test
+    fun aSpaceTypedIntoWhatTakesClicksTooIsText() {
+        val (window, view, _) = window {
+            div { size(20.px); onTextInput { log.add("typed '$it'") }; onClick { log.add("click") } }
+        }
+        window.click(10f, 10f)
+        // A host whose text comes on its own, as a browser's, keeps the text of a key that was used.
+        assertFalse(window.keyDown(Keys.Space))
+        window.textInput(" ")
+        assertTrue(window.keyDown(Keys.Enter))
+        assertEquals(listOf("click", "typed ' '", "click"), view.log)
+    }
+
+    @Test
     fun tabGoesOnFromAFocusedElementThatIsNoTabStop() {
         val (window, view, _) = window {
             div {
@@ -2082,6 +2095,49 @@ class WindowTest {
     }
 
     @Test
+    fun aWordMarkedBesideTheCaretLeavesTheCaretWhereItIs() {
+        val (window, view, _) = window {
+            div { textInput(text, { text = it }) { w(150.px) } }
+        }
+        window.click(5f, 5f)
+        // How Gboard follows a hardware keyboard: it marks the word it saw, when the next letter is typed already.
+        window.textInput("m")
+        window.textInput("i")
+        window.setCompositionRange(0, 1)
+        assertEquals(ImeText("mi", 2, 2, 0, 1), window.imeText)
+        window.redraw()
+        assertTrue(window.finishComposition())
+        window.textInput("n")
+        assertEquals("min", view.text)
+        // The word marked whole, and a key after it.
+        window.setCompositionRange(0, 3)
+        window.finishComposition()
+        window.textInput(" ")
+        assertEquals("min ", view.text)
+        window.setCompositionRange(0, 3)
+        window.finishComposition()
+        window.keyDown(Keys.Backspace)
+        assertEquals("min", view.text)
+        // Within a word, too.
+        window.setImeSelection(1, 1)
+        window.setCompositionRange(0, 3)
+        window.finishComposition()
+        window.textInput("a")
+        assertEquals("main", view.text)
+        // Marked after the caret, and deleted around the caret instead of around the word.
+        window.setImeSelection(2, 2)
+        window.setCompositionRange(3, 4)
+        assertEquals(ImeText("main", 2, 2, 3, 4), window.imeText)
+        window.deleteSurroundingText(1, 0)
+        assertEquals("min", view.text)
+        assertEquals(ImeText("min", 1, 1), window.imeText)
+        // What is composed next takes the place of the marked word, and the caret goes with it.
+        window.setCompositionRange(2, 3)
+        window.setComposition("st")
+        assertEquals(ImeText("mist", 4, 4, 2, 4), window.imeText)
+    }
+
+    @Test
     fun anInputMethodDeletesAroundTheSelectionAndTheComposition() {
         val (window, view, _) = window {
             div { textInput(text, { text = it }) { w(150.px) } }
@@ -2566,6 +2622,21 @@ class WindowTest {
         copy.close().moveTo(1f, 2f)
         assertEquals(path.outlineHash(), copy.outlineHash())
         assertTrue(path.outlineHash() != copy.lineTo(0f, 0f).outlineHash())
+        // The rule it is filled by is a change like any other, once.
+        val before = path.revision
+        val hash = path.outlineHash()
+        path.platformPath = "made by the non-zero rule"
+        assertTrue(path.evenOdd().isEvenOdd)
+        assertEquals(null, path.platformPath)
+        assertEquals(before + 1, path.evenOdd().revision)
+        assertTrue(hash != path.outlineHash())
+        assertEquals(hash, path.evenOdd(false).outlineHash())
+        // So is a soft edge.
+        val sharp = path.revision
+        assertEquals(sharp + 1, path.blurred(3f).blurred(3f).revision)
+        assertTrue(hash != path.outlineHash())
+        assertEquals(0f, path.blurred(-1f).blur)
+        assertEquals(hash, path.outlineHash())
     }
 
     @Test
