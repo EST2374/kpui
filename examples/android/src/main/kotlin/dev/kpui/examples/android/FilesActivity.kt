@@ -60,12 +60,11 @@ class FilesActivity : Activity() {
                 override fun askAccess() {
                     if (Build.VERSION.SDK_INT >= 30) {
                         val page = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
-                        try {
-                            startActivity(page)
-                        } catch (e: ActivityNotFoundException) {
-                            // Some phones have only the list of all apps with the access.
-                            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                        }
+                        // Some phones have only the list of all apps with the access.
+                        startOrTell(
+                            this@FilesActivity, "This phone does not show the page. Look for \"all files access\" in its settings",
+                            page, Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                        )
                     } else {
                         requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), ASK)
                     }
@@ -80,6 +79,9 @@ class FilesActivity : Activity() {
                         true
                     } catch (e: ActivityNotFoundException) {
                         false
+                    } catch (e: SecurityException) {
+                        // An app that answers the kind of file but keeps the door shut to others.
+                        false
                     }
                 }
 
@@ -91,11 +93,7 @@ class FilesActivity : Activity() {
                     send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     // The share sheet grants and previews what the clip data carries too.
                     send.clipData = ClipData.newRawUri("", uris[0]).apply { for (u in uris.drop(1)) addItem(ClipData.Item(u)) }
-                    try {
-                        startActivity(Intent.createChooser(send, null))
-                    } catch (e: ActivityNotFoundException) {
-                        // Nothing takes files: there is nothing to share with.
-                    }
+                    startOrTell(this@FilesActivity, "No app on this device takes files", Intent.createChooser(send, null))
                 }
             },
         )

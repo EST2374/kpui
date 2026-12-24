@@ -2,12 +2,17 @@
 
 A UI framework for Kotlin that brings the architecture of [GPUI](https://www.gpui.rs/) (the
 framework behind the Zed editor) to Kotlin Multiplatform, with a syntax as light as Jetpack
-Compose. One code base runs on the desktop (Linux, Windows, macOS) and on Android, including
-plain Android projects that do not use Kotlin Multiplatform.
+Compose. One code base runs on the desktop (Linux, Windows, macOS), on Android (plain Android
+projects without Kotlin Multiplatform included), in the browser (Kotlin/Wasm) and, on Linux, as a
+native program without a JVM.
 
 Project site: [est2374.github.io/kpui](https://est2374.github.io/kpui/), with
 [guides](https://est2374.github.io/kpui/docs/), the [API reference](https://est2374.github.io/kpui/api/) and
 the [example apps to try in the browser](https://est2374.github.io/kpui/try/).
+
+**Here for the apps, not for the code?** A launcher, a keyboard, notes, weather, photos and more
+for Android phones are made with kpui. [Using the kpui apps](https://est2374.github.io/kpui/guide/) says in plain
+words what there is, what each app may see, and how to try them.
 
 | Desktop, light | Desktop, dark | Android |
 | --- | --- | --- |
@@ -55,8 +60,8 @@ fun main() = application {
 ```
 
 Windows draw with Skia. With `kpui-wgpu` on the class path (Java 22 or later) and
-`KPUI_RENDERER=gpu` they draw with WebGPU instead; for now on Linux (X11 or XWayland) and
-Windows, see [the roadmap](docs/ROADMAP.md) (M5, and M5b for macOS).
+`KPUI_RENDERER=gpu` they draw with WebGPU instead, on Linux (X11 or XWayland) and on Windows;
+macOS is still to come (M5b in [the roadmap](docs/ROADMAP.md)).
 Windows follow the screen's scale, on Wayland desktops too, where AWT runs under XWayland;
 `KPUI_SCALE=1.5` sets one by hand.
 
@@ -69,17 +74,25 @@ override fun onCreate(savedInstanceState: Bundle?) {
 }
 ```
 
+The browser and native programs have a host of their own (`kpui-web`, `kpui-native`):
+[examples/web](examples/web) and [examples/native](examples/native) are the shortest programs to
+start from.
+
 ## What is in the box
 
 **Elements** (`kpui-core`): `div`, `text`, `img`, `icon` (SVG path data), `canvas` (custom
 drawing), `uniformList` and `list` (virtualised, with one row height or rows of any height,
-tested with 100,000 rows), `textInput`.
+tested with 100,000 rows), `textInput`, `pager` (pages to swipe through), `zoomPan`, `lottie`
+(animations from After Effects), `terminalGrid`, and `platformView` for a native Android view
+among kpui's elements. Pictures are PNG, JPEG, WebP and GIF, the moving ones too, and a canvas
+draws 3D scenes, with models from Blender (glTF).
 
 **Styling**, Tailwind-like, as calls inside the block or chained: flexbox (`flex`, `row`, `col`,
-`wrap`, `gap`, `grow`, `flex1`, `itemsCenter`, `justifyBetween`, ...), sizes in `px` and
-`percent` or in steps of a spacing scale (`p(4)` is 16 px, `p(16.px)` too), padding and margin,
-`absolute` positioning, backgrounds and gradients, borders, rounded corners, shadows, opacity,
-scrolling, inherited text styles, and state styles:
+`wrap`, `gap`, `grow`, `flex1`, `itemsCenter`, `justifyBetween`, ...) and CSS grids (`grid`,
+`gridCols`, `colSpan`), sizes in `px` and `percent` or in steps of a spacing scale (`p(4)` is
+16 px, `p(16.px)` too), padding and margin, `absolute` positioning, backgrounds and gradients,
+borders, rounded corners, shadows, opacity, rotation, scrolling, inherited text styles, and state
+styles:
 
 ```kotlin
 div {
@@ -98,19 +111,34 @@ views with `child(item.id, ::Row) { it.item = item }`, and `Kpui.staleReadCheck`
 `render` that read anything but state. `windowSizeClass()` (compact, medium, expanded) and
 `windowSize()` are state too: a view that reads them renders again on a resize, others do not.
 
-**Input**: mouse, touch (taps, drag scrolling with fling), wheel, keyboard focus with Tab
-traversal (scrolled into view, rings only for keyboard focus), typed actions with key contexts
-and rebindable keymaps (`onAction<Save> { }`, `"ctrl-k ctrl-s"` sequences, as in GPUI),
-shortcuts such as `onKey("escape") { }`, text entry with selection and clipboard, and the Android soft keyboard,
-which keeps the focused field in view. On Android, text follows the system's font size.
+**Input**: mouse, touch (taps, long presses, double taps, drags, pinching, scrolling with
+fling), wheel, files dropped onto a window, keyboard focus with Tab traversal (scrolled into
+view, rings only for keyboard focus), typed actions with key contexts and rebindable keymaps
+(`onAction<Save> { }`, `"ctrl-k ctrl-s"` sequences, as in GPUI), shortcuts such as
+`onKey("escape") { }`, and text entry with selection, clipboard and input methods that compose in
+place. On Android the soft keyboard keeps the focused field in view, and text follows the
+system's font size.
 
-**Components** (`kpui-components`): `button`, `checkbox`, `radio`, `switch`, `slider`,
-`textField`, `progressBar`, `card`, `divider`, `heading`, `caption`, `surface`, and on popovers,
-which are drawn above the page and placed against their anchor: `menu`, `contextMenu`,
-`menuBar`, `commandPalette`, `tooltip`, `dialog` and `sheet`. Menu entries can be actions
-(`action(Save)`): greyed out where nothing handles them, with their key from the keymap.
-They tell screen readers what they are; on Android TalkBack reads and operates them
-([docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)).
+**The platform from common code**: system notifications with replies, settings, encrypted
+secrets, picking and sharing files, asking for permissions, and what survives when Android ends
+the app in the background.
+
+**Components** (`kpui-components`):
+
+- Buttons and choices: `button`, `iconButton`, `chip`, `checkbox`, `radio`, `switch`,
+  `segmentedButton`, `select`, `slider`, `datePicker`, `timePicker`.
+- Text: `heading`, `caption`, `textField`, `textArea`, `searchField`, `selectableText`.
+- Around the content: `surface`, `card`, `divider`, `badge`, `progressBar`, `progressCircle`,
+  `splitPane`, `tree`, `snackbar`.
+- Getting around: `topBar`, `navigationBar`, `tabBar`, `drawer`, and `Nav` with `navHost` for
+  screens with a back stack.
+- On popovers, which are drawn above the page, placed against their anchor and come and go with
+  a short motion: `menu`, `contextMenu`, `menuBar`, `commandPalette`, `tooltip`, `dialog`,
+  `sheet`.
+
+Menu entries can be actions (`action(Save)`): greyed out where nothing handles them, with their
+key from the keymap. The components tell screen readers what they are; TalkBack on Android and
+AT-SPI on Linux read and operate them ([docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)).
 
 ## Theming, the Qt way
 
@@ -132,6 +160,9 @@ ThemeManager.light = brand.styled {
 button("Delete", ButtonVariant.Danger) { w(200.px); onClick { remove() } }
 ```
 
+A theme also says how its corners are cut (`brand.withCorners(CornerStyle.Leaf)`), and
+`material3Theme(seed)` is the component set in the style of Material 3, its colours made out of one.
+
 `ThemeManager.mode` switches between `System`, `Light` and `Dark` at runtime. A window can
 have themes of its own (`window.themes = Themes(light = brand)`), and so can part of one:
 
@@ -149,15 +180,15 @@ themed(Theme.dark()) { bg(theme.palette.window); button("Run") { } }   // a dark
 | `.hover(\|s\| ...)`, `.active(...)` | `hover { }`, `active { }`, `focus { }` |
 | `.id("x")` and element state | `id("x")` and `ElementState` |
 | `uniform_list`, `list`, `canvas`, `svg`, `img` | `uniformList`, `list`, `canvas`, `icon`, `img` |
-| `Scene` and platform renderers | `Scene` and `SceneRenderer` (Skia on desktop, `android.graphics` on Android) |
-| Taffy | an own flexbox engine in `Layout.kt` |
+| `Scene` and platform renderers | `Scene` and `SceneRenderer` (Skia or WebGPU on the desktop, `android.graphics` on Android, WebGPU or WebGL 2 in the browser) |
+| Taffy | an own flexbox and grid engine in `Layout.kt` |
 
 Like GPUI, kpui keeps state in entities, rebuilds the elements of a view when it changes and
 reuses unchanged views as a whole, and it draws through a display list, so a GPU renderer of its
-own can replace Skia without touching elements. That renderer exists, on WebGPU and for now on
-Linux (`kpui-gpu`, `kpui-wgpu`). The libraries compile for Kotlin/Native, and on Linux the
-gallery runs as a native program in an SDL3 window drawn with WebGPU (`kpui-native`,
-`examples/native`); see [docs/ROADMAP.md](docs/ROADMAP.md). Where GPUI's own repository answers
+own can replace Skia without touching elements. That renderer exists (`kpui-gpu`): it draws with
+WebGPU in JVM windows on Linux and Windows (`kpui-wgpu`), in native programs in an SDL3 window
+(`kpui-native`, `examples/native`), and in the browser, where WebGL 2 stands in for WebGPU if
+there is none (`kpui-web`). See [docs/ROADMAP.md](docs/ROADMAP.md). Where GPUI's own repository answers
 kpui's open items is collected in [docs/GPUI-REFERENCE.md](docs/GPUI-REFERENCE.md).
 
 ## When kpui, when Compose
@@ -178,10 +209,11 @@ for large trees that are not a lazy list, where kpui keeps what did not change, 
 desktop program without a JVM (Linux today), and when you want rendering you can reason about:
 `render` runs when a view's state changed, never for hover or scrolling.
 
-**Take Compose** for forms and business apps, for iOS and the web, and whenever you need what
-its ecosystem brings: Material, navigation, accessibility, tooling, libraries and a team that
-already knows it. With lazy lists and ordinary screens it is close to kpui in speed, and kpui is
-young: at version 0.1, screen readers checked on Android and Linux only, no macOS or Windows native windows.
+**Take Compose** for iOS, and whenever you need what its ecosystem brings: Material in full,
+previews and other tooling, libraries and a team that already knows it. With lazy lists and
+ordinary screens it is close to kpui in speed, and kpui is young: at version 0.1, with screen
+readers checked on Android and Linux only, native programs released for Linux only, and Safari
+unchecked.
 
 ## Building and running
 
@@ -192,8 +224,10 @@ Chrome listed in [AGENTS.md](AGENTS.md).
 
 ```bash
 ./gradlew :examples:desktop:run                # the gallery in a window
+./gradlew :examples:desktop:runToolbox         # every example app, opened from one page
 ./gradlew :examples:desktop:screenshots        # the gallery as PNGs in screenshots/, no window
 ./gradlew :examples:android:assembleDebug      # the gallery as an APK
+./gradlew :examples:web:wasmJsBrowserDevelopmentRun   # the gallery as a web page
 ./gradlew verify                               # tests + screenshots + Android build, as in CI
 ./gradlew :benchmarks:run                      # frame-cost benchmarks, see benchmarks/README.md
 ./gradlew :benchmarks:runNative                # the same on Kotlin/Native, see docs/PERFORMANCE.md
@@ -213,9 +247,12 @@ dependencies {
 }
 ```
 
-`kpui-core` and `kpui-components` cover the JVM desktop, Android (API 24+) and Kotlin/Native on
-Linux, macOS and Windows. `kpui-gpu`, `kpui-wgpu` and `kpui-native` are experimental and run on
-Linux, `kpui-wgpu` also on Windows when built there. What is stable and what is not:
+`kpui-core` and `kpui-components` cover the JVM desktop, Android (API 24+), the browser
+(Kotlin/Wasm) and Kotlin/Native on Linux, macOS and Windows. `kpui-gpu`, `kpui-wgpu` and
+`kpui-native` are experimental. `kpui-native` is published for Linux on x86-64 and ARM64,
+`kpui-wgpu` for Linux; on Windows it runs when built there.
+`kpui-web`, the browser's host, is not on Maven Central yet: build it from this repository.
+What is stable and what is not:
 [docs/STABILITY.md](docs/STABILITY.md); how releases are
 made: [docs/RELEASING.md](docs/RELEASING.md).
 
@@ -226,15 +263,18 @@ kpui-core/         framework: elements, layout, state, input, scene; desktop and
 kpui-components/   theme system and component set
 kpui-gpu/          the GPU renderer: batching, glyph atlas, shaders and their CPU reference
 kpui-wgpu/         its WebGPU backend (wgpu-native through Java's FFM, Java 22+)
-kpui-native/       Kotlin/Native on Linux: text, SDL3 windows, the WebGPU renderer
+kpui-native/       Kotlin/Native on Linux (and Windows, built there): text, SDL3 windows, the
+                   WebGPU renderer
 kpui-web/          the browser (Kotlin/Wasm): fonts, HarfBuzz shaping, glyphs drawn in Kotlin,
-                   a canvas host and the WebGPU renderer
+                   a canvas host and the WebGPU and WebGL 2 renderers
 benchmarks/        frame-cost benchmarks for the roadmap's performance work
 examples/          gallery (shared), example apps (launcher, phone, messages, notes, files, weather,
-                   ...), the code editor, and the desktop, Android, native and web hosts
+                   ...), the keyboard, the code editor, a Linux desktop shell, and the desktop,
+                   Android, native and web hosts
 docs/              ARCHITECTURE.md, ROADMAP.md, PERFORMANCE.md, ASSESSMENT.md, STABILITY.md, ...
-site/              the project site and its guides, published to GitHub Pages with docs/images
-                   and the API reference that Dokka makes
+site/              the project site, its guides and the page for the apps' users (guide/),
+                   published to GitHub Pages with docs/images and the API reference that Dokka
+                   makes
 ```
 
 Contributors and coding agents start with [AGENTS.md](AGENTS.md); the internals are described in
@@ -243,15 +283,17 @@ and where kpui stands against Compose and GPUI in [docs/ASSESSMENT.md](docs/ASSE
 
 ## Status
 
-Version 0.1, an early but working foundation. Verified so far: the test suites, headless
-rendering on Linux, and the gallery on an Android emulator and a phone (rendering, taps, text entry with
-the soft keyboard, drag scrolling, theme switching). Not there yet:
+Version 0.1.0 is released; `main` is on the way to 0.2.0. An early but working foundation: the
+tests run on the JVM, on Kotlin/Native (x86-64, and ARM64 under qemu) and in a headless Chrome,
+the pictures of the gallery are compared between them, and the maintainer uses the launcher and
+several of the apps on their own phone. Not there yet:
 
 - layouts mirrored for right-to-left languages (right-to-left text itself is shaped,
-  selected and edited)
+  selected and edited), and texts in other languages than English in the example apps
 - blurred shadows on Android below API 28 (they render with hard edges)
-- iOS; Safari (unchecked; browsers without WebGPU draw with WebGL 2); screen readers on
-  Windows and macOS (Android has TalkBack, Linux AT-SPI)
+- iOS; Safari (unchecked); the GPU renderer and native windows on macOS
+- screen readers on Windows and macOS (unchecked; Android has TalkBack, Linux AT-SPI, and the
+  browser builds a tree for them that no screen reader has read yet)
 
 The long-term goal and end-to-end test is a code editor with the workflow of an IntelliJ-like
 IDE, built entirely on kpui, on the desktop and on Android phones; see the editor track in

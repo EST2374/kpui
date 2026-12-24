@@ -9,6 +9,7 @@ import dev.kpui.ScrollHandle
 import dev.kpui.overflowYScroll
 import dev.kpui.View
 import dev.kpui.VirtualClock
+import dev.kpui.col
 import dev.kpui.div
 import dev.kpui.h
 import dev.kpui.px
@@ -17,9 +18,12 @@ import dev.kpui.w
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /** Sends a message and gets a reply two seconds later, as the chat example's model would. */
 private class Conversation : Entity() {
@@ -100,6 +104,36 @@ class HeadlessWindowTest {
     }
 
     @Test
+    fun aTextThatWrapsIsFoundWhole() {
+        var clicks = 0
+        val notice = "The app may not read where the photos were taken. Allow it in the settings."
+        val window = HeadlessWindow(200, 400) {
+            object : View() {
+                override fun render(): Element = div {
+                    col()
+                    div { id("allow"); w(160.px); onClick { clicks++ }; text(notice) }
+                    div { w(160.px); text("The app may not read where the photos were taken either, says this one.") { maxLines(2); ellipsis() } }
+                    div { id("list"); w(160.px); h(20.px); overflowYScroll(); text("This one scrolls and shows its first line of several.") }
+                }
+            }
+        }
+        try {
+            assertTrue(window.find { it.text != null }.none { it.text == notice }, "it takes several lines")
+            assertTrue(window.shows(notice))
+            assertTrue(window.shows("photos were taken. Allow it"))
+            window.clickText(notice)
+            assertEquals(1, clicks, "in its middle")
+            // Only what shows counts: not what an ellipsis stands for, nor what is scrolled away.
+            assertTrue(window.shows("The app may not read"))
+            assertFalse(window.shows("says this one"))
+            assertTrue(window.shows("This one"))
+            assertFalse(window.shows("line of several"))
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
     fun whatIsLaunchedRunsBeforeTheNextFrame() {
         val clock = VirtualClock()
         val conversation = Conversation()
@@ -111,6 +145,46 @@ class HeadlessWindowTest {
             assertEquals(listOf("Hi"), conversation.lines)
             assertFalse(clock.isIdle)
             assertEquals(0L, clock.nowMillis)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun awaitUntilWaitsForWorkOfOtherThreads() {
+        val entity = object : Entity() {
+            var name by state("Reading")
+
+            fun read() {
+                launch { name = withContext(Dispatchers.IO) { Thread.sleep(30); "Read" } }
+            }
+        }
+        val clock = VirtualClock()
+        val window = HeadlessWindow(240, 160, clock = clock) {
+            object : View() {
+                override fun render(): Element = div { text(entity.name) }
+            }
+        }
+        try {
+            entity.read()
+            assertTrue(window.shows("Reading"))
+            window.awaitUntil { shows("Read") && !shows("Reading") }
+            assertEquals(0L, clock.nowMillis, "the window's own time stands still")
+            val failure = assertFailsWith<AssertionError> { window.awaitUntil(20) { shows("Written") } }
+            assertTrue("\"Read\"" in failure.message!!, failure.message)
+        } finally {
+            window.dispose()
+        }
+    }
+
+    @Test
+    fun semanticsKnowOfAChangeJustMade() {
+        val conversation = Conversation()
+        val window = HeadlessWindow(240, 160, clock = VirtualClock()) { ConversationView(conversation) }
+        try {
+            window.renderFrame()
+            conversation.lines = listOf("Hello")
+            assertTrue(window.semantics().find("Hello") != null)
         } finally {
             window.dispose()
         }

@@ -79,10 +79,28 @@ private object Detached {
  * the view then renders again when the window is resized, and views that do not read it do
  * not. Outside a window's frame (a test calling `render()` itself) it is zero.
  *
+ * It is all of the window, on a phone with the system's bars; what they leave is [contentSize].
+ *
  * For a layout that changes between phones and larger windows, [windowSizeClass] is the better
  * question: it changes only at the breakpoints.
  */
 fun windowSize(): Size = currentInfo().size
+
+/**
+ * The room an app has in the window that is rendering the view: [windowSize] less what the
+ * system's bars, a camera cutout and the on-screen keyboard cover ([SystemAppearance.safeArea]),
+ * which a `surface { }` keeps its content clear of. On a phone the window is drawn edge to edge
+ * and [windowSize] is all of it, bars included; a map, a sheet or a grid that is laid out by
+ * numbers takes them from here. The two are the same on the desktop.
+ *
+ * A view that reads it renders when the window is resized and when the bars or the keyboard
+ * come and go.
+ */
+fun contentSize(): Size {
+    val size = windowSize()
+    val safe = SystemAppearance.safeArea
+    return Size((size.width - safe.horizontal).coerceAtLeast(0f), (size.height - safe.vertical).coerceAtLeast(0f))
+}
 
 /**
  * The [SizeClass] of the window that is rendering the view: read it in `render` to choose a
