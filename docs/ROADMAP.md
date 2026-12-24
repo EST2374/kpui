@@ -2952,9 +2952,19 @@ renderer. It is where the input track and M7's Android part get their acceptance
   - [x] Android 17 guards the home network with the permission "Nearby devices": the phone asks
     for it before it connects to a computer there (not through `adb reverse`), and the form says
     what is missing when it was refused. Not yet tried on a phone.
-  - [ ] Left: encryption (the token keeps strangers out, but the network can read the code;
-    TLS needs certificates or a dependency). The phone keeps the token in the framework's secrets
-    since K7.
+  - [x] The connection is sealed (version 2 of the protocol): after the proofs every message
+    is encrypted with ChaCha20-Poly1305 (RFC 8439, in common code as SHA-256 is, checked
+    against the JDK's) under keys that both sides work out from the token and the handshake's
+    two nonces, one per direction, and numbered. The network between phone and computer could
+    read the code before, and with `--listen=` put itself in between and write files in the
+    phone's name; now it can neither read a message nor change, drop, repeat or reorder one,
+    and the client's proof covers what it asks for. The host no longer sends a proof: that the
+    phone can open its answer is one. An editor from before and a new one refuse each other,
+    the new phone with words that say which side to update, so nobody can talk a side into
+    the open protocol. Left: forward secrecy (whoever gets the token later can read a recorded
+    connection; a key exchange such as X25519 would close that), and a token that a person
+    made up can be guessed from a recorded handshake, as before.
+  - The phone keeps the token in the framework's secrets since K7.
 
 **E5 · Closer to IntelliJ.**
 - What someone who works in IntelliJ every day reaches for without thinking, with IntelliJ's

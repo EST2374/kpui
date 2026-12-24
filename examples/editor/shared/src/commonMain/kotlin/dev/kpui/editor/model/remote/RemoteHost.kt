@@ -29,7 +29,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Only paths inside [root] are served: a path with a `..` part or outside the folder is
  * refused. Of Git it says and does what the editor's own commands need for the files below
  * [root]. A client is as good as someone at this computer's keyboard: the build files and Git
- * hooks that it can write are run here. So the token is worth as much as a password.
+ * hooks that it can write are run here. So the token is worth as much as a password, and the
+ * keys that seal a connection come from it too.
  * [randomBytes] must be a secure source (`SecureRandom`), since the nonces come from it. [log]
  * hears who connected and what was refused.
  */
@@ -64,23 +65,29 @@ class RemoteHost(
         try {
             val nonce = RemoteProtocol.nonce(randomBytes)
             val answer = answerOfStranger(transport, nonce) ?: return
-            if (!RemoteProtocol.same(answer["proof"].asString(), RemoteProtocol.clientProof(token, nonce))) {
+            val clientNonce = answer["nonce"].asString()
+            val purpose = answer["purpose"].asString()
+            val wanted = answer["server"].asString()
+            val client = answer["client"].asString()
+            val proof = RemoteProtocol.clientProof(token, nonce, clientNonce.orEmpty(), purpose, wanted, client)
+            if (!RemoteProtocol.isNonce(clientNonce) || !RemoteProtocol.same(answer["proof"].asString(), proof)) {
                 log("Refused a client with a wrong token")
-                refuse(transport, "Wrong token")
+                // In the open: a client that does not know the token could not read it sealed.
+                refuse(transport, RemoteProtocol.WRONG_TOKEN)
                 return
             }
             transport.trust()
-            val clientNonce = answer["nonce"].asString() ?: return refuse(transport, "No nonce")
-            val purpose = answer["purpose"].asString()
+            val keys = RemoteProtocol.keys(token, nonce, clientNonce.orEmpty())
+            val sealed = SealedTransport(transport, sendKey = keys.host, receiveKey = keys.client) {
+                log("Ended a connection: a message did not come as the client sealed it")
+            }
             val server = if (purpose == RemoteProtocol.SERVER) {
-                val name = answer["server"].asString()
-                servers.firstOrNull { it.name == name } ?: return refuse(transport, "No language server $name here")
+                servers.firstOrNull { it.name == wanted } ?: return refuse(sealed, "No language server $wanted here")
             } else {
                 null
             }
-            if (purpose != RemoteProtocol.FILES && server == null) return refuse(transport, "Unknown purpose $purpose")
+            if (purpose != RemoteProtocol.FILES && server == null) return refuse(sealed, "Unknown purpose $purpose")
             val welcome = mapOf(
-                "proof" to RemoteProtocol.hostProof(token, clientNonce),
                 "root" to root,
                 "servers" to servers.map { mapOf("name" to it.name, "languages" to it.languages) },
                 "managesFiles" to fs.managesFiles,
@@ -91,12 +98,12 @@ class RemoteHost(
                 "saysEnd" to true,
             )
             if (server == null) {
-                transport.send(Json.write(welcome))
+                sealed.send(Json.write(welcome))
                 log("A client opened the files")
-                files(transport)
+                files(sealed)
             } else {
                 val mine = Served(transport)
-                val key = answer["client"].asString()?.let { "$it ${server.name}" }
+                val key = client?.let { "$it ${server.name}" }
                 val before = if (key == null) null else serving.withLock { served.put(key, mine) }
                 try {
                     // A project's index is for one server at a time.
@@ -104,10 +111,10 @@ class RemoteHost(
                         before.transport.close()
                         withTimeoutOrNull(GOODBYE_MILLIS) { before.ended.await() }
                     }
-                    val connection = server.connect(root) ?: return refuse(transport, "${server.name} is not installed here")
-                    transport.send(Json.write(welcome))
+                    val connection = server.connect(root) ?: return refuse(sealed, "${server.name} is not installed here")
+                    sealed.send(Json.write(welcome))
                     log("A client started ${server.name}")
-                    relay(transport, connection)
+                    relay(sealed, connection)
                 } finally {
                     mine.ended.complete(Unit)
                     // Also when this one was cancelled.

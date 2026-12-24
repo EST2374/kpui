@@ -306,7 +306,8 @@ class RemoteProject private constructor(
          * Connects to the host [open] reaches, shows it [token], and returns its project; throws
          * [RemoteException] with a message to show when the host cannot be reached or refuses.
          * The files' messages are read in [scope] (the UI's, in the editor: the editor's own
-         * calls come from there). [randomBytes] gives the client's nonces.
+         * calls come from there). [randomBytes] gives the client's nonces, which go into the keys
+         * that seal the connection: a program gives its platform's secure source.
          */
         suspend fun connect(
             open: () -> LspTransport,
@@ -371,26 +372,33 @@ class RemoteProject private constructor(
                 val hello = RemoteProtocol.receiveObject(transport)
                     ?: throw RemoteException((transport as? Unreachable)?.problem ?: "No editor answered there: is it running with --serve?")
                 if (hello["hello"].asString() != RemoteProtocol.NAME) throw RemoteException("That is no kpui editor", refused = true)
-                if (hello["version"] != RemoteProtocol.VERSION.toLong() && hello["version"] != RemoteProtocol.VERSION) {
+                val version = (hello["version"] as? Number)?.toLong()
+                if (version == RemoteProtocol.UNSEALED_VERSION.toLong()) throw RemoteException(RemoteProtocol.UNSEALED_HOST, refused = true)
+                if (version != RemoteProtocol.VERSION.toLong()) {
                     throw RemoteException("The host speaks another version (${hello["version"]})", refused = true)
                 }
-                val nonce = hello["nonce"].asString() ?: throw RemoteException("The host sent no nonce")
+                val nonce = hello["nonce"].asString()?.takeIf(RemoteProtocol::isNonce) ?: throw RemoteException("The host sent no nonce")
                 val mine = RemoteProtocol.nonce(randomBytes)
                 val answer = mutableMapOf<String, Any?>(
-                    "proof" to RemoteProtocol.clientProof(token, nonce),
+                    "proof" to RemoteProtocol.clientProof(token, nonce, mine, purpose, server, client),
                     "nonce" to mine,
                     "purpose" to purpose,
                 )
                 if (server != null) answer["server"] = server
                 if (client != null) answer["client"] = client
                 transport.send(Json.write(answer))
-                val welcome = RemoteProtocol.receiveObject(transport) ?: throw RemoteException("The host ended the connection")
+                val reply = transport.receive() ?: throw RemoteException("The host ended the connection")
+                val keys = RemoteProtocol.keys(token, nonce, mine)
+                val opened = SealedTransport.open(keys.host, 0, reply) ?: throw RemoteException(refusal(reply), refused = true)
+                val welcome = try {
+                    Json.parse(opened).asObject()
+                } catch (malformed: Exception) {
+                    null
+                } ?: throw RemoteException("The host ended the connection")
+                // Sealed, so these are the host's own words.
                 RemoteProtocol.errorOf(welcome)?.let { throw RemoteException(it, refused = true) }
-                if (!RemoteProtocol.same(welcome["proof"].asString(), RemoteProtocol.hostProof(token, mine))) {
-                    throw RemoteException("The host does not know the token", refused = true)
-                }
                 transport.trust()
-                return transport to welcome
+                return SealedTransport(transport, sendKey = keys.client, receiveKey = keys.host, received = 1) to welcome
             } catch (failure: Exception) {
                 transport.close()
                 if (failure is RemoteException) throw failure
@@ -410,6 +418,17 @@ internal class Patience(
     /** How long that may take. */
     val pingMillis: Long = 3_000,
 )
+
+// What to say of an answer that is not sealed with the token's keys. A host that knows another
+// token says so in the open; whatever else comes there can be anyone's words, and is not shown.
+private fun refusal(reply: String): String {
+    val error = try {
+        Json.parse(reply).asObject()?.let(RemoteProtocol::errorOf)
+    } catch (malformed: Exception) {
+        null
+    }
+    return if (error == RemoteProtocol.WRONG_TOKEN) RemoteProtocol.WRONG_TOKEN else RemoteProtocol.NOT_THE_HOST
+}
 
 /** A transport that can say why it could not connect, for the message a failed handshake shows. */
 interface Unreachable {
