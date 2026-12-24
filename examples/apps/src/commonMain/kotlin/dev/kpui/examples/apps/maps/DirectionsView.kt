@@ -233,18 +233,24 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
     /** How far the map's buttons move up, out of the sheet's way. */
     fun lift(width: Float, height: Float): Float =
-        if (width >= WIDE || directions.editing != null) 0f else shownSheet(height, directions.collapsed)
+        if (beside(width, height) || directions.editing != null) 0f else shownSheet(height, directions.collapsed)
 
     fun Div.panels(width: Float, height: Float) {
-        if (width >= WIDE) {
-            model.cover(PANEL_WIDTH + 24f, 0f, 0f, BUTTONS)
+        if (beside(width, height)) {
+            val low = low(width, height)
+            val split = directions.editing != null && split(width, height)
+            if (!split) model.cover(column(width) + 24f, 0f, 0f, BUTTONS)
             div {
-                id("directions"); absolute(); left(12.px); top(12.px); bottom(12.px); w(PANEL_WIDTH.px); col(); gap(10.px)
+                id("directions"); absolute(); left(12.px); top((if (split) 8f else 12f).px)
                 animate(1f, PANEL_IN, from = 0f) { t -> opacity(t); translate(((t - 1f) * 16f).px, 0.px) }
-                endsCard()
+                // Side by side under a keyboard: the field being typed in, and what it finds.
+                if (split) { row(); itemsStart(); right(12.px); bottom(0.px); gap(12.px) } else { col(); bottom(12.px); w(column(width).px); gap(10.px) }
+                // On a low map a route's steps have the whole column: its header leads back.
+                if (!low || directions.editing != null || directions.chosen == null) endsCard(low, split)
                 div {
-                    col(); flex1(); minH(0.px); drop(16f); bg(theme.palette.surface); shadowLg(); overflowHidden()
-                    if (directions.editing != null) suggestions() else routes()
+                    col(); minH(0.px); drop(16f); bg(theme.palette.surface); shadowLg(); overflowHidden()
+                    if (split) { w(half(width).px); maxH(100.percent) } else flex1()
+                    if (directions.editing != null) suggestions(hint = !split) else routes(low)
                 }
             }
         } else {
@@ -268,22 +274,30 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
     // ---- the two ends, how and when ----
 
-    private fun Div.endsCard() = div {
+    // On a [low] map how and when are asked for in the list below; when it is [split], only the
+    // field being typed in is there. The others keep their place, so that this one keeps the focus.
+    private fun Div.endsCard(low: Boolean = false, split: Boolean = false) = div {
         val palette = theme.palette
-        id("route-ends"); col(); gap(8.px); p(10.px); drop(16f); bg(palette.surface); shadowMd(); flexNone()
+        id("route-ends"); col(); gap(8.px); p(10.px); if (split) w(half(mapBox().width).px); drop(16f); bg(palette.surface); shadowMd(); flexNone()
         onSizeChange { cardHeight = it.height }
         div {
             row(); itemsCenter(); gap(4.px)
             iconTap("directions-close", AppIcons.Back, "Close the directions") { directions.close() }
             div {
-                col(); flex1(); minW(0.px); gap(6.px)
-                endField(RouteEnd.From)
-                endField(RouteEnd.To)
+                col(); flex1(); minW(0.px); if (!split) gap(6.px)
+                endField(RouteEnd.From, shown = !split || directions.editing == RouteEnd.From)
+                endField(RouteEnd.To, shown = !split || directions.editing == RouteEnd.To)
             }
-            iconTap("route-swap", RouteIcons.Swap, "Swap start and destination") { directions.swap() }
+            if (!split) iconTap("route-swap", RouteIcons.Swap, "Swap start and destination") { directions.swap() }
         }
+        if (!low) howAndWhen(low = false)
+    }
+
+    // The way of travelling and the time.
+    private fun Div.howAndWhen(low: Boolean) {
         div {
-            row(); gap(6.px); itemsCenter()
+            row(); itemsCenter()
+            if (low) { wrap(); gap(5.px) } else gap(6.px)
             for (mode in TravelMode.entries) {
                 chip(mode.label, selected = mode == directions.travel, icon = mode.icon()) {
                     id("travel-${mode.name.lowercase()}"); onClick { directions.chooseTravel(mode) }
@@ -298,12 +312,13 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         }
     }
 
-    private fun Div.endField(end: RouteEnd) {
+    private fun Div.endField(end: RouteEnd, shown: Boolean) {
         val palette = theme.palette
         val start = end == RouteEnd.From
         val empty = directions.unnamed(end)?.name ?: if (start) "Choose start" else "Choose destination"
         div {
             row(); itemsCenter(); gap(8.px)
+            if (!shown) { h(0.px); overflowHidden() }
             // A ring for the start, a dot for the end, as on the map.
             div {
                 size(12.px); flexNone(); roundedFull()
@@ -319,7 +334,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
     // ---- suggestions for the field being typed in ----
 
-    private fun Div.suggestions() = div {
+    private fun Div.suggestions(hint: Boolean = true) = div {
         val palette = theme.palette
         val end = directions.editing ?: return@div
         // As tall as what it offers, up to the box it is in: on a phone that box is as tall as its content.
@@ -337,7 +352,7 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         val results = directions.results.orEmpty().filter { found -> recents.none { it.same(found) } }
         val note = directions.searchNote
         val here = model.fix?.point
-        if (typed.isEmpty()) {
+        if (typed.isEmpty() && hint) {
             text("Type a place, or press and hold the map.") { px(16.px); py(8.px); size(12.px); color(palette.textMuted) }
         }
         for (place in recents) {
@@ -442,15 +457,16 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
 
     // ---- the ways found ----
 
-    private fun Div.routes() {
+    // On a [low] map the list has no header, which the card above makes up for, and begins with how and when.
+    private fun Div.routes(low: Boolean) {
         val chosen = directions.chosen?.let(directions.options::getOrNull)
         div { h(6.px); flexNone() }
         if (chosen != null) {
             detailsHeader(chosen)
             details(chosen)
         } else {
-            listHeader()
-            list()
+            if (!low) listHeader()
+            list(low)
         }
     }
 
@@ -532,9 +548,10 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         iconTap("routes-close", AppIcons.Close, "Close the directions") { if (!drag.wasDrag) directions.close() }
     }
 
-    private fun Div.list() = div {
+    private fun Div.list(low: Boolean = false) = div {
         val palette = theme.palette
         id("route-list"); col(); flex1(); minH(0.px); overflowYScroll()
+        if (low) div { col(); flexNone(); gap(4.px); px(6.px); pt(4.px); howAndWhen(low = true) }
         model.journey.left?.let { leftJourney(it) }
         val note = directions.note
         val kept = directions.keptAt
@@ -922,7 +939,29 @@ internal class DirectionsPanels(val model: MapsModel) : Entity() {
         /** From this width on, the directions are a column on the left instead of a card and a sheet. */
         const val WIDE = 720f
 
-        const val PANEL_WIDTH = 380f
+        private const val PANEL_WIDTH = 380f
+
+        // A map lower than this has no room for something along its bottom; from LOW_WIDTH on it has room beside it.
+        private const val LOW = 480f
+        private const val LOW_WIDTH = 480f
+
+        // What a keyboard leaves of a phone's map when it is held sideways: a field and little more.
+        private const val TYPING = 200f
+
+        /** Whether what belongs to the map stands in a column on its left: in a wide window, and on a phone held sideways. */
+        fun beside(width: Float, height: Float): Boolean = width >= WIDE || low(width, height)
+
+        /** Whether the map is that of a phone held sideways: wide enough for a column, and low. */
+        fun low(width: Float, height: Float): Boolean = height < LOW && width > LOW_WIDTH
+
+        /** Whether a keyboard leaves so little of a low map that a field and what it finds stand side by side. */
+        fun split(width: Float, height: Float): Boolean = low(width, height) && height < TYPING
+
+        /** How wide the column on the left is; on a phone half of the map stays free. */
+        fun column(width: Float): Float = if (width >= WIDE) PANEL_WIDTH else width / 2f - 4f
+
+        /** How wide each of the two is when the map is [split]. */
+        fun half(width: Float): Float = (width - 36f) / 2f
 
         /** How tall the sheet of routes is on a phone [height] pixels tall. */
         fun sheetHeight(height: Float): Float = (height * 0.46f).coerceAtLeast(240f)

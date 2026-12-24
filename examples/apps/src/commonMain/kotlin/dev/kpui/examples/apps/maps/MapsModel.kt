@@ -695,12 +695,17 @@ class MapsModel(
     internal fun openStop(stop: MapPlace) {
         place = stop
         departures.open(stop)
-        val under = camera.screenY(stop.point) - (height / 2f - stopCard(height) - STOP_ROOM)
-        if (under > 0f) glide(-under)
+        if (DirectionsPanels.beside(width, height)) {
+            val under = DirectionsPanels.column(width) + 12f + STOP_ROOM - width / 2f - camera.screenX(stop.point)
+            if (under > 0f) glide(under, 0f)
+        } else {
+            val under = camera.screenY(stop.point) - (height / 2f - stopCard(height) - STOP_ROOM)
+            if (under > 0f) glide(0f, -under)
+        }
     }
 
-    // Moves the map by [dy] pixels, fast at first and slowing into place.
-    private fun glide(dy: Float) {
+    // Moves the map by [dx] and [dy] pixels, fast at first and slowing into place.
+    private fun glide(dx: Float, dy: Float) {
         press()
         letGo()
         val from = camera
@@ -710,7 +715,8 @@ class MapsModel(
                 delay(FRAME_MILLIS)
                 elapsed += FRAME_MILLIS
                 val t = (elapsed.toFloat() / ZOOM_MILLIS).coerceAtMost(1f)
-                camera = from.moved(0f, dy * (1f - (1f - t) * (1f - t)))
+                val way = 1f - (1f - t) * (1f - t)
+                camera = from.moved(dx * way, dy * way)
             }
             motion = null
             settle()
@@ -786,7 +792,11 @@ class MapsModel(
     internal fun showWay(box: GeoBox) {
         beforeWay = camera
         fitted = null
-        cover(0f, SEARCH_BAR, stopCard(height), DirectionsPanels.BUTTONS)
+        if (DirectionsPanels.beside(width, height)) {
+            cover(DirectionsPanels.column(width) + 24f, SEARCH_BAR, 0f, DirectionsPanels.BUTTONS)
+        } else {
+            cover(0f, SEARCH_BAR, stopCard(height), DirectionsPanels.BUTTONS)
+        }
         fitRoute(box, WAY_ZOOM)
         fitted = null
     }
@@ -1074,7 +1084,11 @@ class MapsModel(
     private fun board(stop: MapPlace, time: Long = 0L) {
         departures.open(stop, time)
         // Into the middle of what the card leaves free.
-        camera = camera.moved(0f, -stopCard(height) / 2f)
+        camera = if (DirectionsPanels.beside(width, height)) {
+            camera.moved(DirectionsPanels.column(width) / 2f, 0f)
+        } else {
+            camera.moved(0f, -stopCard(height) / 2f)
+        }
     }
 
     /** Forgets the last places. */
@@ -1549,6 +1563,9 @@ class MapsModel(
 
         /** How high the card of a stop is on a map [mapHeight] pixels high: room for a few departures, and for the map above. */
         internal fun stopCard(mapHeight: Float): Float = (mapHeight * 0.55f).coerceIn(200f, 380f)
+
+        /** The same where the card stands beside the map: on a phone held sideways, all below the search bar. */
+        internal fun stopCardBeside(mapHeight: Float): Float = maxOf(stopCard(mapHeight), minOf(mapHeight - SEARCH_BAR, 380f))
 
         // How far beside a stop's mark or its name a finger still means it.
         private const val TAP_REACH = 22f
