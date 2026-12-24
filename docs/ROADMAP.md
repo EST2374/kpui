@@ -2936,6 +2936,10 @@ renderer. It is where the input track and M7's Android part get their acceptance
     background, and after the process was stopped the editor connected again by itself with
     the file and its undo; one kotlin-lsp ran, the old one ended with its connection. Without a
     server the form says so, and Cancel goes back to the phone's folder.
+  - [x] Until the other side has shown that it knows the token it is a stranger: a connection
+    takes 64 KB from it in all, a host waits 15 seconds for the proof, and for at most 64
+    clients at a time. Before, whoever reached a port opened with `--listen=` could fill the
+    computer's memory with one long message.
   - [x] Android 17 guards the home network with the permission "Nearby devices": the phone asks
     for it before it connects to a computer there (not through `adb reverse`), and the form says
     what is missing when it was refused. Not yet tried on a phone.

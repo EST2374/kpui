@@ -11,11 +11,16 @@ import dev.kpui.editor.model.remote.RemoteHost
 import dev.kpui.editor.model.remote.RemoteProject
 import dev.kpui.editor.model.remote.SocketLspTransport
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.io.OutputStream
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -80,6 +85,45 @@ class RemoteProjectTest {
         document.type("// ")
         ide.saveAll()
         shown.until("the file on the desktop") { File(app).readText().startsWith("// fun main") }
+        project.close()
+    }
+
+    @Test
+    fun aStrangerCannotFillTheHostsMemory() {
+        val port = serve()
+        fun strangers(write: (OutputStream) -> Unit) = Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 5000
+            val sent = runCatching { write(socket.getOutputStream()) }
+            // The host hangs up: the end of the stream, or an error since it left bytes unread.
+            val ended = runCatching { socket.getInputStream().readAllBytes() }
+            assertTrue(ended.exceptionOrNull() !is SocketTimeoutException, "the host still listens")
+            sent
+        }
+        // One message that never ends, a header that never ends, and more messages than anyone needs.
+        val piece = ByteArray(64 * 1024) { ' '.code.toByte() }
+        val endless = strangers { out ->
+            out.write("Content-Length: 2000000000\r\n\r\n".toByteArray())
+            repeat(2000) { out.write(piece) }
+        }
+        assertTrue(endless.isFailure, "128 MB were taken")
+        assertTrue(strangers { out -> repeat(2000) { out.write(piece) } }.isFailure)
+        strangers { out -> repeat(200_000) { out.write("Content-Length: 2\r\n\r\n{}".toByteArray()) } }
+        // Whoever knows the token may send as much as a file needs, both ways.
+        val project = connect(port)
+        val large = "// a line of a large file\n".repeat(40_000)
+        val path = File(folder, "src/Large.kt").path
+        val read = scope.async {
+            project.fs.write(path, large)
+            project.fs.read(path)
+        }
+        val end = System.currentTimeMillis() + 10_000
+        while (!read.isCompleted && System.currentTimeMillis() < end) {
+            clock.advance(16)
+            Thread.sleep(5)
+        }
+        assertTrue(read.isCompleted)
+        @OptIn(ExperimentalCoroutinesApi::class)
+        assertEquals(large, read.getCompleted())
         project.close()
     }
 

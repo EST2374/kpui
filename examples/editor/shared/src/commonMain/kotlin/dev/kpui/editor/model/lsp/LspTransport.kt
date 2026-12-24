@@ -8,6 +8,13 @@ package dev.kpui.editor.model.lsp
  * the same over either.
  */
 interface LspTransport : AutoCloseable {
+    /**
+     * The other side has shown who it is and may send as much as it likes. A transport that
+     * anyone can reach takes only little before, and then ends the connection: one long message
+     * could otherwise fill this machine's memory. One to a process trusts it from the start.
+     */
+    fun trust() {}
+
     /** Sends one message. */
     suspend fun send(message: String)
 
@@ -63,7 +70,8 @@ object ContentLengthFraming {
             }
             val bodyStart = headerEnd + 4
             require(length >= 0) { "A message without Content-Length: $header" }
-            if (size < bodyStart + length) return null
+            // Not `size < bodyStart + length`, which a length near the largest number turns around.
+            if (size - bodyStart < length) return null
             val message = buffer.decodeToString(bodyStart, bodyStart + length)
             buffer.copyInto(buffer, 0, bodyStart + length, size)
             size -= bodyStart + length

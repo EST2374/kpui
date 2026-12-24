@@ -280,6 +280,7 @@ class RemoteProject private constructor(
                 if (!RemoteProtocol.same(welcome["proof"].asString(), RemoteProtocol.hostProof(token, mine))) {
                     throw RemoteException("The host does not know the token")
                 }
+                transport.trust()
                 return transport to welcome
             } catch (failure: Exception) {
                 transport.close()
