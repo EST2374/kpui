@@ -48,6 +48,10 @@ div {
 // A text read as a heading.
 text("Settings") { role(Role.Heading) }
 
+// A message that comes by itself: a screen reader says it, wherever the user is reading.
+// `snackbar` does so already.
+div { liveRegion(); text(message) }
+
 // A text the element draws itself, line by line: what is in view, with the caret.
 div {
     focusable(); label("Notes")
@@ -219,10 +223,12 @@ canvas.
 - Loose texts reach AT-SPI as names, not through its Text interface, so Orca reads them whole.
 - The JVM window was checked on Linux only; with NVDA (Java Access Bridge) and VoiceOver it is
   untested, and on macOS Skiko may need `initializeCAccessible` for VoiceOver to find it. The
-  native hosts on macOS and Windows come with M6's part 6.
+  native programs tell screen readers something on Linux only; Windows and macOS come with M6's
+  part 6.
 - Tab follows the order of painting, not the semantics tree (the same for the components).
-- In the browser no screen reader itself was tried yet, and nothing is announced as a live
-  region (a snackbar's text is read only when the screen reader reaches it).
+- In the browser no screen reader itself was tried yet.
+- The JVM window has no way to announce a live region (`liveRegion()`); Android, the browser and
+  native programs on Linux do.
 - A tree item's level and folding reach AT-SPI from the JVM window only in part (folding) and
   natively not at all, until AccessKit passes them on; Android has no level either.
 

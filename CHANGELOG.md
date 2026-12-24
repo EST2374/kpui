@@ -19,7 +19,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   fades out there (with gestures it shows to the edge as it is), the system's scrim is gone, and each bar gets light or dark signs by the
   colour drawn behind it. `setKpuiContent` draws edge to edge before Android 15 as well; an
   activity that makes its `KpuiView` itself calls the new `Activity.drawBehindSystemBars()`.
-  Nothing to do for an app that uses `surface { }`.
+  Nothing to do for an app that uses `surface { }`. A window over a picture or the wallpaper can
+  say for each bar by itself what is behind it: `reportContentBehindBars(dark, darkBehindButtons,
+  color)`.
 - `kpui-core`: `KeyEvent.text` is the character a key types with its modifiers in the user's
   layout (Shift+8 is the key `"8"` and types `"*"` or `"("`), `null` for keys that type nothing.
   Hosts pass it to `Window.keyDown(..., text = )`; AWT, SDL, Android and the browser do. For
@@ -52,9 +54,6 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `Color.tone` says the one it has. `Themes.current`
   is open, for a theme with the user's own choice on top. New style rule `switch.thumb.on`,
   and `StyleSheet + StyleSheet` for the rules of both.
-  Nothing to do for an app that uses `surface { }`. A window over a picture or the wallpaper can
-  say for each bar by itself what is behind it: `reportContentBehindBars(dark, darkBehindButtons,
-  color)`.
 - `kpui-core` (Android): an app that the user leaves forgets most of the pictures `Kpui.images`
   kept, down to a quarter of its limit (16 MB of 64). What was on the screen last stays. Before,
   they went only once Android counted the app among the background ones that it may end.
