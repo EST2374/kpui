@@ -1010,6 +1010,18 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     // What cuts all that is drawn now, from the masks and mattes of the layers it is in.
     private var clips: List<PathClip> = emptyList()
 
+    // What this picture may still cost: a layer drawn and a shape worked out count one each. A
+    // file of thirty lines can ask for more than is ever seen (a precomposition used twice in
+    // one that is used twice, thirty times over; three repeaters of a thousand copies in a
+    // row), and what is over is left out of such a picture, which would never come otherwise.
+    private var work = MAX_WORK
+
+    private fun spend(): Boolean {
+        if (work <= 0) return false
+        work--
+        return true
+    }
+
     fun comp(comp: LottieComp, frame: Float, matrix: Matrix2D) {
         // The first layer is on top: drawn last.
         for (i in comp.layers.indices.reversed()) {
@@ -1023,7 +1035,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
     private fun layer(comp: LottieComp, index: Int, frame: Float, base: Matrix2D) {
         val layer = comp.layers[index]
         var opacity = layer.transform.opacity(frame)
-        if (opacity <= 0f) return
+        if (opacity <= 0f || !spend()) return
         val matrix = base.times(layerMatrix(comp, layer, frame, 0))
         val outer = clips
         if (layer.masks.isNotEmpty() || layer.matte != null) {
@@ -1273,7 +1285,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         comp: LottieComp, layer: LottieLayer, frame: Float, base: Matrix2D,
         byBrightness: Boolean, above: Float, into: ArrayList<MatteShape>, region: Region, depth: Int,
     ) {
-        if (depth > MAX_DEPTH || frame < layer.inPoint || frame >= layer.outPoint) return
+        if (depth > MAX_DEPTH || frame < layer.inPoint || frame >= layer.outPoint || !spend()) return
         val matrix = base.times(layerMatrix(comp, layer, frame, 0))
         var opacity = above * layer.transform.opacity(frame)
         if (depth == 0) opacity *= masks(layer.masks, frame, matrix, region)
@@ -1346,6 +1358,7 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         val firstGeometry = geometries.size
         val firstPaint = paints.size
         for (i in 0 until count) {
+            if (!spend()) return
             when (val item = items[i]) {
                 is LottieGroup -> {
                     var inner = matrix
@@ -1863,6 +1876,9 @@ private class LottiePainter(private val scene: Scene, private val system: TextLa
         const val KAPPA = 0.5522848f
         const val CURVE_STEPS = 24
         const val MAX_COPIES = 1000
+
+        /** Layers and shapes in one picture; the fullest animations of the tests need a few thousand. */
+        const val MAX_WORK = 100_000
 
         /** Precompositions in each other that a matte is looked for in. */
         const val MAX_DEPTH = 32
